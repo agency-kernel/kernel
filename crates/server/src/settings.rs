@@ -18,15 +18,17 @@ use crate::{Problem, Shared, ctx};
 /// Body keys of a change: the version it was computed from, and the values by key (`null` removes one).
 const VERSION: &str = "version";
 const VALUES: &str = "values";
+/// The reader's language for the labels (`?locale=`, as `/v1/meta` takes it).
+const LOCALE: &str = "locale";
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/v1/settings", get(read).patch(change))
 }
 
-/// The document as JSON, each label resolved in English: this route takes no locale yet (`/v1/meta?locale=` does,
-/// `manifest::i18n`). A key without an English label answers its i18n key, which the manifest's label check keeps
-/// from happening.
-fn doc_json(s: &Shared, d: &SettingsDoc) -> J {
+/// The document as JSON, each label in the reader's `?locale=` (as `/v1/meta` takes it, `manifest::i18n`: the closest
+/// translation, else English). A key without an English label answers its i18n key, which the manifest's label check
+/// keeps from happening.
+fn doc_json(s: &Shared, d: &SettingsDoc, locale: Option<&str>) -> J {
     let items: Vec<J> = d
         .items
         .iter()
@@ -34,7 +36,7 @@ fn doc_json(s: &Shared, d: &SettingsDoc) -> J {
             json!({
                 "key": x.key,
                 "type": x.ty,
-                "label": s.manifest.labels.get(&x.label).cloned().unwrap_or_else(|| x.label.clone()),
+                "label": s.manifest.label_in(&x.label, locale).unwrap_or(&x.label),
                 "value": x.value,
                 "source": x.source.as_str(),
                 "default": x.default,
@@ -52,10 +54,11 @@ async fn read(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<BTreeMap<String, String>>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let d = s.kernel.settings(&c).await?;
-    Ok(Json(doc_json(&s, &d)))
+    Ok(Json(doc_json(&s, &d, p.get(LOCALE).map(String::as_str))))
 }
 
 fn invalid(r: Reason) -> Problem {
@@ -110,7 +113,7 @@ async fn change(
     let dry = dry_run_of(&p)?;
     let change = change_of(body)?;
     let d = s.kernel.change_settings(&c, change, dry).await?;
-    let mut out = doc_json(&s, &d);
+    let mut out = doc_json(&s, &d, p.get(LOCALE).map(String::as_str));
     if dry {
         out["dry_run"] = true.into();
     }

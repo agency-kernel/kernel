@@ -48,7 +48,8 @@ Not a record: the effective value of each config key the tenant may set (`scopes
   ], "version": 7 }
   ```
   `source` says which layer the value comes from: `platform`, `pack` or `tenant`. `label` is resolved from the
-  key's `label` in the caller's locale. `min`/`max` are the effective bounds: a tenant value can only lower the
+  key's `label` in the caller's `?locale=` (as `/v1/meta` takes it: the closest translation, else English); the
+  PATCH below answers the same document and takes the same parameter. `min`/`max` are the effective bounds: a tenant value can only lower the
   platform's. `can_edit` is the Cedar decision on the key for this principal, like the row flags.
 - `PATCH /v1/settings` with `{ "version": 7, "values": { "<key>": <value> } }`: the same unit of work and refusal
   codes as records. Typed refusals per key (`config.out_of_range {key, min, max}`, `config.not_tenant_scoped`),
@@ -79,7 +80,8 @@ As built (`crates/kernel/src/settings.rs`, `crates/server/src/settings.rs`):
   admin (so a site's coordinator, who holds the admin role, reads the settings with `can_edit: false`).
   A change (and `Kernel::set_tenant_setting`) also needs a tenant-wide admin: one admin-role membership managing
   every org unit, not while acting for someone else (`access.not_admin` otherwise). Routes are in the `kernel` section of `routes.yaml`.
-- Labels resolve from the pack's label catalogue; only English exists today, so every caller gets English.
+- Labels resolve from the pack's label catalogue in the caller's `?locale=` (G-PCC-PW13: before, every caller got
+  English).
 
 Planned UI shape: a `settings@1` block that renders the items with the existing form widgets, chosen by `type`
 (`int` → number, `time_zone` → zone picker, `date_list` → dates, `text` with `options` → select). It writes

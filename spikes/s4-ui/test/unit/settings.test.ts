@@ -58,3 +58,26 @@ test('every core string the web renderer asks for by key reaches the documents',
   const missing = [...families].filter((f) => declared.has(f) && !shipped.has(f));
   assert.deepEqual(missing, [], `string families the renderer reads but the compiler does not ship: ${missing.join(', ')}`);
 });
+
+test("G-PCC-PW13: the settings are read and changed in the reader's language, as the metadata is", async () => {
+  const { createRecordsApi } = await import('@s4/runtime');
+  const real = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (u: string) => {
+    urls.push(u);
+    return new Response(JSON.stringify({ items: [], version: 0 }));
+  }) as any;
+  try {
+    const t = { tenant: 't', commands: {}, queries: { 'q.settings': { kind: 'settings' } }, cedar: { roles: { manager: { queries: ['q.settings'], attributes: { capabilities: [], org_units: [] } } } } } as any;
+    for (const [opts, q] of [[{ locale: 'fr' }, '?locale=fr'], [{}, '']] as const) {
+      urls.length = 0;
+      const api = createRecordsApi(t, ['manager'], 'http://api.test', 'tok', opts);
+      await api.settings('q.settings');
+      await api.patchSettings({ version: 0, values: {} }, { dryRun: true });
+      assert.equal(urls[0], `http://api.test/v1/settings${q}`, 'SETTINGS READ IN THE LOCALE');
+      assert.equal(urls[1], `http://api.test/v1/settings?dry_run=true${q.replace('?', '&')}`, 'SETTINGS CHANGE ANSWERS IN THE LOCALE');
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
+});

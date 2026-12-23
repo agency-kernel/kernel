@@ -148,3 +148,31 @@ test('G-RESP-2 web: a wide list without priorities still scrolls inside its fram
   expect(a!.x + a!.width, 'G-RESP-2: ROW ACTIONS PINNED AT THE END OF THE FRAME').toBeLessThanOrEqual(f.right + 1);
   await expect(list(page).locator('tbody tr').first().locator('.col-actions [data-command]').first()).toBeInViewport();
 });
+
+test('G-PCC-PW14 web: the pinned actions column takes the surface of the block it sits on, header and rows', async ({ page }) => {
+  for (const width of [1440, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await setUp(page, {});
+    await open(page);
+    await expect(list(page).locator('tbody tr')).toHaveCount(3);
+    const seen = await list(page).evaluate((el) => {
+      // the colour a cell shows: its own background, else the first ancestor's that is not transparent
+      const shown = (e: Element | null): string => {
+        for (let x = e; x; x = x.parentElement) {
+          const c = getComputedStyle(x).backgroundColor;
+          if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c;
+        }
+        return '';
+      };
+      const first = (sel: string) => el.querySelector(sel);
+      return {
+        header: shown(first('thead th')),
+        headerPinned: shown(first('thead th.col-actions')),
+        row: shown(first('tbody td')),
+        rowPinned: shown(first('tbody td.col-actions')),
+      };
+    });
+    expect(seen.headerPinned, `G-PCC-PW14: THE PINNED HEADER CELL MATCHES THE HEADER (${width} px)`).toBe(seen.header);
+    expect(seen.rowPinned, `G-PCC-PW14: THE PINNED CELL MATCHES ITS ROW (${width} px)`).toBe(seen.row);
+  }
+});
