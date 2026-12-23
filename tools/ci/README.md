@@ -20,6 +20,21 @@ Other slow workflows are gated by their own `on.*.paths` (`s4-checks`, `s8-metri
 queue reads those same `on.push.paths` to decide whether a merge needs them. A change to any workflow or action runs
 all of them.
 
+### UI security suite: in the queue, not on every pull request
+
+`s4-checks.yml` `security` (the UI security suite, 13 jobs, about 160 runner minutes) runs on every merge-queue run,
+every `merge_group` event and every push to main. On a pull request it runs only when the pull request changes the
+suite or how CI runs it: `tools/ci/s4_security.py` `INPUTS` (the workflow, `.github/actions/merge-queue-merge`,
+`spikes/s4-ui/test/unit/security.test.ts` with its weights and the closure of its relative imports). `changes.py`
+gives `s4_security=false` only for such a pull request with a readable, non-empty diff; anything else is `true`.
+`check` and `tenants` still run on every pull request, so a pull request still gets the type check, the names scan and
+the bundles; the suite itself is first run for it by the queue, on the merge it lands.
+
+`security-verdict` stands for the suite: a called workflow whose jobs were skipped reports success to its caller, so the
+queue would otherwise read a skipped or cancelled suite as a pass. It passes only when the suite passed, or was skipped
+by the gate on a pull request. Adding an import to the suite's harness needs its path in `INPUTS`: the self-test
+compares the closure with the list ("s4 security").
+
 ```sh
 python3 tools/ci/selftest.py                      # planted diffs, wiring, cache prune (seconds; a ci.yml step)
 python3 tools/ci/changes.py --mutation-paths      # the paths list for mutations.yml after adding a mutation

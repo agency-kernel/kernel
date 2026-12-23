@@ -52,6 +52,8 @@ impl std::fmt::Debug for LiveKitConfig {
 pub struct JoinGrant {
     pub url: String,
     pub token: String,
+    /// When the token ends: the page asks the join route for a new one before then (row k-call-reconnect).
+    pub expires_at: DateTime<Utc>,
 }
 
 #[derive(Serialize)]
@@ -226,6 +228,7 @@ impl LiveKitRooms {
         Ok(JoinGrant {
             url: self.client_url(),
             token,
+            expires_at: DateTime::from_timestamp(exp.timestamp(), 0).unwrap_or(exp),
         })
     }
 

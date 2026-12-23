@@ -6,8 +6,8 @@ mutations:
   - id: kvl-live-room-listed-host
     rule: kvl-6
     file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
-    search: "return scheme && hosts.includes(u.hostname) ? { url:"
-    replace: "return scheme ? { url:"
+    search: "  if (!scheme || !hosts.includes(u.hostname)) return null;"
+    replace: "  if (!scheme) return null;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "LIVE ROOM ON AN UNLISTED HOST"
@@ -78,3 +78,76 @@ mutations:
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call -g "full-size call leaves"
     fails_with: "FULL-SIZE CALL OVER THE TABS"
+  # kvr-1 (row k-call-reconnect): the line of a call under way, on a fake room.
+  - id: kvr-attempts-as-declared
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "    if (attempt > of) return tell({ state: 'dropped' });"
+    replace: "    if (attempt > of + 1) return tell({ state: 'dropped' });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "MORE OR FEWER ATTEMPTS THAN DECLARED"
+  - id: kvr-lost-line-joined-again
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "      rejoin(1);\n"
+    replace: "      tell({ state: 'dropped' });\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "LOST LINE NOT JOINED AGAIN"
+  - id: kvr-rejoin-with-a-new-token
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "      const next = await opts.renew().catch(() => null);"
+    replace: "      const next = null as LiveRoom | null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "REJOINED WITH THE OLD TOKEN"
+  - id: kvr-token-renewed-before-it-ends
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "    }, Math.max(0, room.expiresAt - RENEW_BEFORE_MS - t.now()));"
+    replace: "    }, Math.max(0, room.expiresAt + RENEW_BEFORE_MS - t.now()));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "TOKEN NOT RENEWED BEFORE IT ENDS"
+  - id: kvr-renewed-before-each-end
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "          if (later) scheduleRenewal();"
+    replace: "          if (later && false) scheduleRenewal();"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "TOKEN NOT RENEWED BEFORE EACH END"
+  - id: kvr-taken-over-stays-off
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "        return tell({ state: 'taken_over' });"
+    replace: "        tell({ state: 'taken_over' });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "TAKEN-OVER CALL JOINED AGAIN BY ITSELF"
+  - id: kvr-second-device-known
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "reason === duplicateIdentity ? 'taken_over' : 'lost'"
+    replace: "reason === duplicateIdentity ? 'lost' : 'lost'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "SECOND DEVICE TAKEN FOR A LOST LINE"
+  - id: kvr-leaving-stops-the-line
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "      stopped = true;\n      round++;\n      if (wait !== null) t.clear(wait);\n      if (renewal !== null) t.clear(renewal);\n"
+    replace: "      // (nothing stopped)\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-reconnect.test.ts
+    fails_with: "CALL JOINED AGAIN AFTER LEAVING"
+  - id: kvr-attempts-held-to-the-registry
+    rule: kvr-1
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "Math.max(0, Math.min(MAX_ATTEMPTS, n))"
+    replace: "Math.max(0, n)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "MORE ATTEMPTS THAN THE REGISTRY ALLOWS"

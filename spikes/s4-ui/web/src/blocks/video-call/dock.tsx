@@ -55,7 +55,7 @@ export function CallDock({ shell = callShell }: { shell?: CallShell }) {
           </button>
         </div>
       )}
-      <LiveCall key={call.id} room={call.room} s={s} onLeft={() => shell.end()} />
+      <LiveCall key={call.id} room={call.room} renew={call.renew} s={s} onLeft={() => shell.end()} />
     </aside>
   );
 }

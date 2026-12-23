@@ -16,6 +16,9 @@ Outputs (GITHUB_OUTPUT when set, else stdout), one `key=value` per line:
   crates=<dirs>|all    a pull request whose every non-document change is under crates/<name>/ or in CRATE_READERS:
                        those crate names (a CRATE_READERS file adds its readers and fitness), space-separated (tools/ci/test_scope.py adds their dependents and runs only their tests);
                        `all` for anything else, and always for a push, the queue's merge run or a dispatch
+  s4_security=true|false  false only for a pull request that changes none of the UI security suite's inputs
+                       (tools/ci/s4_security.py INPUTS): s4-checks.yml then skips its 13 security jobs, which the merge
+                       queue runs on the merge it lands
 
 Usage: changes.py [--event NAME] [--base SHA] [--list tests/mutations.d] [--files-from FILE]
   --list: the mutation registry, a directory or one file (tools/mutations/registry.py).
@@ -33,6 +36,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mutations"))
 import registry  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import s4_security  # noqa: E402
 
 # CHANGES_ROOT: the repository to read (the self-test points it at a scratch repository).
 ROOT = Path(os.environ.get("CHANGES_ROOT") or Path(__file__).resolve().parents[2])
@@ -157,6 +163,7 @@ def decide(files: list[str] | None, entries: list[dict], event: str = "") -> dic
         "mutation_dirs": " ".join(dirs),
         "files": "all" if files is None else str(len(files)),
         "crates": changed_crates(files, event),
+        "s4_security": "true" if s4_security.needed(files, event) else "false",
     }
 
 

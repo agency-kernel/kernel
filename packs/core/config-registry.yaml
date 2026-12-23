@@ -159,6 +159,18 @@ keys:
     scopes: [platform, pack]
     consumers: [server]
     label: config.test_api.roles
+  # Row k-call-reconnect: a call whose line is lost is joined again by the page, at most this many times, with a new
+  # token from the join route each time; 0 leaves it to the person ("Try again"). A tenant can only lower it.
+  - key: video.reconnect_attempts
+    owner: server
+    type: int
+    default: 5
+    min: 0
+    max: 10
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.video.reconnect_attempts
   - key: api.page_size_max
     owner: server
     type: int

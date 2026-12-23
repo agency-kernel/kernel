@@ -7,6 +7,8 @@ import type { LiveRoom } from './logic.ts';
  * page knows its own call when it is opened again) and the page's strings. */
 export type CallStart = {
   room: LiveRoom;
+  /** Asks the join route again for this call: a new token (row k-call-reconnect), or null. */
+  renew: () => Promise<LiveRoom | null>;
   key: string;
   home: string;
   s: (key: string, fallback?: string) => string;

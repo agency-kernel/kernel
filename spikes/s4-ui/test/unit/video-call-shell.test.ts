@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { createCallShell, dockMode, type CallStart } from '../../web/src/blocks/video-call/shell.ts';
 
 const call = (key: string, token = 't'): CallStart => ({
-  room: { url: 'wss://lk.example.test', token, screenShare: false },
+  room: { url: 'wss://lk.example.test', token, screenShare: false, attempts: 0 },
+  renew: async () => null,
   key,
   home: `#/page.call?id=${key}`,
   s: (_k, f) => f ?? '',

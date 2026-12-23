@@ -218,7 +218,7 @@ warm, 7 min 7 s with a cold cache):
 | ci.yml | 3 (warm cache) to 8 (cold); 1 when the merge changes documents only (tools/ci/README.md) |
 | leaks.yml | 1 |
 | licences.yml, only when a manifest, lockfile or `deny.toml` changes | +2 to 3 |
-| s4-checks.yml, only when `spikes/s4-ui/**`, `packs/**` or the fitness names change | +2 to 3 |
+| s4-checks.yml, only when `spikes/s4-ui/**`, `packs/**` or the fitness names change | +2 to 3, plus the UI security suite's 13 jobs (about 160 job-minutes, in parallel): the queue always runs them, a pull request only when it changes the suite (tools/ci/README.md, "UI security suite") |
 | infra.yml, only when `infra/**` changes (fmt, validate, tflint; no plan) | +1 to 2 |
 | **one merge, first attempt** | **about 7 (warm) to 12 (cold)**, up to 18 with both path checks |
 | each retry because main moved | prepare + checks + land again |

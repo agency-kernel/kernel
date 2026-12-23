@@ -5,6 +5,7 @@ config.forms.expression_max_length: "Plus longue condition d'une règle de formu
 config.forms.rules_max: "Nombre maximal de règles de formulaire par entité"
 config.test_api.roles: "Rôles qui peuvent créer des jetons de test et des scénarios de test (comptes de test seulement)"
 config.api.page_size_max: "Plus grande page qu'une liste renvoie"
+config.video.reconnect_attempts: "Nombre de reconnexions d'un appel coupé"
 config.edge.read_per_minute: "Lectures qu'une personne peut envoyer par minute"
 config.edge.read_burst: "Lectures qu'une personne peut envoyer d'un coup"
 config.edge.write_per_minute: "Écritures et actions qu'une personne peut envoyer par minute"

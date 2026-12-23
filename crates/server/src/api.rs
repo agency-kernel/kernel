@@ -300,6 +300,9 @@ fn demo_join_page() -> Option<&'static str> {
     .as_deref()
 }
 
+/// How many times the page joins a LiveKit room again after the line is lost (row k-call-reconnect).
+const RECONNECT_ATTEMPTS: kernel_api::ConfigKey = kernel_api::ConfigKey("video.reconnect_attempts");
+
 /// G11: the room link of one session (the scheduling module's `join`): only to a participant, only inside its join window;
 /// the detail never carries it, so this is the one way to it. Anything else answers as an unknown session.
 async fn join_occurrence(
@@ -340,8 +343,14 @@ async fn join_occurrence(
             now,
             l.closes_at,
         )?;
+        // A line lost mid-call is joined again by the page, at most this many times (row k-call-reconnect); it asks
+        // this route again for a new token before `expires_at`.
+        let attempts = kernel_api::settings::int(s.kernel.as_ref(), &c, RECONNECT_ATTEMPTS).await?;
         json!({
-            "room": { "service": "livekit", "url": g.url, "token": g.token, "screen_share": l.screen_share },
+            "room": {
+                "service": "livekit", "url": g.url, "token": g.token, "screen_share": l.screen_share,
+                "expires_at": rfc(g.expires_at), "reconnect": { "attempts": attempts },
+            },
             "closes_at": rfc(l.closes_at),
         })
     } else {

@@ -80,8 +80,17 @@ test('a LiveKit room is joined only from an answer, on a listed host, wss (ws to
   assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: true }), LK)?.screenShare, true);
   for (const v of [false, 'true', 1, null])
     assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: v }), LK)?.screenShare, false, 'SCREEN SHARE OFFERED WITHOUT THE ANIMATOR\'S ANSWER');
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false });
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false, attempts: 0 });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false, attempts: 0 });
+  // row k-call-reconnect: the attempts and the token's end, as the answer says, the attempts held to 0..10
+  const rc = (reconnect: unknown, expires_at?: unknown) =>
+    liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', reconnect, expires_at }), LK);
+  assert.equal(rc({ attempts: 3 })?.attempts, 3);
+  assert.equal(rc({ attempts: 50 })?.attempts, 10, 'MORE ATTEMPTS THAN THE REGISTRY ALLOWS');
+  for (const a of [-1, 2.5, '3', null, undefined]) assert.equal(rc({ attempts: a })?.attempts, 0, JSON.stringify(a));
+  assert.equal(rc(undefined)?.attempts, 0);
+  assert.equal(rc({ attempts: 1 }, '2026-12-22T10:00:00Z')?.expiresAt, Date.parse('2026-12-22T10:00:00Z'));
+  assert.equal(rc({ attempts: 1 }, 'soon')?.expiresAt, undefined);
   assert.equal(liveRoom(false, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), null, 'a refusal joins nothing');
   const lk = (url: string) => liveRoom(true, ans({ service: 'livekit', url, token: 't' }), LK);
   assert.equal(lk('wss://other.example.test'), null, 'LIVE ROOM ON AN UNLISTED HOST');

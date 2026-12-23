@@ -1,0 +1,5 @@
+# Lessons: kvid/k-call-reconnect
+
+| Id | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kvr-1 | A lost line ended the call until the person pressed Try again, a token could end mid-call (a later rejoin then fails), and a second device of the same person cut the first one with nothing said; and the first renewal written asked again at once, for ever, when the join route gave a token that ends no later (the window's close caps it) | A lost line is joined again by itself at most the tenant's `video.reconnect_attempts` times (0 to 10, a tenant only lowers it), with a new token from the join route each time and a growing wait; the token is renewed a minute before it ends, again only while each new one ends later; a take-over (LiveKit `DUPLICATE_IDENTITY`) stops the line, says so and joins nothing by itself; leaving stops all of it | `video-call-reconnect.test.ts` (fake room and fake timers, each case), `video-call.test.ts` (attempts held to 0..10, token end read), `video_livekit.rs` (attempts the tenant's, token end told); mutations `kvr-*` (11) | — | enforced |

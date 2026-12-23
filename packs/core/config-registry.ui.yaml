@@ -25,6 +25,7 @@ keys:
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes }
   occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes }
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes }
+  video.reconnect_attempts: { group: sessions, order: 35, risk: low, help: registry.help.video.reconnect_attempts }
   series.max_occurrences: { group: sessions, order: 40, risk: medium, help: registry.help.series.max_occurrences }
   series.monthly_short_month: { group: sessions, order: 50, risk: low, help: registry.help.series.monthly_short_month }
   series.closed_day_policy: { group: sessions, order: 60, risk: medium, help: registry.help.series.closed_day_policy }
