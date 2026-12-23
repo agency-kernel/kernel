@@ -107,57 +107,79 @@ impl Kernel {
                 view,
                 internal: false,
                 row: None,
+                full: None,
             });
         }
         // Internal fields: their own row under the reader's `view_internal` (one answer for all of them), and for the
-        // `self_view` fields also where the reader may `view_self` the row and is its person (G6).
+        // `self_view` fields also where the reader may `view_self` the row and is its person (G6), and for the
+        // `guardian_view` fields where they may `view_guardian` it and its person is one of their children.
         if !t.internal.is_empty() {
             let view = self.residual(s, ctx, t, "view_internal")?;
-            let own = match &t.self_view {
-                Some((by, _)) => Some(crate::access::self_or_internal(
-                    t,
-                    by,
-                    ctx.actor,
-                    view.clone(),
-                    self.residual(s, ctx, t, "view_self")?,
-                )?),
-                None => None,
+            let own = self.self_mask(s, ctx, t)?;
+            let guardian = self.guardian_mask(s, ctx, t)?;
+            let has = |v: &Option<(&str, Vec<&str>)>, col: &str| {
+                v.as_ref().is_some_and(|(_, f)| f.contains(&col))
             };
             for col in &t.internal {
-                let self_field = t.self_view.as_ref().is_some_and(|(_, f)| f.contains(col));
                 out.push(query::LabelMask {
                     column: col,
                     of: t.id_column,
                     target: t,
-                    view: match (&own, self_field) {
-                        (Some(o), true) => o.clone(),
+                    // A field in both shows under either.
+                    view: match (&own, &guardian) {
+                        (Some(o), Some(g))
+                            if has(&t.self_view, col) && has(&t.guardian_view, col) =>
+                        {
+                            crate::access::either(o.clone(), g.clone())
+                        }
+                        (Some(o), _) if has(&t.self_view, col) => o.clone(),
+                        (_, Some(g)) if has(&t.guardian_view, col) => g.clone(),
                         _ => view.clone(),
                     },
                     internal: true,
                     row: None,
+                    full: None,
                 });
             }
         }
         // A reader who may read some rows as a summary only (G41): every field outside the summary shows only where
-        // they may `view` the row, labels and internal fields included.
+        // they may `view` the row, labels and internal fields included; a `guardian_view` field also where they read
+        // it as a guardian of the row's person (f-guardian-child).
         let rv = self.read_view(s, ctx, t)?;
         if rv.summary_only {
+            let guardian = self.guardian_mask(s, ctx, t)?;
             for c in &t.columns {
                 if c.name == t.id_column || c.name == t.tenant_column || t.summary.contains(&c.name)
                 {
                     continue;
                 }
+                let row = match &guardian {
+                    Some(g)
+                        if t.guardian_view
+                            .as_ref()
+                            .is_some_and(|(_, f)| f.contains(&c.name)) =>
+                    {
+                        crate::access::either(rv.full.clone(), g.clone())
+                    }
+                    _ => rv.full.clone(),
+                };
                 match out.iter_mut().find(|m| m.column == c.name) {
-                    Some(m) => m.row = Some(rv.full.clone()),
+                    Some(m) => m.row = Some(row),
                     None => out.push(query::LabelMask {
                         column: c.name,
                         of: t.id_column,
                         target: t,
                         view: Residual::Always,
                         internal: true,
-                        row: Some(rv.full.clone()),
+                        row: Some(row),
+                        full: None,
                     }),
                 }
+            }
+            // The rows read in full, on every mask: counts and lookups take them from here, never from a field's
+            // own `row` (a guardian field's is wider).
+            for m in &mut out {
+                m.full = Some(rv.full.clone());
             }
         }
         Ok(out)

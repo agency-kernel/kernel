@@ -155,3 +155,27 @@ mutations:
     replace: "        let _ = a.guardian_view.as_ref();\n"
     run: cargo test -p manifest --lib a_guardian_view_names_a_person_and_unlisted_internal_fields
     fails_with: "a guardian view by a non-person attribute loads"
+
+  - id: kid-guardian-view-bound
+    rule: kid-1
+    file: crates/kernel/src/access/mod.rs
+    search: "    person_or_internal(\n        t,\n        by,\n        children.iter().copied().collect(),\n        internal,\n        view_guardian,\n    )"
+    replace: "    Ok(either(internal, view_guardian))"
+    run: cargo test -p kernel --all-features --lib tests::access_shapes::a_guardian_view_binds_the_callers_own_children
+    fails_with: "view_guardian is bound to the caller's own children"
+
+  - id: kid-guardian-view-no-children
+    rule: kid-1
+    file: crates/kernel/src/access/mod.rs
+    search: "    if children.is_empty() {\n        return Ok(internal);\n    }\n"
+    replace: "    if children.is_empty() {\n        return Ok(either(internal, view_guardian));\n    }\n"
+    run: cargo test -p kernel --all-features --lib tests::access_shapes::a_guardian_view_binds_the_callers_own_children
+    fails_with: "a caller with no children reads guardian fields under view_internal only"
+
+  - id: kid-guardian-view-full-rows
+    rule: kid-1
+    file: crates/kernel/src/query.rs
+    search: "    masks.iter().find_map(|m| m.full.as_ref())"
+    replace: "    masks.iter().find_map(|m| m.row.as_ref())"
+    run: cargo test -p kernel --all-features --lib query::full_rows_tests::a_lookup_outside_the_summary_ignores_a_guardian_fields_wider_rows
+    fails_with: "a guardian field's wider rows never show a lookup outside the summary"
