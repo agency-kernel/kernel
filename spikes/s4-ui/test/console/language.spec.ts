@@ -75,13 +75,13 @@ test('the choice is saved in this browser: it outlives a reload, even of an addr
 test('switching keeps the page, the agency and the changes not live yet, without a reload', async ({ page }) => {
   await page.addInitScript((k) => sessionStorage.setItem(k, JSON.stringify({ 'series.max_occurrences': 100 })), `console.draft.${T1}`);
   await open(page, FIXTURES, `#/platform/agencies/${T1}/settings`, 1280);
-  await expect(page.getByTestId('draft-counter')).toHaveText('1 change in draft · Review');
+  await expect(page.getByTestId('draft-counter')).toHaveText(/^1 change not live yet\s*Review and publish$/);
   await page.locator('nav.areas').getByRole('button', { name: /^Matching/ }).click();
   await page.evaluate(() => ((window as unknown as { kept: boolean }).kept = true));
   await choice(page).selectOption('fr');
   // the area chosen on the page stays chosen
   await expect(page.locator('nav.areas [aria-current="true"]')).toHaveText(/^Matching/);
-  await expect(page.getByTestId('draft-counter')).toHaveText('1 modification en brouillon · Revoir');
+  await expect(page.getByTestId('draft-counter')).toHaveText(/^1 modification pas encore en ligne\s*Vérifier et publier$/);
   await expect(page).toHaveURL(new RegExp(`#/platform/agencies/${T1}/settings$`));
   await expect(page.getByTestId('operator-banner')).toContainText('Example Tutoring North');
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
@@ -162,7 +162,8 @@ for (const [base, label] of [[LIVE, 'product'], [FIXTURES, 'fixtures']] as const
       await page.evaluate((x) => (location.hash = x), h);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.locator('[role="status"]')).toHaveCount(0);
-      const text = await page.locator('body').innerText();
+      // an endpoint a page names is the server's path, not text
+      const text = (await page.locator('body').innerText()).replace(/\b(GET|PUT|POST|PATCH|DELETE) \/\S+/g, '');
       expect(english.filter((x) => wordIn(x, text)), h).toEqual([]);
     }
   });

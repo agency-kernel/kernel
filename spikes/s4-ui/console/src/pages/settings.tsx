@@ -1,8 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { Key, T } from '../i18n';
-import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
-import type { Draft } from '../draft';
+import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { Resourced } from './state';
 
 /** The chain, top to bottom: the declared default, then each level that sets its own value. */
@@ -50,11 +49,11 @@ const byOrder = (a: Explained, b: Explained) => (a.order ?? Number.MAX_SAFE_INTE
 
 type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void };
 
-export function SettingsPage({ v, t, tenant, locale, edit }: { v: Loaded<Explain>; t: T; tenant: string; locale: string; edit: Edit }) {
-  return <Resourced v={v} t={t}>{(d) => <Settings d={d} t={t} tenant={tenant} locale={locale} edit={edit} />}</Resourced>;
+export function SettingsPage({ v, t, edit }: { v: Loaded<Explain>; t: T; edit: Edit }) {
+  return <Resourced v={v} t={t}>{(d) => <Settings d={d} t={t} edit={edit} />}</Resourced>;
 }
 
-function Settings({ d, t, tenant, locale, edit }: { d: Explain; t: T; tenant: string; locale: string; edit: Edit }) {
+function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
   const [q, setQ] = useState('');
   const [onlyChanged, setOnlyChanged] = useState(false);
   // areas in the registry's order; a key the registry does not place goes last, under "Other"
@@ -69,14 +68,9 @@ function Settings({ d, t, tenant, locale, edit }: { d: Explain; t: T; tenant: st
   const match = (s: Explained) =>
     (!q || `${s.label} ${s.key} ${s.help ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!onlyChanged || isSet(tenantValue(s)));
   const shown = d.items.filter((s) => match(s) && (q || groupOf(s) === group)).sort(byOrder);
-  const n = Object.keys(edit.draft).length;
-  const plural = new Intl.PluralRules(locale).select(n) === 'one' ? 'settings.draft.one' : 'settings.draft.many';
   return (
     <div className="settings">
       <div className="toolbar">
-        <a className={`btn ${n ? 'primary' : 'quiet'}`} href={agencyHash(tenant, 'publish')} data-testid="draft-counter">
-          {n ? t(plural, { n }) : t('settings.draft.none')}
-        </a>
         <input
           type="search"
           className="search"
@@ -91,7 +85,7 @@ function Settings({ d, t, tenant, locale, edit }: { d: Explain; t: T; tenant: st
       </div>
       {!edit.connected && (
         <p className="card note" role="note" data-state="read-only">
-          {t('settings.read_only', { endpoint: 'GET /v1/config/draft' })}
+          {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
       <div className="settings-body">

@@ -1,5 +1,5 @@
 import type { Key, T } from '../i18n';
-import type { Draft } from '../draft';
+import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import type { Loaded } from '../source';
 import { Resourced } from './state';
 
@@ -51,7 +51,7 @@ function Modules({ d, t, edit }: { d: ModulesConfig; t: T; edit: Edit }) {
     <div className="modules">
       {disabled && (
         <p className="card note" role="note" data-state="read-only">
-          {t('settings.read_only', { endpoint: 'GET /v1/config/draft' })}
+          {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
       <div className="module-grid">

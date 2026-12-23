@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { T } from '../i18n';
-import type { Draft } from '../draft';
+import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import { failingSchemes, type ThemeConfig } from '../theme-model';
@@ -13,7 +13,7 @@ import { draftOverlay, THEME_DRAFT } from './theme';
 
 /** `GET /v1/config/versions` (fixtures/README.md). */
 export type Versions = { live: number; items: { version: number; by: string; at: string; reason: string; changes: number; scheduled?: string; zone?: string }[] };
-type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void };
+type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void; out: readonly string[]; setOut: (keys: readonly string[]) => void };
 export type Sources = { settings: Loaded<Explain>; theme: Loaded<ThemeConfig>; modules: Loaded<ModulesConfig>; messages: Loaded<MessagesConfig> };
 
 const ok = <D,>(v: Loaded<D>): D | null => (v.state === 'ok' ? v.data : null);
@@ -21,7 +21,7 @@ const show = (v: unknown) => (Array.isArray(v) ? v.join(', ') || '—' : v === n
 const LIST_KEYS = ['modules.enabled', 'automations.paused', 'automations.shadow'] as const;
 
 /** One draft entry as a diff row: what it changes, its live value and the value after publish. */
-type Row = { key: string; label: string; detail: string; now: string; after: string; link?: string };
+type Row = { key: string; label: string; detail: string; now: string; after: string; link?: string; big?: boolean };
 
 function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
   const explain = ok(s.settings);
@@ -50,7 +50,9 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
     }
     if ((LIST_KEYS as readonly string[]).includes(key) && modules) {
       const now = key === 'modules.enabled' ? modules.enabled.tenant ?? modules.enabled.pack : key === 'automations.paused' ? modules.paused.tenant : modules.shadow.tenant;
-      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(now), after: show(value), link: agencyHash(tenant, 'modules') };
+      // a module turned off takes its pages away from all staff: a big change
+      const off = key === 'modules.enabled' && Array.isArray(now) && Array.isArray(value) && now.some((m) => !value.includes(m));
+      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(now), after: show(value), link: agencyHash(tenant, 'modules'), big: off };
     }
     const e = explain?.items.find((x) => x.key === key);
     const inherited = e ? inheritedValue(e) : undefined;
@@ -62,6 +64,7 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       now: show(e ? e.value : undefined),
       after: value === null ? t('publish.inherited_value', { value: show(inherited) }) : show(value),
       link: agencyHash(tenant, 'settings'),
+      big: e?.risk === 'high',
     };
   });
 }
@@ -122,11 +125,15 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [at, setAt] = useState('');
   const [done, setDone] = useState<{ version: number; previous: number; scheduled?: string; zone?: string } | null>(null);
-  const diff = useMemo(() => rows(edit.draft, s, t, tenant), [edit.draft, s, t, tenant]);
-  const results = useMemo(() => checks(edit.draft, s, t), [edit.draft, s, t]);
+  // changes left out of this publish stay in the draft, kept for later; only the rest is checked and published
+  const { out, setOut } = edit;
+  const left = out.filter((k) => k in edit.draft);
+  const included = useMemo<Draft>(() => Object.fromEntries(Object.entries(edit.draft).filter(([k]) => !out.includes(k))), [edit.draft, out]);
+  const diff = useMemo(() => rows(included, s, t, tenant), [included, s, t, tenant]);
+  const results = useMemo(() => checks(included, s, t), [included, s, t]);
   // a schedule is the tenant's wall time: the zone it will have once this publishes (the drafted one, the inherited
   // one after a drafted reset, else the live one); unknown while settings have not loaded, and then no schedule
-  const zone = tenantZone(edit.draft, ok(s.settings));
+  const zone = tenantZone(included, ok(s.settings));
   const shownZone = zone ?? 'UTC';
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: shownZone });
   const when_ = (iso: string) => `${date.format(new Date(iso))} ${shownZone}`;
@@ -150,6 +157,8 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
     add(reason.trim(), diff.length, when === 'later' ? scheduled ?? undefined : undefined);
     for (const r of diff) edit.set(r.key, undefined);
     setReason('');
+    // what was left out is now the next draft
+    setOut([]);
   };
   const restore = (version: number) => add(t('publish.restore_reason', { version }), 0);
   return (
@@ -166,7 +175,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
       )}
       {!edit.connected && (
         <p className="card note" role="note" data-state="read-only">
-          {t('settings.read_only', { endpoint: 'GET /v1/config/draft' })}
+          {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
       <div className="publish-body">
@@ -188,13 +197,14 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
                     <th scope="col">{t('publish.col.now')}</th>
                     <th scope="col">{t('publish.col.after')}</th>
                     <th scope="col">{t('publish.col.by')}</th>
-                    <th scope="col"><span className="sr-only">{t('publish.drop')}</span></th>
+                    <th scope="col"><span className="sr-only">{t('publish.leave_out')}</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {diff.map((r) => (
-                    <tr key={r.key} data-key={r.key}>
+                    <tr key={r.key} data-key={r.key} className={r.big ? 'big' : undefined}>
                       <th scope="row">
+                        {r.big && <span className="tag big">{t('publish.big')}</span>}
                         {r.link ? <a href={r.link}>{r.label}</a> : r.label}
                         <br />
                         <code className="key">{r.detail}</code>
@@ -203,8 +213,8 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
                       <td className="val"><b>{r.after}</b></td>
                       <td>{t('publish.you')}</td>
                       <td>
-                        <button type="button" className="link" onClick={() => edit.set(r.key, undefined)} aria-label={t('publish.drop_one', { label: r.label })}>
-                          {t('publish.drop')}
+                        <button type="button" className="link" onClick={() => setOut([...out, r.key])} aria-label={t('publish.leave_out_one', { label: r.label })}>
+                          {t('publish.leave_out')}
                         </button>
                       </td>
                     </tr>
@@ -213,6 +223,14 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               </table>
             ) : (
               <p className="empty">{t('publish.empty')}</p>
+            )}
+            {left.length > 0 && (
+              <p className="left-out" role="status">
+                {left.length === 1 ? t('publish.left_out.one') : t('publish.left_out.many', { n: left.length })}{' '}
+                <button type="button" className="link" onClick={() => setOut([])}>
+                  {t('publish.put_back')}
+                </button>
+              </p>
             )}
           </div>
           <div className="card checklist">
