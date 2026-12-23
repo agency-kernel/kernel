@@ -6,3 +6,31 @@
 .video-call [data-result='denied'], .video-call [data-result='no_device'], .video-call [data-result='busy'], .video-call [data-result='failed'] { color: var(--color-status-danger); }
 .video-call .vc-note { color: var(--color-text-muted); }
 .video-call .vc-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-top: var(--space-4); }
+/* The call dock (k-call-shell): over the call page's place, or a small window on any other page. */
+.vc-place { position: relative; }
+.vc-dock {
+  z-index: 15; background: var(--color-surface-base); color: var(--color-text-default);
+  /* the dock lies beside the app root, so it takes the app's type and colour scheme itself */
+  font-family: var(--font-family-body); font-size: var(--font-size-body); line-height: var(--font-lineHeight-body);
+}
+.vc-dock[data-scheme='dark'] { color-scheme: dark; }
+.vc-dock[data-scheme='light'], .vc-dock[data-scheme='high-contrast'] { color-scheme: light; }
+/* below drawers (20) and the search dialog (30): a modal over the page is over the call window too; the bottom tabs
+   (16) lie over the full-size call, so the navigation is never covered */
+.vc-dock[data-call-dock='mini'] {
+  --vc-mini-bottom: var(--space-4);
+  position: fixed; right: var(--space-4); bottom: var(--vc-mini-bottom); width: min(20rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3); border-radius: var(--radius-card); box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.25);
+  /* never taller than the space above its bottom: "Back to the call" and Leave stay on screen, the cameras scroll */
+  display: flex; flex-direction: column; max-height: calc(100vh - var(--vc-mini-bottom) - var(--space-4));
+}
+.vc-dock[data-call-dock='mini'][data-pattern='bottom-tabs'] { --vc-mini-bottom: 140px; } /* above the bottom tabs, as the toasts */
+.vc-dock[data-call-dock='mini'] .vc-live { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.vc-dock[data-call-dock='mini'] .vc-grid { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.vc-dock[data-call-dock='mini'] .vc-dock-bar, .vc-dock[data-call-dock='mini'] .vc-actions { flex: none; }
+.vc-dock[data-call-dock='mini'] .vc-grid video { width: 100%; }
+.vc-dock[data-call-dock='mini'] .vc-grid video[data-own] { display: none; }
+.vc-dock .vc-grid { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vc-dock .vc-grid video { width: 16rem; max-width: 100%; border-radius: var(--radius-card); }
+.vc-dock .vc-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-3); }
+.vc-dock .vc-dock-bar { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }

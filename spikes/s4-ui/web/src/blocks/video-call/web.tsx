@@ -2,20 +2,41 @@
 // microphone level meter, each device asked separately so one refusal still tests the other; the streams never leave
 // the browser and are stopped before joining (the room needs the devices) and when the page goes. Then the join
 // button, only with a room the join route gave and the block's hosts allow: a room link opens in its own window
-// (`noopener`: it cannot reach this page), a LiveKit room is joined in the page with the person's own token
-// (`live.tsx`). After leaving, the report prompt.
-import { useEffect, useReducer, useRef, useState } from 'react';
+// (`noopener`: it cannot reach this page), a LiveKit room is joined with the person's own token: the tab's call shell
+// holds it (`shell.ts`, `dock.tsx`), so the call stays up in a small window on other pages, and opening this page again
+// shows it here at full size. After leaving, the report prompt.
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { RecordsApi } from '@s4/runtime';
 import { evalArgs } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { deviceResult, HEARD_LEVEL, levelOf, liveRoom, roomLink, START, step, type DeviceResult, type LiveRoom } from './logic.ts';
-import { LiveCall } from './live.tsx';
+import { callShell } from './shell.ts';
 import './styles.css';
 
 export function VideoCall({ node, ctx }: NodeProps) {
+  // one call page per join: going straight from one session's call page to another's starts afresh, so a room
+  // asked for one session is never filed under the other
+  return <CallPage key={callKey(node.props, ctx)} node={node} ctx={ctx} />;
+}
+
+function CallPage({ node, ctx }: NodeProps) {
   const p = node.props;
-  const [s, dispatch] = useReducer(step, START);
   const room = useRoom(p, ctx);
+  const key = callKey(p, ctx);
+  // this page's own call still under way (the person went to another page and came back): show it, no test again
+  const [s, dispatch] = useReducer(step, START, (st) => (callShell.current()?.key === key ? { ...st, phase: 'in_call' as const } : st));
+  const call = useSyncExternalStore(callShell.subscribe, callShell.current, callShell.current);
+  const mine = call?.key === key;
+  // the person left from the small window, or another call replaced this one: the call is over here too
+  const wasMine = useRef(mine);
+  useEffect(() => {
+    if (wasMine.current && !mine) dispatch({ kind: 'hang_up' });
+    wasMine.current = mine;
+  }, [mine]);
+  useEffect(() => {
+    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, key, home: window.location.hash, s: ctx.s });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.phase, room?.live?.token, key]);
   const link = room && room.link;
   const title: string = p.title ?? ctx.s('video.title', 'Video call');
   const join = () => {
@@ -43,8 +64,8 @@ export function VideoCall({ node, ctx }: NodeProps) {
           )}
         </div>
       )}
-      {s.phase === 'in_call' && room?.live && <LiveCall room={room.live} ctx={ctx} onLeft={() => dispatch({ kind: 'hang_up' })} />}
-      {s.phase === 'in_call' && !room?.live && (
+      {s.phase === 'in_call' && (room?.live || mine) && <CallPlace />}
+      {s.phase === 'in_call' && room?.link && (
         <div className="vc-actions">
           <p role="status">{ctx.s('video.in_call', 'The call is in its own window.')}</p>
           <button type="button" className="primary" onClick={() => dispatch({ kind: 'hang_up' })}>
@@ -72,6 +93,21 @@ export function VideoCall({ node, ctx }: NodeProps) {
       )}
     </section>
   );
+}
+
+/** The join this page's call comes from: the same call page opened again finds its call by it. */
+function callKey(p: any, ctx: RenderCtx): string {
+  return JSON.stringify([p.join?.call ?? '', evalArgs(p.join?.args, ctx.scope)]);
+}
+
+/** The call page's place for the full-size call: the app frame's call dock lies over it while it is shown. */
+function CallPlace() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    callShell.setSlot(ref.current);
+    return () => callShell.setSlot(null);
+  }, []);
+  return <div className="vc-place" ref={ref} data-call-place />;
 }
 
 /** The room to join: a link to open or a LiveKit room to join in the page; undefined while the join route has not
