@@ -469,6 +469,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.messaging.rate_limit_per_hour
+  # Most people one message step may reach for one record; a step that would reach more is refused whole.
+  - key: messaging.recipients_max
+    owner: kernel
+    type: int
+    default: 200
+    min: 1
+    max: 2000
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.recipients_max
   # Send attempts before a delivery is dead.
   - key: messaging.max_attempts
     owner: kernel

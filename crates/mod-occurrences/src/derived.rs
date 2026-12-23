@@ -429,7 +429,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         // job (a retry, a second scheduler) writes nothing new and sends nothing new (GM2).
         let mut writes = vec![];
         for n in &t.notify {
-            let Some(to) = read::opt_uuid(&r, &n.to)? else {
+            // A timer's step names one Party (the loader refuses `recipients` here).
+            let Some(field) = &n.to else { continue };
+            let Some(to) = read::opt_uuid(&r, field)? else {
                 continue;
             };
             let mut params = serde_json::Map::new();

@@ -3565,6 +3565,43 @@ fn a_relation_key_is_no_internal_field() {
     );
 }
 
+/// A message step names its recipients by fields, entities and roles the pack declares, none of them internal, in
+/// one way only; a blueprint timer's step has one Party (`to`).
+#[test]
+fn message_recipients_resolve_in_the_pack() {
+    const TO: &str = "          to: beneficiary_id\n";
+    let refuse = |line: &str, needle: &str| refused(AUTO, TO, line, needle);
+    let sets = |sets: &str, needle: &str| {
+        refuse(&format!("          recipients: [{sets}]\n"), needle);
+    };
+    refuse("", "names nobody");
+    refuse(
+        "          to: title\n",
+        "title of occurrence is Text, not Uuid",
+    );
+    refuse(
+        "          to: beneficiary_id\n          recipients: [{ field: provider_id }]\n",
+        "gives both to and recipients",
+    );
+    sets(
+        "{ field: teacher_id }",
+        "occurrence has no field teacher_id",
+    );
+    sets("{ guardians_of: title }", "title of occurrence is Text");
+    refused(
+        AUTO,
+        "          to: author_id\n",
+        "          recipients: [{ guardians_of: author_id }]\n",
+        "author_id of report_section is internal",
+    );
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "to: provider_id",
+        "recipients: [{ field: provider_id }]",
+        "a timer's step says to, not recipients",
+    );
+}
+
 /// ADR 004 field masks: an automation's run entry is on its record's trail, read by anyone who sees the record. A
 /// run that follows an internal field is refused at load; the pack's overdue reminder, keyed by the section's
 /// `due_at` (not internal) and reading only its status, loads.

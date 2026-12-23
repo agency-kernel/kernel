@@ -13,6 +13,7 @@
 //!   provider, once in effect).
 mod dispatch;
 pub(crate) mod policy;
+mod recipient_sets;
 mod recipients;
 
 use std::collections::BTreeMap;
@@ -53,6 +54,8 @@ pub(crate) struct StepDecl {
     pub entity: String,
     /// Its table (the catalog's key).
     pub table: String,
+    /// The people it reaches, worked out from the record when an automation queues it.
+    pub recipients: Vec<recipient_sets::Source>,
 }
 
 /// The pack's messaging declarations, compiled once per manifest.
@@ -89,6 +92,7 @@ impl Declarations {
                         payload: s.payload_types(),
                         entity: s.blueprint.entity.clone(),
                         table: s.blueprint.table.clone(),
+                        recipients: recipient_sets::sources(s.notify),
                     },
                 )
             })

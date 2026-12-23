@@ -66,7 +66,25 @@ table) and ask the adapter that sent it (`Channels::lookup`, by idempotency key)
 not found → `pending` and sent again with the same key; still unknown → `unknown` after the backoff, dead after the
 cap. Adapters without a status API answer "still unknown" by default.
 
-## Recipients (`kernel/src/messaging/recipients.rs`)
+## Who a step reaches (`kernel/src/messaging/recipient_sets.rs`)
+
+A step names one Party (`to: <uuid field>`) or, in an automation, several sets:
+
+```yaml
+recipients:
+  - field: provider_id                       # what `to` does
+  - guardians_of: beneficiary_id             # every guardian, whether or not the Party can be reached
+```
+
+The sets are worked out when the message is queued, in the transaction of its cause, read as the kernel inside the
+tenant. An empty field gives nobody. Each person gets one row per step, whatever number of sets name them. A step that
+would reach more than `messaging.recipients_max` people (default 200, 1 to 2000, an agency sets its own) is refused with
+`messaging.too_many_recipients` and reaches nobody; the job is a dead letter.
+
+Load refuses a set whose field the pack does not declare or that reads an internal field (only the Party in `to` or
+`field` may be one). A blueprint timer's step says `to`.
+
+## Where they are reached (`kernel/src/messaging/recipients.rs`)
 
 Resolved at dispatch time from the kernel table `contact_points` (party, channel, value, verified, purposes,
 preferred, opted_out). No address is stored in the outbox, and login identifiers are never read

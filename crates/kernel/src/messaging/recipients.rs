@@ -17,6 +17,7 @@ use crate::{Kernel, KernelError};
 use super::CONTACT_POINTS;
 
 /// Guardians of a Party: members whose `children` (legal authority, the core `memberships` contract) list it.
+/// The one query that chooses guardians: k-access-end adds "the membership is live" here.
 pub(crate) const GUARDIANS: &str = "SELECT actor_id FROM memberships WHERE tenant_id = $1 AND children @> $2 \
      GROUP BY actor_id ORDER BY actor_id LIMIT $3";
 
