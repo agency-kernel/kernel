@@ -295,7 +295,18 @@ async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
         }
         // B's admin only ever reaches B: B's own document, never A's value or version.
         let (st, d) = w.call(method, path, &b_admin, body.clone()).await;
-        if method == "GET" && path.starts_with("/v1/settings/access") {
+        if method == "GET" && path == "/v1/settings/secrets" {
+            // The secrets list has no version; no secret reads as set (its walls: tests/settings_secrets.rs).
+            assert_eq!(st, 200, "{d}");
+            assert!(
+                d["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|i| i["set"] == false),
+                "{d}"
+            );
+        } else if method == "GET" && path.starts_with("/v1/settings/access") {
             // Roles and access (tests/settings_access.rs) carries no value: B's own answer, or the check's 422
             // for a query that names nothing.
             assert!(

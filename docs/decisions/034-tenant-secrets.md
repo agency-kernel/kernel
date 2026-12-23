@@ -46,7 +46,9 @@ leak a paying customer's account. This is tier 1 (identity, tenancy, integrity):
    `SecretValue` type with no `Serialize`, no `Display`, a redacted `Debug`, and no `Clone`; it cannot be put in a
    record, a response, an outbox event or a log line by accident. An outbox event carries the secret's name, never
    its value; the adapter resolves it at delivery. A tenant's secret is opened only for that tenant's own sends
-   (the session's tenant binds the read and the associated data binds the row).
+   (the session's tenant binds the read and the associated data binds the row). Adapters depend on `kernel-api`
+   only, so they read through the port `kernel_api::secrets::Secrets` (`secret_for(ctx, name)`, ADR 010), which the
+   kernel implements; the tenant is the context's, never an argument, and the port is not a module capability.
 6. **Audited without the value.** Set, replace and delete each write a change row with the name, the new version,
    who and when, and the secret marker `{"secret": true}` for from and to (ADR 029 item 4). A failed open (wrong
    key, a row tampered with) is logged with the name and the key id only, and the adapter reads as failing.

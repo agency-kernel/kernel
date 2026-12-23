@@ -61,6 +61,7 @@ struct W {
 /// A tenant with a network and one site under it, a coordinator (the pack's admin role) over the network, one
 /// over the site only (Cedar `edit`, not tenant-wide), a tutor and a parent.
 struct T {
+    tenant: TenantId,
     boss: RequestCtx,
     admin: String,
     site_admin: String,
@@ -109,6 +110,7 @@ impl W {
         }
         let tok = |a: ActorId| self.s.auth.issue(tenant, a, 3600).unwrap();
         T {
+            tenant,
             boss: RequestCtx::user(tenant, actors[0]),
             admin: tok(actors[0]),
             site_admin: tok(actors[1]),
@@ -445,6 +447,7 @@ async fn only_a_tenant_wide_admin_writes_the_draft() {
 async fn a_secret_value_never_reaches_a_draft_or_a_version() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;
+    // A secret key's value is set only in the secret store (ADR 034): a draft never takes one.
     let (st, d) = w
         .call(
             "PUT",
@@ -453,6 +456,19 @@ async fn a_secret_value_never_reaches_a_draft_or_a_version() {
             Some(json!({ "base_version": 0, "changes": { SECRET_KEY: SECRET_VALUE } })),
         )
         .await;
+    assert_eq!(
+        (st, d["code"].as_str()),
+        (422, Some("settings.secret_key")),
+        "A DRAFT TOOK A SECRET KEY: {d}"
+    );
+    // A draft written before that (or by hand) still never shows its value: it is put there directly.
+    w.db.exec(&format!(
+        "INSERT INTO config_drafts (tenant_id, id, base_version, changes) VALUES ('{}', '{}', 0, '{{\"{SECRET_KEY}\": \"{SECRET_VALUE}\"}}')",
+        t.tenant.0,
+        Uuid::new_v4()
+    ))
+    .await;
+    let (st, d) = w.call("GET", DRAFT, &t.admin, None).await;
     assert_eq!(st, 200, "{d}");
     assert_eq!(
         d["draft"]["changes"][SECRET_KEY],
@@ -464,6 +480,7 @@ async fn a_secret_value_never_reaches_a_draft_or_a_version() {
         !d.to_string().contains(SECRET_VALUE),
         "SECRET VALUE IN THE DRAFT: {d}"
     );
+    // Publish checks the changes again: a secret key in a draft is refused there too, and nothing is written.
     let (st, d) = w
         .call(
             "POST",
@@ -472,7 +489,19 @@ async fn a_secret_value_never_reaches_a_draft_or_a_version() {
             Some(json!({ "reason": "r" })),
         )
         .await;
-    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        (st, d["code"].as_str()),
+        (422, Some("settings.secret_key")),
+        "A DRAFT WITH A SECRET KEY PUBLISHED: {d}"
+    );
+    // A version written before that rule still never shows the value: it is put there directly.
+    w.db.exec(&format!(
+        "INSERT INTO config_snapshots (tenant_id, id, version, overlay, reason, published_by, published_at) VALUES ('{}', '{}', 1, '{{\"{SECRET_KEY}\": \"{SECRET_VALUE}\"}}', 'r', '{}', now())",
+        t.tenant.0,
+        Uuid::new_v4(),
+        Uuid::new_v4()
+    ))
+    .await;
     let (_, h) = w.call("GET", "/v1/settings/versions", &t.admin, None).await;
     assert_eq!(
         h["items"][0]["overlay"][SECRET_KEY],
@@ -483,7 +512,4 @@ async fn a_secret_value_never_reaches_a_draft_or_a_version() {
         !h.to_string().contains(SECRET_VALUE),
         "SECRET VALUE IN THE HISTORY: {h}"
     );
-    // Stored, so a restore brings it back.
-    let (_, doc) = w.call("GET", "/v1/settings", &t.admin, None).await;
-    assert_eq!(doc["version"], json!(1));
 }

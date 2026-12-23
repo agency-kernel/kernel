@@ -95,6 +95,7 @@ impl Kernel {
             config: None,
             limits: Limits::declared(),
             tenant_policies: RwLock::new(HashMap::new()),
+            secrets: None,
         })
     }
 
@@ -122,6 +123,12 @@ impl Kernel {
                 .map(|b| (b.entity.clone(), b.table.clone()))
                 .collect(),
         });
+        self
+    }
+
+    /// The deployment's secret keys (ADR 034): tenant secrets are stored and opened only with them.
+    pub fn with_secrets(mut self, keys: crate::secrets::Keyring) -> Self {
+        self.secrets = Some(Arc::new(keys));
         self
     }
 

@@ -126,5 +126,6 @@ registry.help.screens.label_max_length: "Le plus long texte qu'un client peut do
 registry.help.screens.overlay_max_bytes: "Le plus grand document de personnalisation des écrans qu'un client peut enregistrer, en octets."
 registry.help.screens.overlay_max_labels: "Le nombre maximal de textes d'écran qu'un client peut remplacer, toutes langues comprises."
 registry.help.screens.overlay_max_nodes: "Le nombre maximal d'éléments d'écran (listes, formulaires, panneaux) qu'un client peut personnaliser."
+registry.help.secrets.value_max_bytes: "La plus longue valeur d'un secret de fournisseur (clé d'API, mot de passe, jeton) qu'un client peut enregistrer."
 registry.help.views.name_max_length: "Le plus long nom d'une vue enregistrée."
 registry.help.views.read_max: "Le nombre maximal de vues enregistrées qu'une liste propose à une personne."

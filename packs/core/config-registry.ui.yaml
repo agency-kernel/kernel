@@ -82,6 +82,7 @@ keys:
   access.role_order: { group: access, order: 20, risk: high, help: registry.help.access.role_order }
   access.children_roles: { group: access, order: 30, risk: high, help: registry.help.access.children_roles }
   test_api.roles: { group: access, order: 40, risk: high, help: registry.help.test_api.roles }
+  secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes }
   api.page_size_max: { group: lists, order: 10, risk: low, help: registry.help.api.page_size_max }
   records.export_max_rows: { group: lists, order: 20, risk: medium, help: registry.help.records.export_max_rows }
   records.membership_children_max: { group: lists, order: 30, risk: low, help: registry.help.records.membership_children_max }

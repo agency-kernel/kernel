@@ -49,6 +49,7 @@ mod records;
 mod refs;
 mod replay;
 pub mod schema;
+pub mod secrets;
 mod self_edit;
 mod session;
 mod settings;
@@ -111,6 +112,8 @@ pub struct Kernel {
     config: Option<ConfigSource>,
     limits: Limits,
     tenant_policies: RwLock<HashMap<TenantId, (i64, Arc<AccessEngine>)>>,
+    /// The deployment's secret keys (ADR 034); `None`: no tenant secret is stored or opened.
+    secrets: Option<Arc<secrets::Keyring>>,
 }
 
 #[cfg(test)]

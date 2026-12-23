@@ -65,3 +65,12 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::settings::a_dry_run_answers_the_would_be_document_and_writes_nothing
     fails_with: "thread 'tests::settings::a_dry_run_answers_the_would_be_document_and_writes_nothing' .*panicked"
     needs: [db]
+
+  - id: settings-refuses-secret-keys
+    rule: ADR034
+    file: crates/kernel/src/settings.rs
+    search: "        if d.secret {\n            return Ok(Some(Reason::new(\"settings.secret_key\").with(\"key\", key)));\n        }"
+    replace: "        let _ = d.secret;"
+    run: cargo test -p server --all-features --test settings_secrets only_a_tenant_wide_settings_editor_writes_a_declared_tenant_secret
+    fails_with: "THE SETTINGS WRITE TOOK A SECRET KEY"
+    needs: [db]

@@ -108,6 +108,16 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
     .with_manifest(m)
     .roles_from_tenant_data()
     .unwrap_or_else(|e| panic!("kernel: {e}"));
+    // Tenant secrets (ADR 034): sealed with the deployment's keys; unset, none is stored. Invalid keys stop start-up.
+    let kernel = match std::env::var("AP_SECRETS_KEYS")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        None => kernel,
+        Some(v) => kernel.with_secrets(
+            kernel::secrets::Keyring::parse(&v).unwrap_or_else(|e| exit(format!("secrets: {e}"))),
+        ),
+    };
     // A schedule's fan-out filter that does not check against its table stops start-up, not a firing; a
     // measure's too, not a dashboard.
     kernel

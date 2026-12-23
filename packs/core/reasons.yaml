@@ -86,6 +86,11 @@ reasons:
   # Agency settings (PATCH /v1/settings): a key a tenant may not set (unknown keys answer the same), and an int
   # value outside the effective bounds (a `ceiling` key's maximum is the platform value at most).
   - { code: config.not_tenant_scoped, status: 422, params: [key] }
+  - { code: secrets.not_configured, status: 409, params: [] }
+  - { code: secrets.unknown_name, status: 422, params: [name] }
+  - { code: secrets.not_secret, status: 422, params: [name] }
+  - { code: secrets.too_long, status: 422, params: [name, max] }
+  - { code: settings.secret_key, status: 422, params: [key] }
   - { code: config.out_of_range, status: 422, params: [key, min, max] }
   # Config drafts and versions (ADR 029): publish and restore need a reason; no draft to publish or discard; no
   # published version of that number.
