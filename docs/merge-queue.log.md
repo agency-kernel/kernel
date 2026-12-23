@@ -489,3 +489,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 12:52 | `approved/kresp/g-uik-4/7424333df268` | 1 | landed | in a batch of 8; main is now 0d094c5f97f4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51329851776 |
 | 2026-12-23 12:52 | `approved/kgap/mutate-zero-tests/e4342c983e12` | 1 | landed | in a batch of 8; main is now 0d094c5f97f4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51329851776 |
 | 2026-12-23 12:52 | `approved/boui/console-ux-plain-words/3c343adbb4b1` | 1 | landed | in a batch of 8; main is now 0d094c5f97f4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51329851776 |
+| 2026-12-23 12:52 | `approved/boui/bundle-2/1fefd687d00f` | 1 | landed | in a batch of 8; main is now 0d094c5f97f4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51329851776 |
