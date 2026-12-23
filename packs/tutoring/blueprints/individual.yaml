@@ -61,9 +61,14 @@ fields:
   # kernel computes (`engagement_ends_on`), with a target of hours.
   - { name: entered_on, type: date, nullable: true, label: field.individual.entered_on }
   - { name: exited_on, type: date, nullable: true, label: field.individual.exited_on }
+  # Why they left: an item of the agency's list, and a comment. Both internal and staff-only, so no label column
+  # shows the item (a label of an internal field would); a screen reads the list itself.
+  - { name: exit_reason_id, type: uuid, nullable: true, label: field.individual.exit_reason_id, ref: ref_item, ref_where: { kind: exit_reason } }
   - { name: exit_reason, type: text, nullable: true, label: field.individual.exit_reason, rules: { max_len: 500 } }
   - { name: engagement_starts_on, type: date, nullable: true, label: field.individual.engagement_starts_on }
   - { name: engagement_months, type: int, nullable: true, label: field.individual.engagement_months, rules: { min: 1, max: 24 } }
+  # An end agreed with the person instead of a length: it wins over the months (`engagement_ends_on`).
+  - { name: engagement_custom_end_on, type: date, nullable: true, label: field.individual.engagement_custom_end_on }
   - { name: hours_target, type: int, nullable: true, label: field.individual.hours_target, rules: { min: 0, max: 2000 } }
   # Onboarding: each step is the date it was done (a date set is the step done), so no flag can disagree with it.
   - { name: info_meeting_on, type: date, nullable: true, label: field.individual.info_meeting_on }
@@ -79,6 +84,29 @@ fields:
   - { name: profile_flags, type: json, nullable: true, label: field.individual.profile_flags, rules: { multiple: true, options: [minor, special_needs] } }
   - { name: support_kind, type: text, nullable: true, label: field.individual.support_kind, rules: { options: [individual, collective] } }
   - { name: programme_id, type: uuid, nullable: true, label: field.individual.programme_id, ref: programme }
+  # What the person answers when they join (k-person-profile-fields). The lists are the agency's own: reference items,
+  # saved by id, so a rename breaks no condition; a condition compares `situation_code` (ADR 035), never a label.
+  # Free text beside a list is its "Other": one or the other, never both (the rules). Read like the level and the
+  # programme: by the staff who see the person and by the person, never by a guardian (`access.summary`).
+  - { name: situation_id, type: uuid, nullable: true, label: field.individual.situation_id, ref: ref_item, ref_where: { kind: situation } }
+  - { name: employer_id, type: uuid, nullable: true, label: field.individual.employer_id, ref: ref_item, ref_where: { kind: employer } }
+  - { name: employer_other, type: text, nullable: true, label: field.individual.employer_other, rules: { min_len: 1, max_len: 120 } }
+  - { name: sector_id, type: uuid, nullable: true, label: field.individual.sector_id, ref: ref_item, ref_where: { kind: sector } }
+  # Where the person studies or works as a teacher, and the district, county or department it is in.
+  - { name: establishment_id, type: uuid, nullable: true, label: field.individual.establishment_id, ref: ref_item, ref_where: { kind: establishment } }
+  - { name: establishment_other, type: text, nullable: true, label: field.individual.establishment_other, rules: { min_len: 1, max_len: 120 } }
+  - { name: establishment_department, type: text, nullable: true, label: field.individual.establishment_department, rules: { max_len: 100 } }
+  - { name: curriculum_id, type: uuid, nullable: true, label: field.individual.curriculum_id, ref: ref_item, ref_where: { kind: curriculum } }
+  # The sites the person would like to go to, the first choice first: at most three, each once.
+  - { name: wish_site_ids, type: json, nullable: true, label: field.individual.wish_site_ids, ref: org_unit, rules: { multiple: true } }
+  # Someone else to call. Internal, like the person's own contacts: it names a third person.
+  - { name: second_contact_name, type: text, nullable: true, label: field.individual.second_contact_name, rules: { min_len: 1, max_len: 120 } }
+  - { name: second_contact_link, type: text, nullable: true, label: field.individual.second_contact_link, rules: { max_len: 80 } }
+  - { name: second_contact_email, type: text, nullable: true, label: field.individual.second_contact_email, rules: { max_len: 200, format: email } }
+  - { name: second_contact_phone, type: text, nullable: true, label: field.individual.second_contact_phone, rules: { max_len: 40 } }
+  # The partner organisation or sport club the person comes through (staff keep these: partners are staff-only).
+  - { name: partner_id, type: uuid, nullable: true, label: field.individual.partner_id, ref: partner, ref_where: { kind: partner } }
+  - { name: club_id, type: uuid, nullable: true, label: field.individual.club_id, ref: partner, ref_where: { kind: sport_club } }
 indexes:
   - { name: individuals_tenant_name, columns: [tenant_id, last_name, first_name] }
   - { name: individuals_tenant_site, columns: [tenant_id, site_id] }
@@ -89,9 +117,9 @@ indexes:
 shorten:
   - { field: last_name, with: [first_name], when: { kind: learner }, by: modes, values: person.surname_short_modes, letters: person.surname_letters, mixed: person.surname_mixed, refused: individual.mode_required }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, notes, level_id, profile_flags, support_kind, programme_id]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id]
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, notes, level_id, profile_flags, support_kind, programme_id]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id]
 # The onboarding step dates (ADR 032) are the onboarding module's to write, through its route: a step is done in
 # one unit of work with its fields, by whom the step allows (an acceptance only by the person), never set alone by
 # a generic create or update. The command moves no state (the blueprint has none).
@@ -139,6 +167,10 @@ rules:
   - { require: "record.managed_by == null || (record.managed_by != record.id && related.manager.kind == 'staff')", refused: individual.manager_not_staff, on_set: [managed_by] }
   # One leaves after one enters.
   - { require: "record.exited_on == null || record.entered_on == null || record.exited_on >= record.entered_on", refused: individual.exit_before_entry }
+  # A choice or its "Other", never both.
+  - { require: "record.employer_id == null || record.employer_other == null", refused: individual.other_with_choice, on_set: [employer_id, employer_other] }
+  - { require: "record.establishment_id == null || record.establishment_other == null", refused: individual.other_with_choice, on_set: [establishment_id, establishment_other] }
+  - { require: "record.wish_site_ids == null || size(record.wish_site_ids) <= 3", refused: individual.too_many_wishes, on_set: [wish_site_ids] }
   # Archive guards (G78). No one is archived with an open pair, nor a guardian whose child has one.
   - { require: "record.status != 'archived' || (related.pairs_given_active.size() == 0 && related.pairs_given_paused.size() == 0 && related.pairs_taken_active.size() == 0 && related.pairs_taken_paused.size() == 0)", refused: individual.archive_open_pair, on_set: [status] }
   - { require: "record.status != 'archived' || (related.children_pairs_active.size() == 0 && related.children_pairs_paused.size() == 0)", refused: individual.archive_open_pair, on_set: [status] }
@@ -148,10 +180,18 @@ read_model:
   labels:
     - { name: site_label, of: site_id, label: field.individual.site_label }
     - { name: managed_by_label, of: managed_by, label: field.individual.managed_by_label }
+    - { name: situation_label, of: situation_id, label: field.individual.situation_label }
+    - { name: situation_code, of: situation_id, field: code, type: text, label: field.individual.situation_code }
+    - { name: employer_label, of: employer_id, label: field.individual.employer_label }
+    - { name: sector_label, of: sector_id, label: field.individual.sector_label }
+    - { name: establishment_label, of: establishment_id, label: field.individual.establishment_label }
+    - { name: curriculum_label, of: curriculum_id, label: field.individual.curriculum_label }
+    - { name: partner_label, of: partner_id, label: field.individual.partner_label }
+    - { name: club_label, of: club_id, label: field.individual.club_label }
   computed:
     - { name: display_name, expr: "first_name + ' ' + last_name", label: field.individual.display_name }
-    # The engagement's end, from its start and length (G70).
-    - { name: engagement_ends_on, expr: "engagement_starts_on == null || engagement_months == null ? null : add_months(engagement_starts_on, engagement_months)", label: field.individual.engagement_ends_on }
+    # The engagement's end: the one agreed, else from its start and length (G70).
+    - { name: engagement_ends_on, expr: "engagement_custom_end_on != null ? engagement_custom_end_on : (engagement_starts_on == null || engagement_months == null ? null : add_months(engagement_starts_on, engagement_months))", label: field.individual.engagement_ends_on }
     # Onboarding steps done, out of five.
     - { name: onboarding_steps, expr: "(info_meeting_on != null ? 1 : 0) + (rules_accepted_on != null ? 1 : 0) + (record_validated_on != null ? 1 : 0) + (contract_signed_on != null ? 1 : 0) + (certificate_on != null ? 1 : 0)", label: field.individual.onboarding_steps }
     # The steps done as keys (G-PCA-5), for a `steps` cell: each key true once its date is set.
@@ -180,6 +220,7 @@ read_model:
   list_labels:
     - { name: subject_labels, of: subject_ids, label: field.individual.subject_labels }
     - { name: level_labels, of: level_ids, label: field.individual.level_labels }
+    - { name: wish_site_labels, of: wish_site_ids, label: field.individual.wish_site_labels }
   # Attendance rate (G-PCA2-1): present or late over recorded, a whole percent, null with none recorded.
   ratios:
     - { name: attendance_rate, of: attendance_present, over: attendance_recorded, label: field.individual.attendance_rate }
@@ -188,7 +229,7 @@ read_model:
     - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, partner_id, club_id]
   sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry]
   default_sort: last_name
 access:
@@ -200,13 +241,13 @@ access:
     status: { field: status, kind: string }
     # The user this person is (`actor_id`): the self profile reads the individual whose actor is the caller (G6).
     actor: { field: actor_id, ref: User }
-  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags]
+  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id]
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.
-  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }
+  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone] }
   # A guardian reads the same fields of each child they have legal authority for (f-guardian-child,
   # access/policies.d/individual.cedar `parent-children-contacts`), next to the child's summary. Never the notes,
-  # the exit reason or the profile flags, which stay with staff.
+  # the exit reason or the profile flags, which stay with staff, nor the second contact.
   guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }
   # The person changes their own first and last name and phone themself (G6 self edit, D49): where they may view the
   # row, may `self_update` it (the self-edit policies) and are its `actor`, acting as themself. Anything else, and

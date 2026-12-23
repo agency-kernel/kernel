@@ -5215,7 +5215,7 @@ fn a_count_through_a_list_names_a_uuid_list() {
 #[test]
 fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SV: &str = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }";
+    const SV: &str = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone] }";
     tutoring_with(IND, SV, SV).expect("the pack's self view loads");
     let refused = |to: &str, msg: &str, needle: &str| {
         let e = tutoring_with(IND, SV, to).expect_err(msg);

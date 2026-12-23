@@ -1,5 +1,6 @@
 # One generic taxonomy of the agency's reference data (back office D5): subjects, levels, specialties, activity types,
-# activities, sports, themes and event types are rows of one entity told apart by `kind`, so a new list is data, never a new
+# activities, sports, themes, event types and the answers of a person's profile (professional situations, employers,
+# activity sectors, establishments, curricula, exit reasons) are rows of one entity told apart by `kind`, so a new list is data, never a new
 # table or code. A row may sit under a parent of the same kind (a specialty under a broader one, an activity under
 # an activity type is a different kind and links by its own field, not by `parent_id`). Every member of the agency
 # reads the lists (pickers, filters, labels); managers keep them. A row is archived, never deleted: records that
@@ -12,7 +13,7 @@ generic_api: true
 display: "{label}"
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  - { name: kind, type: text, label: field.ref_item.kind, rules: { options: [subject, level, specialty, activity_type, activity, sport, theme, event_type] } }
+  - { name: kind, type: text, label: field.ref_item.kind, rules: { options: [subject, level, specialty, activity_type, activity, sport, theme, event_type, situation, employer, sector, establishment, curriculum, exit_reason] } }
   # A short stable key within its kind (imports and exports match on it); unique per kind.
   - { name: code, type: text, label: field.ref_item.code, rules: { min_len: 1, max_len: 40 } }
   - { name: label, type: text, label: field.ref_item.label, rules: { min_len: 1, max_len: 120 } }

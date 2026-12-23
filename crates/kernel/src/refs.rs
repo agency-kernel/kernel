@@ -210,6 +210,7 @@ impl Kernel {
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
+        held: Option<&Record>,
         fields: &Record,
     ) -> Result<(), KernelError> {
         for (f, target) in &t.refs {
@@ -242,17 +243,21 @@ impl Kernel {
                 ));
             }
         }
-        self.check_ref_lists(s, ctx, t, fields).await
+        self.check_ref_lists(s, ctx, t, held, fields).await
     }
 
     /// Every list of references being written (`refs`, G79): each id at most once (`field.repeated_option`), and
     /// each one a record the caller can see that holds the list's fixed values (`ref_where`, e.g. reference items of
     /// one kind); anything else is `field.ref_not_found`, the same answer as an id nobody holds. One query per list.
+    /// An id the record's list already holds (`held`) stays: a writer who reaches fewer records than who chose it
+    /// can reorder the list or add to it without losing the choice. They read that id in the record already: a write
+    /// of a field hidden from them is refused before this.
     async fn check_ref_lists(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
+        held: Option<&Record>,
         fields: &Record,
     ) -> Result<(), KernelError> {
         for (f, rl) in &t.ref_lists {
@@ -276,6 +281,10 @@ impl Kernel {
                     ));
                 }
                 ids.push(id);
+            }
+            if let Some(Value::Json(serde_json::Value::Array(kept))) = held.and_then(|h| h.get(*f))
+            {
+                ids.retain(|id| !kept.iter().any(|k| k.as_str() == Some(&id.to_string())));
             }
             if ids.is_empty() {
                 continue;

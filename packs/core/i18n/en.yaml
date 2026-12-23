@@ -159,6 +159,8 @@ reason.individual.name_too_short: "First and last names take at least two charac
 reason.individual.birth_date_out_of_range: "The birth date must be between 3 and 100 years ago"
 reason.individual.engagement_months_not_offered: "An engagement runs 3, 6 or 12 months"
 reason.individual.exit_before_entry: "The exit date cannot be before the entry date"
+reason.individual.other_with_choice: "Choose from the list or type another value, not both"
+reason.individual.too_many_wishes: "At most three preferred schools"
 reason.individual.manager_not_staff: "A person is followed by a member of staff other than themself"
 reason.individual.actor_not_member: "The user linked to a person must hold a membership at their site"
 reason.individual.archive_open_pair: "A person with an active or paused pair, or whose child has one, cannot be archived"

@@ -159,6 +159,8 @@ reason.individual.name_too_short: "Le prénom et le nom comptent au moins deux c
 reason.individual.birth_date_out_of_range: "La date de naissance doit être entre 3 et 100 ans en arrière"
 reason.individual.engagement_months_not_offered: "Un engagement dure 3, 6 ou 12 mois"
 reason.individual.exit_before_entry: "La date de sortie ne peut pas être avant la date d'entrée"
+reason.individual.other_with_choice: "Choisissez dans la liste ou saisissez une autre valeur, pas les deux"
+reason.individual.too_many_wishes: "Trois établissements souhaités au maximum"
 reason.individual.manager_not_staff: "Une personne est suivie par un membre de l'équipe autre qu'elle-même"
 reason.individual.actor_not_member: "L'utilisateur lié à une personne doit avoir un rattachement à son site"
 reason.individual.archive_open_pair: "Une personne qui a un binôme actif ou en pause, ou dont un enfant en a un, ne peut pas être archivée"

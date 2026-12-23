@@ -52,6 +52,20 @@ impl W {
     }
 }
 
+/// The child's second contact is a third person, and why a child left stays with the staff: a guardian reads neither.
+fn reads_no_third_person(r: &J) {
+    for f in [
+        "second_contact_name",
+        "second_contact_link",
+        "second_contact_email",
+        "second_contact_phone",
+        "exit_reason_id",
+    ] {
+        // Present and null: a field missing from the answer would prove nothing.
+        assert_eq!(r.get(f), Some(&J::Null), "NOT FOR A GUARDIAN: {f} in {r}");
+    }
+}
+
 /// A parent of one learner of a site, next to another learner; `remote`: the parent is also a remote coordinator,
 /// who reads every person in full but no internal field.
 async fn world(remote: bool) -> Option<W> {
@@ -79,9 +93,15 @@ async fn world(remote: bool) -> Option<W> {
          ('{t}', '{ci}', '{site}', 'Lea', 'Martin', 'learner', '{child}', '1 rue Neuve', 'Lyon', '2015-03-02', \
           'staff only', 20), \
          ('{t}', '{oi}', '{site}', 'Tom', 'Petit', 'learner', '{other}', '2 rue Vieille', 'Lyon', '2014-01-01', \
-          'staff only', 20);",
+          'staff only', 20);
+         INSERT INTO ref_items (tenant_id, id, kind, code, label, status) VALUES \
+         ('{t}', '{why}', 'exit_reason', 'moved', 'Moved away', 'active');
+         UPDATE individuals SET second_contact_name = 'Kim Second', second_contact_link = 'neighbour', \
+         second_contact_email = 'kim@example.test', second_contact_phone = '+33100000009', exit_reason_id = '{why}' \
+         WHERE id = '{ci}';",
         Uuid::now_v7(),
-        Uuid::now_v7()
+        Uuid::now_v7(),
+        why = Uuid::new_v4()
     ))
     .await;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -139,6 +159,7 @@ async fn a_parent_reads_their_childs_contacts_and_nothing_staff_only() {
         (&J::Null, &J::Null),
         "a guardian reads no count of their child outside the summary, guardian fields or not: {r}"
     );
+    reads_no_third_person(r);
     // Another learner of the same site: not theirs, nothing to read.
     let (st, _) = w.get(format!("/v1/records/individual/{oi}")).await;
     assert_eq!(
@@ -171,6 +192,7 @@ async fn a_guardian_who_reads_records_in_full_reads_only_their_childs_contacts()
         (Some("1 rue Neuve"), Some(20), &J::Null),
         "a guardian reading in full sees their child's contacts, never the notes: {r}"
     );
+    reads_no_third_person(r);
     assert_eq!(
         w.addresses().await,
         vec![J::from("1 rue Neuve"), J::Null],

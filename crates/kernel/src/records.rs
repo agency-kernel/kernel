@@ -428,7 +428,7 @@ impl Kernel {
         if r == Residual::Never {
             return Err(KernelError::Forbidden);
         }
-        self.check_refs(s, ctx, t, &fields).await?;
+        self.check_refs(s, ctx, t, None, &fields).await?;
         // The tenant's own values the row is stamped with (`create.from_settings`), never the client's.
         self.stamp_settings(&s.tx, ctx.tenant, t, &mut fields)
             .await?;
@@ -625,7 +625,7 @@ impl Kernel {
                     .with("state", st.as_str()),
             ));
         }
-        self.check_refs(s, ctx, t, &fields).await?;
+        self.check_refs(s, ctx, t, Some(&cur), &fields).await?;
         let mut change = (None, None);
         if let Some(lc) = &t.lifecycle
             && let Some(v) = fields.get(&lc.field)
