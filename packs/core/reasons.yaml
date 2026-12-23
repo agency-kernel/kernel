@@ -327,3 +327,15 @@ reasons:
   - { code: ui.overlay.unknown_id, status: 422, params: [path] }
   - { code: ui.overlay.root_hidden, status: 422, params: [page] }
   - { code: ui.overlay.required_hidden, status: 422, params: [page, node, field] }
+  # Pack upgrade dry run (bo-packs-versions): what a candidate pack would do to one tenant's stored changes. `level`
+  # is tenant, unit (with `unit`) or unpublished (the open draft); `cause` names the check the candidate fails.
+  - { code: upgrade.key_removed, status: 422, params: [key, level, unit] }
+  - { code: upgrade.not_settable, status: 422, params: [key, level, unit] }
+  - { code: upgrade.now_secret, status: 422, params: [key, level, unit] }
+  - { code: upgrade.out_of_range, status: 422, params: [key, level, unit, min, max] }
+  - { code: upgrade.value_refused, status: 422, params: [key, level, unit, cause] }
+  - { code: upgrade.default_changed, status: 422, params: [key, from, to] }
+  - { code: upgrade.targeted_changed, status: 422, params: [key] }
+  - { code: upgrade.overlay_stale, status: 422, params: [path] }
+  - { code: upgrade.overlay_refused, status: 422, params: [cause, params] }
+  - { code: upgrade.not_an_export, status: 422, params: [format, overlay] }

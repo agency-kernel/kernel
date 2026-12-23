@@ -37,6 +37,7 @@ pub mod messaging;
 pub mod migrate;
 mod modules;
 mod org_scope;
+pub mod pack_upgrade;
 pub mod placement;
 mod policies;
 mod principal;
