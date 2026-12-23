@@ -17,6 +17,7 @@ pub mod modules;
 pub mod onboarding;
 mod pack_files;
 pub mod packs;
+pub mod popups;
 mod read_model;
 mod recipients;
 pub mod registry_ui;
@@ -70,7 +71,7 @@ impl Manifest {
     /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
-    /// `packs/<pack>/onboarding.yaml`.
+    /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
         let mut pack: Option<PackFile> = None;
         let mut blueprints = BTreeMap::new();
@@ -89,6 +90,7 @@ impl Manifest {
         let mut matching = MatchingFile::default();
         let mut metrics = MetricsFile::default();
         let mut onboarding = OnboardingFile::default();
+        let mut popups = popups::PopupsFile::default();
         let mut targeting = targets::Sources::default();
         for (path, text) in &src.files {
             let parts: Vec<&str> = path.split('/').collect();
@@ -191,6 +193,12 @@ impl Manifest {
                         return Err(err(path, format!("format {}", onboarding.format)));
                     }
                 }
+                [_, _, "popups.yaml"] => {
+                    popups = yaml(path, text)?;
+                    if popups.format != popups::FORMAT {
+                        return Err(err(path, format!("format {}", popups.format)));
+                    }
+                }
                 // Read by the lock check (tests), not part of the manifest.
                 [_, _, "automations.lock"] => {}
                 [_, _, "targets.yaml"] | [_, _, "ui", ..] => {
@@ -263,11 +271,13 @@ impl Manifest {
             matching,
             metrics: metrics.metrics,
             onboarding,
+            popups,
         };
         let mut m = m;
         m.targets.values = validate::dimension_values(&m)?;
         validate::manifest(&m)?;
         i18n::check(&m)?;
+        popups::check(&m)?;
         if let Some(ui) = &m.registry_ui {
             registry_ui::check(ui, &m.registry, &m.labels)?;
         }

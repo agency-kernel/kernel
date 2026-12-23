@@ -45,6 +45,8 @@ pub struct Manifest {
     pub metrics: Vec<MetricDecl>,
     /// Onboarding journeys (`onboarding.yaml`, ADR 032).
     pub onboarding: OnboardingFile,
+    /// Popups (`popups.yaml`, ADR 036).
+    pub popups: crate::popups::PopupsFile,
 }
 
 #[derive(Debug, Clone, Deserialize)]

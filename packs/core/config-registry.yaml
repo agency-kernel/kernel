@@ -745,6 +745,33 @@ keys:
     min: 1
     max: 500
     label: config.forms.rules_max
+  - key: popups.condition_max_length
+    owner: kernel
+    type: int
+    default: 500
+    scopes: [pack]
+    consumers: [manifest]
+    min: 50
+    max: 2000
+    label: config.popups.condition_max_length
+  - key: popups.counts_max
+    owner: kernel
+    type: int
+    default: 3
+    scopes: [pack]
+    consumers: [manifest]
+    min: 1
+    max: 5
+    label: config.popups.counts_max
+  - key: popups.declared_max
+    owner: kernel
+    type: int
+    default: 100
+    scopes: [pack]
+    consumers: [manifest]
+    min: 1
+    max: 500
+    label: config.popups.declared_max
   - key: tenant.week_starts_on
     owner: kernel
     type: text

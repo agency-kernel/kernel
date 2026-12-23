@@ -1,0 +1,27 @@
+# Mutation checks of popups (lane K-FORM, ADR 036; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A popup's audience follows the client's word: anyone may ask to be shown it.
+  - id: kform-popup-load-target
+    rule: ADR-036-3
+    file: crates/manifest/src/popups.rs
+    search: ".find(|(d, _)| !matches!(d, Dimension::Audience | Dimension::Platform))"
+    replace: ".find(|_| false)"
+    run: cargo test -p manifest --lib popups_are_checked_at_load
+    fails_with: "platform: web -> org_unit: x"
+  # A blocking popup with no way out loads: the app stays covered.
+  - id: kform-popup-load-way-out
+    rule: ADR-036-7
+    file: crates/manifest/src/popups.rs
+    search: "        if !acknowledged && !resolved {"
+    replace: "        if false && !resolved {"
+    run: cargo test -p manifest --lib popups_are_checked_at_load
+    fails_with: "acknowledge: true, label -> close: true, label"
+  # A text names something the popup does not declare.
+  - id: kform-popup-load-text
+    rule: ADR-036-4
+    file: crates/manifest/src/popups.rs
+    search: "                check_text(m, p, t).map_err(at)?;\n"
+    replace: "                let _ = (check_text, t);\n"
+    run: cargo test -p manifest --lib popups_are_checked_at_load
+    fails_with: "POPUP TEXT"

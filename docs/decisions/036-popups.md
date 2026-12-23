@@ -56,7 +56,7 @@ count or a name the reader may not see.
    again, naming in `seen` what it closed at this moment, or an `every_time` popup would come straight back. `seen`
    only drops popups from the caller's own answer, and never a blocking one.
    The read writes nothing. Checks run cheapest first (dates, audience, marks, then `person`, then counts), and a
-   popup has at most three counts.
+   popup has at most `popups.counts_max` counts (3).
 6. **Closing is stored on the server, per person** (`popup_marks`: tenant, account, popup id, revision, shown, closed,
    snoozed until and how often, done), one row per revision:
    - `POST /v1/popups/{id}/shown | close | snooze | done`, each on the caller's own row only: the account is taken from
@@ -83,7 +83,8 @@ count or a name the reader may not see.
    the pack marks it `locked`. It cannot change a pack popup's audience or text (texts: ADR 030 labels). Ids of the
    two levels never meet: a tenant's are answered with the prefix `tenant.`.
 9. **Limits are declared keys** with a min and max (ADR 024): `popups.enabled` (a kill switch), `popups.live_max`,
-   `popups.banner_max`, `popups.text_max`, `popups.document_max_bytes`. A tenant can only lower them.
+   `popups.banner_max`, `popups.text_max`, `popups.document_max_bytes`, and for a pack's file `popups.declared_max`,
+   `popups.counts_max` and `popups.condition_max_length`. A tenant can only lower them.
 10. **The renderer** draws the answer with the shared overlay (focus in, Tab kept inside, Escape closes a popup that is
     not blocking, focus back to the opener, `aria-modal`, a labelled dialog); a banner is a polite live region. It
     waits while a form has unsaved input or another dialog is open, and asks at its three moments only, never on a
@@ -102,6 +103,8 @@ count or a name the reader may not see.
 
 - Two kernel tenant tables (`popups`, `popup_marks`) under forced RLS, one migration (`NEXT_popups.sql`), new routes and
   a contract change. `popup_marks` is personal data and follows the person's export and erasure.
+- A tenant's popup may name `people` (account ids): when erasure is designed, the draft, the live document and the
+  trail of its publishes need it too.
 - A kernel resource `Popup` in Cedar, whose owner is the caller, like `Inbox`; a pack that grants nothing has no popups.
 - Every sign-in and page change adds a request; most end at the dates, audience and marks checks.
 - Not here: the console's editor, targeting by behaviour (clicks, time on page), and A/B variants.

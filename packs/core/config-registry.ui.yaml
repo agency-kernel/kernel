@@ -102,6 +102,9 @@ keys:
   screens.overlay_max_nodes: { group: lists, order: 200, risk: low, help: registry.help.screens.overlay_max_nodes }
   forms.expression_max_length: { group: lists, order: 210, risk: low, help: registry.help.forms.expression_max_length }
   forms.rules_max: { group: lists, order: 220, risk: low, help: registry.help.forms.rules_max }
+  popups.condition_max_length: { group: lists, order: 230, risk: low, help: registry.help.popups.condition_max_length }
+  popups.counts_max: { group: lists, order: 240, risk: low, help: registry.help.popups.counts_max }
+  popups.declared_max: { group: lists, order: 250, risk: low, help: registry.help.popups.declared_max }
   edge.read_per_minute: { group: edge, order: 10, risk: medium, help: registry.help.edge.read_per_minute }
   edge.read_burst: { group: edge, order: 20, risk: medium, help: registry.help.edge.read_burst }
   edge.write_per_minute: { group: edge, order: 30, risk: medium, help: registry.help.edge.write_per_minute }
