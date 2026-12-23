@@ -521,3 +521,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 19:09 | `approved/ksrc/lookup-depends/b2ca540fa74f` | 1 | landed | in a batch of 4; main is now 490b319d63aa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
 | 2026-12-23 19:10 | `approved/bo-audit-log-5/f351d7f0537e` | 1 | conflict | bo-audit-log-5 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
 | 2026-12-23 19:11 | `approved/kppl/person-profile/63926a5b4474` | 1 | conflict | kppl/person-profile does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
+| 2026-12-23 19:11 | `approved/kmob/timezone-badge-b1/22dfb2cb79ba` | 1 | conflict | kmob/timezone-badge-b1 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
