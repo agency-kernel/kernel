@@ -33,6 +33,7 @@ use super::{refusal, text_of, uuid_of};
 use crate::access::Residual;
 use crate::catalog::Table;
 use crate::db::Param;
+use crate::db::tx::TenantTx;
 use crate::query::Built;
 use crate::records::invalid_all;
 use crate::session::{CONTENDED_RETRIES, unit};
@@ -127,6 +128,35 @@ impl Kernel {
             .collect()
     }
 
+    /// Whether the agency takes sign-ups, in the caller's transaction: `identity.self_signup` on, a single top org
+    /// unit (where requests are filed) and a terms version; else `identity.not_member`, whichever is missing.
+    /// Returns that unit and version.
+    pub(crate) async fn takes_signups(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+    ) -> Result<(Uuid, String), KernelError> {
+        let closed = || refusal("identity.not_member");
+        if self.setting_in(tx, tenant, SELF_SIGNUP).await? != serde_json::json!(true) {
+            return Err(closed());
+        }
+        let tops = tx
+            .query(&Built {
+                sql: TOP_UNITS.to_string(),
+                params: vec![Param::Uuid(tenant.0)],
+            })
+            .await?;
+        let [top] = tops.as_slice() else {
+            return Err(closed());
+        };
+        let top: Uuid = top.get(0);
+        let terms = self.setting_in(tx, tenant, TERMS_VERSION).await?;
+        let Some(terms) = terms.as_str().map(str::trim).filter(|v| !v.is_empty()) else {
+            return Err(closed());
+        };
+        Ok((top, terms.to_string()))
+    }
+
     /// Files a sign-up request of a verified subject in `tenant`; returns its id. `verified_email` is the provider's
     /// email, passed only when the provider marks it verified; `inputs` are the requester's own fields.
     pub async fn request_signup(
@@ -158,25 +188,8 @@ impl Kernel {
         let r = async {
             unit!(self, &sys, true, |s| {
                 async {
-                    if self.setting_in(&s.tx, tenant, SELF_SIGNUP).await? != serde_json::json!(true)
-                    {
-                        return Err(closed());
-                    }
-                    let tops =
-                        s.tx.query(&Built {
-                            sql: TOP_UNITS.to_string(),
-                            params: vec![Param::Uuid(tenant.0)],
-                        })
-                        .await?;
-                    let [top] = tops.as_slice() else {
-                        return Err(closed());
-                    };
-                    let top: Uuid = top.get(0);
-                    let terms = self.setting_in(&s.tx, tenant, TERMS_VERSION).await?;
-                    let Some(terms) = terms.as_str().map(str::trim).filter(|v| !v.is_empty())
-                    else {
-                        return Err(closed());
-                    };
+                    let (top, terms) = self.takes_signups(&s.tx, tenant).await?;
+                    let terms = terms.as_str();
                     if !matches!(inputs.get(TERMS), Some(Value::Text(v)) if v.trim() == terms) {
                         return Err(refusal("identity.signup_terms_outdated"));
                     }

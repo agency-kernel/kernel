@@ -5,6 +5,7 @@ mod app_role;
 mod automations;
 mod catalogue;
 mod cedar_property;
+mod codes;
 mod commands;
 mod files;
 mod filters;

@@ -76,6 +76,7 @@ pub use catalog::Catalog;
 pub use error::KernelError;
 pub use history::{History, HistoryEntry};
 pub use host::{Directory, FixedClock, KernelConfig, StaticDirectory, SystemClock};
+pub use identity::IssuedCode;
 pub use identity::SignupStatus;
 pub use inbox::{InboxItem, InboxPage};
 pub use kernel_api::Clock;

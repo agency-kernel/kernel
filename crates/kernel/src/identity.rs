@@ -29,7 +29,10 @@ use crate::query::Built;
 use crate::session::{CONTENDED_RETRIES, Session, unit};
 use crate::{Kernel, KernelError, db, query, text_of};
 
+mod codes;
 mod signup;
+
+pub use codes::IssuedCode;
 use manifest::SYSTEM_ROLE_PREFIX;
 pub use signup::SignupStatus;
 
@@ -84,6 +87,12 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         INSERT_ACCOUNT_IN_TX,
         SELECT_ACCOUNT_IN_TX,
         signup::TOP_UNITS,
+        codes::SEND_LOCK,
+        codes::RECENT_SENDS,
+        codes::INSERT_CODE,
+        codes::OPEN_CODES,
+        codes::COUNT_ATTEMPT,
+        codes::USE_CODE,
     ]
 }
 

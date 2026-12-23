@@ -897,6 +897,37 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 },
             ],
         ),
+        // Sign-up codes (f-self-signup, kernel `identity::codes`): a 6-digit code sent once to an email address or a
+        // phone number by a person signed in with the identity provider who has no membership yet (`account`: a hash
+        // of their issuer and subject). Only hashes are kept (the code's and, once it is checked, the one-use
+        // proof's); never exposed to the records API.
+        internal(
+            "signup_codes",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("account", Text, false),
+                col("channel", Text, false),
+                col("address", Text, false),
+                col("code_hash", Text, false),
+                col("expires_at", Timestamptz, false),
+                Column {
+                    default: Some("0"),
+                    ..col("attempts", Int8, false)
+                },
+                col("sent_at", Timestamptz, false),
+                col("proof_hash", Text, true),
+                col("used_at", Timestamptz, true),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "signup_codes_address",
+                columns: vec!["tenant_id", "channel", "address"],
+                unique: false,
+                partial: None,
+            }],
+        ),
         // Contact points (ADR 006): the only addresses messaging uses. Login identifiers never are. A point is usable
         // when verified, not opted out, and its `purposes` (text list) holds the step's purpose; `preferred` first.
         internal(

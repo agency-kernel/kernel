@@ -391,6 +391,36 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.terms_version
+  - key: identity.code_ttl_seconds
+    owner: kernel
+    type: int
+    default: 600
+    min: 60
+    max: 3600
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.code_ttl_seconds
+  - key: identity.code_attempts_max
+    owner: kernel
+    type: int
+    default: 5
+    min: 1
+    max: 10
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.code_attempts_max
+  - key: identity.code_sends_per_hour
+    owner: kernel
+    type: int
+    default: 5
+    min: 1
+    max: 20
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.code_sends_per_hour
   - key: identity.jwks_max_bytes
     owner: server
     type: int
