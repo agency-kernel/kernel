@@ -12,7 +12,7 @@ import { useScreenHost, type Loc } from '@s4/runtime/host';
 import { NativeChrome, type NavLinkProps } from '../NativeApp.tsx';
 import { nativeRegistry, webLink } from '../registry.tsx';
 import { HOME, locFor, pathFor } from './routes.ts';
-import { onHashRoute, startSession, type Session } from './session';
+import { onHashRoute, sessionReady, type Session } from './session';
 
 type Host = ReturnType<typeof useScreenHost>;
 const HostCtx = createContext<Host | null>(null);
@@ -47,10 +47,13 @@ function useRouterLocation() {
 }
 
 export function Shell() {
-  const [session] = useState<Session>(startSession);
+  // the session once the browser sign-in has run (a tab on its way to the provider never gets one)
+  const [session, setSession] = useState<Session | null>(null);
   const [manifest, setManifest] = useState<ClientManifest | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => void sessionReady().then(setSession), []);
   useEffect(() => {
+    if (!session) return;
     fetch(`${session.base}/clients.json`)
       .then((r) => r.json())
       .then((all: ClientManifest[]) => {
@@ -60,7 +63,7 @@ export function Shell() {
       }, (e) => setFailed(String(e)));
   }, [session]);
   if (failed) return <Text role="alert">{failed}</Text>;
-  if (!manifest) return <View aria-busy testID="state-loading" />;
+  if (!session || !manifest) return <View aria-busy testID="state-loading" />;
   return <Hosted session={session} manifest={manifest} />;
 }
 

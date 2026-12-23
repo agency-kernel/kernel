@@ -174,3 +174,12 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/native-route-form.test.ts
     fails_with: "native route-form@2 sends the input the page fixes"
+  # The usager app's call site of the link rule, run by a unit test CI runs (rev1 #74 SHOULD 1).
+  - id: kmob-phone-link-callsite
+    rule: kmob-4
+    file: spikes/s4-ui/native/src/shell/session.web.ts
+    search: "    const kept = linkToKeep(s, link);"
+    replace: "    const kept = link;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/native-session.test.ts
+    fails_with: "the usager app keeps no link token when the settings allow no links"
