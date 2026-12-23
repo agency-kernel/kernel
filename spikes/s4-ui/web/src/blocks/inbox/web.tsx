@@ -3,7 +3,7 @@
 // nothing: the query is Cedar's, the rows and every mark are the kernel's. The list keeps itself up to date (`live.ts`);
 // a message links to the record it is about where the page names one for its entity (`record_pages`).
 import { useEffect, useRef, useState } from 'react';
-import { formatValue, countText, interpolate, type InboxMessage } from '@s4/runtime';
+import { bothTimes, formatValue, countText, interpolate, type InboxMessage } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import type { InboxProps, ReasonCode } from '@s4/schema';
 import { inboxChanged, useInbox, type InboxApi } from './live.ts';
@@ -102,7 +102,7 @@ export function InboxBlock({ node, ctx }: NodeProps) {
                   <span className="inbox-dot" aria-hidden="true" />
                   {!m.read && <span className="sr-only-inbox">{ctx.s('inbox.unread')}: </span>}
                   <span className="inbox-text">{messageText(m, text)}</span>
-                  {m.sent_at && <span className="inbox-when">{formatValue(m.sent_at, 'when', ctx.locale)}</span>}
+                  {m.sent_at && <span className="inbox-when">{formatValue(m.sent_at, 'when', ctx.locale, bothTimes(ctx.doc))}</span>}
                 </button>
                 {isOpen && (
                   <div id={body} className="inbox-body">

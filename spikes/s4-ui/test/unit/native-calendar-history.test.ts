@@ -120,3 +120,12 @@ test('no DOM in the native calendar and history', () => {
     assert.doesNotMatch(src, /\b(document|window)\b/, f);
   }
 });
+
+test('history@1 gives a reader outside the agency zone their own time too (k-timezone-badge, rev8 #102)', () => {
+  // reader zone: the machine's; pick an agency zone sure to differ from it at that instant
+  const reader = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const agency = reader === 'Pacific/Auckland' ? 'Europe/Paris' : 'Pacific/Auckland';
+  const ctx = recordsCtx({ doc: { strings: { 'runtime.your_time': '{time} your time' }, settings: { time_zone: agency }, root: { type: 'stack', id: 'root', children: [] } } });
+  const t = textOf(html(h(HistoryView, { node: trail, ctx, meta: META, data: data(TRAIL) })));
+  assert.match(t, /your time/, `the trail's times carry the reader's own: ${t}`);
+});

@@ -8,7 +8,7 @@
 // (fixedForm, as the web block). No DOM: a day, a time and a wall time are typed (`YYYY-MM-DD`, `HH:mm`, `YYYY-MM-DDTHH:mm`), as in the records form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bothTimes, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
 import { useDirectorySearch } from '../../../../web/src/route-form-block.tsx';
@@ -149,9 +149,10 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
     else above.push(text(e));
   }
   const title = p.title ?? ctx.s(`call.${id}`, id);
-  // a day in the reader's zone, with its year (a series may end next year)
-  const day = (t: string | null) => (t ? new Intl.DateTimeFormat(ctx.locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(t)) : '');
-  const when = (c: Conflict) => [c.starts_at, c.ends_at].filter(Boolean).map((t) => formatValue(t, 'datetime', ctx.locale)).join(' – ');
+  // a day with its year (a series may end next year), in the agency's zone when its tenant shows both times (as the
+  // clash times are, rev8 #109), else the reader's
+  const day = (t: string | null) => (t ? new Intl.DateTimeFormat(ctx.locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: bothTimes(ctx.doc).agency }).format(new Date(t)) : '');
+  const when = (c: Conflict) => [c.starts_at, c.ends_at].filter(Boolean).map((t) => formatValue(t, 'datetime', ctx.locale, bothTimes(ctx.doc))).join(' – ');
   const danger = { color: th.c('status.danger') };
 
   return (

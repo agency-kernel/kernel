@@ -5,8 +5,8 @@ import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } 
 import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
-import { createRecordsApi, type RecordsApi } from './records.ts';
-import { evalArgs, interpolate, sizeClassFor } from './core.ts';
+import { agencyTimes, createRecordsApi, type AgencyTimes, type RecordsApi } from './records.ts';
+import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
 import { narrowArgs, withControls } from './filters.ts';
 import { idleEntries } from './drawers.ts';
 import { useLiveDoc } from './overlay-live.ts';
@@ -233,6 +233,17 @@ export function useScreenHost(opts: {
   // k-overlay-in-apps: the agency's published screen changes over the compiled page
   const doc = useLiveDoc(rawdoc, api);
   const [pageData, setPageData] = useState<{ key: string; data: Record<string, QueryResult> } | null>(null);
+  // The agency's times (k-timezone-badge) from the meta of the first entity the page reads (cached by the records
+  // api): every reader of a page gets them, the settings stay closed. Until they come, times show as before.
+  const [times, setTimes] = useState<AgencyTimes | null>(null);
+  useEffect(() => {
+    if (times || !api || api.kind !== 'records' || !doc || doc.kind !== 'screen') return;
+    let live = true;
+    agencyTimes(api as RecordsApi, tenantData as any, doc.data, doc.root).then((z) => live && z && setTimes(z));
+    return () => {
+      live = false;
+    };
+  }, [api, doc, times]);
   const navigate = useCallback((page: string, args: Record<string, string> = {}) => location.set({ page, args }), [location]);
 
   const ctx = useMemo<RenderCtx | null>(() => {
@@ -253,7 +264,7 @@ export function useScreenHost(opts: {
     const s = (key: string, fallback?: string) => doc.strings[key] ?? fallback ?? key;
     const state = pageState.page === shown.page ? pageState.vals : {};
     const ctx: RenderCtx = {
-      doc,
+      doc: withTimes(doc, times),
       api,
       tick,
       state,
@@ -297,7 +308,7 @@ export function useScreenHost(opts: {
       },
     };
     return ctx;
-  }, [api, doc, theme, shown, sizeClass, registry, tick, pageData, pageState]);
+  }, [api, doc, times, theme, shown, sizeClass, registry, tick, pageData, pageState]);
 
   // Page data through the records API: fetched, then the context is rebuilt.
   useEffect(() => {

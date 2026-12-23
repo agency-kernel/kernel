@@ -1,7 +1,7 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
-import { activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
+import { bothTimes, activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
@@ -353,7 +353,7 @@ const MockDetail = ({ node, ctx }: NodeProps) => {
     return (
       <div className="block detail-header" data-node={node.id}>
         <h2>{v(p.title)}</h2>
-        {p.subtitle && <p className="meta">{p.subtitle.map((s: string) => formatValue(getPath(row, s), s === 'start' ? 'datetime-short' : undefined, ctx.locale)).join(' · ')}</p>}
+        {p.subtitle && <p className="meta">{p.subtitle.map((s: string) => formatValue(getPath(row, s), s === 'start' ? 'datetime-short' : undefined, ctx.locale, bothTimes(ctx.doc))).join(' · ')}</p>}
         {(p.badges ?? []).map((b: any) => (
           <Formatted key={b.field} v={getPath(row, b.field)} format="pill" ctx={ctx} tones={b.tone_map} />
         ))}

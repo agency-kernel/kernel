@@ -419,6 +419,14 @@ export function bothTimes(doc: unknown): Pick<FormatOptions, 'agency' | 'yourTim
   return { agency: zone, yourTime: words };
 }
 
+/** The document with the agency's times the server gave (an entity's meta `times`) in its settings, which bothTimes
+ *  reads; the same document when there are none. */
+export function withTimes<D extends object>(doc: D, times: { zone?: unknown; both?: unknown } | null | undefined): D {
+  if (!times || typeof times.zone !== 'string') return doc;
+  const was = (doc as { settings?: Record<string, unknown> }).settings ?? {};
+  return { ...doc, settings: { ...was, time_zone: times.zone, dual_time: times.both === true } };
+}
+
 /**
  * The display text of a value: `—` when empty, the format's text, or plain text for an unknown format. The last
  * argument is the options, or (as callers before the registry pass it) the record's zone alone.

@@ -299,3 +299,48 @@ mutations:
     replace: "        \"zone\": settings::text(s.kernel.as_ref(), &c, TIME_ZONE).await.map(|_| \"UTC\")?,"
     run: cargo test -p server --all-features --test settings every_reader_gets_the_agency_zone
     fails_with: "the tenant's zone reaches every reader"
+  # rule kmob-8 (k-timezone-badge part B2): a page reads the switch the server gave, never assumes it on.
+  - id: kmob-client-times-switch
+    rule: kmob-8
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "    return z && typeof z.zone === 'string' ? { zone: z.zone, both: z.both === true } : null;"
+    replace: "    return z && typeof z.zone === 'string' ? { zone: z.zone, both: true } : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "a switch not given is off"
+  # rev8 #102 (part B note): blocks that format an instant themselves give both times too.
+  - id: kmob-history-both-times
+    rule: kmob-8
+    file: spikes/s4-ui/native/src/blocks/records/history.tsx
+    search: "${formatValue(e.at, 'datetime', ctx.locale, bothTimes(ctx.doc))}"
+    replace: "${formatValue(e.at, 'datetime', ctx.locale)}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/native-calendar-history.test.ts
+    fails_with: "history@1 gives a reader outside the agency zone their own time too"
+  # rev8 #109: a page whose blocks name their own queries still finds the entity whose meta gives the times.
+  - id: kmob-times-entity-blocks
+    rule: kmob-8
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "  return walk(root);"
+    replace: "  return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "a block's own query, when the page has no data entries"
+  # rev8 #136: a read with no meta (the inbox, the settings, the people directory) is passed over, so the page still
+  # finds the entity whose meta gives the times.
+  - id: kmob-times-entity-no-meta-walk
+    rule: kmob-8
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "    const e = typeof q === 'string' ? entityOf(q) : undefined;"
+    replace: "    const e = typeof q === 'string' ? t.queries[q]?.entity : undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "A READ WITH NO META IS PASSED OVER"
+  - id: kmob-times-entity-no-meta-data
+    rule: kmob-8
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "    const e = entityOf(b.query);"
+    replace: "    const e = t.queries[b.query]?.entity;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "A DATA ENTRY WITH NO META IS PASSED OVER"
