@@ -21,6 +21,10 @@ pub struct Notify {
     /// Leaves out the person whose act caused the message (an automation on a record event only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub except_actor: bool,
+    /// The page of the app the step's link opens at its record; fills the template's one `link` variable. A staff
+    /// copy is a step of its own, so it has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<AppLink>,
     pub channel: String,
     /// A template declared in `messaging.yaml` (one key, variants by `applies_when`).
     pub template: String,
@@ -32,6 +36,10 @@ pub struct Notify {
     /// template's declared variables (publish check, GM6).
     #[serde(default)]
     pub payload: BTreeMap<String, String>,
+    /// Text variables that show a person's name, each with the label of the step's record that holds it: read as the
+    /// person who gets the message, when it is sent or shown, and never stored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
 }
 
 /// One set of people a message step reaches, worked out from its record when the message is queued. The pack names
@@ -81,6 +89,19 @@ pub struct ThroughSet {
     pub field: String,
 }
 
+/// A page of the app and the argument that names the record: `<messaging.app_url>#/<page>?<arg>=<record id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppLink {
+    pub page: String,
+    #[serde(default = "record_arg")]
+    pub arg: String,
+}
+
+fn record_arg() -> String {
+    "id".into()
+}
+
 /// Type of a template variable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -91,19 +112,22 @@ pub enum VarType {
     Time,
     Date,
     Uuid,
+    /// The step's `link`, written when the message is sent; no payload gives it.
+    Link,
 }
 
 impl VarType {
-    /// The field type a variable of this type is read from.
-    pub fn field_type(self) -> FieldType {
-        match self {
+    /// The field type a variable of this type is read from; `None` for a link, which no field holds.
+    pub fn field_type(self) -> Option<FieldType> {
+        Some(match self {
+            VarType::Link => return None,
             VarType::Text => FieldType::Text,
             VarType::Int => FieldType::Int,
             VarType::Bool => FieldType::Bool,
             VarType::Time => FieldType::Timestamp,
             VarType::Date => FieldType::Date,
             VarType::Uuid => FieldType::Uuid,
-        }
+        })
     }
 }
 
@@ -147,6 +171,19 @@ pub struct MessagingFile {
     /// record, an empty or malformed value) reads the pack's default language.
     #[serde(default)]
     pub recipient_locale: Option<RecipientLocale>,
+    /// Who the steps' `names` name.
+    #[serde(default)]
+    pub person_names: Option<PersonNames>,
+}
+
+/// The people messages name (`messaging.yaml` `person_names`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonNames {
+    /// The entity whose display is a person's name.
+    pub entity: String,
+    /// Label key of the word said for someone the reader may not see named, or with no record.
+    pub unknown: String,
 }
 
 /// The record field holding a Party's language (`messaging.yaml` `recipient_locale`).

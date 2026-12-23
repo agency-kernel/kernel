@@ -130,6 +130,10 @@ reasons:
   - { code: occurrence.extend_not_yet, status: 409, params: [command] }
   - { code: occurrence.extend_too_late, status: 409, params: [command] }
   - { code: occurrence.extend_too_long, status: 409, params: [command] }
+  - { code: occurrence.not_remote, status: 409, params: [command] }
+  - { code: occurrence.already_justified, status: 409, params: [command] }
+  - { code: occurrence.justify_window_closed, status: 409, params: [command] }
+  - { code: occurrence.own_session, status: 409, params: [command] }
   - { code: occurrence.move_to_past, status: 409, params: [command] }
   - { code: occurrence.same_slot, status: 409, params: [command] }
   - { code: occurrence.not_in_joint, status: 422 }
@@ -231,6 +235,7 @@ reasons:
   - { code: messaging.provider_refused, status: 409 }
   - { code: messaging.result_unknown, status: 503 }
   - { code: messaging.dispatch_failed, status: 503 }
+  - { code: messaging.no_app_url, status: 422, params: [template] }
   - { code: messaging.no_variant, status: 422, params: [template] }
   # Rich filters and saved views (docs/filters.md).
   - { code: filter.malformed, status: 422, params: [at] }

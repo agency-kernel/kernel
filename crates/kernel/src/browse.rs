@@ -417,55 +417,64 @@ impl Kernel {
         own: bool,
     ) -> PortResult<Record> {
         let s = self.open(ctx, false).await?;
-        let r = async {
-            let mut rec = self.s_get_in(&s, ctx, entity, id, own).await?;
-            let t = self.exposed(entity)?;
-            if t.counts.is_empty() && t.lookups.is_empty() {
-                return Ok(rec);
-            }
-            let counts = self.read_counts(&s, ctx, t).await?;
-            let lookups = self.read_lookups(&s, ctx, t).await?;
-            let masks = self.label_masks(&s, ctx, t)?;
-            let q = ListQuery {
-                filters: vec![kernel_api::FieldFilter {
-                    field: t.id_column.to_string(),
-                    op: kernel_api::Op::Eq,
-                    value: Value::Uuid(id.0),
-                }],
-                limit: Some(1),
-                ..ListQuery::default()
-            };
-            // The row read again under the same view, in the same transaction: only its read-model columns are kept.
-            let within = self.residual(&s, ctx, t, "view")?;
-            let within = self.summary_rows(&s, ctx, t, within)?;
-            let rows =
-                s.tx.query(&query::select_list_with(
-                    t,
-                    ctx.tenant,
-                    &q,
-                    None,
-                    &within,
-                    self.limits.list,
-                    &counts,
-                    &masks,
-                    &lookups,
-                )?)
-                .await?;
-            let row = rows.first().ok_or(KernelError::NotFound)?;
-            let mut full = decode_row(t, row, &counts, &lookups)?;
-            for name in counts
-                .iter()
-                .map(|c| c.name)
-                .chain(lookups.iter().map(|k| k.name))
-            {
-                if let Some(v) = full.remove(name) {
-                    rec.insert(name.to_string(), v);
-                }
-            }
-            Ok(rec)
-        }
-        .await;
+        let r = self.s_detail(&s, ctx, entity, id, own).await;
         Ok(self.finish(s, r).await?)
+    }
+
+    /// [`Kernel::read_detail`] in the caller's session.
+    pub(crate) async fn s_detail(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: kernel_api::RecordId,
+        own: bool,
+    ) -> Result<Record, KernelError> {
+        let mut rec = self.s_get_in(s, ctx, entity, id, own).await?;
+        let t = self.exposed(entity)?;
+        if t.counts.is_empty() && t.lookups.is_empty() {
+            return Ok(rec);
+        }
+        let counts = self.read_counts(s, ctx, t).await?;
+        let lookups = self.read_lookups(s, ctx, t).await?;
+        let masks = self.label_masks(s, ctx, t)?;
+        let q = ListQuery {
+            filters: vec![kernel_api::FieldFilter {
+                field: t.id_column.to_string(),
+                op: kernel_api::Op::Eq,
+                value: Value::Uuid(id.0),
+            }],
+            limit: Some(1),
+            ..ListQuery::default()
+        };
+        // The row read again under the same view, in the same transaction: only its read-model columns are kept.
+        let within = self.residual(s, ctx, t, "view")?;
+        let within = self.summary_rows(s, ctx, t, within)?;
+        let rows =
+            s.tx.query(&query::select_list_with(
+                t,
+                ctx.tenant,
+                &q,
+                None,
+                &within,
+                self.limits.list,
+                &counts,
+                &masks,
+                &lookups,
+            )?)
+            .await?;
+        let row = rows.first().ok_or(KernelError::NotFound)?;
+        let mut full = decode_row(t, row, &counts, &lookups)?;
+        for name in counts
+            .iter()
+            .map(|c| c.name)
+            .chain(lookups.iter().map(|k| k.name))
+        {
+            if let Some(v) = full.remove(name) {
+                rec.insert(name.to_string(), v);
+            }
+        }
+        Ok(rec)
     }
 }
 

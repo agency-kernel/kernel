@@ -3286,12 +3286,26 @@ fn variant_declarations_are_checked() {
         "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: planned, to: postponed, by: [timer] }\n",
         "unknown state postponed",
     );
-    // No dead declarations: a meeting never reaches beneficiary_absent, so no transition may leave it.
-    refused(
-        OCC,
-        "    - applies_when: { kind: meeting }\n      transitions:\n",
-        "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: beneficiary_absent, to: done, by: [timer] }\n",
-        "leaves a state the variant never reaches",
+    // No dead declarations: a transition may not leave a state the variant never reaches. Commands reach states
+    // in every variant (`absent_beneficiary` reaches beneficiary_absent, its guard aside), so the case points that
+    // command elsewhere: a meeting then never reaches beneficiary_absent, and a transition out of it is dead.
+    let e = tutoring_with_all(&[
+        (
+            OCC,
+            "    to: beneficiary_absent\n    by: [user]\n    inputs:",
+            "    to: provider_absent\n    by: [user]\n    inputs:",
+        ),
+        (
+            OCC,
+            "    - applies_when: { kind: meeting }\n      transitions:\n",
+            "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: beneficiary_absent, to: done, by: [timer] }\n",
+        ),
+    ])
+    .expect_err("a dead declaration is refused");
+    assert!(
+        e.to_string()
+            .contains("leaves a state the variant never reaches"),
+        "{e}"
     );
     refused(
         OCC,
@@ -3962,6 +3976,70 @@ fn message_recipients_resolve_in_the_pack() {
         "          to: beneficiary_id\n          channel: sms\n",
         "          to: beneficiary_id\n          except_actor: true\n          channel: sms\n",
         "except_actor with a guardian fallback",
+    );
+    let more = |line: &str, needle: &str| {
+        refuse(&format!("          to: beneficiary_id\n{line}"), needle);
+    };
+    more(
+        "          link: { page: page.sessions }\n",
+        "has no link variable",
+    );
+    for link in [
+        "{ page: \"evil?x\" }",
+        "{ page: page.sessions, arg: \"id=1&x\" }",
+    ] {
+        more(
+            &format!("          link: {link}\n"),
+            "is not a page or argument name",
+        );
+    }
+    // A template with a link needs its step to say where it goes, and has one.
+    for (vars, needle) in [
+        ("open: link", "needs the step's link"),
+        ("open: link, also: link", "has more than one link"),
+    ] {
+        const VARS: &str = "variables: { title: text, starts_at: time }";
+        let with = format!("variables: {{ title: text, starts_at: time, {vars} }}");
+        refused("packs/tutoring/messaging.yaml", VARS, &with, needle);
+    }
+}
+
+/// A step's `names`: each a label of its record that holds a person's display, on a text variable the payload does not
+/// fill, in a pack that says who messages name.
+#[test]
+fn names_in_a_step_are_checked_at_load() {
+    const GIVES: &str = "payload: { title: title, starts_at: starts_at }";
+    const WHO: &str =
+        "person_names: { entity: individual, unknown: message_name.unknown_person }\n";
+    let names = |line: &str, needle: &str| {
+        let with = format!("{GIVES}\n          names: {{ {line} }}");
+        refused(AUTO, GIVES, &with, needle);
+    };
+    names(
+        "title: provider_label",
+        "title is in both payload and names",
+    );
+    names(
+        "who: provider_label",
+        "names who is no text variable of template",
+    );
+    // A place, an id and nothing at all: none is a person's name.
+    for label in ["site_label", "provider_id", "nope"] {
+        let with =
+            format!("payload: {{ starts_at: starts_at }}\n          names: {{ title: {label} }}");
+        let needle = format!("names title: {label} is no label of occurrence that names a person");
+        refused(AUTO, GIVES, &with, &needle);
+    }
+    let who = |with: &str, needle: &str| {
+        refused("packs/tutoring/messaging.yaml", WHO, with, needle);
+    };
+    who(
+        "person_names: { entity: nobody, unknown: message_name.unknown_person }\n",
+        "person_names: unknown entity nobody",
+    );
+    who(
+        "person_names: { entity: individual, unknown: message_name.nope }\n",
+        "person_names: message_name.nope has no text",
     );
 }
 

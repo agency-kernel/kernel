@@ -146,3 +146,26 @@ test('overlay-in-apps: the live menu search ends at one time limit, however many
     globalThis.fetch = real;
   }
 });
+
+// rev6 #56 NIT 1: each read races the time left. A first entity that fails late and a second that never answers end
+// at the one limit, not at the late failure plus a whole limit of the second read's own.
+test('overlay-in-apps: a read started late in the menu search gets only the time left', async () => {
+  const real = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = ((_u: string, init: any) => {
+    asked++;
+    if (asked === 1) return new Promise((done) => setTimeout(() => done(new Response('{}', { status: 503 })), 240));
+    return new Promise((_, fail) => init.signal.addEventListener('abort', () => fail(new Error('aborted'))));
+  }) as any;
+  try {
+    const t = { tenant: 't', queries: { a: { entity: 'learner', kind: 'list' }, b: { entity: 'session', kind: 'list' } }, commands: {} } as any;
+    const a = createRecordsApi(t, ['manager'], '', 'tok', { liveWaitMs: 300 });
+    const start = Date.now();
+    assert.equal(await a.liveMenu(), null);
+    const took = Date.now() - start;
+    assert.equal(asked, 2, 'the second entity was asked');
+    assert.ok(took < 450, `OVERLAY MENU READ GETS THE TIME LEFT: ${took} ms`);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

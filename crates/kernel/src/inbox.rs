@@ -21,6 +21,7 @@ use kernel_api::{Cause, ConfigKey, PortResult, RequestCtx, Uuid, Value, settings
 use serde_json::{Value as J, json};
 
 use crate::access::Residual;
+use crate::messaging::links;
 use crate::{Kernel, KernelError, Session, db, query};
 
 const TABLE: &str = "deliveries";
@@ -28,7 +29,7 @@ const KEEP_DAYS: ConfigKey = ConfigKey("messaging.inbox_keep_days");
 const REFRESH_SECONDS: ConfigKey = ConfigKey("messaging.inbox_refresh_seconds");
 
 /// One message as its owner reads it: the template key and its parameters (the step's payload as the outbox stored
-/// it when the message was queued, not re-read for the reader; the client renders the template in the reader's
+/// it when the message was queued, not re-read for the reader, but for its link and people's names, made now; the client renders the template in the reader's
 /// language), the record it is about, when it was sent and when its owner marked it read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboxItem {
@@ -37,6 +38,8 @@ pub struct InboxItem {
     pub record_id: Uuid,
     pub template: String,
     pub params: J,
+    /// The step that sent it, as `(flow, step)`.
+    pub(crate) step: (String, String),
     pub sent_at: Option<String>,
     pub read_at: Option<String>,
 }
@@ -143,6 +146,34 @@ impl Kernel {
         Ok(Reader { s, channels, since })
     }
 
+    /// The names each message shows, as the reader may read them now.
+    async fn put_inbox_names(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        items: &mut [InboxItem],
+    ) -> Result<(), KernelError> {
+        let Some(decl) = self.config.as_ref().map(|c| &c.messaging) else {
+            return Ok(());
+        };
+        let mut locale = None;
+        for i in items {
+            let Some(step) = decl.steps.get(&i.step).filter(|d| !d.names.is_empty()) else {
+                continue;
+            };
+            if locale.is_none() {
+                let src = decl.locale.as_ref();
+                let own = self.party_locale(&s.tx, ctx.tenant, src, ctx.actor.0);
+                locale = Some(own.await?);
+            }
+            let l = locale.as_ref().and_then(|l| l.as_deref());
+            let of = (step.table.as_str(), i.record_id);
+            self.put_names(Some(s), ctx, of, &step.names, l, &mut i.params)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Rows the reader may still read: each message's record must be in the reader's view of its step's entity.
     async fn under_view(
         &self,
@@ -150,12 +181,15 @@ impl Kernel {
         ctx: &RequestCtx,
         rows: Vec<kernel_api::Record>,
     ) -> Result<Vec<InboxItem>, KernelError> {
-        let steps = &self
+        let decl = &self
             .config
             .as_ref()
             .ok_or_else(|| KernelError::Config("no manifest: messaging is off".into()))?
-            .messaging
-            .steps;
+            .messaging;
+        let steps = &decl.steps;
+        // The platform's own address, so no agency's value is looked up.
+        let app = self.base_setting(links::APP_URL.0)?;
+        let app = links::base(app.as_str().unwrap_or_default());
         let mut items = vec![];
         let mut tables: BTreeMap<String, &str> = BTreeMap::new();
         for r in rows {
@@ -168,15 +202,21 @@ impl Kernel {
                 continue;
             };
             tables.insert(step.entity.clone(), &step.table);
+            let template = text_of(r.get("template"));
+            let mut params = match r.get("params") {
+                Some(Value::Json(j)) => j.clone(),
+                _ => J::Null,
+            };
+            if let (Some(l), Some(t)) = (&step.link, decl.templates.get(&template)) {
+                links::put(&mut params, t, l, app.as_deref(), record_id);
+            }
             items.push(InboxItem {
                 id,
+                step: key,
                 entity: step.entity.clone(),
                 record_id,
-                template: text_of(r.get("template")),
-                params: match r.get("params") {
-                    Some(Value::Json(j)) => j.clone(),
-                    _ => J::Null,
-                },
+                template,
+                params,
                 sent_at: time_of(r.get("sent_at")),
                 read_at: time_of(r.get("read_at")),
             });
@@ -256,6 +296,7 @@ impl Kernel {
             }
             let more = items.len() > cap || cut;
             items.truncate(cap);
+            self.put_inbox_names(&s, ctx, &mut items).await?;
             Ok(InboxPage {
                 items,
                 more,
@@ -294,11 +335,9 @@ impl Kernel {
                 .map(|r| db::decode(t, r))
                 .transpose()?
                 .ok_or(KernelError::NotFound)?;
-            let mut item = self
-                .under_view(&s, ctx, vec![row])
-                .await?
-                .pop()
-                .ok_or(KernelError::NotFound)?;
+            let mut found = self.under_view(&s, ctx, vec![row]).await?;
+            self.put_inbox_names(&s, ctx, &mut found).await?;
+            let mut item = found.pop().ok_or(KernelError::NotFound)?;
             let at = read.then(|| self.clock.now(ctx.tenant));
             s.tx.query(&query::set_read_at(t, ctx.tenant, ctx.actor.0, &[id], at)?)
                 .await?;

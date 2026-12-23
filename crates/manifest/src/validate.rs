@@ -2638,6 +2638,9 @@ fn messaging(
     if let Some(rl) = &mf.recipient_locale {
         recipient_locale(m, rl).map_err(|e| err(f, e))?;
     }
+    if let Some(p) = &mf.person_names {
+        crate::recipients::person_names(m, p).map_err(|e| err(f, format!("person_names: {e}")))?;
+    }
     Ok(())
 }
 
@@ -3147,7 +3150,7 @@ fn notify_step(m: &Manifest, b: &Blueprint, step: &str, n: &Notify) -> Result<()
                     ),
                 ));
             }
-            Some(ty) if ty.field_type() != fd.ty => {
+            Some(ty) if ty.field_type() != Some(fd.ty) => {
                 return Err(err(
                     f,
                     format!(
@@ -3159,8 +3162,10 @@ fn notify_step(m: &Manifest, b: &Blueprint, step: &str, n: &Notify) -> Result<()
             Some(_) => {}
         }
     }
-    for var in t.variables.keys() {
-        if !n.payload.contains_key(var) {
+    crate::recipients::link(t, n).map_err(|e| err(f, format!("step {step}: {e}")))?;
+    crate::recipients::names(m, b, t, n).map_err(|e| err(f, format!("step {step}: {e}")))?;
+    for (var, ty) in &t.variables {
+        if *ty != VarType::Link && !n.payload.contains_key(var) && !n.names.contains_key(var) {
             return Err(err(
                 f,
                 format!(

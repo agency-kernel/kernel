@@ -3,7 +3,10 @@
 //! a person what the field says), but for the Party the step names itself (`to`, `field`): it tells that person of
 //! their own part, as a report's reminder to its author.
 use crate::Manifest;
-use crate::model::{Blueprint, Fallback, FieldType, Notify, RecipientSet, Trigger};
+use crate::model::{
+    Blueprint, Fallback, FieldType, Notify, PersonNames, RecipientSet, TemplateDecl, Trigger,
+    VarType,
+};
 
 /// A field of `b` of type `ty`.
 fn typed(b: &Blueprint, name: &str, ty: FieldType) -> Result<(), String> {
@@ -122,5 +125,81 @@ pub(crate) fn check(
         (None, all) => all
             .iter()
             .try_for_each(|s| set(m, b, s).map_err(|e| format!("recipients: {e}"))),
+    }
+}
+
+/// `person_names` names a declared entity with a display; its word for someone not named is a label.
+pub(crate) fn person_names(m: &Manifest, p: &PersonNames) -> Result<(), String> {
+    match m.blueprint(&p.entity) {
+        None => return Err(format!("unknown entity {}", p.entity)),
+        Some(b) if b.display.is_none() => return Err(format!("{} has no display", p.entity)),
+        Some(_) => {}
+    }
+    match m.label_in(&p.unknown, None) {
+        Some(w) if !w.trim().is_empty() => Ok(()),
+        _ => Err(format!("{} has no text", p.unknown)),
+    }
+}
+
+/// The step's `names` fill text variables of its template that its payload does not, each with a label of its record
+/// that holds a person's display.
+pub(crate) fn names(
+    m: &Manifest,
+    b: &Blueprint,
+    t: &TemplateDecl,
+    n: &Notify,
+) -> Result<(), String> {
+    if n.names.is_empty() {
+        return Ok(());
+    }
+    let person = (m.messaging.person_names.as_ref())
+        .map(|p| p.entity.as_str())
+        .ok_or("names: messaging.yaml declares no person_names")?;
+    let rm = &b.read_model;
+    let labels = rm.labels.iter().filter(|l| l.field.is_none());
+    let labels = labels.filter_map(|l| Some((&l.name, b.field(&l.of)?.single_ref()?)));
+    let lookups = rm.lookups.iter().filter(|l| l.field.is_none());
+    let lookups = lookups.map(|l| (&l.name, l.entity.as_str()));
+    let people: Vec<&String> = labels
+        .chain(lookups)
+        .filter_map(|(name, of)| (of == person).then_some(name))
+        .collect();
+    for (var, label) in &n.names {
+        if n.payload.contains_key(var) {
+            return Err(format!("{var} is in both payload and names"));
+        }
+        if t.variables.get(var) != Some(&VarType::Text) {
+            return Err(format!(
+                "names {var} is no text variable of template {}",
+                t.key
+            ));
+        }
+        if !people.contains(&label) {
+            return Err(format!(
+                "names {var}: {label} is no label of {} that names a person",
+                b.entity
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The step's `link` and its template's `link` variable come together, and the page and argument are plain names.
+pub(crate) fn link(t: &TemplateDecl, n: &Notify) -> Result<(), String> {
+    let plain = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+    };
+    let names = n.link.iter().flat_map(|l| [&l.page, &l.arg]);
+    if let Some(bad) = names.into_iter().find(|s| !plain(s)) {
+        return Err(format!("link {bad:?} is not a page or argument name"));
+    }
+    let vars = t.variables.values().filter(|v| **v == VarType::Link);
+    match (vars.count(), &n.link) {
+        (0, None) | (1, Some(_)) => Ok(()),
+        (0, Some(_)) => Err(format!("template {} has no link variable", t.key)),
+        (1, None) => Err(format!("template {} needs the step's link", t.key)),
+        _ => Err(format!("template {} has more than one link", t.key)),
     }
 }

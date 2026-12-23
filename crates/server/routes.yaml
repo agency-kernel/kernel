@@ -255,6 +255,14 @@ routes:
       learner.reactivate: {}
       occurrence.add_time: {}
       occurrence.cancel: { inputs: { reason: site_closed } }
+      occurrence.confirm_held: {}
+      occurrence.absent_beneficiary: { inputs: { reason: illness } }
+      occurrence.absent_provider: { inputs: { reason: illness } }
+      occurrence.absent_both: { inputs: { reason: illness } }
+      occurrence.allow_rejustify_done: {}
+      occurrence.allow_rejustify_beneficiary_absent: {}
+      occurrence.allow_rejustify_provider_absent: {}
+      occurrence.allow_rejustify_missed: {}
       period.archive: {}
       period.close: {}
       period.conclude: {}

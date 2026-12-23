@@ -124,3 +124,13 @@ mutations:
     dir: spikes/s4-ui
     run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
     fails_with: "OVERLAY MENU ONE TIME LIMIT"
+  # rev6 #56 NIT 1: a read in the menu search waits its own whole limit, not the time left: a first read that fails
+  # late and a second that never answers keep the page waiting up to twice the limit.
+  - id: kresp-overlay-menu-read-time-left
+    rule: kresp-overlay-in-apps-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "            const o = await within(this.liveOverlay(e), left);"
+    replace: "            const o = await this.liveOverlay(e);"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY MENU READ GETS THE TIME LEFT"

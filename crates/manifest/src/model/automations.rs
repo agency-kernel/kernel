@@ -152,7 +152,7 @@ impl Trigger {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Command(CommandAction),
-    Notify(Notify),
+    Notify(Box<Notify>),
 }
 
 /// A blueprint command an automation runs on the record, with the inputs it gives (`action_inputs`).

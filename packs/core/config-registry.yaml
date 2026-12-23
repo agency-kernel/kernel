@@ -520,6 +520,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.messaging.recipients_max
+  # The app's own https address, which links in messages open. Empty: a message with a link is not sent. Platform only:
+  # no agency's setting can send its people to another site.
+  - key: messaging.app_url
+    owner: kernel
+    type: text
+    default: ""
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.messaging.app_url
   # Send attempts before a delivery is dead.
   - key: messaging.max_attempts
     owner: kernel

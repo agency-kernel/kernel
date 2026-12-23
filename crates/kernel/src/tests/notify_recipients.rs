@@ -43,38 +43,40 @@ fn telling_on(recipients: &str, channel: &str, more: &str) -> &'static Manifest 
     pack_with(&[("packs/tutoring/automations.yaml", "automations:\n", &auto)])
 }
 
-struct Agency {
-    id: TenantId,
+pub(super) struct Agency {
+    pub(super) id: TenantId,
     net: Uuid,
     /// Two schools under `net`.
-    here: Uuid,
+    pub(super) here: Uuid,
     there: Uuid,
     admin: ActorId,
 }
 
-struct W {
-    db: TestDb,
-    k: Arc<Kernel>,
+pub(super) struct W {
+    pub(super) db: TestDb,
+    pub(super) k: Arc<Kernel>,
 }
 
 async fn world(recipients: &str) -> Option<W> {
     world_on(telling(recipients)).await
 }
 
-async fn world_on(m: &'static Manifest) -> Option<W> {
+pub(super) async fn world_on(m: &'static Manifest) -> Option<W> {
     let db = TestDb::new().await?;
-    let k = Arc::new(db.kernel_on(Arc::new(Fixed(noon())), m));
+    let k = db.kernel_on(Arc::new(Fixed(noon())), m);
+    let k = k.with_platform_setting("messaging.app_url", APP.into());
+    let k = Arc::new(k.unwrap());
     Some(W { db, k })
 }
 
-struct Session {
-    id: Uuid,
-    provider: Uuid,
-    beneficiary: Uuid,
+pub(super) struct Session {
+    pub(super) id: Uuid,
+    pub(super) provider: Uuid,
+    pub(super) beneficiary: Uuid,
 }
 
 impl W {
-    async fn agency(&self) -> Agency {
+    pub(super) async fn agency(&self) -> Agency {
         let id = TenantId(Uuid::new_v4());
         self.db.add_tenant(id, true).await;
         let [net, here, there] = [(); 3].map(|_| Uuid::new_v4());
@@ -102,7 +104,7 @@ impl W {
         p
     }
 
-    async fn session(&self, a: &Agency) -> Session {
+    pub(super) async fn session(&self, a: &Agency) -> Session {
         let [provider, beneficiary] = [(); 2].map(|_| Uuid::new_v4());
         let fields = Record::from([
             ("site_id".to_string(), Value::Uuid(a.here)),
@@ -143,7 +145,7 @@ impl W {
             .await;
     }
 
-    async fn phone(&self, a: &Agency, party: Uuid, value: &str, opted_out: bool) {
+    pub(super) async fn phone(&self, a: &Agency, party: Uuid, value: &str, opted_out: bool) {
         self.db
             .add_contact_point(
                 a.id,
@@ -170,8 +172,16 @@ impl W {
         rows.into_iter().map(end).collect()
     }
 
+    /// Sends what is due and returns the messages as an adapter gets them.
+    pub(super) async fn captured(&self, a: &Agency) -> Vec<kernel_api::messaging::Message> {
+        let cap = Arc::new(CaptureChannels::new());
+        let d = Dispatcher::new(self.k.clone(), cap.clone()).unwrap();
+        d.drain(a.id).await.unwrap();
+        cap.captured(a.id)
+    }
+
     /// Runs what is due and returns the people the agency's outbox holds, sorted.
-    async fn told(&self, a: &Agency) -> Vec<Uuid> {
+    pub(super) async fn told(&self, a: &Agency) -> Vec<Uuid> {
         Automations::new(self.k.clone()).drain(a.id).await.unwrap();
         let rows = self.db.deliveries(a.id).await;
         sorted(rows.iter().map(|r| r.recipient).collect())
@@ -605,5 +615,111 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             }
         }
     }
+    w.db.drop_db().await;
+}
+
+const APP: &str = "https://app.example.test/app/";
+
+/// The family gets its message; the staff copy is its own step, with its own text and link.
+fn with_a_staff_copy() -> &'static Manifest {
+    let auto = "automations:
+  - id: told
+    version: 1
+    label: automation.report_nudge
+    run_as: reminders
+    trigger: { record_created: { entity: occurrence } }
+    actions:
+      - notify:
+          id: family
+          recipients: [{ guardians_of: beneficiary_id }]
+          channel: sms
+          template: message.report.write_now
+          purpose: session_updates
+          payload: { title: title }
+      - notify:
+          id: staff_copy
+          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          link: { page: page.sessions, arg: occurrence }
+          channel: in_app
+          template: message.report.staff_copy
+          purpose: session_updates
+          payload: { title: title }
+";
+    let template = "templates:
+  - key: message.report.staff_copy
+    variables: { title: text, open: link }
+    variants:
+      - { id: default, text: message.report.staff_copy }
+";
+    let text = "message.report.write_now:";
+    let copy = format!("message.report.staff_copy: \"{{title}} {{open}}\"\n{text}");
+    pack_with(&[
+        ("packs/tutoring/automations.yaml", "automations:\n", auto),
+        ("packs/tutoring/messaging.yaml", "templates:\n", template),
+        ("packs/tutoring/i18n/en.yaml", text, &copy),
+        ("packs/tutoring/i18n/fr.yaml", text, &copy),
+    ])
+}
+
+/// Staff get their own delivery with their own link; the family's message has none.
+#[tokio::test]
+async fn a_staff_copy_has_its_own_link() {
+    let Some(w) = world_on(with_a_staff_copy()).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    let guardian = Uuid::new_v4();
+    w.db.add_guardian(a.id, ActorId(guardian), a.here, &[s.beneficiary])
+        .await;
+    w.phone(&a, guardian, "+15550110", false).await;
+    assert_eq!(w.told(&a).await, sorted(vec![a.admin.0, guardian]));
+    let got = w.captured(&a).await;
+    let family = got.iter().find(|m| m.to == guardian).unwrap();
+    assert!(
+        family.params.get("open").is_none(),
+        "no link for the family"
+    );
+    let copy = got.iter().find(|m| m.to == a.admin.0).unwrap();
+    assert_eq!(
+        copy.params["open"],
+        serde_json::json!(format!("{APP}#/page.sessions?occurrence={}", s.id)),
+        "the staff copy opens the session"
+    );
+    // The app's inbox has the same link, made when it is read: the outbox keeps none.
+    let ctx = RequestCtx::user(a.id, a.admin);
+    let page = w.k.inbox(&ctx, false).await.unwrap();
+    assert_eq!(page.items.len(), 1, "{page:?}");
+    let (id, link) = (page.items[0].id, copy.params["open"].clone());
+    assert_eq!(page.items[0].params["open"], link, "the inbox link");
+    let marked = w.k.mark_inbox(&ctx, id, true).await.unwrap();
+    assert_eq!(marked.params["open"], link, "the marked message's link");
+    let kept = "SELECT count(*) FROM deliveries WHERE params ? 'open'";
+    assert_eq!(w.db.scalar(kept).await, 0, "a link is stored");
+    // The address was removed since: no link, and no raw variable either.
+    let no_address = w.db.kernel_on(Arc::new(Fixed(noon())), with_a_staff_copy());
+    let page = no_address.inbox(&ctx, false).await.unwrap();
+    assert_eq!(page.items[0].params["open"], "", "a link to nowhere");
+    w.db.drop_db().await;
+}
+
+/// Without the app's address no link can be right: the staff copy is refused with its reason, the family's goes.
+#[tokio::test]
+async fn a_message_with_a_link_is_not_sent_without_the_apps_address() {
+    let Some(mut w) = world_on(with_a_staff_copy()).await else {
+        return;
+    };
+    w.k = Arc::new(w.db.kernel_on(Arc::new(Fixed(noon())), with_a_staff_copy()));
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    let guardian = Uuid::new_v4();
+    w.db.add_guardian(a.id, ActorId(guardian), a.here, &[s.beneficiary])
+        .await;
+    w.phone(&a, guardian, "+15550140", false).await;
+    w.told(&a).await;
+    let end = w.sent(&a).await;
+    assert_eq!(end[&guardian], sent());
+    let no_link = ("dead".to_string(), Some("messaging.no_app_url".to_string()));
+    assert_eq!(end[&a.admin.0], no_link, "a link to nowhere");
     w.db.drop_db().await;
 }

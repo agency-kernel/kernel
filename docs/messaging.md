@@ -103,6 +103,21 @@ So a set reaches no further than the pack's policies. In the tutoring pack a ses
 until a policy lets a participant view the session; a substitute views it from 24 hours before it starts. With
 `fallback: guardian` the first guardian with a contact is chosen, then judged; no other one is tried.
 
+A staff copy is a second `notify` of the same automation: its own people, template and delivery. `link: { page:
+page.sessions, arg: id }` fills the template's one `link` variable with `<messaging.app_url>#/<page>?<arg>=<record>`,
+the form the app opens. `messaging.app_url` is the platform's (no agency redirects its people) and must be a plain
+https address; without it a message with a link is dead with `messaging.no_app_url`. The loader checks the page's name,
+not that the app has it. The link names no agency: the app opens it in the one the device last used. It is made when
+the message is sent and when the inbox shows it, never stored; once the address is removed the inbox shows no link (the
+message still opens its record).
+
+`names` puts people's names in the text: `names: { tutor_name: provider_label }`, a text variable and a label of the
+step's record that holds a person's display (`person_names` in `messaging.yaml` says whose). The record is read as the
+person who gets the message, by the same read as the app's record screen, so a message never names someone that screen
+does not: the reader may view that person, or the label is declared `read: kernel`. Otherwise, and for someone with no
+record, the text says the pack's `unknown` word in the reader's language. Names are read when the message is sent and
+again when the inbox shows it, never stored with the delivery, so a correction, an erasure or a lost right is followed.
+
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
 
