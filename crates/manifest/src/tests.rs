@@ -684,6 +684,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_cancelled/v4.tell_provider",
             "automation.pair_ended/v1.tell_beneficiary",
             "automation.pair_ended/v1.tell_provider",
+            "automation.report_nudge/v3.tell_provider",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2932,6 +2933,11 @@ fn variants_choose_a_lifecycle_per_kind_and_mode() {
     );
     assert_eq!(
         chosen("meeting", "in_person"),
+        ["starts_at", "closes_at"],
+        "attendance is taken on site"
+    );
+    assert_eq!(
+        chosen("meeting", "remote"),
         ["opens_at", "ends_at"],
         "opens before the start"
     );
@@ -3003,18 +3009,18 @@ fn variant_fields_are_fixed_typed_and_known_to_the_vocabulary() {
 
 #[test]
 fn every_value_combination_finds_exactly_one_variant() {
-    // A gap: a meeting in person would have no lifecycle.
+    // A gap: a field event in person would have no lifecycle.
     refused(
         OCC,
-        "- applies_when: { kind: meeting }",
-        "- applies_when: { kind: meeting, mode: remote }",
-        "{ mode: in_person, kind: meeting } -> occurrence: no lifecycle variant",
+        "- applies_when: { kind: field_event }",
+        "- applies_when: { kind: field_event, mode: remote }",
+        "{ mode: in_person, kind: field_event } -> occurrence: no lifecycle variant",
     );
-    // A tie: a meeting in person matches two entries naming one dimension each; order never decides.
+    // A tie: a field event in person matches two entries naming one dimension each; order never decides.
     refused(
         OCC,
-        "    # Meeting, in either mode",
-        "    - applies_when: { mode: in_person }\n    # Meeting, in either mode",
+        "    # Remote meeting:",
+        "    - applies_when: { mode: in_person }\n    # Remote meeting:",
         "config.ambiguous_target",
     );
 }
@@ -3043,7 +3049,7 @@ fn variant_declarations_are_checked() {
     // Variant rules are typed like the blueprint's: `related` names declared relations only.
     refused(
         OCC,
-        "related.attendance.exists(",
+        "related.children.exists(",
         "related.helpers.exists(",
         "derived rule done",
     );
@@ -3071,8 +3077,8 @@ fn instants_are_a_timestamp_plus_a_declared_offset() {
     );
     refused(
         OCC,
-        "at: [starts_at, closes_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at && related",
-        "at: [starts_at, later_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at && related",
+        "at: [starts_at, closes_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at\"",
+        "at: [starts_at, later_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at\"",
         "later_at is neither a timestamp field nor a declared instant",
     );
 }
@@ -3701,6 +3707,46 @@ fn record_changed_follows_no_hidden_update() {
             "record_changed on message_to_parent, written by an update, which may set an internal field"
         ),
         "{e} does not refuse a run after a hidden update"
+    );
+}
+
+/// A rederive may follow named fields (`on_set`): they exist, go with a rederive, and none is internal, for the
+/// target's new state would tell every reader when a hidden field was set. A derived rule reads the attendance of
+/// the participations for the same reason only where no mask hides it.
+#[test]
+fn a_rederive_follows_only_visible_fields() {
+    const PART: &str = "packs/tutoring/blueprints/participation.yaml";
+    let line = "  - { relation: occurrence, rederive: true, on_set: [attendance] }";
+    refused(
+        PART,
+        line,
+        "  - { relation: occurrence, rederive: true, on_set: [mood] }",
+        "on_set: no field mood",
+    );
+    refused(
+        PART,
+        line,
+        "  - { relation: occurrence, fields: [site_id], on_set: [attendance] }",
+        "on_set goes with rederive",
+    );
+    refused(
+        PART,
+        line,
+        "  - { relation: occurrence, rederive: true, on_set: [attendance_note] }",
+        "on_set attendance_note is internal",
+    );
+    let e = tutoring_with_all(&[
+        (PART, line, "  []"),
+        (
+            PART,
+            "internal: [attendance_note]",
+            "internal: [attendance, attendance_note]",
+        ),
+    ])
+    .expect_err("no refusal: a derived rule over a hidden attendance");
+    assert!(
+        e.to_string().contains("derived rule done"),
+        "a derived state reads a hidden attendance: {e}"
     );
 }
 

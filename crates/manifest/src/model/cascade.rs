@@ -13,7 +13,8 @@ use super::*;
 /// - `fields`: when a write (plain update or command) sets one of these fields, the new values are written to each
 ///   record of the (`many`) relation in one of the `in` states (all when empty), by a plain update.
 /// - `rederive`: when the record is created or its lifecycle state changes, the record of the (one) relation has its
-///   derived status computed again now (a derive job, like the ones its own instants plan).
+///   derived status computed again now (a derive job, like the ones its own instants plan). With `on_set`, only when
+///   a write changes one of these fields (a session's outcome follows the attendance recorded for it).
 ///
 /// A command's cascade (the first two) may also narrow and hand over its writes:
 /// - `when`: CEL over the related record (`record`) and `now`; only the records it holds for are written.
@@ -33,6 +34,9 @@ pub struct CascadeDecl {
     pub in_states: Vec<String>,
     #[serde(default)]
     pub rederive: bool,
+    /// Fields whose change asks for the `rederive` (none: a create, a change of state or of the relation's key).
+    #[serde(default)]
+    pub on_set: Vec<String>,
     /// Fixed inputs of `run`, as scalars (read as an automation's command inputs are).
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
@@ -90,9 +94,15 @@ impl CascadeDecl {
             ]);
             crate::cel::check_bool(w, &env).map_err(|e| format!("{what}: when: {e}"))?;
         }
+        if !self.on_set.is_empty() && !self.rederive {
+            return Err(format!("{what}: on_set goes with rederive"));
+        }
         if self.rederive {
             if rel.many {
                 return Err(format!("{what}: rederive needs a one relation"));
+            }
+            if let Some(n) = self.on_set.iter().find(|n| b.field(n).is_none()) {
+                return Err(format!("{what}: on_set: no field {n}"));
             }
             let derives = target.derived.is_some()
                 || target

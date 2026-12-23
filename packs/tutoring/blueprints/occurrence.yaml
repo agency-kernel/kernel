@@ -128,15 +128,17 @@ lifecycle:
     - { from: provider_absent, to: archived, by: [user, flow] }
     - { from: missed, to: archived, by: [user, flow] }
     - { from: cancelled, to: archived, by: [user, flow] }
-# One entity, four lifecycles over the same states (ADR 018), chosen by the fields fixed at creation through the
+# One entity, five lifecycles over the same states (ADR 018), chosen by the fields fixed at creation through the
 # targeting vocabulary (`targets.yaml`): the most specific matching entry wins, and every combination of kind and
 # mode has exactly one (checked at load).
 variants:
   by: { kind: kind, mode: delivery_mode }
   list:
-    # In-person tutorial: attendance is taken on site, so the outcome is settled after the overrun grace.
+    # In-person tutorial: no video room tells who came, so the attendance recorded on site decides, after the overrun
+    # grace. A pupil marked present had their session unless the provider is marked absent; one marked absent was
+    # expected by a provider who came. A join counts only for a party with no attendance recorded.
     - applies_when: { kind: tutorial, mode: in_person }
-      transitions: &tutorial_transitions
+      transitions:
         - { from: planned, to: in_progress, by: [timer] }
         - { from: planned, to: done, by: [timer] }
         - { from: in_progress, to: done, by: [timer] }
@@ -146,25 +148,51 @@ variants:
         - { from: in_progress, to: provider_absent, by: [timer] }
         - { from: planned, to: missed, by: [timer] }
         - { from: in_progress, to: missed, by: [timer] }
+        # Attendance recorded or corrected after the end settles the session again.
+        - { from: done, to: beneficiary_absent, by: [timer] }
+        - { from: done, to: provider_absent, by: [timer] }
+        - { from: done, to: missed, by: [timer] }
+        - { from: beneficiary_absent, to: done, by: [timer] }
+        - { from: beneficiary_absent, to: provider_absent, by: [timer] }
+        - { from: beneficiary_absent, to: missed, by: [timer] }
+        - { from: provider_absent, to: done, by: [timer] }
+        - { from: provider_absent, to: beneficiary_absent, by: [timer] }
+        - { from: provider_absent, to: missed, by: [timer] }
+        - { from: missed, to: done, by: [timer] }
+        - { from: missed, to: beneficiary_absent, by: [timer] }
+        - { from: missed, to: provider_absent, by: [timer] }
       derived:
-        applies_in: [planned, in_progress]
+        applies_in: [planned, in_progress, done, beneficiary_absent, provider_absent, missed]
         at: [starts_at, closes_at]
         rules:
           - state: done
-            when: "now >= closes_at && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+            when: "now >= closes_at && participations.exists(p, p.role == 'beneficiary' && p.attendance in ['present', 'late']) && !participations.exists(p, p.role == 'provider' && p.attendance in ['absent_excused', 'absent_unexcused'])"
+          - state: done
+            when: "now >= closes_at && participations.exists(p, p.role == 'provider' && (p.attendance in ['present', 'late'] || (p.attendance == null && p.joined))) && participations.exists(p, p.role == 'beneficiary' && p.attendance == null && p.joined)"
           - state: beneficiary_absent
-            when: "now >= closes_at && participations.exists(p, p.role == 'provider' && p.joined)"
+            when: "now >= closes_at && participations.exists(p, p.role == 'provider' && (p.attendance in ['present', 'late'] || (p.attendance == null && p.joined)))"
+          - state: beneficiary_absent
+            when: "now >= closes_at && participations.exists(p, p.role == 'beneficiary' && p.attendance in ['absent_excused', 'absent_unexcused']) && !participations.exists(p, p.role == 'provider' && p.attendance in ['absent_excused', 'absent_unexcused'])"
           - state: provider_absent
-            when: "now >= closes_at && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+            when: "now >= closes_at && participations.exists(p, p.role == 'beneficiary' && (p.attendance in ['present', 'late'] || (p.attendance == null && p.joined)))"
           - state: missed
             when: "now >= closes_at"
           - state: in_progress
-            when: "now >= starts_at"
+            when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
           - { states: [done, beneficiary_absent], effect: report.draft }
     # Remote tutorial: presence from the video room's join webhooks; under way once the room opens (join window).
     - applies_when: { kind: tutorial, mode: remote }
-      transitions: *tutorial_transitions
+      transitions:
+        - { from: planned, to: in_progress, by: [timer] }
+        - { from: planned, to: done, by: [timer] }
+        - { from: in_progress, to: done, by: [timer] }
+        - { from: planned, to: beneficiary_absent, by: [timer] }
+        - { from: in_progress, to: beneficiary_absent, by: [timer] }
+        - { from: planned, to: provider_absent, by: [timer] }
+        - { from: in_progress, to: provider_absent, by: [timer] }
+        - { from: planned, to: missed, by: [timer] }
+        - { from: in_progress, to: missed, by: [timer] }
       derived:
         applies_in: [planned, in_progress]
         at: [opens_at, ends_at]
@@ -181,7 +209,31 @@ variants:
             when: "now >= opens_at"
         on_enter:
           - { states: [done, beneficiary_absent], effect: report.draft }
-    # Meeting, in either mode: under way once the join window opens, held if anyone joined, no report.
+    # In-person meeting: held if anyone is recorded present (or joined, with no attendance recorded), settled after the
+    # overrun grace and again when the attendance is recorded later; one held opens its report.
+    - applies_when: { kind: meeting, mode: in_person }
+      transitions:
+        - { from: planned, to: in_progress, by: [timer] }
+        - { from: planned, to: done, by: [timer] }
+        - { from: in_progress, to: done, by: [timer] }
+        - { from: planned, to: missed, by: [timer] }
+        - { from: in_progress, to: missed, by: [timer] }
+        # Attendance recorded or corrected after the end settles the session again.
+        - { from: done, to: missed, by: [timer] }
+        - { from: missed, to: done, by: [timer] }
+      derived:
+        applies_in: [planned, in_progress, done, missed]
+        at: [starts_at, closes_at]
+        rules:
+          - state: done
+            when: "now >= closes_at && participations.exists(p, p.attendance in ['present', 'late'] || (p.attendance == null && p.joined))"
+          - state: missed
+            when: "now >= closes_at"
+          - state: in_progress
+            when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
+        on_enter:
+          - { states: [done], effect: report.draft }
+    # Remote meeting: under way once the join window opens, held if anyone joined, no report.
     - applies_when: { kind: meeting }
       transitions:
         - { from: planned, to: in_progress, by: [timer] }
@@ -211,33 +263,33 @@ variants:
         - { from: in_progress, to: missed, by: [timer] }
         - { from: planned, to: cancelled, by: [timer] }
         - { from: in_progress, to: cancelled, by: [timer] }
+        # A child settled again after its end (a late attendance) settles its group again.
+        - { from: done, to: missed, by: [timer] }
+        - { from: missed, to: done, by: [timer] }
       derived:
-        applies_in: [planned, in_progress]
+        applies_in: [planned, in_progress, done, missed]
         at: [starts_at, closes_at]
         rules:
           - state: cancelled
-            when: "related.children.size() > 0 && related.children.all(c, c.status == 'cancelled')"
+            when: "related.children.size() > 0 && related.children.all(c, c.status == 'cancelled') && (status == 'planned' || status == 'in_progress')"
           - state: done
             when: "related.children.exists(c, c.status == 'done') && related.children.all(c, c.status != 'planned' && c.status != 'in_progress')"
           - state: missed
             when: "related.children.size() > 0 && related.children.all(c, c.status != 'planned' && c.status != 'in_progress')"
           - state: in_progress
-            when: "related.children.exists(c, c.status == 'in_progress')"
-    # Field event, in either mode: attendance read through the `attendance` relation, settled after the grace.
+            when: "related.children.exists(c, c.status == 'in_progress') && (status == 'planned' || status == 'in_progress')"
+    # Field event (field work, a workshop), in either mode: done by the clock once its end and the overrun grace have
+    # passed; nobody's attendance is needed for it to have taken place.
     - applies_when: { kind: field_event }
       transitions:
         - { from: planned, to: in_progress, by: [timer] }
         - { from: planned, to: done, by: [timer] }
         - { from: in_progress, to: done, by: [timer] }
-        - { from: planned, to: missed, by: [timer] }
-        - { from: in_progress, to: missed, by: [timer] }
       derived:
         applies_in: [planned, in_progress]
         at: [starts_at, closes_at]
         rules:
           - state: done
-            when: "now >= closes_at && related.attendance.exists(p, p.role == 'beneficiary' && p.joined_at != null && p.joined_at <= closes_at)"
-          - state: missed
             when: "now >= closes_at"
           - state: in_progress
             when: "now >= starts_at"

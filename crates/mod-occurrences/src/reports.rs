@@ -43,17 +43,23 @@ impl Report {
 }
 
 /// The draft report of an occurrence, authored by its provider. One per occurrence (unique): a second draft is
-/// a no-op.
+/// a no-op. An occurrence may be settled again (a late attendance), so the report is looked for first: the unique
+/// index's refusal would undo the whole unit of work, the new state with it. The caller has just written the
+/// occurrence, which orders two settlements of one.
 pub async fn draft<R: Records>(
     records: &R,
     ctx: &RequestCtx,
     occurrence: &Record,
 ) -> PortResult<()> {
+    let id = Value::Uuid(read::uuid(occurrence, "id")?);
+    let q = ListQuery::default()
+        .filter("occurrence_id", Op::Eq, id.clone())
+        .limit(1);
+    if !records.list(ctx, ENTITY, q).await?.is_empty() {
+        return Ok(());
+    }
     let r = Record::from([
-        (
-            "occurrence_id".to_string(),
-            Value::Uuid(read::uuid(occurrence, "id")?),
-        ),
+        ("occurrence_id".to_string(), id),
         (
             "site_id".to_string(),
             Value::Uuid(read::uuid(occurrence, "site_id")?),

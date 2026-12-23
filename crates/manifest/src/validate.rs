@@ -2844,6 +2844,9 @@ fn hidden_cascade(
             ));
         }
     }
+    if let Some(n) = c.on_set.iter().find(|n| internal.contains(n)) {
+        return Err(format!("{what}: on_set {n} is internal"));
+    }
     if c.rederive
         && let Some((name, _)) = b.commands.iter().find(|(_, x)| sets_internal(b, x))
     {

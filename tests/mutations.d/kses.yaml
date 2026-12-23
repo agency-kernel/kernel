@@ -146,3 +146,112 @@ mutations:
     replace: "                    None => None,\n                };"
     run: cargo test -p manifest --lib a_handed_over_cascade_is_checked_at_load
     fails_with: "no refusal: cascade over provider_person: when reads internal field"
+
+  # An in-person session's outcome comes from the attendance recorded for it (lessons sout-*).
+  # A pupil recorded present had their session.
+  - id: session-outcome-reads-attendance
+    rule: sout-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "p.role == 'beneficiary' && p.attendance in ['present', 'late']) && !participations.exists(p, p.role == 'provider' && p.attendance in ['absent_excused', 'absent_unexcused'])"
+    replace: "p.role == 'beneficiary' && p.joined) && !participations.exists(p, p.role == 'provider' && p.attendance in ['absent_excused', 'absent_unexcused'])"
+    run: cargo test -p server --all-features --test session_outcome an_in_person_tutorial_ends_as_its_attendance_says
+    fails_with: "the outcome with the pupil Some\\(\"present\"\\) and the tutor None"
+    needs: [db]
+
+  # Not when the provider is recorded absent.
+  - id: session-outcome-provider-absent
+    rule: sout-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "p.role == 'beneficiary' && p.attendance in ['present', 'late']) && !participations.exists(p, p.role == 'provider' && p.attendance in ['absent_excused', 'absent_unexcused'])"
+    replace: "p.role == 'beneficiary' && p.attendance in ['present', 'late'])"
+    run: cargo test -p server --all-features --test session_outcome an_in_person_tutorial_ends_as_its_attendance_says
+    fails_with: "the outcome with the pupil Some\\(\"present\"\\) and the tutor Some\\(\"absent_excused\"\\)"
+    needs: [db]
+
+  # What staff recorded wins over a join.
+  - id: session-outcome-record-wins
+    rule: sout-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "participations.exists(p, p.role == 'beneficiary' && p.attendance == null && p.joined)"
+    replace: "participations.exists(p, p.role == 'beneficiary' && p.joined)"
+    run: cargo test -p server --all-features --test session_outcome a_recorded_absence_wins_over_a_join
+    fails_with: "a recorded absence wins over a join"
+    needs: [db]
+
+  # An in-person meeting is held by its attendance.
+  - id: meeting-outcome-reads-attendance
+    rule: sout-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "participations.exists(p, p.attendance in ['present', 'late'] || (p.attendance == null && p.joined))"
+    replace: "participations.exists(p, p.joined)"
+    run: cargo test -p server --all-features --test session_outcome an_in_person_meeting_is_held_when_someone_is_recorded_present
+    fails_with: "a meeting someone came to is held"
+    needs: [db]
+
+  # A remote session is settled by who joined, never by the attendance.
+  - id: remote-outcome-ignores-attendance
+    rule: sout-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now >= ends_at && participations.exists(p, p.joined)"
+    replace: "now >= ends_at && participations.exists(p, p.joined || p.attendance != null)"
+    run: cargo test -p server --all-features --test session_outcome a_remote_session_keeps_the_outcome_of_its_room
+    fails_with: "attendance settled a remote session"
+    needs: [db]
+
+  # A late attendance settles the session again.
+  - id: rederive-on-set
+    rule: sout-1
+    file: crates/kernel/src/cascade.rs
+    search: "                w.rec.get(f).unwrap_or(&null) != was"
+    replace: "                w.ev.created && w.rec.get(f).unwrap_or(&null) != was"
+    run: cargo test -p server --all-features --test session_outcome attendance_recorded_after_the_end_corrects_the_outcome
+    fails_with: "a late present settles the session again"
+    needs: [db]
+
+  # A second settlement finds the report the first one opened: the duplicate would undo the new state.
+  - id: settled-again-keeps-report
+    rule: sout-1
+    file: crates/mod-occurrences/src/reports.rs
+    search: "    if !records.list(ctx, ENTITY, q).await?.is_empty() {"
+    replace: "    if records.list(ctx, ENTITY, q).await?.len() > 1 {"
+    run: cargo test -p server --all-features --test session_outcome attendance_recorded_after_the_end_corrects_the_outcome
+    fails_with: "a late absent_unexcused settles the session again"
+    needs: [db]
+
+  # The tutor is asked for the report once.
+  - id: settled-again-asks-once
+    rule: sout-1
+    file: packs/tutoring/automations.yaml
+    search: " && !(has(event.from) && event.from in ['done', 'beneficiary_absent'])"
+    replace: "  "
+    run: cargo test -p server --all-features --test session_outcome attendance_recorded_after_the_end_corrects_the_outcome
+    fails_with: "the tutor is asked for the report once"
+    needs: [db]
+
+  # A group settled already follows a child settled again.
+  - id: group-settles-again
+    rule: sout-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "        applies_in: [planned, in_progress, done, missed]\n        at: [starts_at, closes_at]\n        rules:\n          - state: cancelled"
+    replace: "        applies_in: [planned, in_progress]\n        at: [starts_at, closes_at]\n        rules:\n          - state: cancelled"
+    run: cargo test -p server --all-features --test session_outcome a_group_follows_a_child_corrected_after_the_end
+    fails_with: "the group follows its child, late present"
+    needs: [db]
+
+  # A hidden field starts no rederive: the target's new state would tell when it was set.
+  - id: rederive-on-set-visible
+    rule: sout-1
+    file: crates/manifest/src/validate.rs
+    search: "    if let Some(n) = c.on_set.iter().find(|n| internal.contains(n)) {"
+    replace: "    if let Some(n) = c.on_set.iter().find(|n| internal.contains(n) && n.is_empty()) {"
+    run: cargo test -p manifest --lib a_rederive_follows_only_visible_fields
+    fails_with: "no refusal: on_set attendance_note is internal"
+
+  # A derived state never reads a hidden attendance.
+  - id: derived-hidden-attendance
+    rule: sout-1
+    file: crates/manifest/src/cel.rs
+    search: "                .is_some_and(|a| a.internal.iter().any(|f| f == ATTENDANCE))"
+    replace: "                .is_some_and(|a| a.internal.iter().any(|f| f == ATTENDANCE && f.is_empty()))"
+    run: cargo test -p manifest --lib a_rederive_follows_only_visible_fields
+    fails_with: "a derived state reads a hidden attendance: "

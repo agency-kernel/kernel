@@ -305,9 +305,11 @@ a blueprint's `variants` are chosen through `applies_when` by fields fixed at cr
 targeting dimension `kind` beside `mode`), checked at load so every value combination finds exactly one variant;
 the kernel runs each record's variant on every write and refuses an update or command naming a fixed field
 (`field.immutable`, tier 1, mutation-checked). The tutoring occurrence's `kind` and the step 1 `delivery_mode` choose
-one of four variants over one state list: in-person tutorial (attendance taken on site, settled after the overrun grace), remote tutorial
-(presence from join webhooks, under way once the join window opens), meeting (opens with the join window, no
-report) and field event (attendance read through the `attendance` relation, settled after the overrun grace). Derived instants with
+one of five variants over one state list: in-person tutorial (attendance recorded on site, settled after the overrun
+grace), remote tutorial (presence from join webhooks, under way once the join window opens), in-person meeting (held
+when someone is recorded present, settled after the grace, opens its report), remote meeting (opens with the join
+window, no report) and field event (done by the clock after the grace). An in-person session is settled again when its
+attendance is recorded or corrected later, and its group with it (lessons `sout-*`). Derived instants with
 offsets (`instants`: `opens_at` = start minus `occurrence.join_window_minutes`, `closes_at` = end plus
 `occurrence.overrun_grace_minutes`) and derived rules over related records (`related`, capped by
 `occurrence.related_read_max`). Left: per-variant command lists, a per-variant dead-end check (GD6), variants in

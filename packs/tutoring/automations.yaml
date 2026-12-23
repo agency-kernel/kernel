@@ -349,3 +349,18 @@ automations:
           template: message.engagement.ended
           purpose: session_updates
           payload: { title: title }
+  # A session settled again after a late attendance is not asked for its report twice.
+  - id: report_nudge
+    version: 3
+    label: automation.report_nudge
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent] } }
+    when: "record.kind != 'joint' && !(has(event.from) && event.from in ['done', 'beneficiary_absent'])"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.report.write_now
+          purpose: session_updates
+          payload: { title: title }
