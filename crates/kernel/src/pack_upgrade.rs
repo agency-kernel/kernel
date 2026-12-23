@@ -1,0 +1,285 @@
+//! Pack upgrade dry run (row bo-packs-versions): what a candidate version of a pack would do to one tenant's
+//! changes, before anyone deploys it. Pure: it reads two manifests and the tenant's stored changes (an export, see
+//! [`TenantChanges`]) and writes nothing. The operator route follows once the platform door exists (ADR 029); until
+//! then the `pack-upgrade-dry-run` command runs it on an export.
+//!
+//! What it reports, per finding a declared reason code with its parameters:
+//! - **refused**: a value the tenant (or one of its units, or its open draft) stores that the candidate would not
+//!   accept: the key is gone, is no longer settable at that level, is now secret (ADR 034: its value lives only in
+//!   the secret store), changed type, is out of the new range or allowed values, or names a flow or module set the
+//!   candidate refuses. A refused value is not read; the tenant must change it.
+//! - **stale**: a screen overlay entry (ADR 030) that names a label, page, node or term the candidate no longer
+//!   has. Applying the overlay skips it (ADR 030 decision 7); the admin read lists it.
+//! - **overlay refused**: a publish check of the overlay the candidate fails where the current pack passes (a
+//!   field became required and the overlay hides it). The live overlay still applies; its next publish is refused.
+//! - **default changed**: a key the tenant may set but does not, whose value for a tenant that sets nothing differs
+//!   (the pack's own `config.yaml` value, else the declared default; `upgrade.default_changed`), or whose targeted
+//!   values (`applies_when`) differ (`upgrade.targeted_changed`): the tenant's behaviour changes without any change
+//!   of theirs.
+//!
+//! Findings the current pack already has are not repeated: only what the upgrade changes is reported.
+use std::collections::{BTreeMap, BTreeSet};
+
+use kernel_api::Reason;
+use manifest::{KeyDecl, KeyType, Manifest, Scope};
+use serde::Deserialize;
+use serde_json::Value as Json;
+
+use crate::ui_overlays::{OverlayDoc, OverlayLimits};
+
+/// The export's format tag.
+pub const FORMAT: &str = "tenant-changes/1";
+
+/// One tenant's stored changes, as an export carries them.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TenantChanges {
+    pub format: String,
+    /// Tenant values (`config_values`), by key.
+    #[serde(default)]
+    pub values: BTreeMap<String, Json>,
+    /// Values of org units (`org_unit_config_values`): unit id to key to value.
+    #[serde(default)]
+    pub unit_values: BTreeMap<String, BTreeMap<String, Json>>,
+    /// The open settings draft's changes (`null`: the key is removed).
+    #[serde(default)]
+    pub draft: BTreeMap<String, Option<Json>>,
+    /// The live screen overlay document (`screen-overlays/1`), if any.
+    #[serde(default)]
+    pub overlay: Option<OverlayDoc>,
+}
+
+/// What kind of change a finding is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Refused,
+    OverlayRefused,
+    Stale,
+    DefaultChanged,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Refused => "refused",
+            Kind::OverlayRefused => "overlay_refused",
+            Kind::Stale => "stale",
+            Kind::DefaultChanged => "default_changed",
+        }
+    }
+}
+
+/// One finding: its kind and its reason (code and parameters).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub kind: Kind,
+    pub reason: Reason,
+}
+
+/// Where a stored value sits.
+#[derive(Debug, Clone, Copy)]
+enum Level<'a> {
+    Tenant,
+    Unit(&'a str),
+    Draft,
+}
+
+impl Level<'_> {
+    fn scope(self) -> Scope {
+        match self {
+            Level::Tenant | Level::Draft => Scope::Tenant,
+            Level::Unit(_) => Scope::OrgUnit,
+        }
+    }
+
+    fn tag(self, r: Reason) -> Reason {
+        match self {
+            Level::Tenant => r.with("level", "tenant"),
+            Level::Unit(u) => r.with("level", "unit").with("unit", u),
+            Level::Draft => r.with("level", "unpublished"),
+        }
+    }
+}
+
+/// The refusal the pack `m` gives a stored value `v` of `key` at `level`, if any.
+fn value_refusal(m: &Manifest, key: &str, v: &Json, level: Level<'_>) -> Option<Reason> {
+    let r = |code: &str| Some(level.tag(Reason::new(code).with("key", key)));
+    let Some(d) = m.registry.iter().find(|d| d.key == key) else {
+        return r("upgrade.key_removed");
+    };
+    if !d.scopes.contains(&level.scope()) {
+        return r("upgrade.not_settable");
+    }
+    if d.secret {
+        return r("upgrade.now_secret");
+    }
+    if !d.accepts(v) {
+        return Some(level.tag(range_refusal(d, v)));
+    }
+    let deep = match d.ty {
+        KeyType::FlowSet => flow_refusal(m, v),
+        KeyType::ModuleSet => m
+            .resolve_modules(&strings(v), &kernel_api::CAPABILITIES)
+            .err()
+            .map(crate::modules::refusal),
+        _ => None,
+    };
+    deep.map(|x| {
+        level.tag(
+            Reason::new("upgrade.value_refused")
+                .with("key", key)
+                .with("cause", x.code.as_str()),
+        )
+    })
+}
+
+/// A value `d` does not accept: out of range when an int, otherwise not of the declared type or allowed values.
+fn range_refusal(d: &KeyDecl, v: &Json) -> Reason {
+    if d.ty == KeyType::Int && v.is_i64() {
+        Reason::new("upgrade.out_of_range")
+            .with("key", d.key.as_str())
+            .with("min", d.min)
+            .with("max", d.max)
+    } else {
+        Reason::new("upgrade.value_refused")
+            .with("key", d.key.as_str())
+            .with("cause", "config.bad_value")
+    }
+}
+
+fn strings(v: &Json) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(String::from))
+        .collect()
+}
+
+fn flow_refusal(m: &Manifest, v: &Json) -> Option<Reason> {
+    let ids: BTreeSet<&str> = m
+        .automations
+        .automations
+        .iter()
+        .map(|a| a.id.as_str())
+        .collect();
+    strings(v)
+        .into_iter()
+        .find(|id| !ids.contains(id.as_str()))
+        .map(|id| Reason::new("config.unknown_flow").with("value", id))
+}
+
+/// The value a tenant that sets nothing gets from pack `m` for `d`: the pack's own `config.yaml` value, which wins
+/// at run time (`base_setting_for`), else the declared default. Targeted values are compared apart ([`targeted`]).
+fn base<'a>(m: &'a Manifest, d: &'a KeyDecl) -> &'a Json {
+    m.pack_config.get(&d.key).unwrap_or(&d.default)
+}
+
+/// The pack's targeted values of `key` (`applies_when`), in declaration order.
+fn targeted<'a>(m: &'a Manifest, key: &str) -> Vec<&'a manifest::TargetedValue> {
+    m.targeted_config.iter().filter(|x| x.key == key).collect()
+}
+
+/// Every stored value with its level.
+fn stored(t: &TenantChanges) -> Vec<(Level<'_>, &str, &Json)> {
+    let mut out: Vec<(Level<'_>, &str, &Json)> = t
+        .values
+        .iter()
+        .map(|(k, v)| (Level::Tenant, k.as_str(), v))
+        .collect();
+    for (unit, values) in &t.unit_values {
+        out.extend(
+            values
+                .iter()
+                .map(|(k, v)| (Level::Unit(unit), k.as_str(), v)),
+        );
+    }
+    out.extend(
+        t.draft
+            .iter()
+            .filter_map(|(k, v)| Some((Level::Draft, k.as_str(), v.as_ref()?))),
+    );
+    out
+}
+
+/// What `candidate` would change for the tenant whose changes are `t`, compared with `current`. Refused when the
+/// export is not one (its format, or its overlay's); an overlay of the wrong shape is refused when it is read.
+pub fn dry_run(
+    current: &Manifest,
+    candidate: &Manifest,
+    t: &TenantChanges,
+) -> Result<Vec<Finding>, Reason> {
+    if t.format != FORMAT {
+        return Err(Reason::new("upgrade.not_an_export").with("format", t.format.as_str()));
+    }
+    let mut out = vec![];
+    for (level, key, v) in stored(t) {
+        if let Some(r) = value_refusal(candidate, key, v, level)
+            && value_refusal(current, key, v, level).is_none()
+        {
+            out.push(Finding {
+                kind: Kind::Refused,
+                reason: r,
+            });
+        }
+    }
+    for d in &current.registry {
+        let settable = d.scopes.contains(&Scope::Tenant);
+        if !settable || t.values.contains_key(&d.key) {
+            continue;
+        }
+        let Some(n) = candidate.registry.iter().find(|n| n.key == d.key) else {
+            continue;
+        };
+        let (from, to) = (base(current, d), base(candidate, n));
+        if from != to {
+            out.push(Finding {
+                kind: Kind::DefaultChanged,
+                reason: Reason::new("upgrade.default_changed")
+                    .with("key", d.key.as_str())
+                    .with("from", from.clone())
+                    .with("to", to.clone()),
+            });
+        }
+        if targeted(current, &d.key) != targeted(candidate, &d.key) {
+            out.push(Finding {
+                kind: Kind::DefaultChanged,
+                reason: Reason::new("upgrade.targeted_changed").with("key", d.key.as_str()),
+            });
+        }
+    }
+    if let Some(doc) = &t.overlay {
+        if doc.format != crate::ui_overlays::FORMAT {
+            return Err(Reason::new("upgrade.not_an_export").with("overlay", doc.format.as_str()));
+        }
+        let before: BTreeSet<String> = doc.stale(current).into_iter().collect();
+        for path in doc.stale(candidate) {
+            if !before.contains(&path) {
+                out.push(Finding {
+                    kind: Kind::Stale,
+                    reason: Reason::new("upgrade.overlay_stale").with("path", path),
+                });
+            }
+        }
+        let lim = OverlayLimits::declared();
+        let passed: Vec<Reason> = doc.check(current, lim);
+        for r in doc.check(candidate, lim) {
+            if r.code != "ui.overlay.unknown_id"
+                && r.code != "ui.overlay.unknown_label"
+                && r.code != "ui.overlay.unknown_term"
+                && !passed.contains(&r)
+            {
+                out.push(Finding {
+                    kind: Kind::OverlayRefused,
+                    reason: Reason::new("upgrade.overlay_refused")
+                        .with("cause", r.code.as_str())
+                        .with(
+                            "params",
+                            serde_json::Value::Object(r.params.into_iter().collect()),
+                        ),
+                });
+            }
+        }
+    }
+    out.sort_by_key(|f| f.kind);
+    Ok(out)
+}

@@ -4927,6 +4927,247 @@ fn a_guardian_view_names_a_person_and_unlisted_internal_fields() {
     }
 }
 
+/// The tutoring pack with its shortened surnames declared (keys, reason, both blueprints), `from` read as `to` there.
+fn with_shorten(
+    from: &str,
+    to: &str,
+    also: &[(&str, &str, &str)],
+) -> Result<Manifest, ManifestError> {
+    const KEYS: &str = r#"  - key: person.surname_short_modes
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [in_person, remote]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.tenant.week_starts_on
+  - key: person.surname_letters
+    owner: kernel
+    type: int
+    default: 2
+    min: 2
+    max: 20
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.tenant.week_starts_on
+  - key: person.surname_mixed
+    owner: kernel
+    type: text
+    default: full
+    allowed: [full, shorten]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.tenant.week_starts_on
+"#;
+    const REASON: &str = r#"  - { code: individual.mode_required, status: 422, params: [field] }
+"#;
+    const INDIVIDUAL: &str = r#"shorten:
+  - { field: last_name, with: [first_name], when: { kind: learner }, by: modes, values: person.surname_short_modes, letters: person.surname_letters, mixed: person.surname_mixed, refused: individual.mode_required }
+"#;
+    const LEARNER: &str = r#"shorten:
+  - { field: last_name, with: [first_name], by: mode, values: person.surname_short_modes, letters: person.surname_letters, refused: individual.mode_required }
+"#;
+    // The edit is made in the first text that has `from`, so a case is about one declaration.
+    let mut texts = [INDIVIDUAL, LEARNER, KEYS, REASON].map(str::to_string);
+    let hit = texts.iter_mut().find(|t| t.contains(from));
+    let hit = hit.unwrap_or_else(|| panic!("{from:?} is not declared"));
+    *hit = hit.replacen(from, to, 1);
+    let [individual, learner, keys, reason] = texts;
+    let mut edits = also.to_vec();
+    let own = [
+        (
+            "packs/core/config-registry.yaml",
+            "keys:\n",
+            format!("keys:\n{keys}"),
+        ),
+        (
+            "packs/core/reasons.yaml",
+            "reasons:\n",
+            format!("reasons:\n{reason}"),
+        ),
+        (
+            "packs/tutoring/blueprints/individual.yaml",
+            "indexes:\n",
+            format!("{individual}indexes:\n"),
+        ),
+        (
+            "packs/tutoring/blueprints/learner.yaml",
+            "indexes:\n",
+            format!("{learner}indexes:\n"),
+        ),
+        (
+            "packs/core/i18n/en.yaml",
+            "config.identity.self_signup:",
+            "reason.individual.mode_required: \"Choose a mode\"\nconfig.identity.self_signup:"
+                .to_string(),
+        ),
+    ];
+    edits.extend(own.iter().map(|(p, a, t)| (*p, *a, t.as_str())));
+    tutoring_with_all(&edits)
+}
+
+/// A shortened field (`shorten`) is held to its blueprint, its settings and its reason when the pack loads.
+#[test]
+fn shorten_is_checked() {
+    let ok = with_shorten("kind: learner", "kind: learner", &[]).expect("loads");
+    assert_eq!(ok.blueprint("individual").unwrap().shorten.len(), 1);
+    for (from, to, needle) in [
+        (
+            "field: last_name, with",
+            "field: nosuch, with",
+            "unknown field nosuch",
+        ),
+        (
+            "field: last_name, with",
+            "field: notes, with",
+            "notes is internal",
+        ),
+        (
+            "field: last_name, with",
+            "field: kind, with",
+            "kind is not a free text field",
+        ),
+        (
+            "with: [first_name]",
+            "with: []",
+            "with names the other fields",
+        ),
+        (
+            "when: { kind: learner }",
+            "when: { kind: pupil }",
+            "not a required option list holding pupil",
+        ),
+        ("by: modes, values", "by: city, values", "city is internal"),
+        (
+            "by: modes, values",
+            "by: subject_ids, values",
+            "subject_ids is neither a single choice",
+        ),
+        (
+            "by: modes, values",
+            "by: volunteer_roles, values",
+            "must allow only options of volunteer_roles",
+        ),
+        (
+            "values: person.surname_short_modes",
+            "values: calendar.closed_days",
+            "is not a text_list key",
+        ),
+        (
+            "values: person.surname_short_modes",
+            "values: occurrence.cancel_reasons_x",
+            "undeclared key",
+        ),
+        (
+            "letters: person.surname_letters",
+            "letters: edge.nosuch",
+            "undeclared key edge.nosuch",
+        ),
+        (
+            "letters: person.surname_letters",
+            "letters: series.retro_edit_days",
+            "cannot be set per org unit",
+        ),
+        (
+            "letters: person.surname_letters",
+            "letters: report.section_due_days",
+            "keeps at least one letter",
+        ),
+        (
+            ", mixed: person.surname_mixed",
+            "",
+            "is a multi-select: name mixed",
+        ),
+        (
+            "mixed: person.surname_mixed",
+            "mixed: series.monthly_short_month",
+            "must allow full and shorten",
+        ),
+        (
+            "refused: individual.mode_required",
+            "refused: individual.archive_open_pair",
+            "not a declared 422 reason",
+        ),
+    ] {
+        let r = with_shorten(from, to, &[]);
+        let e = r
+            .expect_err(&format!("A BAD SHORTEN loads: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "{e} does not mention {needle}");
+    }
+    // The same declaration, over a blueprint or a key it cannot work with. `now` edits the field or command it reads.
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
+    const KIND: &str = "name: kind, type: text,";
+    const ARCHIVE: &str = "    from: [active]\n    to: archived\n";
+    let same = ("kind: learner", "kind: learner");
+    let modes = "    allowed: [in_person, remote]\n";
+    let per_target = format!("{modes}    targets: [mode]\n");
+    let required = "kind is not a required option list holding learner";
+    for (case, (from, to), now, needle) in [
+        (
+            "AN OPTIONAL WHEN",
+            same,
+            vec![(IND, KIND, "name: kind, type: text, nullable: true,")],
+            required,
+        ),
+        (
+            "A WHEN WITH A DEFAULT",
+            same,
+            vec![(IND, KIND, "name: kind, type: text, default: learner,")],
+            required,
+        ),
+        (
+            "A KEY PER TARGET",
+            (modes, per_target.as_str()),
+            vec![],
+            "person.surname_short_modes cannot be set per org unit or by target",
+        ),
+        (
+            "A KEY OPEN TO ANY MODE",
+            (modes, ""),
+            vec![],
+            "person.surname_short_modes must allow only options of mode",
+        ),
+        (
+            "A FIELD BESIDE ITSELF",
+            ("with: [first_name]", "with: [last_name]"),
+            vec![],
+            "with names the other fields",
+        ),
+        (
+            "A MIXED SINGLE CHOICE",
+            ("by: mode,", "by: mode, mixed: person.surname_mixed,"),
+            vec![],
+            "mode is a single choice",
+        ),
+        (
+            "A COMMAND TAKING THE NAME",
+            same,
+            vec![(
+                LEARNER,
+                ARCHIVE,
+                "    from: [active]\n    to: archived\n    fields: [last_name]\n",
+            )],
+            "command archive writes last_name",
+        ),
+        (
+            "A COMMAND SETTING THE NAME",
+            same,
+            vec![(
+                LEARNER,
+                ARCHIVE,
+                "    from: [active]\n    to: archived\n    set: { last_name: \"'x'\" }\n",
+            )],
+            "command archive writes last_name",
+        ),
+    ] {
+        let r = with_shorten(from, to, &now);
+        let e = r.expect_err(&format!("{case} loads")).to_string();
+        assert!(e.contains(needle), "{case}: {e} does not mention {needle}");
+    }
+}
+
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain
 /// update sets, not an access attribute's field, and internal only if the same person reads it through `self_view`.
 #[test]

@@ -1,0 +1,93 @@
+# Mutation checks of the pack upgrade dry run (bo-packs-versions, crates/kernel/src/pack_upgrade.rs). Format and
+# rules: README.md here.
+format: mutations/1
+mutations:
+  # A value the candidate no longer lets that level set is reported (a unit value of a key that lost org-unit scope).
+  - id: pack-upgrade-scope
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "    if !d.scopes.contains(&level.scope()) {"
+    replace: "    if !d.scopes.contains(&level.scope()) && false {"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_value_the_candidate_refuses_is_reported_at_its_level
+    fails_with: "REFUSED VALUE NOT REPORTED"
+
+  # A key that becomes secret is reported: its stored value must move to the secret store (ADR 034).
+  - id: pack-upgrade-now-secret
+    rule: ADR034
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "    if d.secret {"
+    replace: "    if d.secret && false {"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_removed_or_now_secret_key_and_an_unknown_flow_are_refused
+    fails_with: "A KEY THAT BECAME SECRET WAS NOT REPORTED"
+
+  # Only what the upgrade changes is reported, not what the current pack already refuses.
+  - id: pack-upgrade-only-new
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "            && value_refusal(current, key, v, level).is_none()"
+    replace: "            && true"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_removed_or_now_secret_key_and_an_unknown_flow_are_refused
+    fails_with: "AN OLD REFUSAL REPORTED AS THE UPGRADE'S"
+
+  # A default change is reported only for keys the tenant leaves alone.
+  - id: pack-upgrade-default-unset-only
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "        if !settable || t.values.contains_key(&d.key) {"
+    replace: "        if !settable {"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_change_of_what_a_silent_tenant_gets_is_reported
+    fails_with: "DEFAULT CHANGE REPORTED FOR A KEY THE TENANT SETS"
+
+  # An overlay entry the candidate would refuse at publish is reported.
+  - id: pack-upgrade-overlay-refused
+    rule: ADR030
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "                && !passed.contains(&r)"
+    replace: "                && passed.contains(&r)"
+    run: cargo test -p kernel --lib tests::pack_upgrade::overlay_entries_the_candidate_drops_or_refuses_are_reported
+    fails_with: "OVERLAY CHANGE NOT REPORTED"
+
+  # What a tenant that sets nothing gets is the pack's own config.yaml value, not only the core default.
+  - id: pack-upgrade-pack-value
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "    m.pack_config.get(&d.key).unwrap_or(&d.default)"
+    replace: "    &d.default"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_change_of_what_a_silent_tenant_gets_is_reported
+    fails_with: "A CHANGE OF THE PACK'S OWN VALUE WAS NOT REPORTED"
+
+  # Targeted values (applies_when) are compared too.
+  - id: pack-upgrade-targeted
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "        if targeted(current, &d.key) != targeted(candidate, &d.key) {"
+    replace: "        if false {"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_change_of_what_a_silent_tenant_gets_is_reported
+    fails_with: "A TARGETED VALUE CHANGE WAS NOT REPORTED"
+
+  # A stored key the candidate no longer declares is reported.
+  - id: pack-upgrade-key-removed
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "        return r(\"upgrade.key_removed\");"
+    replace: "        return None;"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_refused_key_flow_or_module_set_the_current_pack_accepts_is_reported
+    fails_with: "A REMOVED KEY WAS NOT REPORTED"
+
+  # A paused flow the candidate lacks is reported.
+  - id: pack-upgrade-unknown-flow
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "        KeyType::FlowSet => flow_refusal(m, v),"
+    replace: "        KeyType::FlowSet => None,"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_refused_key_flow_or_module_set_the_current_pack_accepts_is_reported
+    fails_with: "A FLOW THE CANDIDATE LACKS WAS NOT REPORTED"
+
+  # A module set the candidate refuses (a new dependency) is reported.
+  - id: pack-upgrade-module-set
+    rule: ADR029
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "            .err()\n            .map(crate::modules::refusal),"
+    replace: "            .err()\n            .map(crate::modules::refusal)\n            .filter(|_| false),"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_refused_key_flow_or_module_set_the_current_pack_accepts_is_reported
+    fails_with: "A MODULE SET THE CANDIDATE REFUSES WAS NOT REPORTED"

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { Key, T } from '../i18n';
-import type { Draft } from '../draft';
+import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import type { Loaded } from '../source';
 import { Resourced } from './state';
 
@@ -53,7 +53,7 @@ function Messages({ d, t, edit }: { d: MessagesConfig; t: T; edit: Edit }) {
     <div className="messages">
       {!edit.connected && (
         <p className="card note" role="note" data-state="read-only">
-          {t('settings.read_only', { endpoint: 'GET /v1/config/draft' })}
+          {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
       <div className="messages-body">

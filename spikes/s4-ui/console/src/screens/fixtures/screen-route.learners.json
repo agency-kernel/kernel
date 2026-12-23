@@ -10,7 +10,8 @@
     { "key": "field.learner.level", "pack": { "en": "Level", "fr": "Niveau" }, "draft": {}, "live": {} },
     { "key": "field.learner.mode", "pack": { "en": "Mode", "fr": "Modalité" }, "draft": {}, "live": {} },
     { "key": "field.learner.status", "pack": { "en": "Status", "fr": "Statut" }, "draft": {}, "live": {} },
-    { "key": "field.learner.email", "pack": { "en": "Email", "fr": "E-mail" }, "draft": {}, "live": {} }
+    { "key": "field.learner.email", "pack": { "en": "Email", "fr": "E-mail" }, "draft": {}, "live": {} },
+    { "key": "field.learner.group_id", "pack": { "en": "Group", "fr": "Groupe" }, "draft": {}, "live": {} }
   ],
   "elements": {
     "id": "root", "block": "split", "fields": [], "draft": null,
@@ -24,7 +25,7 @@
           { "name": "level", "key": "field.learner.level", "required": false, "internal": false },
           { "name": "mode", "key": "field.learner.mode", "required": false, "internal": false },
           { "name": "status", "key": "field.learner.status", "required": false, "internal": false },
-          { "name": "group_id", "key": null, "required": false, "internal": false }
+          { "name": "group_id", "key": "field.learner.group_id", "required": false, "internal": false }
         ] },
       { "id": "enrol", "block": "form", "draft": null, "children": [],
         "fields": [

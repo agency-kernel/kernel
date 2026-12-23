@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Key, T } from '../i18n';
-import type { Draft } from '../draft';
+import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import type { MessagesConfig } from './messages';
@@ -20,7 +20,6 @@ export type OverviewSources = {
 type Edit = { connected: boolean; draft: Draft };
 
 const STATUS = { live: 'tenants.status.live', setup: 'tenants.status.setup', suspended: 'tenants.status.suspended' } as const;
-const DRAFT_ENDPOINT = 'GET /v1/config/draft';
 
 /**
  * The tenant's home: one card per area, each a summary of what its own page reads, linking to it. A card whose

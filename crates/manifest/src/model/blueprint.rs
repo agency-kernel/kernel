@@ -687,6 +687,9 @@ pub struct Blueprint {
     /// occurrence of the same beneficiary), checked by the kernel on the written row for every writer.
     #[serde(default)]
     pub rules: Vec<RuleDecl>,
+    /// Text fields stored short, as the tenant's settings say (`ShortenDecl`), on every create and update.
+    #[serde(default)]
+    pub shorten: Vec<ShortenDecl>,
     /// Overlap rules (planning step 4): two live records that share a value in one of the `over` fields may not
     /// overlap in time. Checked by the kernel in the write's transaction for every writer.
     pub conflicts: Option<ConflictDecl>,

@@ -35,8 +35,8 @@ fn invalid(r: Reason) -> Problem {
     Problem(PortError::Invalid(r))
 }
 
-/// The pack's routes as the console lists them: each with its page, the page's entity, and whether the draft
-/// differs from live for it (a draft badge).
+/// The pack's routes as the console lists them: each with its page, the page's entity, its name per language (the
+/// entity's label: the console shows no id outside its Details fold), and whether the draft differs from live for it.
 fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
     let screens: Vec<J> = m
         .ui
@@ -45,13 +45,19 @@ fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
         .filter_map(|(id, r)| {
             let page = r.variants.iter().find(|v| v.applies_when == Default::default())?;
             let entity = m.ui.pages.get(&page.page).map(|p| p.entity.clone());
+            // The screen's name in each language: its entity's label, the words people already read on it.
+            let names: BTreeMap<&str, &str> = entity
+                .as_deref()
+                .and_then(|e| m.blueprint(e))
+                .map(|b| m.languages().into_iter().filter_map(|l| Some((l, pack_in(m, l, &b.label)?))).collect())
+                .unwrap_or_default();
             let keys = screen_keys(m, &page.page);
             let changed = o.draft.labels.keys().chain(o.live.labels.keys()).any(|l| {
                 keys.iter().any(|k| {
                     o.draft.labels.get(l).and_then(|t| t.get(k)) != o.live.labels.get(l).and_then(|t| t.get(k))
                 })
             }) || entries(&o.draft.nodes, &page.page) != entries(&o.live.nodes, &page.page);
-            Some(json!({ "route": id, "page": page.page, "entity": entity, "draft_changed": changed }))
+            Some(json!({ "route": id, "page": page.page, "entity": entity, "names": names, "draft_changed": changed }))
         })
         .collect();
     json!({

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ST } from './i18n';
+import type { SKey, ST } from './i18n';
+import { SupportDetails } from './support';
 import { entryOf, move, partialOrder, setEntry, setLabel, type Doc, type Element, type PreviewNode, type Screen } from './model';
 
 /**
@@ -21,6 +22,31 @@ function denied(n: PreviewNode, out = new Set<string>()): Set<string> {
   return out;
 }
 
+/** What a block is, in plain words: the block's own kind, never its id. */
+const BLOCKS: Record<string, SKey> = {
+  detail: 'screens.block.detail', filters: 'screens.block.filters', form: 'screens.block.form', history: 'screens.block.history',
+  split: 'screens.block.split', stack: 'screens.block.stack', table: 'screens.block.table', tabs: 'screens.block.tabs',
+};
+export const blockName = (block: string, t: ST) => t(BLOCKS[block] ?? 'screens.block.other');
+
+/** Each section's name on one screen: its kind, numbered in page order when the kind repeats ("Form 1", "Form 2"). */
+export function sectionNames(root: Element, t: ST): Map<string, string> {
+  const all: Element[] = [];
+  const walk = (e: Element) => e.children.forEach((k) => (all.push(k), walk(k)));
+  walk(root);
+  const count = new Map<string, number>();
+  for (const e of all) count.set(e.block, (count.get(e.block) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(
+    all.map((e) => {
+      const n = (seen.get(e.block) ?? 0) + 1;
+      seen.set(e.block, n);
+      const kind = blockName(e.block, t);
+      return [e.id, (count.get(e.block) ?? 0) > 1 ? t('screens.block.numbered', { kind, n }) : kind];
+    }),
+  );
+}
+
 type Common = {
   page: string;
   draft: Doc;
@@ -31,11 +57,13 @@ type Common = {
   sel: string;
   setSel: (id: string) => void;
   save: (d: Doc) => void;
+  sections: Map<string, string>;
   t: ST;
 };
 
-export function Elements({ s, draft, lang, role, sel, setSel, save, t }: {
+export function Elements({ s, name, draft, lang, role, sel, setSel, save, t }: {
   s: Screen;
+  name: string;
   draft: Doc;
   lang: string;
   role: string;
@@ -51,15 +79,15 @@ export function Elements({ s, draft, lang, role, sel, setSel, save, t }: {
     for (const k of texts.keys()) for (const l of Object.keys(d.labels)) d = setLabel(d, l, k, undefined);
     save(d);
   };
-  const c: Common = { page: s.page, draft, lang, texts, locked, role, sel, setSel, save, t };
+  const c: Common = { page: s.page, draft, lang, texts, locked, role, sel, setSel, save, sections: sectionNames(s.elements, t), t };
   return (
     <section className="card elements" aria-label={t('screens.elements')}>
       <div className="el-head">
         <div>
           <h2>
-            {s.page} · {lang.toUpperCase()}
+            {name} · {lang.toUpperCase()}
           </h2>
-          <span className="muted small">{s.entity}</span>
+          <SupportDetails t={t} names={[s.page, s.route]} />
         </div>
         <button type="button" className="link" onClick={reset}>
           {t('screens.reset_screen')}
@@ -83,8 +111,9 @@ function Node({ e, c, parent }: { e: Element; c: Common; parent?: Element }) {
       {parent && (
         <Row
           id={`${parent.id}/${e.id}`}
-          kind={t('screens.kind.block', { block: e.block })}
-          name={e.id}
+          kind={t('screens.kind.section')}
+          name={c.sections.get(e.id) ?? blockName(e.block, t)}
+          support={e.id}
           note={t('screens.note.block')}
           on={!hidden}
           lock={null}
@@ -138,10 +167,12 @@ function Node({ e, c, parent }: { e: Element; c: Common; parent?: Element }) {
   );
 }
 
-function Row({ id, kind, name, note, on, lock, warn, text, onToggle, onMove, onFocus, selected, t }: {
+function Row({ id, kind, name, support, note, on, lock, warn, text, onToggle, onMove, onFocus, selected, t }: {
   id: string;
   kind: string;
   name: string;
+  /** The id support asks for, under a Details fold. */
+  support?: string;
   note: string;
   on: boolean;
   /** Why the switch is locked, or null. */
@@ -193,6 +224,7 @@ function Row({ id, kind, name, note, on, lock, warn, text, onToggle, onMove, onF
         <span className={`el-note${warn ? ` ${warn}` : ''}`}>
           <b>{kind}</b> · {note}
         </span>
+        {support && <SupportDetails t={t} names={[support]} />}
       </div>
       <button
         type="button"

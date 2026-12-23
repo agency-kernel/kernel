@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { T } from '../i18n';
-import type { Draft } from '../draft';
+import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import { compile, failingSchemes, SCHEMES, swatch, SWATCHES, type Layer, type ThemeConfig } from '../theme-model';
@@ -72,7 +72,7 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
       </div>
       {!edit.connected && (
         <p className="card note" role="note" data-state="read-only">
-          {t('settings.read_only', { endpoint: 'GET /v1/config/draft' })}
+          {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
       <div className="theme-body">

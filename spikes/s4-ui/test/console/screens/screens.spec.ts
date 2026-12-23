@@ -49,6 +49,48 @@ test('screen list with a changed mark; the preview applies the draft', async ({ 
   expect(await columns(page)).toEqual(['Last name', 'First name', 'Level', 'Mode', 'Status']);
 });
 
+test('plain words: a screen goes by its name, a block by its kind, and the ids wait under Details', async ({ page }) => {
+  await open(page, FIXTURES, SCREENS, 1280);
+  const list = page.getByRole('navigation', { name: 'Screens', exact: true });
+  await expect(list.locator('[data-route="route.learners"]')).toContainText('Learner');
+  const els = page.getByRole('region', { name: 'Elements' });
+  await expect(els.getByRole('heading', { level: 2 })).toHaveText('Learner · EN');
+  for (const kind of ['Filters', 'List', 'Form']) await expect(els.getByRole('switch', { name: `Show ${kind}`, exact: true })).toBeVisible();
+  // No id and no "pack" or "draft" in what people read; support's names open under Details.
+  const shown = await page.locator('main').innerText();
+  for (const word of ['page.learners', 'route.learners', 'pack', 'draft', 'enrol']) expect(shown, word).not.toContain(word);
+  expect(shown).not.toMatch(/\b\w+_\w+\b/);
+  await els.locator('.el-head').getByText('Details', { exact: true }).click();
+  await expect(els.getByText('Name for support: page.learners, route.learners')).toBeVisible();
+});
+
+test('sections of one kind are told apart: numbered in page order, each with its id under Details', async ({ page }) => {
+  // A screen like the shipped Reports page: several forms and lists, two forms without fields.
+  const screen = fixture('screen-route.learners');
+  const form = (id: string) => ({ id, block: 'form', draft: null, children: [], fields: [] });
+  screen.elements.children.push(form('send_back_form'), form('reopen_form'), { ...screen.elements.children[1], id: 'archive', draft: null });
+  await page.route('**/v1/screen-overlays**', (r) =>
+    r.fulfill({ json: new URL(r.request().url()).pathname === '/v1/screen-overlays' ? fixture('screen-overlays') : screen }),
+  );
+  await open(page, LIVE, SCREENS, 1280);
+  const els = page.getByRole('region', { name: 'Elements' });
+  await expect(els.locator('.el-row .el-name').filter({ hasText: /^(Form|List|Filters)/ })).toHaveText(['Filters', 'List 1', 'Form 1', 'Form 2', 'Form 3', 'List 2']);
+  const row = els.locator('[data-el="root/reopen_form"]');
+  await row.getByText('Details', { exact: true }).click();
+  await expect(row.getByText('Name for support: reopen_form')).toBeVisible();
+});
+
+for (const locale of ['en', 'fr'])
+  test(`plain words in ${locale}: no id, no pack or draft word on Screens or Terminology`, async ({ page }) => {
+    for (const hash of [SCREENS, `#/tenant/${T1}/terminology`]) {
+      await open(page, FIXTURES, hash, 1280, `?locale=${locale}`);
+      await expect(page.locator('main h1')).toBeVisible();
+      const shown = await page.locator('main').innerText();
+      for (const word of ['pack', 'draft', 'brouillon', 'page.', 'route.', 'field.']) expect(shown, `${hash} ${word}`).not.toContain(word);
+      expect(shown, hash).not.toMatch(/\b\w+_\w+\b/);
+    }
+  });
+
 test('audience is a filter: a chip picks the role the preview is shown as', async ({ page }) => {
   await open(page, FIXTURES, SCREENS, 1280);
   const chips = page.getByRole('group', { name: 'Audience' });
@@ -62,7 +104,7 @@ test('audience is a filter: a chip picks the role the preview is shown as', asyn
 test('the draft counter leads to Changes & publish', async ({ page }) => {
   await open(page, FIXTURES, SCREENS, 1280);
   const count = page.getByTestId('draft-count');
-  await expect(count).toHaveText(/^\d+ changes? in draft · Review$/);
+  await expect(count).toHaveText(/^\d+ changes? not live yet · Review$/);
   await expect(count).toHaveAttribute('href', `#/tenant/${T1}/publish`);
 });
 
@@ -74,7 +116,7 @@ test('hide a column, move a field, and reset the screen to pack', async ({ page 
   expect((await draft(page)).nodes).toEqual([{ page: 'page.learners', node: 'list', hide_fields: ['group_id', 'level'] }]);
   await els.locator('[data-el="list.first_name"]').getByRole('button', { name: 'Move First name up' }).click();
   expect(await columns(page)).toEqual(['First name', 'Last name', 'Mode', 'Status']);
-  await els.getByRole('button', { name: 'Reset screen to pack' }).click();
+  await els.getByRole('button', { name: 'Back to the standard screen' }).click();
   expect((await draft(page)).nodes).toEqual([]);
 });
 

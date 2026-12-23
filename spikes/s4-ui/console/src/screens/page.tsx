@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { loadOverlays, loadScreen, OVERLAYS, saveDraft, type Got } from './api';
 import { Elements } from './elements';
+import { screenName, SupportDetails } from './support';
 import { screenStrings, type ST } from './i18n';
 import {
   changeCount,
@@ -32,9 +33,10 @@ export function ScreensPage({ token, tenant, locale }: { token: string; tenant: 
   }, [token, tenant]);
   if (o.state === 'not-connected')
     return (
-      <p className="card note" data-state="not-connected">
-        {t('screens.not_connected', { endpoint: `GET ${OVERLAYS}` })}
-      </p>
+      <div className="card note" data-state="not-connected">
+        <p>{t('screens.not_connected')}</p>
+        <SupportDetails t={t} names={[`GET ${OVERLAYS}`]} />
+      </div>
     );
   if (o.state === 'loading') return <p className="muted">{t('screens.loading')}</p>;
   if (o.state === 'error') return <p className="card error">{t('screens.error', { message: o.message })}</p>;
@@ -75,9 +77,10 @@ function Screens({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o:
         </a>
       </header>
       {o.stale.length > 0 && (
-        <p className="card note" role="note" data-state="stale">
-          {t('screens.stale', { paths: o.stale.join(', ') })}
-        </p>
+        <div className="card note" role="note" data-state="stale">
+          <p>{o.stale.length === 1 ? t('screens.stale_one') : t('screens.stale', { n: o.stale.length })}</p>
+          <SupportDetails t={t} names={o.stale} />
+        </div>
       )}
       {(o.roles?.length ?? 0) > 0 && (
         <div className="audience" role="group" aria-label={t('screens.audience')}>
@@ -95,15 +98,14 @@ function Screens({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o:
           {o.screens.map((s) => (
             <button key={s.route} type="button" aria-current={s.route === route ? 'page' : undefined} onClick={() => setRoute(s.route)} data-route={s.route}>
               <span className="name">
-                <span>{s.page}</span>
+                <span>{screenName(s, locale, t)}</span>
                 {changed(s.page) && <span className="mark">{t('screens.changed')}</span>}
               </span>
-              <span className="muted small">{s.entity ?? ''}</span>
             </button>
           ))}
         </nav>
         {screen.state === 'ok' ? (
-          <Editor s={screen.data} o={o} lang={lang} setLang={setLang} role={role} platform={platform} setPlatform={setPlatform} save={save} t={t} />
+          <Editor s={screen.data} o={o} name={screenName(o.screens.find((x) => x.route === route), locale, t)} lang={lang} setLang={setLang} role={role} platform={platform} setPlatform={setPlatform} save={save} t={t} />
         ) : (
           <p className="muted">{screen.state === 'error' ? t('screens.error', { message: screen.message }) : t('screens.loading')}</p>
         )}
@@ -120,6 +122,7 @@ function Screens({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o:
 function Editor(p: {
   s: Screen;
   o: Overlays;
+  name: string;
   lang: string;
   setLang: (l: string) => void;
   role: string;
@@ -157,7 +160,7 @@ function Editor(p: {
         </div>
         <span className="muted small">{t('screens.preview_hint')}</span>
       </section>
-      <Elements s={s} draft={o.draft} lang={lang} role={p.role} sel={sel} setSel={setSel} save={p.save} t={t} />
+      <Elements s={s} name={p.name} draft={o.draft} lang={lang} role={p.role} sel={sel} setSel={setSel} save={p.save} t={t} />
     </>
   );
 }

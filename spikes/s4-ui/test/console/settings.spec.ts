@@ -67,35 +67,35 @@ test('controls by type: number with range, select of allowed values, time, list,
 test('an edit goes to the draft: badge, counter, chain; out of range is refused; reset drops it', async ({ page }) => {
   await open(page, FIXTURES, SETTINGS, 1280);
   const counter = page.getByTestId('draft-counter');
-  await expect(counter).toHaveText('No changes in draft');
+  await expect(counter).toHaveText('No changes waiting in settings, look, modules or messages');
   await area(page, /^Sessions/);
   const c = card(page, 'occurrence.late_alert_minutes');
   const n = c.getByRole('spinbutton');
   await n.fill('500');
   await expect(c.getByRole('alert')).toHaveText('Must be a whole number from 0 to 120');
-  await expect(counter).toHaveText('No changes in draft');
+  await expect(counter).toHaveText('No changes waiting in settings, look, modules or messages');
   await n.fill('12');
   await expect(c.getByText('Draft', { exact: true })).toBeVisible();
-  await expect(counter).toHaveText('1 change in draft · Review');
-  await expect(counter).toHaveAttribute('href', `#/agency/${T1}/publish`);
+  await expect(counter).toHaveText(/^1 change not live yet\s*Review and publish$/);
+  await expect(counter.getByRole('link')).toHaveAttribute('href', `#/agency/${T1}/publish`);
   await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Tenant 12');
   await c.getByRole('button', { name: 'Reset to default' }).click();
-  await expect(counter).toHaveText('No changes in draft');
+  await expect(counter).toHaveText('No changes waiting in settings, look, modules or messages');
   await expect(c.getByText('Draft', { exact: true })).toHaveCount(0);
   // a live tenant value reset: removing it is itself a draft change
   const j = card(page, 'occurrence.join_window_minutes');
   await j.getByRole('button', { name: 'Reset to default' }).click();
   await expect(j.locator('.chain [aria-current="true"]')).toHaveText('Default 10');
-  await expect(counter).toHaveText('1 change in draft · Review');
+  await expect(counter).toHaveText(/^1 change not live yet\s*Review and publish$/);
   // a pack value is what a reset falls back to when the pack sets one
   await area(page, /^Matching/);
   const m = card(page, 'matching.proposals_max');
   await m.getByRole('button', { name: 'Reset to pack value' }).click();
   await expect(m.locator('.chain [aria-current="true"]')).toHaveText('Pack 4');
-  await expect(counter).toHaveText('2 changes in draft · Review');
+  await expect(counter).toHaveText(/^2 changes not live yet\s*Review and publish$/);
   // the draft is kept for the tab
   await page.reload();
-  await expect(page.getByTestId('draft-counter')).toHaveText('2 changes in draft · Review');
+  await expect(page.getByTestId('draft-counter')).toHaveText(/^2 changes not live yet\s*Review and publish$/);
 });
 
 test('a key the role cannot change is read only', async ({ page }) => {

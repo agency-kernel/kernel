@@ -96,7 +96,7 @@ test('product build: the live settings endpoint is summed up, every other card i
     await expect(card(page, id)).not.toContainText(/\d+ of \d+/);
   }
   // no draft endpoint, no version history: no count and no version number
-  await expect(card(page, 'publish')).toContainText('GET /v1/config/draft');
+  await expect(card(page, 'publish')).toContainText('GET /v1/settings/draft');
   await expect(card(page, 'publish')).toContainText('/v1/config/versions');
   await expect(card(page, 'publish')).not.toContainText(/version \d/);
 });

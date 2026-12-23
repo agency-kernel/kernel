@@ -7,7 +7,7 @@ const at = (page: string) => `#/agency/${T1}/${page}`;
 const seed = (page: Page, draft: Record<string, unknown>) =>
   page.addInitScript((d) => sessionStorage.setItem('console.draft.00000000-0000-4000-8000-00000000a001', JSON.stringify(d)), draft);
 
-test('the draft as a diff: now → after for settings, theme, messages and modules; drop one', async ({ page }) => {
+test('the draft as a diff: now → after for settings, theme, messages and modules; leave one out', async ({ page }) => {
   await seed(page, {
     'occurrence.join_window_minutes': 20,
     'matching.proposals_max': null,
@@ -23,8 +23,9 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
   await expect(row('theme:ref.color.primary.600').locator('td.val')).toHaveText(['#9c3a1a', '#7a2a10']);
   await expect(row('message:message.occurrence.moved:sms:en').locator('td.val')).toHaveText(['Pack wording', 'New wording']);
   await expect(row('automations.paused').locator('td.val')).toHaveText(['—', 'session_moved']);
-  await row('matching.proposals_max').getByRole('button', { name: 'Drop Proposals shown' }).click();
+  await row('matching.proposals_max').getByRole('button', { name: 'Leave out Proposals shown' }).click();
   await expect(page.getByRole('heading', { name: 'Draft · 4 changes' })).toBeVisible();
+  await expect(page.locator('.left-out')).toHaveText('1 change left out, kept for later. Put back');
   await expect(page.locator('[data-check]')).toHaveCount(3);
   await expect(page.locator('[data-check][data-ok="false"]')).toHaveCount(0);
 });
@@ -99,11 +100,11 @@ test('a tenant with no version yet publishes version 1', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Publish version 1' })).toBeVisible();
 });
 
-test('the settings draft counter leads here', async ({ page }) => {
+test('the change bar leads here from settings', async ({ page }) => {
   await open(page, FIXTURES, at('settings'), 1280);
   await page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name: /^Sessions/ }).click();
   await page.locator('article[data-key="occurrence.late_alert_minutes"]').getByRole('spinbutton').fill('9');
-  await page.getByTestId('draft-counter').click();
+  await page.getByTestId('draft-counter').getByRole('link').click();
   await expect(page.locator('tr[data-key="occurrence.late_alert_minutes"] td.val')).toHaveText(['5', '9']);
 });
 

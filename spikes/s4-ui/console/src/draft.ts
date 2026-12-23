@@ -5,29 +5,49 @@ import { FIXTURES } from './source';
 export type Draft = Readonly<Record<string, unknown>>;
 
 /**
- * The draft endpoint (`GET`/`PUT /v1/config/draft`) lands with bo-config-drafts. Until then the product build cannot
- * keep a draft, so it shows every control read-only; the fixtures build keeps the draft in the tab (sessionStorage),
- * so the pages can be built and tested against the planned behaviour.
+ * The draft endpoint (`GET`/`PUT`/`DELETE /v1/settings/draft`, bo-config-drafts) is on main, but this console does not
+ * use it yet, so the product build cannot keep a draft and shows every control read-only; the fixtures build keeps the
+ * draft in the tab (sessionStorage), so the pages can be built and tested against the planned behaviour.
  */
 export const DRAFT_CONNECTED = FIXTURES;
+/** The endpoint a read-only page names. */
+export const DRAFT_ENDPOINT = 'GET /v1/settings/draft';
 
 const storeKey = (tenant: string) => `console.draft.${tenant}`;
+const outKey = (tenant: string) => `console.left-out.${tenant}`;
 
-function read(tenant: string): Draft {
+function read<V>(key: string, empty: V): V {
   try {
-    return JSON.parse(sessionStorage.getItem(storeKey(tenant)) ?? '{}') as Draft;
+    return JSON.parse(sessionStorage.getItem(key) ?? 'null') ?? empty;
   } catch {
-    return {};
+    return empty;
   }
 }
+const keep = (key: string, value: unknown) => {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage refused: it lives in this page only
+  }
+};
 
 export function useDraft(tenant: string) {
-  const [draft, setDraft] = useState<Draft>(() => (DRAFT_CONNECTED ? read(tenant) : {}));
+  const [draft, setDraft] = useState<Draft>(() => (DRAFT_CONNECTED ? read<Draft>(storeKey(tenant), {}) : {}));
+  // the changes left out of the next publish, kept for later: beside the draft, so they stay left out across pages
+  const [out, setOutState] = useState<readonly string[]>(() => read<string[]>(outKey(tenant), []));
   const [forTenant, setForTenant] = useState(tenant);
   if (forTenant !== tenant) {
     setForTenant(tenant);
-    setDraft(DRAFT_CONNECTED ? read(tenant) : {});
+    setDraft(DRAFT_CONNECTED ? read<Draft>(storeKey(tenant), {}) : {});
+    setOutState(read<string[]>(outKey(tenant), []));
   }
+  const setOut = useCallback(
+    (keys: readonly string[]) => {
+      setOutState(keys);
+      keep(outKey(tenant), keys);
+    },
+    [tenant],
+  );
   /** Puts `value` in the draft for `key`; `undefined` drops the key from the draft (the live value stays). */
   const set = useCallback(
     (key: string, value: unknown) => {
@@ -36,15 +56,11 @@ export function useDraft(tenant: string) {
         const next = { ...d };
         if (value === undefined) delete next[key];
         else next[key] = value;
-        try {
-          sessionStorage.setItem(storeKey(tenant), JSON.stringify(next));
-        } catch {
-          // storage refused: the draft lives in this page only
-        }
+        keep(storeKey(tenant), next);
         return next;
       });
     },
     [tenant],
   );
-  return { connected: DRAFT_CONNECTED, draft, set };
+  return { connected: DRAFT_CONNECTED, draft, set, out, setOut };
 }

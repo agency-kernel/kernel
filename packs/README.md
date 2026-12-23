@@ -56,6 +56,30 @@ Tests: `crates/manifest/tests/external_packs.rs` (fixture `tests/packs/facilitie
 but no tenant runs on one. Running a tenant on an external pack needs one catalog per pack (and modules that do
 not assume the tutoring blueprints).
 
+## Dry run of a pack upgrade
+
+Before a new version of a pack is deployed, `pack-upgrade-dry-run` says what it would do to one tenant's changes
+(row bo-packs-versions, `crates/kernel/src/pack_upgrade.rs`). It writes nothing:
+
+```sh
+cargo run -p kernel --bin pack-upgrade-dry-run -- --candidate <pack dir> --changes <tenant-changes.json>
+```
+
+The current pack is the built-in pack of the same id, or `--current <pack dir>`. The export is a
+`tenant-changes/1` JSON document: `values` (key to value), `unit_values` (unit id to key to value), `draft` (key
+to value, `null` for a removal) and `overlay` (the live `screen-overlays/1` document). Each finding is one JSON line
+with `kind`, a declared `upgrade.*` code and its parameters:
+- `refused`: a stored value the candidate refuses (key removed, no longer settable at that level, now secret, out
+  of range or not allowed, an unknown flow or a module set it refuses);
+- `overlay_refused`: an overlay entry the candidate would refuse at publish (a hidden field became required);
+- `stale`: an overlay entry naming something the candidate removed (applying the overlay skips it);
+- `default_changed`: a key the tenant may set but does not, whose value for a tenant that sets nothing changes:
+  the pack's own `config.yaml` value, else the core default (`upgrade.default_changed`), or its targeted values
+  by site, audience or device (`upgrade.targeted_changed`). Platform values stored in the database are not read.
+
+Only what the upgrade changes is reported. Exit status 2 means a stored value is refused: the tenant must change it
+before the upgrade. No export route exists yet; the operator route follows the platform door (ADR 029).
+
 ## Checking a private pack repository
 
 A pack that must stay private (a customer's) lives in its own repository and runs this repository's pack checks

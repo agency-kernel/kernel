@@ -13,6 +13,7 @@ import { ThemePage } from './pages/theme';
 import type { ThemeConfig } from './theme-model';
 import { TenantsPage, type TenantList } from './pages/tenants';
 import { useDraft } from './draft';
+import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
 import { ScreensPage } from './screens/page';
 import { TerminologyPage } from './screens/terminology';
@@ -89,6 +90,7 @@ function Console({ token }: { token: string }) {
             {t('fixture.banner')}
           </p>
         )}
+        {where.console === 'agency' && !['publish', 'screens', 'terminology'].includes(where.page) && <ChangeBar draft={draft.draft} connected={draft.connected} agency={agency} />}
         <Tabs where={where} t={t} />
         <h1>{t(page.label)}</h1>
         {where.console === 'agency' && where.page === 'screens' ? (
@@ -125,7 +127,7 @@ function PageBody({ page, endpoint, list, tenant, draft }: {
 function Settings({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
   const { t, locale } = useLang();
   const v = useResource<Explain>('settings', token, tenant, locale);
-  return <SettingsPage v={v} t={t} tenant={tenant} locale={locale} edit={draft} />;
+  return <SettingsPage v={v} t={t} edit={draft} />;
 }
 
 function Theme({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
