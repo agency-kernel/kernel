@@ -3,6 +3,7 @@ runtime.more: More
 runtime.main_nav: Main
 runtime.attention: Needs attention
 runtime.signed: Signed
+runtime.your_time: "{time} your time"
 runtime.sign: Sign here
 runtime.quick_actions: Quick actions
 toast.done: Done

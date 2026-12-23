@@ -183,3 +183,39 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/native-session.test.ts
     fails_with: "the usager app keeps no link token when the settings allow no links"
+  # rule kmob-6 (k-timezone-badge): the reader's own time is compared by wall clock at the instant.
+  - id: kmob-both-times-differ
+    rule: kmob-6
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "  if (a === b) return '';"
+    replace: "  if (a !== b) return '';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "a reader outside the agency zone sees both times"
+  # rev8 #102 1: a date-only format gains no time.
+  - id: kmob-date-only-no-time
+    rule: kmob-6
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d) + (opts.hour ? alsoYours(d, locale, o) : '');"
+    replace: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d) + alsoYours(d, locale, o);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "a date-only format shows the agency"
+  # rev8 #102 2: `when` gives the reader's own time too.
+  - id: kmob-when-both-times
+    rule: kmob-6
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "      return new Intl.DateTimeFormat(l, { ...opts, timeZone }).format(d) + alsoYours(d, l, o);"
+    replace: "      return new Intl.DateTimeFormat(l, { ...opts, timeZone }).format(d);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "when and date_range follow the agency"
+  # rev8 #102 3: the web format options carry both times.
+  - id: kmob-web-both-times
+    rule: kmob-6
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "  const o: FormatOptions = { ...bothTimes(ctx.doc) };"
+    replace: "  const o: FormatOptions = {};"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timezone-badge.test.ts
+    fails_with: "web and both native format options carry both times"

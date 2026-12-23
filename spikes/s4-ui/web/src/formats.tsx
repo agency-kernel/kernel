@@ -3,13 +3,14 @@
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { avatarOf, counterOf, counterTone, elapsedOf, formatHref, formatOf, formatValue, iconFor, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
+import { avatarOf, bothTimes, counterOf, counterTone, elapsedOf, formatHref, formatOf, formatValue, iconFor, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
-/** The options a document gives every format: the tenant's declared currency (when the document carries one). */
+/** The options a document gives every format: the tenant's declared currency (when the document carries one), and
+ *  both times when its tenant shows them (bothTimes). */
 export function formatOptions(ctx: RenderCtx, tones?: unknown, zone?: string, steps?: readonly StepConfig[]): FormatOptions {
   const cur = (ctx.doc as any)?.settings?.currency;
-  const o: FormatOptions = {};
+  const o: FormatOptions = { ...bothTimes(ctx.doc) };
   if (zone) o.zone = zone;
   if (typeof cur === 'string') o.currency = cur;
   if (tones && typeof tones === 'object' && !Array.isArray(tones)) o.tones = tones as Record<string, string>;

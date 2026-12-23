@@ -7,8 +7,8 @@ mutations:
   - id: ui-format-in-zone
     rule: tz-1
     file: spikes/s4-ui/runtime/src/registry/formats.ts
-    search: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d);"
-    replace: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(d);"
+    search: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d) + (opts.hour ? alsoYours(d, locale, o) : '');"
+    replace: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(d) + (opts.hour ? alsoYours(d, locale, o) : '');"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/format.test.ts
     fails_with: "(✖|not ok [0-9]+ -) time, datetime-short and datetime show the record's wall time"
