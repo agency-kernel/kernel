@@ -437,3 +437,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 23:15 | `approved/kresp/g-uik-2/e256a02adcb4` | 1 | landed | in a batch of 2; main is now f6dcec7dfb67; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51182263187 |
 | 2026-12-22 23:15 | `approved/kmod/onboarding-module/346f8dcf3421` | 1 | landed | in a batch of 2; main is now f6dcec7dfb67; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51182263187 |
 | 2026-12-23 00:14 | `approved/kgap/files-1/a932854aeaa7` | 1 | landed | in a batch of 3; main is now 72bdf7d6173d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51193896640 |
+| 2026-12-23 00:14 | `approved/kform/form-rules-adr/2935e079ab84` | 1 | landed | in a batch of 3; main is now 72bdf7d6173d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51193896640 |
