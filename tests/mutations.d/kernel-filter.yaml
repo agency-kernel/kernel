@@ -72,7 +72,7 @@ mutations:
     search: "        if !l.internal {"
     replace: "        if true {"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
-    fails_with: "parent filters by a masked field"
+    fails_with: "the parent filters by the in-person form"
     needs: [db]
 
   # G-PCA-7 (docs/lessons.d/uifix-chart-id-filter.md): a list read by a set of record ids, on every entity, under the

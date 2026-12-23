@@ -70,8 +70,10 @@ mutations:
   - id: invitation-staff-only
     rule: id-2
     file: packs/tutoring/access/policies.cedar
-    search: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Invitation)"
-    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Invitation)"
+    search: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Invitation)\nwhen { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
+    # Any member of the agency, not the coordinators of the invitation's site. The role's scope goes too: only a
+    # policy headed by that role may read it, so keeping it would refuse the policy file at load instead.
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Invitation)\nwhen { resource.tenant == principal.tenant };"
     run: cargo test -p kernel --all-features --lib tests::identity::staff_invite_through_the_pack_command_and_the_invitation_expires_from_its_input
     fails_with: "a tutor sees no invitation"
     needs: [db]

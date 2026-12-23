@@ -17,7 +17,7 @@ mutations:
     search: "            (_, Some(spec)) => (principal_ctx(tenant, &spec.run_as), Some(spec)),"
     replace: "            (_, Some(spec)) => { let spec = k.automation_decls().and_then(|d| d.by_table.values().flatten().find(|a| a.id == job.flow).cloned()).unwrap_or(spec); (principal_ctx(tenant, &spec.run_as), Some(spec)) }"
     run: cargo test -p kernel --all-features --lib tests::automations::pinned_job_runs_its_version_after_a_new_one_is_published
-    fails_with: 'right: \["v1\.tell_beneficiary"'
+    fails_with: 'right: \["v2\.tell_beneficiary"'
     needs: [db]
 
   - id: due-on-database-clock

@@ -3091,6 +3091,9 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
         (StatusCode::OK, &json!("Decimals")),
         "a write beside the in-person form's rules goes through: {j}"
     );
+    for f in HIDDEN_FROM_FAMILIES {
+        assert_eq!(j[f], J::Null, "manager's update answer shows {f}: {j}");
+    }
     // ... while setting the in-person form, internal and read by its subject rules, is refused before any rule runs.
     let (st, j) = w
         .patch(
@@ -3105,9 +3108,6 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
         (StatusCode::FORBIDDEN, json!("field.hidden")),
         "a writer without view_internal sets the in-person form: {j}"
     );
-    for f in HIDDEN_FROM_FAMILIES {
-        assert_eq!(j[f], J::Null, "manager's update answer shows {f}: {j}");
-    }
     let preview = |who: &'static str| {
         let w = &w;
         let id = a["id"].clone();

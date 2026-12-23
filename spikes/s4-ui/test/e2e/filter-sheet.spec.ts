@@ -149,6 +149,79 @@ test('G-RESP-3 web: on a phone the sheet holds the keyboard, applies its draft o
   expect(api.errs).toEqual([]);
 });
 
+// rev8 #74: in the sheet, words typed into a text field and then Escape (or the close button) are applied, as the
+// sheet's other widgets are; the inline panel still sends text on Enter or leaving the field only.
+test('G-RESP-3 web: words typed in the sheet are applied by Escape too', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const api = await setUp(page, { fields: [{ field: 'last_name', kind: 'text' }, { field: 'level', kind: 'chips' }] });
+  await sheetButton(page).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  const before = api.filters.length;
+  await sheet.getByRole('searchbox').fill('Mar');
+  await page.waitForTimeout(150);
+  expect(api.filters.length, 'G-RESP-3: TYPING SENDS NOTHING YET').toBe(before);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(api.last, { message: 'G-RESP-3: TYPED WORDS APPLIED BY ESCAPE' }).toMatchObject({ field: 'last_name', value: 'Mar' });
+  expect(api.errs).toEqual([]);
+});
+
+test('G-RESP-3 web: the inline panel still sends typed words on Enter only', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const api = await setUp(page, { fields: [{ field: 'last_name', kind: 'text' }] });
+  const box = page.locator('[data-node="panel"]').getByRole('searchbox');
+  await expect(box).toBeVisible();
+  const before = api.filters.length;
+  await box.fill('Mar');
+  await page.waitForTimeout(200);
+  expect(api.filters.length, 'G-RESP-3: INLINE TEXT WAITS FOR ENTER').toBe(before);
+  await box.press('Enter');
+  await expect.poll(api.last, { message: 'G-RESP-3: INLINE TEXT ON ENTER' }).toMatchObject({ field: 'last_name', value: 'Mar' });
+});
+
+// rev6 #78: a text field under "More filters" stays on screen while it is emptied and typed again.
+test('G-RESP-3 web: a text field under More filters stays open while it is corrected', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const api = await setUp(page, { more_after: 1, fields: [{ field: 'level', kind: 'chips' }, { field: 'last_name', kind: 'text' }] });
+  await sheetButton(page).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  await sheet.getByText('More filters').click();
+  const box = sheet.getByRole('searchbox');
+  await box.pressSequentially('Martin', { delay: 30 });
+  for (let i = 0; i < 6; i++) await box.press('Backspace');
+  await expect(box, 'G-RESP-3: THE FIELD STAYS WHEN EMPTIED').toBeVisible();
+  await box.pressSequentially('Dupont', { delay: 30 });
+  await expect(box).toHaveValue('Dupont');
+  await page.keyboard.press('Escape');
+  await expect.poll(api.last, { message: 'G-RESP-3: THE CORRECTED WORDS ARE SENT' }).toMatchObject({ field: 'last_name', value: 'Dupont' });
+});
+
+// rev6 #78: keys typed with no pause are all kept, none lost or put back.
+test('G-RESP-3 web: words typed fast in the sheet are kept whole', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const api = await setUp(page, { fields: [{ field: 'last_name', kind: 'text' }] });
+  await sheetButton(page).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  const box = sheet.getByRole('searchbox');
+  await box.pressSequentially('Dupont');
+  await expect(box, 'G-RESP-3: FAST KEYS KEPT').toHaveValue('Dupont');
+  await page.keyboard.press('Escape');
+  await expect.poll(api.last, { message: 'G-RESP-3: FAST KEYS SENT WHOLE' }).toMatchObject({ field: 'last_name', value: 'Dupont' });
+});
+
+// rev6 #78 NIT 3: applied words are trimmed in the box too, as in the filter sent.
+test('G-RESP-3 web: words applied from the sheet show trimmed when it opens again', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await setUp(page, { fields: [{ field: 'last_name', kind: 'text' }] });
+  await sheetButton(page).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  await sheet.getByRole('searchbox').fill('Mar ');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+  await expect(sheet).toHaveCount(0);
+  await sheetButton(page).click();
+  await expect(sheet.getByRole('searchbox'), 'G-RESP-3: APPLIED WORDS TRIMMED').toHaveValue('Mar');
+});
+
 test('G-RESP-3 web: presentation inline keeps the panel on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await setUp(page, { presentation: 'inline' });
