@@ -301,3 +301,45 @@ mutations:
     replace: "                return True\n"
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  the expression interpreter"
+
+  # x-pr-security-in-queue (lessons xpsq-1, xpsq-2): each must-stay-true of the UI security gate, removed, is caught
+  # by tools/ci/selftest.py "s4 security".
+  - id: ci-s4-security-queue-runs-all
+    rule: xpsq-1
+    file: .github/workflows/s4-checks.yml
+    search: "    if: ${{ inputs.merge_sha || github.event_name != 'pull_request' || needs.tenants.outputs.security != 'false' }}\n"
+    replace: "    if: ${{ needs.tenants.outputs.security != 'false' }}\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  \\(1\\)\\(2\\) the queue, merge_group, main and a changed suite run every shard"
+
+  - id: ci-s4-security-fail-closed
+    rule: xpsq-1
+    file: tools/ci/s4_security.py
+    search: "    if event != \"pull_request\" or not files:\n        return True\n"
+    replace: "    if event != \"pull_request\":\n        return True\n    if not files:\n        return False\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  \\(4\\) a pull request with no known diff, or an empty one, runs it"
+
+  - id: ci-s4-security-push-runs-all
+    rule: xpsq-1
+    file: tools/ci/s4_security.py
+    search: "    if event != \"pull_request\" or not files:\n"
+    replace: "    if event not in (\"pull_request\", \"push\") or not files:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  event push runs it, whatever the diff"
+
+  - id: ci-s4-verdict-skip-is-not-pass
+    rule: xpsq-2
+    file: tools/ci/s4_security.py
+    search: "    if result == \"skipped\" and event == \"pull_request\" and not merge_sha and gate == \"false\":\n"
+    replace: "    if result in (\"skipped\", \"cancelled\"):\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  \\(3\\) only a pass, or the gate's skip on a pull request, counts"
+
+  - id: ci-s4-security-inputs-closure
+    rule: xpsq-1
+    file: tools/ci/s4_security.py
+    search: "    \"spikes/s4-ui/test/people-fixture.ts\",\n"
+    replace: "    \"spikes/s4-ui/test/people-fixture.txt\",\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  INPUTS holds the suite and its whole relative-import closure"

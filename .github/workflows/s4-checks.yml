@@ -4,6 +4,10 @@
 # (test/unit/security.test.ts, lessons S5 and C75), one parallel job per part of the file and shard of that part: the
 # whole file takes over 90 job-minutes, so each part's units (one tenant's one check) are dealt to its shards by
 # measured cost (test/unit/security-weights.json), about 11 minutes a job. The full S4 suite (Playwright) stays manual.
+# The security jobs run on every merge-queue run, merge_group event and push to main; on a pull request only when it
+# changes the suite or how CI runs it (tools/ci/s4_security.py INPUTS), since the queue runs every shard on the merge
+# it lands. `security-verdict` stands for them: it fails unless they passed, or were skipped by that gate on a pull
+# request (tools/ci/selftest.py "s4 security"; x-pr-security-in-queue).
 name: s4-checks
 
 # Branches are checked through their pull request only (a push to main runs it once more), so one push runs it once.
@@ -141,16 +145,28 @@ jobs:
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.list.outputs.shards }}
+      security: ${{ steps.changes.outputs.s4_security }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '1' }}
+          # The merge queue rebuilds its merge from history; a pull request needs the merge ref's parents to diff.
+          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '2' }}
       - uses: ./.github/actions/merge-queue-merge
         with:
           base: ${{ inputs.base }}
           head: ${{ inputs.head }}
           branch: ${{ inputs.branch }}
           merge_sha: ${{ inputs.merge_sha }}
+      - run: python3 -c "import yaml" || pip install pyyaml
+        working-directory: .
+      # s4_security=false only for a pull request whose diff is known and touches none of the suite's inputs; a push,
+      # the queue's merge (--base) or an unreadable diff gives true (tools/ci/changes.py, fail closed).
+      - name: changes (does this pull request change the UI security suite or how CI runs it)
+        id: changes
+        working-directory: .
+        env:
+          BASE: ${{ inputs.base || github.event.merge_group.base_sha }}
+        run: python3 tools/ci/changes.py ${BASE:+--base "$BASE"}
       - id: list
         # No tenant or no shard is an error, never an empty (passing) matrix.
         run: |
@@ -165,8 +181,11 @@ jobs:
   # The UI security oracle for one part and one shard of it (S4_SECURITY_PART, S4_SECURITY_SHARD: the units the file
   # deals to that shard, every tenant). Every job runs, whatever another one's result (fail-fast off); the workflow is
   # red if any is. Longest job planned from the measured weights: about 11 minutes (it was 25 for one tenant's modules).
+  # Skipped only on a pull request the gate clears; the queue's run (merge_sha), merge_group and main run it whatever
+  # the gate says.
   security:
     needs: tenants
+    if: ${{ inputs.merge_sha || github.event_name != 'pull_request' || needs.tenants.outputs.security != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -194,3 +213,31 @@ jobs:
           S4_SECURITY_PART: ${{ matrix.part }}
           S4_SECURITY_SHARD: ${{ matrix.shard }}
         run: node --import tsx --test test/unit/security.test.ts
+
+  # The verdict for the security jobs. A called workflow whose jobs were skipped reports success to its caller, so
+  # without this a skipped or cancelled suite would read as a pass in the merge queue's run: it passes only when the
+  # suite passed, or was skipped by the gate on a pull request (tools/ci/s4_security.py verdict).
+  security-verdict:
+    needs: [tenants, security]
+    if: ${{ always() && !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '1' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - env:
+          EVENT: ${{ github.event_name }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          GATE: ${{ needs.tenants.outputs.security }}
+          RESULT: ${{ needs.security.result }}
+        run: python3 tools/ci/s4_security.py verdict

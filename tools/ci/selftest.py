@@ -50,6 +50,7 @@ import changes  # noqa: E402
 import concurrency  # noqa: E402
 import prune  # noqa: E402
 import registry  # noqa: E402  (tools/mutations: the union of tests/mutations.d/*.yaml)
+import s4_security  # noqa: E402
 import shards  # noqa: E402  (tools/mutations: the nightly's parts)
 
 FAILS: list[str] = []
@@ -1047,6 +1048,118 @@ def nextest_case(d: Path) -> None:
            "ci.yml: the shards download the archives this merge run uploaded")
 
 
+# The UI security suite on pull requests (x-pr-security-in-queue, tools/ci/s4_security.py): skipped on a pull request
+# that changes none of its inputs, and what must stay true, each with a planted break that this case catches:
+# (1) every merge-queue run (inputs.merge_sha) and every merge_group event runs all shards; (2) a push to main runs
+# them; (3) the queue reads a skipped or cancelled suite as not a pass (`security-verdict`); (4) an unreadable diff
+# runs them. INPUTS also holds the suite's whole relative-import closure.
+def security_runs(wf: dict, event: str, gate: str, merge_sha: str = "") -> bool:
+    """Whether s4-checks.yml starts `security` once `tenants` passed with output security=<gate>."""
+    cond = wf["jobs"]["security"].get("if", True)
+    cond = cond if not isinstance(cond, str) or "${{" in cond else "${{ " + cond + " }}"
+    ctx = {"github": {"event_name": event, "ref": "refs/heads/main", "sha": "s", "event": {}},
+           "inputs": {"merge_sha": merge_sha} if merge_sha else {},
+           "needs": {"tenants": {"result": "success", "outputs": {"security": gate}}}}
+    return concurrency._truthy(concurrency.evaluate(cond, ctx))
+
+
+def security_run_problems(wf: dict) -> list[str]:
+    bad = []
+    for what, event, sha in [("a merge-queue run", "push", "m"), ("a merge-queue run from a pull request event",
+                             "pull_request", "m"), ("a merge_group event", "merge_group", ""),
+                             ("a push to main", "push", ""), ("a dispatch", "workflow_dispatch", "")]:
+        if not security_runs(wf, event, "false", sha):
+            bad.append(f"{what} skips the security shards when the gate says false")
+    if not security_runs(wf, "pull_request", "true"):
+        bad.append("a pull request that changes the suite skips it")
+    if not security_runs(wf, "pull_request", ""):
+        bad.append("a pull request with no gate answer skips the suite")
+    return bad
+
+
+def verdict_problems(fn) -> list[str]:
+    bad = []
+    for ev, sha, gate, res, want in [
+            ("pull_request", "", "false", "skipped", True), ("pull_request", "", "true", "success", True),
+            ("push", "m", "true", "success", True), ("push", "", "true", "success", True),
+            ("pull_request", "", "true", "skipped", False), ("pull_request", "", "", "skipped", False),
+            ("pull_request", "m", "false", "skipped", False), ("push", "m", "true", "skipped", False),
+            ("push", "m", "true", "cancelled", False), ("merge_group", "", "false", "skipped", False),
+            ("push", "", "false", "skipped", False), ("pull_request", "", "false", "cancelled", False),
+            ("pull_request", "", "false", "failure", False), ("push", "m", "true", "", False)]:
+        if fn(ev, sha, gate, res)[0] != want:
+            bad.append(f"{ev}{' (queue)' if sha else ''} gate={gate or '-'} security={res or '-'} "
+                       f"{'refused' if want else 'read as a pass'}")
+    return bad
+
+
+def s4_security_case(d: Path) -> None:
+    print("s4 security")
+    wf = yaml.safe_load((ROOT / ".github/workflows/s4-checks.yml").read_text())
+    # the gate itself, on file lists
+    expect(not s4_security.needed(["spikes/s4-ui/src/compiler/x.ts", "packs/core/a.yaml"], "pull_request"),
+           "a pull request that changes what the suite tests, not the suite, skips it")
+    for pat in s4_security.INPUTS:
+        f = pat.replace("*", "action.yml")
+        expect(s4_security.needed(["spikes/s4-ui/src/x.ts", f], "pull_request"), f"a pull request changing {f} runs it")
+    for ev in ("push", "merge_queue", "merge_group", "workflow_dispatch", "schedule", ""):
+        expect(s4_security.needed(["spikes/s4-ui/src/x.ts"], ev), f"event {ev or '(none)'} runs it, whatever the diff")
+    expect(s4_security.needed(None, "pull_request") and s4_security.needed([], "pull_request"),
+           "(4) a pull request with no known diff, or an empty one, runs it")
+    # the gate through changes.py on real merges
+    repo, main = merge_with(d, "s4sec", {"spikes/s4-ui/src/compiler/x.ts": "x\n"})
+    expect(run(repo, "pull_request")["s4_security"] == "false", "changes.py: a pull request off the suite gives false")
+    expect(run(repo, "push", main)["s4_security"] == "true", "(1) changes.py: the queue's merge (--base) gives true")
+    expect(run(repo, "push")["s4_security"] == "true", "(2) changes.py: a push gives true")
+    sh(repo, "git", "checkout", "-q", "HEAD^2")
+    expect(run(repo, "pull_request")["s4_security"] == "true", "(4) changes.py: a diff it cannot read gives true")
+    repo, _ = merge_with(d, "s4sec-suite", {s4_security.SUITE: "t\n"})
+    expect(run(repo, "pull_request")["s4_security"] == "true", "changes.py: a pull request changing the suite gives true")
+    # the workflow: who starts `security`
+    r = security_run_problems(wf)
+    expect(not r, f"(1)(2) the queue, merge_group, main and a changed suite run every shard ({r})")
+    expect(not security_runs(wf, "pull_request", "false"), "a pull request the gate clears skips the shards")
+    for plant, cond in [("the gate alone", "${{ needs.tenants.outputs.security != 'false' }}"),
+                        ("no merge_sha term", "${{ github.event_name != 'pull_request' || needs.tenants.outputs.security != 'false' }}")]:
+        w = copy.deepcopy(wf)
+        w["jobs"]["security"]["if"] = cond
+        expect(security_run_problems(w), f"planted: a `security` condition with {plant} is caught")
+    t = wf["jobs"]["tenants"]
+    gate = [st for st in t["steps"] if st.get("id") == "changes"]
+    expect(len(gate) == 1 and "tools/ci/changes.py ${BASE:+--base \"$BASE\"}" in gate[0]["run"]
+           and gate[0].get("env", {}).get("BASE") == "${{ inputs.base || github.event.merge_group.base_sha }}"
+           and t["outputs"].get("security") == "${{ steps.changes.outputs.s4_security }}",
+           "`tenants` runs changes.py with the queue's base and gives its s4_security as output `security`")
+    depth = t["steps"][0]["with"]["fetch-depth"]
+    pr = {"github": {"event_name": "pull_request"}, "inputs": {}}
+    expect(concurrency.evaluate(depth, pr) == "2", f"a pull request's checkout has the merge ref's parents ({depth})")
+    # (3) the verdict
+    expect(not verdict_problems(s4_security.verdict), f"(3) only a pass, or the gate's skip on a pull request, counts "
+           f"({verdict_problems(s4_security.verdict)})")
+    expect(verdict_problems(lambda ev, sha, gate, res: (res in ("success", "skipped"), "")),
+           "planted: a verdict that reads a skipped suite as a pass is caught")
+    v = wf["jobs"].get("security-verdict", {})
+    env = next((st.get("env", {}) for st in v.get("steps", []) if "s4_security.py verdict" in st.get("run", "")), {})
+    expect(set(v.get("needs", [])) == {"tenants", "security"} and "always()" in str(v.get("if", ""))
+           and env == {"EVENT": "${{ github.event_name }}", "MERGE_SHA": "${{ inputs.merge_sha }}",
+                       "GATE": "${{ needs.tenants.outputs.security }}", "RESULT": "${{ needs.security.result }}"},
+           "(3) `security-verdict` always runs after `security` and reads its result, the gate, the event and merge_sha")
+    for res, code in (("success", 0), ("cancelled", 1), ("skipped", 1)):
+        p = subprocess.run([sys.executable, str(HERE / "s4_security.py"), "verdict"], capture_output=True, text=True,
+                           env={**os.environ, "EVENT": "push", "MERGE_SHA": "m", "GATE": "true", "RESULT": res})
+        expect(p.returncode == code, f"(3) the verdict script exits {code} for a queue run whose suite is {res}")
+    # INPUTS holds the suite's harness
+    missing = sorted(set(s4_security.harness_files(ROOT)) - set(s4_security.INPUTS))
+    expect(not missing, f"INPUTS holds the suite and its whole relative-import closure ({missing} missing)")
+    fake = d / "s4sec-harness"
+    (fake / Path(s4_security.SUITE).parent).mkdir(parents=True)
+    (fake / s4_security.SUITE).write_text("import { a } from './helpers.ts';\nimport { b } from '../extra.ts';\n")
+    (fake / Path(s4_security.SUITE).parent / "helpers.ts").write_text("export const a = 1;\n")
+    (fake / Path(s4_security.SUITE).parent.parent / "extra.ts").write_text("export const b = 1;\n")
+    got = sorted(set(s4_security.harness_files(fake)) - set(s4_security.INPUTS))
+    expect(got == ["spikes/s4-ui/test/extra.ts"], f"planted: a new import of the suite outside INPUTS is caught ({got})")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         planted(Path(d))
@@ -1056,6 +1169,7 @@ def main() -> int:
         crate_scope_case(Path(d))
         speed_case(Path(d))
         nextest_case(Path(d))
+        s4_security_case(Path(d))
     wiring()
     speed_wiring()
     routing()
