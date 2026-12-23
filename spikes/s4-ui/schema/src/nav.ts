@@ -54,6 +54,9 @@ export const Navigation = z
             place: z.enum(['main', 'footer']).optional(),
             // G-PCL-2: a count on the item's icon (open tasks, unread messages); none at 0
             badge: NavBadge.optional(),
+            // G-PCC-PW11: the modes of the shell's mode switch (its options' ids) the item's page belongs to; the switch
+            // marks that mode on the page, not only on the mode's own route
+            contexts: z.array(NodeId).min(1).max(5).optional(),
           })
           .strict(),
       )

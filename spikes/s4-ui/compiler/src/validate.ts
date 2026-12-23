@@ -205,6 +205,13 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     if ((b.count ?? 'total') === 'unread' ? !inbox : inbox)
       out.push({ code: 'ui.query.wrong_kind', params: { node: `nav.${it.id}.badge`, query: b.query, kind: (b.count ?? 'total') === 'unread' ? 'inbox' : 'list' } });
   }
+  // G-PCC-PW11: an item's contexts name the shell's modes (the mode switch's option ids), each id once
+  const modeIds: string[] = (nav.mode_switch?.options ?? []).map((o: any) => o?.id).filter((id: unknown): id is string => typeof id === 'string');
+  for (const id of new Set(modeIds.filter((id, i) => modeIds.indexOf(id) !== i)))
+    out.push({ code: 'ui.nav.duplicate_mode', params: { node: 'nav.mode_switch', mode: id } });
+  for (const it of nav.items ?? [])
+    for (const m of Array.isArray(it.contexts) ? it.contexts : [])
+      if (!modeIds.includes(m)) out.push({ code: 'ui.nav.unknown_mode', params: { node: `nav.${it.id}`, mode: String(m) } });
   if (nav.bell) {
     schemaChecks('nav.bell', Bell, nav.bell);
     if (typeof nav.bell.query === 'string' && nav.bell.query in queries && queries[nav.bell.query].kind !== 'inbox')

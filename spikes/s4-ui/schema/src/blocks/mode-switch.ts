@@ -3,7 +3,7 @@
 // principal must be allowed to open: the compiler's deny-by-default prop walk drops an option whose route is not, and
 // a switch left with fewer than two options draws nothing.
 import { z } from 'zod';
-import { IconName } from '../common.ts';
+import { IconName, NodeId } from '../common.ts';
 
 export function modeSwitchProps(t: { Label: z.ZodTypeAny; RouteRef: z.ZodTypeAny; Args: z.ZodTypeAny }) {
   const Option = z
@@ -13,6 +13,8 @@ export function modeSwitchProps(t: { Label: z.ZodTypeAny; RouteRef: z.ZodTypeAny
       args: t.Args.optional(),
       /** An icon registry name; an unknown name draws nothing. */
       icon: IconName.optional(),
+      /** G-PCC-PW11: the mode's id, which a navigation item names in its `contexts` to belong to this mode. */
+      id: NodeId.optional(),
     })
     .strict();
   return z
