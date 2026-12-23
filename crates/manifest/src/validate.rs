@@ -99,6 +99,44 @@ fn lifecycle_state(b: &Blueprint, field: &str, state: &str) -> bool {
         .is_some_and(|lc| lc.field == field && lc.has_state(state))
 }
 
+/// A person view (`access.self_view`, `access.guardian_view`): a person attribute of type User and internal fields
+/// that no list filters, sorts or searches (it would answer from rows the reader sees only partly unmasked).
+fn person_view(
+    f: &str,
+    b: &Blueprint,
+    a: &AccessDecl,
+    name: &str,
+    sv: Option<&SelfView>,
+) -> Result<(), ManifestError> {
+    let Some(sv) = sv else { return Ok(()) };
+    let person = a
+        .attrs
+        .get(&sv.by)
+        .is_some_and(|x| x.ref_type.as_deref() == Some("User"));
+    if !person || sv.fields.is_empty() {
+        return Err(err(
+            f,
+            format!(
+                "{name}: by {} is not an access attribute of type User (or no fields)",
+                sv.by
+            ),
+        ));
+    }
+    for x in &sv.fields {
+        let listed =
+            b.list.filter.contains(x) || b.list.sort.contains(x) || b.list.search.contains(x);
+        if !a.internal.contains(x) || listed {
+            return Err(err(
+                f,
+                format!(
+                    "{name}: {x} is not an internal field, or a list filters, sorts or searches it"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// A partial unique index (`where` + `refused`): each condition a bool field equal to true or false, or a text field
 /// with options equal to one of them (the literal goes into the index's SQL), and a declared 409 for the refusal.
 fn partial_index(m: &Manifest, b: &Blueprint, ix: &IndexDecl) -> Result<(), ManifestError> {
@@ -859,36 +897,10 @@ fn blueprint(
         partial_index(m, b, ix)?;
     }
 
-    // `self_view`: a person attribute (type User) and internal fields that no list reads (a filter, sort or search
-    // on them would answer from rows the reader sees only partly unmasked).
-    if let Some(a) = &b.access
-        && let Some(sv) = &a.self_view
-    {
-        let person = a
-            .attrs
-            .get(&sv.by)
-            .is_some_and(|x| x.ref_type.as_deref() == Some("User"));
-        if !person || sv.fields.is_empty() {
-            return Err(err(
-                f,
-                format!(
-                    "self_view: by {} is not an access attribute of type User (or no fields)",
-                    sv.by
-                ),
-            ));
-        }
-        for x in &sv.fields {
-            let listed =
-                b.list.filter.contains(x) || b.list.sort.contains(x) || b.list.search.contains(x);
-            if !a.internal.contains(x) || listed {
-                return Err(err(
-                    f,
-                    format!(
-                        "self_view: {x} is not an internal field, or a list filters, sorts or searches it"
-                    ),
-                ));
-            }
-        }
+    // `self_view` and `guardian_view`: a person attribute (type User) and internal fields that no list reads.
+    if let Some(a) = &b.access {
+        person_view(f, b, a, "self_view", a.self_view.as_ref())?;
+        person_view(f, b, a, "guardian_view", a.guardian_view.as_ref())?;
     }
 
     // `summary` (G41): stored fields, labels or computed columns of the blueprint, never internal fields (those stay

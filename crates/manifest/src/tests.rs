@@ -4854,6 +4854,33 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     );
 }
 
+/// `access.guardian_view` (f-guardian-child): held to the same rules as `self_view`, a person attribute and internal
+/// fields no list reads.
+#[test]
+fn a_guardian_view_names_a_person_and_unlisted_internal_fields() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const GV: &str = "guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }";
+    tutoring_with(IND, GV, GV).expect("the pack's guardian view loads");
+    for (to, msg, needle) in [
+        (
+            "guardian_view: { by: site, fields: [email] }",
+            "a guardian view by a non-person attribute loads",
+            "guardian_view: by site is not an access attribute of type User",
+        ),
+        (
+            "guardian_view: { by: actor, fields: [email, info_meeting_on] }",
+            "a guardian view of a field that is not internal loads",
+            "guardian_view: info_meeting_on is not an internal field",
+        ),
+    ] {
+        let e = tutoring_with(IND, GV, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
+
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain
 /// update sets, not an access attribute's field, and internal only if the same person reads it through `self_view`.
 #[test]

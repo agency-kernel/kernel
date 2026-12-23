@@ -154,6 +154,12 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
     with `self=true` is narrowed to the rows whose person attribute (`self_view`'s or `self_update`'s `by`) is the
     caller, inside their view: another person's record reads as not found; an entity without one refuses it
     (`list.no_self`).
+  - *Guardian view (amendment, 22 Dec 2026, f-guardian-child).* `access.guardian_view { by, fields }` names a `User`
+    attribute and some internal fields, held to the same load checks as `self_view`: their mask is `view_internal` OR
+    (`view_guardian` AND `by` is one of the caller's children, `PrincipalInfo::all_children`), on every read path. A
+    field in both views shows under either. For a reader who may read a row as a summary only (G41), these fields
+    also show where the guardian mask does. `view_guardian` is an eighth kernel action, granted by a pack's guardian
+    policies only, so the kernel's binding to the caller's own children holds whatever rows a policy grants it on.
 
 ## How it is enforced or revisited
 

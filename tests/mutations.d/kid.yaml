@@ -147,3 +147,11 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::signup::a_pack_whose_requests_members_could_file_or_edit_does_not_load
     fails_with: "the accepted terms version is kept from updates"
     needs: [db]
+
+  - id: kid-guardian-view-load
+    rule: kid-1
+    file: crates/manifest/src/validate.rs
+    search: "        person_view(f, b, a, \"guardian_view\", a.guardian_view.as_ref())?;\n"
+    replace: "        let _ = a.guardian_view.as_ref();\n"
+    run: cargo test -p manifest --lib a_guardian_view_names_a_person_and_unlisted_internal_fields
+    fails_with: "a guardian view by a non-person attribute loads"

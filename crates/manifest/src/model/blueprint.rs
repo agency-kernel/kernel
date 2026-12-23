@@ -582,6 +582,12 @@ pub struct AccessDecl {
     /// `view` is and the record's `by` attribute (a `User`) is the caller. Never a filter, a sort or a search field.
     #[serde(default)]
     pub self_view: Option<SelfView>,
+    /// Internal fields a guardian reads of the record of a person they have legal authority for (f-guardian-child):
+    /// shown where `view_internal` is permitted, or where `view_guardian` is (a pack's guardian policies only) and the
+    /// record's `by` attribute (a `User`) is one of the caller's children (`memberships.children`). They write only
+    /// what they read. Never a filter, a sort or a search field.
+    #[serde(default)]
+    pub guardian_view: Option<SelfView>,
     /// Fields the record's own person may change themself (G6 self edit): where they may `view` the row, may
     /// `self_update` it (a pack's self policies only) and its `by` attribute (a `User`) is the caller, acting as
     /// themself; an update that sets any other field needs `edit`. Plain-update fields only, never an access
