@@ -39,10 +39,23 @@ export type Choose = { field: string; or_empty?: boolean };
 /** The read parameters of one layer: its start range as the `filter` (the list contract's typed filter), and the
  *  reader's pick. A pick is `f.<field>=<value>`; with `or_empty` it joins the filter as `value or empty` instead, so
  *  a zone's holidays come with those of no zone (G-PCB-7). No pick: every value. */
-export function layerParams(start: string, range: { from: string; to: string }, choose: Choose | undefined, pick: string | undefined): Record<string, string> {
-  const span = { field: start, op: 'range', ...range };
+/** Whether a layer's end field can be filtered on (G-PCC-PW16, rev8 #104): the kernel refuses a field its blueprint's
+ *  `list.filter` does not name (list.not_filterable), which would empty the whole layer. Unknown contract: yes. */
+export function endFilterable(meta: { list?: { filter?: readonly string[] } } | null | undefined, end: string): boolean {
+  return !meta?.list?.filter || meta.list.filter.includes(end);
+}
+/** A layer's read window; `end` when the layer declares an end field (G-PCC-PW16), its bound typed as that field takes it. */
+export type LayerWindow = { from: string; to: string; end?: { field: string; from: string } };
+export function layerParams(start: string, range: LayerWindow, choose: Choose | undefined, pick: string | undefined): Record<string, string> {
+  // G-PCC-PW16: a layer with an end reads what overlaps the window: begun before its end, and ended on or after its
+  // start. An item with no end value, or a layer with no end field, is read by its start in the window, as before.
+  // `end >= from OR start >= from` is that (an item's start is never after its end) with one level of nesting.
+  const span = range.end ? overlap(start, range, range.end) : { field: start, op: 'range', from: range.from, to: range.to };
   if (!choose || !pick) return { filter: JSON.stringify(span) };
   if (!choose.or_empty) return { filter: JSON.stringify(span), [`f.${choose.field}`]: pick };
   const either = { or: [{ field: choose.field, op: 'eq', value: pick }, { field: choose.field, op: 'is_empty' }] };
-  return { filter: JSON.stringify({ and: [span, either] }) };
+  return { filter: JSON.stringify({ and: [...('and' in span ? span.and : [span]), either] }) };
+}
+function overlap(start: string, range: LayerWindow, end: { field: string; from: string }) {
+  return { and: [{ field: start, op: 'range', to: range.to }, { or: [{ field: end.field, op: 'range', from: end.from }, { field: start, op: 'range', from: range.from }] }] };
 }

@@ -1,0 +1,42 @@
+# Mutation checks of calendar layers read by overlap (lane K-RESP, G-PCC-PW16; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/kresp-g-pcc-pw16.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports), each on its own platform's cases.
+format: mutations/1
+mutations:
+  # A layer with an end is read by its start in the window only: an item begun before the visible days is missing.
+  - id: kresp-pw16-overlap-filter
+    rule: kresp-g-pcc-pw16-1
+    file: spikes/s4-ui/web/src/calendar-views.ts
+    search: "  const span = range.end ? overlap(start, range, range.end) : { field: start, op: 'range', from: range.from, to: range.to };"
+    replace: "  const span = { field: start, op: 'range', from: range.from, to: range.to };"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/calendar-overlap.test.ts'
+    fails_with: "CALENDAR: A LAYER WITH AN END IS READ BY OVERLAP"
+  # The web calendar never gives a layer's end to its read.
+  - id: kresp-pw16-web-passes-end
+    rule: kresp-g-pcc-pw16-1
+    file: spikes/s4-ui/web/src/calendar-block.tsx
+    search: "    if (l.id !== MAIN && l.event.end && endFilterable(metas[i], l.event.end)) Object.assign(range,"
+    replace: "    if (false) Object.assign(range,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers -g "PW16 web"'
+    fails_with: "CALENDAR: A LAYER ITEM BEGUN BEFORE THE WINDOW"
+  # The native calendar never gives a layer's end to its read.
+  - id: kresp-pw16-native-passes-end
+    rule: kresp-g-pcc-pw16-1
+    file: spikes/s4-ui/native/src/blocks/records/calendar.tsx
+    search: "    if (l.id !== MAIN && l.event.end && endFilterable(metas[i], l.event.end)) Object.assign(range,"
+    replace: "    if (false) Object.assign(range,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers -g "PW16 native"'
+    fails_with: "CALENDAR NATIVE: A LAYER ITEM BEGUN BEFORE THE WINDOW"
+  # rev8 #104 MUST 1: a layer whose end its list cannot filter on is still read by overlap: the kernel refuses the read
+  # (list.not_filterable) and the layer shows nothing.
+  - id: kresp-pw16-end-filterable
+    rule: kresp-g-pcc-pw16-1
+    file: spikes/s4-ui/web/src/calendar-views.ts
+    search: "  return !meta?.list?.filter || meta.list.filter.includes(end);"
+    replace: "  return true;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers -g "PW16 web"'
+    fails_with: "CALENDAR: A LAYER WHOSE END THE LIST CANNOT FILTER READS BY START"

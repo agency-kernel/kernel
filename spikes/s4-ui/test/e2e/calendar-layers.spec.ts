@@ -39,7 +39,8 @@ async function setUp(page: Page, edit: (cal: any) => void = () => {}) {
   files.tenant.queries['q.holidays'] = { entity: 'period', kind: 'list', fields: ['id', 'name', 'starts_on', 'ends_on', 'zone'] };
   files.tenant.queries['q.notes'] = { entity: 'availability', kind: 'list', fields: ['id', 'note', 'valid_from'] };
   files.tenant.queries['q.refused'] = { entity: 'cohort', kind: 'list', fields: ['id', 'name', 'starts_on'] };
-  for (const r of ['coordinator']) files.cedar.roles[r].queries.push('q.holidays', 'q.notes', 'q.refused');
+  files.tenant.queries['q.more_sessions'] = { entity: 'occurrence', kind: 'list', fields: ['id', 'title', 'starts_at', 'ends_at'] };
+  for (const r of ['coordinator']) files.cedar.roles[r].queries.push('q.holidays', 'q.notes', 'q.refused', 'q.more_sessions');
   const cal = files.pages['page.calendar'].layout.children.find((n: any) => n.block === 'calendar@1');
   cal.props = { ...cal.props, layer_label: 'Sessions', layers: LAYERS };
   edit(cal);
@@ -58,28 +59,48 @@ async function setUp(page: Page, edit: (cal: any) => void = () => {}) {
   await page.route('**/v1/**', (route) => {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
-    if (kind === 'records' && !id) asked.push(`${entity} ${JSON.parse(u.searchParams.get('filter') ?? '{}').field}${u.searchParams.get('f.zone') ? ` zone=${u.searchParams.get('f.zone')}` : ''}`);
+    const f = JSON.parse(u.searchParams.get('filter') ?? 'null');
+    // every term of the filter, its and / or groups walked
+    const terms = (g: any): any[] => (!g ? [] : g.and ?? g.or ? (g.and ?? g.or).flatMap(terms) : [g]);
+    const ranges = terms(f).filter((t) => t.op === 'range');
+    if (kind === 'records' && !id) asked.push(`${entity} ${ranges[0]?.field}${u.searchParams.get('f.zone') ? ` zone=${u.searchParams.get('f.zone')}` : ''}`);
     if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
     if (kind === 'records' && entity === 'cohort' && !id) return json(route, 403, { code: 'access.forbidden' });
-    // the range bounds, typed as the kernel's filter takes them (G69): a date field takes `YYYY-MM-DD` only, an
-    // instant field an RFC 3339 instant; anything else is a 422
-    const f = JSON.parse(u.searchParams.get('filter') ?? 'null');
-    if (kind === 'records' && !id && f?.op === 'range') {
-      const type = String(blueprints[entity]?.fields?.find((x: any) => x.name === f.field)?.type ?? '');
-      const ok = (v: string) => (type === 'date' ? /^\d{4}-\d{2}-\d{2}$/.test(v) : /^\d{4}-\d{2}-\d{2}T/.test(v));
-      if (!ok(f.from) || !ok(f.to)) {
-        refused.push(`${entity} ${f.field} ${f.from}..${f.to}`);
+    // a field the blueprint's list contract does not filter on is refused, as the kernel does (list.not_filterable)
+    const named = [...terms(f).map((t) => t.field), ...[...u.searchParams.keys()].filter((k) => k.startsWith('f.')).map((k) => k.slice(2))];
+    const unfilterable = kind === 'records' && !id && blueprints[entity] ? named.find((x) => !(blueprints[entity].list?.filter ?? []).includes(x)) : undefined;
+    if (unfilterable) {
+      refused.push(`${entity} ${unfilterable} not filterable`);
+      return json(route, 422, { code: 'list.not_filterable', field: unfilterable });
+    }
+    // each range bound, typed as the kernel's filter takes it (G69): a date field takes `YYYY-MM-DD` only, an instant
+    // field an RFC 3339 instant; anything else is a 422. A range may give one bound (G-PCC-PW16 reads by overlap).
+    if (kind === 'records' && !id && ranges.length) {
+      const typeOf = (field: string) => String(blueprints[entity]?.fields?.find((x: any) => x.name === field)?.type ?? '');
+      const ok = (t: any, v: string | undefined) => v === undefined || (typeOf(t.field) === 'date' ? /^\d{4}-\d{2}-\d{2}$/.test(v) : /^\d{4}-\d{2}-\d{2}T/.test(v));
+      const bad = ranges.find((t) => !ok(t, t.from) || !ok(t, t.to));
+      if (bad) {
+        refused.push(`${entity} ${bad.field} ${bad.from}..${bad.to}`);
         return json(route, 422, { code: 'filter.invalid_value' });
       }
-      if (type === 'date') dated.push(`${entity} ${f.from}..${f.to}`);
+      const ds = ranges.filter((t) => typeOf(t.field) === 'date');
+      if (ds.length) dated.push(`${entity} ${ds.find((t) => t.from)?.from}..${ds.find((t) => t.to)?.to}`);
     }
     // equality filters (f.<field>), as the server applies them
     const eq = [...u.searchParams].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]);
-    // `or` groups of eq / is_empty terms inside the filter, as the kernel applies them (G-PCB-7); the range is not
-    // applied here (every row is in the test's week)
-    const groups: any[] = f?.and ? f.and.filter((g: any) => g.or) : [];
-    const term = (r: any, t: any) => (t.op === 'eq' ? String(r[t.field]) === String(t.value) : t.op === 'is_empty' ? r[t.field] == null : true);
-    const items = (ROWS[entity] ?? []).filter((r) => eq.every(([k, v]) => String(r[k]) === v) && groups.every((g) => g.or.some((t: any) => term(r, t))));
+    // the typed filter as the kernel applies it: and / or groups, eq, is_empty, and a range from its `from`
+    // (included) to its `to` (excluded), either bound left out (G-PCB-7, G-PCC-PW16)
+    const holds = (r: any, g: any): boolean => {
+      if (!g) return true;
+      if (g.and) return g.and.every((x: any) => holds(r, x));
+      if (g.or) return g.or.some((x: any) => holds(r, x));
+      const v = r[g.field];
+      if (g.op === 'eq') return String(v) === String(g.value);
+      if (g.op === 'is_empty') return v == null;
+      if (g.op === 'range') return v != null && (g.from === undefined || String(v) >= g.from) && (g.to === undefined || String(v) < g.to);
+      return true;
+    };
+    const items = (ROWS[entity] ?? []).filter((r) => eq.every(([k, v]) => String(r[k]) === v) && holds(r, f));
     if (kind === 'records' && !id) return json(route, 200, { items, total: items.length, can: {} });
     return json(route, 200, { items: [], total: 0, can: {} });
   });
@@ -228,5 +249,67 @@ test('G-PCB-7: a zone pick with or_empty keeps the holidays of no zone (national
     expect(errors).toEqual([]);
   } finally {
     ROWS.period.pop();
+  }
+});
+
+// G-PCC-PW16: a layer that declares an end reads what overlaps the window, not only what starts in it. In the week of
+// 15 March: one item begun before and ending inside it, one spanning the whole week, one that ended before it.
+const SPANNING = [
+  { id: 'w1', name: 'Winter break', starts_on: '2027-03-01', ends_on: '2027-03-16', zone: 'B' },
+  { id: 'w2', name: 'Long closure', starts_on: '2027-02-01', ends_on: '2027-04-30', zone: 'B' },
+  { id: 'w3', name: 'Ski week', starts_on: '2027-03-01', ends_on: '2027-03-08', zone: 'B' },
+];
+// a layer of sessions: its end (ends_at) is not in the occurrence list's filter fields, so it is read by its start
+const SESSIONS_LAYER = { id: 'more_sessions', label: 'More sessions', query: 'q.more_sessions', event: { title: 'title', start: 'starts_at', end: 'ends_at' }, tone: 'category.4' };
+const WEEK = ['2027-03-15', '2027-03-16', '2027-03-17', '2027-03-18', '2027-03-19', '2027-03-20', '2027-03-21'];
+
+test('G-PCC-PW16 web: a layer with an end shows an item begun before the visible days, on each day it covers', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  ROWS.period.push(...SPANNING);
+  try {
+    const { refused } = await setUp(page, (cal) => (cal.props.layers = [...cal.props.layers, SESSIONS_LAYER]));
+    await page.goto(`${WEB}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=2027-03-15`);
+    const cal = page.locator('[data-node="calendar"]');
+    await cal.getByRole('button', { name: 'Week' }).click();
+    await expect(cal.locator('[data-layer="holidays"][data-row="h1"]').first()).toBeVisible();
+    // rev8 #104: a layer whose end its list cannot filter on (a session's ends_at) is read by its start, never refused
+    await expect(cal.locator('[data-day="2027-03-16"] [data-layer="more_sessions"][data-row="s1"]'), 'CALENDAR: A LAYER WHOSE END THE LIST CANNOT FILTER READS BY START').toBeVisible();
+    // begun on 1 March, ends on the 16th: on the 15th and the 16th, not after
+    for (const d of ['2027-03-15', '2027-03-16']) await expect(cal.locator(`[data-day="${d}"] [data-layer="holidays"][data-row="w1"]`), 'CALENDAR: A LAYER ITEM BEGUN BEFORE THE WINDOW').toHaveText('Winter break');
+    await expect(cal.locator('[data-day="2027-03-17"] [data-row="w1"]')).toHaveCount(0);
+    // February to April: on every day of the week
+    for (const d of WEEK) await expect(cal.locator(`[data-day="${d}"] [data-layer="holidays"][data-row="w2"]`), 'CALENDAR: A LAYER ITEM SPANNING THE WINDOW').toHaveText('Long closure');
+    // ended on the 8th: not read into this week
+    await expect(cal.locator('[data-row="w3"]')).toHaveCount(0);
+    // a layer with no end (the notes) is read by its start in the window, as before
+    expect(refused).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    ROWS.period.splice(-SPANNING.length);
+  }
+});
+
+test('G-PCC-PW16 native: a layer with an end shows an item begun before the visible days', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  ROWS.period.push(...SPANNING);
+  try {
+    // the week view (a month view would rightly show the item that ended on the 8th)
+    const { refused } = await setUp(page, (cal) => {
+      cal.props.views = ['week'];
+      cal.props.layers = [...cal.props.layers, SESSIONS_LAYER];
+    });
+    await page.goto(`${NATIVE}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=2027-03-15`);
+    await expect(page.getByText('Teacher day').first()).toBeVisible();
+    await expect(page.getByTestId('event-holidays-w1').first(), 'CALENDAR NATIVE: A LAYER ITEM BEGUN BEFORE THE WINDOW').toBeVisible();
+    await expect(page.getByTestId('event-holidays-w1'), 'on the 15th and the 16th').toHaveCount(2);
+    await expect(page.getByTestId('event-holidays-w2'), 'CALENDAR NATIVE: A LAYER ITEM SPANNING THE WINDOW').toHaveCount(7);
+    await expect(page.getByTestId('event-holidays-w3')).toHaveCount(0);
+    await expect(page.getByTestId('event-more_sessions-s1'), 'CALENDAR NATIVE: A LAYER WHOSE END THE LIST CANNOT FILTER READS BY START').toHaveCount(1);
+    expect(refused).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    ROWS.period.splice(-SPANNING.length);
   }
 });

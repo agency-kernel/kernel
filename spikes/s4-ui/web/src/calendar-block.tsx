@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { evalArgs, formatValue, getPath, interpolate, readWindow, spanDays, startTypeOf, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
-import { dayMs, initialView, itemTone, layerParams, shiftAnchor, viewDays, VIEWS, type ColorBy } from './calendar-views.ts';
+import { dayMs, endFilterable, initialView, itemTone, layerParams, shiftAnchor, viewDays, VIEWS, type ColorBy } from './calendar-views.ts';
 
 /** The block's own items, the first layer. */
 const MAIN = 'main';
@@ -65,6 +65,9 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   const records = (ctx.api as any).kind === 'records';
   const reads = layers.map((l, i) => {
     const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));
+    // G-PCC-PW16: a layer with an end is read by overlap with the window, its end bound typed as its end field takes it;
+    // by its start as before when its list cannot filter on that end (the kernel would refuse the whole read)
+    if (l.id !== MAIN && l.event.end && endFilterable(metas[i], l.event.end)) Object.assign(range, { end: { field: l.event.end, from: readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.end)).from } });
     const props = !metas[i] && records ? {} : l.id === MAIN ? p : { query: l.query, args: l.args };
     return useBinding(props, ctx, { ...layerParams(l.event.start, range, l.choose, picks[l.id]), sort: l.event.start, limit: '200' });
   });
