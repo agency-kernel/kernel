@@ -1,6 +1,7 @@
 //! Session feedback (`packs/tutoring/blueprints/session_feedback.yaml`, G13) over HTTP on a real database: a
-//! pupil's ratings of one session, written and read by that pupil only, read by the session's provider and by
-//! staff in scope, frozen once complete. Probes: another pupil, a guardian of the pupil, another tutor, a
+//! pupil's ratings of one session, written by that pupil only, read once complete by the session's provider, by
+//! staff in scope and by the pupil's guardian (D21), frozen once complete. Probes: another pupil, a guardian of
+//! another pupil, another tutor, a
 //! coordinator of another site and another agency read it like an unknown id and cannot write it; a pupil cannot
 //! write about a session that is not theirs, nor in another pupil's name; a complete row refuses every change;
 //! ratings stay within 1 to 5; one row per pupil and session. Every refusal follows the positive case on the same
@@ -268,9 +269,9 @@ fn complete() -> J {
     })
 }
 
-/// The pupil writes their own feedback; the session's provider, the manager and the site's coordinator read it.
-/// Another pupil, the pupil's guardian, another tutor, a coordinator of another site and another agency read it
-/// like an unknown id, and do not list it.
+/// The pupil writes their own feedback; once complete, the session's provider, the manager, the site's coordinator
+/// and the pupil's guardian read it. Another pupil, another tutor, a coordinator of another site and another agency
+/// read it like an unknown id, and do not list it.
 #[tokio::test]
 async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
     let Some(w) = world().await else { return };
@@ -284,7 +285,7 @@ async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
     // A draft is the pupil's alone: the provider and staff read it like an unknown id, and do not list it.
     let (st, j) = w.get("child", &id).await;
     assert_eq!((st, &j["status"]), (StatusCode::OK, &json!("draft")), "{j}");
-    for who in ["tutor", "manager", "coord_a"] {
+    for who in ["tutor", "manager", "coord_a", "parent"] {
         let (h, u) = (w.get(who, &id).await, w.get(who, &unknown).await);
         assert_eq!(h, u, "{who} reads a draft feedback");
         assert!(
@@ -294,7 +295,7 @@ async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
     }
     let (st, j) = w.complete("child", &id).await;
     assert_eq!(st, StatusCode::OK, "{j}");
-    for who in ["child", "tutor", "manager", "coord_a"] {
+    for who in ["child", "tutor", "manager", "coord_a", "parent"] {
         let (st, j) = w.get(who, &id).await;
         assert_eq!(
             (st, j["rating_overall"].as_i64()),
@@ -303,7 +304,7 @@ async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
         );
         assert_eq!(w.listed(who).await, vec![id.clone()], "{who} lists it");
     }
-    for who in ["child2", "parent", "tutor2", "coord_b", "other"] {
+    for who in ["child2", "tutor2", "coord_b", "other"] {
         let (h, u) = (w.get(who, &id).await, w.get(who, &unknown).await);
         assert_eq!(
             h.0,
@@ -317,6 +318,91 @@ async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
             "{who} lists hidden feedback"
         );
     }
+}
+
+/// D21: a guardian reads the complete feedback of the child their parent membership gives them legal authority
+/// for, and only that: not the child's draft, not another pupil's feedback (complete or not), and never a write,
+/// on a draft or on the complete row they read.
+#[tokio::test]
+async fn a_guardian_reads_only_their_childs_complete_feedback() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let occ2 = w.session("tutor", "child2", "2026-03-02T12:00:00Z").await;
+    let mut ids = BTreeMap::new();
+    for (pupil, occ) in [("child", occ), ("child2", occ2)] {
+        let (st, row) = w
+            .create(pupil, w.body(occ, "tutor", pupil, complete()))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{row}");
+        ids.insert(pupil, row["id"].as_str().unwrap().to_string());
+    }
+    let unknown = Uuid::new_v4().to_string();
+    // Drafts, their child's included: like an unknown id, not listed.
+    for pupil in ["child", "child2"] {
+        let (h, u) = (
+            w.get("parent", &ids[pupil]).await,
+            w.get("parent", &unknown).await,
+        );
+        assert_eq!(
+            h, u,
+            "k-feedback-guardian-read: the guardian reads {pupil}'s draft"
+        );
+    }
+    assert!(
+        w.listed("parent").await.is_empty(),
+        "the guardian lists a draft"
+    );
+    for pupil in ["child", "child2"] {
+        let (st, j) = w.complete(pupil, &ids[pupil]).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    // Their child's complete feedback, every answer: read and listed.
+    let (st, j) = w.get("parent", &ids["child"]).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the guardian does not read their child's feedback: {j}"
+    );
+    assert_eq!(
+        (
+            j["rating_overall"].as_i64(),
+            j["message_to_provider"].as_str()
+        ),
+        (Some(5), Some("Thank you")),
+        "{j}"
+    );
+    assert_eq!(
+        w.listed("parent").await,
+        vec![ids["child"].clone()],
+        "k-feedback-guardian-read: the guardian lists another pupil's feedback"
+    );
+    // Another pupil's complete feedback: like an unknown id.
+    let (h, u) = (
+        w.get("parent", &ids["child2"]).await,
+        w.get("parent", &unknown).await,
+    );
+    assert_eq!(
+        h.0,
+        StatusCode::NOT_FOUND,
+        "k-feedback-guardian-read: the guardian reads another pupil's feedback: {}",
+        h.1
+    );
+    assert_eq!(h, u, "another pupil's feedback reads unlike an unknown id");
+    // View only: the row they read refuses their edit, and stays as it was.
+    let (st, j) = w
+        .patch(
+            "parent",
+            &ids["child"],
+            &j["version"],
+            json!({ "rating_manner": 1 }),
+        )
+        .await;
+    assert!(
+        !st.is_success(),
+        "the guardian edited their child's feedback: {j}"
+    );
+    let (_, j) = w.get("child", &ids["child"]).await;
+    assert_eq!(j["rating_manner"].as_i64(), Some(4), "{j}");
 }
 
 /// Only the pupil writes: not another pupil, not their guardian, not the provider or staff; and a pupil cannot

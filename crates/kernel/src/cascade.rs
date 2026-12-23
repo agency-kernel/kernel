@@ -264,7 +264,8 @@ impl Kernel {
     }
 
     /// A rederive cascade: a derive job now for the record the relation points at, by the written row's key and,
-    /// when the write moved it, by the old one. Only on a create, a change of state or a change of the key.
+    /// when the write moved it, by the old one. Only on a create, a change of state or a change of the key; with
+    /// `on_set`, only when one of those fields changed.
     async fn rederive(
         &self,
         s: &Session,
@@ -277,7 +278,16 @@ impl Kernel {
             KernelError::Config(format!("{}: no relation {}", t.name, c.relation))
         })?;
         let moved = w.ev.fields.iter().any(|f| f == rel.on);
-        if !(w.ev.created || w.ev.to.is_some() || moved) {
+        let asked = if c.on_set.is_empty() {
+            w.ev.created || w.ev.to.is_some() || moved
+        } else {
+            let null = Value::Null;
+            c.on_set.iter().any(|f| {
+                let was = w.before.and_then(|b| b.get(f)).unwrap_or(&null);
+                w.rec.get(f).unwrap_or(&null) != was
+            })
+        };
+        if !asked {
             return Ok(());
         }
         let target = self.internal(rel.table)?;

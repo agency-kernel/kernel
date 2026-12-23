@@ -1,59 +1,78 @@
 // The inbox block on the web (G34): the signed-in person's own messages, newest first, unread ones marked. Opening a
 // message shows it whole and marks it read through the kernel; it can be marked unread again. The block decides
-// nothing: the query is Cedar's, the rows and every mark are the kernel's.
+// nothing: the query is Cedar's, the rows and every mark are the kernel's. The list keeps itself up to date (`live.ts`);
+// a message links to the record it is about where the page names one for its entity (`record_pages`).
 import { useEffect, useRef, useState } from 'react';
-import { formatValue, countText, interpolate, type Inbox, type InboxMessage } from '@s4/runtime';
+import { formatValue, countText, interpolate, type InboxMessage } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
-import type { ReasonCode } from '@s4/schema';
-import { countLabel, inboxMax, messageText, shownMessages, unreadCount, withMark } from './logic.ts';
+import type { InboxProps, ReasonCode } from '@s4/schema';
+import { inboxChanged, useInbox, type InboxApi } from './live.ts';
+import { countLabel, inboxMax, keepOpen, messageText, readAll, recordHref, shownMessages, unreadCount, withMark } from './logic.ts';
 import './styles.css';
 
+/** A mark the server never answered: said like a refusal, and the reader can try again. */
+const UNREACHABLE: ReasonCode = { code: 'network.unreachable', params: {} };
+
 export function InboxBlock({ node, ctx }: NodeProps) {
-  const p = node.props as { query: string; title?: string; unread_only?: boolean; max?: number };
+  const p = node.props as Omit<InboxProps, 'title'> & { title?: string };
   // both data APIs (records and mock) read and mark the inbox the same way
-  const api = ctx.api as unknown as {
-    inbox(id: string, o: { unread?: boolean }): Promise<Inbox | { error: ReasonCode }>;
+  const api = ctx.api as unknown as InboxApi & {
     markInbox(id: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }>;
+    readInbox(until?: string): Promise<{ ok: true; marked: number; more: boolean } | { ok: false; error: ReasonCode }>;
   };
   const [items, setItems] = useState<InboxMessage[] | null>(null);
   const [more, setMore] = useState(false);
-  const [error, setError] = useState<ReasonCode | null>(null);
+  const [readError, setReadError] = useState<ReasonCode | null>(null);
+  const [markError, setMarkError] = useState<ReasonCode | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
     return () => void (gone.current = true);
   }, []);
+  const read = useInbox(api, p.query, p.unread_only === true, ctx.tick);
+  const openNow = useRef(open);
+  openNow.current = open;
   useEffect(() => {
-    let on = true;
-    api.inbox(p.query, { unread: p.unread_only === true }).then((r) => {
-      if (!on) return;
-      if ('error' in r) return setError(r.error);
-      setError(null);
-      setItems(r.items);
-      setMore(r.more);
-    });
-    return () => void (on = false);
-  }, [p.query, p.unread_only, ctx.tick]);
+    if (!read) return;
+    if ('error' in read) return setReadError(read.error);
+    setReadError(null);
+    setItems((cur) => (p.unread_only ? keepOpen(cur, read.items, openNow.current) : read.items));
+    setMore(read.more);
+  }, [read]);
 
   const text = (k: string) => ctx.doc.strings[k];
   const reason = (e: ReasonCode) => interpolate(ctx.s(`reason.${e.code}`), e.params);
   const mark = async (m: InboxMessage, read: boolean) => {
-    const r = await api.markInbox(m.id, read);
+    const r = await api.markInbox(m.id, read).catch(() => ({ ok: false as const, error: UNREACHABLE }));
     if (gone.current) return;
-    if (!r.ok) return setError(r.error);
-    setError(null);
-    setItems((cur) => (cur ? withMark(cur, r.item) : cur));
+    if (r.ok) setItems((cur) => (cur ? withMark(cur, r.item) : cur));
+    else setMarkError(r.error);
+    // the bell and the counts follow; a message whose record the reader lost is refused above and gone here
+    inboxChanged();
+  };
+  const markAll = async () => {
+    setBusy(true);
+    setMarkError(null);
+    const refused = await readAll((until) => api.readInbox(until), items ?? []).catch(() => UNREACHABLE);
+    if (!gone.current) {
+      setBusy(false);
+      setMarkError(refused);
+    }
+    inboxChanged();
   };
   const toggle = (m: InboxMessage) => {
     const opening = open !== m.id;
     setOpen(opening ? m.id : null);
+    setMarkError(null);
     if (opening && !m.read) void mark(m, true);
   };
 
   const id = `inbox-${node.id}`;
   const shown = items ? shownMessages(items, inboxMax(p.max)) : [];
   const unread = items ? unreadCount(items) : 0;
+  const error = markError ?? readError;
   return (
     <section className="inbox" aria-labelledby={`${id}-title`} data-node={node.id} aria-busy={items === null || undefined}>
       <div className="inbox-head">
@@ -63,6 +82,11 @@ export function InboxBlock({ node, ctx }: NodeProps) {
             {countText(ctx, 'inbox.unread_count', unread, undefined, { n: countLabel(unread, more) })}
           </span>
         )}
+        {unread > 0 && (
+          <button type="button" className="btn inbox-read-all" disabled={busy} onClick={() => void markAll()}>
+            {ctx.s('inbox.read_all')}
+          </button>
+        )}
       </div>
       {error && <p role="alert">{reason(error)}</p>}
       {items !== null && shown.length === 0 && !error && <p className="inbox-empty">{ctx.s('inbox.empty')}</p>}
@@ -71,6 +95,7 @@ export function InboxBlock({ node, ctx }: NodeProps) {
           {shown.map((m) => {
             const isOpen = open === m.id;
             const body = `${id}-${m.id}`;
+            const href = recordHref(m, p.record_pages);
             return (
               <li key={m.id} className="inbox-item" data-read={m.read} data-open={isOpen} data-id={m.id}>
                 <button type="button" className="inbox-open" aria-expanded={isOpen} aria-controls={isOpen ? body : undefined} onClick={() => toggle(m)}>
@@ -81,6 +106,11 @@ export function InboxBlock({ node, ctx }: NodeProps) {
                 </button>
                 {isOpen && (
                   <div id={body} className="inbox-body">
+                    {href && (
+                      <a className="btn" href={href}>
+                        {ctx.s('inbox.open')}
+                      </a>
+                    )}
                     {m.read && (
                       <button type="button" className="btn" onClick={() => void mark(m, false)}>
                         {ctx.s('inbox.mark_unread')}

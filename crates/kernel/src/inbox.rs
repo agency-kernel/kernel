@@ -11,16 +11,21 @@
 //! - Cedar decides who has an inbox at all: `view` (list) and `edit` (mark) on the kernel entity `Inbox`, whose
 //!   `owner` is the caller (`AccessEngine::inbox_allowed`), so a pack writes `resource.owner == principal` like a
 //!   post-it's owner rule. The mark is the only write, and it writes `read_at` of the caller's own row only.
+//! - Kept for a while: a message older than the agency's `messaging.inbox_keep_days` is gone from the inbox, for a
+//!   list, a read and a mark alike. The outbox row stays (it is the proof of sending and what stops a second send).
 //! - No reach: the inbox names no unit and adds no relation, so it widens nobody's view of anything.
 use std::collections::{BTreeMap, BTreeSet};
 
-use kernel_api::{Cause, PortResult, RequestCtx, Uuid, Value};
+use chrono::{DateTime, TimeDelta, Utc};
+use kernel_api::{Cause, ConfigKey, PortResult, RequestCtx, Uuid, Value, settings};
 use serde_json::{Value as J, json};
 
 use crate::access::Residual;
 use crate::{Kernel, KernelError, Session, db, query};
 
 const TABLE: &str = "deliveries";
+const KEEP_DAYS: ConfigKey = ConfigKey("messaging.inbox_keep_days");
+const REFRESH_SECONDS: ConfigKey = ConfigKey("messaging.inbox_refresh_seconds");
 
 /// One message as its owner reads it: the template key and its parameters (the step's payload as the outbox stored
 /// it when the message was queued, not re-read for the reader; the client renders the template in the reader's
@@ -47,11 +52,36 @@ impl InboxItem {
 }
 
 /// One read of the inbox: the readable messages, newest first, at most `messaging.inbox_max`, and whether a readable
-/// message beyond that cap exists.
+/// message beyond that cap exists. `refresh_seconds` is when an open client reads again (the agency's
+/// `messaging.inbox_refresh_seconds`), so a new message shows without a reload.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboxPage {
     pub items: Vec<InboxItem>,
     pub more: bool,
+    pub refresh_seconds: i64,
+}
+
+/// What marking everything read did: how many messages it marked, and whether the scan stopped at its bound first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InboxMarked {
+    pub marked: usize,
+    pub more: bool,
+}
+
+/// The caller's open inbox: their session, the inbox channels and the oldest sending time still kept.
+struct Reader {
+    s: Session,
+    channels: Vec<String>,
+    since: DateTime<Utc>,
+}
+
+/// The keyset of a page's last row: its sent time and id.
+fn last_of(rows: &[kernel_api::Record]) -> Option<(DateTime<Utc>, Uuid)> {
+    let r = rows.last()?;
+    match r.get("sent_at") {
+        Some(Value::Time(at)) => Some((*at, uuid_of(r.get("id"))?)),
+        _ => None,
+    }
 }
 
 fn time_of(v: Option<&Value>) -> Option<String> {
@@ -83,7 +113,7 @@ impl Kernel {
         ctx: &RequestCtx,
         action: &str,
         write: bool,
-    ) -> Result<(Session, Vec<String>), KernelError> {
+    ) -> Result<Reader, KernelError> {
         if ctx.cause != Cause::User || ctx.subject != ctx.actor {
             return Err(KernelError::Forbidden);
         }
@@ -95,19 +125,22 @@ impl Kernel {
             .flatten()
             .filter_map(|c| c.as_str().map(String::from))
             .collect();
+        let now = self.clock.now(ctx.tenant);
+        let keep = self.k_setting(ctx, KEEP_DAYS).await?;
+        let since = keep
+            .as_i64()
+            .and_then(TimeDelta::try_days)
+            .and_then(|d| now.checked_sub_signed(d))
+            .ok_or_else(|| KernelError::Config(format!("{}: {keep}", KEEP_DAYS.0)))?;
         let s = self.open(ctx, write).await?;
-        let allowed = s.engine.inbox_allowed(
-            ctx.tenant,
-            ctx.actor,
-            &s.principal,
-            action,
-            self.clock.now(ctx.tenant).timestamp(),
-        );
+        let allowed =
+            s.engine
+                .inbox_allowed(ctx.tenant, ctx.actor, &s.principal, action, now.timestamp());
         if !allowed {
             let _ = s.tx.rollback().await;
             return Err(KernelError::Forbidden);
         }
-        Ok((s, channels))
+        Ok(Reader { s, channels, since })
     }
 
     /// Rows the reader may still read: each message's record must be in the reader's view of its step's entity.
@@ -181,7 +214,8 @@ impl Kernel {
     /// message beyond the cap exists, or when the scan stopped at its bound before the reader's rows ran out (then
     /// it tells only that the reader has that many messages of their own, readable or not).
     pub async fn inbox(&self, ctx: &RequestCtx, unread: bool) -> PortResult<InboxPage> {
-        let (s, channels) = self.inbox_session(ctx, "view", false).await?;
+        let refresh_seconds = settings::int(self, ctx, REFRESH_SECONDS).await?;
+        let Reader { s, channels, since } = self.inbox_session(ctx, "view", false).await?;
         let cap = self.limits.inbox as usize;
         let r = async {
             let t = self.internal(TABLE)?;
@@ -198,6 +232,7 @@ impl Kernel {
                     ctx.tenant,
                     ctx.actor.0,
                     &channels,
+                    since,
                     unread,
                     None,
                     after,
@@ -209,13 +244,7 @@ impl Kernel {
                 }
                 left = left.saturating_sub(rows.len() as u32);
                 let full = rows.len() == page as usize;
-                after = rows.last().and_then(|r| {
-                    let at = match r.get("sent_at") {
-                        Some(Value::Time(at)) => Some(*at),
-                        _ => None,
-                    };
-                    Some((at?, uuid_of(r.get("id"))?))
-                });
+                after = last_of(&rows);
                 items.extend(self.under_view(&s, ctx, rows).await?);
                 if items.len() > cap || !full || after.is_none() {
                     break;
@@ -227,7 +256,11 @@ impl Kernel {
             }
             let more = items.len() > cap || cut;
             items.truncate(cap);
-            Ok(InboxPage { items, more })
+            Ok(InboxPage {
+                items,
+                more,
+                refresh_seconds,
+            })
         }
         .await;
         Ok(self.finish(s, r).await?)
@@ -241,7 +274,7 @@ impl Kernel {
         id: Uuid,
         read: bool,
     ) -> PortResult<InboxItem> {
-        let (s, channels) = self.inbox_session(ctx, "edit", true).await?;
+        let Reader { s, channels, since } = self.inbox_session(ctx, "edit", true).await?;
         let r = async {
             let t = self.internal(TABLE)?;
             let q = query::select_inbox(
@@ -249,6 +282,7 @@ impl Kernel {
                 ctx.tenant,
                 ctx.actor.0,
                 &channels,
+                since,
                 false,
                 Some(id),
                 None,
@@ -266,10 +300,74 @@ impl Kernel {
                 .pop()
                 .ok_or(KernelError::NotFound)?;
             let at = read.then(|| self.clock.now(ctx.tenant));
-            s.tx.query(&query::set_read_at(t, ctx.tenant, ctx.actor.0, id, at)?)
+            s.tx.query(&query::set_read_at(t, ctx.tenant, ctx.actor.0, &[id], at)?)
                 .await?;
             item.read_at = at.map(|t| t.to_rfc3339());
             Ok(item)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// `POST /v1/inbox/read-all`: marks read the caller's own unread messages sent at or before `until` (the newest
+    /// one they were shown, so one that arrives meanwhile stays unread; none given: all). Only messages the caller may
+    /// read are marked: one about a record they no longer see keeps no trace of this call. One call reads at most
+    /// `messaging.inbox_scan_max` rows; `more` says it stopped there.
+    pub async fn read_inbox(
+        &self,
+        ctx: &RequestCtx,
+        until: Option<DateTime<Utc>>,
+    ) -> PortResult<InboxMarked> {
+        let Reader { s, channels, since } = self.inbox_session(ctx, "edit", true).await?;
+        let r = async {
+            let t = self.internal(TABLE)?;
+            let at = self.clock.now(ctx.tenant);
+            let mut left = self.limits.inbox_scan;
+            let mut marked = 0;
+            // The keyset is exclusive: the highest id at `until` keeps every message sent at that instant.
+            let mut after = until.map(|u| (u, Uuid::max()));
+            loop {
+                let page = self.limits.inbox.min(left);
+                let q = query::select_inbox(
+                    t,
+                    ctx.tenant,
+                    ctx.actor.0,
+                    &channels,
+                    since,
+                    true,
+                    None,
+                    after,
+                    page,
+                )?;
+                let mut rows = vec![];
+                for row in s.tx.query(&q).await? {
+                    rows.push(db::decode(t, &row)?);
+                }
+                left = left.saturating_sub(rows.len() as u32);
+                let full = rows.len() == page as usize;
+                after = last_of(&rows);
+                let ids: Vec<Uuid> = self
+                    .under_view(&s, ctx, rows)
+                    .await?
+                    .iter()
+                    .map(|i| i.id)
+                    .collect();
+                if !ids.is_empty() {
+                    s.tx.query(&query::set_read_at(
+                        t,
+                        ctx.tenant,
+                        ctx.actor.0,
+                        &ids,
+                        Some(at),
+                    )?)
+                    .await?;
+                    marked += ids.len();
+                }
+                let rest = full && after.is_some();
+                if !rest || left == 0 {
+                    return Ok(InboxMarked { marked, more: rest });
+                }
+            }
         }
         .await;
         Ok(self.finish(s, r).await?)

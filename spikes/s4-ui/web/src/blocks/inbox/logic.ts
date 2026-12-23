@@ -1,7 +1,8 @@
 // The inbox block's logic (G34), shared by the web and native renderers: which messages show, a message's text in the
 // reader's language, the unread count and the list after a mark.
 import { interpolate, type InboxMessage } from '@s4/runtime';
-import { INBOX_MAX_ITEMS } from '@s4/schema';
+import { toHash } from '@s4/runtime/host';
+import { INBOX_MAX_ITEMS, type InboxProps } from '@s4/schema';
 
 /** Messages shown when the block does not say (`max`). */
 export const INBOX_DEFAULT_MAX = 10;
@@ -30,3 +31,30 @@ export const countLabel = (n: number, more = false): string => (n <= 0 ? '' : n 
 
 /** The list with message `id` replaced by the kernel's answer to a mark (read or unread again). */
 export const withMark = (items: readonly InboxMessage[], item: InboxMessage): InboxMessage[] => items.map((m) => (m.id === item.id ? item : m));
+
+/** Where a message opens the record it is about (the block's `record_pages`), or nothing when no page shows that entity. */
+export function recordHref(m: InboxMessage, pages: InboxProps['record_pages']): string | undefined {
+  const o = pages?.find((x) => x.entity === m.entity);
+  return o && m.record_id ? toHash(o.route, { [o.arg ?? 'id']: m.record_id }) : undefined;
+}
+
+/** A new read of the unread messages while one is open: opening it marked it read, so the read no longer has it; it
+ *  stays where it was, now read, until it is closed. */
+export function keepOpen(prev: readonly InboxMessage[] | null, next: readonly InboxMessage[], open: string | null): InboxMessage[] {
+  const at = open === null || next.some((m) => m.id === open) ? -1 : (prev ?? []).findIndex((m) => m.id === open);
+  if (at < 0) return [...next];
+  const kept = prev![at];
+  const i = next.findIndex((m) => (m.sent_at ?? '') < (kept.sent_at ?? ''));
+  return i < 0 ? [...next, kept] : [...next.slice(0, i), kept, ...next.slice(i)];
+}
+
+/** Marks everything shown read: up to the newest message shown, again while the kernel says it stopped at its bound
+ *  and still marked some. Answers the refusal, if any. */
+export async function readAll<E>(call: (until?: string) => Promise<{ ok: true; marked: number; more: boolean } | { ok: false; error: E }>, items: readonly InboxMessage[]): Promise<E | null> {
+  const until = items[0]?.sent_at ?? undefined;
+  for (;;) {
+    const r = await call(until);
+    if (!r.ok) return r.error;
+    if (!r.more || r.marked === 0) return null;
+  }
+}

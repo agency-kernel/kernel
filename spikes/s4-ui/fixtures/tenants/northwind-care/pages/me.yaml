@@ -25,3 +25,5 @@ layout:
         query: q.inbox
         title: { t: title.inbox }
         max: 5
+        # a message about a visit opens the visit
+        record_pages: [{ entity: occurrence, route: page.visit }]

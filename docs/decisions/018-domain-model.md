@@ -83,3 +83,8 @@ every cascade without `run_as`.
 - The events of cascaded writes carry the command they follow (`event.cascade`), so an automation announces the
   command once instead of each record.
 - A `when` may read no internal field of the related record (ADR 004).
+
+**Added 22 Dec 2026 (in-person outcomes, lessons sout-1 to sout-4):**
+- `rederive` may follow named fields (`on_set`) instead of a change of state, never an internal one.
+- A derived status may apply in settled states too, with timer transitions between them: the outcome of an in-person
+  session follows its recorded attendance, also when that comes after the end. A cancelled or archived one stays.

@@ -1,16 +1,16 @@
 # A pupil's feedback on one session (G13): how it went, rated 1 to 5 on four points, what they liked best and an
 # optional word for their tutor. One row per beneficiary per session, so one per report (a report is unique per
-# occurrence). Written and read by the beneficiary only, never by a guardian (a parent neither fills in nor reads
-# it), through the generic records edge (module reporting); read by the session's provider and by staff in scope
-# (policies.cedar, session feedback block). Anyone else, a guardian of the pupil included, reads it like an
-# unknown id. The pupil saves a draft, then completes it (`complete`, their own act): every answer but the
+# occurrence). Written by the beneficiary only, never by a guardian (a parent never fills it in), through the
+# generic records edge (module reporting); read, once complete, by the session's provider, by staff in scope and by
+# the pupil's guardian (owner decision D21: view only; policies.cedar, session feedback block). Anyone else, a
+# guardian of another pupil included, reads it like an unknown id. The pupil saves a draft, then completes it (`complete`, their own act): every answer but the
 # message is required then, and a complete row is frozen for everyone.
 #
 # The row names its occurrence (a `ref`: the writer must see that session, which a learner does for their own)
 # and copies its site, provider and beneficiary at create, checked against the occurrence read with the kernel's
 # rights. Those four are fixed after: only the answers change. Only a session that took place (`done`) is rated,
-# at create and at completion, so the provider copied is the one who delivered it. Staff and the provider read a
-# feedback once it is complete; the pupil reads their own draft.
+# at create and at completion, so the provider copied is the one who delivered it. Staff, the provider and the
+# pupil's guardian read a feedback once it is complete; the pupil reads their own draft.
 format: blueprint/1
 entity: session_feedback
 table: session_feedback

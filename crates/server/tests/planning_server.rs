@@ -4733,7 +4733,7 @@ async fn a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writ
         (&json!("to_fill"), &J::Null, &J::Null, &ev["title"]),
         "{s}"
     );
-    // The second event goes straight from planned to missed: it never started, so it has no summary.
+    // The second event goes straight from planned to done: it was never under way, so it has no summary.
     clock("2027-03-03T13:00:00Z").await;
     assert_eq!(
         w.ok(
@@ -4742,7 +4742,7 @@ async fn a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writ
             None
         )
         .await["status"],
-        json!("missed")
+        json!("done")
     );
     assert!(
         summaries(&skipped, w.admin_id).await.is_empty(),

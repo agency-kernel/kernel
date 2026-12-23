@@ -14,6 +14,7 @@ use crate::{Problem, Shared, ctx};
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/inbox", get(list))
+        .route("/v1/inbox/read-all", post(read_all))
         .route("/v1/inbox/{id}/read", post(read))
         .route("/v1/inbox/{id}/unread", post(unread))
 }
@@ -42,7 +43,8 @@ async fn list(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let page = s.kernel.inbox(&c, unread).await?;
     let items: Vec<J> = page.items.iter().map(|i| i.json()).collect();
-    Ok(Json(json!({ "items": items, "more": page.more })))
+    Ok(Json(json!({ "items": items, "more": page.more,
+        "refresh_seconds": page.refresh_seconds })))
 }
 
 async fn mark(
@@ -73,4 +75,34 @@ async fn unread(
     Path(id): Path<String>,
 ) -> Result<Json<J>, Problem> {
     mark(&s, &h, signed.as_deref(), &id, false).await
+}
+
+/// `{ "until": "<RFC 3339>" }`, optional: the newest message the person was shown; nothing else is taken.
+async fn read_all(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(body): Json<serde_json::Map<String, J>>,
+) -> Result<Json<J>, Problem> {
+    if let Some(k) = body.keys().find(|k| *k != "until") {
+        return Err(Problem(PortError::Invalid(
+            Reason::new("field.unknown").with("field", k.as_str()),
+        )));
+    }
+    let until = match body.get("until") {
+        None | Some(J::Null) => None,
+        Some(v) => Some(
+            v.as_str()
+                .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+                .map(|v| v.to_utc())
+                .ok_or_else(|| {
+                    Problem(PortError::Invalid(
+                        Reason::new("field.wrong_type").with("field", "until"),
+                    ))
+                })?,
+        ),
+    };
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let r = s.kernel.read_inbox(&c, until).await?;
+    Ok(Json(json!({ "marked": r.marked, "more": r.more })))
 }

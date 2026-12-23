@@ -138,6 +138,8 @@ pub fn rule_env(m: &Manifest, b: &Blueprint) -> Env {
 
 /// Name of the variable listing a record's participations in derived rules and timers.
 pub const PARTICIPATIONS_VAR: &str = "participations";
+/// The field of a participation that holds the attendance recorded for it.
+pub const ATTENDANCE: &str = "attendance";
 
 /// Variables of derived rules (and, with `deadline`, of timers): the record's fields by name, its declared
 /// instants by name (timestamps), `now`, the record's participations as `[{role, party, joined, joined_at}]` (the
@@ -149,15 +151,28 @@ pub fn derived_env(m: &Manifest, b: &Blueprint, deadline: bool) -> Env {
     }
     e.insert("now".into(), Ty::Timestamp);
     e.insert("related".into(), related_ty(m, b));
-    let p = Ty::Object(
-        format!("{PARTICIPATIONS_VAR}[]"),
-        BTreeMap::from([
-            ("role".to_string(), Ty::String),
-            ("party".to_string(), Ty::String),
-            ("joined".to_string(), Ty::Bool),
-            ("joined_at".to_string(), Ty::Timestamp),
-        ]),
-    );
+    let mut p = BTreeMap::from([
+        ("role".to_string(), Ty::String),
+        ("party".to_string(), Ty::String),
+        ("joined".to_string(), Ty::Bool),
+        ("joined_at".to_string(), Ty::Timestamp),
+    ]);
+    // The attendance recorded for the participant, where the pack has the field and hides it from no reader: a
+    // derived state is shown to everyone who sees the record (ADR 004 field masks).
+    let shown = |b: &Blueprint| {
+        b.field(ATTENDANCE).is_some()
+            && !b
+                .access
+                .as_ref()
+                .is_some_and(|a| a.internal.iter().any(|f| f == ATTENDANCE))
+    };
+    if m.blueprints
+        .iter()
+        .any(|b| b.table == PARTICIPATIONS_VAR && shown(b))
+    {
+        p.insert(ATTENDANCE.to_string(), Ty::String);
+    }
+    let p = Ty::Object(format!("{PARTICIPATIONS_VAR}[]"), p);
     e.insert(PARTICIPATIONS_VAR.into(), Ty::List(Box::new(p)));
     if deadline {
         e.insert("deadline".into(), Ty::Timestamp);

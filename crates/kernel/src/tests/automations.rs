@@ -1642,7 +1642,7 @@ async fn a_rerun_curable_refusal_from_a_module_is_retried_not_dead() {
 
 /// Review round 4 (merge of lifecycle variants): the kernel plans a record's derive jobs at its lifecycle
 /// variant's instants, as configured, in the create's transaction: a field event at its start and at its end
-/// plus the overrun grace (a declared instant), a meeting from its join window before the start.
+/// plus the overrun grace (a declared instant), a remote meeting from its join window before the start.
 #[tokio::test]
 async fn derive_jobs_follow_the_variant_and_its_declared_instants() {
     let Some(w) = world().await else {
@@ -1661,6 +1661,7 @@ async fn derive_jobs_follow_the_variant_and_its_declared_instants() {
                 Value::Time(start + TimeDelta::hours(1)),
             ),
             ("kind".to_string(), Value::Text(kind.into())),
+            ("delivery_mode".to_string(), Value::Text("remote".into())),
         ])
     };
     let mut planned = vec![];

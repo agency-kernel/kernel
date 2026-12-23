@@ -54,6 +54,10 @@ read_model:
     - { name: occurrence_starts_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.participation.occurrence_starts_at }
 relations:
   occurrence: { entity: occurrence, on: occurrence_id }
+# The outcome of an in-person session follows the attendance, recorded during it or later: the session's state is
+# derived again when one changes (a remote session's state is settled by who joined, and stays).
+cascades:
+  - { relation: occurrence, rederive: true, on_set: [attendance] }
 # An absence carries its reason; a reason goes with an absence only (every writer).
 rules:
   - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason] }

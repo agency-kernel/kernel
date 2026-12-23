@@ -959,7 +959,7 @@ pub(crate) fn select_views(
 }
 
 /// The reader's own inbox rows (`crate::inbox`): sent on one of the inbox `channels` to the Party `reader`, newest
-/// first (`sent_at`, then id, both descending). `unread` keeps rows without a read mark; `id` narrows to one row,
+/// first (`sent_at`, then id, both descending), none sent before `since` (`messaging.inbox_keep_days`). `unread` keeps rows without a read mark; `id` narrows to one row,
 /// locked `FOR UPDATE` for its mark; `after` (the last row of the previous page: its sent time and id) reads the
 /// next page, so the caller can keep reading until enough rows pass its view filter.
 #[allow(clippy::too_many_arguments)]
@@ -968,6 +968,7 @@ pub(crate) fn select_inbox(
     tenant: TenantId,
     reader: Uuid,
     channels: &[String],
+    since: chrono::DateTime<chrono::Utc>,
     unread: bool,
     id: Option<Uuid>,
     after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
@@ -981,6 +982,7 @@ pub(crate) fn select_inbox(
             b.bind(Param::TextArray(channels.to_vec()))
         ),
         "state = 'sent'".to_string(),
+        format!("sent_at >= {}", b.bind(Param::Time(since))),
     ];
     if unread {
         extra.push("read_at IS NULL".into());
@@ -1003,21 +1005,21 @@ pub(crate) fn select_inbox(
     )))
 }
 
-/// The owner's read mark on one inbox row (`None` clears it): only a row reached to `reader` changes.
+/// The owner's read mark on these inbox rows (`None` clears it): only rows reached to `reader` change.
 pub(crate) fn set_read_at(
     t: &Table,
     tenant: TenantId,
     reader: Uuid,
-    id: Uuid,
+    ids: &[Uuid],
     at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<Built, KernelError> {
     kernel_table(t)?;
     let mut b = Binder::new(tenant);
     let v = b.bind(at.map_or(Param::Null, Param::Time));
-    let row = b.bind(Param::Uuid(id));
+    let rows = b.bind(Param::UuidArray(ids.to_vec()));
     let owner = b.bind(Param::Uuid(reader));
     let extra = vec![
-        format!("{} = {row}", t.id_column),
+        format!("{} = ANY({rows})", t.id_column),
         format!("reached_id = {owner}"),
     ];
     let w = where_clause(t, &mut b, extra, &Residual::Always)?;

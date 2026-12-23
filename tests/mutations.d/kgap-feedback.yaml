@@ -1,0 +1,35 @@
+# Mutation checks of the guardian's read of session feedback (row k-feedback-guardian-read, owner decision D21;
+# format and rules: tests/mutations.d/README.md). Each entry removes one condition of the `guardian-child-feedback`
+# permit in packs/tutoring/access/policies.cedar and shows that the probe in crates/server/tests/session_feedback.rs
+# catches it. Lesson row: docs/lessons.d/kgap-feedback-guardian-read.md.
+format: mutations/1
+mutations:
+  # The guardian reads their child's complete feedback: without the permit, they do not.
+  - id: kgap-feedback-guardian-reads
+    rule: kgap-feedback-guardian-read-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"guardian-child-feedback\")\npermit (principal in Role::\"parent\", action == Action::\"view\", resource is SessionFeedback)\n"
+    replace: "@id(\"guardian-child-feedback\")\nforbid (principal in Role::\"parent\", action == Action::\"view\", resource is SessionFeedback)\n"
+    run: cargo test -p server --all-features --test session_feedback a_guardian_reads_only_their_childs_complete_feedback
+    fails_with: "the guardian does not read their child's feedback"
+    needs: [db]
+
+  # Never a draft, their child's included.
+  - id: kgap-feedback-guardian-no-draft
+    rule: kgap-feedback-guardian-read-1
+    file: packs/tutoring/access/policies.cedar
+    search: "Role::\"parent\".children.contains(resource.beneficiary) && resource.status == \"complete\" };"
+    replace: "Role::\"parent\".children.contains(resource.beneficiary) };"
+    run: cargo test -p server --all-features --test session_feedback a_guardian_reads_only_their_childs_complete_feedback
+    fails_with: "k-feedback-guardian-read: the guardian reads child's draft"
+    needs: [db]
+
+  # Only their own child's: another pupil's complete feedback reads like an unknown id.
+  - id: kgap-feedback-guardian-own-child
+    rule: kgap-feedback-guardian-read-1
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) && resource.status == \"complete\" };"
+    replace: "when { resource.tenant == principal.tenant && resource.status == \"complete\" };"
+    run: cargo test -p server --all-features --test session_feedback a_guardian_reads_only_their_childs_complete_feedback
+    fails_with: "k-feedback-guardian-read: the guardian lists another pupil's feedback"
+    needs: [db]

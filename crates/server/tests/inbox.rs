@@ -127,6 +127,57 @@ impl W {
         self.call_for(method, path, who, None).await
     }
 
+    /// A POST with a JSON body, as `who`.
+    async fn post(&self, path: &str, who: Uuid, body: J) -> (StatusCode, J) {
+        self.send("POST", path, who, body).await
+    }
+
+    async fn send(&self, method: &str, path: &str, who: Uuid, body: J) -> (StatusCode, J) {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok(who)))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// Makes the helpers act in a second agency (its own site, network coordinator and manager); returns the first
+    /// one's tenant and admin, to go back with.
+    async fn second_agency(&mut self) -> (TenantId, Uuid) {
+        let tenant = TenantId(Uuid::new_v4());
+        self.db.add_tenant(tenant, true).await;
+        let (net, site, admin) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        self.db
+            .add_org(tenant, &[(net, None), (site, Some(net))])
+            .await;
+        for (role, units) in [("coordinator", vec![net]), ("test_admin", vec![])] {
+            self.db
+                .bootstrap_member(tenant, ActorId(admin), net, role, &units)
+                .await;
+        }
+        let first = (self.tenant, self.admin);
+        (self.tenant, self.site, self.admin) = (tenant, site, admin);
+        first
+    }
+
+    /// Sets settings of the current agency, as its network's coordinator.
+    async fn settings(&self, values: J) {
+        let (st, j) = self
+            .send(
+                "PATCH",
+                "/v1/settings",
+                self.admin,
+                json!({ "version": 0, "values": values }),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+
     /// A request as the admin (coordinator of the network, test admin) with a JSON body.
     async fn ok(&self, path: &str, body: Option<J>) -> J {
         let b = Request::builder()
@@ -443,6 +494,7 @@ async fn nobody_reads_an_inbox_while_acting_for_someone() {
     for (method, path) in [
         ("GET", "/v1/inbox".to_string()),
         ("POST", format!("/v1/inbox/{to_tutor}/read")),
+        ("POST", "/v1/inbox/read-all".to_string()),
     ] {
         let (st, j) = w.call_for(method, &path, w.coord_b, Some(w.coord_a)).await;
         assert_eq!(
@@ -627,6 +679,15 @@ async fn the_scan_stops_at_its_bound() {
         (Some(0), &json!(true)),
         "the scan stops at messaging.inbox_scan_max and says more: {j}"
     );
+    // "Mark all" stops there too and says so: its caller must know that messages may be left.
+    let (st, j) = w
+        .send("POST", "/v1/inbox/read-all", tutor1, json!({}))
+        .await;
+    assert_eq!(
+        (st, j),
+        (StatusCode::OK, json!({ "marked": 0, "more": true })),
+        "mark all stops at messaging.inbox_scan_max and says more"
+    );
     w.done().await;
 }
 
@@ -656,5 +717,139 @@ async fn ties_list_by_id_descending() {
         .map(|i| i["id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(ids, tied, "the newest 100, ties by id descending");
+    w.done().await;
+}
+
+/// "Mark all as read" marks the caller's own unread messages up to the newest one they were shown, and nothing else:
+/// not one that came later, not one about a record they no longer see, not another person's.
+#[tokio::test]
+async fn read_all_marks_what_the_reader_was_shown() {
+    let Some(w) = world().await else { return };
+    let (tutor1, _, _, child, _, s2) = cancelled_session(&w).await;
+    let to_tutor = w.delivery(tutor1).await;
+    // More than one page of rows (`messaging.inbox_max`, 100), all older than the one shown first.
+    w.copies(
+        to_tutor,
+        130,
+        "record_id",
+        "sent_at - g * interval '1 second'",
+    )
+    .await;
+    let hidden = w
+        .copy(
+            to_tutor,
+            &format!("record_id = '{s2}', sent_at = sent_at - interval '1 minute'"),
+        )
+        .await;
+    let shown = w.inbox(tutor1, false).await[0].clone();
+    assert_eq!(shown["id"], json!(to_tutor));
+    let later = w
+        .copy(to_tutor, "sent_at = sent_at + interval '1 microsecond'")
+        .await;
+
+    let all = "/v1/inbox/read-all";
+    for body in [
+        json!({ "until": "yesterday" }),
+        json!({ "until": 3 }),
+        json!({ "ids": [] }),
+    ] {
+        let (st, j) = w.post(all, tutor1, body.clone()).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}: {j}");
+    }
+    let (st, j) = w
+        .post(all, tutor1, json!({ "until": shown["sent_at"] }))
+        .await;
+    let left: Vec<J> = w
+        .inbox(tutor1, true)
+        .await
+        .iter()
+        .map(|i| i["id"].clone())
+        .collect();
+    assert_eq!(
+        left,
+        vec![json!(later)],
+        "a message that came after the one shown stays unread"
+    );
+    let marked =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM deliveries WHERE id = '{hidden}' AND read_at IS NOT NULL"
+        ))
+        .await;
+    assert_eq!(
+        marked, 0,
+        "mark all leaves a message about a record the reader does not see"
+    );
+    assert_eq!(
+        (st, j),
+        (StatusCode::OK, json!({ "marked": 131, "more": false })),
+        "every readable message up to the one shown is marked, over several pages"
+    );
+    assert_eq!(
+        w.inbox(child, true).await.len(),
+        1,
+        "mark all touches no other person's message"
+    );
+
+    // Without `until`: everything left; a second call marks nothing.
+    for marked in [1, 0] {
+        let (st, j) = w.post(all, tutor1, json!({})).await;
+        assert_eq!((st, &j["marked"]), (StatusCode::OK, &json!(marked)), "{j}");
+    }
+    w.done().await;
+}
+
+/// How long messages are kept and how often an open inbox reads again are each agency's own: with 10 days in one and
+/// the default (90) in the other, a message sent 40 days ago is gone from the first inbox, for a list, a mark and
+/// "mark all" alike, and still in the second.
+#[tokio::test]
+async fn each_agency_keeps_messages_for_its_own_time() {
+    let Some(mut w) = world().await else { return };
+    let (tutor_a, ..) = cancelled_session(&w).await;
+    let old_a = w
+        .copy(
+            w.delivery(tutor_a).await,
+            "sent_at = sent_at - interval '40 days'",
+        )
+        .await;
+    w.settings(json!({ "messaging.inbox_keep_days": 10, "messaging.inbox_refresh_seconds": 120 }))
+        .await;
+    let first = w.second_agency().await;
+    let (tutor_b, ..) = cancelled_session(&w).await;
+    let recent_b = w.delivery(tutor_b).await;
+    let old_b = w
+        .copy(recent_b, "sent_at = sent_at - interval '40 days'")
+        .await;
+    let too_old_b = w
+        .copy(recent_b, "sent_at = sent_at - interval '91 days'")
+        .await;
+
+    let (st, j) = w.call("GET", "/v1/inbox", tutor_b).await;
+    assert_eq!((st, &j["refresh_seconds"]), (StatusCode::OK, &json!(30)));
+    let ids: Vec<&J> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["id"])
+        .collect();
+    assert_eq!(
+        ids,
+        vec![&json!(recent_b), &json!(old_b)],
+        "the second agency keeps messages 90 days ({too_old_b} is older)"
+    );
+
+    (w.tenant, w.admin) = first;
+    let (st, j) = w.call("GET", "/v1/inbox", tutor_a).await;
+    assert_eq!((st, &j["refresh_seconds"]), (StatusCode::OK, &json!(120)));
+    assert_eq!(
+        j["items"].as_array().map(Vec::len),
+        Some(1),
+        "a message past the agency's 10 days is gone from the inbox"
+    );
+    let (st, _) = w
+        .call("POST", &format!("/v1/inbox/{old_a}/read"), tutor_a)
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "nor can it be marked");
+    let (_, j) = w.post("/v1/inbox/read-all", tutor_a, json!({})).await;
+    assert_eq!(j["marked"], json!(1), "mark all leaves it too: {j}");
     w.done().await;
 }

@@ -14,15 +14,8 @@ mutations:
     fails_with: "child2 reads hidden feedback"
     needs: [db]
 
-  # A guardian never reads their child's feedback: a parent rule is caught.
-  - id: feedback-no-guardian
-    rule: sf-1
-    file: packs/tutoring/access/policies.cedar
-    search: "// ---- end of session feedback ----"
-    replace: "@id(\"parent-children-feedback\")\npermit (principal in Role::\"parent\", action == Action::\"view\", resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };\n// ---- end of session feedback ----"
-    run: cargo test -p server --all-features --test session_feedback only_the_pupil_the_provider_and_staff_in_scope_read_it
-    fails_with: "parent reads hidden feedback"
-    needs: [db]
+  # A guardian reads their child's complete feedback since D21 (22 Dec): the mutations of that permit are in
+  # tests/mutations.d/kgap-feedback.yaml.
 
   # A tutor reads the feedback of the sessions they deliver only.
   - id: feedback-tutor-own-sessions

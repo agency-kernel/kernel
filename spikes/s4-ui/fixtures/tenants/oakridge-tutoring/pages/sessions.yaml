@@ -10,7 +10,8 @@ layout:
   id: root
   children:
     # the member's own messages (the kernel's inbox read model), newest first; opening one marks it read
-    - { type: block, id: inbox, block: inbox@1, props: { query: q.inbox, max: 5 } }
+    # and links to the session it is about
+    - { type: block, id: inbox, block: inbox@1, props: { query: q.inbox, max: 5, record_pages: [{ entity: occurrence, route: page.sessions }] } }
     - type: block
       id: filters
       block: filter-bar@1

@@ -243,7 +243,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
     }
 
     /// Variables the rules `srcs` see: the record's fields, its declared instants, `now`, `participations`
-    /// [{role, party, joined, joined_at}], and `related` (only the relations the rules name are read).
+    /// [{role, party, joined, joined_at, attendance}], and `related` (only the relations the rules name are read).
     async fn vars(
         &self,
         ctx: &RequestCtx,
@@ -287,6 +287,10 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 (
                     "joined_at".to_string(),
                     joined.map_or(Cel::Null, |t| Cel::Timestamp(t.fixed_offset())),
+                ),
+                (
+                    manifest::cel::ATTENDANCE.to_string(),
+                    cel_of(p.get(manifest::cel::ATTENDANCE).unwrap_or(&Value::Null)),
                 ),
             ]);
             parts.push(m.into());

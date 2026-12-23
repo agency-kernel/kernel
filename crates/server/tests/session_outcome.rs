@@ -1,0 +1,416 @@
+//! The outcome of an in-person session comes from the attendance recorded on site: no video room tells who came.
+//! Real database, real HTTP router, controlled clock.
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::Request;
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+struct W {
+    db: TestDb,
+    s: Shared,
+    tenant: TenantId,
+    site: Uuid,
+    staff: String,
+    tutor: Uuid,
+    child: Uuid,
+}
+
+async fn world() -> Option<W> {
+    let m = manifest::tutoring();
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site, staff) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(tenant, &[(net, None), (site, Some(net))]).await;
+    for role in ["coordinator", "test_admin"] {
+        db.bootstrap_member(tenant, ActorId(staff), net, role, &[net])
+            .await;
+    }
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(
+            server::edge::widest_rates(m)
+                .into_iter()
+                .fold(db.kernel_on(clock.clone(), m), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let staff = s.auth.issue(tenant, ActorId(staff), 3600).unwrap();
+    let mut w = W {
+        db,
+        s,
+        tenant,
+        site,
+        staff,
+        tutor: Uuid::nil(),
+        child: Uuid::nil(),
+    };
+    w.at("2027-01-04T10:00:00Z").await;
+    let at = Some(json!({ "site": site }));
+    let t = w
+        .ok("POST", "/test/scenarios/provider_ready", at.clone())
+        .await;
+    let f = w.ok("POST", "/test/scenarios/family_with_child", at).await;
+    w.tutor = id(&t["tutor"]);
+    w.child = id(&f["child"]);
+    Some(w)
+}
+
+fn id(j: &J) -> Uuid {
+    Uuid::parse_str(j.as_str().unwrap_or_else(|| panic!("not a uuid: {j}"))).unwrap()
+}
+
+impl W {
+    async fn ok(&self, method: &str, path: &str, body: Option<J>) -> J {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.staff))
+            .header("content-type", "application/json")
+            .body(body.map_or(Body::empty(), |j| Body::from(j.to_string())))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let j = serde_json::from_slice(&bytes).unwrap_or(J::Null);
+        assert!(st.is_success(), "{method} {path}: {st} {j}");
+        j
+    }
+
+    /// Sets the clock and runs what is due.
+    async fn at(&self, now: &str) {
+        self.ok("POST", "/test/clock", Some(json!({ "set": now })))
+            .await;
+        self.run().await;
+    }
+
+    async fn run(&self) {
+        let j = self.ok("POST", "/test/timers/run", Some(json!({}))).await;
+        assert_eq!(j["jobs"]["dead"], json!(0), "{j}");
+    }
+
+    /// The same, for a tutor and a pupil of its own.
+    async fn session_of_new_people(&self, mut extra: J) -> Uuid {
+        let at = Some(json!({ "site": self.site }));
+        let t = self
+            .ok("POST", "/test/scenarios/provider_ready", at.clone())
+            .await;
+        let f = self
+            .ok("POST", "/test/scenarios/family_with_child", at)
+            .await;
+        extra["provider_id"] = t["tutor"].clone();
+        extra["beneficiary_id"] = f["child"].clone();
+        if extra["kind"] == json!("field_event") {
+            extra["organisers"] = json!([t["tutor"]]);
+        }
+        self.session(extra).await
+    }
+
+    /// A session on 4 January 2027, 16:00 to 17:00 UTC, with `extra` over an in-person tutorial's fields.
+    async fn session(&self, extra: J) -> Uuid {
+        let mut b = json!({ "site_id": self.site, "provider_id": self.tutor, "beneficiary_id": self.child,
+            "title": "Maths", "starts_at": "2027-01-04T16:00:00Z", "ends_at": "2027-01-04T17:00:00Z",
+            "delivery_mode": "in_person" });
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        id(&self.ok("POST", "/v1/occurrences", Some(b)).await["id"])
+    }
+
+    /// Puts a party on the session's roster (one-off sessions get theirs from no route yet).
+    async fn enrol(&self, session: Uuid, party: Uuid, role: &str) -> Uuid {
+        let p = Uuid::new_v4();
+        self.db
+            .exec(&format!(
+                "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role) \
+                 VALUES ('{}', '{p}', '{session}', '{}', '{party}', '{role}')",
+                self.tenant.0, self.site
+            ))
+            .await;
+        p
+    }
+
+    async fn attendance(&self, participation: Uuid, value: &str) {
+        let path = format!("/v1/records/participation/{participation}");
+        let row = self.ok("GET", &path, None).await;
+        let mut b =
+            json!({ "attendance": value, "absence_reason": null, "version": row["version"] });
+        if value.starts_with("absent") {
+            b["absence_reason"] = json!("illness");
+        }
+        self.ok("PATCH", &path, Some(b)).await;
+    }
+
+    async fn state(&self, session: Uuid) -> String {
+        let j = self
+            .ok("GET", &format!("/v1/records/occurrence/{session}"), None)
+            .await;
+        j["status"].as_str().unwrap().into()
+    }
+
+    async fn reports(&self, session: Uuid) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT count(*) FROM reports WHERE occurrence_id = '{session}'"
+            ))
+            .await
+    }
+}
+
+/// Well after the end and its overrun grace.
+const AFTER: &str = "2027-01-04T20:00:00Z";
+
+/// Every case of an in-person tutorial at once: who was recorded how, before the end, and what the session becomes.
+#[tokio::test]
+async fn an_in_person_tutorial_ends_as_its_attendance_says() {
+    let Some(w) = world().await else { return };
+    // (pupil, tutor, outcome, reports)
+    let cases = [
+        (Some("present"), None, "done", 1),
+        (Some("late"), Some("present"), "done", 1),
+        (Some("absent_excused"), None, "beneficiary_absent", 1),
+        (None, Some("present"), "beneficiary_absent", 1),
+        (
+            Some("present"),
+            Some("absent_excused"),
+            "provider_absent",
+            0,
+        ),
+        (
+            Some("absent_unexcused"),
+            Some("absent_excused"),
+            "missed",
+            0,
+        ),
+        (None, None, "missed", 0),
+    ];
+    let mut sessions = vec![];
+    for (pupil, tutor, ..) in &cases {
+        // Each its own pair of people: nobody is in two places at once.
+        let s = w.session_of_new_people(json!({})).await;
+        let c = w.enrol(s, Uuid::new_v4(), "beneficiary").await;
+        let t = w.enrol(s, Uuid::new_v4(), "provider").await;
+        for (row, value) in [(c, pupil), (t, tutor)] {
+            if let Some(v) = value {
+                w.attendance(row, v).await;
+            }
+        }
+        sessions.push(s);
+    }
+    w.at("2027-01-04T17:05:00Z").await;
+    assert_eq!(
+        w.state(sessions[0]).await,
+        "in_progress",
+        "attendance settles nothing before the overrun grace has passed"
+    );
+    w.at(AFTER).await;
+    for (s, (pupil, tutor, outcome, reports)) in sessions.iter().zip(&cases) {
+        assert_eq!(
+            w.state(*s).await,
+            *outcome,
+            "the outcome with the pupil {pupil:?} and the tutor {tutor:?}"
+        );
+        assert_eq!(
+            w.reports(*s).await,
+            *reports,
+            "the reports with the pupil {pupil:?} and the tutor {tutor:?}"
+        );
+    }
+}
+
+/// An in-person meeting is held when someone is recorded present, and opens its report.
+#[tokio::test]
+async fn an_in_person_meeting_is_held_when_someone_is_recorded_present() {
+    let Some(w) = world().await else { return };
+    let kind = || json!({ "kind": "meeting", "meeting_type": "information" });
+    let held = w.session_of_new_people(kind()).await;
+    let empty = w.session_of_new_people(kind()).await;
+    for (s, first) in [(held, "present"), (empty, "absent_unexcused")] {
+        let a = w.enrol(s, Uuid::new_v4(), "beneficiary").await;
+        let b = w.enrol(s, Uuid::new_v4(), "beneficiary").await;
+        w.attendance(a, first).await;
+        w.attendance(b, "absent_excused").await;
+    }
+    w.at(AFTER).await;
+    assert_eq!(
+        (w.state(held).await.as_str(), w.reports(held).await),
+        ("done", 1),
+        "a meeting someone came to is held"
+    );
+    assert_eq!(
+        (w.state(empty).await.as_str(), w.reports(empty).await),
+        ("missed", 0),
+        "a meeting nobody came to is not held"
+    );
+}
+
+/// Attendance recorded, or corrected, after the session was settled settles it again; the tutor is asked for the
+/// report once, however often it changes.
+#[tokio::test]
+async fn attendance_recorded_after_the_end_corrects_the_outcome() {
+    let Some(w) = world().await else { return };
+    let s = w.session(json!({})).await;
+    let child = w.enrol(s, w.child, "beneficiary").await;
+    w.at(AFTER).await;
+    assert_eq!(w.state(s).await, "missed", "nothing recorded yet");
+    for (value, outcome) in [
+        ("present", "done"),
+        ("absent_unexcused", "beneficiary_absent"),
+        ("late", "done"),
+    ] {
+        w.attendance(child, value).await;
+        w.run().await;
+        assert_eq!(
+            w.state(s).await,
+            outcome,
+            "a late {value} settles the session again"
+        );
+    }
+    assert_eq!(w.reports(s).await, 1, "one report, however often settled");
+    let j = w.ok("GET", "/test/messages", None).await;
+    let asked = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["template"] == json!("message.report.write_now"))
+        .count();
+    assert_eq!(asked, 1, "the tutor is asked for the report once: {j}");
+    // A meeting too.
+    let m = w
+        .session_of_new_people(json!({ "kind": "meeting", "meeting_type": "information",
+            "starts_at": "2027-01-05T16:00:00Z", "ends_at": "2027-01-05T17:00:00Z" }))
+        .await;
+    let guest = w.enrol(m, Uuid::new_v4(), "beneficiary").await;
+    w.at("2027-01-05T20:00:00Z").await;
+    assert_eq!(w.state(m).await, "missed");
+    w.attendance(guest, "present").await;
+    w.run().await;
+    assert_eq!(
+        w.state(m).await,
+        "done",
+        "a late attendance holds a meeting after all"
+    );
+}
+
+/// A group session follows its children: one settled again after a late attendance settles its group again.
+#[tokio::test]
+async fn a_group_follows_a_child_corrected_after_the_end() {
+    let Some(w) = world().await else { return };
+    let group = w.session(json!({ "kind": "joint" })).await;
+    let child = w.session_of_new_people(json!({ "parent_id": group })).await;
+    let pupil = w.enrol(child, Uuid::new_v4(), "beneficiary").await;
+    w.at(AFTER).await;
+    assert_eq!(w.state(group).await, "missed");
+    // A group none of whose sessions took place was missed.
+    for (value, child_is, group_is) in [
+        ("present", "done", "done"),
+        ("absent_excused", "beneficiary_absent", "missed"),
+    ] {
+        w.attendance(pupil, value).await;
+        w.run().await;
+        assert_eq!(w.state(child).await, child_is);
+        assert_eq!(
+            w.state(group).await,
+            group_is,
+            "the group follows its child, late {value}"
+        );
+    }
+}
+
+/// What staff recorded wins over a join of the same person; a join still counts for a person nobody recorded.
+#[tokio::test]
+async fn a_recorded_absence_wins_over_a_join() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (
+        w.session_of_new_people(json!({})).await,
+        w.session_of_new_people(json!({})).await,
+    );
+    for s in [a, b] {
+        let tutor = w.enrol(s, Uuid::new_v4(), "provider").await;
+        w.attendance(tutor, "present").await;
+        let pupil = w.enrol(s, Uuid::new_v4(), "beneficiary").await;
+        w.db.exec(&format!(
+            "UPDATE participations SET joined_at = '2027-01-04T16:05:00Z' WHERE id = '{pupil}'"
+        ))
+        .await;
+        if s == a {
+            w.attendance(pupil, "absent_unexcused").await;
+        }
+    }
+    w.at(AFTER).await;
+    assert_eq!(
+        w.state(a).await,
+        "beneficiary_absent",
+        "a recorded absence wins over a join"
+    );
+    assert_eq!(
+        w.state(b).await,
+        "done",
+        "a join counts for a pupil nobody recorded"
+    );
+}
+
+/// A field event took place once its end has passed, whoever was recorded.
+#[tokio::test]
+async fn a_field_event_is_done_by_the_clock() {
+    let Some(w) = world().await else { return };
+    let s = w
+        .session_of_new_people(json!({ "kind": "field_event" }))
+        .await;
+    w.at("2027-01-04T16:30:00Z").await;
+    assert_eq!(w.state(s).await, "in_progress");
+    w.at(AFTER).await;
+    assert_eq!(
+        w.state(s).await,
+        "done",
+        "a field event nobody was recorded at took place"
+    );
+}
+
+/// A remote session is settled by who joined the room: an attendance recorded for it changes nothing.
+#[tokio::test]
+async fn a_remote_session_keeps_the_outcome_of_its_room() {
+    let Some(w) = world().await else { return };
+    let kinds = [
+        json!({ "delivery_mode": "remote" }),
+        json!({ "delivery_mode": "remote", "kind": "meeting", "meeting_type": "information" }),
+    ];
+    for extra in kinds {
+        let s = w.session_of_new_people(extra.clone()).await;
+        let early = w.enrol(s, Uuid::new_v4(), "beneficiary").await;
+        w.attendance(early, "present").await;
+        w.at(AFTER).await;
+        assert_eq!(
+            w.state(s).await,
+            "missed",
+            "attendance settled a remote session: {extra}"
+        );
+        w.attendance(early, "late").await;
+        w.run().await;
+        assert_eq!(
+            w.state(s).await,
+            "missed",
+            "a late attendance settled a remote session: {extra}"
+        );
+        w.at("2027-01-04T10:00:00Z").await;
+    }
+}

@@ -339,7 +339,7 @@ mod derived {
     const GRACE: i64 = 15;
 
     #[tokio::test]
-    async fn a_field_event_settles_after_the_grace_from_its_related_attendance() {
+    async fn a_field_event_is_done_by_the_clock_after_the_grace() {
         let Some(w) = world().await else {
             return;
         };
@@ -364,14 +364,14 @@ mod derived {
             w.derive_at_time(went, end + TimeDelta::minutes(1)).await,
             None
         );
-        // At the closing instant the related attendance decides: one went, the other did not.
+        // At the closing instant it took place, whoever was there.
         assert_eq!(
             w.derive_at_time(went, closes).await.as_deref(),
             Some("done")
         );
         assert_eq!(
             w.derive_at_time(empty, closes).await.as_deref(),
-            Some("missed")
+            Some("done")
         );
         w.db.drop_db().await;
     }

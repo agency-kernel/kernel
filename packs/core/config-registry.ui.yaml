@@ -52,6 +52,8 @@ keys:
   messaging.inbox_channels: { group: messaging, order: 60, risk: medium, help: registry.help.messaging.inbox_channels }
   messaging.inbox_max: { group: messaging, order: 70, risk: low, help: registry.help.messaging.inbox_max }
   messaging.inbox_scan_max: { group: messaging, order: 80, risk: low, help: registry.help.messaging.inbox_scan_max }
+  messaging.inbox_keep_days: { group: messaging, order: 82, risk: medium, help: registry.help.messaging.inbox_keep_days }
+  messaging.inbox_refresh_seconds: { group: messaging, order: 84, risk: low, help: registry.help.messaging.inbox_refresh_seconds }
   messaging.max_attempts: { group: messaging, order: 90, risk: medium, help: registry.help.messaging.max_attempts }
   messaging.retry_base_seconds: { group: messaging, order: 100, risk: low, help: registry.help.messaging.retry_base_seconds }
   messaging.retry_max_seconds: { group: messaging, order: 110, risk: low, help: registry.help.messaging.retry_max_seconds }

@@ -281,13 +281,21 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}/v1/inbox${o.unread ? '?unread=true' : ''}`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);
-      return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true };
+      return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}) };
     },
     /** Marks one of the caller's own messages read (or unread again); the kernel refuses anyone else's as not found. */
     async markInbox(msg: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }> {
       const r = await fetch(`${base}/v1/inbox/${encodeURIComponent(msg)}/${read ? 'read' : 'unread'}`, { method: 'POST', headers: headers(), body: '{}' });
       if (!r.ok) return { ok: false, error: await problem(r) };
       return { ok: true, item: inboxItemOf(await r.json().catch(() => null)) };
+    },
+    /** Marks all of the caller's own messages sent at or before `until` read (the newest one shown: one that came since
+     *  stays unread). `more`: the kernel stopped at its bound, ask again. */
+    async readInbox(until?: string): Promise<{ ok: true; marked: number; more: boolean } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}/v1/inbox/read-all`, { method: 'POST', headers: headers(), body: JSON.stringify(until ? { until } : {}) });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      const j = await r.json().catch(() => null);
+      return { ok: true, marked: Number(j?.marked) || 0, more: j?.more === true };
     },
     /**
      * Changes settings in one unit of work: `values` by key, `null` back to the pack or platform value, `version` the
