@@ -1666,6 +1666,10 @@ fn blueprint(
             }
         }
     }
+    for sh in &b.shorten {
+        sh.check(m, b)
+            .map_err(|e| err(f, format!("shorten {}: {e}", sh.field)))?;
+    }
     Ok(())
 }
 

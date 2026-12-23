@@ -18,6 +18,7 @@ mod files;
 mod matching;
 mod messaging;
 mod onboarding;
+mod shorten;
 mod variants;
 
 pub use automations::*;
@@ -29,4 +30,5 @@ pub use files::*;
 pub use matching::*;
 pub use messaging::*;
 pub use onboarding::*;
+pub use shorten::*;
 pub use variants::*;

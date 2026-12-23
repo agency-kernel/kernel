@@ -1,0 +1,67 @@
+# Mutation checks of lane K-PPL (people): names kept short (blueprint `shorten`, kernel `shorten`), one per write path
+# and one per wall. Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kppl-short-declared
+    rule: ADR-011
+    file: crates/manifest/src/validate.rs
+    search: "sh.check(m, b)"
+    replace: "sh.check(m, b).or(Ok::<(), String>(()))"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "A BAD SHORTEN loads"
+
+  - id: kppl-short-optional-when
+    rule: ADR-011
+    file: crates/manifest/src/model/shorten.rs
+    search: "!closed(f) || f.nullable || f.default.is_some()"
+    replace: "!closed(f) || f.default.is_some()"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "AN OPTIONAL WHEN loads"
+
+  - id: kppl-short-when-default
+    rule: ADR-011
+    file: crates/manifest/src/model/shorten.rs
+    search: "!closed(f) || f.nullable || f.default.is_some()"
+    replace: "!closed(f) || f.nullable"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "A WHEN WITH A DEFAULT loads"
+
+  - id: kppl-short-key-per-target
+    rule: ADR-011
+    file: crates/manifest/src/model/shorten.rs
+    search: "d.scopes.contains(&Scope::OrgUnit) || !d.targets.is_empty()"
+    replace: "d.scopes.contains(&Scope::OrgUnit)"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "A KEY PER TARGET loads"
+
+  - id: kppl-short-open-key
+    rule: ADR-011
+    file: crates/manifest/src/model/shorten.rs
+    search: "values.allowed.is_empty() || values.allowed"
+    replace: "values.allowed"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "A KEY OPEN TO ANY MODE loads"
+
+  - id: kppl-short-beside-itself
+    rule: ADR-011
+    file: crates/manifest/src/model/shorten.rs
+    search: "self.with.is_empty() || self.with.contains(&self.field)"
+    replace: "self.with.is_empty()"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "A FIELD BESIDE ITSELF loads"
+
+  - id: kppl-short-mixed-single
+    rule: ADR-011
+    file: crates/manifest/src/model/shorten.rs
+    search: "Some(_) if !many =>"
+    replace: "Some(_) if !many && self.by.is_empty() =>"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "A MIXED SINGLE CHOICE loads"
+
+  - id: kppl-short-command-set
+    rule: ADR-011
+    file: crates/manifest/src/model/shorten.rs
+    search: "c.fields.contains(&self.field) || c.set.contains_key(&self.field)"
+    replace: "c.fields.contains(&self.field)"
+    run: cargo test -p manifest --lib shorten_is_checked
+    fails_with: "A COMMAND SETTING THE NAME loads"
