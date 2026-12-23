@@ -497,3 +497,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 12:54 | `approved/krpt/metric-own/ed98072b6c04` | 1 | conflict | krpt/metric-own does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51329851776 |
 | 2026-12-23 13:46 | `approved/kvid/x-pr-security-in-queue/f6d8626defa2` | 1 | landed | in a batch of 2; main is now ae1f3b5a9d10; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51335106661 |
 | 2026-12-23 13:46 | `approved/kvid/k-call-reconnect/65702fb7230c` | 1 | landed | in a batch of 2; main is now ae1f3b5a9d10; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51335106661 |
+| 2026-12-23 14:02 | `approved/kppl/learner-surname-form/c006819bae7c` | 1 | conflict | kppl/learner-surname-form does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51335106661 |
