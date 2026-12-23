@@ -17,13 +17,13 @@ test('each card sums up what its page reads and links to it', async ({ page }) =
   await open(page, FIXTURES, at(), 1280);
   await expect(card(page, 'home')).toContainText('Example Tutoring North');
   await expect(card(page, 'home').locator('.chip')).toHaveText('Live');
-  await expect(card(page, 'publish')).toContainText('No changes in draft');
+  await expect(card(page, 'publish')).toContainText('No changes waiting in settings, look, modules or messages');
   await expect(card(page, 'publish')).toContainText('Live: version 7, published Dec 21, 2026, 2:48 PM Europe/Paris by admin@example.test');
   // counted from the fixtures: 6 of the 17 settings have a tenant value, 1 of the 48 texts is the tenant's
-  await expect(card(page, 'settings')).toHaveText(/6 of 17 settings set for this tenant/);
+  await expect(card(page, 'settings')).toHaveText(/6 of 17 settings set for your agency/);
   await expect(card(page, 'modules')).toContainText('4 of 4 modules on');
   await expect(card(page, 'modules')).toContainText('1 of 6 automations paused');
-  await expect(card(page, 'messages')).toContainText('1 of 48 texts changed for this tenant');
+  await expect(card(page, 'messages')).toContainText('1 of 48 texts changed for your agency');
   await expect(card(page, 'home').getByRole('link')).toHaveCount(0);
   for (const [id, label, href] of [
     ['settings', 'Settings', 'settings'],
@@ -41,7 +41,7 @@ test('the changes card counts the draft and names the next scheduled version', a
   await serve(page, 'config-versions', versions);
   await seed(page, { 'series.max_occurrences': 100, 'modules.enabled': ['core'] });
   await open(page, FIXTURES, at(), 1280);
-  await expect(card(page, 'publish').locator('[data-pending]')).toHaveText('2 changes in draft, not published');
+  await expect(card(page, 'publish').locator('[data-pending]')).toHaveText('2 changes not live yet');
   // the live version stays 7 until the scheduled one goes out
   await expect(card(page, 'publish')).toContainText('Live: version 7');
   await expect(card(page, 'publish')).toContainText('Version 8 scheduled for Dec 22, 2026, 10:00 PM Europe/Paris');
@@ -73,20 +73,20 @@ test('a source that fails says so on its own card; the other cards still show', 
   await page.route('**/assets/config-modules-*.js', (r) => r.abort());
   await open(page, FIXTURES, at(), 1280);
   await expect(card(page, 'modules').getByRole('alert')).toContainText('Could not load');
-  await expect(card(page, 'settings')).toContainText('6 of 17 settings set for this tenant');
-  await expect(card(page, 'messages')).toContainText('1 of 48 texts changed for this tenant');
+  await expect(card(page, 'settings')).toContainText('6 of 17 settings set for your agency');
+  await expect(card(page, 'messages')).toContainText('1 of 48 texts changed for your agency');
 });
 
 test('a tenant the list does not name is shown by id, never with an invented name', async ({ page }) => {
   await open(page, FIXTURES, at('00000000-0000-4000-8000-00000000ffff'), 1280);
-  await expect(card(page, 'home')).toHaveText(/The tenant list does not name 00000000-0000-4000-8000-00000000ffff\./);
+  await expect(card(page, 'home')).toHaveText(/The agency list does not name 00000000-0000-4000-8000-00000000ffff\./);
 });
 
 test('product build: the live settings endpoint is summed up, every other card is not connected', async ({ page }) => {
   const explain = fixture('settings-explain');
   await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: explain }));
   await open(page, LIVE, at(), 1280);
-  await expect(card(page, 'settings')).toContainText('6 of 17 settings set for this tenant');
+  await expect(card(page, 'settings')).toContainText('6 of 17 settings set for your agency');
   for (const [id, endpoint] of [
     ['home', '/v1/platform/tenants'],
     ['modules', '/v1/config/modules'],

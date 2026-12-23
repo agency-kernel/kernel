@@ -19,19 +19,19 @@ test('areas, one card per key with help, key name and the value chain', async ({
   await expect(c).toContainText('How many minutes early');
   await expect(c.locator('code')).toHaveText('occurrence.join_window_minutes');
   // default, then only the levels that set their own value, the tenant, and each targeted value under it
-  await expect(c.getByRole('list', { name: 'Where the value comes from' }).getByRole('listitem')).toHaveText(['Default 10', 'Tenant 15', 'Targeted 20 when mode remote, audience coordinator']);
-  await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Tenant 15');
+  await expect(c.getByRole('list', { name: 'Where the value comes from' }).getByRole('listitem')).toHaveText(['Built in 10', 'Your agency 15', 'Targeted 20 when mode remote, audience coordinator']);
+  await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Your agency 15');
   // inherited: the default is the active level when no level sets a value
   const late = card(page, 'occurrence.late_alert_minutes');
-  await expect(late.locator('.chain li')).toHaveText(['Default 5', 'Tenant inherits']);
-  await expect(late.locator('.chain [aria-current="true"]')).toHaveText('Default 5');
+  await expect(late.locator('.chain li')).toHaveText(['Built in 5', 'Your agency inherits']);
+  await expect(late.locator('.chain [aria-current="true"]')).toHaveText('Built in 5');
   await expect(card(page, 'series.retro_edit_days')).toContainText('2 org units set their own value');
   const series = card(page, 'series.max_occurrences');
-  await expect(series.locator('.chain li')).toHaveText(['Default 200', 'Platform 200', 'Tenant 120']);
-  await expect(series).toContainText('1 – 200 (platform ceiling)');
+  await expect(series.locator('.chain li')).toHaveText(['Built in 200', 'Platform 200', 'Your agency 120']);
+  await expect(series).toContainText('1 – 200 (the platform\'s limit)');
   // a pack's own value sits between the default and the tenant
   await area(page, /^Matching/);
-  await expect(card(page, 'matching.proposals_max').locator('.chain li')).toHaveText(['Default 5', 'Pack 4', 'Tenant 3']);
+  await expect(card(page, 'matching.proposals_max').locator('.chain li')).toHaveText(['Built in 5', 'Standard setting 4', 'Your agency 3']);
 });
 
 test('search spans every area; "only changed from pack" keeps keys with a tenant value', async ({ page }) => {
@@ -40,8 +40,8 @@ test('search spans every area; "only changed from pack" keeps keys with a tenant
   await expect(page.locator('article.setting')).toHaveCount(2);
   await page.getByRole('searchbox').fill('');
   await area(page, /^Sessions/);
-  await page.getByRole('button', { name: 'Only changed from pack' }).click();
-  await expect(page.getByRole('button', { name: 'Only changed from pack' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Only what we changed' }).click();
+  await expect(page.getByRole('button', { name: 'Only what we changed' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('article.setting')).toHaveCount(2);
   await expect(page.locator('article.setting h3')).toHaveText(['Join window', 'Longest series']);
   await page.getByRole('searchbox').fill('nothing like this');
@@ -75,23 +75,23 @@ test('an edit goes to the draft: badge, counter, chain; out of range is refused;
   await expect(c.getByRole('alert')).toHaveText('Must be a whole number from 0 to 120');
   await expect(counter).toHaveText('No changes waiting in settings, look, modules or messages');
   await n.fill('12');
-  await expect(c.getByText('Draft', { exact: true })).toBeVisible();
+  await expect(c.getByText('Not live yet', { exact: true })).toBeVisible();
   await expect(counter).toHaveText(/^1 change not live yet\s*Review and publish$/);
   await expect(counter.getByRole('link')).toHaveAttribute('href', `#/agency/${T1}/publish`);
-  await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Tenant 12');
-  await c.getByRole('button', { name: 'Reset to default' }).click();
+  await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Your agency 12');
+  await c.getByRole('button', { name: 'Back to the built-in value' }).click();
   await expect(counter).toHaveText('No changes waiting in settings, look, modules or messages');
-  await expect(c.getByText('Draft', { exact: true })).toHaveCount(0);
+  await expect(c.getByText('Not live yet', { exact: true })).toHaveCount(0);
   // a live tenant value reset: removing it is itself a draft change
   const j = card(page, 'occurrence.join_window_minutes');
-  await j.getByRole('button', { name: 'Reset to default' }).click();
-  await expect(j.locator('.chain [aria-current="true"]')).toHaveText('Default 10');
+  await j.getByRole('button', { name: 'Back to the built-in value' }).click();
+  await expect(j.locator('.chain [aria-current="true"]')).toHaveText('Built in 10');
   await expect(counter).toHaveText(/^1 change not live yet\s*Review and publish$/);
   // a pack value is what a reset falls back to when the pack sets one
   await area(page, /^Matching/);
   const m = card(page, 'matching.proposals_max');
-  await m.getByRole('button', { name: 'Reset to pack value' }).click();
-  await expect(m.locator('.chain [aria-current="true"]')).toHaveText('Pack 4');
+  await m.getByRole('button', { name: 'Back to the standard setting' }).click();
+  await expect(m.locator('.chain [aria-current="true"]')).toHaveText('Standard setting 4');
   await expect(counter).toHaveText(/^2 changes not live yet\s*Review and publish$/);
   // the draft is kept for the tab
   await page.reload();
@@ -128,14 +128,14 @@ test('product build: settings read the live endpoint with the token, the tenant 
   });
   await open(page, LIVE, SETTINGS, 1280, '?locale=fr');
   await expect(card(page, 'occurrence.late_alert_minutes').getByRole('heading')).toHaveText('Alerte de retard');
-  await expect(card(page, 'occurrence.late_alert_minutes').locator('.chain li')).toHaveText(['Défaut 5', 'Pack 7', 'Locataire 9']);
+  await expect(card(page, 'occurrence.late_alert_minutes').locator('.chain li')).toHaveText(['Intégré 5', 'Réglage standard 7', 'Votre agence 9']);
   expect(asked).toEqual([{ url: expect.stringMatching(/\/v1\/settings\/explain\?locale=fr$/), auth: 'Bearer test-token', tenant: T1 }]);
   // the token and the tenant go to the console's own origin (the API's), never elsewhere
   expect(new URL(asked[0].url).origin).toBe(new URL(LIVE).origin);
   // a stored value above a lowered ceiling: the card shows the effective value, and says why
   const capped = card(page, 'series.max_occurrences');
   await expect(capped.getByRole('spinbutton')).toHaveValue('120');
-  await expect(capped.locator('.chain [aria-current="true"]')).toHaveText('Locataire 150ramenée à 120 par le plafond de la plateforme');
+  await expect(capped.locator('.chain [aria-current="true"]')).toHaveText('Votre agence 150ramenée à 120, la limite de la plateforme');
   // read only until the draft endpoint lands, and never a fixture value
   await expect(page.locator('[data-state="read-only"]')).toBeVisible();
   await expect(page.getByText('Join window')).toHaveCount(0);

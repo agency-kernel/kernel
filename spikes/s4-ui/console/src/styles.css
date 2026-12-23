@@ -49,6 +49,8 @@ a { color: #2f4ac0; }
 .left-out { margin: 0; padding: 10px 16px; font-size: 13px; }
 .tag.big { margin-right: 6px; background: #fdeecb; color: #6a4300; }
 tr.big th, tr.big td { background: #fffaf0; }
+details.support { font-size: 12px; color: var(--muted, #655a50); }
+details.support summary { cursor: pointer; width: fit-content; }
 .fixture-banner { margin: 0; padding: 10px 14px; border: 1px dashed #b26a00; border-radius: 10px; background: #fff7e8; color: #6e3c00; font-size: 13px; }
 .table-box { position: relative; padding: 0; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }

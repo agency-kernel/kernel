@@ -26,7 +26,7 @@ test('one bar on every agency page: the same count of changes not live yet, and 
   await expect(bar(page)).toContainText('3 changes not live yet');
   await bar(page).getByRole('link', { name: 'Review and publish' }).click();
   await expect(page).toHaveURL(new RegExp(`#/agency/${T1}/publish$`));
-  await expect(page.getByRole('heading', { name: 'Draft · 3 changes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not live yet · 3 changes' })).toBeVisible();
   // the review page is where the bar leads: it does not show there
   await expect(bar(page)).toHaveCount(0);
 });

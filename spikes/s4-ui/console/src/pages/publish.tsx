@@ -8,8 +8,8 @@ import type { MessagesConfig } from './messages';
 import { MESSAGE_DRAFT } from './messages';
 import type { ModulesConfig } from './modules';
 import { inheritedValue, type Explain } from './settings';
-import { Resourced } from './state';
-import { draftOverlay, THEME_DRAFT } from './theme';
+import { Resourced, SupportName } from './state';
+import { draftOverlay, schemeLabel, THEME_DRAFT } from './theme';
 
 /** `GET /v1/config/versions` (fixtures/README.md). */
 export type Versions = { live: number; items: { version: number; by: string; at: string; reason: string; changes: number; scheduled?: string; zone?: string }[] };
@@ -52,7 +52,10 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       const now = key === 'modules.enabled' ? modules.enabled.tenant ?? modules.enabled.pack : key === 'automations.paused' ? modules.paused.tenant : modules.shadow.tenant;
       // a module turned off takes its pages away from all staff: a big change
       const off = key === 'modules.enabled' && Array.isArray(now) && Array.isArray(value) && now.some((m) => !value.includes(m));
-      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(now), after: show(value), link: agencyHash(tenant, 'modules'), big: off };
+      // module and automation ids read as their names (an id the list does not know stays as it is)
+      const names = key === 'modules.enabled' ? modules.modules : modules.automations;
+      const named = (v: unknown) => (Array.isArray(v) ? v.map((id) => names.find((x) => x.id === id)?.label ?? id) : v);
+      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(named(now)), after: show(named(value)), link: agencyHash(tenant, 'modules'), big: off };
     }
     const e = explain?.items.find((x) => x.key === key);
     const inherited = e ? inheritedValue(e) : undefined;
@@ -96,7 +99,7 @@ function checks(draft: Draft, s: Sources, t: T): Check[] {
       const e = explain.items.find((x) => x.key === k);
       return e && typeof v === 'number' && ((e.min !== null && v < e.min) || (e.max !== null && v > e.max));
     });
-    out.push({ id: 'range', ok: bad.length === 0, text: bad.length ? t('publish.check.range_bad', { keys: bad.map(([k]) => k).join(', ') }) : t('publish.check.range') });
+    out.push({ id: 'range', ok: bad.length === 0, text: bad.length ? t('publish.check.range_bad', { keys: bad.map(([k]) => explain.items.find((x) => x.key === k)?.label ?? k).join(', ') }) : t('publish.check.range') });
   }
   if (messages) {
     const bad = Object.entries(draft).filter(([k, v]) => {
@@ -109,7 +112,7 @@ function checks(draft: Draft, s: Sources, t: T): Check[] {
   if (theme) {
     const overlay = draftOverlay(theme.overlay, draft);
     const failing = failingSchemes(theme.pack, overlay);
-    out.push({ id: 'contrast', ok: failing.length === 0, text: failing.length ? t('publish.check.contrast_bad', { schemes: failing.join(', ') }) : t('publish.check.contrast') });
+    out.push({ id: 'contrast', ok: failing.length === 0, text: failing.length ? t('publish.check.contrast_bad', { schemes: failing.map((x) => schemeLabel(t, x)).join(', ') }) : t('publish.check.contrast') });
   }
   return out;
 }
@@ -206,8 +209,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
                       <th scope="row">
                         {r.big && <span className="tag big">{t('publish.big')}</span>}
                         {r.link ? <a href={r.link}>{r.label}</a> : r.label}
-                        <br />
-                        <code className="key">{r.detail}</code>
+                        <SupportName name={r.detail} t={t} />
                       </th>
                       <td className="val">{r.now}</td>
                       <td className="val"><b>{r.after}</b></td>
@@ -284,7 +286,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
                   {h.by} · {when_(h.at)}
                 </span>
               </span>
-              <span className="what">{t('publish.summary', { n: h.changes, reason: h.reason })}</span>
+              <span className="what" data-typed>{t('publish.summary', { n: h.changes, reason: h.reason })}</span>
               {h.scheduled ? (
                 <span className="chip" data-at={h.scheduled}>{t('publish.scheduled', { at: at_(h.scheduled, h.zone) })}</span>
               ) : h.version === history.live ? (
