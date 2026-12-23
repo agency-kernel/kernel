@@ -215,6 +215,10 @@ impl W {
         let mut a = base(self.site, tutor_a.0);
         a["parent_id"] = json!(parent);
         let pupil_b = Uuid::new_v4();
+        // A person is only told of a session they may view: child B's pupil has their own account.
+        self.db
+            .bootstrap_member(self.tenant, ActorId(pupil_b), b_site, "learner", &[])
+            .await;
         let mut b = base(b_site, tutor_b.0);
         b["parent_id"] = json!(parent);
         b["beneficiary_id"] = json!(pupil_b);

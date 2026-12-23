@@ -6,36 +6,88 @@
 //! - Each person once, whatever number of sets name them; the outbox key then keeps one row per person and channel.
 //! - Bounded: a step that would reach more than `messaging.recipients_max` people is refused with
 //!   `messaging.too_many_recipients` and reaches nobody. It is never cut, which would leave people out unseen.
+//! - Staff are those whose membership reaches the unit: the units it manages (`scope`), or its own unit when it
+//!   manages none, at or above the record's. Staff of another site or agency are never in a set.
+//!
+//! - Being named is not being allowed: whoever a step reaches must be able to view its record when it is sent
+//!   ([`Kernel::may_view`]), or the row is refused with `messaging.recipient_not_allowed`.
 //!
 //! Where each person is reached (contact points, opt-out, guardian fallback) stays [`super::recipients`]'s decision,
 //! at send time.
-use kernel_api::{ConfigKey, Reason, Record, TenantId, Value};
-use manifest::{Notify, RecipientSet};
+use kernel_api::{ActorId, ConfigKey, Reason, Record, RequestCtx, TenantId, Value};
+use manifest::{Manifest, Notify, RecipientSet};
 use uuid::Uuid;
 
 use super::recipients::GUARDIANS;
-use crate::db::Param;
+use crate::access::Residual;
 use crate::db::tx::TenantTx;
-use crate::query::Binder;
+use crate::db::{self, Param};
+use crate::query::{self, Binder, Built};
 use crate::{Kernel, KernelError};
 
 const RECIPIENTS_MAX: ConfigKey = ConfigKey("messaging.recipients_max");
 
-/// A declared set.
+/// Members holding one of the roles `$2` over the unit `$3`, at most `$4`.
+/// The one query that chooses staff: k-access-end adds "the membership is live" here.
+const STAFF: &str = "SELECT m.actor_id FROM memberships m WHERE m.tenant_id = $1 AND m.role = ANY($2) \
+     AND EXISTS (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = $3 \
+     AND CASE WHEN m.scope = '[]'::jsonb THEN c.ancestor = m.org_unit_id \
+     ELSE m.scope @> jsonb_build_array(c.ancestor::text) END) \
+     GROUP BY m.actor_id ORDER BY m.actor_id LIMIT $4";
+
+/// Fixed statements of this module (lint test).
+pub(crate) fn static_sql() -> Vec<&'static str> {
+    vec![STAFF]
+}
+
+/// A declared set with its entities resolved to their tables.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Source {
     Field(String),
+    Related {
+        table: String,
+        by: String,
+        party: String,
+        where_in: Vec<(String, Vec<String>)>,
+    },
+    Staff {
+        roles: Vec<String>,
+        at: String,
+    },
     GuardiansOf(String),
+    Through {
+        on: String,
+        table: String,
+        field: String,
+    },
 }
 
-/// The sets of one step (`to` is one field).
-pub(crate) fn sources(n: &Notify) -> Vec<Source> {
-    let set = |s: &RecipientSet| match s {
-        RecipientSet::Field(f) => Source::Field(f.clone()),
-        RecipientSet::GuardiansOf(f) => Source::GuardiansOf(f.clone()),
+/// The sets of one step (`to` is one field). A set whose entity the pack does not have was refused at load.
+pub(crate) fn sources(m: &Manifest, b: &manifest::Blueprint, n: &Notify) -> Vec<Source> {
+    let table = |e: &str| m.blueprint(e).map(|b| b.table.clone());
+    let set = |s: &RecipientSet| {
+        Some(match s {
+            RecipientSet::Field(f) => Source::Field(f.clone()),
+            RecipientSet::GuardiansOf(f) => Source::GuardiansOf(f.clone()),
+            RecipientSet::Staff(s) => Source::Staff {
+                roles: s.roles.clone(),
+                at: s.at.clone(),
+            },
+            RecipientSet::Related(r) => Source::Related {
+                table: table(&r.entity)?,
+                by: r.by.clone(),
+                party: r.party.clone(),
+                where_in: r.where_in.clone().into_iter().collect(),
+            },
+            RecipientSet::Through(t) => Source::Through {
+                on: t.on.clone(),
+                table: table(b.field(&t.on)?.single_ref()?)?,
+                field: t.field.clone(),
+            },
+        })
     };
     let to = n.to.iter().map(|f| Source::Field(f.clone()));
-    to.chain(n.recipients.iter().map(set)).collect()
+    to.chain(n.recipients.iter().filter_map(set)).collect()
 }
 
 fn uuid_in(rec: &Record, field: &str) -> Option<Uuid> {
@@ -46,12 +98,13 @@ fn uuid_in(rec: &Record, field: &str) -> Option<Uuid> {
 }
 
 impl Kernel {
-    /// The people a declared step reaches for its record `rec`: each once, in the order of the sets.
+    /// The people a declared step reaches for `rec`, its own record `id`: each once, in the order of the sets.
     pub(crate) async fn step_recipients(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         (flow, step): (String, String),
+        id: Uuid,
         rec: &Record,
     ) -> Result<Vec<Uuid>, KernelError> {
         let decl = self
@@ -67,7 +120,7 @@ impl Kernel {
         let mut out: Vec<Uuid> = vec![];
         for s in &decl.recipients {
             // One more than the cap tells that a set alone is over it.
-            for p in self.set_members(tx, tenant, s, rec, max + 1).await? {
+            for p in self.set_members(tx, tenant, s, id, rec, max + 1).await? {
                 if !out.contains(&p) {
                     out.push(p);
                 }
@@ -81,27 +134,93 @@ impl Kernel {
         Ok(out)
     }
 
+    /// May `person` view the record `id` now, under their own live access (their memberships, the agency's policies)?
+    /// A person with no membership views nothing.
+    pub(crate) async fn may_view(
+        &self,
+        tenant: TenantId,
+        person: Uuid,
+        table: &str,
+        id: Uuid,
+    ) -> Result<bool, KernelError> {
+        let ctx = RequestCtx::user(tenant, ActorId(person));
+        let s = match self.open(&ctx, false).await {
+            Err(KernelError::Forbidden) => return Ok(false),
+            s => s?,
+        };
+        let r = async {
+            let t = self.exposed(table)?;
+            let view = self.residual(&s, &ctx, t, "view")?;
+            if view == Residual::Never {
+                return Ok(false);
+            }
+            let q = query::ids_matching(t, tenant, &[id], &view)?;
+            Ok(!s.tx.query(&q).await?.is_empty())
+        }
+        .await;
+        self.finish(s, r).await
+    }
+
     async fn set_members(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         s: &Source,
+        id: Uuid,
         rec: &Record,
         limit: usize,
     ) -> Result<Vec<Uuid>, KernelError> {
-        let party = match s {
+        let limit = limit as i64;
+        let fixed = |sql: &str, params: Vec<Param>| {
+            let mut b = Binder::new(tenant);
+            for p in params {
+                b.bind(p);
+            }
+            b.bind(Param::Int8(limit));
+            b.finish(sql.to_string())
+        };
+        let q: Built = match s {
             Source::Field(f) => return Ok(uuid_in(rec, f).into_iter().collect()),
-            // A pack without memberships has no guardians.
-            Source::GuardiansOf(_) if self.catalog.table(crate::MEMBERSHIPS).is_none() => None,
-            Source::GuardiansOf(f) => uuid_in(rec, f),
+            Source::Through { on, table, field } => {
+                let Some(other) = uuid_in(rec, on) else {
+                    return Ok(vec![]);
+                };
+                let t = self.internal(table)?;
+                let q = query::select_by_id(t, tenant, other, &Residual::Always)?;
+                let rows = tx.query(&q).await?;
+                let r = rows.first().map(|r| db::decode(t, r)).transpose()?;
+                return Ok(r.and_then(|r| uuid_in(&r, field)).into_iter().collect());
+            }
+            Source::Related {
+                table,
+                by,
+                party,
+                where_in,
+            } => query::related_parties(
+                self.internal(table)?,
+                tenant,
+                (by, id),
+                party,
+                where_in,
+                limit,
+            )?,
+            // A pack without memberships has no staff and no guardians.
+            _ if self.catalog.table(crate::MEMBERSHIPS).is_none() => return Ok(vec![]),
+            Source::Staff { roles, at } => match uuid_in(rec, at) {
+                Some(unit) => fixed(
+                    STAFF,
+                    vec![Param::TextArray(roles.clone()), Param::Uuid(unit)],
+                ),
+                None => return Ok(vec![]),
+            },
+            Source::GuardiansOf(f) => match uuid_in(rec, f) {
+                Some(p) => fixed(
+                    GUARDIANS,
+                    vec![Param::Json(serde_json::json!([p.to_string()]))],
+                ),
+                None => return Ok(vec![]),
+            },
         };
-        let Some(party) = party else {
-            return Ok(vec![]);
-        };
-        let mut b = Binder::new(tenant);
-        b.bind(Param::Json(serde_json::json!([party.to_string()])));
-        b.bind(Param::Int8(limit as i64));
-        let q = b.finish(GUARDIANS.to_string());
         tx.query(&q)
             .await?
             .iter()

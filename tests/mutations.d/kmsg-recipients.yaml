@@ -1,6 +1,33 @@
 # Mutation checks of lane K-MSG: who a message step reaches (`notify.recipients`). Format and rules: tests/mutations.d/README.md.
 format: mutations/1
 mutations:
+  - id: kmsg-staff-own-unit
+    rule: kmsg-notify-recipients-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "THEN c.ancestor = m.org_unit_id"
+    replace: "THEN true"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::staff_are_those_whose_membership_reaches_the_site
+    fails_with: "staff of the other school was reached"
+    needs: [db]
+
+  - id: kmsg-staff-managed-units
+    rule: kmsg-notify-recipients-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "ELSE m.scope @> jsonb_build_array(c.ancestor::text) END"
+    replace: "ELSE c.ancestor = m.org_unit_id END"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::staff_are_those_whose_membership_reaches_the_site
+    fails_with: "a coordinator of the other school only was reached"
+    needs: [db]
+
+  - id: kmsg-staff-role
+    rule: kmsg-notify-recipients-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "AND m.role = ANY($2)"
+    replace: "AND ($2::text[] IS NOT NULL)"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::staff_are_those_whose_membership_reaches_the_site
+    fails_with: "a tutor was reached"
+    needs: [db]
+
   - id: kmsg-recipients-once
     rule: kmsg-notify-recipients-2
     file: crates/kernel/src/messaging/recipient_sets.rs
@@ -19,10 +46,106 @@ mutations:
     fails_with: "nobody, not the first two"
     needs: [db]
 
+  - id: kmsg-related-own-record
+    rule: kmsg-notify-recipients-1
+    file: crates/kernel/src/query.rs
+    search: "            \"{} = {}\",\n            readable_field(t, by)?,"
+    replace: "            \"{} = {} OR true\",\n            readable_field(t, by)?,"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::participants_are_reached_by_role
+    fails_with: "each session's own pupils"
+    needs: [db]
+
+  - id: kmsg-related-where
+    rule: kmsg-notify-recipients-1
+    file: crates/kernel/src/query.rs
+    search: "\"{} = ANY({ph})\", readable_field(t, c)?"
+    replace: "\"{} = ANY({ph}) OR true\", readable_field(t, c)?"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::participants_are_reached_by_role
+    fails_with: "a row of another role was reached"
+    needs: [db]
+
   - id: kmsg-recipients-no-internal
     rule: kmsg-notify-recipients-4
     file: crates/manifest/src/recipients.rs
     search: ".any(|i| i == name) {"
     replace: ".any(|i| i == name) && false {"
     run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
-    fails_with: "author_id of report_section is internal"
+    fails_with: "attendance_note"
+
+  - id: kmsg-view-at-send
+    rule: kmsg-notify-recipients-5
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "        if *viewers_only\n"
+    replace: "        if false && *viewers_only\n"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_message_reaches_only_those_who_may_see_its_record_when_it_is_sent
+    fails_with: "a right lost since"
+    needs: [db]
+
+  - id: kmsg-view-reached-person
+    rule: kmsg-notify-recipients-5
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: ".may_view(tenant, reached, table"
+    replace: ".may_view(tenant, party, table"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_guardian_of_two_participants_gets_one_message
+    fails_with: "the guardian is judged on their own access"
+    needs: [db]
+
+  - id: kmsg-same-message-once
+    rule: kmsg-notify-recipients-2
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "AND o.state IN ('sent', 'sending', 'unknown', 'checking')"
+    replace: "AND o.state IN ('none')"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_guardian_of_two_participants_gets_one_message
+    fails_with: "one message for the guardian of both"
+    needs: [db]
+
+  - id: kmsg-actor-left-out
+    rule: kmsg-notify-recipients-6
+    file: crates/kernel/src/automations/run.rs
+    search: "if n.except_actor {"
+    replace: "if false && n.except_actor {"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::the_actor_is_left_out_and_an_opt_out_wins
+    fails_with: "the person who acted was told"
+    needs: [db]
+
+  - id: kmsg-actor-guardian-fallback
+    rule: kmsg-notify-recipients-6
+    file: crates/manifest/src/recipients.rs
+    search: "if n.fallback == Fallback::Guardian {"
+    replace: "if false && n.fallback == Fallback::Guardian {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "except_actor with a guardian fallback"
+
+  - id: kmsg-same-message-on-its-way
+    rule: kmsg-notify-recipients-2
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "AND o.state IN ('sent', 'sending', 'unknown', 'checking')"
+    replace: "AND o.state IN ('sent')"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_message_waits_while_the_same_one_is_on_its_way
+    fails_with: "sent twice while one is"
+    needs: [db]
+
+  - id: kmsg-related-party-internal
+    rule: kmsg-notify-recipients-4
+    file: crates/manifest/src/recipients.rs
+    search: "readable(of, &r.party, FieldType::Uuid)?;"
+    replace: "typed(of, &r.party, FieldType::Uuid)?;"
+    run: cargo test -p manifest --lib tests::no_set_of_recipients_reads_an_internal_field
+    fails_with: "a set reads an internal field: { related"
+
+  - id: kmsg-through-field-internal
+    rule: kmsg-notify-recipients-4
+    file: crates/manifest/src/recipients.rs
+    search: "readable(entity(of)?, &t.field, FieldType::Uuid)"
+    replace: "typed(entity(of)?, &t.field, FieldType::Uuid)"
+    run: cargo test -p manifest --lib tests::no_set_of_recipients_reads_an_internal_field
+    fails_with: "a set reads an internal field: { through"
+
+  - id: kmsg-recipients-set-not-cut
+    rule: kmsg-notify-recipients-3
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "id, rec, max + 1)"
+    replace: "id, rec, max)"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::one_set_over_the_cap_reaches_nobody
+    fails_with: "a set cut to the cap was sent"
+    needs: [db]

@@ -59,6 +59,7 @@ allow:
   - { rule: H1, file: crates/kernel/src/ui_overlays/mod.rs, what: draft, max: 3, reason: "the ui_overlays column `draft` (ADR 030): the unpublished overlay document, the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/server/src/screens.rs, what: draft, max: 6, reason: "the screen overlay draft (ADR 030): its route /v1/screen-overlays/draft and the `draft` member of the admin's JSON, the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/messaging/recipients.rs, what: memberships, reason: "core contract: guardians are read from memberships.children (ADR 004) in the GUARDIANS query; the table check uses the kernel constant" }
+  - { rule: H1, file: crates/kernel/src/messaging/recipient_sets.rs, what: memberships, reason: "core contract: a unit's staff are read from memberships (ADR 004) in the STAFF query; the table check uses the kernel constant" }
   # H1: `OrgUnit` is the kernel's Cedar hierarchy type (ADR 004); the pack's org-unit entity shares its name.
   - { rule: H1, file: crates/kernel/src/access/mod.rs, what: org_unit, max: 3, reason: "Cedar type OrgUnit of the principal's scope, its units and the hierarchy (core vocabulary, ADR 004), not the pack entity" }
   - { rule: H1, file: crates/kernel/src/schema.rs, what: org_unit, reason: "core Cedar schema header: entity OrgUnit and the principal's scope (ADR 004), not the pack entity" }

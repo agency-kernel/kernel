@@ -715,7 +715,7 @@ fn automations(
                             format!("{what}: notify {} malformed or repeated", n.id),
                         ));
                     }
-                    crate::recipients::check(b, n, true)
+                    crate::recipients::check(m, b, n, Some(&a.trigger))
                         .map_err(|e| err(f, format!("{what}: notify {}: {e}", n.id)))?;
                     notify_step(m, b, &format!("{}/{}", a.flow(), a.step(&n.id)), n)?;
                 }
@@ -1525,7 +1525,7 @@ fn blueprint(
                     format!("timer {}: notify id {} malformed or repeated", t.id, n.id),
                 ));
             }
-            crate::recipients::check(b, n, false)
+            crate::recipients::check(m, b, n, None)
                 .map_err(|e| err(f, format!("timer {}: notify {}: {e}", t.id, n.id)))?;
             notify_step(m, b, &format!("{}.{}", t.id, n.id), n)?;
         }

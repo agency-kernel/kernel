@@ -73,16 +73,38 @@ A step names one Party (`to: <uuid field>`) or, in an automation, several sets:
 ```yaml
 recipients:
   - field: provider_id                       # what `to` does
+  - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [beneficiary] } }
+  - staff: { roles: [coordinator], at: site_id }
   - guardians_of: beneficiary_id             # every guardian, whether or not the Party can be reached
+  - through: { on: engagement_id, field: referent_id }   # one reference away
 ```
 
 The sets are worked out when the message is queued, in the transaction of its cause, read as the kernel inside the
-tenant. An empty field gives nobody. Each person gets one row per step, whatever number of sets name them. A step that
-would reach more than `messaging.recipients_max` people (default 200, 1 to 2000, an agency sets its own) is refused with
-`messaging.too_many_recipients` and reaches nobody; the job is a dead letter.
+tenant. An empty field gives nobody. Each person gets one row per step, whatever number of sets name them. Staff are the
+members holding one of the roles over the record's unit: by the units their membership manages (`scope`), or its own
+unit when it manages none. A step that would reach more than `messaging.recipients_max` people (default 200, 1 to 2000,
+an agency sets its own) is refused with `messaging.too_many_recipients` and reaches nobody; the job is a dead letter.
 
-Load refuses a set whose field the pack does not declare or that reads an internal field (only the Party in `to` or
-`field` may be one). A blueprint timer's step says `to`.
+Load refuses a set whose entity, field or role the pack does not declare, whose `by` does not reference the step's
+entity, whose `at` is not an org unit, or that reads an internal field (only the Party in `to` or `field` may be one).
+A blueprint timer's step says `to`.
+
+`except_actor: true` leaves out the person whose act caused the message. It is refused at load on a timed trigger
+(nobody acts) and with `fallback: guardian` (whom that reaches is known at send time only, and may be the actor: name
+`guardians_of`).
+
+Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
+record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
+`messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own
+sends (sign-up codes, invitations) are not held to it.
+
+So a set reaches no further than the pack's policies. In the tutoring pack a session is viewed by its own tutor and pupil
+(a guardian for theirs) and by its staff: anyone else on its roster, reached by `related` on `participation`, is refused
+until a policy lets a participant view the session; a substitute views it from 24 hours before it starts. With
+`fallback: guardian` the first guardian with a contact is chosen, then judged; no other one is tried.
+
+One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
+with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
 
 ## Where they are reached (`kernel/src/messaging/recipients.rs`)
 

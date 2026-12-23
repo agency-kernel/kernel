@@ -599,7 +599,10 @@ impl<H: TimerHandler> Automations<H> {
                 }
                 Action::Notify(n) => {
                     let key = (spec.flow(), spec.step(&n.id));
-                    reached = k.step_recipients(&s.tx, ctx.tenant, key, &rec).await?;
+                    reached = k.step_recipients(&s.tx, ctx.tenant, key, id, &rec).await?;
+                    if n.except_actor {
+                        reached.retain(|p| Some(*p) != job.event.actor);
+                    }
                     let params: serde_json::Map<String, serde_json::Value> = n
                         .payload
                         .iter()

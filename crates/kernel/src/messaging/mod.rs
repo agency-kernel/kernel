@@ -38,6 +38,7 @@ pub(crate) const CONTACT_POINTS: &str = "contact_points";
 pub(crate) fn static_sql() -> Vec<&'static str> {
     let mut v = dispatch::static_sql();
     v.extend(recipients::static_sql());
+    v.extend(recipient_sets::static_sql());
     v
 }
 
@@ -56,6 +57,8 @@ pub(crate) struct StepDecl {
     pub table: String,
     /// The people it reaches, worked out from the record when an automation queues it.
     pub recipients: Vec<recipient_sets::Source>,
+    /// An automation's step: whoever it reaches must be able to view its record when it is sent.
+    pub viewers_only: bool,
 }
 
 /// The pack's messaging declarations, compiled once per manifest.
@@ -92,7 +95,8 @@ impl Declarations {
                         payload: s.payload_types(),
                         entity: s.blueprint.entity.clone(),
                         table: s.blueprint.table.clone(),
-                        recipients: recipient_sets::sources(s.notify),
+                        recipients: recipient_sets::sources(m, s.blueprint, s.notify),
+                        viewers_only: m.automations.automations.iter().any(|a| a.flow() == s.flow),
                     },
                 )
             })

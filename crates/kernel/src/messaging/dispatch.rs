@@ -76,9 +76,16 @@ pub(crate) const RATE_COUNT: &str = "SELECT count(*), min(sent_at) FROM deliveri
      AND reached_id = $2 AND channel = $3 AND ((state = 'sent' AND sent_at > $4) \
      OR (state = 'sending' AND id <> $5 AND lease_until > now()))";
 
+/// Another row of the same message (`$2` this row: its flow, step, record, occurrence and channel) that reached the
+/// person `$3`: its state, a sent one first. Two children of one guardian give two rows and one message.
+pub(crate) const SAME_MESSAGE: &str = "SELECT o.state FROM deliveries d, deliveries o WHERE d.tenant_id = $1 AND d.id = $2 \
+     AND o.tenant_id = $1 AND o.id <> d.id AND o.reached_id = $3 AND o.flow = d.flow AND o.step = d.step \
+     AND o.record_id = d.record_id AND o.occurrence_key = d.occurrence_key AND o.channel = d.channel \
+     AND o.state IN ('sent', 'sending', 'unknown', 'checking') ORDER BY o.state = 'sent' DESC LIMIT 1";
+
 /// Fixed statements of the dispatcher (lint test).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    let mut v = vec![MARK_SENT, STAMP, RATE_LOCK, RATE_COUNT];
+    let mut v = vec![MARK_SENT, STAMP, RATE_LOCK, RATE_COUNT, SAME_MESSAGE];
     v.extend(OUTBOX.static_sql());
     v.extend(CHECKS.static_sql());
     v
@@ -223,8 +230,11 @@ struct Prepared {
 
 enum Reserve {
     Go,
-    /// Rate-limited: already put back in the queue, in the reserve transaction (under the recipient's lock).
+    /// Rate-limited, or the same message is on its way to the person through another row: already put back in the
+    /// queue, in the reserve transaction (under the recipient's lock).
     Deferred,
+    /// The person has the same message already, through another row: refused in the reserve transaction.
+    Refused,
     Lost,
 }
 
@@ -417,7 +427,11 @@ impl Dispatcher {
             .messaging;
         let (flow, step) = (c.text("flow"), c.text("step"));
         let Some(StepDecl {
-            purpose, fallback, ..
+            purpose,
+            fallback,
+            table,
+            viewers_only,
+            ..
         }) = decl.steps.get(&(flow.clone(), step.clone()))
         else {
             // The pack no longer declares the step: nothing can decide what to send.
@@ -460,6 +474,19 @@ impl Dispatcher {
             .await;
         let _ = tx.commit().await;
         let locale = locale?;
+        // Judged now, on the person reached: a right lost since the message was queued counts, and a guardian is held
+        // to their own access.
+        if *viewers_only
+            && !k
+                .may_view(tenant, reached, table, c.uuid("record_id"))
+                .await?
+        {
+            return Ok(Err(Hold::Refuse(
+                Reason::new("messaging.recipient_not_allowed")
+                    .with("party", reached.to_string())
+                    .with("channel", channel),
+            )));
+        }
 
         // Environment (GM4): the allow-list matches the address, or the Party for inbox channels.
         let allow_listed = r
@@ -538,11 +565,35 @@ impl Dispatcher {
         let k = &*self.kernel;
         let tx = k.begin(tenant, true).await?;
         let res = async {
+            let mut b = Binder::new(tenant);
+            b.bind(Param::Uuid(p.msg.to));
+            b.bind(Param::Text(p.msg.channel.clone()));
+            tx.query(&b.finish(RATE_LOCK.to_string())).await?;
+            let mut b = Binder::new(tenant);
+            b.bind(Param::Uuid(c.id));
+            b.bind(Param::Uuid(p.msg.to));
+            if let Some(row) = tx.query(&b.finish(SAME_MESSAGE.to_string())).await?.first() {
+                let state: String = row.try_get(0).map_err(|e| KernelError::Db(e.to_string()))?;
+                let sent = state == "sent";
+                let reason = Reason::new("messaging.already_reached")
+                    .with("party", p.msg.to.to_string())
+                    .with("channel", p.msg.channel.as_str());
+                // One still on its way may fail: wait for it, then send or refuse.
+                let rel = Release {
+                    state: if sent { "refused" } else { OUTBOX.ready },
+                    next_at: r.now + TimeDelta::seconds(r.retry_base.max(1)),
+                    reason: Some(&reason),
+                    give_back: !sent,
+                };
+                let ours =
+                    Kernel::lease_release_in(&tx, &OUTBOX, tenant, c.id, self.owner, rel).await?;
+                return Ok(match (ours, sent) {
+                    (false, _) => Reserve::Lost,
+                    (true, true) => Reserve::Refused,
+                    (true, false) => Reserve::Deferred,
+                });
+            }
             if r.rate > 0 {
-                let mut b = Binder::new(tenant);
-                b.bind(Param::Uuid(p.msg.to));
-                b.bind(Param::Text(p.msg.channel.clone()));
-                tx.query(&b.finish(RATE_LOCK.to_string())).await?;
                 let mut b = Binder::new(tenant);
                 b.bind(Param::Uuid(p.msg.to));
                 b.bind(Param::Text(p.msg.channel.clone()));
@@ -711,6 +762,7 @@ impl Dispatcher {
             Reserve::Go => Ok(p),
             Reserve::Lost => Err(Outcome::LostLease),
             Reserve::Deferred => Err(Outcome::Deferred),
+            Reserve::Refused => Err(Outcome::Refused),
         })
     }
 
