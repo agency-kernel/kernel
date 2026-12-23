@@ -701,6 +701,14 @@ when {
 };
 // ---- end: inbox ----
 
+// ---- begin: app languages (f-app-language) ----
+// The languages the agency offers in its apps (kernel entity `Languages`, crates/kernel/src/languages.rs): every
+// member of the agency reads them, to show a language choice; nobody writes them here (they are settings).
+@id("members-read-languages")
+permit (principal, action == Action::"view", resource is Languages)
+when { resource.tenant == principal.tenant };
+// ---- end: app languages ----
+
 // ---- begin: sites (back office lane KD5, D10 org_unit create, site_profile, site_contact) ----
 // Managers create units under the units their manager membership manages (`scope`), never a root (a unit without
 // a parent has no `parent`) and never under a unit outside it; they rename the units inside it. The parent is fixed

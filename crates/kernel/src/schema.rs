@@ -216,6 +216,13 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::INBOX
     );
     types.push(crate::access::INBOX);
+    // The languages an agency offers in its apps (`crate::languages`): one per tenant, read by its members.
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n}};",
+        crate::access::LANGUAGES
+    );
+    types.push(crate::access::LANGUAGES);
     let actions: Vec<String> = crate::access::ACTIONS
         .iter()
         .map(|a| format!("\"{a}\""))

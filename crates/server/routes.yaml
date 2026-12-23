@@ -397,6 +397,8 @@ kernel:
 # under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to
 # mark. `crates/server/tests/inbox.rs` probes these for another person, acting for someone and another tenant.
   - { method: GET, path: "/v1/inbox", action: view, resource: Inbox, kind: list }
+# f-app-language: the languages the caller's agency offers in its apps (`crates/server/src/languages.rs`)
+  - { method: GET, path: "/v1/languages", action: view, resource: Languages, kind: detail }
   - { method: POST, path: "/v1/inbox/read-all", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }

@@ -64,6 +64,8 @@ pub const ACTIONS: [&str; 8] = [
 pub const SETTINGS: &str = "Settings";
 /// The signed-in person's inbox (`crate::inbox`): a kernel entity whose `owner` is the caller.
 pub const INBOX: &str = "Inbox";
+/// The languages an agency offers in its apps (`crate::languages`): a kernel entity of the tenant.
+pub const LANGUAGES: &str = "Languages";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 ///
@@ -462,6 +464,27 @@ impl AccessEngine {
             now,
             INBOX,
             &actor.0.to_string(),
+            attrs,
+        )
+    }
+
+    /// Cedar `view` on the tenant's `Languages` (attributes: the tenant). Anything but a clear allow is a deny.
+    pub(crate) fn languages_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        now: i64,
+    ) -> bool {
+        let attrs = json!({ "tenant": ent("Tenant", &tenant.to_string()) });
+        self.kernel_entity_allowed(
+            tenant,
+            actor,
+            p,
+            "view",
+            now,
+            LANGUAGES,
+            &tenant.to_string(),
             attrs,
         )
     }

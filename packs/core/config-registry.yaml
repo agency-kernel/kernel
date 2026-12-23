@@ -818,6 +818,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.tenant.week_starts_on
+  # f-app-language: the languages an agency offers its users (the apps show a choice with two or more), and the
+  # one they open in without a choice of their own. Empty: no choice, as before. `allowed` is the languages the core
+  # pack has text for (a test keeps them equal). The default is used only when it is offered (else the first offered).
+  - key: tenant.languages
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [en, fr]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.tenant.languages
+  - key: tenant.default_language
+    owner: kernel
+    type: text
+    default: en
+    allowed: [en, fr]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.tenant.default_language
   - key: records.filter_max_value_length
     owner: kernel
     type: int
