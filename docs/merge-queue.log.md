@@ -480,3 +480,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 10:02 | `approved/bos/console-plain-words/ac9ea4e87f81` | 1 | landed | in a batch of 5; main is now 5b608a219127; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51299241701 |
 | 2026-12-23 10:04 | `approved/boui/console-ux-plain-words/28e96a171e64` | 1 | conflict | boui/console-ux-plain-words does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51299241701 |
 | 2026-12-23 10:05 | `approved/boui/bundle-2/a1224f649674` | 1 | conflict | boui/bundle-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51299241701 |
+| 2026-12-23 10:06 | `approved/kppl/learner-surname-limit/c02d2ec2b021` | 1 | conflict | kppl/learner-surname-limit does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51299241701 |
