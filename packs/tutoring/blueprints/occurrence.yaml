@@ -84,8 +84,10 @@ read_model:
   lookups:
     - { name: legacy_id, entity: legacy_ref, by: session_id, on: id, field: old_id, label: field.legacy_ref.old_id }
     - { name: programme_label, entity: programme, by: id, on: programme_id, label: field.occurrence.programme_label }
-    # Its school's name (G61), read at query time under the reader's own view of units (no stored copy).
-    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.occurrence.site_label }
+    # Its school's name (G61), read at query time, for whoever reads the session (`read: kernel`, G-PCB-15): a tutor
+    # names the school of the sessions they deliver without reading the school's own record. Only the unit's display
+    # (its name, in its access.summary); no other field, no other unit.
+    - { name: site_label, entity: org_unit, by: id, on: site_id, read: kernel, label: field.occurrence.site_label }
     # Who delivers it and for whom (G3): the provider's and the beneficiary's names, their directory records through
     # their user id, each under the reader's own view of people (a reader who may not see one reads none).
     - { name: provider_label, entity: individual, by: actor_id, on: provider_id, label: field.occurrence.provider_label }

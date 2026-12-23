@@ -4063,6 +4063,86 @@ async fn a_tutor_reads_the_school_name_of_the_pairs_they_deliver() {
     w.done().await;
 }
 
+/// k-session-site-label (G61): a session names its school for whoever reads the session (`read: kernel` on its
+/// `site_label` lookup): its tutor reads the school's name, the unit's display, as an admin does. The tutor still
+/// cannot open the school's record or find it in a list of units.
+#[tokio::test]
+async fn a_tutor_reads_the_school_name_of_the_sessions_they_deliver() {
+    let Some(w) = world().await else { return };
+    let (ta, child) = w.people(w.site_a).await;
+    let session = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at)
+         VALUES ('{t}', '{session}', '{s}', '{ta}', '{child}', 'planned', 'Session', now() + interval '1 day',
+           now() + interval '1 day 1 hour')",
+        t = w.tenant.0,
+        s = w.site_a,
+    ))
+    .await;
+    let school = |tok: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w.req("GET", "/v1/records/occurrence", &tok, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["id"] == json!(session))
+                .map(|e| e["site_label"].clone())
+                .unwrap_or_else(|| panic!("the session is listed: {j}"))
+        }
+    };
+    let name = school(w.admin.clone()).await;
+    assert!(name.as_str().is_some_and(|n| !n.is_empty()), "{name}");
+    let ttok = w.s.auth.issue(w.tenant, ActorId(ta), 3600).unwrap();
+    assert_eq!(
+        school(ttok.clone()).await,
+        name,
+        "G61: THE TUTOR READS THE SCHOOL OF THEIR SESSION"
+    );
+    let unit = format!("/v1/records/org_unit/{}", w.site_a);
+    let (st, j) = w.req("GET", &unit, &ttok, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "never the unit's record: {j}");
+    let (st, j) = w.req("GET", "/v1/records/org_unit", &ttok, None).await;
+    let listed = j["items"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|u| u["id"] == json!(w.site_a)));
+    assert!(
+        !(st == StatusCode::OK && listed),
+        "G61: THE TUTOR DOES NOT LIST THE SCHOOL ({st}): {j}"
+    );
+    // Another agency's unit: a session that pointed at it (written past every check) names no school to its tutor,
+    // who reads their own sessions whatever the site; the lookup reads within the reader's tenant.
+    let (other, unit) = (TenantId(Uuid::new_v4()), Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    w.db.add_org_named(other, &[(unit, None, "Another agency's school")])
+        .await;
+    let foreign = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at)
+         VALUES ('{t}', '{foreign}', '{unit}', '{ta}', '{child}', 'planned', 'Session', now() + interval '2 days',
+           now() + interval '2 days 1 hour')",
+        t = w.tenant.0,
+    ))
+    .await;
+    let (st, j) = w.req("GET", "/v1/records/occurrence", &ttok, None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let row = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == json!(foreign))
+        .cloned()
+        .unwrap_or_else(|| panic!("the session is listed: {j}"));
+    assert_eq!(
+        row["site_label"],
+        J::Null,
+        "G61: NO SCHOOL NAME ACROSS AGENCIES: {row}"
+    );
+    w.done().await;
+}
+
 /// G130: a participation list names who takes part (their directory record, through their user id) and the session
 /// (its title and start). The session reads under the reader's own view; the name reads for whoever reads the
 /// participation (G-PCB-15, `read: kernel`: a session's provider names its pupils), the person's display only. The
@@ -4231,12 +4311,12 @@ async fn participations_name_their_party_and_session() {
         J::Null,
         "G3 the names read under the reader's own view: {row}"
     );
-    // G61 reads under the reader's own view of units (kd3-11): the tutor, with no reach into the org tree, reads no
-    // school name; the site coordinator reads it.
+    // G61 reads for whoever reads the session (k-session-site-label, `read: kernel`; before, under the reader's own
+    // view, kd3-11): the tutor, with no reach into the org tree, reads the school's name; so does the coordinator.
     assert_eq!(
         row["site_label"],
-        J::Null,
-        "G61 the school name reads under the reader's own view: {row}"
+        json!(format!("Unit {}", &site[..8])),
+        "G61 the tutor reads the school name of the session: {row}"
     );
     let row = sessions(w.coord_a.clone()).await;
     assert_eq!(
