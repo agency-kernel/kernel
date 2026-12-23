@@ -1,6 +1,7 @@
 // Shared React host: loads the screen document for the current size class, runs page queries through the
 // API, dispatches actions, and renders nodes through a platform registry. Web and native only differ in
 // their registries (and shell).
+import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
 import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
@@ -59,6 +60,8 @@ export interface RenderCtx {
    * active preset's filter on its table); their own `render` keeps it. */
   derive?(patch: { state: Record<string, string> }): RenderCtx;
   s(key: string, fallback?: string): string;
+  /** f-bo-list-tools: what this page's lists keep for the session (table@2 `remember: session`), per tenant and person. */
+  memory?: ListMemory;
 }
 export type NodeProps<N = any> = { node: N; ctx: RenderCtx };
 export interface Registry {
@@ -263,6 +266,7 @@ export function useScreenHost(opts: {
       pageLoading,
       scope,
       locale: doc.key.locale,
+      memory: listMemory(tabStore(), sel.tenant, principalOf(sel.token, sel.roles), shown.page),
       sizeClass,
       theme,
       navigate,
@@ -418,6 +422,7 @@ function stored(w: { sessionStorage: Storage }): string | undefined {
  * the provider's own session and sends the person back to sign in), or, without one, the app's start page.
  */
 export function signOut(w: { sessionStorage: Pick<Storage, 'removeItem'>; location: { pathname: string; assign(url: string): void } }, endSession?: string, keys: readonly string[] = [], start?: string): void {
+  forgetRemembered(w.sessionStorage);
   for (const k of [TOKEN_KEY, ...keys]) {
     try {
       w.sessionStorage.removeItem(k);
