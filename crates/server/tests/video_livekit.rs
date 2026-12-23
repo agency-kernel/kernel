@@ -52,6 +52,33 @@ impl W {
         (st, cache, serde_json::from_slice(&bytes).unwrap_or(J::Null))
     }
 
+    /// A GET as `tok`, acting for `subject` when given (the `x-acting-for` header).
+    async fn req_as(
+        &self,
+        path: &str,
+        tok: &str,
+        subject: Option<Uuid>,
+    ) -> (StatusCode, Option<String>, J) {
+        let mut b = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"));
+        if let Some(a) = subject {
+            b = b.header("x-acting-for", a.to_string());
+        }
+        let resp = app(self.s.clone())
+            .oneshot(b.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let st = resp.status();
+        let cache = resp
+            .headers()
+            .get("cache-control")
+            .map(|v| v.to_str().unwrap().to_string());
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, cache, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
     async fn ok(&self, path: &str, body: J) -> J {
         let (st, _, j) = self.req(path, &self.admin.clone(), Some(body)).await;
         assert!(st.is_success(), "POST {path}: {st} {j}");
@@ -171,13 +198,13 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
         &w.ok("/test/scenarios/provider_ready", json!({ "site": w.site }))
             .await["tutor"],
     );
-    let child = uuid(
-        &w.ok(
+    let family = w
+        .ok(
             "/test/scenarios/family_with_child",
             json!({ "site": w.site }),
         )
-        .await["child"],
-    );
+        .await;
+    let (parent, child) = (uuid(&family["parent"]), uuid(&family["child"]));
     let other = uuid(
         &w.ok("/test/scenarios/provider_ready", json!({ "site": w.site }))
             .await["tutor"],
@@ -286,6 +313,68 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
         json!(1),
         "RECONNECT ATTEMPTS NOT THE TENANT'S: {j}"
     );
+    // Row k-video-join-who: a guardian of the pupil joins under their own name, also when acting for the child; never
+    // as the child, and never with a screen to share.
+    for acting_for in [None, Some(child)] {
+        let (st, _, j) = w
+            .req_as(
+                &format!("/v1/occurrences/{o}/join"),
+                &tok(parent),
+                acting_for,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "a guardian of the pupil joins: {j}");
+        let c = claims(j["room"]["token"].as_str().expect("a token"));
+        assert_eq!(
+            c["sub"],
+            json!(parent.to_string()),
+            "JOIN TOKEN NOT THE SIGNED-IN PERSON'S (acting for {acting_for:?}): {c}"
+        );
+        assert_eq!(j["room"]["screen_share"], json!(false), "{j}");
+        assert_eq!(
+            j["room"]["expires_at"],
+            json!("2027-02-01T17:15:00Z"),
+            "A GUARDIAN GETS A STAFF PASS: {j}"
+        );
+    }
+    // Staff in scope on a meeting they take no part in: a short pass (`video.staff_pass_minutes`), renewed by the
+    // page before it ends; the participants keep theirs until the window closes.
+    let meeting = {
+        let pupil = uuid(
+            &w.ok(
+                "/test/scenarios/family_with_child",
+                json!({ "site": w.site }),
+            )
+            .await["child"],
+        );
+        let body = json!({ "site_id": w.site, "provider_id": other, "beneficiary_id": pupil, "kind": "meeting",
+                           "title": "Welcome", "starts_at": "2027-02-01T16:00:00Z", "ends_at": "2027-02-01T17:00:00Z" });
+        uuid(&w.ok("/v1/occurrences", body).await["id"])
+    };
+    let mname = format!("{}_{}", w.tenant.0.simple(), meeting.simple());
+    w.room(meeting, &format!("livekit:{mname}")).await;
+    let (st, _, j) = join(meeting, w.admin_id).await;
+    assert_eq!(st, StatusCode::OK, "staff in scope join a meeting: {j}");
+    let c = claims(j["room"]["token"].as_str().expect("a token"));
+    assert_eq!(c["sub"], json!(w.admin_id.to_string()), "{c}");
+    let pass = chrono::DateTime::parse_from_rfc3339("2027-02-01T16:00:00Z").unwrap();
+    assert_eq!(
+        c["exp"],
+        json!(pass.timestamp()),
+        "STAFF PASS NOT SHORT: {c}"
+    );
+    assert_eq!(
+        j["room"]["expires_at"],
+        json!("2027-02-01T16:00:00Z"),
+        "{j}"
+    );
+    assert_eq!(j["closes_at"], json!("2027-02-01T17:15:00Z"), "{j}");
+    let (_, _, j) = join(meeting, other).await;
+    assert_eq!(
+        j["room"]["expires_at"],
+        json!("2027-02-01T17:15:00Z"),
+        "A PARTICIPANT GETS A STAFF PASS: {j}"
+    );
     // Not a participant, and a link of another tenant's room: as unknown.
     assert_eq!(join(o, other).await, unknown, "not a participant");
     at("2027-02-02T16:30:00Z").await;
@@ -293,6 +382,15 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
         join(stray, tutor).await,
         unknown,
         "JOIN OF ANOTHER TENANT'S ROOM"
+    );
+    // A staff pass never outlives the window: within 10 minutes of its close, it ends with it.
+    at("2027-02-01T17:10:00Z").await;
+    let (st, _, j) = join(meeting, w.admin_id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["room"]["expires_at"],
+        json!("2027-02-01T17:15:00Z"),
+        "STAFF PASS OUTLIVES THE WINDOW: {j}"
     );
     // After the window closes: as unknown.
     at("2027-02-01T17:16:00Z").await;

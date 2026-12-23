@@ -5,8 +5,8 @@ mutations:
   - id: kvl-join-token-for-the-caller
     rule: kvl-2
     file: crates/server/src/api.rs
-    search: "&c.subject.0.to_string()"
-    replace: "\"guest\""
+    search: "&c.actor.0.to_string(),"
+    replace: "\"guest\","
     run: cargo test -p server --all-features --test video_livekit
     fails_with: "JOIN TOKEN NOT FOR THE CALLER"
     needs: [db]

@@ -18,7 +18,7 @@ mutations:
   - id: join-link-window
     rule: ujl-1
     file: crates/mod-occurrences/src/join.rs
-    search: "        if now < opens || now > closes {"
+    search: "        if now < opens {"
     replace: "        if false {"
     run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
     fails_with: "before the window"
@@ -28,8 +28,8 @@ mutations:
   - id: join-link-window-closes
     rule: ujl-1
     file: crates/mod-occurrences/src/join.rs
-    search: "        if now < opens || now > closes {"
-    replace: "        if now < opens {"
+    search: "        if now > closes {"
+    replace: "        if false {"
     run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
     fails_with: "after the window"
     needs: [db]

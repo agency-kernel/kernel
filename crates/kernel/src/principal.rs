@@ -257,7 +257,33 @@ impl Kernel {
     }
 }
 
+/// The signed-in person behind a request (its actor, never someone they act for): the roles they hold and the people
+/// they have legal authority for (row k-video-join-who: who may join a call besides its participants).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Signer {
+    pub roles: std::collections::BTreeSet<String>,
+    pub children: std::collections::BTreeSet<Uuid>,
+}
+
 impl Kernel {
+    /// Who `ctx.actor` is ([`Signer`]), from their own memberships: a person acting for someone else answers as
+    /// themself. Opened with the request as it is, so acting for someone the actor may not act for is refused here
+    /// like on every other route (`auth.acting_for_not_allowed`), never quietly ignored. A user only; a timer,
+    /// webhook, flow or system principal is refused like an unknown person.
+    pub async fn signer(&self, ctx: &RequestCtx) -> kernel_api::PortResult<Signer> {
+        if ctx.cause != Cause::User {
+            return Err(kernel_api::PortError::NotFound);
+        }
+        // the principal is always the actor's (`principal` reads `ctx.actor`); the open checks the acting-for
+        let checked = self.open(ctx, false).await?;
+        let p = checked.principal.clone();
+        self.finish(checked, Ok(())).await?;
+        Ok(Signer {
+            roles: p.roles.iter().cloned().collect(),
+            children: p.all_children(),
+        })
+    }
+
     /// Of `actors`, those with a membership of the caller's agency that the caller may see (an occurrence's organiser
     /// is one, KD3). Read under the caller's own view of memberships, so a member they may not see, another agency's
     /// person and an unknown id are alike: absent. At most the declared `limits.related` ids are looked up (the rest read as absent).

@@ -572,6 +572,10 @@ participants:
 # publishes camera and microphone only (the join token's grants).
 video:
   screen_share: [provider]
+  # Who else joins (row k-video-join-who), besides the participants and the organisers: a guardian of the pupil, under
+  # their own name; and staff on a meeting they see under their own view (their scope), with a short pass.
+  guardians: [beneficiary]
+  staff: { field: kind, values: [meeting], roles: [referent, remote_coordinator, coordinator, manager] }
 # Status computed from participations and the clock (domain model §8). Every variant of the pack declares its own;
 # this one is the fallback a new variant without `derived` runs. Rules are
 # tried in order; the first true one gives the state. Only records in `applies_in` move; a cancelled occurrence

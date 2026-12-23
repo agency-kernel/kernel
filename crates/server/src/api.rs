@@ -302,9 +302,13 @@ fn demo_join_page() -> Option<&'static str> {
 
 /// How many times the page joins a LiveKit room again after the line is lost (row k-call-reconnect).
 const RECONNECT_ATTEMPTS: kernel_api::ConfigKey = kernel_api::ConfigKey("video.reconnect_attempts");
+/// How long a staff member's token to a meeting they take no part in lasts (row k-video-join-who).
+const STAFF_PASS_MINUTES: kernel_api::ConfigKey = kernel_api::ConfigKey("video.staff_pass_minutes");
 
-/// G11: the room link of one session (the scheduling module's `join`): only to a participant, only inside its join window;
-/// the detail never carries it, so this is the one way to it. Anything else answers as an unknown session.
+/// G11: the room link of one session (the scheduling module's `join`): only to a person who may join it (a participant,
+/// an organiser, a guardian of its pupil, staff in scope on a meeting: row k-video-join-who), only inside its join
+/// window, always as the signed-in person themself; before the window, only its opening time. The detail never carries
+/// the link, so this is the one way to it. Anything else answers as an unknown session.
 async fn join_occurrence(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -322,12 +326,28 @@ async fn join_occurrence(
         {
             Some(format!(
                 "{base}?tenant={}&session={}&party={}",
-                c.tenant, occurrence.0, c.subject.0
+                c.tenant, occurrence.0, c.actor.0
             ))
         }
         _ => None,
     };
-    let l = s.derivation()?.join_link(&c, occurrence, no_room).await?;
+    // who the signed-in person is (their own memberships, never the person they act for)
+    let signer = s.kernel.signer(&c).await?;
+    let who = mod_occurrences::join::Joiner {
+        roles: signer.roles,
+        children: signer.children,
+    };
+    let l = match s
+        .derivation()?
+        .join_link(&c, occurrence, no_room, &who)
+        .await?
+    {
+        mod_occurrences::join::JoinAnswer::Link(l) => l,
+        // before the window: when it opens, for the page to count down; nothing to join yet
+        mod_occurrences::join::JoinAnswer::Opens(at) => {
+            return Ok(credential(json!({ "opens_at": rfc(at) })));
+        }
+    };
     // A LiveKit room's link is a reference, not a page: the participant gets the server and a token of their own,
     // for that room only, until the window closes (row f-video-livekit). Without the adapter it offers no join.
     let body = if l.join_url.starts_with(adapter_video::livekit::LINK_PREFIX) {
@@ -335,13 +355,21 @@ async fn join_occurrence(
             return Err(Problem(PortError::NotFound));
         };
         let now = s.clock.now(c.tenant);
+        // staff on a meeting they take no part in: a short pass, renewed by the page like any token
+        let until = if l.staff_pass {
+            let m = kernel_api::settings::int(s.kernel.as_ref(), &c, STAFF_PASS_MINUTES).await?;
+            l.closes_at.min(now + chrono::TimeDelta::minutes(m))
+        } else {
+            l.closes_at
+        };
+        // the token names the signed-in person, never someone they act for
         let g = lk.participant_token(
             &c,
             &l.join_url,
-            &c.subject.0.to_string(),
+            &c.actor.0.to_string(),
             l.screen_share,
             now,
-            l.closes_at,
+            until,
         )?;
         // A line lost mid-call is joined again by the page, at most this many times (row k-call-reconnect); it asks
         // this route again for a new token before `expires_at`.
@@ -356,15 +384,19 @@ async fn join_occurrence(
     } else {
         json!({ "join_url": l.join_url, "closes_at": rfc(l.closes_at) })
     };
-    // a credential: never kept by a cache
-    Ok((
+    Ok(credential(body))
+}
+
+/// A join answer: a credential (or as good as one), never kept by a cache.
+fn credential(body: J) -> axum::response::Response {
+    (
         [(
             axum::http::header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("no-store"),
         )],
         Json(body),
     )
-        .into_response())
+        .into_response()
 }
 
 #[derive(Deserialize)]

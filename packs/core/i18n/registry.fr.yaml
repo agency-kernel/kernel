@@ -14,6 +14,7 @@ registry.help.access.children_roles: "Rôles qui donnent autorité sur les enfan
 registry.help.access.role_order: "Rôles du plus bas au plus haut. Une personne ne peut donner que des rôles inférieurs au sien."
 registry.help.admin.roles: "Rôles qui peuvent changer les réglages et les règles d'accès. Retirer un rôle ici enlève ces droits à tous ceux qui l'ont."
 registry.help.api.page_size_max: "La plus grande page qu'une liste renvoie à une requête."
+registry.help.video.staff_pass_minutes: "Un membre du personnel qui rejoint une réunion en visio sans y participer reçoit un passe valable ce nombre de minutes, jamais au-delà de la fin de la fenêtre. La page de l'appel le renouvelle d'elle-même tant qu'il reste."
 registry.help.video.reconnect_attempts: "Quand la ligne d'un appel vidéo est perdue, la page rejoint la salle d'elle-même jusqu'à ce nombre de fois avant de proposer Réessayer. 0 désactive cela."
 registry.help.automations.batch: "Tâches réservées par organisation à chaque tour de traitement."
 registry.help.automations.fanout_max: "Le nombre maximal d'enregistrements pour lesquels un déclenchement planifié peut prévoir des tâches."

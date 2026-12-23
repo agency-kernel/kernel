@@ -1,0 +1,113 @@
+# Row k-video-join-who: who may join a session's video call, besides its participants (rules kvjw-1, kvjw-2 in
+# docs/lessons.d/kvid-k-video-join-who.md). Each entry removes one protection and names the test message it trips.
+format: mutations/1
+mutations:
+  # kvjw-1: an organiser joins through their own organiser participation, even without reading the session.
+  - id: kvjw-organiser-joins
+    rule: kvjw-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "let organiser = !self.records.list(&own, PARTICIPATIONS, q).await?.is_empty();"
+    replace: "let organiser = self.records.list(&own, PARTICIPATIONS, q).await?.is_empty() && false;"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "OPENING NOT TOLD TO THE ORGANISER"
+    needs: [db]
+  # kvjw-1: a guardian joins for the pupil they have legal authority over ...
+  - id: kvjw-guardian-joins
+    rule: kvjw-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "matches!(o.get(f), Some(Value::Uuid(p)) if who.children.contains(p))"
+    replace: "matches!(o.get(f), Some(Value::Uuid(p)) if who.children.contains(p) && false)"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "OPENING NOT TOLD TO THE GUARDIAN"
+    needs: [db]
+  # ... and only for that pupil: a guardian of another child who sees the session (as staff of its site) does not join.
+  - id: kvjw-guardian-of-this-child-only
+    rule: kvjw-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "matches!(o.get(f), Some(Value::Uuid(p)) if who.children.contains(p))"
+    replace: "matches!(o.get(f), Some(Value::Uuid(_)) if !who.children.is_empty())"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "A GUARDIAN OF ANOTHER CHILD WHO SEES THE SESSION JOINS"
+    needs: [db]
+  # kvjw-1: staff join only the records `video.staff` selects (meetings) ...
+  - id: kvjw-staff-on-meetings-only
+    rule: kvjw-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "matches!(o.get(&st.field), Some(Value::Text(x)) if st.values.contains(x))"
+    replace: "true"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "STAFF JOIN A TUTORIAL"
+    needs: [db]
+  # ... and only one they see under their own view (their scope): read as the flow principal, another site's join.
+  - id: kvjw-staff-in-scope-only
+    rule: kvjw-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "let (o, seen) = match self.records.get(&own, ENTITY, occurrence).await {"
+    replace: "let (o, seen) = match self.records.get(&flow(ctx), ENTITY, occurrence).await {"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "STAFF OF ANOTHER SITE JOIN"
+    needs: [db]
+  # kvjw-2: the token names the signed-in person, never someone they act for.
+  - id: kvjw-token-names-the-signer
+    rule: kvjw-2
+    file: crates/server/src/api.rs
+    search: "&c.actor.0.to_string(),"
+    replace: "&c.subject.0.to_string(),"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "JOIN TOKEN NOT THE SIGNED-IN PERSON'S"
+    needs: [db]
+  # kvjw-2: staff on a meeting they take no part in get a short pass ...
+  - id: kvjw-staff-pass-short
+    rule: kvjw-2
+    file: crates/server/src/api.rs
+    search: "let until = if l.staff_pass {"
+    replace: "let until = if false {"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "STAFF PASS NOT SHORT"
+    needs: [db]
+  # ... and nobody else does: a guardian keeps their token until the window closes.
+  - id: kvjw-staff-pass-staff-only
+    rule: kvjw-2
+    file: crates/mod-occurrences/src/join.rs
+    search: "let staff_pass = roles.is_empty() && !organiser && !guardian;"
+    replace: "let staff_pass = roles.is_empty() && !organiser;"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "A GUARDIAN GETS A STAFF PASS"
+    needs: [db]
+  # Review rev6 #97, 2a: staff need a role `video.staff` lists; seeing the meeting is not enough.
+  - id: kvjw-staff-need-a-role
+    rule: kvjw-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "&& st.roles.iter().any(|r| who.roles.contains(r))"
+    replace: "&& !st.roles.is_empty()"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "A VIEWER WITHOUT A STAFF ROLE JOINS"
+    needs: [db]
+  # 2b: only an organiser's participation opens the call, not any participation.
+  - id: kvjw-organiser-role-only
+    rule: kvjw-1
+    file: crates/mod-occurrences/src/join.rs
+    search: ".filter(\"role\", Op::Eq, Value::Text(ORGANISER.into()))"
+    replace: ".filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence.0))"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "A PARTICIPATION THAT IS NOT AN ORGANISER'S OPENS THE CALL"
+    needs: [db]
+  # 2c: the signed-in person is read with the request as it is, so an acting-for they may not use is refused (never
+  # ignored because the join runs as themself).
+  - id: kvjw-acting-for-checked
+    rule: kvjw-2
+    file: crates/kernel/src/principal.rs
+    search: "let checked = self.open(ctx, false).await?;"
+    replace: "let checked = self.open(&RequestCtx::user(ctx.tenant, ctx.actor), false).await?;"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "A JOIN ACTING FOR SOMEONE NOT ONE'S OWN IS NOT REFUSED"
+    needs: [db]
+  # 2d: a staff pass never outlives the window.
+  - id: kvjw-staff-pass-within-window
+    rule: kvjw-2
+    file: crates/server/src/api.rs
+    search: "l.closes_at.min(now + chrono::TimeDelta::minutes(m))"
+    replace: "now + chrono::TimeDelta::minutes(m)"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "STAFF PASS OUTLIVES THE WINDOW"
+    needs: [db]

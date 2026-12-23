@@ -1590,6 +1590,47 @@ fn blueprint(
                 ));
             }
         }
+        for role in &v.guardians {
+            if !b.participants.contains_key(role) {
+                return Err(err(
+                    f,
+                    format!("video.guardians: {role} is not a participant role"),
+                ));
+            }
+        }
+        if let Some(st) = &v.staff {
+            let options = b
+                .fields
+                .iter()
+                .find(|fd| fd.name == st.field && fd.ty == FieldType::Text)
+                .map(|fd| fd.rules.options.clone())
+                .unwrap_or_default();
+            if options.is_empty() {
+                return Err(err(
+                    f,
+                    format!(
+                        "video.staff.field: {} is not a text field with options",
+                        st.field
+                    ),
+                ));
+            }
+            if st.values.is_empty() || st.roles.is_empty() {
+                return Err(err(f, "video.staff: values and roles may not be empty"));
+            }
+            for x in &st.values {
+                if !options.contains(x) {
+                    return Err(err(
+                        f,
+                        format!("video.staff.values: {x} is not an option of {}", st.field),
+                    ));
+                }
+            }
+            for r in &st.roles {
+                if !ident(r) {
+                    return Err(err(f, format!("video.staff.roles: {r}")));
+                }
+            }
+        }
     }
     hidden_derived(m, b).map_err(|e| err(f, e))?;
     hidden_set(m, b).map_err(|e| err(f, e))?;

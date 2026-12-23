@@ -646,12 +646,31 @@ pub struct SelfView {
 }
 
 /// A record's video call (ADR 027): the participant roles whose holders may share their screen in its room; every
-/// other participant publishes only camera and microphone.
+/// other participant publishes only camera and microphone. Who else may join besides the participants (row
+/// k-video-join-who): a guardian of the holder of a `guardians` role, under their own name, and staff on the records
+/// `staff` selects. Organisers (participations with the organiser role) always may.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VideoDecl {
     #[serde(default)]
     pub screen_share: Vec<String>,
+    /// Participant roles whose holders' guardians (a membership whose `children` lists the holder) may join.
+    #[serde(default)]
+    pub guardians: Vec<String>,
+    /// Staff who may join without being a participant, on the records it selects.
+    #[serde(default)]
+    pub staff: Option<StaffJoin>,
+}
+
+/// Staff joining a call they take no part in (row k-video-join-who): a holder of one of `roles`, on a record whose
+/// `field` (a text field with options) holds one of `values`, and only one they see under their own view (their
+/// scope). Their pass is short (config `video.staff_pass_minutes`) and renewed by the page like any token.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaffJoin {
+    pub field: String,
+    pub values: Vec<String>,
+    pub roles: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
