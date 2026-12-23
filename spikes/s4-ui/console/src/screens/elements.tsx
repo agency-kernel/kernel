@@ -87,7 +87,7 @@ export function Elements({ s, name, draft, lang, role, sel, setSel, save, t }: {
           <h2>
             {name} · {lang.toUpperCase()}
           </h2>
-          <SupportDetails t={t} names={[s.page, s.route]} />
+          <SupportDetails names={[s.page, s.route]} />
         </div>
         <button type="button" className="link" onClick={reset}>
           {t('screens.reset_screen')}
@@ -224,7 +224,7 @@ function Row({ id, kind, name, support, note, on, lock, warn, text, onToggle, on
         <span className={`el-note${warn ? ` ${warn}` : ''}`}>
           <b>{kind}</b> · {note}
         </span>
-        {support && <SupportDetails t={t} names={[support]} />}
+        {support && <SupportDetails names={[support]} />}
       </div>
       <button
         type="button"

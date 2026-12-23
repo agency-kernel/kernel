@@ -1,5 +1,7 @@
 // Plain words on the Screens pages (bo-ux-plain-words): a screen goes by its name, and the ids support asks for sit
 // under a "Details" fold.
+import { useLang } from '../i18n';
+import { SupportName } from '../pages/state';
 import type { ST } from './i18n';
 import type { Overlays } from './model';
 
@@ -8,12 +10,8 @@ export function screenName(s: Overlays['screens'][number] | undefined, locale: s
   return s?.names?.[locale] ?? s?.names?.en ?? t('screens.unnamed');
 }
 
-/** The ids support asks for, folded under "Details" so nobody reads them by accident. */
-export function SupportDetails({ t, names }: { t: ST; names: string[] }) {
-  return (
-    <details className="support">
-      <summary>{t('screens.details')}</summary>
-      <span className="muted small">{t('screens.support_name', { name: names.join(', ') })}</span>
-    </details>
-  );
+/** The ids support asks for, under the console's shared "Details" fold so nobody reads them by accident. */
+export function SupportDetails({ names }: { names: string[] }) {
+  const { t } = useLang();
+  return <SupportName name={names.join(', ')} t={t} />;
 }
