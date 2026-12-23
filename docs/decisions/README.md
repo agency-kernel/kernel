@@ -38,3 +38,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [032](032-onboarding-steps.md) | Onboarding steps: declared per audience, status derived, done only by the right person | proposed |
 | [033](033-form-rules.md) | Form rules: visible, required and read-only declared once on the entity, checked by the server, read by the form; a hidden value is cleared, kept or refused | proposed |
 | [035](035-field-choice-sources.md) | Field choices: one declared source per field (fixed list, records, connector), id saved with a fixed code beside it, server-checked dependent filters, copies through a closed list of operations | proposed |
+| [040](040-call-shell.md) | The call shell: one call per tab, held at the root beside the app, outlives page changes; only leaving ends it | proposed |

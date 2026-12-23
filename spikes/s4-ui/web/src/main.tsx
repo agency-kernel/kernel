@@ -19,6 +19,7 @@ import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/group
 import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts';
 import { deviceStore, installApp, SELECTION_KEY, selectionSearch } from './install.ts';
 import { loadSettings, signInFirst } from './signin.ts';
+import { CallDock, showDockFrame } from './blocks/video-call/dock.tsx';
 import './styles.css';
 
 // Read at start (below), after the browser sign-in (signin.ts), which may hand the token over and restore the address
@@ -141,6 +142,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const { doc, theme, ctx } = st;
   const vars = Object.fromEntries(Object.entries(theme).map(([k, v]) => [`--${k.replace(/\./g, '-')}`, v]));
   const pattern = doc.nav.pattern;
+  // the call dock (beside the app, so a page that fails or loads keeps the call) gets this page's tokens and pattern
+  showDockFrame(vars, pattern, theme['mode.scheme']);
   const current = doc.route === 'page.home' ? doc.page : doc.route;
   const groups = doc.nav.groups;
   const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
@@ -309,6 +312,8 @@ loadSettings(window)
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
         <App manifest={manifest} />
+        {/* the tab's call under way: beside the app, never under a page or its loading and error states (k-call-shell) */}
+        <CallDock />
       </StrictMode>,
     );
   });

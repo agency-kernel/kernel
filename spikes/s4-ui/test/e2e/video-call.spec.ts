@@ -27,7 +27,7 @@ test.use({
   },
 });
 
-async function setUp(page: Page, join: { status: number; body: unknown }) {
+async function setUp(page: Page, join: { status: number; body: unknown | ((id: string) => unknown) }) {
   const files: any = addCallPage(structuredClone(loadTenant(TENANT)));
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
@@ -60,7 +60,8 @@ async function setUp(page: Page, join: { status: number; body: unknown }) {
   await page.route('**/v1/**', (route) => {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
-    if (kind === 'occurrences' && id === 'join') return (asked.push(`${route.request().method()} ${u.pathname}`), json(route, join.status, join.body));
+    if (kind === 'occurrences' && id === 'join')
+      return (asked.push(`${route.request().method()} ${u.pathname}`), json(route, join.status, typeof join.body === 'function' ? join.body(entity) : join.body));
     if (kind === 'meta') return json(route, 200, meta(entity));
     if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
     return json(route, 404, { code: 'record.not_found' });
@@ -187,8 +188,10 @@ test('a LiveKit room is joined in the page, at the server the join route named, 
     page.context().on('page', (p) => popups.push(p.url()));
     await r.getByRole('button', { name: 'Join the call' }).click();
     await expect(r).toHaveAttribute('data-phase', 'in_call');
-    // the room is joined here, not in another window
-    await expect(r.getByRole('button', { name: 'Leave the call' })).toBeVisible();
+    // the room is joined here, not in another window: the app frame's call dock lies over the call page's place
+    const dock = page.locator('[data-call-dock]');
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    await expect(dock.getByRole('button', { name: 'Leave the call' })).toBeVisible();
     await expect.poll(() => opened.filter((o) => o.startsWith('WS ')).length).toBeGreaterThan(0);
     for (const o of opened.filter((o) => o.startsWith('WS '))) {
       const u = new URL(o.slice(3), `ws://127.0.0.1:${port}`);
@@ -196,10 +199,11 @@ test('a LiveKit room is joined in the page, at the server the join route named, 
       expect(u.searchParams.get('access_token'), 'CALL JOINED WITHOUT THE TOKEN OF THE JOIN ROUTE').toBe(token);
     }
     // the stand-in refuses: the page says so and offers another try
-    await expect(r.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'failed', { timeout: 30_000 });
-    await expect(r.getByText('The call could not be joined.')).toBeVisible();
-    await expect(r.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await r.getByRole('button', { name: 'Leave the call' }).click();
+    await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'failed', { timeout: 30_000 });
+    await expect(dock.getByText('The call could not be joined.')).toBeVisible();
+    await expect(dock.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await dock.getByRole('button', { name: 'Leave the call' }).click();
+    await expect(dock).toHaveCount(0);
     await expect(r.getByText('How did it go?')).toBeVisible();
     expect(popups).toEqual([]);
     expect(new Set(asked)).toEqual(new Set(['GET /v1/occurrences/o1/join']));
@@ -221,3 +225,205 @@ for (const room of [
     await expect(r.getByText('The call is not available to you right now.')).toBeVisible();
     await expect(r.getByRole('button', { name: 'Join the call' })).toHaveCount(0);
   });
+
+/** A stand-in for the LiveKit server that takes each socket and keeps it open (it never answers): a call stays
+ * joining. `sockets` lists each socket's token and whether it is still open. */
+async function holdingServer() {
+  const http = await import('node:http');
+  const sockets: { token: string; open: boolean }[] = [];
+  const server = http.createServer((_req, res) => res.writeHead(404).end());
+  server.on('upgrade', (req, socket) => {
+    const s = { token: new URL(req.url ?? '', 'ws://x').searchParams.get('access_token') ?? '', open: true };
+    sockets.push(s);
+    socket.on('close', () => (s.open = false));
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+  // like the join route, a new token on every answer
+  let n = 0;
+  const join = { status: 200, body: (id: string) => ({ room: { service: 'livekit', url: `ws://127.0.0.1:${port}`, token: `${id}-${++n}` }, closes_at: '2026-12-01T15:15:00Z' }) };
+  return { sockets, join, close: () => server.close() };
+}
+
+test('the call stays up while the person opens three other pages, and only leaving ends it', async ({ page }) => {
+  const lk = await holdingServer();
+  try {
+    await setUp(page, lk.join);
+    const errors = await open(page);
+    const r = region(page);
+    await expect(r).toHaveAttribute('data-phase', 'ready');
+    await r.getByRole('button', { name: 'Join the call' }).click();
+    const dock = page.locator('[data-call-dock]');
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    await expect.poll(() => lk.sockets.length).toBe(1);
+    const mount = await dock.locator('[data-call-live]').getAttribute('data-call-mount');
+    // three page changes: the call goes on in the small window, the same room, its one connection still open
+    for (const hash of ['#/page.home', '#/page.report?id=r1', '#/page.home']) {
+      await page.evaluate((h) => (window.location.hash = h), hash);
+      await expect(r).toHaveCount(0);
+      await expect(dock, 'CALL ENDED BY LEAVING ITS PAGE').toHaveAttribute('data-call-dock', 'mini');
+      await expect(dock.locator('[data-call-live]'), 'CALL DROPPED BY A PAGE CHANGE').toHaveAttribute('data-call-mount', mount!);
+    }
+    // back to the call: the page asks the join route again (a new token), and still shows the same call at full size
+    await dock.getByRole('button', { name: 'Back to the call' }).click();
+    await expect(r).toHaveAttribute('data-phase', 'in_call');
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    await expect(dock.locator('[data-call-live]'), 'CALL REJOINED WHEN ITS PAGE WAS OPENED AGAIN').toHaveAttribute('data-call-mount', mount!);
+    expect(lk.sockets.map((s) => s.open), 'CALL REJOINED WHEN ITS PAGE WAS OPENED AGAIN').toEqual([true]);
+    // leaving from the small window ends it: the dock goes, and the call page offers a new call (devices first)
+    await page.evaluate(() => (window.location.hash = '#/page.home'));
+    await expect(dock).toHaveAttribute('data-call-dock', 'mini');
+    await dock.getByRole('button', { name: 'Leave the call' }).click();
+    await expect(dock).toHaveCount(0);
+    await page.evaluate((h) => (window.location.hash = h), `#/${CALL_PAGE_ID}?id=o1&report=r1`);
+    await expect(r, 'CALL STILL UP AFTER LEAVING').toHaveAttribute('data-phase', /check|ready/);
+    await expect(dock).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    lk.close();
+  }
+});
+
+test("another session's call page never takes the call under way, and a page that fails to load keeps it", async ({ page }) => {
+  const lk = await holdingServer();
+  try {
+    await setUp(page, lk.join);
+    const errors = await open(page);
+    const r = region(page);
+    await expect(r).toHaveAttribute('data-phase', 'ready');
+    await r.getByRole('button', { name: 'Join the call' }).click();
+    const dock = page.locator('[data-call-dock]');
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    await expect.poll(() => lk.sockets.length).toBe(1);
+    const mount = await dock.locator('[data-call-live]').getAttribute('data-call-mount');
+    // straight to o2's call page (only the address's arguments change): o2 starts afresh, o1's call goes on small
+    await page.evaluate((h) => (window.location.hash = h), `#/${CALL_PAGE_ID}?id=o2&report=r2`);
+    await expect(r).toHaveAttribute('data-phase', /check|ready/);
+    await expect(dock, "ONE SESSION'S ROOM UNDER ANOTHER'S PAGE").toHaveAttribute('data-call-dock', 'mini');
+    await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-mount', mount!);
+    expect(lk.sockets.map((s) => s.token)).toEqual(['o1-1']);
+    await dock.getByRole('button', { name: 'Back to the call' }).click();
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toContain('id=o1');
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    // a page that fails to load (the app shows its error state) keeps the call
+    await page.route(`**/docs/${TENANT}/**`, (route) => route.fulfill({ status: 500, body: 'down' }));
+    await page.evaluate(() => (window.location.hash = '#/page.calendar'));
+    await expect(page.locator('.app[data-state="error"]')).toBeVisible();
+    await expect(dock.locator('[data-call-live]'), 'CALL ENDED BY A PAGE THAT FAILED TO LOAD').toHaveAttribute('data-call-mount', mount!);
+    await expect(dock).toHaveAttribute('data-call-dock', 'mini');
+    expect(lk.sockets.map((s) => s.open)).toEqual([true]);
+    expect(errors).toEqual([]);
+  } finally {
+    lk.close();
+  }
+});
+
+/** Puts stand-in cameras in the call's grid (the stand-in server sends none): `w` x `h` each, the own one first. */
+async function cameras(page: Page, sizes: [number, number][]) {
+  await page.locator('[data-call-dock] .vc-grid').evaluate((grid, sizes) => {
+    sizes.forEach(([w, h], i) => {
+      const v = document.createElement('video');
+      v.width = w;
+      v.height = h;
+      v.style.aspectRatio = `${w} / ${h}`;
+      if (i === 0) v.dataset.own = '';
+      grid.appendChild(v);
+    });
+  }, sizes);
+}
+
+/** Each bottom tab is the top element at its centre: nothing covers the navigation. */
+async function tabsFree(page: Page, message: string) {
+  const tabs = page.locator('.nav-bottom-tabs').getByRole('link');
+  await expect(tabs.first()).toBeVisible();
+  const covered = await tabs.evaluateAll((els) =>
+    els.filter((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !(top && el.contains(top));
+    }).length,
+  );
+  expect(covered, message).toBe(0);
+}
+
+/** The small window's buttons lie inside the screen and answer a click. */
+async function miniReachable(page: Page) {
+  const dock = page.locator('[data-call-dock]');
+  await expect(dock).toHaveAttribute('data-call-dock', 'mini');
+  const vh = page.viewportSize()!.height;
+  for (const name of ['Back to the call', 'Leave the call']) {
+    const b = (await dock.getByRole('button', { name }).boundingBox())!;
+    expect(b.y >= 0 && b.y + b.height <= vh, `CALL WINDOW BUTTON OFF THE SCREEN: ${name} at y ${Math.round(b.y)}`).toBe(true);
+  }
+}
+
+test('the small call window keeps its buttons on the screen with four cameras', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const lk = await holdingServer();
+  try {
+    await setUp(page, lk.join);
+    await open(page);
+    const r = region(page);
+    await r.getByRole('button', { name: 'Join the call' }).click();
+    await expect(page.locator('[data-call-dock]')).toHaveAttribute('data-call-dock', 'full');
+    await cameras(page, [[1280, 720], [1280, 720], [1280, 720], [1280, 720], [1280, 720]]);
+    await page.evaluate(() => (window.location.hash = '#/page.home'));
+    await miniReachable(page);
+    await page.locator('[data-call-dock]').getByRole('button', { name: 'Back to the call' }).click({ timeout: 5000 });
+    await expect(r).toHaveAttribute('data-phase', 'in_call');
+  } finally {
+    lk.close();
+  }
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 700 } });
+  test('the small call window leaves the bottom tabs free and keeps its buttons on the screen', async ({ page }) => {
+    const lk = await holdingServer();
+    try {
+      await setUp(page, lk.join);
+      await open(page);
+      const r = region(page);
+      await expect(r).toHaveAttribute('data-phase', 'ready');
+      await r.getByRole('button', { name: 'Join the call' }).click();
+      const dock = page.locator('[data-call-dock]');
+      await expect(dock).toHaveAttribute('data-call-dock', 'full');
+      // the own camera and one other person on a portrait phone
+      await cameras(page, [[1280, 720], [720, 1280]]);
+      await page.evaluate(() => (window.location.hash = '#/page.home'));
+      await miniReachable(page);
+      const tabs = page.locator('.nav-bottom-tabs').getByRole('link');
+      const box = (await dock.boundingBox())!;
+      for (const tab of await tabs.all()) {
+        const t = (await tab.boundingBox())!;
+        expect(box.y + box.height <= t.y || t.x + t.width <= box.x, 'CALL WINDOW OVER THE TABS').toBe(true);
+      }
+      await tabsFree(page, 'CALL WINDOW OVER THE TABS');
+      await tabs.nth(1).click({ timeout: 5000 });
+      await expect(dock).toHaveAttribute('data-call-dock', 'mini');
+      await dock.getByRole('button', { name: 'Back to the call' }).click({ timeout: 5000 });
+      await expect(r).toHaveAttribute('data-phase', 'in_call');
+    } finally {
+      lk.close();
+    }
+  });
+
+  for (const vp of [{ width: 375, height: 700 }, { width: 390, height: 844 }])
+    test(`the full-size call leaves the bottom tabs free at ${vp.width} x ${vp.height}`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      const lk = await holdingServer();
+      try {
+        await setUp(page, lk.join);
+        await open(page);
+        const r = region(page);
+        await r.getByRole('button', { name: 'Join the call' }).click();
+        await expect(page.locator('[data-call-dock]')).toHaveAttribute('data-call-dock', 'full');
+        await cameras(page, [[1280, 720], [720, 1280]]);
+        await tabsFree(page, 'FULL-SIZE CALL OVER THE TABS');
+        await page.locator('.nav-bottom-tabs').getByRole('link').nth(1).click({ timeout: 5000 });
+        await expect(page.locator('[data-call-dock]')).toHaveAttribute('data-call-dock', 'mini');
+      } finally {
+        lk.close();
+      }
+    });
+});

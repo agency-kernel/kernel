@@ -29,3 +29,52 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "SCREEN SHARE OFFERED WITHOUT THE ANIMATOR'S ANSWER"
+  # kvs-1: the call outlives page changes; only leaving ends it (k-call-shell).
+  - id: kvs-call-outlives-its-page
+    rule: kvs-1
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "    return () => callShell.setSlot(null);"
+    replace: "    return () => (callShell.setSlot(null), callShell.end());"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call -g "three other pages"
+    fails_with: "CALL ENDED BY LEAVING ITS PAGE"
+  - id: kvs-same-call-with-a-new-token
+    rule: kvs-1
+    file: spikes/s4-ui/web/src/blocks/video-call/shell.ts
+    search: "      if (call && call.key === next.key) return;"
+    replace: "      if (call && call.key === next.key && call.room.token === next.room.token) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-shell.test.ts
+    fails_with: "CALL REJOINED WHEN ITS PAGE WAS OPENED AGAIN"
+  - id: kvs-one-call-page-per-join
+    rule: kvs-1
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "  return <CallPage key={callKey(node.props, ctx)} node={node} ctx={ctx} />;"
+    replace: "  return <CallPage node={node} ctx={ctx} />;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call -g "never takes the call"
+    fails_with: "ONE SESSION'S ROOM UNDER ANOTHER'S PAGE"
+  - id: kvs-call-window-above-the-tabs
+    rule: kvs-2
+    file: spikes/s4-ui/web/src/blocks/video-call/styles.css
+    search: ".vc-dock[data-call-dock='mini'][data-pattern='bottom-tabs'] { --vc-mini-bottom: 140px; }"
+    replace: ".vc-dock[data-call-dock='mini'][data-pattern='none'] { --vc-mini-bottom: 140px; }"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call -g "bottom tabs free"
+    fails_with: "CALL WINDOW OVER THE TABS"
+  - id: kvs-call-window-fits-the-screen
+    rule: kvs-2
+    file: spikes/s4-ui/web/src/blocks/video-call/styles.css
+    search: "display: flex; flex-direction: column; max-height: calc(100vh - var(--vc-mini-bottom) - var(--space-4));"
+    replace: "display: flex; flex-direction: column;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call -g "four cameras"
+    fails_with: "CALL WINDOW BUTTON OFF THE SCREEN"
+  - id: kvs-tabs-over-the-full-call
+    rule: kvs-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: "bottom: 0; z-index: 16; /* over the call dock (15), under drawers (20) */"
+    replace: "bottom: 0;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call -g "full-size call leaves"
+    fails_with: "FULL-SIZE CALL OVER THE TABS"
