@@ -451,3 +451,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 03:15 | `approved/ksrc/lookup-adr/dc7d3c96737a` | 1 | landed | in a batch of 4; main is now 501d00d1cc5a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51226906332 |
 | 2026-12-23 03:15 | `approved/bok/config-publish-2/9daf897846fe` | 1 | landed | in a batch of 4; main is now 501d00d1cc5a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51226906332 |
 | 2026-12-23 03:15 | `approved/kmob/phone-app-signin-2/efcd480bff70` | 1 | landed | in a batch of 4; main is now 501d00d1cc5a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51226906332 |
+| 2026-12-23 03:15 | `approved/kmod/module-principal/2f10972c1a70` | 1 | landed | in a batch of 4; main is now 501d00d1cc5a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51226906332 |
