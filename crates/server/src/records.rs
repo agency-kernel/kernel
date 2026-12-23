@@ -34,6 +34,8 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/records/{entity}/export.csv", get(export))
         .route("/v1/records/{entity}/{id}", get(detail).patch(update))
         .route("/v1/records/{entity}/{id}/{command}", post(command))
+        .route("/v1/metrics/{entity}", get(metrics))
+        .route("/v1/metrics/{entity}/{id}", get(metric))
         .route("/v1/views/{entity}", get(views).post(save_view))
         .route(
             "/v1/views/{entity}/{id}",
@@ -109,6 +111,18 @@ const BROWSE_PARAMS: [&str; 8] = [
 ];
 /// `self=true`: only the caller's own records (G86 "my profile": those whose person attribute is the caller).
 const SELF: &str = "self";
+
+/// The fields of `by=a,b`.
+fn group_by(p: &BTreeMap<String, String>) -> Vec<String> {
+    p.get(COUNT_BY)
+        .map(|v| {
+            v.split(',')
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// `self=true` or `false` (absent: false); any other value is `field.wrong_type`.
 fn self_of(p: &BTreeMap<String, String>) -> Result<bool, Problem> {
@@ -260,18 +274,78 @@ async fn count(
     let mut q = browse_of(&s, b, &p, u32::MAX, &[COUNT_BY, COUNT_DISTINCT])?;
     q.count_only = true;
     // `by=a,b`: grouped counts in the same request (several KPI cards, one query).
-    q.group_by = p
-        .get(COUNT_BY)
-        .map(|v| {
-            v.split(',')
-                .filter(|x| !x.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    q.group_by = group_by(&p);
     q.distinct = p.get(COUNT_DISTINCT).filter(|v| !v.is_empty()).cloned();
     let page = s.kernel.browse(&c, &b.table, q).await?;
     Ok(Json(json!({ "total": page.total, "by": page.groups })))
+}
+
+/// The measures of an entity the caller may read (ADR 025), for a tile or a report to choose from; names in
+/// `?locale=`, as the metadata.
+async fn metrics(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let b = bp(&s, &e)?;
+    let lang = p.get(LOCALE).map(String::as_str);
+    let label = |k: &str| s.manifest.label_in(k, lang).unwrap_or(k).to_string();
+    let items: Vec<J> = s
+        .kernel
+        .metrics(&c, &b.table)
+        .await?
+        .iter()
+        .map(|d| {
+            let unit = b.list.measure.iter().find_map(|m| match m {
+                manifest::MeasureField::Span(x) if Some(&x.name) == d.of.as_ref() => {
+                    Some(x.unit.as_str())
+                }
+                _ => None,
+            });
+            json!({ "id": d.id, "label": label(&d.label), "measure": d.measure.as_str(), "of": d.of,
+                "unit": unit, "once_per": d.once_per, "time": d.time, "by": d.by })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+/// One measure's figure over the records the caller may see: the list's own search and filters narrow it, `by=a,b`
+/// cuts it by its declared fields.
+async fn metric(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path((e, id)): Path<(String, String)>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let b = bp(&s, &e)?;
+    let mut q = browse_of(&s, b, &p, u32::MAX, &[COUNT_BY])?;
+    q.group_by = group_by(&p);
+    let m = s.kernel.metric(&c, &b.table, &id, q).await?;
+    let figure = |f: &kernel::Figure| {
+        let mut j = record_json(&Record::from([("value".to_string(), f.value.clone())]));
+        if let (Some(part), Some(whole)) = (f.part, f.whole) {
+            (j["part"], j["whole"]) = (part.into(), whole.into());
+        }
+        j
+    };
+    let by: BTreeMap<&str, BTreeMap<&str, J>> = m
+        .groups
+        .iter()
+        .map(|(f, g)| {
+            (
+                f.as_str(),
+                g.iter().map(|(k, v)| (k.as_str(), figure(v))).collect(),
+            )
+        })
+        .collect();
+    let mut out = figure(&m.total);
+    (out["id"], out["by"]) = (id.into(), json!(by));
+    Ok(Json(out))
 }
 
 /// One CSV cell, always quoted. A cell a spreadsheet would read as a formula (`= + - @`, or a leading tab or

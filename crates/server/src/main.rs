@@ -108,9 +108,11 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
     .with_manifest(m)
     .roles_from_tenant_data()
     .unwrap_or_else(|e| panic!("kernel: {e}"));
-    // A schedule's fan-out filter that does not check against its table stops start-up, not a firing.
+    // A schedule's fan-out filter that does not check against its table stops start-up, not a firing; a
+    // measure's too, not a dashboard.
     kernel
         .check_fanout_filters()
+        .and_then(|()| kernel.check_metrics())
         .unwrap_or_else(|e| panic!("kernel: {e}"));
     let auth = auth(&kernel);
     Arc::new(AppState {

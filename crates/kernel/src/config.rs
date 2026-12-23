@@ -28,6 +28,8 @@ pub(crate) struct ConfigSource {
     /// The pack's modules (gap 4): which are on is the `modules.enabled` value.
     pub(crate) modules: modules::Modules,
     pub(crate) automations: automations::Declarations,
+    /// The pack's measures (`metrics.yaml`), each with its entity's table.
+    pub(crate) metrics: Vec<(String, manifest::MetricDecl)>,
 }
 
 /// Admin roles may publish policies and set tenant config.

@@ -1,0 +1,415 @@
+//! Measures (ADR 025): figures declared once, computed under the reader's own list access. A measure adds nothing to
+//! what a list reads: its records are the list's own (the reader's view, the tenant, the module switch, the typed
+//! filters), and a field it measures is read through the reader's masks, so a record or a value the reader cannot see
+//! never counts. Only the expression over those rows is new here.
+use std::collections::BTreeMap;
+
+use kernel_api::{PortResult, Reason, RequestCtx, Value};
+use manifest::{MeasureField, MeasureKind, MetricDecl};
+
+use crate::access::Residual;
+use crate::browse::Browse;
+use crate::catalog::{SqlType, Table};
+use crate::filter::{self, Compiled, Filter};
+use crate::query::{Binder, LabelMask, cond_col};
+use crate::{Kernel, KernelError};
+
+/// Decimals of an average, a median or a span; of a share.
+const PLACES: u8 = 2;
+const SHARE_PLACES: u8 = 4;
+
+/// A checked measure: what [`Browse::measure`] computes over the listed rows.
+#[derive(Debug, Clone)]
+pub struct Measure {
+    kind: MeasureKind,
+    of: Option<Of>,
+    once_per: Option<&'static str>,
+    /// Which records it covers, ANDed with the request's own filters.
+    pub(crate) filter: Option<Filter>,
+    /// A share's part.
+    pub(crate) part: Option<Filter>,
+}
+
+/// The number read from one row.
+#[derive(Debug, Clone, Copy)]
+enum Of {
+    Column(&'static str, SqlType),
+    Span {
+        from: &'static str,
+        to: &'static str,
+        /// Seconds in one unit; `None`: whole days between two dates.
+        seconds: Option<i64>,
+    },
+}
+
+/// One figure. `value` is an integer for a count or a sum of integers, else an exact decimal; null when there is
+/// nothing to average or to take a share of. A share keeps both its counts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Figure {
+    pub value: Value,
+    pub part: Option<i64>,
+    pub whole: Option<i64>,
+}
+
+/// A measure's figure over all its records, and per value of each field it is cut by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Measured {
+    pub total: Figure,
+    pub groups: BTreeMap<String, BTreeMap<String, Figure>>,
+}
+
+fn bad(d: &MetricDecl, at: &str) -> KernelError {
+    KernelError::Invalid(
+        Reason::new("metric.invalid")
+            .with("metric", d.id.as_str())
+            .with("at", at),
+    )
+}
+
+/// A filterable field of `t` of one of the types `ok` takes.
+fn filterable(t: &Table, f: &str, ok: impl Fn(SqlType) -> bool) -> Option<&'static str> {
+    t.column(f)
+        .filter(|c| t.list.filter.iter().any(|x| x == f) && ok(c.ty))
+        .map(|c| c.name)
+}
+
+fn id_or_text(ty: SqlType) -> bool {
+    matches!(ty, SqlType::Uuid | SqlType::Text)
+}
+
+/// A field a count may be cut by: a text, or a reference (its id is the category).
+pub(crate) fn groupable(t: &Table, f: &str) -> bool {
+    filterable(t, f, id_or_text).is_some_and(|c| {
+        t.column(c).is_some_and(|c| c.ty == SqlType::Text) || t.refs.contains_key(c)
+    })
+}
+
+impl Measure {
+    /// The declaration checked against its table: each part is there exactly when its kind takes it, and names a field
+    /// the list contract offers for it.
+    fn of_decl(t: &Table, d: &MetricDecl) -> Result<Measure, KernelError> {
+        use MeasureKind::*;
+        if let Some(at) = d.misfit() {
+            return Err(bad(d, at));
+        }
+        let of = match (d.measure, d.of.as_deref()) {
+            (_, None) | (Count | Share, _) => None,
+            (Distinct, Some(f)) => {
+                let c = filterable(t, f, id_or_text).ok_or_else(|| bad(d, "of"))?;
+                Some(Of::Column(c, SqlType::Text))
+            }
+            (Sum | Average | Median, Some(f)) => Some(measured(t, f).ok_or_else(|| bad(d, "of"))?),
+        };
+        let once_per = match d.once_per.as_deref() {
+            None => None,
+            Some(f) => Some(filterable(t, f, id_or_text).ok_or_else(|| bad(d, "once_per"))?),
+        };
+        let time = |ty| matches!(ty, SqlType::Timestamptz | SqlType::Date);
+        if d.time
+            .as_deref()
+            .is_some_and(|f| filterable(t, f, time).is_none())
+        {
+            return Err(bad(d, "time"));
+        }
+        if !d.by.iter().all(|f| groupable(t, f)) {
+            return Err(bad(d, "by"));
+        }
+        Ok(Measure {
+            kind: d.measure,
+            of,
+            once_per,
+            filter: d.filter.as_ref().map(filter::parse).transpose()?,
+            part: d.part.as_ref().map(filter::parse).transpose()?,
+        })
+    }
+
+    /// The fields it reads besides its filters: a reader of summaries needs each of them in the summary.
+    pub(crate) fn fields(&self) -> impl Iterator<Item = &str> {
+        let (a, b) = match self.of {
+            None => (None, None),
+            Some(Of::Column(c, _)) => (Some(c), None),
+            Some(Of::Span { from, to, .. }) => (Some(from), Some(to)),
+        };
+        [a, b, self.once_per].into_iter().flatten()
+    }
+
+    /// The figure of no record at all.
+    pub(crate) fn nothing(&self) -> Figure {
+        use MeasureKind::*;
+        let share = (self.kind == Share).then_some(0);
+        Figure {
+            value: match self.kind {
+                Count | Distinct => Value::Int(0),
+                Sum => match self.of {
+                    Some(Of::Column(_, SqlType::Int8)) => Value::Int(0),
+                    _ => Value::Decimal(format!("{:.*}", usize::from(self.places()), 0.0)),
+                },
+                Average | Median | Share => Value::Null,
+            },
+            part: share,
+            whole: share,
+        }
+    }
+
+    fn places(&self) -> u8 {
+        match (self.kind, self.of) {
+            (MeasureKind::Sum, Some(Of::Column(_, SqlType::Numeric(s)))) => s,
+            _ => PLACES,
+        }
+    }
+
+    /// A sum of an integer field is an integer; every other computed number is a decimal.
+    fn number(&self, s: String) -> Value {
+        match (self.kind, self.of) {
+            (MeasureKind::Sum, Some(Of::Column(_, SqlType::Int8))) => {
+                s.parse().map_or(Value::Decimal(s), Value::Int)
+            }
+            _ => Value::Decimal(s),
+        }
+    }
+
+    /// The select list over the rows of `t`: the number as text (null: nothing to compute), the part and the whole.
+    /// Every column is read as the reader may (`cond_col`): a value masked from them reads null and adds nothing.
+    pub(crate) fn select(
+        &self,
+        t: &Table,
+        masks: &[LabelMask],
+        part: Option<&Compiled>,
+        b: &mut Binder,
+    ) -> Result<String, KernelError> {
+        use MeasureKind::*;
+        const NO_SHARE: &str = "NULL::int8, NULL::int8";
+        let rows = match self.once_per {
+            None => "count(*)".to_string(),
+            Some(f) => format!(
+                "count(DISTINCT coalesce(({})::text, {}::text))",
+                cond_col(t, f, masks, b)?,
+                t.id_column
+            ),
+        };
+        let x = match self.of {
+            None => String::new(),
+            Some(Of::Column(c, _)) => cond_col(t, c, masks, b)?,
+            Some(Of::Span { from, to, seconds }) => {
+                let d = format!(
+                    "({} - {})",
+                    cond_col(t, to, masks, b)?,
+                    cond_col(t, from, masks, b)?
+                );
+                match seconds {
+                    Some(s) => format!("(extract(epoch FROM {d}) / {s})"),
+                    None => d,
+                }
+            }
+        };
+        let p = self.places();
+        Ok(match self.kind {
+            Count => format!("({rows})::text, {NO_SHARE}"),
+            Distinct => format!("count(DISTINCT {x})::text, {NO_SHARE}"),
+            Sum if matches!(self.of, Some(Of::Column(_, SqlType::Int8))) => {
+                format!("coalesce(sum({x}), 0)::text, {NO_SHARE}")
+            }
+            Sum => format!("round(coalesce(sum({x}), 0)::numeric, {p})::text, {NO_SHARE}"),
+            Average => format!("round(avg({x})::numeric, {p})::text, {NO_SHARE}"),
+            Median => format!(
+                "round((percentile_cont(0.5) WITHIN GROUP (ORDER BY ({x})::float8))::numeric, {p})::text, {NO_SHARE}"
+            ),
+            Share => {
+                let of = part
+                    .ok_or_else(|| KernelError::Config("share without its part".into()))?
+                    .render(b)?;
+                let part = format!("({rows} FILTER (WHERE {of}))");
+                format!(
+                    "round({part}::numeric / nullif({rows}, 0), {SHARE_PLACES})::text, {part}, ({rows})"
+                )
+            }
+        })
+    }
+
+    /// Reads what [`Measure::select`] selected, from column `at` on.
+    pub(crate) fn figure(&self, row: &tokio_postgres::Row, at: usize) -> Figure {
+        let v = row.get::<_, Option<String>>(at);
+        let value = match (self.kind, v) {
+            (MeasureKind::Count | MeasureKind::Distinct, Some(n)) => {
+                n.parse().map_or(Value::Null, Value::Int)
+            }
+            (_, Some(n)) => self.number(n),
+            (_, None) => Value::Null,
+        };
+        Figure {
+            value,
+            part: row.get(at + 1),
+            whole: row.get(at + 2),
+        }
+    }
+}
+
+/// The number `list.measure` offers under the name `f`.
+fn measured(t: &Table, f: &str) -> Option<Of> {
+    match t.list.measure.iter().find(|m| m.name() == f)? {
+        MeasureField::Field(n) => t.column(n).map(|c| Of::Column(c.name, c.ty)),
+        MeasureField::Span(s) => {
+            let (from, to) = (t.column(&s.from)?, t.column(&s.to)?);
+            Some(Of::Span {
+                from: from.name,
+                to: to.name,
+                seconds: (from.ty == SqlType::Timestamptz).then(|| s.unit.seconds()),
+            })
+        }
+    }
+}
+
+impl Kernel {
+    /// The pack's measures, each with its entity's table.
+    fn pack_metrics(&self) -> &[(String, MetricDecl)] {
+        self.config.as_ref().map_or(&[], |c| &c.metrics)
+    }
+
+    fn check_metric(&self, t: &Table, d: &MetricDecl) -> Result<Measure, KernelError> {
+        let m = Measure::of_decl(t, d)?;
+        let parts: Vec<Filter> = m.filter.iter().chain(&m.part).cloned().collect();
+        filter::check_all(t, &parts, &self.limits.filter)?;
+        Ok(m)
+    }
+
+    /// Every measure of the pack checks against its table (run once when the host starts, like the fan-out filters).
+    pub fn check_metrics(&self) -> Result<(), KernelError> {
+        for (table, d) in self.pack_metrics() {
+            self.check_metric(self.exposed(table)?, d)
+                .map_err(|e| KernelError::Config(format!("metric {}: {e}", d.id)))?;
+        }
+        Ok(())
+    }
+
+    /// The measures over `table` the caller may read: none when they may see none of its records.
+    pub async fn metrics(&self, ctx: &RequestCtx, table: &str) -> PortResult<Vec<MetricDecl>> {
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let t = self.exposed(table)?;
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            let v = self.read_view(&s, ctx, t)?;
+            if v.full == Residual::Never && !v.summary_only {
+                return Ok(vec![]);
+            }
+            Ok(self
+                .pack_metrics()
+                .iter()
+                .filter(|(of, _)| of == table)
+                .map(|(_, d)| d.clone())
+                .collect())
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// The figure of measure `id` over the records `b` asks for, cut by `b.group_by`. An unknown measure, one of
+    /// another entity and one whose records the caller may not see answer the same (`metric.unknown`).
+    pub async fn metric(
+        &self,
+        ctx: &RequestCtx,
+        table: &str,
+        id: &str,
+        mut b: Browse,
+    ) -> PortResult<Measured> {
+        let d = self
+            .metrics(ctx, table)
+            .await?
+            .into_iter()
+            .find(|d| d.id == id)
+            .ok_or_else(|| {
+                KernelError::Invalid(Reason::new("metric.unknown").with("metric", id))
+            })?;
+        if let Some(f) = b.group_by.iter().find(|f| !d.by.contains(f)) {
+            return Err(KernelError::Invalid(
+                Reason::new("metric.not_a_dimension")
+                    .with("metric", id)
+                    .with("field", f.as_str()),
+            )
+            .into());
+        }
+        let m = self.check_metric(self.exposed(table)?, &d)?;
+        let nothing = m.nothing();
+        b.count_only = true;
+        b.measure = Some(m);
+        let page = self.browse(ctx, table, b).await?;
+        Ok(page.measured.unwrap_or(Measured {
+            total: nothing,
+            groups: BTreeMap::new(),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::Catalog;
+
+    fn decl(over: serde_json::Value) -> MetricDecl {
+        let mut d = serde_json::json!({ "id": "m", "label": "l", "entity": "occurrence", "measure": "count" });
+        for (k, v) in over.as_object().unwrap() {
+            d[k] = v.clone();
+        }
+        serde_json::from_value(d).unwrap()
+    }
+
+    /// Each part of a declaration goes with its kind and names a field the list contract offers for it; anything else
+    /// names the part at fault.
+    #[test]
+    fn a_measure_names_only_fields_its_list_offers() {
+        let cat = Catalog::builtin();
+        let t = cat.table("occurrences").unwrap();
+        let part = serde_json::json!({ "field": "status", "op": "eq", "value": "done" });
+        for (over, at) in [
+            // a number field the blueprint does not offer to measure, and one that is not a number
+            (
+                serde_json::json!({ "measure": "sum", "of": "budget_other" }),
+                "of",
+            ),
+            (
+                serde_json::json!({ "measure": "average", "of": "status" }),
+                "of",
+            ),
+            (serde_json::json!({ "measure": "median" }), "of"),
+            (serde_json::json!({ "of": "duration_hours" }), "of"),
+            (
+                serde_json::json!({ "measure": "distinct", "of": "title" }),
+                "of",
+            ),
+            (serde_json::json!({ "once_per": "title" }), "once_per"),
+            (
+                serde_json::json!({ "measure": "sum", "of": "duration_hours", "once_per": "series_id" }),
+                "once_per",
+            ),
+            (serde_json::json!({ "measure": "share" }), "part"),
+            (serde_json::json!({ "part": part }), "part"),
+            (serde_json::json!({ "time": "ends_at" }), "time"),
+            (serde_json::json!({ "time": "status" }), "time"),
+            (serde_json::json!({ "by": ["title"] }), "by"),
+            (serde_json::json!({ "by": ["starts_at"] }), "by"),
+        ] {
+            match Measure::of_decl(t, &decl(over.clone())) {
+                Err(KernelError::Invalid(r)) => assert_eq!(
+                    (r.code.as_str(), r.params["at"].as_str()),
+                    ("metric.invalid", Some(at)),
+                    "{over}"
+                ),
+                other => panic!("{over} was accepted or failed otherwise: {other:?}"),
+            }
+        }
+    }
+
+    /// The pack's own measures all fit their tables (what `Kernel::check_metrics` refuses at start-up).
+    #[test]
+    fn the_packs_measures_fit_their_tables() {
+        let m = manifest::tutoring();
+        let cat = Catalog::from_manifest(m);
+        assert!(!m.metrics.is_empty());
+        for d in &m.metrics {
+            let t = cat.table(&m.blueprint(&d.entity).unwrap().table).unwrap();
+            let x = Measure::of_decl(t, d).unwrap_or_else(|e| panic!("{}: {e}", d.id));
+            let parts: Vec<Filter> = x.filter.iter().chain(&x.part).cloned().collect();
+            filter::check_all(t, &parts, &crate::Limits::declared().filter)
+                .unwrap_or_else(|e| panic!("{}: {e}", d.id));
+        }
+    }
+}

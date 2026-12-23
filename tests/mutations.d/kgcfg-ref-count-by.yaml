@@ -17,9 +17,9 @@ mutations:
   # Only a declared reference is groupable besides text: without that arm the grouping by unit is refused.
   - id: ref-count-by-allowed
     rule: kgcfg-rc-1
-    file: crates/kernel/src/browse.rs
-    search: "(c.ty == SqlType::Uuid && t.refs.contains_key(c.name))"
-    replace: "(c.ty == SqlType::Uuid && false)"
+    file: crates/kernel/src/metrics.rs
+    search: "== SqlType::Text) || t.refs.contains_key(c)"
+    replace: "== SqlType::Text) || (t.refs.contains_key(c) && false)"
     run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
     fails_with: "by unit \\(a reference is groupable\\)"
     needs: [db]

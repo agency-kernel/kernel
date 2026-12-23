@@ -26,6 +26,9 @@ reasons:
   - { code: field.too_large, status: 422, params: [field, max] }
   - { code: field.repeated_option, status: 422, params: [field, value] }
   - { code: list.not_filterable, status: 422, params: [field] }
+  - { code: metric.unknown, status: 422, params: [metric] }
+  - { code: metric.invalid, status: 422, params: [metric, at] }
+  - { code: metric.not_a_dimension, status: 422, params: [metric, field] }
   - { code: list.not_sortable, status: 422, params: [field] }
   - { code: list.no_search, status: 422, params: [entity] }
   - { code: list.no_audience, status: 422, params: [entity] }
