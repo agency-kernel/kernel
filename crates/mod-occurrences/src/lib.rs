@@ -10,6 +10,7 @@ pub mod checks;
 pub mod derived;
 pub mod groups;
 pub mod join;
+pub mod pairs;
 pub mod participants;
 pub mod periods;
 pub mod recurrence;

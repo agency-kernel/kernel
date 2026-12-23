@@ -381,3 +381,123 @@ mutations:
     run: cargo test -p server --all-features --test absence an_answer_carries_no_free_text_to_the_family
     fails_with: "absent_beneficiary takes a free text"
     needs: [db]
+
+  # Extending a pair (lessons pext-*). A taken slot leaves out its own date only.
+  - id: pair-extend-leaves-out-taken
+    rule: pext-1
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "            taken.insert(at);"
+    replace: "            taken.insert(usize::MAX);"
+    run: cargo test -p server --all-features --test pair_extend only_a_clash_on_the_same_slot_blocks_a_date
+    fails_with: "extends around a clash"
+    needs: [db]
+
+  # The pair's own write is checked first: an ended pair, and whoever may not change it, are refused.
+  - id: pair-extend-checks-the-pair
+    rule: pext-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "        self.records.dry_run(ctx, vec![write.clone()]).await?;"
+    replace: "        let _ = self.records.dry_run(ctx, vec![write.clone()]).await;"
+    run: cargo test -p server --all-features --test pair_extend a_refused_extension_changes_nothing
+    fails_with: "its pupil"
+    needs: [db]
+
+  # The pair is written with its sessions.
+  - id: pair-extend-writes-the-pair
+    rule: pext-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "        let mut writes = vec![write];"
+    replace: "        let mut writes = vec![write];\n        writes.clear();"
+    run: cargo test -p server --all-features --test pair_extend only_a_clash_on_the_same_slot_blocks_a_date
+    fails_with: "the pair's end follows its sessions"
+    needs: [db]
+
+  # Nothing the caller can see to extend: refused, instead of a pair whose end moved alone.
+  - id: pair-extend-needs-a-series
+    rule: pext-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "        if series.is_empty() {"
+    replace: "        if series.is_empty() && until_on == NaiveDate::MAX {"
+    run: cargo test -p server --all-features --test pair_extend a_refused_extension_changes_nothing
+    fails_with: "a pair without a series has nothing to extend"
+    needs: [db]
+
+  # An earlier day never shortens the pair's commitment...
+  - id: pair-extend-keeps-a-later-end
+    rule: pext-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "ends.is_some_and(|e| e < until_on)"
+    replace: "ends.is_some_and(|e| e != until_on)"
+    run: cargo test -p server --all-features --test pair_extend a_refused_extension_changes_nothing
+    fails_with: "an earlier day shortens nothing"
+    needs: [db]
+
+  # ... nor its series.
+  - id: pair-extend-keeps-a-later-series
+    rule: pext-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "s.until_on.is_some_and(|u| u < until_on)"
+    replace: "s.until_on.is_some_and(|u| u != until_on)"
+    run: cargo test -p server --all-features --test pair_extend a_refused_extension_changes_nothing
+    fails_with: "nor the series"
+    needs: [db]
+
+  # How many pairs one request takes is the agency's setting.
+  - id: pair-extend-max-pairs
+    rule: pext-3
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "i64::try_from(pairs.len()).unwrap_or(i64::MAX) > max"
+    replace: "i64::try_from(pairs.len()).unwrap_or(i64::MAX) > max.max(200)"
+    run: cargo test -p server --all-features --test pair_extend several_pairs_extend_each_on_its_own
+    fails_with: "one pair a request in agency A"
+    needs: [db]
+
+  # Another rule's refusal is not a taken slot.
+  - id: pair-extend-other-refusal
+    rule: pext-1
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "        if all.iter().any(|x| Some(x.code.as_str()) != self.overlap()) {"
+    replace: "        if all.is_empty() {"
+    run: cargo test -p server --all-features --test pair_extend what_is_not_a_clash_is_told
+    fails_with: "another refusal is told as a taken slot"
+    needs: [db]
+
+  # Dates past the series maximum refuse the extension.
+  - id: pair-extend-refuses-past-max
+    rule: pext-4
+    file: crates/mod-occurrences/src/series.rs
+    search: "        Ok((fresh, cut.then_some(max)))"
+    replace: "        Ok((fresh, (cut && max == 0).then_some(max)))"
+    run: cargo test -p server --all-features --test pair_extend what_is_not_a_clash_is_told
+    fails_with: "dates past the maximum are dropped in silence"
+    needs: [db]
+
+  # Sessions that stop at the period's end are told.
+  - id: pair-extend-tells-period-end
+    rule: pext-4
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "            if period.ends_on < until_on {"
+    replace: "            if period.ends_on > until_on {"
+    run: cargo test -p server --all-features --test pair_extend what_is_not_a_clash_is_told
+    fails_with: "sessions stop before the day asked in silence"
+    needs: [db]
+
+  # A series that ended is not extended.
+  - id: pair-extend-skips-ended-series
+    rule: pext-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "            q = q.filter(\"status\", Op::Eq, Value::Text(initial.to_string()));"
+    replace: "            let _ = initial;"
+    run: cargo test -p server --all-features --test pair_extend what_is_not_a_clash_is_told
+    fails_with: "an ended series runs on"
+    needs: [db]
+
+  # Of two requests at once, the one that lost starts again from what the other wrote.
+  - id: pair-extend-starts-again
+    rule: pext-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "const ROUNDS: usize = 3;"
+    replace: "const ROUNDS: usize = 1;"
+    run: cargo test -p server --all-features --test pair_extend a_split_series_and_two_requests_at_once_plan_each_date_once
+    fails_with: "both requests are answered"
+    needs: [db]

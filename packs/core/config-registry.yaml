@@ -91,6 +91,17 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.series.retro_edit_days
+  # Pairs one request may extend (`POST /v1/pairs/extend`): each is its own unit of work, run while the caller waits.
+  - key: series.extend_max_pairs
+    owner: mod-occurrences
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.series.extend_max_pairs
   # Occurrence kinds that are groups with children (a joint session): a series edit that changes the slot of one
   # moves it by the module's bound move command, so its children follow with their own guards and messages.
   - key: series.group_kinds

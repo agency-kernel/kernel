@@ -114,6 +114,7 @@ registry.help.report.section_due_days: "Jours après la fin d'une séance avant 
 registry.help.report.section_roles: "Rôles de participation qui rédigent leur propre partie d'un rapport de séance."
 registry.help.report.sections_read_max: "Le nombre maximal de participations lues pour ouvrir les parties d'un rapport."
 registry.help.series.closed_day_policy: "Si les séries sautent les jours fermés ou y placent quand même des séances."
+registry.help.series.extend_max_pairs: "Combien de binômes le personnel peut prolonger en une fois. Plafonné par la valeur de la plateforme."
 registry.help.series.group_kinds: "Types de séance qui contiennent des séances enfants. Modifier la série déplace aussi leurs enfants."
 registry.help.series.max_occurrences: "Le nombre maximal de séances qu'une série peut créer. Une série plus longue est refusée, pour qu'une erreur de dates ne remplisse pas le calendrier."
 registry.help.series.monthly_short_month: "Ce que fait une série mensuelle un jour qu'un mois n'a pas (le 31) : sauter ce mois ou prendre son dernier jour."

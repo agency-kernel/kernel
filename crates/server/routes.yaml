@@ -136,6 +136,27 @@ routes:
     probe_body: { until_on: "2027-06-30" }
     input:
       - { name: until_on, type: date, required: true, field: until_on }
+  # f-pair-extend (crates/server/src/pairs.rs): every series of a pair runs on to a later last day; a date whose slot is
+  # taken is left out and reported, the others are planned. The second takes several pairs (`ids`), each on its own.
+  - method: POST
+    path: "/v1/pairs/{id}/extend"
+    action: edit
+    entity: engagement
+    kind: write
+    preview: true
+    probe_body: { until_on: "2027-06-30" }
+    input:
+      - { name: until_on, type: date, required: true, field: commitment_ends_on }
+  - method: POST
+    path: "/v1/pairs/extend"
+    action: edit
+    entity: engagement
+    kind: write
+    preview: true
+    probe_body: { ids: ["00000000-0000-7000-8000-000000000001"], until_on: "2027-06-30" }
+    input:
+      - { name: ids, type: list, items: ref, required: true }
+      - { name: until_on, type: date, required: true, field: commitment_ends_on }
   - { method: GET, path: "/v1/periods", action: view, entity: period, kind: list }
   - method: POST
     path: "/v1/periods"

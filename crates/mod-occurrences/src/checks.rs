@@ -67,7 +67,7 @@ fn weekday(s: &str) -> Option<Weekday> {
     })
 }
 
-fn opt_date(r: &Record, f: &str) -> PortResult<Option<NaiveDate>> {
+pub(crate) fn opt_date(r: &Record, f: &str) -> PortResult<Option<NaiveDate>> {
     match r.get(f) {
         None | Some(Value::Null) => Ok(None),
         Some(_) => read::date(r, f).map(Some),
