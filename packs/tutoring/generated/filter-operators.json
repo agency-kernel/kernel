@@ -22,6 +22,13 @@
       "eq",
       "range"
     ],
+    "legacy_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "site_city": [
       "eq",
       "in",
@@ -254,6 +261,13 @@
       "is_not_empty"
     ],
     "activity_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "legacy_id": [
       "eq",
       "in",
       "not_in",
@@ -548,6 +562,13 @@
     "months_since_entry": [
       "eq",
       "range"
+    ],
+    "legacy_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "cohort": {
@@ -678,6 +699,13 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "legacy_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "availability": {
@@ -1374,6 +1402,57 @@
       "eq",
       "in",
       "not_in"
+    ]
+  },
+  "legacy_ref": {
+    "id": [
+      "in"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "old_id": [
+      "eq",
+      "in",
+      "not_in",
+      "contains"
+    ],
+    "source": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "person_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "pair_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "school_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "session_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "event_summary": {

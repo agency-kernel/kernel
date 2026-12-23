@@ -301,6 +301,8 @@ pub struct Table {
     pub create_copy: Vec<CreateCopy>,
     /// Fields a create sets to the caller (blueprint `create.as_caller`, G35): see `self_edit::as_caller`.
     pub create_as_caller: Vec<&'static str>,
+    /// Fields a create stamps from a tenant's setting (blueprint `create.from_settings`): see `config::stamp_settings`.
+    pub create_from_settings: Vec<(&'static str, String)>,
     /// Display template of this table's records where others reference them (`{field}` placeholders).
     pub display: Option<String>,
     /// Reference label columns of this table (H8), set by the kernel from the target's display.
@@ -658,6 +660,7 @@ fn internal(
         create_module_only: false,
         create_copy: vec![],
         create_as_caller: vec![],
+        create_from_settings: vec![],
         display: None,
         labels: vec![],
         internal: vec![],
@@ -1520,6 +1523,12 @@ impl Catalog {
                     .iter()
                     .flat_map(|c| &c.as_caller)
                     .map(|f| intern(f))
+                    .collect(),
+                create_from_settings: b
+                    .create
+                    .iter()
+                    .flat_map(|c| &c.from_settings)
+                    .map(|(f, k)| (intern(f), k.clone()))
                     .collect(),
                 // Validation guarantees `relation.field` of a declared relation.
                 create_copy: b

@@ -82,6 +82,7 @@ read_model:
   # order, each under the reader's own view of reference items, read with the list rows, nothing stored.
   # The teaching context's programme name (G-PCB-4), read under the reader's own view of programmes.
   lookups:
+    - { name: legacy_id, entity: legacy_ref, by: session_id, on: id, field: old_id, label: field.legacy_ref.old_id }
     - { name: programme_label, entity: programme, by: id, on: programme_id, label: field.occurrence.programme_label }
     # Its school's name (G61), read at query time under the reader's own view of units (no stored copy).
     - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.occurrence.site_label }
@@ -104,7 +105,7 @@ indexes:
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
   search: [title]
-  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, legacy_id]
   sort: [starts_at, title, status]
   default_sort: starts_at
   measure:

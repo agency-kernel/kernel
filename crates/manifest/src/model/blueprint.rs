@@ -765,6 +765,11 @@ pub struct UpdateDecl {
     /// so a unique index on the field never answers for another person's row (no 409 on a hidden record).
     #[serde(default)]
     pub as_caller: Vec<String>,
+    /// Create only: nullable text fields the kernel fills with the tenant's value of a declared text setting
+    /// (`source: legacy.source_name`), null when that is empty. Never in `fields`, so no client sends or changes one:
+    /// the row keeps the value of the day it was made.
+    #[serde(default)]
+    pub from_settings: BTreeMap<String, String>,
     /// Create only: one-to-one children a client may create with this record in one step, in the same unit of
     /// work (a school and its site profile). The create body may carry an object under the child's entity name;
     /// the kernel creates this record, then the child with `by` set to its id, each through the same create

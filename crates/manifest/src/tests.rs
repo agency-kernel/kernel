@@ -1311,6 +1311,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/legacy_ref.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -5282,6 +5287,52 @@ fn shorten_is_checked() {
         let e = r.expect_err(&format!("{case} loads")).to_string();
         assert!(e.contains(needle), "{case}: {e} does not mention {needle}");
     }
+}
+
+/// A field stamped from a setting (`create.from_settings`) is one no client writes, from a text setting of the tenant.
+#[test]
+fn from_settings_is_checked() {
+    const REF: &str = "packs/tutoring/blueprints/legacy_ref.yaml";
+    for (from, to) in [
+        (
+            "{ source: legacy.source_name }",
+            "{ nosuch: legacy.source_name }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ old_id: legacy.source_name }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ source: legacy.nosuch }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ source: person.surname_letters }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ source: series.closed_day_policy }",
+        ),
+        (
+            "create:\n  fields: [kind,",
+            "create:\n  fields: [source, kind,",
+        ),
+        (
+            "update:\n  fields: [kind,",
+            "update:\n  fields: [source, kind,",
+        ),
+    ] {
+        let e = tutoring_with(REF, from, to).expect_err(to).to_string();
+        assert!(e.contains("create.from_settings"), "{to}: {e}");
+    }
+    let e = tutoring_with(
+        REF,
+        "update:\n",
+        "update:\n  from_settings: { source: legacy.source_name }\n",
+    )
+    .expect_err("at update");
+    assert!(e.to_string().contains("at create only"), "{e}");
 }
 
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain

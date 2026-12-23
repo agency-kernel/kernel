@@ -172,6 +172,9 @@ read_model:
     # each counted once. Both reads are under the reader's own view: a membership the reader cannot see (a family's,
     # for a remote coordinator) counts nothing, nor does a child the reader cannot see.
     - { name: children_count, entity: individual, by: actor_id, on: actor_id, through: { entity: membership, by: actor_id, list: children }, label: field.individual.children_count }
+  # Their id in the agency's previous software (legacy_ref), for who reads those.
+  lookups:
+    - { name: legacy_id, entity: legacy_ref, by: person_id, on: id, field: old_id, label: field.legacy_ref.old_id }
   # The names of the subjects and levels (G-PCA-6): `[{id, label}]` in the list's order, each label under the reader's
   # own view of reference items (null for one they cannot see), read with the list rows, nothing stored.
   list_labels:
@@ -185,7 +188,7 @@ read_model:
     - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id]
   sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry]
   default_sort: last_name
 access:

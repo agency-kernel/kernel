@@ -1263,6 +1263,38 @@ fn blueprint(
             ));
         }
     }
+    if b.update
+        .as_ref()
+        .is_some_and(|u| !u.from_settings.is_empty())
+    {
+        return Err(err(
+            f,
+            "update.from_settings: a setting is stamped at create only".to_string(),
+        ));
+    }
+    for (c, n, k) in b
+        .create
+        .iter()
+        .flat_map(|c| c.from_settings.iter().map(move |(n, k)| (c, n, k)))
+    {
+        let closed = |u: &UpdateDecl| u.fields.as_ref().is_some_and(|v| !v.contains(n));
+        let text = b.field(n).is_some_and(|fd| {
+            fd.ty == FieldType::Text && fd.nullable && fd.rules == Default::default()
+        });
+        let setting = m.key(k).is_some_and(|d| {
+            d.ty == KeyType::Text
+                && d.scopes.contains(&Scope::Tenant)
+                && !d.scopes.contains(&Scope::OrgUnit)
+        });
+        if !text || !closed(c) || !b.update.as_ref().is_none_or(closed) || !setting {
+            return Err(err(
+                f,
+                format!(
+                    "create.from_settings {n}: a nullable text field without rules, in no create.fields or update.fields, from a tenant's text setting"
+                ),
+            ));
+        }
+    }
     if b.update.as_ref().is_some_and(|u| !u.copy.is_empty()) {
         return Err(err(
             f,

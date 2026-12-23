@@ -105,6 +105,14 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|c| &c.inputs)
         .filter_map(|i| i.choices.as_ref().map(|ch| ch.setting.as_str()))
         .collect();
+    // Named by a blueprint's `create.from_settings`, read by the kernel's create path.
+    let stamp_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| b.create.as_ref())
+        .flat_map(|c| c.from_settings.values())
+        .map(String::as_str)
+        .collect();
     // Named by a blueprint's `shorten`, read by the kernel's write path through `setting_in_str`.
     let shorten_keys: BTreeSet<&str> = m
         .blueprints
@@ -127,9 +135,11 @@ fn config_keys_are_declared_and_consumed() {
             let via_timer = offset_keys.contains(k.key.as_str()) && src.contains("offset_key");
             let via_weight = weight_keys.contains(k.key.as_str()) && src.contains("weight_key");
             let via_choices = choice_keys.contains(k.key.as_str()) && src.contains("ch.setting");
+            let via_stamp =
+                stamp_keys.contains(k.key.as_str()) && src.contains("&t.create_from_settings");
             let via_shorten = shorten_keys.contains(k.key.as_str()) && src.contains("&sh.values");
             assert!(
-                literal || via_timer || via_weight || via_choices || via_shorten,
+                literal || via_timer || via_weight || via_choices || via_shorten || via_stamp,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

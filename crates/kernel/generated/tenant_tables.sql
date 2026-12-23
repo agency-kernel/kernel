@@ -1101,6 +1101,27 @@ CREATE INDEX IF NOT EXISTS partners_kind_name ON partners (tenant_id, kind, name
 CREATE INDEX IF NOT EXISTS partners_sport ON partners (tenant_id, sport_id);
 SELECT kernel_protect('partners');
 
+CREATE TABLE IF NOT EXISTS legacy_refs (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('person', 'pair', 'school', 'session')),
+  old_id text NOT NULL,
+  source text,
+  person_id uuid,
+  pair_id uuid,
+  school_id uuid,
+  session_id uuid,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_old_id ON legacy_refs (tenant_id, kind, old_id);
+CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_person ON legacy_refs (tenant_id, person_id);
+CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_pair ON legacy_refs (tenant_id, pair_id);
+CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_school ON legacy_refs (tenant_id, school_id);
+CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_session ON legacy_refs (tenant_id, session_id);
+SELECT kernel_protect('legacy_refs');
+
 CREATE TABLE IF NOT EXISTS event_summaries (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -1465,6 +1486,16 @@ BEGIN
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS partners_code ON %I.partners (tenant_id, code)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS partners_kind_name ON %I.partners (tenant_id, kind, name)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS partners_sport ON %I.partners (tenant_id, sport_id)', s);
+  IF to_regclass(format('%I.legacy_refs', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.legacy_refs (LIKE public.legacy_refs INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.legacy_refs ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.legacy_refs', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_old_id ON %I.legacy_refs (tenant_id, kind, old_id)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_person ON %I.legacy_refs (tenant_id, person_id)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_pair ON %I.legacy_refs (tenant_id, pair_id)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_school ON %I.legacy_refs (tenant_id, school_id)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_session ON %I.legacy_refs (tenant_id, session_id)', s);
   IF to_regclass(format('%I.event_summaries', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.event_summaries (LIKE public.event_summaries INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.event_summaries ADD PRIMARY KEY (tenant_id, id)', s);
@@ -1482,7 +1513,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

@@ -19,6 +19,7 @@ keys:
   tenant.week_starts_on: { group: organisation, order: 20, risk: low, help: registry.help.tenant.week_starts_on }
   modules.enabled: { group: organisation, order: 30, risk: high, help: registry.help.modules.enabled }
   calendar.closed_days: { group: organisation, order: 40, risk: medium, help: registry.help.calendar.closed_days }
+  legacy.source_name: { group: organisation, order: 80, risk: low, help: registry.help.legacy.source_name }
   person.surname_short_modes: { group: organisation, order: 50, risk: medium, help: registry.help.person.surname_short_modes }
   person.surname_letters: { group: organisation, order: 60, risk: medium, help: registry.help.person.surname_letters }
   person.surname_mixed: { group: organisation, order: 70, risk: medium, help: registry.help.person.surname_mixed }
