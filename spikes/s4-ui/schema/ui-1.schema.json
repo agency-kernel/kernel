@@ -2163,6 +2163,15 @@
          "query"
         ],
         "additionalProperties": false
+       },
+       "contexts": {
+        "minItems": 1,
+        "maxItems": 5,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^[a-z][a-z0-9_]*$"
+        }
        }
       },
       "required": [
@@ -2571,6 +2580,10 @@
           "type": "string",
           "maxLength": 48,
           "is": "icon"
+         },
+         "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
          }
         },
         "required": [

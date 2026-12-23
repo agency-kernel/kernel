@@ -1,0 +1,426 @@
+//! What a person answers when they join (k-person-profile-fields, packs/tutoring/blueprints/individual.yaml), over HTTP
+//! on a real database: each answer taken from a list of the agency holds one item of its own list; a choice and its
+//! "Other" text exclude each other; the wished sites keep their order, at most three, none the writer cannot see; the
+//! situation's code stays beside its id when the item is renamed; and the second contact, a third person, is read by
+//! the person's own staff and the person, by nobody else.
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    /// Sites under one network; the coordinator manages the first only.
+    sites: Vec<Uuid>,
+    manager: String,
+    coordinator: String,
+    remote: String,
+    /// A manager of another agency.
+    other_manager: String,
+}
+
+async fn world() -> Option<W> {
+    let man = manifest::tutoring();
+    let db = TestDb::new().await?;
+    let (tenant, other) = (TenantId(Uuid::new_v4()), TenantId(Uuid::new_v4()));
+    let net = Uuid::new_v4();
+    let sites: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
+    db.add_tenant(tenant, true).await;
+    let mut org = vec![(net, None, "Network")];
+    for (site, name) in sites.iter().zip(["North", "South", "East", "West"]) {
+        org.push((*site, Some(net), name));
+    }
+    db.add_org_named(tenant, &org).await;
+    let (m, c, r, om) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    db.bootstrap_member(tenant, ActorId(m), net, "manager", &[net])
+        .await;
+    db.bootstrap_member(tenant, ActorId(c), sites[0], "coordinator", &[sites[0]])
+        .await;
+    db.bootstrap_member(tenant, ActorId(r), net, "remote_coordinator", &[net])
+        .await;
+    db.add_tenant(other, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other, &[(other_site, None)]).await;
+    db.bootstrap_member(other, ActorId(om), other_site, "manager", &[])
+        .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let kernel = Arc::new(
+        server::edge::widest_rates(man)
+            .into_iter()
+            .fold(db.kernel_on(clock.clone(), man), |k, (key, v)| {
+                k.with_platform_setting(key, v).unwrap()
+            }),
+    );
+    let s = Arc::new(AppState {
+        kernel,
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let token = |t, a| s.auth.issue(t, ActorId(a), 3600).unwrap();
+    let (manager, coordinator, remote) = (token(tenant, m), token(tenant, c), token(tenant, r));
+    let other_manager = token(other, om);
+    Some(W {
+        s,
+        db,
+        tenant,
+        sites,
+        manager,
+        coordinator,
+        remote,
+        other_manager,
+    })
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, tok: &str, body: Option<J>) -> (StatusCode, J) {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        let res = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+    async fn add(&self, tok: &str, entity: &str, body: J) -> String {
+        let (st, j) = self
+            .call("POST", &format!("/v1/records/{entity}"), tok, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{entity}: {j}");
+        j["id"].as_str().unwrap().to_string()
+    }
+    async fn item(&self, tok: &str, kind: &str, code: &str) -> String {
+        let body = json!({ "kind": kind, "code": code, "label": format!("Item {code}") });
+        self.add(tok, "ref_item", body).await
+    }
+    /// A tutor of the first site, made by `tok` with `answers`.
+    async fn join(&self, tok: &str, last: &str, answers: J) -> (StatusCode, J) {
+        let mut body = json!({ "site_id": self.sites[0], "first_name": "Tia", "last_name": last, "kind": "tutor" });
+        body.as_object_mut()
+            .unwrap()
+            .extend(answers.as_object().unwrap().clone());
+        self.call("POST", "/v1/records/individual", tok, Some(body))
+            .await
+    }
+    async fn get(&self, tok: &str, id: &str) -> J {
+        let (st, j) = self
+            .call("GET", &format!("/v1/records/individual/{id}"), tok, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j
+    }
+    async fn patch(&self, entity: &str, id: &str, body: J) -> (StatusCode, J) {
+        self.patch_as(&self.manager, entity, id, body).await
+    }
+    async fn patch_as(&self, tok: &str, entity: &str, id: &str, mut body: J) -> (StatusCode, J) {
+        let path = format!("/v1/records/{entity}/{id}");
+        let (_, cur) = self.call("GET", &path, &self.manager, None).await;
+        body["version"] = cur["version"].clone();
+        self.call("PATCH", &path, tok, Some(body)).await
+    }
+    /// The row of `last` in the list `tok` reads (labels are on list rows).
+    async fn row(&self, tok: &str, last: &str) -> J {
+        let (_, j) = self.call("GET", "/v1/records/individual", tok, None).await;
+        let rows = j["items"].as_array().unwrap();
+        rows.iter()
+            .find(|r| r["last_name"] == last)
+            .unwrap()
+            .clone()
+    }
+}
+
+/// Each list answer takes an item of its own list and of the writer's agency; an item of another list, another
+/// agency's and an id nobody holds answer alike. The partner and the club are partner records of their own kind.
+#[tokio::test]
+async fn each_answer_takes_one_item_of_its_own_list() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let level = w.item(&m, "level", "middle").await;
+    let partner = |kind: &'static str| json!({ "kind": kind, "name": format!("A {kind}") });
+    let firm = w.add(&m, "partner", partner("partner")).await;
+    let club = w.add(&m, "partner", partner("sport_club")).await;
+    let nobody = Uuid::new_v4().to_string();
+    let mut cases = vec![
+        ("partner_id", firm.clone(), club.clone(), nobody.clone()),
+        ("club_id", club, firm, nobody),
+    ];
+    for (field, kind) in [
+        ("situation_id", "situation"),
+        ("employer_id", "employer"),
+        ("sector_id", "sector"),
+        ("establishment_id", "establishment"),
+        ("curriculum_id", "curriculum"),
+        ("exit_reason_id", "exit_reason"),
+    ] {
+        let good = w.item(&m, kind, "one").await;
+        let theirs = w.item(&w.other_manager, kind, "one").await;
+        cases.push((field, good, level.clone(), theirs));
+    }
+    let mut all = json!({});
+    for (field, good, other_list, not_ours) in &cases {
+        for wrong in [other_list, not_ours] {
+            let (st, j) = w.join(&m, "Refused", json!({ *field: wrong })).await;
+            assert_eq!(
+                (st, &j["code"], &j["params"]["field"]),
+                (
+                    StatusCode::NOT_FOUND,
+                    &json!("field.ref_not_found"),
+                    &json!(field)
+                ),
+                "ITS OWN LIST only for {field}: {j}"
+            );
+        }
+        all[*field] = json!(good);
+    }
+    let (st, j) = w.join(&m, "Whole", all.clone()).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let read = w.get(&m, j["id"].as_str().unwrap()).await;
+    for (field, id) in all.as_object().unwrap() {
+        assert_eq!(&read[field], id, "{field} is kept");
+    }
+}
+
+/// A choice and its "Other" text exclude each other, on create and on a later edit of either.
+#[tokio::test]
+async fn a_choice_excludes_its_other_text() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    for (kind, id, other) in [
+        ("employer", "employer_id", "employer_other"),
+        ("establishment", "establishment_id", "establishment_other"),
+    ] {
+        let item = w.item(&m, kind, "one").await;
+        let refused = |(st, j): (StatusCode, J), what: &str| {
+            assert_eq!(
+                (st, &j["code"]),
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    &json!("individual.other_with_choice")
+                ),
+                "ONE OR THE OTHER for {kind}, {what}: {j}"
+            );
+        };
+        let both = json!({ id: item, other: "Another place" });
+        refused(w.join(&m, "Both", both).await, "on create");
+        let (st, j) = w.join(&m, "Free", json!({ other: "Another place" })).await;
+        assert_eq!(st, StatusCode::CREATED, "free text alone: {j}");
+        let who = j["id"].as_str().unwrap();
+        refused(
+            w.patch("individual", who, json!({ id: item })).await,
+            "a choice added to the text",
+        );
+        let swap = json!({ id: item, other: null });
+        let (st, j) = w.patch("individual", who, swap).await;
+        assert_eq!(st, StatusCode::OK, "the choice replaces the text: {j}");
+        refused(
+            w.patch("individual", who, json!({ other: "Again" })).await,
+            "a text added to the choice",
+        );
+    }
+}
+
+/// The wished sites keep the order given, at most three, each once. A coordinator names only sites they see: a site
+/// outside their reach answers like an id nobody holds.
+#[tokio::test]
+async fn wished_sites_are_ranked_at_most_three() {
+    let Some(w) = world().await else { return };
+    let (m, s) = (w.manager.clone(), w.sites.clone());
+    let wish = |ids: &[Uuid]| json!({ "wish_site_ids": ids });
+    let (st, j) = w.join(&m, "Ranked", wish(&[s[2], s[0], s[1]])).await;
+    assert_eq!(st, StatusCode::CREATED, "three wishes: {j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        w.get(&m, &id).await["wish_site_ids"],
+        json!([s[2], s[0], s[1]]),
+        "THE RANK is the order given"
+    );
+    let labels = w.row(&m, "Ranked").await["wish_site_labels"].clone();
+    assert_eq!(labels[0]["label"], json!("East"), "{labels}");
+    let (st, j) = w.patch("individual", &id, wish(&s)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("individual.too_many_wishes")
+        ),
+        "AT MOST THREE wishes: {j}"
+    );
+    let (st, j) = w.patch("individual", &id, wish(&[s[1], s[1]])).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "one site twice: {j}");
+    let by_site_staff = |site: Uuid| w.patch_as(&w.coordinator, "individual", &id, wish(&[site]));
+    let hidden = by_site_staff(s[3]).await;
+    let unknown = by_site_staff(Uuid::new_v4()).await;
+    assert_eq!(
+        (hidden.0, &hidden.1["code"]),
+        (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
+        "A SITE OUT OF REACH that the person does not hold: {}",
+        hidden.1
+    );
+    assert_eq!(hidden, unknown, "a site out of reach reads like no site");
+    // A site out of the writer's reach that the person already wished for stays, wherever it is put.
+    let reorder = |ids: &[Uuid]| w.patch_as(&w.coordinator, "individual", &id, wish(ids));
+    let (st, j) = reorder(&[s[0], s[2], s[1]]).await;
+    assert_eq!(st, StatusCode::OK, "A WISH ALREADY HELD stays: {j}");
+    assert_eq!(
+        w.get(&m, &id).await["wish_site_ids"],
+        json!([s[0], s[2], s[1]])
+    );
+    let (st, j) = reorder(&[s[0]]).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = reorder(&[s[0], s[1]]).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
+        "ONLY WHAT IT HOLDS NOW, not what it held: {j}"
+    );
+}
+
+/// The situation's code is kept beside its id and stays when the item is renamed, so a condition on the code holds;
+/// the label follows the new name. People are found by the answers given.
+#[tokio::test]
+async fn a_renamed_situation_keeps_its_code() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let student = w.item(&m, "situation", "student").await;
+    let (st, j) = w.join(&m, "Stu", json!({ "situation_id": student })).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let shown = |r: &J| (r["situation_code"].clone(), r["situation_label"].clone());
+    let before = w.row(&m, "Stu").await;
+    assert_eq!(shown(&before), (json!("student"), json!("Item student")));
+    let (st, j) = w
+        .patch(
+            "ref_item",
+            &student,
+            json!({ "label": "In higher education" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let after = w.row(&m, "Stu").await;
+    assert_eq!(
+        shown(&after),
+        (json!("student"), json!("In higher education")),
+        "THE CODE stays, the label follows"
+    );
+    let q = format!("/v1/records/individual?f.situation_id={student}");
+    let (st, j) = w.call("GET", &q, &m, None).await;
+    assert_eq!((st, &j["total"]), (StatusCode::OK, &json!(1)), "{j}");
+}
+
+/// The second contact is a third person: the staff of the person's site and the person read it; a remote coordinator,
+/// who reads the person and their other answers, reads null. The person reads no partner's name: partners are
+/// staff-only.
+#[tokio::test]
+async fn the_second_contact_is_read_by_own_staff_and_the_person() {
+    let Some(w) = world().await else { return };
+    let contact = [
+        ("second_contact_name", "Kim Second"),
+        ("second_contact_link", "Neighbour"),
+        ("second_contact_email", "kim@example.test"),
+        ("second_contact_phone", "+15550188"),
+    ];
+    let me = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(me), w.sites[0], "tutor", &[])
+        .await;
+    let firm = json!({ "kind": "partner", "name": "Firm" });
+    let firm = w.add(&w.manager, "partner", firm).await;
+    let mut answers = json!({ "actor_id": me, "employer_other": "The bakery", "partner_id": firm });
+    for (field, v) in contact {
+        answers[field] = json!(v);
+    }
+    let (st, j) = w.join(&w.manager, "Own", answers).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    let mine = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    for (field, v) in contact {
+        for (who, tok) in [("staff", &w.coordinator), ("the person", &mine)] {
+            assert_eq!(w.get(tok, &id).await[field], v, "{who} reads {field}");
+        }
+        assert_eq!(
+            w.get(&w.remote, &id).await[field],
+            J::Null,
+            "A THIRD PERSON shown to a remote coordinator: {field}"
+        );
+    }
+    let read = w.get(&w.remote, &id).await;
+    assert_eq!(read["employer_other"], "The bakery", "an ordinary answer");
+    assert_eq!(w.row(&w.manager, "Own").await["partner_label"], "Firm");
+    assert_eq!(
+        w.row(&mine, "Own").await["partner_label"],
+        J::Null,
+        "the person reads a partner's name"
+    );
+}
+
+/// Why a person left is for the staff of their site: a remote coordinator and the person read null, and a remote
+/// coordinator finds nobody by it.
+#[tokio::test]
+async fn an_exit_reason_is_for_the_staff_of_the_person_only() {
+    let Some(w) = world().await else { return };
+    let moved = w.item(&w.manager, "exit_reason", "moved").await;
+    let me = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(me), w.sites[0], "tutor", &[])
+        .await;
+    let answers = json!({ "actor_id": me, "exit_reason_id": moved });
+    let (st, j) = w.join(&w.manager, "Gone", answers).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    let mine = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let reason = |r: J| r["exit_reason_id"].clone();
+    assert_eq!(reason(w.get(&w.coordinator, &id).await), json!(moved));
+    for (who, tok) in [("a remote coordinator", &w.remote), ("the person", &mine)] {
+        assert_eq!(
+            reason(w.get(tok, &id).await),
+            J::Null,
+            "WHY THEY LEFT shown to {who}"
+        );
+    }
+    let q = format!("/v1/records/individual?f.exit_reason_id={moved}");
+    for (tok, n) in [(&w.coordinator, 1), (&w.remote, 0)] {
+        let (st, j) = w.call("GET", &q, tok, None).await;
+        assert_eq!((st, &j["total"]), (StatusCode::OK, &json!(n)), "{j}");
+    }
+}
+
+/// The engagement ends on the date agreed when there is one, else after its months; taking the date away gives the
+/// months back.
+#[tokio::test]
+async fn an_agreed_end_wins_over_the_months() {
+    let Some(w) = world().await else { return };
+    let months = json!({ "engagement_starts_on": "2026-09-15", "engagement_months": 6 });
+    let (st, j) = w.join(&w.manager, "Term", months).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    for (agreed, ends) in [(json!("2027-01-20"), "2027-01-20"), (J::Null, "2027-03-15")] {
+        let body = json!({ "engagement_custom_end_on": agreed });
+        let (st, j) = w.patch("individual", &id, body).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let read = w.get(&w.manager, &id).await;
+        assert_eq!(read["engagement_ends_on"], ends, "agreed {agreed}");
+    }
+}

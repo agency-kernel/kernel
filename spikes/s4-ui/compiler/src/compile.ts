@@ -672,7 +672,7 @@ export class Compiler {
     const items: DocNavItem[] = [];
     for (const it of nav.items ?? []) {
       if (!this.staticIf(it.show_if, `nav ${it.id}`)) continue;
-      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}), ...(it.place === 'footer' ? { place: 'footer' as const } : {}), ...(it.badge ? { badge: { query: it.badge.query, count: it.badge.count ?? 'total' } } : {}) });
+      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}), ...(it.place === 'footer' ? { place: 'footer' as const } : {}), ...(it.badge ? { badge: { query: it.badge.query, count: it.badge.count ?? 'total' } } : {}), ...(it.contexts ? { contexts: it.contexts } : {}) });
     }
     let shown = items;
     let more: DocNavItem[] = [];
@@ -707,7 +707,7 @@ export class Compiler {
       // the header's mode switch: its options are walked above (one whose route this principal may not open is gone);
       // sent only with two or more left and to a client that draws mode-switch@1
       ...(nav.mode_switch && (nav.mode_switch.options ?? []).length >= 2 && this.sel.client.blocks.includes('mode-switch@1')
-        ? { mode_switch: { label: nav.mode_switch.label, options: nav.mode_switch.options.map((o: any) => ({ label: o.label, route: o.route, ...(o.args ? { args: o.args } : {}), ...(o.icon ? { icon: o.icon } : {}) })) } }
+        ? { mode_switch: { label: nav.mode_switch.label, options: nav.mode_switch.options.map((o: any) => ({ label: o.label, route: o.route, ...(o.args ? { args: o.args } : {}), ...(o.icon ? { icon: o.icon } : {}), ...(o.id ? { id: o.id } : {}) })) } }
         : {}),
       // the inbox bell: walked above (a principal that may not read its query or open its route has none); sent to a
       // client that draws inbox@1, which reads the inbox read model the bell counts from

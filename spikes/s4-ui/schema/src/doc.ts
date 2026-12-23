@@ -24,11 +24,11 @@ export type DocNode =
  * at least two (else not sent). */
 /** The inbox bell as the document carries it: reached by this principal and drawn by this client (else not sent). */
 export type DocBell = { query: string; route: string; args?: Record<string, string>; label?: string };
-export type DocModeSwitch = { label: string; options: { label: string; route: string; args?: Record<string, string>; icon?: string }[] };
+export type DocModeSwitch = { label: string; options: { label: string; route: string; args?: Record<string, string>; icon?: string; id?: string }[] };
 /** A search source as the document carries it: label resolved, reached by this principal (else not sent). */
 export type DocSearchSource = { id: string; label: string; query: string; label_field: string; route: string; arg: string };
 export type DocNavBadge = { query: string; count: 'total' | 'unread' };
-export type DocNavItem = { id: string; label: string; icon: string; route?: string; args?: Record<string, string>; href?: string; group?: string; place?: 'footer'; badge?: DocNavBadge };
+export type DocNavItem = { id: string; label: string; icon: string; route?: string; args?: Record<string, string>; href?: string; group?: string; place?: 'footer'; badge?: DocNavBadge; contexts?: string[] };
 export type ScreenDoc = {
   format: 'screen/1';
   kind: 'screen';

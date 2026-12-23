@@ -161,6 +161,8 @@ reasons:
   - { code: individual.birth_date_out_of_range, status: 422 }
   - { code: individual.engagement_months_not_offered, status: 422 }
   - { code: individual.exit_before_entry, status: 422 }
+  - { code: individual.other_with_choice, status: 422 }
+  - { code: individual.too_many_wishes, status: 422 }
   - { code: individual.kind_locked_while_linked, status: 409 }
   - { code: individual.manager_not_staff, status: 422 }
   - { code: engagement.same_referent, status: 409, params: [command] }

@@ -1,0 +1,150 @@
+# Lane K-PPL, k-person-profile-fields: the answers a person gives when they join.
+format: mutations/1
+mutations:
+  - id: kppl-profile-list-situation
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: situation } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for situation_id"
+    needs: [db]
+
+  - id: kppl-profile-list-employer
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: employer } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for employer_id"
+    needs: [db]
+
+  - id: kppl-profile-list-sector
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: sector } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for sector_id"
+    needs: [db]
+
+  - id: kppl-profile-list-establishment
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: establishment } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for establishment_id"
+    needs: [db]
+
+  - id: kppl-profile-list-curriculum
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: curriculum } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for curriculum_id"
+    needs: [db]
+
+  - id: kppl-profile-list-partner
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: partner } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for partner_id"
+    needs: [db]
+
+  - id: kppl-profile-list-club
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: sport_club } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for club_id"
+    needs: [db]
+
+  - id: kppl-profile-other-employer
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: '"record.employer_id == null || record.employer_other == null"'
+    replace: '"true"'
+    run: cargo test -p server --all-features --test person_profile a_choice_excludes_its_other_text
+    fails_with: "ONE OR THE OTHER for employer"
+    needs: [db]
+
+  - id: kppl-profile-other-establishment
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: '"record.establishment_id == null || record.establishment_other == null"'
+    replace: '"true"'
+    run: cargo test -p server --all-features --test person_profile a_choice_excludes_its_other_text
+    fails_with: "ONE OR THE OTHER for establishment"
+    needs: [db]
+
+  - id: kppl-profile-three-wishes
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: 'size(record.wish_site_ids) <= 3'
+    replace: 'size(record.wish_site_ids) <= 9'
+    run: cargo test -p server --all-features --test person_profile wished_sites_are_ranked_at_most_three
+    fails_with: "AT MOST THREE wishes"
+    needs: [db]
+
+  # Out of the internal fields (and of the person's own view, which may only name internal ones), a remote coordinator reads the name of a third person.
+  - id: kppl-profile-second-contact
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id]\n  # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its\n  # `actor`. Never the notes or the exit reason, which stay with staff.\n  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone] }"
+    replace: "gender, profile_flags, exit_reason_id]\n  # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its\n  # `actor`. Never the notes or the exit reason, which stay with staff.\n  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }"
+    run: cargo test -p server --all-features --test person_profile the_second_contact_is_read_by_own_staff_and_the_person
+    fails_with: "A THIRD PERSON shown to a remote coordinator"
+    needs: [db]
+
+  - id: kppl-profile-list-exit-reason
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: exit_reason } }'
+    replace: ' }'
+    run: cargo test -p server --all-features --test person_profile each_answer_takes_one_item_of_its_own_list
+    fails_with: "ITS OWN LIST only for exit_reason_id"
+    needs: [db]
+
+  # Out of the internal fields, a remote coordinator reads why a person left.
+  - id: kppl-profile-exit-reason
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "second_contact_phone, exit_reason_id]"
+    replace: "second_contact_phone]"
+    run: cargo test -p server --all-features --test person_profile an_exit_reason_is_for_the_staff_of_the_person_only
+    fails_with: "WHY THEY LEFT"
+    needs: [db]
+
+  # In the guardian's view, a parent reads a third person's phone.
+  - id: kppl-profile-guardian-second-contact
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "  guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }"
+    replace: "  guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_phone] }"
+    run: cargo test -p server --all-features --test guardian_view a_parent_reads_their_childs_contacts_and_nothing_staff_only
+    fails_with: "NOT FOR A GUARDIAN: second_contact_phone"
+    needs: [db]
+
+  # A list keeps what the record holds, and nothing else out of the writer's reach.
+  - id: kppl-profile-held-wish
+    rule: ADR-035
+    file: crates/kernel/src/refs.rs
+    search: "ids.retain(|id| !kept.iter().any(|k| k.as_str() == Some(&id.to_string())));"
+    replace: "let _ = kept;"
+    run: cargo test -p server --all-features --test person_profile wished_sites_are_ranked_at_most_three
+    fails_with: "A WISH ALREADY HELD stays"
+    needs: [db]
+
+  - id: kppl-profile-only-held
+    rule: ADR-035
+    file: crates/kernel/src/refs.rs
+    search: "ids.retain(|id| !kept.iter().any(|k| k.as_str() == Some(&id.to_string())));"
+    replace: "if !kept.is_empty() { ids.clear(); }"
+    run: cargo test -p server --all-features --test person_profile wished_sites_are_ranked_at_most_three
+    fails_with: "A SITE OUT OF REACH that the person does not hold"
+    needs: [db]

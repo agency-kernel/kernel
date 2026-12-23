@@ -315,7 +315,8 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .collapsible > summary h3 { display: inline; margin: 0; }
 .mode-switch { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--color-surface-border); border-radius: var(--radius-md); overflow: hidden; }
 .mode-option { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); text-decoration: none; color: var(--color-text-default); }
-.mode-option[aria-current='page'] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); }
+/* G-PCC-PW11: the current mode, on its own route (page) and on its other pages (true) */
+.mode-option[aria-current] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); }
 
 /* G-UX-1, G37: a data block's loading and error states */
 .block-state { display: flex; align-items: center; gap: 8px; padding: 12px 0; color: var(--color-text-muted); }
