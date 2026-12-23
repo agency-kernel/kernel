@@ -1,0 +1,11 @@
+# Mutation checks of area `kmod-principal` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A module acts only as a principal the pack declares (lessons kmod-module-principal-1).
+  - id: module-principal-declared-only
+    rule: kmod-module-principal-1
+    file: crates/manifest/src/model/automations.rs
+    search: "        self.principal(id)\n            .map(|p| kernel_api::RequestCtx::principal(tenant, p.actor()))\n"
+    replace: "        Some(kernel_api::RequestCtx::principal(tenant, PrincipalDecl { id: id.into(), label: String::new() }.actor()))\n"
+    run: cargo test -p server --all-features --test matching a_module_acts_only_as_a_declared_principal
+    fails_with: "an undeclared principal"

@@ -97,6 +97,16 @@ impl RequestCtx {
             cause: Cause::User,
         }
     }
+    /// A declared principal of one tenant (`automations.yaml` `principals`): a flow cause, acting for itself. Build
+    /// it through the manifest (`Manifest::principal_ctx`), which refuses an id the pack does not declare.
+    pub fn principal(tenant: TenantId, actor: ActorId) -> Self {
+        Self {
+            tenant,
+            actor,
+            subject: actor,
+            cause: Cause::Flow,
+        }
+    }
     /// A system principal (timer, webhook, flow) of one tenant.
     pub fn system(tenant: TenantId, cause: Cause) -> Self {
         Self {

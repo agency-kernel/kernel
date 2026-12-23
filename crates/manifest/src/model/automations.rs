@@ -33,6 +33,28 @@ impl PrincipalDecl {
     pub fn role(&self) -> String {
         format!("{SYSTEM_ROLE_PREFIX}{}", self.id)
     }
+
+    /// Its actor id: stable across processes, derived from its id, never a user's (a custom, version 8 uuid). The
+    /// kernel's `automations::principal_actor` derives the same id (a server test holds the two equal).
+    pub fn actor(&self) -> kernel_api::ActorId {
+        let (hi, lo) = stable_hash(&format!("automation-principal:{}", self.id));
+        let raw = uuid::Uuid::from_u64_pair(hi, lo);
+        kernel_api::ActorId(uuid::Builder::from_custom_bytes(*raw.as_bytes()).into_uuid())
+    }
+}
+
+impl Manifest {
+    /// The request context of the declared principal `id` in `tenant`, for a module that must read as itself (a
+    /// matcher's compatibility rules read internal person fields the caller may not see). `None` for an id the
+    /// pack does not declare: a module never acts as an undeclared principal.
+    pub fn principal_ctx(
+        &self,
+        tenant: kernel_api::TenantId,
+        id: &str,
+    ) -> Option<kernel_api::RequestCtx> {
+        self.principal(id)
+            .map(|p| kernel_api::RequestCtx::principal(tenant, p.actor()))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
