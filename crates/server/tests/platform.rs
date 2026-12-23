@@ -1,0 +1,395 @@
+//! The platform operator's door over HTTP (ADR 029, `server::platform`): a local key set (RSA key made per run; no
+//! identity provider, nothing paid) signs tokens for the tenants' audience, the operators' and both. Every refusal
+//! comes after the positive case on the same data (GQ1).
+#![cfg(feature = "testkit")]
+
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use adapter_channels::CaptureChannels;
+use axum::Router;
+use axum::body::Body;
+use axum::http::Request;
+use axum::routing::get;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use http_body_util::BodyExt;
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use kernel::testkit::TestDb;
+use kernel::{Kernel, SystemClock};
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use rsa::pkcs1::EncodeRsaPrivateKey;
+use rsa::traits::PublicKeyParts;
+use rsa::{RsaPrivateKey, RsaPublicKey};
+use serde_json::{Value as J, json};
+use server::auth::{Auth, RedeemLimits, SignIn};
+use server::oidc::OidcConfig;
+use server::{AppState, Shared, app};
+use tower::ServiceExt;
+
+const ISS: &str = "https://id.example.test";
+const TENANTS: &str = "tenant-project";
+const OPERATORS: &str = "operator-project";
+
+static KEY: LazyLock<RsaPrivateKey> =
+    LazyLock::new(|| RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap());
+
+fn token(sub: &str, aud: J) -> String {
+    let mut h = Header::new(Algorithm::RS256);
+    h.kid = Some("k1".into());
+    let now = chrono::Utc::now().timestamp();
+    let c = json!({ "iss": ISS, "aud": aud, "sub": sub, "client_id": "c", "jti": Uuid::new_v4(), "iat": now, "exp": now + 300 });
+    let k = EncodingKey::from_rsa_der(KEY.to_pkcs1_der().unwrap().as_bytes());
+    jsonwebtoken::encode(&h, &c, &k).unwrap()
+}
+
+/// The provider's published keys, on a loopback address.
+async fn provider() -> String {
+    let p = RsaPublicKey::from(&*KEY);
+    let keys = json!({ "keys": [{ "kty": "RSA", "alg": "RS256", "kid": "k1",
+        "n": URL_SAFE_NO_PAD.encode(p.n().to_bytes_be()), "e": URL_SAFE_NO_PAD.encode(p.e().to_bytes_be()) }] })
+    .to_string();
+    let r = Router::new().route("/keys", get(move || async move { keys.clone() }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    base
+}
+
+fn sign_in(base: &str) -> SignIn {
+    let cfg = OidcConfig {
+        issuer: ISS.into(),
+        audience: TENANTS.into(),
+        jwks_url: format!("{base}/keys"),
+        cache: Duration::from_secs(600),
+        refetch: Duration::from_secs(30),
+        leeway_seconds: 30,
+        max_bytes: 65536,
+        fetch_timeout: Duration::from_secs(5),
+    };
+    let limits = RedeemLimits {
+        per_subject: 50,
+        per_address: 500,
+        keys_max: 10_000,
+    };
+    SignIn::new(cfg, format!("{base}/userinfo"), limits, None).unwrap()
+}
+
+struct W {
+    db: TestDb,
+    base: String,
+    tenant: TenantId,
+}
+
+/// One tenant whose admin is subject `staff-1`, and one operator, subject `op-1`.
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, false).await;
+    let (net, staff, account) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(tenant, &[(net, None)]).await;
+    let role = manifest::tutoring().pack_config["admin.roles"][0]
+        .as_str()
+        .unwrap();
+    db.bootstrap_member(tenant, ActorId(staff), net, role, &[net])
+        .await;
+    db.exec(&format!(
+        "INSERT INTO accounts (id, issuer, subject) VALUES ('{account}', '{ISS}', 'staff-1');
+         INSERT INTO account_links (tenant_id, id, account_id, actor_id) VALUES ('{}', '{}', '{account}', '{staff}');
+         INSERT INTO platform_operators (id, issuer, subject, email, role)
+           VALUES ('{}', '{ISS}', 'op-1', 'op-1@example.test', 'platform_admin')",
+        tenant.0,
+        Uuid::new_v4(),
+        Uuid::new_v4()
+    ))
+    .await;
+    Some(W {
+        db,
+        base: provider().await,
+        tenant,
+    })
+}
+
+impl W {
+    fn state(&self, auth: SignIn, kernel: impl FnOnce(Kernel) -> Kernel) -> Shared {
+        let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+        let clock: Arc<dyn Clock> = test_clock.clone();
+        let m = manifest::tutoring();
+        Arc::new(AppState {
+            kernel: Arc::new(kernel(self.db.kernel(clock.clone()))),
+            channels: Arc::new(CaptureChannels::new()),
+            clock,
+            manifest: m,
+            occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+            auth: Auth::Oidc(Box::new(auth)),
+            edge: Default::default(),
+            test_clock,
+        })
+    }
+
+    fn open(&self) -> Shared {
+        self.state(
+            sign_in(&self.base).with_operators(OPERATORS).unwrap(),
+            |k| k,
+        )
+    }
+
+    async fn call(&self, s: &Shared, method: &str, path: &str, tok: Option<&str>) -> (u16, J) {
+        let mut r = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("x-tenant", self.tenant.0.to_string())
+            .header("content-type", "application/json");
+        if let Some(t) = tok {
+            r = r.header("authorization", format!("Bearer {t}"));
+        }
+        let r = app(s.clone())
+            .oneshot(r.body(Body::from("{}")).unwrap())
+            .await
+            .unwrap();
+        let status = r.status().as_u16();
+        let b = r.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&b).unwrap_or(J::Null))
+    }
+}
+
+/// (method, path) of every entry of the registry's `section`, `{...}` filled with an id.
+fn declared(section: &str) -> Vec<(String, String)> {
+    let reg: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
+    let fill = |path: &str| -> String {
+        path.split('/')
+            .map(|p| match p.starts_with('{') {
+                true => "00000000-0000-7000-8000-000000000001",
+                false => p,
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    reg[section]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let path = r["path"].as_str().unwrap();
+            (r["method"].as_str().unwrap().to_string(), fill(path))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_operator_reads_who_they_are_and_the_operators() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let t = token("op-1", json!([OPERATORS]));
+    let (st, me) = w.call(&s, "GET", "/v1/platform/me", Some(&t)).await;
+    assert_eq!(st, 200, "{me}");
+    assert_eq!(
+        (&me["email"], &me["role"], &me["can"]),
+        (
+            &json!("op-1@example.test"),
+            &json!("platform_admin"),
+            &json!({ "Operators": ["view"] })
+        )
+    );
+    let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
+    assert_eq!(st, 200, "{l}");
+    assert_eq!(l["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        (&l["items"][0]["id"], &l["items"][0]["you"]),
+        (&me["id"], &json!(true))
+    );
+    // The provider's word is not enough: a subject of the operator project that is no listed operator is refused.
+    for sub in ["staff-1", "op-2"] {
+        let (st, b) = w
+            .call(
+                &s,
+                "GET",
+                "/v1/platform/me",
+                Some(&token(sub, json!([OPERATORS]))),
+            )
+            .await;
+        assert_eq!(
+            (st, &b["code"]),
+            (403, &json!("platform.not_operator")),
+            "{sub}"
+        );
+    }
+    w.db.drop_db().await;
+}
+
+/// The tenant's admin, on every platform route the registry declares: refused, with the tenant's token and with one
+/// that names both audiences.
+#[tokio::test]
+async fn a_tenant_token_opens_no_platform_route() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let staff = token("staff-1", json!([TENANTS]));
+    let (st, b) = w.call(&s, "GET", "/v1/settings", Some(&staff)).await;
+    assert_eq!(st, 200, "the tenant's admin reads their settings: {b}");
+    let routes = declared("platform");
+    assert!(routes.len() >= 2, "{routes:?}");
+    for (m, p) in routes {
+        assert_eq!(
+            w.call(&s, &m, &p, None).await.0,
+            401,
+            "{m} {p} without a token"
+        );
+        let (st, b) = w
+            .call(&s, &m, &p, Some(&token("op-1", json!(TENANTS))))
+            .await;
+        assert_eq!(
+            (st, &b["code"]),
+            (401, &json!("auth.invalid_token")),
+            "PLATFORM ROUTE OPEN to a tenant token: {m} {p}"
+        );
+        let both = token("op-1", json!([OPERATORS, TENANTS]));
+        let (st, b) = w.call(&s, &m, &p, Some(&both)).await;
+        assert_eq!(
+            (st, &b["code"]),
+            (401, &json!("auth.invalid_token")),
+            "PLATFORM ROUTE OPEN to a token of both audiences: {m} {p}"
+        );
+        // A third application at the same provider: the operators' audience is required, not only the tenants' refused.
+        let other = token("op-1", json!(["another-project"]));
+        let (st, b) = w.call(&s, &m, &p, Some(&other)).await;
+        assert_eq!(
+            (st, &b["code"]),
+            (401, &json!("auth.invalid_token")),
+            "PLATFORM ROUTE OPEN to another application's token: {m} {p}"
+        );
+    }
+    w.db.drop_db().await;
+}
+
+/// The reverse: an operator's token, and one naming both audiences, on every kernel resource route of a tenant and a
+/// records route, for the subject that is the tenant's admin.
+#[tokio::test]
+async fn an_operator_token_opens_no_tenant_route() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let mut routes = declared("kernel");
+    routes.push(("GET".into(), "/v1/occurrences".into()));
+    let staff = token("staff-1", json!([TENANTS]));
+    let (st, _) = w.call(&s, "GET", "/v1/occurrences", Some(&staff)).await;
+    assert_eq!(st, 200, "the tenant's admin reads");
+    for (m, p) in routes {
+        for aud in [json!([OPERATORS]), json!(OPERATORS)] {
+            let (st, b) = w.call(&s, &m, &p, Some(&token("staff-1", aud))).await;
+            assert_eq!(
+                (st, &b["code"]),
+                (401, &json!("auth.invalid_token")),
+                "TENANT ROUTE OPEN to an operator token: {m} {p}"
+            );
+        }
+        let both = token("staff-1", json!([TENANTS, OPERATORS]));
+        let (st, b) = w.call(&s, &m, &p, Some(&both)).await;
+        assert_eq!(
+            (st, &b["code"]),
+            (401, &json!("auth.invalid_token")),
+            "TENANT ROUTE OPEN to a token of both audiences: {m} {p}"
+        );
+    }
+    w.db.drop_db().await;
+}
+
+#[tokio::test]
+async fn without_an_operator_audience_there_is_no_platform_route() {
+    let Some(w) = world().await else { return };
+    let s = w.state(sign_in(&w.base), |k| k);
+    for (m, p) in declared("platform") {
+        for t in [
+            token("op-1", json!([OPERATORS])),
+            token("op-1", json!([TENANTS])),
+        ] {
+            let (st, b) = w.call(&s, &m, &p, Some(&t)).await;
+            assert_eq!(
+                (st, &b["code"]),
+                (404, &json!("route.not_found")),
+                "{m} {p}"
+            );
+        }
+    }
+    w.db.drop_db().await;
+}
+
+/// Operators are held to the platform's edge limits; the tenants' requests are counted apart.
+#[tokio::test]
+async fn an_operator_is_rate_limited_apart_from_the_tenants() {
+    let Some(w) = world().await else { return };
+    let s = w.state(sign_in(&w.base).with_operators(OPERATORS).unwrap(), |k| {
+        k.with_platform_setting("edge.read_burst", json!(2))
+            .unwrap()
+            .with_platform_setting("edge.read_per_minute", json!(1))
+            .unwrap()
+    });
+    let t = token("op-1", json!([OPERATORS]));
+    for _ in 0..2 {
+        assert_eq!(w.call(&s, "GET", "/v1/platform/me", Some(&t)).await.0, 200);
+    }
+    let (st, b) = w.call(&s, "GET", "/v1/platform/me", Some(&t)).await;
+    assert_eq!(
+        (st, &b["code"]),
+        (429, &json!("edge.rate_limited")),
+        "OPERATOR REQUESTS NOT LIMITED"
+    );
+    let staff = token("staff-1", json!([TENANTS]));
+    assert_eq!(w.call(&s, "GET", "/v1/settings", Some(&staff)).await.0, 200);
+    w.db.drop_db().await;
+}
+
+#[test]
+fn equal_operator_and_tenant_audiences_stop_start_up() {
+    let s = || sign_in("http://127.0.0.1:9");
+    assert!(s().with_operators(OPERATORS).is_ok());
+    for same in [TENANTS.to_string(), format!(" {TENANTS} ")] {
+        let e = s().with_operators(&same).err();
+        assert!(
+            e.is_some_and(|e| e.contains("AP_OIDC_OPERATOR_AUDIENCE equals")),
+            "EQUAL AUDIENCES ACCEPTED: {same:?}"
+        );
+    }
+    assert!(s().with_operators("  ").is_err(), "a blank audience");
+}
+
+/// The same check on the server process: the api role reads both variables and stops before it listens.
+#[test]
+fn the_api_role_does_not_start_with_equal_audiences() {
+    use std::io::{BufRead, BufReader};
+    let first = |operators: &str| -> String {
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_server"))
+            .env("AP_ROLE", "api")
+            .env("LISTEN", "127.0.0.1:0")
+            .env("AP_ORIGIN_HEADER", "x-edge-origin")
+            .env(
+                "AP_ORIGIN_SECRET",
+                "test-only-origin-secret-0123456789abcdef",
+            )
+            .env("AP_CLIENT_ADDRESS_HEADER", "cf-connecting-ip")
+            // Nothing listens there: start-up reaches the listener without a database.
+            .env("DATABASE_URL", "postgres://u:p@127.0.0.1:9/none")
+            .env("AP_OIDC_ISSUER", ISS)
+            .env("AP_OIDC_AUDIENCE", TENANTS)
+            .env("AP_OIDC_OPERATOR_AUDIENCE", operators)
+            .env("AP_OIDC_JWKS_URL", "http://127.0.0.1:9/keys")
+            .env("AP_OIDC_USERINFO_URL", "http://127.0.0.1:9/userinfo")
+            .env_remove("AP_PACKS_PATH")
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        // It either listens or says why not, and stops: the first of the two ends the read.
+        let line = BufReader::new(child.stderr.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .find(|l| l.contains("listening on") || l.contains("AP_OIDC_OPERATOR_AUDIENCE"));
+        let _ = child.kill();
+        let _ = child.wait();
+        line.unwrap_or_default()
+    };
+    assert!(first(OPERATORS).contains("listening on"));
+    let said = first(TENANTS);
+    assert!(
+        said.contains("AP_OIDC_OPERATOR_AUDIENCE equals"),
+        "THE API STARTED with equal audiences: {said:?}"
+    );
+}

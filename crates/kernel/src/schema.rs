@@ -106,8 +106,10 @@ pub fn migration_sql(c: &Catalog) -> String {
          -- Every tenant table: tenant_id first in the key and in every index, RLS forced with the fail-closed policy.\n\
          -- Not a migration: a schema change is a new migration that brings a migrated database to this schema.\n\n",
     );
-    // Platform data the kernel itself owns (not a tenant table): sign-in accounts.
+    // Platform data the kernel itself owns (not tenant tables): sign-in accounts, the platform's operators.
     out.push_str(crate::identity::ACCOUNTS_SQL);
+    out.push('\n');
+    out.push_str(crate::platform::OPERATORS_SQL);
     out.push('\n');
     for t in c.tables() {
         create_table(t, &mut out);

@@ -39,6 +39,7 @@ mod modules;
 mod org_scope;
 pub mod pack_upgrade;
 pub mod placement;
+pub mod platform;
 mod policies;
 mod principal;
 mod query;
