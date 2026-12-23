@@ -38,6 +38,16 @@ mutations:
     fails_with: "ADR 031: a port wrote a field outside the update fields"
   # A file column no longer a kernel-set value: the port's write of the metadata is refused, so no file can be
   # stored at all (the update builder takes only labels and stamps).
+  # A port's values no longer checked against the writer's field masks (review of files-2, kgap #97): a writer
+  # with edit but not view_internal sets an internal file field.
+  - id: kgap-files-port-values-are-masked
+    rule: kgap-files-2-1
+    file: crates/kernel/src/records.rs
+    search: "        let mut touched = crate::masks::update_touches(t, &fields_all);"
+    replace: "        let mut touched = crate::masks::update_touches(t, &fields);"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_field_is_written_only_by_a_port_through_the_record_update
+    fails_with: "ADR 031: a file field written by a writer it is masked for"
   - id: kgap-files-file-column-is-kernel-set
     rule: kgap-files-2-1
     file: crates/kernel/src/query.rs

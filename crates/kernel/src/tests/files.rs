@@ -96,6 +96,46 @@ async fn a_file_field_is_written_only_by_a_port_through_the_record_update() {
         ),
         other => panic!("ADR 031: a port wrote a field outside the update fields: {other:?}"),
     }
+    // A writer with edit but not view_internal (a tenant policy lets remote coordinators change partners): the
+    // internal file field is refused as hidden, as a written internal field is, and the row stays as it was.
+    let set = format!(
+        "{}\n@id(\"probe-remote-coordinators-edit-partners\")\npermit (principal in Role::\"remote_coordinator\", \
+         action == Action::\"edit\", resource is Partner)\nwhen {{ resource.tenant == principal.tenant }};\n",
+        manifest::tutoring().policies
+    );
+    // Only an admin whose one membership manages every unit publishes: the network coordinator, seated at the
+    // network.
+    let net = Uuid::new_v4();
+    admin
+        .execute(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) \
+             VALUES ($1, $2, $3, $4, 'coordinator', $5)",
+            &[
+                &a.id.0,
+                &Uuid::new_v4(),
+                &net,
+                &a.org.net,
+                &serde_json::json!([a.org.net.to_string()]),
+            ],
+        )
+        .await
+        .expect("seat");
+    let publisher = db
+        .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
+        .roles_from_tenant_data()
+        .expect("roles from tenant data");
+    publisher
+        .publish_policies(&ctx(a.id, net), &set)
+        .await
+        .expect("a network coordinator publishes");
+    let remote = person(a.id, "remote_coordinator");
+    let before = version_of(&admin, "partners", id).await;
+    let wall = "ADR 031: a file field written by a writer it is masked for";
+    match write(remote, file.clone()).await {
+        Err(KernelError::Refused(r)) => assert_eq!(r.code, "field.hidden", "{wall}"),
+        other => panic!("{wall}: {other:?}"),
+    }
+    assert_eq!(version_of(&admin, "partners", id).await, before, "{wall}");
     let rec = write(manager, file.clone())
         .await
         .expect("the manager's port write");
