@@ -48,6 +48,9 @@ precedence and the same load checks as targeted config.
   and read-only states hold in every variant; an entry adds its own transitions and read-only states, may change
   the initial state, and may declare its own `derived` status. Every state is reachable in some variant, and no
   entry declares a transition out of a state it never reaches.
+- A command moves a state (`from`, `to`), except a module's own step on a blueprint without a lifecycle: a
+  `module_only` command with neither `from` nor `to` writes only its `fields` and `set`, with every other check of
+  a command (cause, subject, masks, guards, locks, edit, trail). The onboarding step dates are written so (ADR 032).
 - The `by` fields are fixed at creation: an update or a command naming one is refused (`field.immutable`). A
   record's variant is chosen from them (or their defaults) on every write; a value no variant fits is 422
   `lifecycle.no_variant`.

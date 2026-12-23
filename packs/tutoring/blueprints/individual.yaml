@@ -85,9 +85,18 @@ indexes:
   - { name: individuals_tenant_kind, columns: [tenant_id, kind, last_name] }
   - { name: individuals_actor, columns: [tenant_id, actor_id] }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes, level_id, profile_flags, support_kind, programme_id]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, notes, level_id, profile_flags, support_kind, programme_id]
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes, level_id, profile_flags, support_kind, programme_id]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, notes, level_id, profile_flags, support_kind, programme_id]
+# The onboarding step dates (ADR 032) are the onboarding module's to write, through its route: a step is done in
+# one unit of work with its fields, by whom the step allows (an acceptance only by the person), never set alone by
+# a generic create or update. The command moves no state (the blueprint has none).
+commands:
+  onboarding_step:
+    label: command.individual.onboarding_step
+    by: [user]
+    module_only: true
+    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether

@@ -1329,12 +1329,36 @@ fn blueprint(
                 format!("command {name}: reason {code} is not declared"),
             ));
         }
-        if b.lifecycle.is_none()
-            || !states.contains(c.to.as_str())
-            || c.from.iter().any(|s| !states.contains(s.as_str()))
-            || c.by.is_empty()
-        {
-            return Err(err(f, format!("command {name}: unknown state or no cause")));
+        match &c.to {
+            // A command that moves no state: a module's own step on a record without a lifecycle, writing only its
+            // `fields` and `set` (so it does write something).
+            None => {
+                let why = if b.lifecycle.is_some() {
+                    Some("on a blueprint with a lifecycle, a command gives `from` and `to`")
+                } else if !c.from.is_empty() {
+                    Some("`from` needs `to`")
+                } else if !c.module_only {
+                    Some("a command without `to` is module_only")
+                } else if c.fields.is_empty() && c.set.is_empty() {
+                    Some("a command without `to` writes `fields` or `set`")
+                } else if c.by.is_empty() {
+                    Some("no cause")
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    return Err(err(f, format!("command {name}: {why}")));
+                }
+            }
+            Some(to) => {
+                if b.lifecycle.is_none()
+                    || !states.contains(to.as_str())
+                    || c.from.iter().any(|s| !states.contains(s.as_str()))
+                    || c.by.is_empty()
+                {
+                    return Err(err(f, format!("command {name}: unknown state or no cause")));
+                }
+            }
         }
         match (&c.subject_field, c.subject_only) {
             (Some(sf), _) => {
@@ -2926,14 +2950,12 @@ fn hidden_run(b: &Blueprint, a: &crate::model::AutomationDecl) -> Result<(), Str
             }
         }
         Trigger::StateEntered { states, .. } => {
-            match b
-                .commands
-                .iter()
-                .find(|(_, c)| states.contains(&c.to) && sets_internal(c))
-            {
-                Some((name, c)) => Err(format!(
-                    "state_entered {} is entered by {name}, which may set an internal field",
-                    c.to
+            match b.commands.iter().find_map(|(name, c)| {
+                let to = c.to.as_ref().filter(|to| states.contains(to))?;
+                sets_internal(c).then_some((name, to))
+            }) {
+                Some((name, to)) => Err(format!(
+                    "state_entered {to} is entered by {name}, which may set an internal field"
                 )),
                 None => Ok(()),
             }

@@ -108,7 +108,7 @@ fn reachable<'a>(b: &'a Blueprint, lc: &'a Lifecycle) -> BTreeSet<&'a str> {
                 b.commands
                     .values()
                     .filter(|c| c.from.iter().any(|x| x == s))
-                    .map(|c| c.to.as_str()),
+                    .filter_map(|c| c.to.as_deref()),
             );
         for n in next {
             if seen.insert(n) {

@@ -233,8 +233,8 @@ fn tutoring_commands_declare_inputs_guards_and_set() {
     );
     let mv = &occ_move();
     assert_eq!(
-        (mv.from.as_slice(), mv.to.as_str()),
-        (&["planned".to_string()][..], "planned")
+        (mv.from.as_slice(), mv.to.as_deref()),
+        (&["planned".to_string()][..], Some("planned"))
     );
     assert_eq!(mv.guards.len(), 3);
     assert_eq!(mv.set["starts_at"], "inputs.starts_at");
@@ -6788,8 +6788,8 @@ fn form_rules_follow_what_the_blueprint_says() {
         (
             PERSON,
             &programme,
-            "support_kind, programme_id]\n# The linked",
-            "support_kind]\n# The linked",
+            "support_kind, programme_id]\n# The onboarding step dates",
+            "support_kind]\n# The onboarding step dates",
             "programme_id never changes after creation",
         ),
     ] {
@@ -6856,4 +6856,65 @@ fn a_form_rule_covers_no_file_field() {
         );
     }
     load("fields: [notes], visible: \"record.agreement != null\"").expect("follows a file");
+}
+const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
+
+/// A command that moves no state (k-command-no-lifecycle): only a module's, on a blueprint without a lifecycle,
+/// writing its fields or `set`. The person's onboarding step dates are written only through it (ADR 032).
+#[test]
+fn a_command_without_a_state_is_a_modules_on_a_blueprint_without_a_lifecycle() {
+    let m = tutoring();
+    let b = m.blueprint("individual").expect("individual");
+    let step = &b.commands["onboarding_step"];
+    assert_eq!((step.to.as_deref(), step.from.len()), (None, 0));
+    assert!(step.module_only);
+    // The step dates are the command's, never a generic create's or update's.
+    let generic = |l: Option<&Vec<String>>| {
+        l.into_iter()
+            .flatten()
+            .any(|f| f.ends_with("_on") && step.fields.contains(f))
+    };
+    assert!(
+        !generic(b.create.as_ref().and_then(|c| c.fields.as_ref())),
+        "a step date is a create field"
+    );
+    assert!(
+        !generic(b.update.as_ref().and_then(|u| u.fields.as_ref())),
+        "a step date is an update field"
+    );
+
+    let cmd = "    module_only: true\n";
+    refused(
+        INDIVIDUAL,
+        cmd,
+        "",
+        "command onboarding_step: a command without `to` is module_only",
+    );
+    let from = "    by: [user]\n    module_only: true\n";
+    refused(
+        INDIVIDUAL,
+        from,
+        "    by: [user]\n    from: [active]\n    module_only: true\n",
+        "command onboarding_step: `from` needs `to`",
+    );
+    let fields = "    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]\n";
+    refused(
+        INDIVIDUAL,
+        fields,
+        "",
+        "command onboarding_step: a command without `to` writes `fields` or `set`",
+    );
+    refused(
+        INDIVIDUAL,
+        "    by: [user]\n    module_only",
+        "    by: []\n    module_only",
+        "command onboarding_step: no cause",
+    );
+    // A blueprint with a lifecycle moves a state with every command.
+    refused(
+        "packs/tutoring/blueprints/availability.yaml",
+        "from: [active], to: archived, by: [user] }",
+        "from: [active], to: archived, by: [user] }\n  stamp: { label: command.availability.archive, by: [user], module_only: true, fields: [kind] }",
+        "command stamp: on a blueprint with a lifecycle, a command gives `from` and `to`",
+    );
 }

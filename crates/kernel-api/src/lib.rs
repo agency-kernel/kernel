@@ -420,7 +420,8 @@ pub trait Records: Send + Sync {
     /// Runs a command declared in the entity's blueprint (a named transition, for example `sign`): checks its
     /// cause, its `subject_only` rule, its declared inputs, its guards, the field locks and the edit access, moves
     /// the lifecycle and sets `fields` and the command's declared `set` fields. `inputs` are kept in the trail.
-    /// `fields` with any field of its own must carry `version` like an update; a bare transition may.
+    /// `fields` with any field of its own must carry `version` like an update; a bare transition may. A command
+    /// without `to` (a module's, on a record without a lifecycle) moves no state and sets only its fields and `set`.
     fn command(
         &self,
         ctx: &RequestCtx,

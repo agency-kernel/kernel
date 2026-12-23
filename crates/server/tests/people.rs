@@ -30,6 +30,8 @@ struct W {
     coord_a: String,
     /// A remote coordinator: plans remote sessions across sites, reads the whole directory.
     remote: String,
+    /// The remote coordinator's user id.
+    remote_actor: Uuid,
     /// A manager of another agency, and a site of that agency.
     other_manager: String,
     other_site: Uuid,
@@ -131,6 +133,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         manager,
         coord_a,
         remote,
+        remote_actor: rc,
         other_manager,
         other_site,
         tenant,
@@ -1003,6 +1006,119 @@ async fn profile_flags_are_internal_for_a_remote_coordinator() {
     );
 }
 
+/// Runs the onboarding module's step command on person `id`, as the module does (the kernel port, in the caller's
+/// name), setting `dates`; answers the person as the edge reads it.
+async fn step(
+    w: &W,
+    who: &kernel_api::RequestCtx,
+    id: &str,
+    dates: &[(&str, &str)],
+) -> Result<J, kernel_api::PortError> {
+    use kernel_api::{Record, RecordId, Records, Value};
+    let id = RecordId(Uuid::parse_str(id).unwrap());
+    let cur = Records::get(&*w.s.kernel, who, "individuals", id).await?;
+    let mut fields = Record::from([("version".to_string(), cur["version"].clone())]);
+    for (f, d) in dates {
+        fields.insert(f.to_string(), Value::Date(d.parse().unwrap()));
+    }
+    w.s.kernel
+        .command(
+            who,
+            "individuals",
+            id,
+            "onboarding_step",
+            Record::new(),
+            fields,
+        )
+        .await?;
+    let manager = w.manager.clone();
+    Ok(w.get(&manager, &id.0.to_string()).await.1)
+}
+
+/// The onboarding step dates (ADR 032, k-command-no-lifecycle): no generic create, update or command edge writes
+/// them; the module's command does, a command that moves no state on a person, with the person's edit access and
+/// only its own fields.
+#[tokio::test]
+async fn the_onboarding_step_dates_are_written_only_by_the_modules_command() {
+    let Some(w) = world().await else { return };
+    let person =
+        json!({ "site_id": w.site_a, "first_name": "Ada", "last_name": "Step", "kind": "tutor" });
+    let (st, p) = w
+        .call(
+            "POST",
+            "/v1/records/individual",
+            &w.manager,
+            Some(person.clone()),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{p}");
+    let id = p["id"].as_str().unwrap().to_string();
+    let wall = "ADR 032: a step date written by a generic edge";
+    let mut dated = person.clone();
+    dated["info_meeting_on"] = json!("2026-09-02");
+    let (st, j) = w
+        .call("POST", "/v1/records/individual", &w.manager, Some(dated))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{wall}: {j}");
+    let patch = json!({ "version": p["version"], "info_meeting_on": "2026-09-02" });
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{id}"),
+            &w.manager,
+            Some(patch),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{wall}: {j}");
+    let cmd = json!({ "fields": { "version": p["version"], "info_meeting_on": "2026-09-02" } });
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/individual/{id}/onboarding_step"),
+            &w.manager,
+            Some(cmd),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("command.unknown")),
+        "{wall}: {j}"
+    );
+    assert_eq!(
+        w.get(&w.manager, &id).await.1["onboarding_steps"],
+        json!(0),
+        "{wall}"
+    );
+
+    // The module's command: a person's own fields only, by whoever may edit the person.
+    let notes = step(&w, &w.admin, &id, &[("entered_on", "2026-09-01")]).await;
+    match notes {
+        Err(kernel_api::PortError::Invalid(r)) => {
+            assert_eq!(r.code, "command.field_not_allowed", "{r:?}")
+        }
+        other => panic!("a step wrote a field that is not a step's: {other:?}"),
+    }
+    let remote = kernel_api::RequestCtx::user(w.tenant, ActorId(w.remote_actor));
+    let by_reader = step(&w, &remote, &id, &[("info_meeting_on", "2026-09-02")]).await;
+    assert!(
+        matches!(by_reader, Err(kernel_api::PortError::Forbidden)),
+        "ADR 032: a step done by a reader without edit: {by_reader:?}"
+    );
+    let j = step(&w, &w.admin, &id, &[("info_meeting_on", "2026-09-02")])
+        .await
+        .expect("a step");
+    assert_eq!(
+        (&j["info_meeting_on"], &j["onboarding_steps"]),
+        (&json!("2026-09-02"), &json!(1)),
+        "{j}"
+    );
+    // The row says who could run the step (through the module's route): an editor yes, a reader no.
+    let wall = "a command that moves no state is flagged as for no state";
+    assert_eq!(j["_can"]["onboarding_step"], json!(true), "{wall}: {j}");
+    let (_, r) = w.get(&w.remote, &id).await;
+    assert_eq!(r["_can"]["onboarding_step"], json!(false), "{r}");
+}
+
 /// The people profile (D1, G22, G23, G70, G71): a person's profile fields, with contact fields and notes masked by
 /// audience (staff who look after the person read them, a remote coordinator reads null), the computed engagement
 /// end and onboarding steps, the profile rules (name length on create and on change, birth date range, engagement
@@ -1026,12 +1142,23 @@ async fn the_people_profile_masks_contacts_and_holds_its_rules() {
         "email": "nora@example.org", "phone": "+15550101", "address_line": "1 Main Street", "postal_code": "75001",
         "city": "Springfield", "department": "75", "notes": "Prefers mornings", "exit_reason": "Moved away",
         "modes": ["in_person", "remote"], "volunteer_roles": ["teacher"],
-        "entered_on": "2026-09-01", "engagement_starts_on": "2026-09-15", "engagement_months": 6, "hours_target": 40,
-        "info_meeting_on": "2026-09-02", "rules_accepted_on": "2026-09-03"
+        "entered_on": "2026-09-01", "engagement_starts_on": "2026-09-15", "engagement_months": 6, "hours_target": 40
     }))
     .await;
     assert_eq!(st, StatusCode::CREATED, "{p}");
     let id = p["id"].as_str().unwrap().to_string();
+    // Two onboarding steps done, through the module's command (ADR 032).
+    let p = step(
+        &w,
+        &w.admin,
+        &id,
+        &[
+            ("info_meeting_on", "2026-09-02"),
+            ("rules_accepted_on", "2026-09-03"),
+        ],
+    )
+    .await
+    .expect("two steps");
     // Computed by the database from the record's own fields.
     assert_eq!(
         (
