@@ -538,7 +538,51 @@ async fn an_agency_with_two_top_units_takes_no_request() {
         Err("identity.not_member".into()),
         "two top units: no request"
     );
+    // nor a screen: the terms of an agency that would refuse the request are not shown (k-signup-screen part B)
+    assert_eq!(
+        w.k.signup_status(w.a.id, ISS, "sub-1")
+            .await
+            .map(|s| s.terms_version)
+            .map_err(code),
+        Err("identity.not_member".into()),
+        "two top units: no sign-up screen"
+    );
     assert_eq!(w.one("SELECT count(*) FROM signups").await, 0);
+}
+
+#[tokio::test]
+async fn the_sign_up_screen_reads_a_request_of_the_same_issuer_and_subject_only() {
+    let Some(w) = world().await else { return };
+    w.open(w.a.id).await;
+    let id = w
+        .request(w.a.id, "sub-1", Some("t@example.test"), name("T"))
+        .await
+        .unwrap();
+    let open = |iss: &'static str, sub: &'static str| {
+        let w = &w;
+        async move {
+            w.k.signup_status(w.a.id, iss, sub)
+                .await
+                .map(|s| s.open_request)
+                .map_err(code)
+        }
+    };
+    assert_eq!(
+        open(ISS, "sub-1").await,
+        Ok(Some(id)),
+        "the requester's own request"
+    );
+    // the same subject at another provider is another person
+    assert_eq!(
+        open("https://other-idp.example.test", "sub-1").await,
+        Ok(None),
+        "another issuer: no request"
+    );
+    assert_eq!(
+        open(ISS, "sub-2").await,
+        Ok(None),
+        "another subject: no request"
+    );
 }
 
 #[tokio::test]

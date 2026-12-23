@@ -13,6 +13,10 @@
 //!   current one (config `identity.terms_version`), else `identity.signup_terms_outdated`, and the kernel stamps
 //!   `terms_accepted_at`. An agency with no terms version takes no requests (`identity.not_member`): a request is never
 //!   filed without a consent to a known text. The consent is never updatable.
+//! - [`Kernel::signup_status`] answers the screen a requester sees before and after asking (k-signup-screen): the
+//!   agency's current terms version and the subject's own open request, if any. It closes exactly like a request
+//!   (`identity.not_member` for an agency that does not exist, takes no sign-ups, has no single top unit or no terms
+//!   version; `identity.already_linked` for a subject linked there) and says nothing else about the agency.
 //! - [`Kernel::accept_signup`] runs the table's one module-only command as the caller (their access rules, the
 //!   lifecycle: an open request only), then checks the chosen person exactly as an invitation's, without a unit
 //!   (`check_invitee`: every membership in one membership's reach of the caller, a tenant-wide admin only by one, nobody
@@ -20,8 +24,8 @@
 //!   leaves the request open, no link and no account. Accepting gives no more than an invitation the same
 //!   coordinator could send to the request's email.
 use kernel_api::{
-    ActorId, Cause, ConfigKey, PortError, PortResult, Reason, Record, RecordId, RequestCtx,
-    TenantId, Value,
+    ActorId, Cause, ConfigKey, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId,
+    RequestCtx, TenantId, Value,
 };
 use uuid::Uuid;
 
@@ -54,6 +58,14 @@ pub(crate) const SELF_SIGNUP: ConfigKey = ConfigKey("identity.self_signup");
 /// The agency's top org units: those with no ancestor but themself in the closure (one only takes requests).
 pub(crate) const TOP_UNITS: &str = "SELECT descendant FROM org_closure WHERE tenant_id = $1 \
      GROUP BY descendant HAVING count(*) = 1";
+
+/// The screen's answer before and after asking to join (`Kernel::signup_status`): the agency's current terms version
+/// (what the requester consents to) and the id of the subject's own open request, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignupStatus {
+    pub terms_version: String,
+    pub open_request: Option<Uuid>,
+}
 
 impl Kernel {
     /// Checks the sign-up contract when the pack has the table (a pack without it takes no sign-ups): the kernel's
@@ -191,6 +203,85 @@ impl Kernel {
                     uuid_of(&rec, t.id_column)
                         .map(RecordId)
                         .ok_or_else(|| KernelError::Db("a request without id".into()))
+                }
+                .await
+            })
+        }
+        .await;
+        match r {
+            Err(KernelError::UnknownTenant) => Err(closed()),
+            r => r,
+        }
+    }
+
+    /// What a subject may know before and after asking to join `tenant`: the agency's terms version and their own
+    /// open request. Read as the identity callback in a unit that keeps nothing; closes like [`Self::request_signup`].
+    pub async fn signup_status(
+        &self,
+        tenant: TenantId,
+        issuer: &str,
+        subject: &str,
+    ) -> Result<SignupStatus, KernelError> {
+        if issuer.trim().is_empty() || subject.trim().is_empty() {
+            return Err(refusal("identity.unknown_account"));
+        }
+        let closed = || refusal("identity.not_member");
+        let Some(t) = self.catalog.table(SIGNUP_TABLE).filter(|t| t.exposed) else {
+            return Err(closed());
+        };
+        let existing = self.account_of(issuer, subject).await?;
+        let sys = RequestCtx::system(tenant, Cause::Webhook);
+        let r = async {
+            unit!(self, &sys, false, |s| {
+                async {
+                    let takes = self.setting_in(&s.tx, tenant, SELF_SIGNUP).await?;
+                    if takes.as_bool() != Some(true) {
+                        return Err(closed());
+                    }
+                    let tops =
+                        s.tx.query(&Built {
+                            sql: TOP_UNITS.to_string(),
+                            params: vec![Param::Uuid(tenant.0)],
+                        })
+                        .await?;
+                    if tops.len() != 1 {
+                        return Err(closed());
+                    }
+                    let terms = self.setting_in(&s.tx, tenant, TERMS_VERSION).await?;
+                    let version = match terms.as_str().map(str::trim) {
+                        Some(v) if !v.is_empty() => v,
+                        _ => return Err(closed()),
+                    };
+                    let linked = self.linked_in(&s.tx, tenant, existing).await?;
+                    if linked {
+                        return Err(refusal("identity.already_linked"));
+                    }
+                    let text = |v: &str| Value::Text(v.to_string());
+                    let mut q = ListQuery::default()
+                        .filter("issuer", Op::Eq, text(issuer))
+                        .filter("subject", Op::Eq, text(subject))
+                        .limit(1);
+                    // Open: still in the lifecycle's first state (the pack names it; an answered one has left it).
+                    if let Some(l) = &t.lifecycle {
+                        q = q.filter(&l.field, Op::Eq, text(&l.initial));
+                    }
+                    let rows =
+                        s.tx.query(&query::select_list(
+                            t,
+                            tenant,
+                            &q,
+                            &Residual::Always,
+                            self.limits.list,
+                        )?)
+                        .await?;
+                    let open = match rows.first() {
+                        Some(r) => uuid_of(&db::decode(t, r)?, t.id_column),
+                        None => None,
+                    };
+                    Ok(SignupStatus {
+                        terms_version: version.to_string(),
+                        open_request: open,
+                    })
                 }
                 .await
             })

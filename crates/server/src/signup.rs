@@ -5,6 +5,9 @@
 //!   (a name, a message); the kernel adds the provider's subject and verified email and files a request a coordinator answers.
 //!   Limited per client address and per subject with the invitation redeems (`SignIn::sign_up`). Dev-token builds
 //!   have no identity provider: `auth.idp_unavailable`.
+//! - `GET /v1/sign-up` (k-signup-screen): the same caller and limits; answers the agency's terms version, which the
+//!   requester consents to, and the id of their own open request (`open_request`, `null` when none). It closes like a request
+//!   (`identity.not_member`) and says nothing else about the agency.
 //! - `POST /v1/signups/{id}/approve`: a coordinator approves an open request for a person of their reach
 //!   (`{"actor_id": "<uuid>"}`); the requester signs in as that person from then on. The pack's approving command is
 //!   module-only, so the generic command route never runs it without the link.
@@ -21,7 +24,7 @@ use crate::{Problem, Shared, ctx};
 
 pub fn routes() -> Router<Shared> {
     Router::new()
-        .route("/v1/sign-up", post(sign_up))
+        .route("/v1/sign-up", post(sign_up).get(status))
         .route("/v1/signups/{id}/approve", post(approve))
 }
 
@@ -42,6 +45,19 @@ async fn sign_up(
     };
     let id = sign_in.sign_up(&s.kernel, &h, &body).await?;
     Ok(Json(json!({ "id": id.0 })))
+}
+
+async fn status(State(s): State<Shared>, h: HeaderMap) -> Result<Json<J>, Problem> {
+    let Auth::Oidc(sign_in) = &s.auth else {
+        return Err(Problem(PortError::Unavailable(Reason::new(
+            "auth.idp_unavailable",
+        ))));
+    };
+    let st = sign_in.signup_status(&s.kernel, &h).await?;
+    Ok(Json(json!({
+        "terms_version": st.terms_version,
+        "open_request": st.open_request,
+    })))
 }
 
 async fn approve(

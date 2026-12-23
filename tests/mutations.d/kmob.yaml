@@ -219,3 +219,68 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/timezone-badge.test.ts
     fails_with: "web and both native format options carry both times"
+  # rule kmob-11 (k-signup-screen part B): the sign-up screen's read closes like a request and is the caller's own.
+  - id: kmob-signup-status-switch
+    rule: kmob-11
+    file: crates/kernel/src/identity/signup.rs
+    search: "                    if takes.as_bool() != Some(true) {"
+    replace: "                    if takes.is_null() {"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen
+    fails_with: "terms but no sign-ups: closed like an agency that takes none"
+  - id: kmob-signup-status-terms
+    rule: kmob-11
+    file: crates/kernel/src/identity/signup.rs
+    search: "                        Some(v) if !v.is_empty() => v,"
+    replace: "                        Some(v) => v,"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen
+    fails_with: "an agency without a terms version takes no requests, and says so like a closed one"
+  - id: kmob-signup-status-subject
+    rule: kmob-11
+    file: crates/kernel/src/identity/signup.rs
+    search: "                        .filter(\"subject\", Op::Eq, text(subject))"
+    replace: "                        .filter(\"subject\", Op::Ge, text(\"\"))"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen
+    fails_with: "another subject's request is not theirs"
+  - id: kmob-signup-status-open-only
+    rule: kmob-11
+    file: crates/kernel/src/identity/signup.rs
+    search: "                        q = q.filter(&l.field, Op::Eq, text(&l.initial));"
+    replace: "                        q = q.filter(&l.field, Op::Ge, text(\"\"));"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen
+    fails_with: "a declined request is not open"
+  - id: kmob-signup-status-linked
+    rule: kmob-11
+    file: crates/kernel/src/identity/signup.rs
+    search: "                    if linked {"
+    replace: "                    if linked && version.is_empty() {"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen
+    fails_with: "a linked person is told so"
+  # rev7 kmob #125: the agency with two top units, the attempt windows and the refusal log of the read
+  - id: kmob-signup-status-one-top
+    rule: kmob-11
+    file: crates/kernel/src/identity/signup.rs
+    search: "                    if tops.len() != 1 {"
+    replace: "                    if tops.len() > 9 {"
+    run: cargo test -p kernel --all-features --lib an_agency_with_two_top_units_takes_no_request
+    fails_with: "two top units: no sign-up screen"
+  - id: kmob-signup-status-window
+    rule: kmob-11
+    file: crates/server/src/auth.rs
+    search: "            let (tenant, _, id) = self.admitted(h).await?;"
+    replace: "            let (tenant, id) = (tenant_of(h)?, self.verifier.verify_token(crate::oidc::bearer(header(h, \"authorization\")).ok_or_else(crate::oidc::missing_token)?).await?);"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen_reads_within
+    fails_with: "the sign-up screen's reads per subject limited"
+  - id: kmob-signup-status-log
+    rule: kmob-11
+    file: crates/server/src/auth.rs
+    search: "                .signup_status(tenant, &id.issuer, &id.subject)\n                .await?)\n        }\n        .await\n        .inspect_err(|e| (self.log)(&refusal_log(e)))\n"
+    replace: "                .signup_status(tenant, &id.issuer, &id.subject)\n                .await?)\n        }\n        .await\n"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen_reads_within
+    fails_with: "the sign-up screen logs one code-only line per refusal"
+  - id: kmob-signup-status-issuer
+    rule: kmob-11
+    file: crates/kernel/src/identity/signup.rs
+    search: "                        .filter(\"issuer\", Op::Eq, text(issuer))\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib the_sign_up_screen_reads_a_request_of_the_same_issuer
+    fails_with: "another issuer: no request"

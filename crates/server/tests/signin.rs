@@ -917,3 +917,194 @@ async fn a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http() {
         (StatusCode::FORBIDDEN, "identity.not_member".into())
     );
 }
+
+/// The sign-up screen's read (k-signup-screen part B): the agency's terms version and the caller's own open request,
+/// under the same checks as a request. Closed and unknown agencies answer alike, another subject's request is never
+/// the caller's, and a person linked in the agency is told so.
+#[tokio::test]
+async fn the_sign_up_screen_reads_the_terms_version_and_the_callers_own_open_request() {
+    let Some(w) = world().await else { return };
+    let (tok, other) = (TRUSTED.token("new-1"), TRUSTED.token("new-2"));
+    w.user("new-1", "ada@example.test", true);
+    w.user("new-2", "bo@example.test", true);
+    let wr = &w;
+    let status = |tok: String, tenant: TenantId| async move {
+        let (st, j) = wr.req("GET", "/v1/sign-up", &tok, Some(tenant), None).await;
+        (st, j)
+    };
+    let code = |r: (StatusCode, J)| (r.0, r.1["code"].as_str().unwrap_or("").to_string());
+    let (st, _) = w.req_as("GET", "/v1/sign-up", None, Some(w.a), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "no sign-in, no answer");
+    // Closed, unknown and without terms: one answer, which names nothing of the agency.
+    let closed = code(status(tok.clone(), w.a).await);
+    assert_eq!(
+        closed,
+        (StatusCode::FORBIDDEN, "identity.not_member".into()),
+        "the screen reads nothing where the agency takes no sign-ups"
+    );
+    assert_eq!(
+        code(status(tok.clone(), TenantId(Uuid::new_v4())).await),
+        closed
+    );
+    let set = |key: &'static str, value: &'static str| async move {
+        wr.db
+            .exec(&format!(
+                "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', '{key}', '{value}') \
+                 ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value",
+                wr.a.0,
+                Uuid::new_v4(),
+            ))
+            .await;
+    };
+    set("identity.terms_version", "\"v1\"").await;
+    assert_eq!(
+        code(status(tok.clone(), w.a).await),
+        closed,
+        "terms but no sign-ups: closed like an agency that takes none"
+    );
+    set("identity.self_signup", "true").await;
+    set("identity.terms_version", "\"\"").await;
+    assert_eq!(
+        code(status(tok.clone(), w.a).await),
+        closed,
+        "an agency without a terms version takes no requests, and says so like a closed one"
+    );
+    set("identity.terms_version", "\"v1\"").await;
+    let (st, j) = status(tok.clone(), w.a).await;
+    assert_eq!(
+        (st, j.clone()),
+        (
+            StatusCode::OK,
+            json!({ "terms_version": "v1", "open_request": null })
+        ),
+        "the terms to consent to, and no request yet"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/sign-up",
+            &tok,
+            Some(w.a),
+            Some(json!({ "name": "Ada", "account_type": "parent", "terms_version": "v1" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let id = j["id"].clone();
+    assert_eq!(
+        status(tok.clone(), w.a).await.1["open_request"],
+        id,
+        "the caller's own open request"
+    );
+    assert_eq!(
+        status(other.clone(), w.a).await.1,
+        json!({ "terms_version": "v1", "open_request": null }),
+        "another subject's request is not theirs"
+    );
+    assert_eq!(
+        code(status(tok.clone(), w.b).await),
+        closed,
+        "nor is it in another agency"
+    );
+    // A declined request is not open: the other subject's, filed then declined by a coordinator.
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/sign-up",
+            &other,
+            Some(w.a),
+            Some(json!({ "name": "Bo", "account_type": "parent", "terms_version": "v1" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/commands/signups/{}/decline", j["id"].as_str().unwrap()),
+            &w.staff,
+            Some(w.a),
+            Some(json!({ "inputs": {} })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        status(other, w.a).await.1["open_request"],
+        J::Null,
+        "a declined request is not open"
+    );
+    // Accepted: the person is linked, and the screen says so.
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/signups/{}/approve", id.as_str().unwrap()),
+            &w.staff,
+            Some(w.a),
+            Some(json!({ "actor_id": w.tutor })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        code(status(tok, w.a).await),
+        (StatusCode::CONFLICT, "identity.already_linked".into()),
+        "a linked person is told so"
+    );
+}
+
+/// The sign-up screen's read spends the attempt windows of a request (rev7 kmob #125): a person who is nobody in the
+/// agency cannot ask the provider and the database without limit, and every refusal logs its code like a request's.
+#[tokio::test]
+async fn the_sign_up_screen_reads_within_the_attempt_windows_and_logs_each_refusal() {
+    let Some(w) = world_with(RedeemLimits {
+        per_subject: 3,
+        per_address: 100,
+        keys_max: 10_000,
+    })
+    .await
+    else {
+        return;
+    };
+    w.user("reader", "r@example.test", true);
+    let tok = TRUSTED.token("reader");
+    for _ in 0..3 {
+        let (st, j) = w.req("GET", "/v1/sign-up", &tok, Some(w.a), None).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("identity.not_member"))
+        );
+    }
+    let (st, j) = w.req("GET", "/v1/sign-up", &tok, Some(w.a), None).await;
+    assert_eq!(
+        (st, j["code"].as_str(), j["params"]["scope"].as_str()),
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            Some("edge.rate_limited"),
+            Some("subject")
+        ),
+        "the sign-up screen's reads per subject limited"
+    );
+    // the window is the request's own: the person cannot ask either
+    let (st, _) = w
+        .req(
+            "POST",
+            "/v1/sign-up",
+            &tok,
+            Some(w.a),
+            Some(json!({ "terms_version": "v1" })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::TOO_MANY_REQUESTS,
+        "one window for reads and requests"
+    );
+    assert_eq!(
+        w.logs.lock().unwrap().clone(),
+        [
+            "sign-in refused: identity.not_member",
+            "sign-in refused: identity.not_member",
+            "sign-in refused: identity.not_member",
+            "sign-in refused: edge.rate_limited",
+            "sign-in refused: edge.rate_limited",
+        ],
+        "the sign-up screen logs one code-only line per refusal"
+    );
+}

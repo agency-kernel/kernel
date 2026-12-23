@@ -31,6 +31,7 @@ use crate::{Kernel, KernelError, db, query, text_of};
 
 mod signup;
 use manifest::SYSTEM_ROLE_PREFIX;
+pub use signup::SignupStatus;
 
 /// The invitation blueprint's table (core contract) and the columns the kernel reads.
 pub(crate) const INVITATIONS: &str = "invitations";
