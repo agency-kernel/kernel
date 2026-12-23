@@ -43,6 +43,8 @@ config.series.monthly_short_month: "Série mensuelle sur un jour absent du mois 
 config.calendar.closed_days: "Jours fermés (vacances et fériés) de cette unité, en plus de ceux qu'elle hérite"
 config.series.closed_day_policy: "Séances un jour fermé : sauter le jour ou l'autoriser"
 config.series.retro_edit_days: "Jours en arrière où une séance commencée peut encore être modifiée (jamais avant le début de sa période)"
+config.tenant.default_language: "Langue par défaut"
+config.tenant.languages: "Langues proposées aux utilisateurs"
 config.tenant.time_zone: "Fuseau horaire par défaut"
 config.tenant.show_both_times: "Montrer les deux heures aux personnes hors du fuseau"
 config.kernel.list_limit_default: "Lignes qu'une liste renvoie quand aucune limite n'est demandée"

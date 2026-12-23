@@ -119,6 +119,8 @@ registry.help.series.max_occurrences: "Le nombre maximal de séances qu'une sér
 registry.help.series.monthly_short_month: "Ce que fait une série mensuelle un jour qu'un mois n'a pas (le 31) : sauter ce mois ou prendre son dernier jour."
 registry.help.series.read_max_occurrences: "Le nombre maximal de séances lues pour une série quand elle est modifiée ou recréée."
 registry.help.series.retro_edit_days: "Combien de jours en arrière une séance commencée peut encore être modifiée, jamais avant le début de sa période. Plafonné par la valeur de la plateforme."
+registry.help.tenant.default_language: "La langue dans laquelle les applications s'ouvrent pour un utilisateur qui n'en a pas choisi et dont la langue du navigateur ou du téléphone n'est pas proposée. Une des langues proposées, quand elles sont définies."
+registry.help.tenant.languages: "Les langues que les utilisateurs peuvent choisir dans les applications. À partir de deux, le menu utilisateur du back-office et l'application mobile proposent un choix ; vide, aucun choix. Les messages gardent la langue de chaque personne."
 registry.help.tenant.time_zone: "Les heures locales des séances, des échéances et des heures calmes sont lues dans ce fuseau. Le changer déplace toutes les heures locales à venir de l'organisation."
 registry.help.tenant.show_both_times: "Une personne dont l'heure diffère de celle de l'organisation voit aussi la sienne à côté de chaque heure des pages, par exemple 16:00 (10:00 chez vous). Change seulement ce que montrent les pages."
 registry.help.tenant.week_starts_on: "Le jour où commencent les filtres relatifs comme cette semaine. Change seulement ce que montrent les listes, jamais les données enregistrées."

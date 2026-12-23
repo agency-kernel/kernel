@@ -1,0 +1,22 @@
+# Mutation checks of the app languages read (f-app-language; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgap-app-language-1.md.
+format: mutations/1
+mutations:
+  # The pack's permit gone: members no longer read their agency's languages (the kernel fails closed).
+  - id: kgap-app-language-members-read
+    rule: kgap-app-language-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"members-read-languages\")\npermit (principal, action == Action::\"view\", resource is Languages)"
+    replace: "@id(\"members-read-languages\")\nforbid (principal, action == Action::\"view\", resource is Languages)"
+    run: cargo test -p server --all-features --test languages every_member_reads
+    fails_with: "LANGUAGES: EVERY MEMBER READS THEM"
+    needs: [db]
+  # The default answered as set even when the agency does not offer it.
+  - id: kgap-app-language-default-offered
+    rule: kgap-app-language-1
+    file: crates/kernel/src/languages.rs
+    search: "Some(first) if !offered.contains(&set) => first.clone(),"
+    replace: "Some(first) if false && !offered.contains(&set) => first.clone(),"
+    run: cargo test -p server --all-features --test languages the_apps_never_open
+    fails_with: "LANGUAGES: THE DEFAULT IS AN OFFERED ONE"
+    needs: [db]

@@ -8,6 +8,7 @@ pub mod edge;
 pub mod health;
 pub mod history;
 pub mod inbox;
+pub mod languages;
 pub mod matching;
 mod modules;
 pub mod oidc;
@@ -280,6 +281,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(bulk::routes())
         .merge(history::routes())
         .merge(inbox::routes())
+        .merge(languages::routes())
         .merge(matching::routes())
         .merge(platform::routes(state.clone()))
         .merge(reports::routes())

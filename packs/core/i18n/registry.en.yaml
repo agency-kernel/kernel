@@ -119,6 +119,8 @@ registry.help.series.max_occurrences: "The most sessions one series may generate
 registry.help.series.monthly_short_month: "What a monthly series does on a day a month lacks (the 31st): skip that month or use its last day."
 registry.help.series.read_max_occurrences: "The most sessions read for one series when it is edited or regenerated."
 registry.help.series.retro_edit_days: "How many days back a started session may still be edited, never before its period starts. Capped by the platform value."
+registry.help.tenant.default_language: "The language the apps open in for a user who has not chosen one and whose browser or phone language is not offered. One of the languages offered, when they are set."
+registry.help.tenant.languages: "The languages users may choose in the apps. With two or more, the back office user menu and the mobile app show a choice; empty, no choice. Messages keep each person's own language."
 registry.help.tenant.time_zone: "Local times of sessions, deadlines and quiet hours are read in this zone. Changing it moves every future local time of the organisation."
 registry.help.tenant.show_both_times: "A person whose clock differs from the organisation's also sees their own time next to each time on pages, for example 16:00 (10:00 your time). Changes only what pages show."
 registry.help.tenant.week_starts_on: "The day relative filters such as this week start on. Only changes what lists show, never stored data."

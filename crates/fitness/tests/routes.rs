@@ -88,13 +88,13 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         .collect();
     let mut out = vec![];
     let mut declared = BTreeSet::new();
-    // Kernel entity types of the schema that no blueprint maps (the tenant's `Settings`): the resources of the
+    // Kernel entity types of the schema that no blueprint maps (`Settings`, `Inbox`, `Languages`): the resources of the
     // `kernel` section.
     let kernel_types: BTreeSet<String> = regex::Regex::new(r"(?m)^entity (\w+)")
         .unwrap()
         .captures_iter(&cedar)
         .map(|c| c[1].to_string())
-        .filter(|t| t == "Settings" || t == "Inbox")
+        .filter(|t| t == "Settings" || t == "Inbox" || t == "Languages")
         .collect();
     for section in [
         "routes",
