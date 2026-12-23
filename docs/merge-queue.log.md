@@ -456,3 +456,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 03:18 | `approved/kvid/k-call-shell/3add336f1461` | 1 | conflict | kvid/k-call-shell does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51226906332 |
 | 2026-12-23 03:43 | `approved/proc/nightly-split/dfeb0657c8ee` | 1 | landed | in a batch of 4; main is now 65a669c371cf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51234001525 |
 | 2026-12-23 03:43 | `approved/kses/pair-end-cascade/b4b28ea5e878` | 1 | landed | in a batch of 4; main is now 65a669c371cf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51234001525 |
+| 2026-12-23 03:43 | `approved/kmsg/recipients-1/d0d6329cfae3` | 1 | landed | in a batch of 4; main is now 65a669c371cf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51234001525 |
