@@ -507,3 +507,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 17:25 | `approved/kresp/k-overlay-in-apps/b57149dda145` | 1 | landed | in a batch of 4; main is now b5282ba2f6a6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51389082848 |
 | 2026-12-23 17:25 | `approved/kid/signup-approve-call/771d7fcf5b84` | 1 | landed | in a batch of 4; main is now b5282ba2f6a6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51389082848 |
 | 2026-12-23 17:26 | `approved/kresp/table-remount/c0d11149693a` | 1 | landed | in a batch of 4; main is now b5282ba2f6a6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51389082848 |
+| 2026-12-23 17:26 | `approved/ksrc/tenant-fields-adr/0786399c8423` | 1 | landed | in a batch of 4; main is now b5282ba2f6a6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51389082848 |
