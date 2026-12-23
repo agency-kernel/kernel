@@ -38,6 +38,10 @@ a { color: var(--color-link); }
 .nav .nav-footer { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--color-surface-border); }
 .shell-bell { position: relative; gap: var(--space-1); }
 .user-menu { position: relative; }
+/* G-PCC-PW10: a named trigger, the initials in a disc then the name; the compact bar keeps the disc only */
+.user-menu-named { gap: var(--space-2); }
+.user-menu-initials { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--color-brand-primary); color: var(--color-brand-onPrimary); font-size: var(--font-size-caption); font-weight: var(--font-weight-strong); }
+.app[data-size='compact'] .user-menu-name { display: none; }
 /* G-PCM2-MENU: the compact header's user menu, a list under its button at the end of the bar */
 .user-menu-list { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; margin: 0; padding: var(--space-1); list-style: none; background: var(--color-surface-raised); border: 1px solid var(--color-surface-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
 .user-menu-list button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 var(--space-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; border-radius: var(--radius-md); cursor: pointer; }

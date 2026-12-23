@@ -161,12 +161,19 @@ function App({ manifest }: { manifest: ClientManifest }) {
     deviceStore.remove(SELECTION_KEY);
     signOut(window, doc.nav.sign_out?.end_session);
   };
+  // G-PCC-PW10: a declared user menu holds the header's controls at every size, after its own pages (a profile); the
+  // search stays an icon button in the bar, except at the compact size
+  const um = doc.nav.user_menu;
+  const compact = doc.key.size_class === 'compact';
+  const unquote = (args: Record<string, string> = {}) => Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
   const menu: MenuItem[] = [
-    ...(doc.nav.search ? [{ id: 'search', label: doc.strings['shell.search.open'] ?? 'shell.search.open', icon: 'search', run: () => searchOpener.current?.() }] : []),
+    ...(um?.items ?? []).map((i, n) => ({ id: `page-${n}`, label: i.label, icon: i.icon ?? 'user', run: () => void (window.location.hash = toHash(i.route, unquote(i.args))) })),
+    ...(doc.nav.search && compact ? [{ id: 'search', label: doc.strings['shell.search.open'] ?? 'shell.search.open', icon: 'search', run: () => searchOpener.current?.() }] : []),
     ...(doc.nav.scheme_switch ? [{ id: 'scheme', label: doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark', icon: 'moon', checked: isDark(theme['mode.scheme']), run: flip }] : []),
     ...(doc.nav.sign_out ? [{ id: 'sign-out', label: doc.strings['shell.sign_out'] ?? 'shell.sign_out', icon: 'log-out', run: signOutNow }] : []),
   ];
   const fold = doc.key.size_class === 'compact' && menu.length > 0;
+  const folded = fold || (um !== undefined && menu.length > 0);
   const nav = (
     <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}${iconOnly ? ' nav-icons-only' : ''}`}>
       {logo && (
@@ -252,7 +259,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
           {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once (that header is the h1) */}
           {openingHeader(doc.root) ? <span className="top-fill" /> : <h1 title={doc.title}>{doc.title}</h1>}
           {doc.nav.mode_switch && <ModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
-          {doc.nav.scheme_switch && !fold && (
+          {doc.nav.scheme_switch && !folded && (
             <button
               type="button"
               role="switch"
@@ -263,15 +270,18 @@ function App({ manifest }: { manifest: ClientManifest }) {
               {doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark'}
             </button>
           )}
-          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} trigger={!fold} opener={searchOpener} />}
+          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} trigger={!fold} icon={um !== undefined} opener={searchOpener} />}
           {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} locale={ctx.locale} />}
-          {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page) */}
+          {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page); with a
+              declared user menu (G-PCC-PW10) it is in the menu at every size */}
           {doc.nav.sign_out && !fold && (
-            <button type="button" className="btn sign-out" onClick={signOutNow}>
-              {doc.strings['shell.sign_out'] ?? 'shell.sign_out'}
-            </button>
+            !folded && (
+              <button type="button" className="btn sign-out" onClick={signOutNow}>
+                {doc.strings['shell.sign_out'] ?? 'shell.sign_out'}
+              </button>
+            )
           )}
-          {fold && <UserMenu label={doc.strings['shell.user_menu'] ?? 'shell.user_menu'} items={menu} />}
+          {folded && <UserMenu label={doc.strings['shell.user_menu'] ?? 'shell.user_menu'} items={menu} nameFrom={um?.name_from} api={ctx.api as any} tick={`${ctx.tick}:${doc.page}`} />}
           {pattern !== 'bottom-tabs' && qa.length > 0 && (
             <div className="row-actions">
               {qa.map((a, i) => (

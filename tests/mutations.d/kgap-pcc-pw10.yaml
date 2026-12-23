@@ -1,0 +1,13 @@
+# Mutation checks of the user menu at every size (G-PCC-PW10; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgap-pcc-pw10.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # A declared user menu folds the controls at the compact size only, as without one.
+  - id: kgap-pcc-pw10-every-size
+    rule: kgap-pcc-pw10-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  const folded = fold || (um !== undefined && menu.length > 0);"
+    replace: "  const folded = fold;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu'
+    fails_with: "G-PCC-PW10: NO TEXT SWITCH IN THE BAR"

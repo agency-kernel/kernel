@@ -709,6 +709,15 @@ export class Compiler {
       ...(nav.mode_switch && (nav.mode_switch.options ?? []).length >= 2 && this.sel.client.blocks.includes('mode-switch@1')
         ? { mode_switch: { label: nav.mode_switch.label, options: nav.mode_switch.options.map((o: any) => ({ label: o.label, route: o.route, ...(o.args ? { args: o.args } : {}), ...(o.icon ? { icon: o.icon } : {}), ...(o.id ? { id: o.id } : {}) })) } }
         : {}),
+      // G-PCC-PW10: the user menu, when declared, to the web shell: its items and its name as walked above
+      ...(nav.user_menu && SEARCH_PLATFORMS.has(this.sel.client.platform)
+        ? {
+            user_menu: {
+              ...(nav.user_menu.name_from ? { name_from: { query: nav.user_menu.name_from.query, field: nav.user_menu.name_from.field } } : {}),
+              items: (nav.user_menu.items ?? []).map((i: any) => ({ label: i.label, route: i.route, ...(i.args ? { args: i.args } : {}), ...(i.icon ? { icon: i.icon } : {}) })),
+            },
+          }
+        : {}),
       // the inbox bell: walked above (a principal that may not read its query or open its route has none); sent to a
       // client that draws inbox@1, which reads the inbox read model the bell counts from
       ...(bell && this.sel.client.blocks.includes('inbox@1')
