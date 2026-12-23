@@ -18,8 +18,8 @@ mutations:
     file: crates/kernel/src/masks.rs
     search: '                None => target.internal.clone(),'
     replace: '                None => vec![],'
-    run: cargo test -p server --all-features --test reports a_command_reading_a_related_hidden_field_is_refused_and_off
-    fails_with: "manager's reopen flag where the guard reads a related hidden field"
+    run: cargo test -p server --all-features --test reports a_command_using_a_related_record_whole_is_refused_and_off
+    fails_with: "manager's reopen flag where the guard uses a related record whole"
     needs: [db]
 
   # A check through a relation keyed by an internal field reads that field (which record the key finds).
