@@ -463,3 +463,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 04:20 | `approved/kvid/k-call-shell/4d4ba1597365` | 1 | landed | in a batch of 2; main is now 62b8f1822d9e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51241386361 |
 | 2026-12-23 04:39 | `approved/kgap/command-no-lifecycle/957022ff3551` | 1 | conflict | kgap/command-no-lifecycle does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51241386361 |
 | 2026-12-23 05:29 | `approved/kid/guardian-view-1/51989a80766d` | 1 | landed | in a batch of 2; main is now 7b281a4a7f0a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51245997909 |
+| 2026-12-23 05:29 | `approved/bok/adr-automations-config/0b9f5a1c4e32` | 1 | landed | in a batch of 2; main is now 7b281a4a7f0a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51245997909 |
