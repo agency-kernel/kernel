@@ -268,6 +268,50 @@ fn a_field_source_is_checked_at_load() {
 }
 
 #[test]
+fn who_else_joins_names_roles_and_options_of_the_record() {
+    let occ = tutoring()
+        .blueprint("occurrence")
+        .expect("occurrence")
+        .clone();
+    let v = occ.video.expect("video");
+    assert_eq!(
+        v.guardians,
+        vec!["beneficiary".to_string()],
+        "a pupil's guardian joins"
+    );
+    let st = v.staff.expect("staff on meetings");
+    assert_eq!(
+        (st.field.as_str(), st.values.clone()),
+        ("kind", vec!["meeting".to_string()])
+    );
+    let staff = "  staff: { field: kind, values: [meeting], roles: [referent, remote_coordinator, coordinator, manager] }\n";
+    refused(
+        OCC,
+        "  guardians: [beneficiary]\n",
+        "  guardians: [parent]\n",
+        "video.guardians: parent is not a participant role",
+    );
+    refused(
+        OCC,
+        staff,
+        "  staff: { field: kind, values: [party], roles: [manager] }\n",
+        "video.staff.values: party is not an option of kind",
+    );
+    refused(
+        OCC,
+        staff,
+        "  staff: { field: title, values: [meeting], roles: [manager] }\n",
+        "video.staff.field: title is not a text field with options",
+    );
+    refused(
+        OCC,
+        staff,
+        "  staff: { field: kind, values: [meeting], roles: [] }\n",
+        "video.staff: values and roles may not be empty",
+    );
+}
+
+#[test]
 fn unknown_cause_is_refused() {
     let e = tutoring_with(OCC, "by: [timer]", "by: [robot]").expect_err("robot");
     assert!(e.file.contains("occurrence"), "{e}");

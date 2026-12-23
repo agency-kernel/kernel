@@ -206,6 +206,21 @@ impl W {
         (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
     }
 
+    /// A GET as `tok`, acting for `subject` (the `x-acting-for` header).
+    async fn get_for(&self, path: &str, tok: &str, subject: Uuid) -> (StatusCode, J) {
+        let req = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .header("x-acting-for", subject.to_string())
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
     async fn ok(&self, method: &str, path: &str, body: Option<J>) -> J {
         let (st, j) = self.req(method, path, &self.admin.clone(), body).await;
         assert!(st.is_success(), "{method} {path}: {st} {j}");
@@ -5514,6 +5529,261 @@ async fn a_coordinator_adds_a_participant_to_a_planned_session() {
     );
 }
 
+/// Row k-video-join-who: besides the session's participants, an organiser (who may not even see the session), a
+/// guardian of its pupil, and staff in scope on a meeting join; a guardian of another child, staff of another site and
+/// staff on a session that is not a meeting answer as unknown, inside the window and before it.
+#[tokio::test]
+async fn join_link_for_organisers_guardians_and_staff_on_meetings() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, _) = w.people(w.site_a).await;
+    let (organiser, _) = w.people(w.site_a).await;
+    let family = |site: Uuid| {
+        let w = &w;
+        async move {
+            let f = w
+                .ok(
+                    "POST",
+                    "/test/scenarios/family_with_child",
+                    Some(json!({ "site": site })),
+                )
+                .await;
+            (uuid(&f["parent"]), uuid(&f["child"]))
+        }
+    };
+    let (parent, child) = family(w.site_a).await;
+    let (other_parent, other_child) = family(w.site_a).await;
+    // An organiser who is also a guardian of the session's pupil, and acts for them.
+    let (organising_parent, _) = family(w.site_a).await;
+    w.db.add_guardian(w.tenant, ActorId(organising_parent), w.site_a, &[child])
+        .await;
+    // A tutor with a participation of another role than an organiser's.
+    let (bystander, _) = w.people(w.site_a).await;
+    // A coordinator of the site who is also a guardian, of another child: sees the session, may not join it.
+    let coord_guardian = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(coord_guardian),
+        w.site_a,
+        "coordinator",
+        &[w.site_a],
+    )
+    .await;
+    w.db.add_guardian(w.tenant, ActorId(coord_guardian), w.site_a, &[other_child])
+        .await;
+    let coord_b = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(coord_b),
+        w.site_b,
+        "coordinator",
+        &[w.site_b],
+    )
+    .await;
+    let url = "https://video.example.test/room-who";
+    let with_room = |id: Uuid| {
+        let w = &w;
+        async move {
+            let r: kernel_api::Record = [
+                ("id".to_string(), Value::Uuid(Uuid::now_v7())),
+                ("occurrence_id".to_string(), Value::Uuid(id)),
+                ("room_id".to_string(), Value::Text("room-who".into())),
+                ("join_url".to_string(), Value::Text(url.into())),
+            ]
+            .into_iter()
+            .collect();
+            let flow = kernel_api::RequestCtx::system(w.tenant, kernel_api::Cause::Flow);
+            kernel_api::Records::create(w.s.kernel.as_ref(), &flow, "occurrence_rooms", r)
+                .await
+                .expect("a room opened by a video adapter");
+        }
+    };
+    let mut body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-01T16:00:00Z",
+        "2027-03-01T17:00:00Z",
+    );
+    body["organisers"] = json!([organiser, organising_parent]);
+    let tutorial = uuid(&w.occ_ok(body).await["id"]);
+    with_room(tutorial).await;
+    w.ok(
+        "POST",
+        &format!("/v1/occurrences/{tutorial}/participants"),
+        Some(json!({ "party_id": bystander, "role": "beneficiary" })),
+    )
+    .await;
+    let mut body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-02T16:00:00Z",
+        "2027-03-02T17:00:00Z",
+    );
+    body["kind"] = json!("meeting");
+    let meeting = uuid(&w.occ_ok(body).await["id"]);
+    with_room(meeting).await;
+    let join = |id: Uuid, who: Uuid| {
+        let path = format!("/v1/occurrences/{id}/join");
+        let w = &w;
+        let t = tok(who);
+        async move { w.req("GET", &path, &t, None).await }
+    };
+    let at = |t: &'static str| {
+        let w = &w;
+        async move { w.ok("POST", "/test/clock", Some(json!({ "set": t }))).await }
+    };
+    let unknown = join(Uuid::now_v7(), parent).await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{unknown:?}");
+    // The organiser is no participant and may not read the session (another tutor's): their participation is the link.
+    let (seen, _) = w
+        .req(
+            "GET",
+            &format!("/v1/occurrences/{tutorial}"),
+            &tok(organiser),
+            None,
+        )
+        .await;
+    assert_eq!(
+        seen,
+        StatusCode::NOT_FOUND,
+        "the organiser reads the session"
+    );
+
+    at("2027-03-01T15:49:00Z").await;
+    for (who, what) in [(organiser, "ORGANISER"), (parent, "GUARDIAN")] {
+        assert_eq!(
+            join(tutorial, who).await,
+            (
+                StatusCode::OK,
+                json!({ "opens_at": "2027-03-01T15:50:00Z" })
+            ),
+            "OPENING NOT TOLD TO THE {what}"
+        );
+    }
+    assert_eq!(
+        join(tutorial, other_parent).await,
+        unknown,
+        "A GUARDIAN OF ANOTHER CHILD IS TOLD WHEN"
+    );
+
+    at("2027-03-01T15:50:00Z").await;
+    for (who, what) in [(organiser, "ORGANISER"), (parent, "GUARDIAN")] {
+        let (st, j) = join(tutorial, who).await;
+        assert_eq!(st, StatusCode::OK, "{what} DOES NOT JOIN: {j}");
+        assert_eq!(j["join_url"], json!(url), "{j}");
+    }
+    assert_eq!(
+        join(tutorial, other_parent).await,
+        unknown,
+        "A GUARDIAN OF ANOTHER CHILD JOINS"
+    );
+    assert_eq!(
+        join(tutorial, bystander).await,
+        unknown,
+        "A PARTICIPATION THAT IS NOT AN ORGANISER'S OPENS THE CALL"
+    );
+    // An organiser acting for someone they may act for (here, a child they are a guardian of) joins as themself ...
+    let (st, j) = w
+        .get_for(
+            &format!("/v1/occurrences/{tutorial}/join"),
+            &tok(organising_parent),
+            child,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["join_url"]),
+        (StatusCode::OK, &json!(url)),
+        "AN ORGANISER ACTING FOR SOMEONE IS NOT THEMSELF: {j}"
+    );
+    // ... and acting for someone they may not act for (a pupil of another family) is refused, as on every route.
+    let (_, stranger_child) = family(w.site_a).await;
+    let (st, j) = w
+        .get_for(
+            &format!("/v1/occurrences/{tutorial}/join"),
+            &tok(organiser),
+            stranger_child,
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("auth.acting_for_not_allowed")),
+        "A JOIN ACTING FOR SOMEONE NOT ONE'S OWN IS NOT REFUSED: {j}"
+    );
+    // Staff see the tutorial, but join meetings only.
+    assert_eq!(
+        join(tutorial, w.coord_a_id).await,
+        unknown,
+        "STAFF JOIN A TUTORIAL"
+    );
+    assert_eq!(
+        join(tutorial, coord_guardian).await,
+        unknown,
+        "A GUARDIAN OF ANOTHER CHILD WHO SEES THE SESSION JOINS"
+    );
+
+    at("2027-03-02T15:50:00Z").await;
+    let (st, j) = join(meeting, w.coord_a_id).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "STAFF IN SCOPE DO NOT JOIN A MEETING: {j}"
+    );
+    assert_eq!(j["join_url"], json!(url), "{j}");
+    assert_eq!(
+        join(meeting, coord_b).await,
+        unknown,
+        "STAFF OF ANOTHER SITE JOIN"
+    );
+    // Staff join only with a role `video.staff` lists: someone who sees the meeting without one does not.
+    let none =
+        w.s.derivation()
+            .unwrap()
+            .join_link(
+                &kernel_api::RequestCtx::user(w.tenant, ActorId(w.coord_a_id)),
+                kernel_api::RecordId(meeting),
+                None,
+                &mod_occurrences::join::Joiner::default(),
+            )
+            .await;
+    assert_eq!(
+        none,
+        Err(kernel_api::PortError::NotFound),
+        "A VIEWER WITHOUT A STAFF ROLE JOINS"
+    );
+    // Staff acting for a tutor (a delegation) who does not see the meeting: the checks run under their own view.
+    kernel_api::Records::create(
+        w.s.kernel.as_ref(),
+        &kernel_api::RequestCtx::user(w.tenant, ActorId(w.coord_a_id)),
+        "delegations",
+        kernel_api::Record::from([
+            ("actor_id".into(), Value::Uuid(w.coord_a_id)),
+            ("subject_id".into(), Value::Uuid(bystander)),
+            ("org_unit_id".into(), Value::Uuid(w.site_a)),
+        ]),
+    )
+    .await
+    .expect("a coordinator acts for a tutor of their site");
+    let (st, j) = w
+        .get_for(
+            &format!("/v1/occurrences/{meeting}/join"),
+            &tok(w.coord_a_id),
+            bystander,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["join_url"]),
+        (StatusCode::OK, &json!(url)),
+        "STAFF ACTING FOR SOMEONE DO NOT JOIN AS THEMSELF: {j}"
+    );
+    assert_eq!(
+        join(meeting, other_parent).await,
+        unknown,
+        "A GUARDIAN OF ANOTHER CHILD JOINS A MEETING"
+    );
+}
+
 /// G11: a session's join link (`GET /v1/occurrences/{id}/join`) is the room's link, answered to a participant inside
 /// the join window (10 minutes before the start to 15 after the end, the declared defaults) while the session is not
 /// cancelled; a non-participant, a time outside the window, a cancelled session and a session without a room all
@@ -5604,9 +5874,22 @@ async fn join_link_only_for_a_participant_inside_the_window() {
     };
     let unknown = join(&json!(Uuid::now_v7().to_string()), ta).await;
     assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{unknown:?}");
-    // Before the window opens, and after it closes: as unknown.
+    // Before the window opens: only when it opens, to a person who may join (row k-video-join-who), so the page
+    // counts down; as unknown to anyone else. After it closes: as unknown.
     at("2027-02-01T15:49:00Z").await;
-    assert_eq!(join(&o["id"], ta).await, unknown, "before the window");
+    assert_eq!(
+        join(&o["id"], ta).await,
+        (
+            StatusCode::OK,
+            json!({ "opens_at": "2027-02-01T15:50:00Z" })
+        ),
+        "before the window"
+    );
+    assert_eq!(
+        join(&o["id"], other_ta).await,
+        unknown,
+        "before the window, not a participant"
+    );
     at("2027-02-01T17:16:00Z").await;
     assert_eq!(join(&o["id"], child).await, unknown, "after the window");
     // Inside it: the provider and the learner get the room's link; another tutor and the admin (who sees the

@@ -180,6 +180,20 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [server]
     label: config.video.reconnect_attempts
+  # Row k-video-join-who: staff joining a meeting they take no part in get a token this many minutes long (never past
+  # the window's close); the page asks the join route for a new one before it ends, as for any token. At least 2: the
+  # page renews 60 s before a token ends (spikes/s4-ui web/src/blocks/video-call/reconnect.ts), so a 1-minute pass
+  # would be due again on arrival and the page would ask on every tick (review rev6 #97).
+  - key: video.staff_pass_minutes
+    owner: server
+    type: int
+    default: 10
+    min: 2
+    max: 60
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.video.staff_pass_minutes
   - key: api.page_size_max
     owner: server
     type: int

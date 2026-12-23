@@ -14,6 +14,7 @@ registry.help.access.children_roles: "Roles that give authority over the childre
 registry.help.access.role_order: "Roles from lowest to highest. A person can only give roles below their own."
 registry.help.admin.roles: "Roles that may change settings and access rules. Removing a role here takes those rights away from everyone who holds it."
 registry.help.api.page_size_max: "The largest page a list returns to one request."
+registry.help.video.staff_pass_minutes: "Staff who join a meeting call they take no part in get a pass this many minutes long, never past the end of the join window. The call page renews it by itself while they stay."
 registry.help.video.reconnect_attempts: "When the line of a video call is lost, the page joins the room again by itself up to this many times before it offers Try again. 0 turns this off."
 registry.help.automations.batch: "Jobs claimed per organisation in one worker round."
 registry.help.automations.fanout_max: "The most records one schedule firing may plan jobs for."
