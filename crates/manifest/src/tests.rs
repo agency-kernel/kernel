@@ -1613,6 +1613,81 @@ fn a_json_field_cannot_be_a_list_filter() {
     );
 }
 
+/// ADR 025: `list.measure` offers number fields and spans between two dates or two instants, and a measure of
+/// `metrics.yaml` has a new id, a label and an entity the lists serve.
+#[test]
+fn measures_are_checked_at_load() {
+    const OCCURRENCE: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const METRICS: &str = "packs/tutoring/metrics.yaml";
+    let span = "{ name: duration_minutes, from: starts_at, to: ends_at, unit: minutes,";
+    for (to, needle) in [
+        (
+            "{ name: duration_minutes, from: starts_at, to: title, unit: minutes,",
+            "duration_minutes cannot be measured",
+        ),
+        (
+            "{ name: duration_minutes, from: title, to: title, unit: minutes,",
+            "duration_minutes cannot be measured",
+        ),
+        (
+            "{ name: title, from: starts_at, to: ends_at, unit: minutes,",
+            "title cannot be measured",
+        ),
+        (
+            "{ name: duration_hours, from: starts_at, to: ends_at, unit: minutes,",
+            "duration_hours cannot be measured",
+        ),
+    ] {
+        refused(OCCURRENCE, span, to, needle);
+    }
+    refused(
+        "packs/tutoring/blueprints/report_section.yaml",
+        "measure: [rating_overall]",
+        "measure: [summary]",
+        "summary cannot be measured",
+    );
+    for (from, to, needle) in [
+        (
+            "- id: hours_done",
+            "- id: sessions",
+            "sessions: not a new lower-case id",
+        ),
+        (
+            "- id: hours_done",
+            "- id: Hours",
+            "Hours: not a new lower-case id",
+        ),
+        (
+            "label: metric.hours_done",
+            "label: metric.nope",
+            "metric.nope has no translation",
+        ),
+        (
+            "entity: report_section",
+            "entity: nope",
+            "nope is not an entity the lists serve",
+        ),
+        ("format: metrics/1", "format: metrics/2", "format metrics/2"),
+        (
+            "    of: duration_hours\n",
+            "",
+            "hours_done: of does not go with its kind",
+        ),
+        (
+            "    of: duration_minutes\n",
+            "    of: duration_minutes\n    once_per: series_id\n",
+            "session_length: once_per does not go with its kind",
+        ),
+        (
+            "    part: { field: status, op: eq, value: done }\n",
+            "",
+            "sessions_held_share: part does not go with its kind",
+        ),
+    ] {
+        refused(METRICS, from, to, needle);
+    }
+}
+
 /// G79: a list of references (`refs`) is a json list of uuids naming an entity with access, optionally narrowed by a
 /// text field of the target to one of its values (`ref_where`); it can be a list filter (`contains_any`). Anything
 /// else is refused at load.

@@ -69,7 +69,8 @@ impl Manifest {
     /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`),
     /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
-    /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/onboarding.yaml`.
+    /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
+    /// `packs/<pack>/onboarding.yaml`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
         let mut pack: Option<PackFile> = None;
         let mut blueprints = BTreeMap::new();
@@ -86,6 +87,7 @@ impl Manifest {
         let mut modules: BTreeMap<String, Module> = BTreeMap::new();
         let mut automations: Option<AutomationsFile> = None;
         let mut matching = MatchingFile::default();
+        let mut metrics = MetricsFile::default();
         let mut onboarding = OnboardingFile::default();
         let mut targeting = targets::Sources::default();
         for (path, text) in &src.files {
@@ -177,6 +179,12 @@ impl Manifest {
                         return Err(err(path, format!("format {}", matching.format)));
                     }
                 }
+                [_, _, "metrics.yaml"] => {
+                    metrics = yaml(path, text)?;
+                    if metrics.format != "metrics/1" {
+                        return Err(err(path, format!("format {}", metrics.format)));
+                    }
+                }
                 [_, _, "onboarding.yaml"] => {
                     onboarding = yaml(path, text)?;
                     if onboarding.format != "onboarding/1" {
@@ -253,6 +261,7 @@ impl Manifest {
             targeted_config: overlay.targeted,
             ui: targeting.ui,
             matching,
+            metrics: metrics.metrics,
             onboarding,
         };
         let mut m = m;

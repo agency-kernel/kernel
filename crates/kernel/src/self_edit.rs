@@ -74,6 +74,46 @@ impl Kernel {
         crate::access::self_or_internal(t, by, ctx.actor, edit, grant)
     }
 
+    /// Where the caller reads `t`'s `self_view` fields (`view_internal`, or `view_self` as the row's person); None
+    /// without them.
+    pub(crate) fn self_mask(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<Option<Residual>, KernelError> {
+        let Some((by, _)) = &t.self_view else {
+            return Ok(None);
+        };
+        Ok(Some(crate::access::self_or_internal(
+            t,
+            by,
+            ctx.actor,
+            self.residual(s, ctx, t, "view_internal")?,
+            self.residual(s, ctx, t, "view_self")?,
+        )?))
+    }
+
+    /// Where the caller reads `t`'s `guardian_view` fields (`view_internal`, or `view_guardian` as a guardian of the
+    /// row's person); None without them.
+    pub(crate) fn guardian_mask(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<Option<Residual>, KernelError> {
+        let Some((by, _)) = &t.guardian_view else {
+            return Ok(None);
+        };
+        Ok(Some(crate::access::guardian_or_internal(
+            t,
+            by,
+            &s.principal.all_children(),
+            self.residual(s, ctx, t, "view_internal")?,
+            self.residual(s, ctx, t, "view_guardian")?,
+        )?))
+    }
+
     /// Whether the internal fields `touched` of row `id` are all `self_view` fields the caller reads as the row's
     /// own person (`view_internal`, or `view_self` and its `by` is the caller): they write only what they read. False
     /// when any is not a `self_view` field (the plain `view_internal` check decides then).
@@ -85,17 +125,17 @@ impl Kernel {
         id: Uuid,
         touched: &[&str],
     ) -> Result<bool, KernelError> {
-        let own = match &t.self_view {
-            Some((by, fields)) if touched.iter().all(|f| fields.contains(f)) => {
-                crate::access::self_or_internal(
-                    t,
-                    by,
-                    ctx.actor,
-                    self.residual(s, ctx, t, "view_internal")?,
-                    self.residual(s, ctx, t, "view_self")?,
-                )?
-            }
-            _ => return Ok(false),
+        let all_in = |v: &Option<(&str, Vec<&str>)>| {
+            v.as_ref()
+                .is_some_and(|(_, fields)| touched.iter().all(|f| fields.contains(f)))
+        };
+        let own = if all_in(&t.self_view) {
+            self.self_mask(s, ctx, t)?
+        } else {
+            None
+        };
+        let Some(own) = own else {
+            return Ok(false);
         };
         Ok(match own {
             Residual::Always => true,

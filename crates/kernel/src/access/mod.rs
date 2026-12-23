@@ -500,6 +500,39 @@ pub(crate) fn self_or_internal(
     internal: Residual,
     view_self: Residual,
 ) -> Result<Residual, KernelError> {
+    person_or_internal(t, by, vec![actor.0], internal, view_self)
+}
+
+/// The mask of a `guardian_view` field (f-guardian-child): shown where the reader may `view_internal` the row, or may
+/// `view_guardian` it (a pack's guardian policies only) and its `by` attribute names one of `children`, the caller's
+/// (`PrincipalInfo::all_children`). A caller with no children reads them under `view_internal` only.
+pub(crate) fn guardian_or_internal(
+    t: &crate::catalog::Table,
+    by: &str,
+    children: &BTreeSet<Uuid>,
+    internal: Residual,
+    view_guardian: Residual,
+) -> Result<Residual, KernelError> {
+    if children.is_empty() {
+        return Ok(internal);
+    }
+    person_or_internal(
+        t,
+        by,
+        children.iter().copied().collect(),
+        internal,
+        view_guardian,
+    )
+}
+
+/// `internal` OR (`grant` AND the `by` attribute is one of `people`).
+fn person_or_internal(
+    t: &crate::catalog::Table,
+    by: &str,
+    people: Vec<Uuid>,
+    internal: Residual,
+    view_self: Residual,
+) -> Result<Residual, KernelError> {
     let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
     let attr = map
         .attrs
@@ -508,7 +541,7 @@ pub(crate) fn self_or_internal(
         .clone();
     let own = Cond::Applies(Box::new(Cond::AnyOf {
         attr,
-        ids: vec![actor.0.to_string()],
+        ids: people.iter().map(Uuid::to_string).collect(),
     }));
     let own = match view_self {
         Residual::Never => return Ok(internal),

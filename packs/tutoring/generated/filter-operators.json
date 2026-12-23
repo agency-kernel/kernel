@@ -232,6 +232,13 @@
       "in",
       "not_in"
     ],
+    "parent_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "meeting_type": [
       "eq",
       "in",

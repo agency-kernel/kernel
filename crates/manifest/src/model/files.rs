@@ -41,6 +41,8 @@ pub struct Manifest {
     pub ui: Ui,
     /// Matchers (`matching.yaml`, ADR 022).
     pub matching: MatchingFile,
+    /// The pack's measures (`metrics.yaml`, ADR 025).
+    pub metrics: Vec<MetricDecl>,
     /// Onboarding journeys (`onboarding.yaml`, ADR 032).
     pub onboarding: OnboardingFile,
 }

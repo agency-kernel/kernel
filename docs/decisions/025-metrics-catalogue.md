@@ -2,6 +2,7 @@
 
 - **Status:** accepted (confirmed by spike S8)
 - **Date:** 2026-11-26
+- **Amended:** 2026-12-22, section 6: what the app builds first, and what it replaces in section 1
 - **Amends:** 013 (where analytics runs first; the semantic layer is this catalogue)
 
 ## Context
@@ -140,6 +141,26 @@ Nothing paid is created by this decision.
   Mitigations: tenants for whom that matters get their own schema or database (their statistics are their own);
   BI roles get no access to `pg_stats` (default); a managed BI tool can block raw `EXPLAIN`. Accepted for shared
   tenants.
+
+### 6. Amendment (22 Dec 2026): the app's measures come first, on the list path
+
+The app needs its tiles and reports before any analytics target exists. Its measures are computed inside the generic
+list query instead of by a second compiler, so section 1 changes as follows for them:
+
+| Section 1 says | Now | Why |
+|---|---|---|
+| One file per version, `metrics/<id>.v<n>.yaml`, with `version`, `owner` and a fingerprint lock | One `packs/<pack>/metrics.yaml` per pack, which is the owner; no version and no lock | Nothing outside the app reads a figure yet. A figure whose meaning changes takes a new id. **Review alone holds this rule** until the analytics views, which need the versions and the lock, are built |
+| A CEL filter over fields, refs and relations | `filter` and `part` are typed list filters (docs/filters.md) over the entity's `list.filter` | One compiler, contract and set of limits for lists and figures; an unknown field or value is refused, never guessed |
+| `access` names the roles that may see a metric | No roles. The reader's own list access decides: the same view rule, module switch and field masks | A figure adds nothing to what its reader can list and count already. A role list beside the view rule could only disagree with it. Who may see none of the records gets no figure |
+| Measures, time basis and dimensions are non-null | Nullable fields are allowed; a null, or a value masked from the reader, adds nothing to a sum, an average, a median or a distinct count | No arithmetic is written in a definition, so there is no expression whose null could be read two ways. An average over optional ratings is the average of the ratings given |
+| `count`, `distinct`, `sum`, `ratio` | Also `average` and `median`; `share` is the ratio, both counts kept; `once_per` counts a series once | Asked for by the reports. None of them can be rolled up, like distinct counts: each is computed from the records |
+| `sum {expr, unit}` | A field or a span the blueprint offers in `list.measure` | What may be measured is the entity's own declaration |
+
+Not built yet: versions and the lock, day, week and month grains, the synthetic flag, and the analytics views. Sections
+2 to 5 stand for them, and they read this catalogue when they come.
+
+A joint session is one parent occurrence with a child per tutor. A figure of delivered work leaves the parent out; a
+figure of meetings leaves the children out. The pack says which one each figure takes.
 
 ## Alternatives considered
 

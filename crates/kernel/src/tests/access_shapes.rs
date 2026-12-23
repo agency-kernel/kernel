@@ -246,3 +246,41 @@ fn unguarded_optional_attribute_is_refused_at_publish() {
         .is_ok()
     );
 }
+
+/// A `guardian_view` field (f-guardian-child) shows under `view_guardian` only for rows whose person is one of the
+/// caller's own children, whatever rows the policies grant it on; a caller with no children reads it under
+/// `view_internal` only.
+#[test]
+fn a_guardian_view_binds_the_callers_own_children() {
+    let cat = Catalog::builtin();
+    let t = cat.table("individuals").unwrap();
+    let (by, _) = t
+        .guardian_view
+        .clone()
+        .expect("individuals declare a guardian view");
+    let child = Uuid::new_v4();
+    let r = access::guardian_or_internal(t, by, &[child].into(), Residual::Never, Residual::Always)
+        .unwrap();
+    let bound = match &r {
+        Residual::Conditional(Cond::Applies(c)) => {
+            matches!(&**c, Cond::AnyOf { ids, .. } if ids == &vec![child.to_string()])
+        }
+        _ => false,
+    };
+    assert!(
+        bound,
+        "view_guardian is bound to the caller's own children: {r:?}"
+    );
+    let none = access::guardian_or_internal(
+        t,
+        by,
+        &Default::default(),
+        Residual::Never,
+        Residual::Always,
+    )
+    .unwrap();
+    assert!(
+        matches!(none, Residual::Never),
+        "a caller with no children reads guardian fields under view_internal only: {none:?}"
+    );
+}

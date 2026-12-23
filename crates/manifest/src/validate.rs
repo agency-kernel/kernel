@@ -517,6 +517,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
             label("matching.yaml", &format!("{}.rule.{}", mt.label, s.name))?;
         }
     }
+    metrics(m, &label)?;
     crate::matching::validate(m).map_err(|e| err("matching.yaml", e))?;
     for j in &m.onboarding.journeys {
         label("onboarding.yaml", &j.label)?;
@@ -528,6 +529,62 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
     }
     crate::onboarding::validate(m).map_err(|e| err("onboarding.yaml", e))?;
+    Ok(())
+}
+
+/// Measures (`metrics.yaml`): a new id, a translated label, an entity the generic list serves and the parts its kind
+/// takes. The fields and filters each one names are for the kernel that computes it to check.
+fn metrics(
+    m: &Manifest,
+    label: &dyn Fn(&str, &str) -> Result<(), ManifestError>,
+) -> Result<(), ManifestError> {
+    let f = "metrics.yaml";
+    let mut ids = BTreeSet::new();
+    for d in &m.metrics {
+        if !ident(&d.id) || !ids.insert(d.id.as_str()) {
+            return Err(err(f, format!("{}: not a new lower-case id", d.id)));
+        }
+        label(f, &d.label)?;
+        if let Some(at) = d.misfit() {
+            return Err(err(f, format!("{}: {at} does not go with its kind", d.id)));
+        }
+        if !m.blueprint(&d.entity).is_some_and(|b| b.generic_api) {
+            return Err(err(
+                f,
+                format!("{}: {} is not an entity the lists serve", d.id, d.entity),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `list.measure`: number fields of the blueprint, and spans between two of its dates or two of its instants (days
+/// only between dates), under a name no field has.
+fn measures(b: &Blueprint) -> Result<(), String> {
+    let mut names = BTreeSet::new();
+    for x in &b.list.measure {
+        let ok = names.insert(x.name())
+            && match x {
+                MeasureField::Field(n) => matches!(
+                    b.field(n).map(|fd| fd.ty),
+                    Some(FieldType::Int | FieldType::Decimal)
+                ),
+                MeasureField::Span(s) => {
+                    let ty = |n: &str| b.field(n).map(|fd| fd.ty);
+                    ident(&s.name)
+                        && column_type(b, &s.name).is_none()
+                        && ty(&s.from) == ty(&s.to)
+                        && match ty(&s.from) {
+                            Some(FieldType::Timestamp) => true,
+                            Some(FieldType::Date) => s.unit == SpanUnit::Days,
+                            _ => false,
+                        }
+                }
+            };
+        if !ok {
+            return Err(format!("list.measure: {} cannot be measured", x.name()));
+        }
+    }
     Ok(())
 }
 
@@ -1582,6 +1639,12 @@ fn blueprint(
             if !ok {
                 return Err(err(f, format!("list.{what}: {x} is not a usable field")));
             }
+        }
+    }
+    measures(b).map_err(|e| err(f, e))?;
+    for x in &l.measure {
+        if let MeasureField::Span(s) = x {
+            label(f, &s.label)?;
         }
     }
     if let Some(d) = &l.default_sort
