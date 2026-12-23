@@ -309,7 +309,11 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
   // G-UIK-2: a row's name for its details toggle: its first cell's display text (a pair or a person reads as text)
-  const rowName = (row: Row) => (cols[0] === undefined ? '' : display(meta, fieldOf(cols[0]), columnValue(row, cols[0]), typeof cols[0] === 'string' ? undefined : cols[0].format, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))));
+  // a row's name for its controls: the first cell's text; an empty first cell gives none (the caller then uses the id)
+  const rowName = (row: Row) => {
+    const v = cols[0] === undefined ? undefined : columnValue(row, cols[0]);
+    return v === undefined || v === null || v === '' ? '' : display(meta, fieldOf(cols[0]), v, typeof cols[0] === 'string' ? undefined : cols[0].format, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
+  };
   const cell = (row: Row, c: any, inLink = false) => {
     const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} col={c} format={typeof c === 'string' ? undefined : c.format} {...columnFormat(c)} zone={zoneOf(p, row)} inLink={inLink} />;
     if (typeof c === 'string' || (!c.icon && !c.secondary)) return main;

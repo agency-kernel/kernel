@@ -97,3 +97,12 @@ test('G-UIK-2 web: a toggle over a pair first column reads the cell text, not [o
   expect(name, 'G-UIK-2: THE TOGGLE NAMES ITS ROW IN WORDS').not.toContain('[object');
   expect(name).toMatch(/2026/);
 });
+
+// rev7 NIT (G-UIK-2): an empty first cell does not name the toggle "Details: —"; the row's id names it.
+test('G-UIK-2 web: a row whose first cell is empty names its toggle by its id', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setUp(page, [], { field: 'birth_date', format: 'date' });
+  const row = page.locator('[data-node="list"] tbody tr[data-row="l2"]');
+  await expect(row.getByRole('button', { name: /^Details: / })).toBeVisible();
+  expect(await row.getByRole('button', { name: /^Details: / }).getAttribute('aria-label'), 'G-UIK-2: AN EMPTY FIRST CELL NAMES THE ROW BY ITS ID').toBe('Details: l2');
+});
