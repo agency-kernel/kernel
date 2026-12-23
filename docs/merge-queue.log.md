@@ -459,3 +459,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 03:43 | `approved/kmsg/recipients-1/d0d6329cfae3` | 1 | landed | in a batch of 4; main is now 65a669c371cf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51234001525 |
 | 2026-12-23 03:43 | `approved/kresp/overlay-ids/71e512db836a` | 1 | landed | in a batch of 4; main is now 65a669c371cf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51234001525 |
 | 2026-12-23 03:52 | `approved/kses/session-outcome-in-person/3a41f277b16e` | 1 | conflict | kses/session-outcome-in-person does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51234001525 |
+| 2026-12-23 04:20 | `approved/bok/adr-secrets/2c99474ffe93` | 1 | landed | in a batch of 2; main is now 62b8f1822d9e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51241386361 |
