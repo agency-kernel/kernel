@@ -1,0 +1,24 @@
+/* G-UIK-4: the dashboard widget card and section header. Tokens only. */
+.widget-card { display: flex; flex-direction: column; gap: var(--space-3); border-radius: var(--card-radius); padding: var(--card-padding); box-shadow: var(--card-shadow); border-color: var(--card-border); }
+.widget-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.widget-head-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.widget-overline { margin: 0; font-size: var(--font-size-small); font-weight: var(--font-weight-strong); text-transform: var(--font-overline-transform); letter-spacing: var(--font-label-tracking); color: var(--color-text-muted); }
+.widget-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; min-width: 0; font-size: var(--font-size-body); font-weight: var(--font-weight-strong); color: var(--section-title-text); }
+.widget-title-text { min-width: 0; overflow-wrap: anywhere; }
+.widget-icon { display: inline-flex; flex: none; padding: var(--space-1); border-radius: var(--radius-sm); background: var(--section-title-icon-background); }
+.widget-count { flex: none; font-weight: var(--font-weight-regular); }
+.widget-actions { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-1); }
+.widget-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.widget-row { border-top: 1px solid var(--color-surface-border); min-width: 0; }
+.widget-row:first-child { border-top: 0; }
+.widget-row, .widget-row-link { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0; }
+.widget-row:has(> .widget-row-link) { padding: 0; }
+.widget-row-link { color: inherit; text-decoration: none; min-height: var(--target-min-pointer); justify-content: center; }
+.widget-row-link:hover .widget-row-title { text-decoration: underline; }
+.widget-row-link:focus-visible { outline: 2px solid var(--color-brand-primary); outline-offset: 2px; }
+.widget-row-title { font-weight: var(--font-weight-strong); overflow-wrap: anywhere; }
+.widget-row-meta { font-size: var(--font-size-small); overflow-wrap: anywhere; }
+.widget-empty { margin: 0; }
+.widget-more { align-self: flex-start; }
+.widget-section { margin: var(--space-2) 0 0; }
+.widget-section .widget-title { font-size: var(--font-size-title); }

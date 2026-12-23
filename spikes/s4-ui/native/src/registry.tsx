@@ -7,6 +7,7 @@ import { sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fiel
 import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
+import { NativeWidgetCard } from '../../web/src/blocks/widget-card/native.tsx';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
 import { NativeBulkBar } from '../../web/src/blocks/bulk-bar/native.tsx';
 import { NativeImport } from '../../web/src/blocks/import/native.tsx';
@@ -780,6 +781,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'notice@1': Notice,
   'filter-panel@1': NativeFilterPanel,
   'page-header@1': NativePageHeader,
+  'widget-card@1': NativeWidgetCard,
   'mode-switch@1': NativeModeSwitch,
   'bulk-bar@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeBulkBar {...p} /> : null),
   'import@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeImport {...p} /> : null),
