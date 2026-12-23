@@ -127,5 +127,6 @@ registry.help.screens.label_max_length: "The longest text a tenant may give one 
 registry.help.screens.overlay_max_bytes: "The largest screen customisation document a tenant may save, in bytes."
 registry.help.screens.overlay_max_labels: "The most screen texts one tenant may override, over every language."
 registry.help.screens.overlay_max_nodes: "The most screen elements (lists, forms, panels) one tenant may customise."
+registry.help.secrets.value_max_bytes: "The longest value of one provider secret (an API key, a password, a token) a tenant may store."
 registry.help.views.name_max_length: "The longest name of a saved view."
 registry.help.views.read_max: "The most saved views one list offers a person."

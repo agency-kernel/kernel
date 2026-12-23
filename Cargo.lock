@@ -1442,6 +1442,7 @@ version = "0.1.0"
 dependencies = [
  "adapter-channels",
  "adapter-video",
+ "base64 0.22.1",
  "bytes",
  "cedar-policy",
  "cel-interpreter",
@@ -1454,6 +1455,7 @@ dependencies = [
  "proptest",
  "rand 0.8.8",
  "regex",
+ "ring",
  "serde",
  "serde_json",
  "serde_yaml_ng",

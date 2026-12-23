@@ -269,6 +269,7 @@ async fn explain_has_the_settings_access() {
 async fn explain_never_answers_a_secret_value() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;
+    // A secret key's tenant value is set only in the secret store now (ADR 034): the settings write refuses it.
     let (st, d) = w
         .call(
             "PATCH",
@@ -277,7 +278,18 @@ async fn explain_never_answers_a_secret_value() {
             Some(json!({ "version": 0, "values": { SECRET_KEY: SECRET_VALUE } })),
         )
         .await;
-    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        (st, &d["code"]),
+        (422, &json!("settings.secret_key")),
+        "{d}"
+    );
+    // A row written before that (or by hand) is still never answered: it is put there directly.
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', '{SECRET_KEY}', '\"{SECRET_VALUE}\"')",
+        t.boss.tenant.0,
+        Uuid::new_v4()
+    ))
+    .await;
     let (st, d) = w.call("GET", PATH, &t.admin, None).await;
     assert_eq!(st, 200, "{d}");
     let x = item(&d, SECRET_KEY);

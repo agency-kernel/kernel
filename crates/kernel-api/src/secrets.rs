@@ -1,0 +1,49 @@
+//! Tenant secrets as adapters see them (ADR 034 decision 5): the value of a tenant's provider secret, opened by the
+//! kernel in the tenant's own session at the moment an adapter sends with it. This file is the only place of the
+//! contract that names a `SecretValue` (fitness `secrets.rs`): no record, event, outbox payload or response holds one.
+use std::future::Future;
+
+use crate::{PortResult, RequestCtx};
+
+/// A secret's value in clear, only between the store and the adapter that sends with it. No `Clone`, `Serialize` or
+/// `Display`, and a redacted `Debug`: it cannot reach a record, a response, an event or a log line by accident.
+pub struct SecretValue(String);
+
+impl SecretValue {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The value, for the one call that sends with it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for SecretValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretValue(<redacted>)")
+    }
+}
+
+/// The tenant's secrets, read by an adapter at send time.
+pub trait Secrets: Send + Sync {
+    /// The value of the tenant's declared secret key `name` (the tenant is `ctx`'s). `None`: it is not set, or the
+    /// deployment stores no secrets ("not connected"). An error: the name is not a tenant secret key, or the stored
+    /// value does not open (another key, a moved or changed row): the provider reads as failing.
+    fn secret_for(
+        &self,
+        ctx: &RequestCtx,
+        name: &str,
+    ) -> impl Future<Output = PortResult<Option<SecretValue>>> + Send;
+}
+
+impl<T: Secrets> Secrets for std::sync::Arc<T> {
+    fn secret_for(
+        &self,
+        ctx: &RequestCtx,
+        name: &str,
+    ) -> impl Future<Output = PortResult<Option<SecretValue>>> + Send {
+        (**self).secret_for(ctx, name)
+    }
+}

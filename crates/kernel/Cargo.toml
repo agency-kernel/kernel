@@ -34,6 +34,9 @@ sha2 = "0.10"
 cedar-policy = { version = "=4.15.0", features = ["tpe"] }
 # SQL lint (guardrails).
 sqlparser = { version = "0.64", features = ["visitor"] }
+# Tenant secrets (ADR 034): AES-256-GCM, the same `ring` rustls already pulls in; the sealed value is base64 text.
+ring = "0.17"
+base64 = "0.22"
 
 [dev-dependencies]
 mod-occurrences.workspace = true

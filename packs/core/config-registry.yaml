@@ -744,6 +744,15 @@ keys:
     min: 1
     max: 5000
     label: config.screens.overlay_max_nodes
+  - key: secrets.value_max_bytes
+    owner: kernel
+    type: int
+    default: 8192
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 256
+    max: 65536
+    label: config.secrets.value_max_bytes
   # Read when a pack loads, before any platform value: a pack is the only level.
   - key: forms.expression_max_length
     owner: kernel

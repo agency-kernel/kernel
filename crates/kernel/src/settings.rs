@@ -148,6 +148,10 @@ impl Kernel {
                 Reason::new("config.not_tenant_scoped").with("key", key),
             ));
         };
+        // A secret key's tenant value lives only in the secret store, sealed (ADR 034 decision 3).
+        if d.secret {
+            return Ok(Some(Reason::new("settings.secret_key").with("key", key)));
+        }
         let (min, max) = self.tenant_bounds(d)?;
         if d.ty == KeyType::Int
             && let Some(x) = v.as_i64()
@@ -427,6 +431,9 @@ impl Kernel {
                 // Removing needs the key to be tenant-scoped too.
                 None if !self.tenant_keys()?.iter().any(|d| &d.key == k) => {
                     refusals.push(Reason::new("config.not_tenant_scoped").with("key", k.as_str()));
+                }
+                None if self.tenant_keys()?.iter().any(|d| &d.key == k && d.secret) => {
+                    refusals.push(Reason::new("settings.secret_key").with("key", k.as_str()));
                 }
                 None => {}
             }

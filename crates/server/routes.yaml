@@ -364,6 +364,14 @@ kernel:
   - { method: PUT, path: "/v1/screen-overlays/draft", action: edit, resource: Settings, kind: write, probe_body: { version: 0, draft: { format: screen-overlays/1 } } }
   - { method: POST, path: "/v1/screen-overlays/publish", action: edit, resource: Settings, kind: write, probe_body: { version: 0, reason: probe } }
 # end bo-screens
+# c-secrets: a tenant's provider secrets (ADR 034, `crates/server/src/settings_secrets.rs`), write only: the settings
+# readers see whether each is set, the settings editors (a tenant-wide admin) set, replace and delete one. No answer
+# holds a value. `crates/server/tests/settings_secrets.rs` checks the walls; `tests/settings.rs` probes every
+# `Settings` route for a role without the action and from another tenant.
+  - { method: GET, path: "/v1/settings/secrets", action: view, resource: Settings, kind: list }
+  - { method: PUT, path: "/v1/settings/secrets/{name}", action: edit, resource: Settings, kind: write, probe_body: { value: probe } }
+  - { method: DELETE, path: "/v1/settings/secrets/{name}", action: edit, resource: Settings, kind: write, probe_body: {} }
+# end c-secrets
 # The signed-in person's inbox (back office D19, `crates/server/src/inbox.rs`): their own messages on an inbox channel,
 # under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to
 # mark. `crates/server/tests/inbox.rs` probes these for another person, acting for someone and another tenant.

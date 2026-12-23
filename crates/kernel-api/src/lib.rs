@@ -714,6 +714,8 @@ impl<T: Settings> Settings for std::sync::Arc<T> {
     }
 }
 
+pub mod secrets;
+
 /// The closed vocabulary of target dimensions (ADR 011, H10): what a config value, a screen, an overlay, a message
 /// template variant (and, later, an automation) may be restricted to. The dimensions are fixed here; their values
 /// come from the pack's `targets.yaml` (never free text), checked at load and on every resolution.

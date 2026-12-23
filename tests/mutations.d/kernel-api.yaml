@@ -9,3 +9,11 @@ mutations:
     replace: '("channels", "1.1.0"),'
     run: cargo test -p fitness --test contract contract_v1_surface_is_unchanged_or_bumped
     fails_with: "contract v[0-9]+ changed without a version bump"
+
+  - id: secrets-debug-redacted
+    rule: ADR034
+    file: crates/kernel-api/src/secrets.rs
+    search: "        f.write_str(\"SecretValue(<redacted>)\")"
+    replace: "        write!(f, \"SecretValue({})\", self.0)"
+    run: cargo test -p server --all-features --test settings_secrets a_secret_value_cannot_be_serialized_printed_or_cloned
+    fails_with: "SecretValue's Debug prints the value"

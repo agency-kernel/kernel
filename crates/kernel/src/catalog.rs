@@ -1142,6 +1142,32 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // c-secrets: a tenant's provider credentials (ADR 034), one row per declared secret key, sealed by the
+        // kernel before the write (nonce and ciphertext as base64); the database never holds a value in clear.
+        internal(
+            "tenant_secrets",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("name", Text, false),
+                col("version", Int8, false),
+                col("sealed", Text, false),
+                col("key_id", Text, false),
+                col("set_by", Uuid, false),
+                Column {
+                    default: Some("now()"),
+                    ..col("set_at", Timestamptz, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "tenant_secrets_name",
+                columns: vec!["tenant_id", "name"],
+                unique: true,
+                partial: None,
+            }],
+        ),
     ]
 }
 

@@ -32,6 +32,8 @@ pub(crate) const OVERLAY_MAX_BYTES: ConfigKey = ConfigKey("screens.overlay_max_b
 pub(crate) const OVERLAY_MAX_LABELS: ConfigKey = ConfigKey("screens.overlay_max_labels");
 pub(crate) const LABEL_MAX_LENGTH: ConfigKey = ConfigKey("screens.label_max_length");
 pub(crate) const OVERLAY_MAX_NODES: ConfigKey = ConfigKey("screens.overlay_max_nodes");
+/// The longest value of one tenant secret (ADR 034).
+pub(crate) const SECRET_MAX_BYTES: ConfigKey = ConfigKey("secrets.value_max_bytes");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
@@ -51,6 +53,8 @@ pub(crate) struct Limits {
     pub inbox_scan: u32,
     /// Size limits of a tenant's screen overlay document.
     pub overlay: crate::ui_overlays::OverlayLimits,
+    /// The longest value of one tenant secret, in bytes.
+    pub secret_bytes: usize,
 }
 
 impl Limits {
@@ -97,6 +101,7 @@ impl Limits {
                 label_chars: get(LABEL_MAX_LENGTH) as usize,
                 nodes: get(OVERLAY_MAX_NODES) as usize,
             },
+            secret_bytes: get(SECRET_MAX_BYTES) as usize,
         }
     }
 
