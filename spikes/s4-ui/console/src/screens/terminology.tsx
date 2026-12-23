@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { loadOverlays, OVERLAYS, saveDraft, type Got } from './api';
 import { screenStrings, type SKey, type ST } from './i18n';
 import { changeCount, replaceWords, setTerm, SURFACES, termPairs, type Doc, type Overlays, type Surface, type TermDecl, type TermEntry } from './model';
+import { SupportDetails } from './support';
 import './screens.css';
 
 /**
@@ -23,18 +24,20 @@ export function TerminologyPage({ token, tenant, locale }: { token: string; tena
   }, [token, tenant]);
   if (o.state === 'not-connected')
     return (
-      <p className="card note" data-state="not-connected">
-        {t('screens.not_connected', { endpoint: `GET ${OVERLAYS}` })}
-      </p>
+      <div className="card note" data-state="not-connected">
+        <p>{t('screens.not_connected')}</p>
+        <SupportDetails t={t} names={[`GET ${OVERLAYS}`]} />
+      </div>
     );
   if (o.state === 'loading') return <p className="muted">{t('screens.loading')}</p>;
   if (o.state === 'error') return <p className="card error">{t('screens.error', { message: o.message })}</p>;
   // A server without the glossary answers no `terms`: a draft with terms would be refused, so the page waits.
   if (!o.data.terms)
     return (
-      <p className="card note" data-state="not-connected">
-        {t('screens.not_connected', { endpoint: `GET ${OVERLAYS} (terms)` })}
-      </p>
+      <div className="card note" data-state="not-connected">
+        <p>{t('screens.not_connected')}</p>
+        <SupportDetails t={t} names={[`GET ${OVERLAYS} (terms)`]} />
+      </div>
     );
   return <Glossary o={o.data} setO={(d) => setO({ state: 'ok', data: d })} token={token} tenant={tenant} locale={locale} t={t} />;
 }

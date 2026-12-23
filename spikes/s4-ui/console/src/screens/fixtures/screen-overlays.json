@@ -36,18 +36,30 @@
       "route": "route.learners",
       "page": "page.learners",
       "entity": "learner",
+      "names": {
+        "en": "Learner",
+        "fr": "Élève"
+      },
       "draft_changed": true
     },
     {
       "route": "route.reports",
       "page": "page.reports",
       "entity": "report_section",
+      "names": {
+        "en": "Report section",
+        "fr": "Partie de compte rendu"
+      },
       "draft_changed": false
     },
     {
       "route": "route.sessions",
       "page": "page.sessions",
       "entity": "occurrence",
+      "names": {
+        "en": "Session",
+        "fr": "Séance"
+      },
       "draft_changed": false
     }
   ],

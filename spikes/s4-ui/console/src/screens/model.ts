@@ -31,7 +31,8 @@ export type Overlays = {
   stale: string[];
   draft_stale: string[];
   languages: string[];
-  screens: { route: string; page: string; entity: string | null; draft_changed: boolean }[];
+  /** `names`: the screen's name per language (its entity's label); the ids stay under Details. */
+  screens: { route: string; page: string; entity: string | null; names?: Record<string, string>; draft_changed: boolean }[];
   menu: { route: string; hidden: boolean }[];
   /** The roles a preview can be shown for (the pack's audience values). */
   roles?: string[];

@@ -42,7 +42,7 @@ test('a word replaces the pack word as a whole word, marked in the preview, and 
   expect((await draft(page)).terms).toEqual({
     session: { uses: ['back_office', 'app', 'onboarding', 'messages'], words: { en: { one: 'lesson', other: 'lessons' } } },
   });
-  await expect(page.getByTestId('draft-count')).toHaveText(/changes? in draft/);
+  await expect(page.getByTestId('draft-count')).toHaveText(/changes? not live yet/);
 });
 
 test('both forms are needed; surfaces toggle; reset per term returns to the pack', async ({ page }) => {
@@ -58,7 +58,7 @@ test('both forms are needed; surfaces toggle; reset per term returns to the pack
   await uses.getByRole('button', { name: 'Messages' }).click();
   await expect(uses.getByRole('button', { name: 'Messages' })).toHaveAttribute('aria-pressed', 'false');
   expect((await draft(page)).terms.learner.uses).toEqual(['back_office', 'app', 'onboarding']);
-  await l.getByRole('button', { name: 'Reset to pack' }).click();
+  await l.getByRole('button', { name: 'Back to the standard word' }).click();
   expect((await draft(page)).terms).toBeUndefined();
   await expect(l.getByLabel('Singular')).toHaveValue('');
   await expect(l.getByRole('list', { name: 'Where it shows' })).toContainText('Learners');

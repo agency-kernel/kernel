@@ -173,6 +173,18 @@ async fn a_published_override_is_what_meta_answers_and_a_draft_is_not() {
             .any(|s| s["route"] == "route.learners" && s["entity"] == "learner"),
         "{d}"
     );
+    // The console names a screen in each language by its entity's label, never by its id.
+    let learners = d["screens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["route"] == "route.learners")
+        .unwrap();
+    assert_eq!(
+        learners["names"],
+        json!({ "en": "Learner", "fr": "Élève" }),
+        "a screen's name is its entity's label, per language"
+    );
     let body = json!({ "version": 0, "draft": draft(json!({ "fr": { "field.learner.first_name": "Prénom de l'élève" } })) });
     let (st, d) = w
         .call("PUT", &format!("{PATH}/draft"), &admin, Some(body))
