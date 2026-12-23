@@ -6,7 +6,10 @@ import { NotConnected, Resourced, SupportName } from './state';
 /** `GET /v1/platform/operators` (crates/server/src/platform/mod.rs): the platform team, with who is asking (`you`). */
 export type OperatorList = { items: { id: string; email: string; role: string; created_at: string; you: boolean }[] };
 
-/** What each role may do, in plain words (the operator policies in crates/kernel/src/platform decide, not this). */
+/**
+ * Each role by name. Not what it may do: the operator policies (crates/kernel/src/platform/operators.cedar) decide
+ * that, and today every role has the same single right, so a list of rights here would claim more than is granted.
+ */
 const ROLE: Record<string, Key> = {
   platform_admin: 'support.role.platform_admin',
   support: 'support.role.support',
