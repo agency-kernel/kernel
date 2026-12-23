@@ -92,7 +92,7 @@ export function evalArgs(args: Record<string, string> | undefined, scope: Record
 }
 
 // ---- formatting (deterministic: UTC, locale from the document)
-export { formatValue } from './registry/formats.ts';
+export { bothTimes, formatValue } from './registry/formats.ts';
 
 export function fieldOf(c: string | { field: string }): string {
   return typeof c === 'string' ? c : c.field;

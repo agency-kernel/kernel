@@ -19,3 +19,13 @@ export function NotConnected({ t, endpoint }: { t: T; endpoint?: string }) {
     </section>
   );
 }
+
+/** A name only support needs (a setting's key, a module's id), folded under Details: the page reads in plain words. */
+export function SupportName({ name, t }: { name: string; t: T }) {
+  return (
+    <details className="support">
+      <summary>{t('details')}</summary>
+      {t('details.support_name')} <code className="key">{name}</code>
+    </details>
+  );
+}

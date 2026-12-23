@@ -212,6 +212,24 @@ pub struct RefList {
     pub r#where: Vec<(&'static str, String)>,
 }
 
+/// A text field stored short (blueprint `shorten`, kernel `shorten`), with catalog names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shorten {
+    pub field: &'static str,
+    pub with: Vec<&'static str>,
+    pub when: Vec<(&'static str, String)>,
+    pub by: &'static str,
+    /// The value `by` takes when a create leaves it out (a closed list with a default).
+    pub by_default: Option<String>,
+    /// The options of `by` and of each `when` field: any other value is refused when the row is written.
+    pub options: BTreeMap<&'static str, Vec<String>>,
+    /// Config keys: the values that shorten, the letters kept, a record holding both kinds of value.
+    pub values: String,
+    pub letters: String,
+    pub mixed: Option<String>,
+    pub refused: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
     pub name: &'static str,
@@ -244,6 +262,8 @@ pub struct Table {
     pub rules: BTreeMap<&'static str, manifest::FieldRules>,
     /// Record rules (blueprint `rules`), checked on the written row of every create, update and command.
     pub record_rules: Vec<RecordRule>,
+    /// Text fields stored short (blueprint `shorten`), on the row of every create and update.
+    pub shorten: Vec<Shorten>,
     /// Records whose record rules read this table through a relation: when a row here is written, their rules are
     /// checked again in the same transaction (a cross-record rule holds whichever side is written).
     pub rule_dependents: Vec<RuleDependent>,
@@ -615,6 +635,7 @@ fn internal(
         relations: BTreeMap::new(),
         cascades: vec![],
         locks: vec![],
+        shorten: vec![],
         record_rules: vec![],
         rule_dependents: vec![],
         conflicts: None,
@@ -1311,6 +1332,28 @@ impl Catalog {
                     .collect(),
                 cascades: b.cascades.clone(),
                 locks: b.locks.clone(),
+                shorten: b
+                    .shorten
+                    .iter()
+                    .map(|x| Shorten {
+                        field: intern(&x.field),
+                        with: x.with.iter().map(|f| intern(f)).collect(),
+                        when: x.when.iter().map(|(f, v)| (intern(f), v.clone())).collect(),
+                        by: intern(&x.by),
+                        options: std::iter::once(&x.by)
+                            .chain(x.when.keys())
+                            .filter_map(|f| Some((intern(f), b.field(f)?.rules.options.clone())))
+                            .collect(),
+                        by_default: b
+                            .field(&x.by)
+                            .and_then(|f| f.default.as_ref()?.as_str())
+                            .map(str::to_string),
+                        values: x.values.clone(),
+                        letters: x.letters.clone(),
+                        mixed: x.mixed.clone(),
+                        refused: x.refused.clone(),
+                    })
+                    .collect(),
                 record_rules: b
                     .rules
                     .iter()

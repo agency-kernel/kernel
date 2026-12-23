@@ -18,6 +18,15 @@ export type FormatOptions = {
   steps?: readonly StepConfig[];
   /** Reference instant of `when` (tests); defaults to the current time. */
   now?: Date;
+  /** The agency's time zone (`tenant.time_zone`), given when its tenant shows both times (k-timezone-badge): an
+   * instant with no zone of its own shows there, and a reader whose clock differs at that instant also gets their own
+   * time (`yourTime`). Absent: the reader's zone alone, as before. */
+  agency?: string;
+  /** The reader's own zone (tests); defaults to the browser's. */
+  reader?: string;
+  /** The platform's words for the reader's time, `{time}` filled (`runtime.your_time`, "{time} your time"). Without
+   * it no second time is shown: formats hold no words of their own. */
+  yourTime?: string;
 };
 
 /** One configured step of a `steps` value (G25): its key in the value, its label, an icon registry name. */
@@ -58,7 +67,7 @@ const spanDay = (v: unknown, l: string, o: FormatOptions): string | null => {
   const cal = /^\d{4}-\d{2}-\d{2}$/.test(String(v));
   const d = date(v);
   if (!d) return null;
-  return new Intl.DateTimeFormat(l, { day: 'numeric', month: 'short', year: 'numeric', timeZone: cal ? 'UTC' : knownZone(o.zone) }).format(d);
+  return new Intl.DateTimeFormat(l, { day: 'numeric', month: 'short', year: 'numeric', timeZone: cal ? 'UTC' : shownZone(o) }).format(d);
 };
 /** How far `now` has gone through a date span (G-PCC-PW4): 0 before it starts, 1 once it has ended, the fraction
  *  between; null without both ends or with an end before the start. A calendar end date counts as its whole day. A
@@ -99,12 +108,33 @@ function knownZone(zone: string | undefined): string | undefined {
     return undefined;
   }
 }
-/** An instant as a wall time in the record's zone, else the reader's (never UTC). */
+/** The zone an instant shows in: the record's, else the agency's when its tenant shows both times, else the reader's
+ *  (undefined: never UTC). */
+function shownZone(o: FormatOptions): string | undefined {
+  return knownZone(o.zone) ?? (o.yourTime ? knownZone(o.agency) : undefined);
+}
+/** The reader's own time of an instant, worded, when their clock differs from the shown zone's at that instant (an
+ *  overseas reader, or the weeks when only one side is on summer time); with their weekday when their day differs.
+ *  Empty when the tenant shows one time, or the clocks agree. */
+function alsoYours(d: Date, locale: string, o: FormatOptions): string {
+  const shown = shownZone(o);
+  if (!o.yourTime || !shown || !o.agency) return '';
+  const reader = knownZone(o.reader) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const a = wallClock(d, shown);
+  const b = wallClock(d, reader);
+  if (a === b) return '';
+  const sameDay = Math.floor(a / 86_400_000) === Math.floor(b / 86_400_000);
+  const t = new Intl.DateTimeFormat(locale, { ...(sameDay ? {} : { weekday: 'short' }), hour: '2-digit', minute: '2-digit', timeZone: reader }).format(d);
+  return ` (${o.yourTime.replace('{time}', t)})`;
+}
+/** An instant as a wall time in the record's zone, else the agency's or the reader's (never UTC), and the reader's
+ *  own time when it differs (alsoYours). */
 const dated = (opts: Intl.DateTimeFormatOptions) => (v: unknown, locale: string, o: FormatOptions) => {
   const d = date(v);
   if (!d) return plain(v);
-  const timeZone = knownZone(o.zone);
-  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d);
+  const timeZone = shownZone(o);
+  // a date-only format shows the agency's day alone: the reader's time belongs to formats that show a time
+  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d) + (opts.hour ? alsoYours(d, locale, o) : '');
 };
 /** A day in digits, the locale's order (G-PCA-12). */
 const NUMERIC_DAY: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
@@ -212,17 +242,18 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
   },
   /** An instant in digits with its wall time (G-PCA-12): `01/12/2026 10:30` in fr, in the record's zone. */
   'datetime-numeric': { render: 'text', text: dated({ ...NUMERIC_DAY, hour: '2-digit', minute: '2-digit' }), example: '2026-12-01T09:30:00Z' },
-  // An instant as people say it: the time alone today, the date and time otherwise (reader's zone).
+  // An instant as people say it: the time alone today, the date and time otherwise (the record's zone, else the
+  // agency's when its tenant shows both times, else the reader's), and the reader's own time when it differs.
   when: {
     render: 'text',
     text: (v, l, o) => {
       const d = date(v);
       if (!d) return plain(v);
       const now = o.now ?? new Date();
-      const timeZone = knownZone(o.zone);
+      const timeZone = shownZone(o);
       const day = (x: Date) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(x);
       const opts: Intl.DateTimeFormatOptions = day(d) === day(now) ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
-      return new Intl.DateTimeFormat(l, { ...opts, timeZone }).format(d);
+      return new Intl.DateTimeFormat(l, { ...opts, timeZone }).format(d) + alsoYours(d, l, o);
     },
     example: '2026-12-01T09:30:00Z',
   },
@@ -283,12 +314,13 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
       const e = endsOf(v);
       if (!e) return plain(v);
       const [a, b] = [date(e.from), date(e.to)];
-      const timeZone = knownZone(o.zone);
+      const timeZone = shownZone(o);
       const day = (x: Date) => new Intl.DateTimeFormat(l, { ...LONG_DAY, timeZone }).format(x);
       const time = (x: Date) => new Intl.DateTimeFormat(l, { hour: '2-digit', minute: '2-digit', timeZone }).format(x);
-      if (!a) return b ? `– ${day(b)}, ${time(b)}` : EMPTY;
-      if (!b) return `${day(a)}, ${time(a)}`;
-      return day(a) === day(b) ? `${day(a)}, ${time(a)} – ${time(b)}` : `${day(a)}, ${time(a)} – ${day(b)}, ${time(b)}`;
+      if (!a) return b ? `– ${day(b)}, ${time(b)}${alsoYours(b, l, o)}` : EMPTY;
+      if (!b) return `${day(a)}, ${time(a)}${alsoYours(a, l, o)}`;
+      // the reader's own time is the start's: one second time per span
+      return (day(a) === day(b) ? `${day(a)}, ${time(a)} – ${time(b)}` : `${day(a)}, ${time(a)} – ${day(b)}, ${time(b)}`) + alsoYours(a, l, o);
     },
     example: { from: '2026-11-23T16:00:00Z', to: '2026-11-23T17:00:00Z' },
   },
@@ -374,6 +406,17 @@ export function avatarOf(text: string, locale?: string): { initials: string; ton
 /** The entry of a format name, or null for no format or an unknown one (then the value shows as plain text). */
 export function formatOf(format: string | undefined): FormatEntry | null {
   return typeof format === 'string' && Object.hasOwn(FORMATS, format) ? FORMATS[format as FormatName] : null;
+}
+
+/** What a document gives the formats for both times (k-timezone-badge): the agency's zone and the words for the
+ *  reader's time, when its tenant shows both (`doc.settings.time_zone`, `doc.settings.dual_time` not false, the
+ *  platform string `runtime.your_time`). Nothing otherwise: one time, the reader's. */
+export function bothTimes(doc: unknown): Pick<FormatOptions, 'agency' | 'yourTime'> {
+  const d = doc as { settings?: { time_zone?: unknown; dual_time?: unknown }; strings?: Record<string, unknown> } | null | undefined;
+  const zone = d?.settings?.time_zone;
+  const words = d?.strings?.['runtime.your_time'];
+  if (typeof zone !== 'string' || d?.settings?.dual_time === false || typeof words !== 'string' || !words.includes('{time}')) return {};
+  return { agency: zone, yourTime: words };
 }
 
 /**

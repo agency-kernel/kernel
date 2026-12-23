@@ -134,4 +134,5 @@ allow:
 platform_tables:
   - { table: tenants, reason: "control plane: where each tenant lives (placement); read-only to the app role (ADR 003)" }
   - { table: accounts, reason: "one global sign-in per identity-provider subject (ADR 006, 018); where it is a member lives in each tenant's account_links, under RLS. The app role reads and inserts, never updates or deletes" }
+  - { table: platform_operators, reason: "who runs the platform (ADR 029): accounts of the operator identity project, never a member of a tenant. The app role only reads it" }
   - { table: kernel_migrations, reason: "migration record of the migrate role (ADR 027): written by the owner, read-only to the app role for /readyz" }

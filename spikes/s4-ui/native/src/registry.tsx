@@ -3,10 +3,11 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { bothTimes, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
+import { NativeWidgetCard } from '../../web/src/blocks/widget-card/native.tsx';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
 import { NativeBulkBar } from '../../web/src/blocks/bulk-bar/native.tsx';
 import { NativeImport } from '../../web/src/blocks/import/native.tsx';
@@ -356,7 +357,7 @@ const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{
 /** The options a document gives every format: the tenant's declared currency, a column's value -> tone map. */
 export function fmtOpts(ctx: RenderCtx, tones?: unknown, steps?: unknown): FormatOptions {
   const cur = (ctx.doc as any)?.settings?.currency;
-  return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}), ...(Array.isArray(steps) ? { steps } : {}) };
+  return { ...bothTimes(ctx.doc), ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}), ...(Array.isArray(steps) ? { steps } : {}) };
 }
 /** A pill: its text in its tone's colour (the theme value of the tone's token); plain text when unknown. */
 export function Pill({ v, ctx, tones, format = 'pill' }: { v: unknown; ctx: RenderCtx; tones?: unknown; format?: string }) {
@@ -780,6 +781,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'notice@1': Notice,
   'filter-panel@1': NativeFilterPanel,
   'page-header@1': NativePageHeader,
+  'widget-card@1': NativeWidgetCard,
   'mode-switch@1': NativeModeSwitch,
   'bulk-bar@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeBulkBar {...p} /> : null),
   'import@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeImport {...p} /> : null),

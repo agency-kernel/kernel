@@ -59,6 +59,14 @@ export function useDraft(tenant: string) {
         keep(storeKey(tenant), next);
         return next;
       });
+      // a change taken out of the draft takes its left-out mark with it: a new change to that key is listed again
+      if (value === undefined)
+        setOutState((o) => {
+          if (!o.includes(key)) return o;
+          const rest = o.filter((k) => k !== key);
+          keep(outKey(tenant), rest);
+          return rest;
+        });
     },
     [tenant],
   );

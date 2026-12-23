@@ -39,6 +39,7 @@ mod modules;
 mod org_scope;
 pub mod pack_upgrade;
 pub mod placement;
+pub mod platform;
 mod policies;
 mod principal;
 mod query;
@@ -50,6 +51,7 @@ pub mod schema;
 mod self_edit;
 mod session;
 mod settings;
+mod shorten;
 mod targets;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;

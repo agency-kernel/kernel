@@ -604,6 +604,8 @@ async fn meta(
             .is_none_or(|m| on.contains(&m.id))
             .then(|| entity.to_string())
     };
+    // Fields the tenant keeps short (a pupil's surname): the form shows the limit the write applies.
+    let short = s.kernel.shortened_fields(&c, &b.table).await?;
     let locale = p.get(LOCALE).map(String::as_str);
     // The tenant's live label overrides come first (ADR 030 decision 3).
     let over = s.kernel.screen_labels(&c).await?;
@@ -638,6 +640,8 @@ async fn meta(
                 // A reference: its target entity and the read-model column holding the target's label. A list of
                 // references (`refs`, a json list of ids) names its target the same way.
                 "ref": f.ref_to,
+                // How the tenant shortens this text, or null: `{ when, by, by_default, values, letters, mixed, with }`.
+                "shorten": short.get(&f.name),
                 "label_column": b.read_model.labels.iter().find(|l| l.of == f.name).map(|l| l.name.clone()),
             })
         })

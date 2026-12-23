@@ -1,0 +1,30 @@
+# Mutation checks of commands that move no state (k-command-no-lifecycle; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgap-command-no-lifecycle.md.
+format: mutations/1
+mutations:
+  # A step date back among the person's update fields: a generic PATCH sets a step alone (ADR 032).
+  - id: kgap-command-step-dates-not-updatable
+    rule: kgap-command-no-lifecycle-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "kind, status, actor_id, gender,"
+    replace: "kind, status, actor_id, info_meeting_on, gender,"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test people the_onboarding_step_dates_are_written_only_by_the_modules_command
+    fails_with: "ADR 032: a step date written by a generic edge"
+  # A command without `to` no longer has to be a module's: a generic command edge would offer it.
+  - id: kgap-command-stateless-is-module-only
+    rule: kgap-command-no-lifecycle-1
+    file: crates/manifest/src/validate.rs
+    search: "                } else if !c.module_only {"
+    replace: "                } else if false && !c.module_only {"
+    run: cargo test -q -p manifest a_command_without_a_state_is_a_modules_on_a_blueprint_without_a_lifecycle
+    fails_with: "no refusal: command onboarding_step: a command without `to` is module_only"
+  # The row flag of a command that moves no state looks for a state the record does not have: always off.
+  - id: kgap-command-stateless-flag
+    rule: kgap-command-no-lifecycle-1
+    file: crates/kernel/src/browse.rs
+    search: "c.to.is_none() || state.as_ref()"
+    replace: "state.as_ref()"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test people the_onboarding_step_dates_are_written_only_by_the_modules_command
+    fails_with: "a command that moves no state is flagged as for no state"

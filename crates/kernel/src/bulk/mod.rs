@@ -234,6 +234,13 @@ impl Kernel {
         if spec.create && self.residual(s, ctx, t, "create")? == Residual::Never {
             return Err(KernelError::Forbidden);
         }
+        // The job row is kept: an import's items are stored with what the tenant keeps short already cut.
+        let mut spec = spec.clone();
+        if spec.create {
+            let mut items: Vec<_> = spec.items.iter_mut().map(|i| &mut i.fields).collect();
+            self.shorten_items(&s.tx, ctx.tenant, t, &mut items).await?;
+        }
+        let spec = &spec;
         let text = |v: &str| Value::Text(v.to_string());
         let spec_json =
             serde_json::to_value(spec).map_err(|e| KernelError::Db(format!("bulk spec: {e}")))?;

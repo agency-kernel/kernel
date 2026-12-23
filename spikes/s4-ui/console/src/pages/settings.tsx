@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import type { Key, T } from '../i18n';
 import type { Loaded } from '../source';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
-import { Resourced } from './state';
+import { Resourced, SupportName } from './state';
 
 /** The chain, top to bottom: the declared default, then each level that sets its own value. */
 type Level = 'default' | 'platform' | 'pack' | 'tenant';
@@ -146,7 +146,7 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
           {s.risk === 'high' && <span className="tag risk-tag">{t('settings.risk_high')}</span>}
         </h3>
         {s.help && <p>{s.help}</p>}
-        <code className="key">{s.key}</code>
+        <SupportName name={s.key} t={t} />
         {!s.secret && (
           <ol className="chain" aria-label={t('settings.chain')}>
             {chain.map((l) => (

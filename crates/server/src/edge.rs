@@ -203,6 +203,36 @@ impl Limits {
     }
 }
 
+impl Limits {
+    /// The platform's own values, for callers without a tenant (platform operators, ADR 029).
+    pub(crate) fn platform(k: &Kernel) -> PortResult<Limits> {
+        let int = |key: ConfigKey| -> PortResult<u32> {
+            positive(key, k.platform_setting(key)?.as_i64().unwrap_or(0))
+        };
+        let rates = |class: Class| -> PortResult<(Rate, Rate)> {
+            let [rate, burst, all] = class.keys();
+            let (rate, burst, all) = (int(rate)?, int(burst)?, int(all)?);
+            Ok((
+                Rate {
+                    per_minute: rate,
+                    burst,
+                },
+                Rate {
+                    per_minute: all,
+                    burst: all,
+                },
+            ))
+        };
+        let [r, w, p] = [rates(CLASSES[0])?, rates(CLASSES[1])?, rates(CLASSES[2])?];
+        Ok(Limits {
+            actor: [r.0, w.0, p.0],
+            tenant: [r.1, w.1, p.1],
+            body_max: usize::try_from(int(BODY_MAX_BYTES)?).unwrap_or(usize::MAX),
+            refresh: Duration::ZERO,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Bucket {
     tokens: f64,
@@ -358,7 +388,7 @@ fn too_large(max: usize) -> Response {
     ))
 }
 
-fn rate_limited(class: Class, over: Over, wait: Duration) -> Response {
+pub(crate) fn rate_limited(class: Class, over: Over, wait: Duration) -> Response {
     let secs = (wait.as_secs_f64().ceil() as u64).max(1);
     let mut r = problem(PortError::Refused(
         Reason::new("edge.rate_limited")

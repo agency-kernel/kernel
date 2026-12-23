@@ -12,6 +12,7 @@ import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { foldOnPhone } from './blocks/filter-sheet/web.tsx';
 import { ChartBlock } from './blocks/chart/web.tsx';
 import { PageHeader } from './blocks/page-header/web.tsx';
+import { WidgetCard } from './blocks/widget-card/web.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { BulkBar } from './blocks/bulk-bar/web.tsx';
@@ -634,6 +635,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'route-form@1': recordsOnly(RouteFormBlock),
   'directory@1': recordsOnly(DirectoryBlock),
   'page-header@1': PageHeader,
+  'widget-card@1': WidgetCard,
   'mode-switch@1': ModeSwitch,
   'order@1': recordsOnly(OrderBlock),
   'media-card@1': recordsOnly(MediaCards),

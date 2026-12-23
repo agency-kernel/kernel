@@ -2,6 +2,7 @@ runtime.more: Plus
 runtime.main_nav: Principal
 runtime.attention: À surveiller
 runtime.signed: Signé
+runtime.your_time: "{time} chez vous"
 runtime.sign: Signer ici
 runtime.quick_actions: Actions rapides
 toast.done: Fait

@@ -2,12 +2,13 @@
 // rules as the web renderer's records blocks (web/src/records-blocks.tsx): a value is shown by its option or state
 // label from the entity metadata, else by its format; labels come from the block, then the metadata, then the
 // document strings. Nothing here names an entity, a field or a role: everything comes from the document and the API.
-import { decimalScale, decimalText, fieldLabel, fieldOf, formatValue, getPath, interpolate, toneOf, type EntityMeta, type FormatOptions, type Row } from '@s4/runtime';
+import { bothTimes, decimalScale, decimalText, fieldLabel, fieldOf, formatValue, getPath, interpolate, toneOf, type EntityMeta, type FormatOptions, type Row } from '@s4/runtime';
 
-/** The options a document gives every format: its declared currency, a column's value -> tone map, a row's zone. */
+/** The options a document gives every format: its declared currency, a column's value -> tone map, a row's zone,
+ *  and both times when its tenant shows them (bothTimes). */
 export function formatOptions(doc: unknown, tones?: unknown, zone?: string): FormatOptions {
   const cur = (doc as any)?.settings?.currency;
-  const o: FormatOptions = {};
+  const o: FormatOptions = { ...bothTimes(doc) };
   if (zone) o.zone = zone;
   if (typeof cur === 'string') o.currency = cur;
   if (tones && typeof tones === 'object' && !Array.isArray(tones)) o.tones = tones as Record<string, string>;

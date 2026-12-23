@@ -151,6 +151,7 @@ reasons:
   - { code: individual.actor_not_member, status: 422 }
   - { code: individual.archive_open_pair, status: 409 }
   - { code: individual.reactivate_without_guardian, status: 409 }
+  - { code: individual.mode_required, status: 422, params: [field] }
   - { code: individual.name_too_short, status: 422 }
   - { code: individual.birth_date_out_of_range, status: 422 }
   - { code: individual.engagement_months_not_offered, status: 422 }
@@ -202,6 +203,8 @@ reasons:
   - { code: identity.signup_pending, status: 409 }
   - { code: identity.signup_terms_outdated, status: 409 }
   - { code: identity.signup_not_pending, status: 409 }
+  - { code: platform.not_operator, status: 403 }
+  - { code: platform.not_allowed, status: 403 }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }
   - { code: test_api.unknown_scenario, status: 422, params: [name] }

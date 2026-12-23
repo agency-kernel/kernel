@@ -19,6 +19,7 @@ import { SettingsProps } from './settings.ts';
 import { RouteForm2Props, RouteFormProps } from './route-form.ts';
 import { DirectoryProps } from './directory.ts';
 import { PageHeaderProps } from './page-header.ts';
+import { WidgetCardProps } from './widget-card.ts';
 import { modeSwitchProps } from './mode-switch.ts';
 import { bulkBarProps } from './bulk-bar.ts';
 import { importProps } from './import.ts';
@@ -45,6 +46,7 @@ export * from './settings.ts';
 export * from './route-form.ts';
 export * from './directory.ts';
 export * from './page-header.ts';
+export * from './widget-card.ts';
 export * from './table-limits.ts';
 export * from './notice.ts';
 export * from './map.ts';
@@ -104,6 +106,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'route-form@1': RouteFormProps,
   'directory@1': DirectoryProps,
   'page-header@1': PageHeaderProps,
+  'widget-card@1': WidgetCardProps,
   'mode-switch@1': ModeSwitchProps,
   'order@1': OrderProps,
   'media-card@1': MediaCardProps,

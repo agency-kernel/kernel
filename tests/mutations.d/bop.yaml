@@ -1,0 +1,103 @@
+# Mutation checks of lane BO-P (ADR 029: the platform operator; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The platform transaction sets no tenant: with one set, tenant rows answer.
+  - id: bop-platform-tx-sets-no-tenant
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/tx.rs
+    search: 'const BEGIN_READ: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";'
+    replace: "const BEGIN_READ: &str = \"BEGIN; SELECT set_config('app.tenant_id', (SELECT id::text FROM public.tenants LIMIT 1), true), set_config('app.tenant_at', extract(epoch FROM now())::text, true)\";"
+    run: cargo test -p kernel --all-features --lib platform::tests::a_platform_transaction_reads_no_tenant_row
+    fails_with: "PLATFORM TRANSACTION READ TENANT ROWS"
+    needs: [db]
+
+  - id: bop-removed-operator-refused
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/mod.rs
+    search: "WHERE issuer = $1 AND subject = $2 AND removed_at IS NULL"
+    replace: "WHERE issuer = $1 AND subject = $2"
+    run: cargo test -p kernel --all-features --lib platform::tests::only_a_listed_active_operator_signs_in
+    fails_with: "a removed operator got in"
+    needs: [db]
+
+  - id: bop-operators-list-asks-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/mod.rs
+    search: "        by.require(access::VIEW, access::OPERATORS)?;\n"
+    replace: "        // no view check\n"
+    run: cargo test -p kernel --all-features --lib platform::tests::the_operators_list_needs_the_view_action
+    fails_with: "the operators list answered a role without the view action"
+    needs: [db]
+
+  - id: bop-operator-policies-deny-by-default
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/access.rs
+    search: "        .is_ok_and(|e| e.decide(id, role, action, area.0).unwrap_or(false))"
+    replace: "        .is_ok_and(|e| e.decide(id, role, action, area.0).unwrap_or(true))"
+    run: cargo test -p kernel --all-features --lib platform::access::tests::an_unknown_role_action_or_area_is_denied
+    fails_with: "operator access open to"
+
+  - id: bop-operators-read-only-to-the-app
+    rule: ADR-029-1
+    file: crates/kernel/migrations/0049_platform_operators.sql
+    search: "GRANT SELECT ON platform_operators TO kernel_app;"
+    replace: "GRANT SELECT, INSERT, UPDATE ON platform_operators TO kernel_app;"
+    run: cargo test -p kernel --all-features --lib platform::tests::the_app_role_only_reads_operators
+    fails_with: "app role privileges on the operators table"
+    needs: [db]
+
+  # Two audiences, told apart both ways.
+  # A token of the tenants' audience alone meets two walls (the operators' audience is required, the tenants' refused):
+  # this entry drops the first, and only another application's token shows it.
+  - id: bop-platform-door-requires-the-operator-audience
+    rule: ADR-029-1
+    file: crates/server/src/oidc.rs
+    search: "        v.set_audience(&[&self.cfg.audience]);\n"
+    replace: "        v.validate_aud = false;\n"
+    run: cargo test -p server --all-features --test platform a_tenant_token_opens_no_platform_route
+    fails_with: "PLATFORM ROUTE OPEN to another application's token"
+    needs: [db]
+
+  - id: bop-platform-door-refuses-both-audiences
+    rule: ADR-029-1
+    file: crates/server/src/platform/mod.rs
+    search: "Some(operators.refusing(&tenants.audience))"
+    replace: "Some(operators)"
+    run: cargo test -p server --all-features --test platform a_tenant_token_opens_no_platform_route
+    fails_with: "PLATFORM ROUTE OPEN to a token of both audiences"
+    needs: [db]
+
+  - id: bop-tenant-door-refuses-both-audiences
+    rule: ADR-029-1
+    file: crates/server/src/platform/mod.rs
+    search: "        self.verifier = self.verifier.refusing(audience);\n"
+    replace: "        // dropped\n"
+    run: cargo test -p server --all-features --test platform an_operator_token_opens_no_tenant_route
+    fails_with: "TENANT ROUTE OPEN to a token of both audiences"
+    needs: [db]
+
+  # A token of the operator audience alone fails on the tenants' audience check: `oidc-audience` (server-oidc.yaml).
+  - id: bop-equal-audiences-refused
+    rule: ADR-029-1
+    file: crates/server/src/platform/mod.rs
+    search: "        if audience.trim() == tenants.audience.trim() {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test platform equal_operator_and_tenant_audiences_stop_start_up
+    fails_with: "EQUAL AUDIENCES ACCEPTED"
+
+  - id: bop-start-up-reads-the-operator-audience
+    rule: ADR-029-1
+    file: crates/server/src/auth.rs
+    search: "            Some(a) => s.with_operators(&a),"
+    replace: "            Some(_) => Ok(s),"
+    run: cargo test -p server --all-features --test platform the_api_role_does_not_start_with_equal_audiences
+    fails_with: "THE API STARTED with equal audiences"
+
+  - id: bop-operators-rate-limited
+    rule: ADR-029-1
+    file: crates/server/src/platform/mod.rs
+    search: "        .map_err(|(over, wait)| Box::new(rate_limited(class, over, wait)))?;"
+    replace: "        .ok();"
+    run: cargo test -p server --all-features --test platform an_operator_is_rate_limited_apart_from_the_tenants
+    fails_with: "OPERATOR REQUESTS NOT LIMITED"
+    needs: [db]

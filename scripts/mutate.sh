@@ -6,6 +6,8 @@
 #      once for them, not once per entry;
 #   2. apply the search/replace (the search text must occur exactly once);
 #   3. run the test again: it must fail with `fails_with` in its output, and no build or load error;
+#      a run (baseline or mutated) whose test runners report that no test ran is refused (`no-tests`), never a pass
+#      (cargo: 0 passed and 0 failed; node: only files in which no test ran, see no_tests);
 #   4. restore the file.
 # Usage: scripts/mutate.sh [--ci] [--only id[,id…]] [--changed <base>] [--shard K/N] [--jobs N] [--no-baseline] [--list] [--check]
 #   --ci   skip entries marked `ci: false` (heavy stacks that run on the shared runner only).
@@ -205,6 +207,22 @@ run_in() { # dir command log; no stdin and no fd 3, so a test cannot read (and s
   ( cd "$REPO/$1" && bash -c "$2" ) </dev/null 3<&- >"$3" 2>&1
 }
 
+no_tests() { # log -> exit 0 if its test runners report that no test ran at all (cargo, node --test); a log with no
+  # runner summary is not judged (exit 1). A run of 0 tests passes whatever the mutation did: never counted as a pass.
+  # Node counts a file in which no test ran (a name filter that matches nothing, or no test in it) as one passing
+  # test named after the file: `ok 1 - x.test.ts` (TAP) or `✔ x.test.ts (12ms)` (spec, node 24's default), with
+  # `# tests 1` or `ℹ tests 1`. Those top-level file entries are taken off node's count.
+  python3 - "$1" <<'PY'
+import re, sys
+t = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+cargo = [int(a) + int(b) for a, b in re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed", t)]
+node = [int(n) for n in re.findall(r"^(?:#|\u2139) tests (\d+)$", t, re.M)]
+files = len(re.findall(r"^(?:ok \d+ - |\u2714 )\S+\.test\.[cm]?[jt]sx?(?: \(.*\))?$", t, re.M))
+seen = cargo + node
+sys.exit(0 if seen and sum(seen) - files <= 0 else 1)
+PY
+}
+
 # A failure for one of these reasons says nothing about the wall: never counted as caught.
 BUILD_ERRORS='error\[E[0-9]{4}\]|error: could not compile|ERR_MODULE_NOT_FOUND|Cannot find module|SyntaxError: |TransformError'
 
@@ -245,6 +263,10 @@ run_entry() { # index entry-json: runs one entry in $REPO, prints its report, re
       tail -n 20 "$base.log" | sed 's/^/    /'
       echo "$id $rule baseline-failed" >"$SCRATCH/res/$idx"; return
     fi
+    if no_tests "$base.log"; then
+      echo "  baseline ran no test (a filter or feature that selects nothing?), which proves nothing: $base.log"
+      echo "$id $rule no-tests" >"$SCRATCH/res/$idx"; return
+    fi
   fi
   if [[ ! -f "$REPO/$file" ]]; then
     echo "  no file $file"
@@ -259,7 +281,10 @@ run_entry() { # index entry-json: runs one entry in $REPO, prints its report, re
   run_in "$dir" "$cmd" "$log.mutated.log"; rc=$?
   set -e
   cp "$log.orig" "$REPO/$file"
-  if [[ $rc -eq 0 ]]; then
+  if [[ $rc -eq 0 ]] && no_tests "$log.mutated.log"; then
+    echo "  ran no test (a filter or feature that selects nothing?), which proves nothing: $log.mutated.log"
+    outcome=no-tests
+  elif [[ $rc -eq 0 ]]; then
     echo "  SURVIVED: the test passed with the protection removed ($log.mutated.log)"
     outcome=survived
   elif grep -Eq -- "$BUILD_ERRORS" "$log.mutated.log"; then

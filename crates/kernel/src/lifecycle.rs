@@ -455,7 +455,11 @@ impl Kernel {
         // A command that carries fields of its own was computed from a version and must say which (GT13); a bare
         // transition is checked on the locked row (`from`, guards) and may carry one.
         let version = integrity::take_version(t, &mut fields);
-        let lc = t.lifecycle.as_ref().ok_or(KernelError::Forbidden)?;
+        // A command that moves a state needs the lifecycle; one without `to` (module_only, checked at load) has none.
+        let state_field = match (&cmd.to, &t.lifecycle) {
+            (Some(_), None) => return Err(KernelError::Forbidden),
+            (_, lc) => lc.as_ref().map(|lc| lc.field.as_str()),
+        };
         if !cmd.by.contains(&cause_name(ctx.cause)) {
             return Err(KernelError::Refused(
                 refused("command.cause_not_allowed")
@@ -483,7 +487,7 @@ impl Kernel {
         bad.extend(
             fields
                 .keys()
-                .filter(|f| **f == lc.field || cmd.set.contains_key(*f))
+                .filter(|f| state_field == Some(f.as_str()) || cmd.set.contains_key(*f))
                 .map(|f| Reason::new("field.kernel_owned").with("field", f.as_str())),
         );
         // Nor any command's subject: `fields` of one command must not hand another to someone else.
@@ -525,16 +529,19 @@ impl Kernel {
                 .await?;
             crate::masks::refuse_hidden(false, hidden)?;
         }
-        let from = Self::check_transition(
-            t,
-            ctx,
-            &cur,
-            &cmd.to,
-            Some(&cmd.from),
-            cmd.refused
-                .as_deref()
-                .unwrap_or("lifecycle.transition_not_allowed"),
-        )?;
+        let from = match &cmd.to {
+            Some(to) => Some(Self::check_transition(
+                t,
+                ctx,
+                &cur,
+                to,
+                Some(&cmd.from),
+                cmd.refused
+                    .as_deref()
+                    .unwrap_or("lifecycle.transition_not_allowed"),
+            )?),
+            None => None,
+        };
         if cmd.subject_only
             && let Some(sf) = &cmd.subject_field
             && cur.get(sf) != Some(&Value::Uuid(ctx.subject.0))
@@ -561,7 +568,9 @@ impl Kernel {
         fields.extend(command::set_fields(t, cmd, &env)?);
         // Every value written, the caller's and the command's own, points at a record the caller may see.
         self.check_refs(s, ctx, t, &fields).await?;
-        fields.insert(lc.field.clone(), Value::Text(cmd.to.clone()));
+        if let (Some(f), Some(to)) = (state_field, &cmd.to) {
+            fields.insert(f.to_string(), Value::Text(to.clone()));
+        }
         command::check_locks(
             &t.locks,
             &command::changed(&cur, &fields),
@@ -586,16 +595,16 @@ impl Kernel {
             t,
             id.0,
             name,
-            Some(from.clone()),
-            Some(cmd.to.clone()),
+            from.clone(),
+            cmd.to.clone(),
             Some(&inputs),
         )
         .await?;
         let ev = automations::WriteEvent {
             created: false,
             fields: fields.keys().cloned().collect(),
-            to: (from != cmd.to).then(|| cmd.to.clone()),
-            from: Some(from),
+            to: cmd.to.clone().filter(|to| from.as_ref() != Some(to)),
+            from,
             command: Some(name.to_string()),
         };
         self.plan_on_write(s, ctx, t, &ev, &rec).await?;

@@ -1,0 +1,39 @@
+# widget-card@1 catalogue cases (G-UIK-4). A dashboard's framed widget: an icon title with an overline and a query's
+# total, icon actions in its header, a short list of a query's rows with a "see all" link; and the same header alone,
+# unframed, as a section header over a group of blocks.
+cases:
+  - id: section-header
+    title: A section header with an icon, an uppercase overline and a count
+    node:
+      type: block
+      id: learners_head
+      block: widget-card@1
+      props: { variant: section, title: Learners, overline: This term, icon: users, count: { query: q.learners.list } }
+  - id: card-list
+    title: A widget card listing the latest learners, each opening its record, with a "see all" link
+    node:
+      type: block
+      id: latest
+      block: widget-card@1
+      props:
+        title: Latest learners
+        icon: user-plus
+        count: { query: q.learners.list }
+        list: { query: q.learners.list, title: last_name, meta: [first_name, level], max: 5, link: { route: page.learners, args: { open: row.id } } }
+        empty: No learner yet
+        more: { route: page.learners, label: See all learners }
+  - id: card-actions
+    title: Header icon actions (named by their labels) on a card with an empty state
+    node:
+      type: block
+      id: today
+      block: widget-card@1
+      props:
+        title: Today's sessions
+        overline: Planning
+        icon: calendar
+        list: { query: q.sessions.list, title: title, meta: [status] }
+        empty: No session today
+      actions:
+        - { route: page.calendar, label: Open the calendar, icon: calendar }
+        - { route: page.sessions, label: All sessions, icon: arrow-right }

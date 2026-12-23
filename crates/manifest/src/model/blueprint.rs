@@ -277,8 +277,13 @@ impl Lifecycle {
 #[serde(deny_unknown_fields)]
 pub struct CommandDecl {
     pub label: String,
+    /// The states it runs from and the state it moves to. Both absent: a command that moves no state and writes
+    /// only its `fields` and `set`, allowed only `module_only` on a blueprint without a lifecycle (a module's own
+    /// step, for example a date it stamps).
+    #[serde(default)]
     pub from: Vec<String>,
-    pub to: String,
+    #[serde(default)]
+    pub to: Option<String>,
     pub by: Vec<CauseName>,
     /// Only the subject may run it, never someone acting on their behalf (ADR 004).
     #[serde(default)]

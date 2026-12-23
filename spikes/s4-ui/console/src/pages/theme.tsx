@@ -5,7 +5,7 @@ import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import { compile, failingSchemes, SCHEMES, swatch, SWATCHES, type Layer, type ThemeConfig } from '../theme-model';
 import { Preview } from './preview';
-import { Resourced } from './state';
+import { Resourced, SupportName } from './state';
 
 type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void };
 /** Theme edits sit in the tenant's one draft beside settings, one entry per reference token. */
@@ -23,6 +23,9 @@ export function draftOverlay(live: Layer, draft: Draft): Layer {
   return { ...live, set };
 }
 
+/** A colour scheme's name in the console's language (an unknown one by its id). */
+export const schemeLabel = (t: T, s: string) => (s === 'light' ? t('theme.light') : s === 'dark' ? t('theme.dark') : s === 'high-contrast' ? t('theme.high_contrast') : s);
+
 export function ThemePage({ v, t, tenant, locale, edit }: { v: Loaded<ThemeConfig>; t: T; tenant: string; locale: string; edit: Edit }) {
   return <Resourced v={v} t={t}>{(d) => <Theme d={d} t={t} tenant={tenant} locale={locale} edit={edit} />}</Resourced>;
 }
@@ -33,7 +36,7 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
   // every scheme, every edit: the shown scheme's pairs, and publish's own contrast check for the gate
   const compiled = useMemo(() => compile(d.pack, overlay, scheme), [d.pack, overlay, scheme]);
   const failing = useMemo(() => failingSchemes(d.pack, overlay), [d.pack, overlay]);
-  const label = (s: string) => (s === 'light' ? t('theme.light') : s === 'dark' ? t('theme.dark') : s === 'high-contrast' ? t('theme.high_contrast') : s);
+  const label = (s: string) => schemeLabel(t, s);
   const themeEdits = Object.keys(edit.draft).filter((k) => k.startsWith(THEME_DRAFT)).length;
   const disabled = !edit.connected;
   const setRef = (ref: string, hex: string) => {
@@ -88,9 +91,7 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
                     <b>
                       {t(s.label)} {changed && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
                     </b>
-                    <code className="key">
-                      {sw.ref} · {sw.hex ?? '—'}
-                    </code>
+                    <SupportName name={`${sw.ref} · ${sw.hex ?? '—'}`} t={t} />
                     {sw.readers > 1 && <span className="range">{t('theme.readers', { n: sw.readers })}</span>}
                   </div>
                 </div>
@@ -104,19 +105,23 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
                 {t('theme.other_scheme_fails', { scheme: label(s) })}
               </p>
             ))}
-            <ul>
-              {shown.map((c) => (
-                <li key={`${c.fg}|${c.bg}`} data-ok={c.ok}>
-                  <span className="key">
-                    {c.fg} / {c.bg}
-                  </span>
-                  <span className={`chip ${c.ok ? 'status-live' : 'status-suspended'}`}>
-                    {c.ratio.toFixed(1)}:1 · {t(c.ok ? 'theme.aa' : 'theme.too_low')}
-                  </span>
-                </li>
-              ))}
-            </ul>
             <p className="muted">{t('theme.checked', { n: checks.length, failed: checks.filter((c) => !c.ok).length })}</p>
+            {/* the pairs are the theme's own names: under Details, open while one fails */}
+            <details className="support" open={checks.some((c) => !c.ok)}>
+              <summary>{t('details')}</summary>
+              <ul>
+                {shown.map((c) => (
+                  <li key={`${c.fg}|${c.bg}`} data-ok={c.ok}>
+                    <code className="key">
+                      {c.fg} / {c.bg}
+                    </code>
+                    <span className={`chip ${c.ok ? 'status-live' : 'status-suspended'}`}>
+                      {c.ratio.toFixed(1)}:1 · {t(c.ok ? 'theme.aa' : 'theme.too_low')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </div>
         </section>
         <section className="theme-preview" aria-label={t('theme.preview')}>

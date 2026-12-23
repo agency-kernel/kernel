@@ -24,7 +24,10 @@
    `fails_with` that is generic (`left == right`, any line every failing test prints, an alternation with one, or an
    alternative that is only an HTTP status) or
    shared with another entry (older ones: tools/mutations/fails_with_allow.yaml, only shrinks); no `fails_with` pins
-   a contract version.
+   a contract version. A run whose test runners report that no test ran (cargo `test result: ... 0 passed; 0
+   failed`; node, which counts a file in which no test ran as one test named after it, only such files), baseline
+   or mutated, is refused as `no-tests`, never a pass or a survivor (real node runs on planted files, TAP and spec;
+   a passing run that tested stays a survivor).
 """
 from __future__ import annotations
 
@@ -33,6 +36,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -756,6 +760,59 @@ def registry_case(d: Path) -> None:
     expect(bad.returncode != 0 and want in bad.stdout + bad.stderr,
            f"--check refuses a stale entry (exit {bad.returncode}, wants '{want}')")
     fails_with_case(d, entries)
+    zero_tests_case(d, entries)
+
+
+def zero_tests_case(d: Path, entries: list[dict]) -> None:
+    """scripts/mutate.sh refuses a run whose test runners report that no test ran (x-mutate-zero-tests): a filter or
+    a missing feature that selects nothing passes whatever the mutation did. Planted entries built from a real one,
+    so only `run` differs. Node runs are real (small test files here, no build): node reports a file in which no
+    test ran as one passing test named after the file, in TAP and in spec. Cargo's summary is printed as cargo
+    writes it, so nothing is built."""
+    print("mutation runner: a run of no test")
+    base = copy.deepcopy(next(e for e in entries if not e.get("needs") and not e.get("dir")))
+    nd = d / "zero-node"
+    nd.mkdir(exist_ok=True)
+    (nd / "two.test.mjs").write_text("import test from 'node:test';\ntest('one', () => {});\ntest('two', () => {});\n")
+    (nd / "none.test.mjs").write_text("// no test in this file\n")
+    two, none = shlex.quote(str(nd / "two.test.mjs")), shlex.quote(str(nd / "none.test.mjs"))
+
+    def run(name: str, cmd: str, baseline: bool) -> subprocess.CompletedProcess:
+        m = copy.deepcopy(base)
+        m["id"], m["fails_with"], m["run"] = f"planted-{name}", f"planted {name} wall's own message", cmd
+        f = d / f"zero-{name}.yaml"
+        f.write_text(yaml.safe_dump({"format": "mutations/1", "mutations": [m]}, sort_keys=False, allow_unicode=True))
+        args = [str(ROOT / "scripts/mutate.sh"), "--jobs", "1"] + ([] if baseline else ["--no-baseline"])
+        return subprocess.run(args, cwd=ROOT, capture_output=True, text=True,
+                              env={**os.environ, "MUTATE_LIST": str(f)})
+
+    cargo0 = "printf 'running 0 tests\\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out\\n'"
+    for name, cmd, baseline, want in [
+        ("cargo-mutated", cargo0, False, "ran no test (a filter or feature that selects nothing?)"),
+        ("cargo-baseline", cargo0, True, "baseline ran no test (a filter or feature that selects nothing?)"),
+        ("node-tap-filter", f"node --test --test-reporter=tap --test-name-pattern='no such test' {two}", False,
+         "ran no test (a filter or feature that selects nothing?)"),
+        ("node-spec-filter", f"node --test --test-reporter=spec --test-name-pattern='no such test' {two}", False,
+         "ran no test (a filter or feature that selects nothing?)"),
+        ("node-spec-no-test", f"node --test --test-reporter=spec {none}", False,
+         "ran no test (a filter or feature that selects nothing?)"),
+        ("node-tap-baseline", f"node --test --test-reporter=tap --test-name-pattern='no such test' {two}", True,
+         "baseline ran no test (a filter or feature that selects nothing?)"),
+    ]:
+        r = run(name, cmd, baseline)
+        expect(r.returncode != 0 and want in r.stdout and f"planted-{name} {base['rule']} no-tests" in r.stdout,
+               f"a run of no test is refused ({name}: exit {r.returncode}, {r.stdout.strip().splitlines()[-3:]})")
+    # A run that did test and passed is a surviving mutation, as before, not a run of no test: one cargo test, a
+    # node test picked by its name (in both reporters), and one picked next to a file in which none ran.
+    for name, cmd in [
+        ("cargo-one", "printf 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\\n'"),
+        ("node-tap-one", f"node --test --test-reporter=tap --test-name-pattern=one {two}"),
+        ("node-spec-one", f"node --test --test-reporter=spec --test-name-pattern=one {two}"),
+        ("node-one-and-none", f"node --test --test-reporter=tap --test-name-pattern=one {two} {none}"),
+    ]:
+        r = run(name, cmd, False)
+        expect(r.returncode != 0 and "SURVIVED" in r.stdout and "no-tests" not in r.stdout,
+               f"a passing run that tested is a survivor ({name}: exit {r.returncode}, {r.stdout.strip().splitlines()[-3:]})")
 
 
 def fails_with_case(d: Path, entries: list[dict]) -> None:

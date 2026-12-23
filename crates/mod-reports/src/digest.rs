@@ -135,7 +135,7 @@ impl States {
             b.commands
                 .get(&command)
                 .filter(|_| b.entity == bp.entity)
-                .map(|c| c.to.clone())
+                .and_then(|c| c.to.clone())
                 .ok_or_else(|| {
                     crate::wiring(format!(
                         "slot {}: no command {command} on {}",

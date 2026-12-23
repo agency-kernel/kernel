@@ -909,7 +909,9 @@ impl Kernel {
                     || !internal_ok
                         && (!crate::masks::command_touches(t, c, &none).is_empty()
                             || !self.dependent_reads(t, &writes)?.is_empty());
-                let in_state = state.as_ref().is_some_and(|st| c.from.contains(st));
+                // A command that moves no state runs in any (its blueprint has no lifecycle).
+                let in_state =
+                    c.to.is_none() || state.as_ref().is_some_and(|st| c.from.contains(st));
                 let subject_ok = !c.subject_only
                     || (ctx.actor == ctx.subject
                         && c.subject_field
@@ -1084,7 +1086,9 @@ impl Kernel {
             FlagEnv::Off => return Ok(false),
         };
         let locked = locked_fields(t, &env);
-        let moves = state.is_none_or(|st| st != c.to);
+        let moves =
+            c.to.as_deref()
+                .is_some_and(|to| state.is_none_or(|st| st != to));
         let state_field = t.lifecycle.as_ref().map(|lc| lc.field.as_str());
         // The `set` entries the row decides: only those that change the value are written (a value the command could
         // not compute is written too: the write refuses it).
