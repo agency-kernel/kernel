@@ -510,3 +510,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 17:26 | `approved/ksrc/tenant-fields-adr/0786399c8423` | 1 | landed | in a batch of 4; main is now b5282ba2f6a6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51389082848 |
 | 2026-12-23 17:47 | `approved/kgap/files-2-5a/fc0d44d834c1` | 1 | landed | in a batch of 2; main is now 551fec1d9f0a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51394117162 |
 | 2026-12-23 17:47 | `approved/krpt/metric-own/a7b67e8bbc9b` | 1 | landed | in a batch of 2; main is now 551fec1d9f0a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51394117162 |
+| 2026-12-23 18:13 | `approved/boui/bundle-3/23676a50ba39` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51396162840 |
