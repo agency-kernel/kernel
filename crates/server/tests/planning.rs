@@ -21,6 +21,7 @@ struct W {
     s: Shared,
     db: TestDb,
     tenant: TenantId,
+    net: Uuid,
     site_a: Uuid,
     site_b: Uuid,
     tok: std::collections::BTreeMap<&'static str, String>,
@@ -178,6 +179,7 @@ async fn world() -> Option<W> {
         s,
         db,
         tenant,
+        net,
         site_a,
         site_b,
         tok,
@@ -907,4 +909,288 @@ async fn a_pair_outlives_its_tutors_role() {
         ),
         "{j}"
     );
+}
+
+/// A session of a pair, `at` from now, written as the database owner (a past or running one has no route).
+async fn session(w: &W, pair: &str, at: &str, status: &str, kind: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, engagement_id, status, title, \
+         starts_at, ends_at, kind) SELECT tenant_id, '{id}', site_id, provider_id, beneficiary_id, id, '{status}', \
+         'Session', now() + interval '{at}', now() + interval '{at}' + interval '1 hour', '{kind}' \
+         FROM engagements WHERE id = '{pair}'"
+    ))
+    .await;
+    id
+}
+
+/// One field of one record, as the manager reads it.
+async fn cell(w: &W, entity: &str, field: &str, id: &str) -> J {
+    let (s, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/{entity}/{id}"),
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{entity} {id}: {j}");
+    j[field].clone()
+}
+
+async fn pair_of(w: &W, provider: &str, beneficiary: Uuid) -> String {
+    let st = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": format!("Help {}", Uuid::new_v4()) }),
+        )
+        .await;
+    w.create(
+        "manager",
+        "engagement",
+        json!({
+            "site_id": w.site_a, "title": "Maths", "service_type_id": st, "provider_id": w.id[provider],
+            "beneficiary_id": beneficiary, "starts_on": "2026-09-01"
+        }),
+    )
+    .await
+}
+
+async fn places(w: &W, site: Uuid, provider: &str, slots: i64, remaining: i64) -> String {
+    w.create(
+        "manager",
+        "capacity",
+        json!({ "site_id": site, "party_id": w.id[provider], "slots": slots, "remaining": remaining }),
+    )
+    .await
+}
+
+async fn end(w: &W, who: &str, pair: &str) -> (StatusCode, J) {
+    let path = format!("/v1/records/engagement/{pair}/end_pair");
+    let body = json!({ "inputs": { "end_kind": "completed" } });
+    w.call("POST", &path, who, Some(body)).await
+}
+
+/// Planning T7: ending a pair finishes the job in one unit of work. The manager who ends it may change no session
+/// (`manager-sees-occurrences` is read-only) and the provider's places are kept at another site: the pack's
+/// principal does what follows, not the caller.
+#[tokio::test]
+async fn ending_a_pair_finishes_the_job_once() {
+    let Some(w) = world().await else { return };
+    let (tenant, manager) = (w.tenant, ActorId(w.id["manager"]));
+    w.db.bootstrap_member(tenant, manager, w.site_a, "test_admin", &[])
+        .await;
+    let pair = pair_of(&w, "tutor", w.id["child"]).await;
+    let kept_pair = pair_of(&w, "tutor", w.id["child_b"]).await;
+    let ledger = places(&w, w.site_b, "tutor", 3, 1).await;
+    // The follow-up manager of the tutor, of the pupil and of someone outside the pair.
+    let (staff, t_ind, c_ind, o_ind) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    for (id, kind, actor, by) in [
+        (staff, "staff", w.id["coord_a"], None),
+        (t_ind, "tutor", w.id["tutor"], Some(staff)),
+        (c_ind, "learner", w.id["child"], Some(staff)),
+        (o_ind, "learner", w.id["child_b"], Some(staff)),
+    ] {
+        let by = by.map_or("NULL".to_string(), |b| format!("'{b}'"));
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, managed_by) \
+             VALUES ('{}', '{id}', '{}', 'Ada', 'Example', '{kind}', '{actor}', {by})",
+            w.tenant.0, w.site_a
+        ))
+        .await;
+    }
+    let past = session(&w, &pair, "-7 days", "done", "tutorial").await;
+    // Its stored state lags the clock: over, and under way, both still `planned`.
+    let lagging = session(&w, &pair, "-2 days", "planned", "tutorial").await;
+    let current = session(&w, &pair, "-10 minutes", "planned", "tutorial").await;
+    let running = session(&w, &pair, "-20 minutes", "in_progress", "tutorial").await;
+    let mut future = vec![];
+    for at in ["3 days", "10 days", "17 days"] {
+        future.push(session(&w, &pair, at, "planned", "tutorial").await);
+    }
+    let shared = session(&w, &pair, "4 days", "planned", "joint").await;
+    let other_pairs = session(&w, &kept_pair, "5 days", "planned", "tutorial").await;
+
+    // Nobody without the right to end it starts any of this.
+    for (who, want) in [
+        ("tutor", StatusCode::FORBIDDEN),
+        ("parent", StatusCode::FORBIDDEN),
+        ("other", StatusCode::NOT_FOUND),
+    ] {
+        let (s, j) = end(&w, who, &pair).await;
+        assert_eq!(s, want, "{who} ends the pair: {j}");
+    }
+    let state = |id: Uuid| {
+        let w = &w;
+        async move { cell(w, "occurrence", "status", &id.to_string()).await }
+    };
+    assert_eq!(
+        state(future[0]).await,
+        "planned",
+        "a refused end cancels nothing"
+    );
+
+    let (s, j) = end(&w, "manager", &pair).await;
+    assert_eq!(s, StatusCode::OK, "the manager ends the pair: {j}");
+    for id in &future {
+        assert_eq!(
+            state(*id).await,
+            "cancelled",
+            "a session to come outlives its pair"
+        );
+    }
+    for (id, want, what) in [
+        (past, "done", "the past session"),
+        (lagging, "planned", "a past session not settled yet"),
+        (current, "planned", "the session under way"),
+        (running, "in_progress", "the running session"),
+        (shared, "planned", "a joint session other pairs share"),
+        (other_pairs, "planned", "another pair's session"),
+    ] {
+        assert_eq!(state(id).await, want, "the end of a pair changed {what}");
+    }
+    let (_, h) = w
+        .call(
+            "GET",
+            &format!("/v1/history/occurrence/{}", future[0]),
+            "coord_a",
+            None,
+        )
+        .await;
+    assert!(
+        h.to_string().contains("pair_ended"),
+        "the reason is on the trail: {h}"
+    );
+    let left = || async { cell(&w, "capacity", "remaining", &ledger).await };
+    assert_eq!(left().await, 2, "the pair's place is given back");
+    for (id, want, what) in [
+        (t_ind, None, "the tutor"),
+        (c_ind, None, "the pupil"),
+        (o_ind, Some(staff.to_string()), "someone outside the pair"),
+    ] {
+        assert_eq!(
+            cell(&w, "individual", "managed_by", &id.to_string()).await,
+            json!(want),
+            "the follow-up manager of {what}"
+        );
+    }
+
+    // One message to each party, about the pair, none per session.
+    let (s, j) = w
+        .call("POST", "/test/timers/run", "manager", Some(json!({})))
+        .await;
+    assert_eq!((s, &j["jobs"]["dead"]), (StatusCode::OK, &json!(0)), "{j}");
+    let (_, j) = w.call("GET", "/test/messages", "manager", None).await;
+    let mut told: Vec<(String, String)> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["to"].as_str().unwrap().into(),
+                m["template"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    told.sort();
+    let mut want: Vec<(String, String)> = ["child", "tutor"]
+        .iter()
+        .map(|p| (w.id[p].to_string(), "message.engagement.ended".into()))
+        .collect();
+    want.sort();
+    assert_eq!(told, want, "each party is told once that the pair ended");
+
+    // A second end is refused and gives nothing back twice.
+    let (s, j) = end(&w, "manager", &pair).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{j}");
+    assert_eq!(left().await, 2, "a second end freed a place again");
+}
+
+/// The places a pair's end gives back never exceed the commitment less the pairs still live: a pair made without a
+/// proposal took none, so its end frees none that another pair holds. Nobody gives places back by hand, and a long
+/// pair ends however many sessions it still has.
+#[tokio::test]
+async fn an_ended_pair_frees_no_place_another_pair_holds() {
+    let Some(w) = world().await else { return };
+    let matched = pair_of(&w, "tutor", w.id["child"]).await;
+    let ledger = places(&w, w.site_a, "tutor", 2, 1).await;
+    let direct = pair_of(&w, "tutor", w.id["child_b"]).await;
+    w.db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, engagement_id, status, title, \
+         starts_at, ends_at) SELECT e.tenant_id, gen_random_uuid(), e.site_id, e.provider_id, e.beneficiary_id, e.id, \
+         'planned', 'Session', now() + n * interval '1 day', now() + n * interval '1 day' + interval '1 hour' \
+         FROM engagements e, generate_series(1, 60) n WHERE e.id = '{direct}'"
+    ))
+    .await;
+    let release = format!("/v1/records/capacity/{ledger}/release_places");
+    for who in ["manager", "coord_a", "tutor"] {
+        let (s, j) = w
+            .call(
+                "POST",
+                &release,
+                who,
+                Some(json!({ "inputs": { "count": 1 } })),
+            )
+            .await;
+        assert!(
+            s.is_client_error(),
+            "{who} gives places back by hand: {s} {j}"
+        );
+    }
+    let left = || async { cell(&w, "capacity", "remaining", &ledger).await };
+    assert_eq!(left().await, 1, "a refused release changed the ledger");
+    let (s, j) = end(&w, "coord_a", &direct).await;
+    assert_eq!(s, StatusCode::OK, "a pair with sixty sessions ends: {j}");
+    let open = w
+        .db
+        .scalar(&format!(
+            "SELECT count(*) FROM occurrences WHERE engagement_id = '{direct}' AND status <> 'cancelled'"
+        ))
+        .await;
+    assert_eq!(open, 0, "sessions left on an ended pair");
+    assert_eq!(
+        left().await,
+        1,
+        "the end of one pair freed the place another holds"
+    );
+    let (s, j) = end(&w, "coord_a", &matched).await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    assert_eq!(left().await, 2, "the last pair gives its place back");
+}
+
+/// An agency without matching has no ledger: its pairs still end, and the ledger it kept is left alone.
+#[tokio::test]
+async fn a_pair_ends_without_the_matching_module() {
+    let Some(w) = world().await else { return };
+    let pair = pair_of(&w, "tutor", w.id["child"]).await;
+    let ledger = places(&w, w.site_a, "tutor", 2, 1).await;
+    let to_come = session(&w, &pair, "3 days", "planned", "tutorial").await;
+    // Module switches are a tenant-wide administrator's.
+    let admin = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, admin, w.net, "coordinator", &[w.net])
+        .await;
+    let admin = kernel_api::RequestCtx::user(w.tenant, admin);
+    w.s.kernel
+        .set_tenant_setting(&admin, "modules.enabled", json!(["scheduling"]))
+        .await
+        .unwrap();
+    let (s, j) = end(&w, "manager", &pair).await;
+    assert_eq!(s, StatusCode::OK, "a pair ends with matching off: {j}");
+    assert_eq!(
+        cell(&w, "occurrence", "status", &to_come.to_string()).await,
+        "cancelled"
+    );
+    // The ledger is not served while its module is off: read as the database owner.
+    let left =
+        w.db.scalar(&format!(
+            "SELECT remaining FROM capacities WHERE id = '{ledger}'"
+        ))
+        .await;
+    assert_eq!(left, 1, "the ledger of a module that is off was written");
 }

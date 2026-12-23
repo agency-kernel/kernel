@@ -404,7 +404,7 @@ async fn t4_cancelling_a_joint_session_cancels_its_children_atomically() {
     // The replay wrote nothing: the child's trail is its cancel and the cancel message's run, as before.
     assert_eq!(
         w.actions(j.b).await,
-        vec!["create", "cancel", "automation.session_cancelled@v3"]
+        vec!["create", "cancel", "automation.session_cancelled@v4"]
     );
 
     w.done().await;

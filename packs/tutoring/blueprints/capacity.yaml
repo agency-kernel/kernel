@@ -3,7 +3,8 @@
 # through commands, so the trail is the ledger: `reserve_places` runs inside the accept of a proposal (module-only: the
 # generic edges cannot run it alone), `set_places` changes the commitment and keeps what is taken. Each command locks
 # the row (`FOR UPDATE`) and computes from the locked row, and the rule below holds on the row as written, so two
-# concurrent accepts cannot take the last place twice. Releasing a place when a pair ends is the cascade of step 8.
+# concurrent accepts cannot take the last place twice. Ending a pair gives its place back (`release_places`, run by the
+# pair's cascade only).
 format: blueprint/1
 entity: capacity
 table: capacities
@@ -40,6 +41,18 @@ commands:
       - { name: proposal_id, type: uuid, label: input.capacity.reserve_places.proposal_id }
     set:
       remaining: record.remaining - inputs.count
+  # The other way, when a pair ends. A pair made without a proposal took no place, so the places left never go past
+  # the commitment less the pairs still live: the end of one pair cannot hand out a place another one holds.
+  release_places:
+    label: command.capacity.release_places
+    from: [active]
+    to: active
+    by: [flow]
+    module_only: true
+    inputs:
+      - { name: count, type: int, required: true, min: 1, max: 100, label: input.capacity.release_places.count }
+    set:
+      remaining: "record.remaining + inputs.count <= record.slots - related.active_pairs.size() - related.paused_pairs.size() ? record.remaining + inputs.count : (record.slots - related.active_pairs.size() - related.paused_pairs.size() > record.remaining ? record.slots - related.active_pairs.size() - related.paused_pairs.size() : record.remaining)"
   set_places:
     label: command.capacity.set_places
     from: [active]
@@ -52,6 +65,9 @@ commands:
       remaining: record.remaining + inputs.slots - record.slots
   archive: { label: command.capacity.archive, from: [active], to: archived, by: [user] }
   reactivate: { label: command.capacity.reactivate, from: [archived], to: active, by: [user] }
+relations:
+  active_pairs: { entity: engagement, on: party_id, to: provider_id, many: true, where: { status: active } }
+  paused_pairs: { entity: engagement, on: party_id, to: provider_id, many: true, where: { status: paused } }
 rules:
   - { require: "record.remaining >= 0", refused: capacity.exhausted }
   - { require: "record.slots >= 0 && record.remaining <= record.slots", refused: capacity.invalid }

@@ -52,6 +52,23 @@ impl Kernel {
         Ok(self)
     }
 
+    /// The declared principal `ctx` acts as, if it is one: its own role and nothing else, only as a flow.
+    pub(crate) fn handed_over(
+        &self,
+        ctx: &RequestCtx,
+    ) -> Result<Option<PrincipalInfo>, KernelError> {
+        match self.automation_role(ctx.actor) {
+            None => Ok(None),
+            Some(_) if ctx.cause != Cause::Flow || ctx.subject != ctx.actor => {
+                Err(KernelError::Forbidden)
+            }
+            Some(role) => Ok(Some(PrincipalInfo {
+                roles: vec![role],
+                ..Default::default()
+            })),
+        }
+    }
+
     /// Who the caller is. A system principal (timer, webhook, flow) gets the role `system_<cause>`; a user
     /// comes from the host directory or from the tenant's memberships. Nobody else is anyone.
     pub(crate) async fn principal(
@@ -69,14 +86,8 @@ impl Kernel {
             });
         }
         // A declared automation principal (automations.yaml): only as a flow, with its own role and nothing else.
-        if let Some(role) = self.automation_role(ctx.actor) {
-            if ctx.cause != Cause::Flow || ctx.subject != ctx.actor {
-                return Err(KernelError::Forbidden);
-            }
-            return Ok(PrincipalInfo {
-                roles: vec![role],
-                ..Default::default()
-            });
+        if let Some(p) = self.handed_over(ctx)? {
+            return Ok(p);
         }
         if ctx.cause != Cause::User {
             return Err(KernelError::Forbidden);

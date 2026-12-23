@@ -128,6 +128,13 @@ impl Env {
         }
         p.execute(&c).map_err(|e| e.to_string())
     }
+    /// The boolean `src` gives; anything else is an error.
+    pub(crate) fn boolean(&self, src: &str) -> Result<bool, String> {
+        match self.eval(src)? {
+            Cel::Bool(b) => Ok(b),
+            v => Err(format!("{src}: {v:?} is not a boolean")),
+        }
+    }
     /// True only when `src` gives `true`.
     pub(crate) fn holds(&self, src: &str) -> bool {
         matches!(self.eval(src), Ok(Cel::Bool(true)))

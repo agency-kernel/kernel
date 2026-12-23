@@ -39,7 +39,9 @@ automations:
 - **Mode** (`mode`, optional): `live` (default) or `shadow`. Part of the version, so going live is a new version.
 - **Condition** (`when`, optional): CEL over `record` (the record's fields), `event` (`kind`, `fields`, `from`,
   `to`, `at`, and for record events `actor`: who made the write, so `event.actor == record.provider_id` tells a
-  provider's cancel from a staff one) and `now` (the tenant's clock). It is evaluated when the job runs, on the record as it is then. A
+  provider's cancel from a staff one; and, for a write made by a command's cascade, `cascade`: that command as
+  `<entity>.<command>`, absent otherwise, so `has(event.cascade)` lets a pack tell people once of an ended pair and
+  not once per session it cancelled) and `now` (the tenant's clock). It is evaluated when the job runs, on the record as it is then. A
   result that is not a boolean, an unknown field or an interpreter panic dead-letters the job with
   `automation.condition_error`; it is never a silent false.
 - **Actions**: `command: { name, inputs }` (a blueprint command whose `by` includes `flow`, with the inputs it

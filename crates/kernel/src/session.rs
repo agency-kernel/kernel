@@ -53,6 +53,9 @@ pub(crate) struct Session {
     pub(crate) write: bool,
     /// Set while a write's cascades run: cascaded writes do not cascade again (`cascade.rs`).
     pub(crate) cascading: std::sync::atomic::AtomicBool,
+    /// The command whose cascade is writing (`<entity>.<command>`), while it does: the cascaded writes' record
+    /// events carry it (`event.cascade`), so an automation can tell them from writes made one by one.
+    pub(crate) cascade_of: std::sync::Mutex<Option<String>>,
 }
 
 impl Kernel {
@@ -98,6 +101,7 @@ impl Kernel {
                 depth: 0,
                 write,
                 cascading: Default::default(),
+                cascade_of: Default::default(),
             }),
             Err(e) => {
                 let _ = tx.rollback().await;
@@ -132,11 +136,14 @@ impl Kernel {
         action: &str,
     ) -> Result<Residual, KernelError> {
         let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+        // A cascade that runs as a declared principal writes in the caller's session under that principal's context
+        // (`cascade.rs`): it is judged by the principal's role and never by the caller's.
+        let handed = self.handed_over(ctx)?;
         s.engine.residual(
             map,
             ctx.tenant,
             ctx.actor,
-            &s.principal,
+            handed.as_ref().unwrap_or(&s.principal),
             action,
             self.clock.now(ctx.tenant).timestamp(),
         )

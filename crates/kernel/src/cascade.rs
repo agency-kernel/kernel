@@ -6,11 +6,20 @@
 //!   through the one command path (inputs, guards, locks, record rules, access, trail, automations). A related
 //!   record in another state is left alone, so replaying the triggering command changes nothing more. A related
 //!   record the caller may not see or change refuses the whole write with `cascade.refused`, never naming it.
+//!   The declaration may give the command fixed inputs.
+//! - **Clear cascades** empty the declared fields of each related record when the command runs, by the one update
+//!   path.
 //! - **Field cascades** copy the fields a write set to each related record in the declared states, by the one
 //!   update path (computed from the version just read, so a concurrent edit makes the whole write stale). Only the
 //!   fields whose value differs are written: a record a command cascade already moved is not written twice.
 //! - **Rederive** plans, in the write's transaction, a derive job now for the record a one-relation points at (by
 //!   its new and its old key), so a status derived from related records follows them.
+//!
+//! A command's cascade (the first two) may narrow its records (`when`) and run as a declared principal (`run_as`):
+//! its writes then go through the same paths under that principal's context and policies only. They are the pack's
+//! consequence of the command, so the caller's own rights on the related records neither help nor hinder; a record
+//! the principal may not change still refuses the whole write. It is skipped for a tenant with the related entity's
+//! module off. The record events of a command's cascade say which command it was (`event.cascade`).
 //!
 //! Cascaded writes do not cascade again (one level): a relation that loops back can never recurse.
 use std::sync::atomic::Ordering;
@@ -22,7 +31,7 @@ use crate::access::Residual;
 use crate::automations::WriteEvent;
 use crate::catalog::{Relation, Table};
 use crate::error::refused;
-use crate::{Kernel, KernelError, Session, db, query};
+use crate::{Kernel, KernelError, Session, automations, command, db, query};
 
 /// The write a cascade follows: the command that ran (with its typed inputs), the fields it set, the row before
 /// and as written.
@@ -39,6 +48,9 @@ struct Level<'a>(&'a Session);
 impl Drop for Level<'_> {
     fn drop(&mut self) {
         self.0.cascading.store(false, Ordering::SeqCst);
+        if let Ok(mut of) = self.0.cascade_of.lock() {
+            *of = None;
+        }
     }
 }
 
@@ -81,28 +93,48 @@ impl Kernel {
             return Ok(());
         }
         let _level = Level(s);
+        if let (Some((name, _)), Ok(mut of)) = (w.command, s.cascade_of.lock()) {
+            *of = self.entity_of(t).map(|e| format!("{e}.{name}"));
+        }
         for c in &t.cascades {
             let rel = t.relations.get(&c.relation).ok_or_else(|| {
                 KernelError::Config(format!("{}: no relation {}", t.name, c.relation))
             })?;
             let target = self.internal(rel.table)?;
-            if let (Some(on), Some(run), Some((name, inputs))) = (&c.command, &c.run, w.command) {
-                if on != name {
-                    continue;
-                }
+            if let Some(on) = &c.command
+                && w.command.is_none_or(|(name, _)| on != name)
+            {
+                continue;
+            }
+            let handed = c
+                .run_as
+                .as_deref()
+                .map(|p| automations::principal_ctx(ctx.tenant, p));
+            if handed.is_some() && !self.module_on(&s.tx, ctx.tenant, target).await? {
+                continue;
+            }
+            let ctx = handed.as_ref().unwrap_or(ctx);
+            if !c.clear.is_empty() {
+                self.clear(s, ctx, target, rel, c, w.rec)
+                    .await
+                    .map_err(|e| hidden(c, e))?;
+                continue;
+            }
+            if let (Some(run), Some((_, inputs))) = (&c.run, w.command) {
                 let cmd = target.commands.get(run).ok_or_else(|| {
                     KernelError::Config(format!("{}: no command {run}", target.name))
                 })?;
-                let pass: Record = inputs
+                let mut pass: Record = inputs
                     .iter()
                     .filter(|(k, _)| cmd.inputs.iter().any(|i| &i.name == *k))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
-                for r in self
+                pass.extend(automations::typed_inputs(cmd, &c.inputs)?);
+                let rows = self
                     .linked(s, ctx, target, rel, w.rec, Some(&cmd.from))
                     .await
-                    .map_err(|e| hidden(c, e))?
-                {
+                    .map_err(|e| hidden(c, e))?;
+                for r in self.chosen(ctx, target, c, rows)? {
                     // `linked` read only the records in the command's `from` states.
                     let id = record_id(target, &r)?;
                     Box::pin(self.s_command(
@@ -166,6 +198,71 @@ impl Kernel {
         Ok(())
     }
 
+    /// The entity a table holds (`<entity>` of `event.cascade`).
+    fn entity_of(&self, t: &Table) -> Option<&str> {
+        self.automation_decls()?
+            .tables
+            .iter()
+            .find(|(_, table)| table.as_str() == t.name)
+            .map(|(entity, _)| entity.as_str())
+    }
+
+    /// The related records a cascade's `when` holds for (all without one). Anything but a boolean is an error, never
+    /// a silent false: a consequence left out would go unseen.
+    fn chosen(
+        &self,
+        ctx: &RequestCtx,
+        target: &Table,
+        c: &CascadeDecl,
+        rows: Vec<Record>,
+    ) -> Result<Vec<Record>, KernelError> {
+        let Some(when) = &c.when else {
+            return Ok(rows);
+        };
+        let now = self.clock.now(ctx.tenant);
+        let mut out = vec![];
+        for r in rows {
+            let holds = command::Env::new(target, &r, ctx, now)
+                .boolean(when)
+                .map_err(|e| KernelError::Config(format!("cascade over {}: {e}", c.relation)))?;
+            if holds {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// A clear cascade: empties the declared fields of each related record that has one set.
+    async fn clear(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        target: &Table,
+        rel: &Relation,
+        c: &CascadeDecl,
+        rec: &Record,
+    ) -> Result<(), KernelError> {
+        let rows = self.linked(s, ctx, target, rel, rec, None).await?;
+        for r in self.chosen(ctx, target, c, rows)? {
+            let mut fields: Record = c
+                .clear
+                .iter()
+                .filter(|f| r.get(f.as_str()).is_some_and(|v| *v != Value::Null))
+                .map(|f| (f.clone(), Value::Null))
+                .collect();
+            if fields.is_empty() {
+                continue;
+            }
+            fields.insert(
+                manifest::VERSION.into(),
+                r.get(manifest::VERSION).cloned().unwrap_or(Value::Null),
+            );
+            let id = record_id(target, &r)?;
+            Box::pin(self.s_update(s, ctx, target.name, id, fields)).await?;
+        }
+        Ok(())
+    }
+
     /// A rederive cascade: a derive job now for the record the relation points at, by the written row's key and,
     /// when the write moved it, by the old one. Only on a create, a change of state or a change of the key.
     async fn rederive(
@@ -223,7 +320,9 @@ impl Kernel {
     /// states, none when it has none; a field cascade's `in` states, all when it names none: `None`), one read per
     /// state in the listed order, so the cascade acts on them state by state, each state by id; records it leaves
     /// alone never count against the related-read limit. More than the limit refuse the write with
-    /// `command.related_too_many` when the caller sees more than the limit, and as a hidden record otherwise.
+    /// `command.related_too_many` when the caller sees more than the limit, and as a hidden record otherwise. A
+    /// cascade handed to a declared principal must not make its command impossible on a long-lived record, so it may
+    /// read as many as one list read can tell from "more" (`kernel.list_limit_max`).
     async fn linked(
         &self,
         s: &Session,
@@ -236,7 +335,10 @@ impl Kernel {
         let Some(lookup) = rel.lookup(rec) else {
             return Ok(vec![]);
         };
-        let max = self.limits.related;
+        let max = match self.handed_over(ctx)? {
+            Some(_) => self.limits.list.max.saturating_sub(1),
+            None => self.limits.related,
+        };
         let base = || {
             lookup
                 .clone()

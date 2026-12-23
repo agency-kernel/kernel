@@ -67,5 +67,19 @@ parent/child and cascade rules as declared config.
   inputs it declares), `fields` (copied to related records in the `in` states by the update path), `rederive` (the
   record a one-relation points at is derived again now). Related records are read as the kernel; one the caller may
   not change refuses the whole write (`cascade.refused`, no record named). Cascaded writes do not cascade again.
-- Not yet: cascades declared on relationship types for ends of a link (GD17, T7: a command cascade over a pair's
-  future occurrences once the pair declares that relation), deeper than one level.
+- Not yet: cascades deeper than one level. (The end of a link, GD17 and T7, is built: below.)
+
+**Added 22 Dec 2026 (planning T7, lessons pec-1 to pec-4):** what ending a pair does, and cascades that do not run as
+the caller. This narrows the "same caller" and "refuses the whole write" of the section above, which still hold for
+every cascade without `run_as`.
+- A command's cascade may give fixed `inputs`, narrow its records (`when`, CEL over the related record and `now`) and,
+  in place of a `run`, empty nullable fields (`clear`).
+- `run_as` names a principal the pack declares; the related writes then run as it, in the same unit of work. The caller
+  needs the right to run the command that starts it and no right on the related records: the consequence is the
+  pack's decision, not the caller's. It reaches no further than the principal's own policies (`pair_end`:
+  policies.d/pair-end.cedar), which the kernel checks on every related record as for any caller; one it may not change
+  still refuses the whole write. The caller chooses neither the records nor the values. The trail names the command.
+- It is skipped where the tenant has switched off the module of the related entity.
+- The events of cascaded writes carry the command they follow (`event.cascade`), so an automation announces the
+  command once instead of each record.
+- A `when` may read no internal field of the related record (ADR 004).

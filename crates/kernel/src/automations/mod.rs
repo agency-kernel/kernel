@@ -286,6 +286,10 @@ pub(crate) struct JobEvent {
     /// events, which no one made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<Uuid>,
+    /// The command whose cascade made the write (`<entity>.<command>`), absent when nothing cascaded: conditions
+    /// read it as `has(event.cascade)`, so a pack tells people once of the command, not once per record it reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cascade: Option<String>,
     /// The planned instant (RFC 3339) of a relative-time job or a schedule firing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
@@ -381,8 +385,17 @@ pub(crate) fn command_inputs(
 ) -> Result<Record, KernelError> {
     let bad = |_: &str| KernelError::Invalid(Reason::new("automation.spec_invalid"));
     let cmd = t.commands.get(&c.name).ok_or_else(|| bad(&c.name))?;
+    typed_inputs(cmd, &c.inputs)
+}
+
+/// Inputs a pack gives a command as scalars (an automation's action, a cascade), as the types it declares.
+pub(crate) fn typed_inputs(
+    cmd: &manifest::CommandDecl,
+    given: &BTreeMap<String, String>,
+) -> Result<Record, KernelError> {
+    let bad = |_: &str| KernelError::Invalid(Reason::new("automation.spec_invalid"));
     let mut out = Record::new();
-    for (name, v) in &c.inputs {
+    for (name, v) in given {
         let i = cmd
             .inputs
             .iter()
@@ -640,6 +653,7 @@ impl Kernel {
                     | EventKind::CommandRun
             ) {
                 event.actor = Some(ctx.actor.0);
+                event.cascade = s.cascade_of.lock().ok().and_then(|c| c.clone());
             }
             let max = match max_depth {
                 Some(m) => m,

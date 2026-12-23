@@ -1,0 +1,148 @@
+# Mutation checks of lane K-SES (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Ending a pair finishes the job in one unit of work (planning T7, lessons pec-*).
+  # The sessions a pair still had ahead go with it.
+  - id: pair-end-cancels-sessions
+    rule: pec-1
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "record.status == 'planned' && record.starts_at > now"
+    replace: "record.status == 'cancelled' && record.starts_at > now"
+    run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
+    fails_with: "a session to come outlives its pair"
+    needs: [db]
+
+  # The session under way stays, whatever its stored state: the clock decides.
+  - id: pair-end-keeps-what-started
+    rule: pec-1
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: " && record.starts_at > now"
+    replace: " && record.ends_at > now"
+    run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
+    fails_with: "the end of a pair changed the session under way"
+    needs: [db]
+
+  # The kernel applies `when`: without it the end also cancels a session already over, and is refused.
+  - id: cascade-when-narrows
+    rule: pec-1
+    file: crates/kernel/src/cascade.rs
+    search: "            if holds {\n                out.push(r);"
+    replace: "            if holds || !when.is_empty() {\n                out.push(r);"
+    run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
+    fails_with: "the manager ends the pair: .*occurrence\\.already_ended"
+    needs: [db]
+
+  # The writes are judged by the declared principal's role; judged by the caller's, a manager could not end a pair.
+  - id: cascade-runs-as-its-principal
+    rule: pec-1
+    file: crates/kernel/src/session.rs
+    search: "            handed.as_ref().unwrap_or(&s.principal),"
+    replace: "            &s.principal,"
+    run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
+    fails_with: "the manager ends the pair"
+    needs: [db]
+
+  # The place is given back.
+  - id: pair-end-releases-place
+    rule: pec-1
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "    inputs: { count: \"1\" }\n    run_as: pair_end"
+    replace: "    inputs: { count: \"1\" }\n    when: \"false\"\n    run_as: pair_end"
+    run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
+    fails_with: "the pair's place is given back"
+    needs: [db]
+
+  # Never a place another live pair holds.
+  - id: release-bounded-by-live-pairs
+    rule: pec-1
+    file: packs/tutoring/blueprints/capacity.yaml
+    search: "      remaining: \"record.remaining + inputs.count <= record.slots - related.active_pairs.size() - related.paused_pairs.size() ? record.remaining + inputs.count : (record.slots - related.active_pairs.size() - related.paused_pairs.size() > record.remaining ? record.slots - related.active_pairs.size() - related.paused_pairs.size() : record.remaining)\""
+    replace: "      remaining: \"record.remaining + inputs.count <= record.slots ? record.remaining + inputs.count : record.slots\""
+    run: cargo test -p server --all-features --test planning an_ended_pair_frees_no_place_another_pair_holds
+    fails_with: "the end of one pair freed the place another holds"
+    needs: [db]
+
+  # A long pair ends: a handed-over read is not held to the related limit of a caller's command.
+  - id: pair-end-any-length
+    rule: pec-1
+    file: crates/kernel/src/cascade.rs
+    search: "            Some(_) => self.limits.list.max.saturating_sub(1),"
+    replace: "            Some(_) => self.limits.related,"
+    run: cargo test -p server --all-features --test planning an_ended_pair_frees_no_place_another_pair_holds
+    fails_with: "a pair with sixty sessions ends"
+    needs: [db]
+
+  # The follow-up manager is cleared.
+  - id: pair-end-clears-manager
+    rule: pec-1
+    file: crates/kernel/src/cascade.rs
+    search: "            if fields.is_empty() {\n                continue;\n            }\n            fields.insert("
+    replace: "            if !c.clear.is_empty() {\n                continue;\n            }\n            fields.insert("
+    run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
+    fails_with: "the follow-up manager of the tutor"
+    needs: [db]
+
+  # A tenant without the related module is skipped, its kept records untouched.
+  - id: cascade-skips-module-off
+    rule: pec-1
+    file: crates/kernel/src/cascade.rs
+    search: "            if handed.is_some() && !self.module_on(&s.tx, ctx.tenant, target).await? {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test planning a_pair_ends_without_the_matching_module
+    fails_with: "a pair ends with matching off|the ledger of a module that is off was written"
+    needs: [db]
+
+  # The cancelled sessions are not announced one by one: the event names the command they follow.
+  - id: cascade-event-names-command
+    rule: pec-1
+    file: crates/kernel/src/automations/mod.rs
+    search: "                event.cascade = s.cascade_of.lock().ok().and_then(|c| c.clone());\n"
+    replace: "                event.cascade = None;\n"
+    run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
+    fails_with: "each party is told once that the pair ended"
+    needs: [db]
+
+  # A cascade handed to nobody declared is refused at load.
+  - id: cascade-run-as-declared
+    rule: pec-1
+    file: crates/manifest/src/model/cascade.rs
+    search: "            && m.principal(p).is_none()"
+    replace: "            && m.principal(p).is_none()\n            && p.is_empty()"
+    run: cargo test -p manifest --lib a_handed_over_cascade_is_checked_at_load
+    fails_with: "no refusal: run_as nobody is not a declared principal"
+
+  # A command that admits no flow is not run by a declared principal.
+  - id: cascade-run-as-needs-flow
+    rule: pec-1
+    file: crates/manifest/src/model/cascade.rs
+    search: "            if self.run_as.is_some() && !run.by.contains(&CauseName::Flow) {"
+    replace: "            if self.run_as.is_some() && run.by.is_empty() {"
+    run: cargo test -p manifest --lib a_handed_over_cascade_is_checked_at_load
+    fails_with: "no refusal: set_places cannot be run by a flow"
+
+  # A field a mask hides is not cleared: the trail would show when it was set.
+  - id: cascade-clears-no-hidden-field
+    rule: pec-1
+    file: crates/manifest/src/validate.rs
+    search: "        if let Some(n) = c.clear.iter().find(|n| theirs.contains(n)) {"
+    replace: "        if let Some(n) = c.clear.iter().find(|n| theirs.contains(n) && n.is_empty()) {"
+    run: cargo test -p manifest --lib a_handed_over_cascade_is_checked_at_load
+    fails_with: "no refusal: notes is internal on individual"
+
+  # A cascade's condition over a hidden field would tell it through what the cascade leaves on the record.
+  - id: cascade-when-reads-no-hidden-field
+    rule: pec-4
+    file: crates/manifest/src/validate.rs
+    search: "                    Some(f) => theirs.iter().find(|n| *n == f),"
+    replace: "                    Some(_) => None,"
+    run: cargo test -p manifest --lib a_handed_over_cascade_is_checked_at_load
+    fails_with: "no refusal: when reads internal field notes of individual"
+
+  # The same, for a condition that uses the record whole (an index, a list of it).
+  - id: cascade-when-record-used-whole
+    rule: pec-4
+    file: crates/manifest/src/validate.rs
+    search: "                    None => theirs.first(),\n                };"
+    replace: "                    None => None,\n                };"
+    run: cargo test -p manifest --lib a_handed_over_cascade_is_checked_at_load
+    fails_with: "no refusal: cascade over provider_person: when reads internal field"

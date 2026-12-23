@@ -6,7 +6,7 @@ version: 1.0.0
 label: module.matching
 provides:
   entities: [proposal, capacity]
-  commands: [proposal.agree, proposal.decline, capacity.reserve_places, capacity.set_places, capacity.archive, capacity.reactivate]
+  commands: [proposal.agree, proposal.decline, capacity.reserve_places, capacity.release_places, capacity.set_places, capacity.archive, capacity.reactivate]
   routes:
     - { method: POST, path: "/v1/matching/proposals" }
     - { method: POST, path: "/v1/matching/proposals/{id}/accept" }

@@ -56,7 +56,9 @@ the Cedar filter), measured in slice work.
   `system-flow-read-engagement`, view on pairs only): a pupil is matched once, whoever can see the first pair. Two
   concurrent accepts for the same beneficiary are not serialised (no row to lock): see lessons kmod-bundle-1.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
-  an `exists` term over a relation), releasing places when a pair ends (step 8 cascade).
+  an `exists` term over a relation).
+- Ending a pair gives the provider's place back (22 Dec 2026, planning T7): a cascade of `end_pair` runs the ledger's
+  `release_places` as the `pair_end` principal, bounded by the commitment less the pairs still live.
 
 ## Alternatives considered
 

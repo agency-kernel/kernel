@@ -290,6 +290,75 @@ pub fn idents(src: &str) -> BTreeSet<String> {
     out
 }
 
+/// The expressions inside a map or struct literal's entries (keys and values).
+fn entry_parts(entries: &[IdedEntryExpr]) -> impl Iterator<Item = &IdedExpr> {
+    entries.iter().flat_map(|en| match &en.expr {
+        EntryExpr::MapEntry(me) => vec![&me.key, &me.value],
+        EntryExpr::StructField(sf) => vec![&sf.value],
+    })
+}
+
+/// The fields of variable `var` (a loop's, or a root for [`fields_of`]) the expression selects (`var.f`), `None` where `var` is used whole. Every
+/// kind of expression is matched by name (no catch-all): one this function does not know reads as `None`, the
+/// whole element, so a new case can only over-count (lesson rsp-8: walkers fail closed).
+fn var_fields(e: &IdedExpr, var: &str, out: &mut BTreeSet<Option<String>>) {
+    match &e.expr {
+        Expr::Ident(n) => {
+            if n == var {
+                out.insert(None);
+            }
+        }
+        Expr::Literal(_) => {}
+        Expr::Unspecified => {
+            out.insert(None);
+        }
+        Expr::Select(s) => match &s.operand.expr {
+            Expr::Ident(n) if n == var => {
+                out.insert(Some(s.field.clone()));
+            }
+            _ => var_fields(&s.operand, var, out),
+        },
+        Expr::Call(c) => {
+            if let Some(t) = &c.target {
+                var_fields(t, var, out);
+            }
+            for a in &c.args {
+                var_fields(a, var, out);
+            }
+        }
+        Expr::Comprehension(c) => {
+            // The range and the initial value see `var`; where the inner comprehension binds the same name, its
+            // loop and result read the inner element, not `var`.
+            var_fields(&c.iter_range, var, out);
+            var_fields(&c.accu_init, var, out);
+            let shadows =
+                c.iter_var == var || c.iter_var2.as_deref() == Some(var) || c.accu_var == var;
+            if !shadows {
+                for x in [&c.loop_cond, &c.loop_step, &c.result] {
+                    var_fields(x, var, out);
+                }
+            }
+        }
+        Expr::List(l) => l.elements.iter().for_each(|x| var_fields(x, var, out)),
+        Expr::Map(m) => entry_parts(&m.entries).for_each(|x| var_fields(x, var, out)),
+        Expr::Struct(st) => entry_parts(&st.entries).for_each(|x| var_fields(x, var, out)),
+    }
+}
+
+/// The fields of the variable `var` the expression reads: `Some(f)` for each `var.f`, `None` where `var` is used whole
+/// (`var['f']`, `[var].exists(...)`, an argument), so any of its fields may be read. A source that does not parse
+/// reads as `None` too.
+pub fn fields_of(src: &str, var: &str) -> BTreeSet<Option<String>> {
+    let mut out = BTreeSet::new();
+    match parse(src) {
+        Ok(e) => var_fields(&e, var, &mut out),
+        Err(_) => {
+            out.insert(None);
+        }
+    }
+    out
+}
+
 /// What the expression reads through the variable `root`, one level down: `(x, Some(f))` for each `root.x.f` (and for
 /// each `v.f` of a comprehension `root.x.exists(v, ...)`), and `(x, None)` where `root.x` (or `v`) is used whole (a
 /// comparison, an argument), so every field of `x` may be read (ADR 004 field masks count the internal fields read
@@ -302,59 +371,6 @@ pub fn selected_paths(src: &str, root: &str) -> BTreeSet<(String, Option<String>
                 _ => None,
             },
             _ => None,
-        }
-    }
-    /// The expressions inside a map or struct literal's entries (keys and values).
-    fn entry_parts(entries: &[IdedEntryExpr]) -> impl Iterator<Item = &IdedExpr> {
-        entries.iter().flat_map(|en| match &en.expr {
-            EntryExpr::MapEntry(me) => vec![&me.key, &me.value],
-            EntryExpr::StructField(sf) => vec![&sf.value],
-        })
-    }
-    /// The fields of loop variable `var` the expression selects (`var.f`), `None` where `var` is used whole. Every
-    /// kind of expression is matched by name (no catch-all): one this function does not know reads as `None`, the
-    /// whole element, so a new case can only over-count (lesson rsp-8: walkers fail closed).
-    fn var_fields(e: &IdedExpr, var: &str, out: &mut BTreeSet<Option<String>>) {
-        match &e.expr {
-            Expr::Ident(n) => {
-                if n == var {
-                    out.insert(None);
-                }
-            }
-            Expr::Literal(_) => {}
-            Expr::Unspecified => {
-                out.insert(None);
-            }
-            Expr::Select(s) => match &s.operand.expr {
-                Expr::Ident(n) if n == var => {
-                    out.insert(Some(s.field.clone()));
-                }
-                _ => var_fields(&s.operand, var, out),
-            },
-            Expr::Call(c) => {
-                if let Some(t) = &c.target {
-                    var_fields(t, var, out);
-                }
-                for a in &c.args {
-                    var_fields(a, var, out);
-                }
-            }
-            Expr::Comprehension(c) => {
-                // The range and the initial value see `var`; where the inner comprehension binds the same name, its
-                // loop and result read the inner element, not `var`.
-                var_fields(&c.iter_range, var, out);
-                var_fields(&c.accu_init, var, out);
-                let shadows =
-                    c.iter_var == var || c.iter_var2.as_deref() == Some(var) || c.accu_var == var;
-                if !shadows {
-                    for x in [&c.loop_cond, &c.loop_step, &c.result] {
-                        var_fields(x, var, out);
-                    }
-                }
-            }
-            Expr::List(l) => l.elements.iter().for_each(|x| var_fields(x, var, out)),
-            Expr::Map(m) => entry_parts(&m.entries).for_each(|x| var_fields(x, var, out)),
-            Expr::Struct(st) => entry_parts(&st.entries).for_each(|x| var_fields(x, var, out)),
         }
     }
     fn walk(e: &IdedExpr, root: &str, out: &mut BTreeSet<(String, Option<String>)>) {
