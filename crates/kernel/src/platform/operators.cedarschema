@@ -6,8 +6,10 @@ entity Operator {
 };
 // The operator accounts themselves.
 entity Operators;
+// The audit log.
+entity Audit;
 
 action "view" appliesTo {
   principal: [Operator],
-  resource: [Operators],
+  resource: [Operators, Audit],
 };

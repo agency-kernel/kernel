@@ -111,6 +111,8 @@ pub fn migration_sql(c: &Catalog) -> String {
     out.push('\n');
     out.push_str(crate::platform::OPERATORS_SQL);
     out.push('\n');
+    out.push_str(crate::platform::audit::AUDIT_SQL);
+    out.push('\n');
     for t in c.tables() {
         create_table(t, &mut out);
     }

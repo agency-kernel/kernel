@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::access::Residual;
 use crate::db::tx::TenantTx;
 use crate::error::refused;
+use crate::platform::audit::{Change, Why, shown};
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{ADMIN_ROLES, Kernel, KernelError, Session, db, query};
 
@@ -81,6 +82,8 @@ pub struct SettingsDoc {
 pub struct SettingsChange {
     pub version: i64,
     pub values: BTreeMap<String, Option<serde_json::Value>>,
+    /// Why, for the audit log; without one the log names the changed keys.
+    pub reason: Option<String>,
 }
 
 impl Kernel {
@@ -241,6 +244,7 @@ impl Kernel {
         ctx: &RequestCtx,
         key: &str,
         value: Option<serde_json::Value>,
+        why: &Why,
     ) -> Result<bool, KernelError> {
         let t = self.internal(VALUES)?;
         let old = self.tenant_value(&s.tx, ctx.tenant, key).await?;
@@ -268,19 +272,30 @@ impl Kernel {
                 (id, SET)
             }
         };
+        let secret = self.decl(key)?.1.secret;
+        let (from, to) = (shown(secret, old.map(|(_, o)| o)), shown(secret, value));
+        let json = |v: &Option<serde_json::Value>| {
+            Value::Json(v.clone().unwrap_or(serde_json::Value::Null))
+        };
         let inputs = Record::from([
             ("key".to_string(), Value::Text(key.to_string())),
-            (
-                "from".to_string(),
-                Value::Json(old.map(|(_, o)| o).unwrap_or(serde_json::Value::Null)),
-            ),
-            (
-                "to".to_string(),
-                Value::Json(value.unwrap_or(serde_json::Value::Null)),
-            ),
+            ("from".to_string(), json(&from)),
+            ("to".to_string(), json(&to)),
         ]);
         self.trail(&s.tx, ctx, t, id, action, None, None, Some(&inputs))
             .await?;
+        self.audit(
+            s,
+            ctx,
+            Change {
+                action,
+                object: key,
+                from,
+                to,
+                why,
+            },
+        )
+        .await?;
         // What depends on the value is brought up to it in the same transaction (automations: zone).
         self.on_tenant_setting(s, ctx, key).await?;
         Ok(true)
@@ -420,6 +435,7 @@ impl Kernel {
                 "record.nothing_to_change",
             )));
         }
+        let typed = change.reason.as_deref().map(Why::typed).transpose()?;
         let mut refusals = vec![];
         for (k, v) in &change.values {
             match v {
@@ -443,9 +459,22 @@ impl Kernel {
                     .with("current", current),
             ));
         }
+        let why = match typed {
+            Some(w) => w,
+            None => {
+                let mut keys = vec![];
+                for (k, v) in &change.values {
+                    let old = self.tenant_value(&s.tx, ctx.tenant, k).await?;
+                    if old.map(|(_, o)| o) != *v {
+                        keys.push(k.as_str());
+                    }
+                }
+                Why::generated(&keys)
+            }
+        };
         let mut changed = false;
         for (k, v) in &change.values {
-            changed |= self.put_tenant_value(s, ctx, k, v.clone()).await?;
+            changed |= self.put_tenant_value(s, ctx, k, v.clone(), &why).await?;
         }
         if changed {
             self.bump_settings_version(&s.tx, ctx.tenant).await?;

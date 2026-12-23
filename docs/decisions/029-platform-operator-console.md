@@ -50,6 +50,11 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
    one row per request, with the grant id and the route. No update or delete path exists for it, in code or in
    grants. The tenant's own trail keeps its entries; the audit table is what the operator and the tenant admin read
    for config history.
+   - **Reason (revised 22 Dec 2026).** Never empty. A person types it for every operator action and for publishing
+     screens. A tenant's `PATCH /v1/settings` may leave it out: the server then writes one that names the changed keys,
+     marked in its own field (`reason_generated`). **Temporary gap:** a change of a `high` risk key is meant to need a
+     typed reason too, and is not refused without one yet; that refusal lands with the publish-reason rule, once the
+     settings page sends the reason.
    - **Scope.** The table has forced RLS on `tenant_id` like every tenant table. A tenant admin reads it only
      through the tenant door, so they see their own tenant's rows and never another tenant's nor the platform's own
      (a NULL `tenant_id` matches no tenant). Operators read it through the platform door's own reader, which names

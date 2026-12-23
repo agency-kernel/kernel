@@ -23,6 +23,7 @@ const AREA_ID: &str = "platform";
 pub(crate) struct Area(pub(crate) &'static str);
 
 pub(crate) const OPERATORS: Area = Area("Operators");
+pub(crate) const AUDIT: Area = Area("Audit");
 pub(crate) const VIEW: &str = "view";
 
 struct Engine {

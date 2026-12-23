@@ -7,3 +7,12 @@ when {
   principal.role == OperatorRole::"support" ||
   principal.role == OperatorRole::"read_only"
 };
+
+// Every operator reads the log: it is how the platform's own people are held to account.
+@id("audit-view")
+permit (principal, action == Action::"view", resource is Audit)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support" ||
+  principal.role == OperatorRole::"read_only"
+};

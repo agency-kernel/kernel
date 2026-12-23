@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::access::Residual;
 use crate::error::refused;
+use crate::platform::audit::{Change, Why};
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, db, query};
 
@@ -234,6 +235,18 @@ impl Kernel {
                     Record::from([("reason".to_string(), Value::Text(reason.to_string()))]);
                 self.overlay_put(s, ctx, (id, version), set, PUBLISH, inputs)
                     .await?;
+                self.audit(
+                    s,
+                    ctx,
+                    Change {
+                        action: PUBLISH,
+                        object: SCREENS_ENTITY,
+                        from: Some(serde_json::json!({ "version": version })),
+                        to: Some(serde_json::json!({ "version": version + 1 })),
+                        why: &Why::typed(reason)?,
+                    },
+                )
+                .await?;
                 cur.version += 1;
                 Ok(cur)
             }

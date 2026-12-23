@@ -135,6 +135,17 @@ impl W {
     }
 
     async fn call(&self, s: &Shared, method: &str, path: &str, tok: Option<&str>) -> (u16, J) {
+        self.send(s, method, path, tok, json!({})).await
+    }
+
+    async fn send(
+        &self,
+        s: &Shared,
+        method: &str,
+        path: &str,
+        tok: Option<&str>,
+        body: J,
+    ) -> (u16, J) {
         let mut r = Request::builder()
             .method(method)
             .uri(path)
@@ -144,7 +155,7 @@ impl W {
             r = r.header("authorization", format!("Bearer {t}"));
         }
         let r = app(s.clone())
-            .oneshot(r.body(Body::from("{}")).unwrap())
+            .oneshot(r.body(Body::from(body.to_string())).unwrap())
             .await
             .unwrap();
         let status = r.status().as_u16();
@@ -189,7 +200,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Operators": ["view"] })
+            &json!({ "Audit": ["view"], "Operators": ["view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -309,6 +320,87 @@ async fn without_an_operator_audience_there_is_no_platform_route() {
                 "{m} {p}"
             );
         }
+    }
+    w.db.drop_db().await;
+}
+
+/// A tenant admin's change with its reason, on both sides of the log: their own `/v1/audit`, the operator's by tenant.
+#[tokio::test]
+async fn a_change_is_read_in_the_tenants_log_and_the_operators() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let staff = token("staff-1", json!([TENANTS]));
+    let op = token("op-1", json!([OPERATORS]));
+    let patch = |version: i64, reason: J| json!({ "version": version, "values": { "tenant.time_zone": "Europe/Paris" }, "reason": reason });
+    let (st, b) = w
+        .send(
+            &s,
+            "PATCH",
+            "/v1/settings",
+            Some(&staff),
+            patch(0, json!("moved")),
+        )
+        .await;
+    assert_eq!(st, 200, "{b}");
+    for (reason, want) in [
+        (json!(" "), "field.missing"),
+        (json!(3), "field.wrong_type"),
+    ] {
+        let (st, b) = w
+            .send(&s, "PATCH", "/v1/settings", Some(&staff), patch(1, reason))
+            .await;
+        assert_eq!((st, &b["code"]), (422, &json!(want)), "{b}");
+    }
+    let (st, mine) = w.call(&s, "GET", "/v1/audit", Some(&staff)).await;
+    assert_eq!(st, 200, "{mine}");
+    let e = &mine["items"][0];
+    assert_eq!(
+        (
+            &e["object"],
+            &e["from"],
+            &e["to"],
+            &e["reason"],
+            &e["by_operator"]
+        ),
+        (
+            &json!("tenant.time_zone"),
+            &J::Null,
+            &json!("Europe/Paris"),
+            &json!("moved"),
+            &json!(false)
+        )
+    );
+    let of = |t: &str| format!("/v1/platform/audit?tenant={t}");
+    let (st, theirs) = w
+        .call(&s, "GET", &of(&w.tenant.0.to_string()), Some(&op))
+        .await;
+    assert_eq!((st, &theirs["items"]), (200, &mine["items"]));
+    let (st, all) = w.call(&s, "GET", "/v1/platform/audit", Some(&op)).await;
+    assert_eq!((st, &all["items"]), (200, &mine["items"]));
+    // The next page of the last row is empty; the platform has no row of its own yet.
+    let next = format!("/v1/audit?before={}", mine["next"].as_str().unwrap());
+    for (p, t) in [(next, &staff), (of("platform"), &op)] {
+        let (st, l) = w.call(&s, "GET", &p, Some(t)).await;
+        assert_eq!((st, l), (200, json!({ "items": [], "next": null })), "{p}");
+    }
+    for (p, want) in [
+        (of("nope"), (422, "field.wrong_type")),
+        (
+            of(&Uuid::new_v4().to_string()),
+            (404, "platform.unknown_tenant"),
+        ),
+        (
+            "/v1/platform/audit?before=x".into(),
+            (422, "field.wrong_type"),
+        ),
+        (
+            "/v1/platform/audit?limit=0".into(),
+            (422, "field.wrong_type"),
+        ),
+        ("/v1/platform/audit?who=x".into(), (422, "field.unknown")),
+    ] {
+        let (st, b) = w.call(&s, "GET", &p, Some(&op)).await;
+        assert_eq!((st, b["code"].as_str().unwrap()), want, "{p}");
     }
     w.db.drop_db().await;
 }

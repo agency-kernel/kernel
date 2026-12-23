@@ -26,6 +26,7 @@ mod notify_recipients;
 mod org_scope;
 mod pack_upgrade;
 mod placement_routing;
+mod platform_audit;
 mod pool_leak;
 mod provider_beneficiary;
 mod reach;

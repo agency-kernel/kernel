@@ -5,6 +5,8 @@
 //! [`routes`] puts [`guard`] around every platform route: it verifies the token, resolves the operator (read on every
 //! request) and applies the platform's edge limits, before the handler. A handler takes the [`Operator`] the guard
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
+mod audit;
+
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -54,12 +56,15 @@ impl SignIn {
     }
 }
 
-/// The platform routes, each behind [`guard`].
+/// The platform routes, each behind [`guard`], and the tenant admin's `/v1/audit`.
 pub fn routes(state: Shared) -> Router<Shared> {
     Router::new()
         .route("/v1/platform/me", get(me))
         .route("/v1/platform/operators", get(operators))
+        .route("/v1/platform/audit", get(audit::of_platform))
         .route_layer(axum::middleware::from_fn_with_state(state, guard))
+        // The tenant's own side of the log: a tenant route, outside the guard.
+        .route("/v1/audit", get(audit::of_tenant))
 }
 
 async fn guard(State(s): State<Shared>, req: Request, next: Next) -> Response {

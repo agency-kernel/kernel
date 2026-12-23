@@ -77,6 +77,7 @@ fn change(version: i64, values: &[(&str, Option<J>)]) -> SettingsChange {
             .iter()
             .map(|(k, v)| (k.to_string(), v.clone()))
             .collect(),
+        reason: None,
     }
 }
 
