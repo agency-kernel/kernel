@@ -48,12 +48,113 @@ async function setStatus(r: TenantRow, suspended: boolean, reason: string, token
   return (await call('PUT', `/v1/platform/tenants/${encodeURIComponent(r.id)}/status`, token, '', { suspended, reason })) as TenantRow;
 }
 
+/** `POST /v1/platform/tenants` answers the agency and the invitation its first administrator signs in with. */
+type Created = { tenant: TenantRow; invitation: { id: string; expires_at: string | null } | null };
+/** The last agency added, with its invitation: kept above the page, since no route gives an invitation again. */
+export type Added = Created & { admin_email: string };
+type NewAgency = { name: string; environment: string; admin_email: string; reason: string };
+
+/** The fixtures build adds the shown row only, and makes no invitation. */
+async function create(n: NewAgency, token: string | undefined): Promise<Created> {
+  if (FIXTURES) {
+    const tenant = { id: `fixture-${n.name}`, name: n.name.trim(), environment: n.environment, placement: 'shared', suspended: false, suspended_at: null };
+    return { tenant, invitation: null };
+  }
+  return (await call('POST', '/v1/platform/tenants', token, '', n)) as Created;
+}
+
+const BLANK: NewAgency = { name: '', environment: '', admin_email: '', reason: '' };
+
+/** A platform admin adds an agency, with its first administrator's address and a reason; then hands on the invitation. */
+function AddAgency({ t, locale, token, done, onAdded }: { t: T; locale: string; token?: string; done: Added | null; onAdded: (a: Added) => void }) {
+  const [open, setOpen] = useState(false);
+  const [n, setN] = useState<NewAgency>(BLANK);
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const [error, setError] = useState('');
+  const filled = n.name.trim() && n.environment && n.admin_email.trim() && n.reason.trim();
+  const set = (k: keyof NewAgency) => (e: { target: { value: string } }) => setN({ ...n, [k]: e.target.value });
+  const submit = async () => {
+    if (sending.current || !filled) return;
+    sending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const sent = { name: n.name.trim(), environment: n.environment, admin_email: n.admin_email.trim(), reason: n.reason.trim() };
+      const c = await create(sent, token);
+      // the console keeps it, whatever happens to this form meanwhile; only the next agency added takes its place
+      onAdded({ ...c, admin_email: sent.admin_email });
+      setN(BLANK);
+      setOpen(false);
+    } catch (e) {
+      setError(refused(why(e), t));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+  const until = done?.invitation?.expires_at ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(done.invitation.expires_at)) : '';
+  return (
+    <section className="card add-agency" data-add-agency>
+      {done && (
+        <div className="added" role="status">
+          <p>{t('tenants.added', { name: done.tenant.name })}</p>
+          {done.invitation ? (
+            <>
+              <p>{t('tenants.added_hand_on', { email: done.admin_email })}</p>
+              <p>{t('tenants.added_only_here')}</p>
+              <dl>
+                <dt>{t('tenants.added_agency')}</dt>
+                <dd><code>{done.tenant.id}</code></dd>
+                <dt>{t('tenants.added_invitation')}</dt>
+                <dd><code>{done.invitation.id}</code></dd>
+                {until && <dt>{t('tenants.added_until')}</dt>}
+                {until && <dd>{until} UTC</dd>}
+              </dl>
+            </>
+          ) : (
+            <p>{t('tenants.added_no_invitation')}</p>
+          )}
+        </div>
+      )}
+      {!open ? (
+        <button type="button" onClick={() => { setOpen(true); setError(''); }}>{t('tenants.add')}</button>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <label className="field">
+            {t('tenants.add_name')}
+            <input value={n.name} onChange={set('name')} required />
+          </label>
+          <label className="field">
+            {t('tenants.col.environment')}
+            <select value={n.environment} onChange={set('environment')} required>
+              <option value="">{t('tenants.add_choose')}</option>
+              {Object.entries(ENVIRONMENT).map(([v, k]) => <option key={v} value={v}>{t(k)}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            {t('tenants.add_email')}
+            <input type="email" value={n.admin_email} onChange={set('admin_email')} required />
+          </label>
+          <label className="field">
+            {t('tenants.reason')}
+            <textarea value={n.reason} onChange={set('reason')} required />
+          </label>
+          <button type="submit" className="primary" disabled={busy || !filled}>{t('tenants.add_confirm')}</button>{' '}
+          <button type="button" onClick={() => { setOpen(false); setError(''); }} disabled={busy}>{t('tenants.cancel')}</button>
+          {error && <p className="error" role="alert">{error}</p>}
+        </form>
+      )}
+    </section>
+  );
+}
+
 /**
  * The platform's agencies. A platform admin (the only role the operator policies let change it,
  * crates/kernel/src/platform/operators.cedar) can suspend one, which closes it to all its people, or let it back in;
  * either with a reason, which the platform's audit log keeps.
  */
-export function TenantsPage({ v, t, locale, token, admin, onChanged }: {
+export function TenantsPage({ v, t, locale, token, admin, onChanged, added, onAdded }: {
   v: Loaded<TenantList>;
   t: T;
   locale: string;
@@ -61,6 +162,8 @@ export function TenantsPage({ v, t, locale, token, admin, onChanged }: {
   admin: boolean;
   /** the agency as the server answered: kept above the page, so its card and this list agree after a visit */
   onChanged: (r: TenantRow) => void;
+  added: Added | null;
+  onAdded: (a: Added) => void;
 }) {
   const [open, setOpen] = useState('');
   const [reason, setReason] = useState('');
@@ -92,6 +195,8 @@ export function TenantsPage({ v, t, locale, token, admin, onChanged }: {
   return (
     <Resourced v={v} t={t}>
       {(d) => (
+        <>
+        {admin && <AddAgency t={t} locale={locale} token={token} done={added} onAdded={onAdded} />}
         <div className="card table-box">
           <table>
             <thead>
@@ -147,6 +252,7 @@ export function TenantsPage({ v, t, locale, token, admin, onChanged }: {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </Resourced>
   );
