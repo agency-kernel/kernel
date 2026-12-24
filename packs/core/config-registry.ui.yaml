@@ -54,6 +54,8 @@ keys:
   matching.weight.same_site: { group: matching, order: 60, risk: low, help: registry.help.matching.weight.same_site }
   matching.weight.room_to_spare: { group: matching, order: 70, risk: low, help: registry.help.matching.weight.room_to_spare }
   matching.weight.snug_window: { group: matching, order: 80, risk: low, help: registry.help.matching.weight.snug_window }
+  matching.rule.gender: { group: matching, order: 90, risk: high, help: registry.help.matching.rule.gender }
+  matching.rule.level: { group: matching, order: 100, risk: medium, help: registry.help.matching.rule.level }
   messaging.quiet_hours_start: { group: messaging, order: 10, risk: medium, help: registry.help.messaging.quiet_hours_start }
   messaging.quiet_hours_end: { group: messaging, order: 20, risk: medium, help: registry.help.messaging.quiet_hours_end }
   messaging.quiet_hours_channels: { group: messaging, order: 30, risk: medium, help: registry.help.messaging.quiet_hours_channels }

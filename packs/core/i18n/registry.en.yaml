@@ -71,6 +71,8 @@ registry.help.matching.proposals_max: "The most proposals saved for one matching
 registry.help.matching.weight.room_to_spare: "How much spare places count when proposals are ranked."
 registry.help.matching.weight.same_site: "How much a candidate at the same site counts when proposals are ranked."
 registry.help.matching.weight.snug_window: "How much a slot that fills the requested window counts when proposals are ranked."
+registry.help.matching.rule.gender: "On, a male provider is never proposed to, nor paired with, a beneficiary who is not recorded as male (no recorded gender counts as not male)."
+registry.help.matching.rule.level: "On, a provider who lists levels is proposed only for a beneficiary whose level is one of them; a beneficiary with no level goes to providers who list none."
 registry.help.messaging.dispatch_batch: "Deliveries claimed per dispatcher round."
 registry.help.messaging.inbox_channels: "Channels addressed to the person's own inbox rather than a contact point."
 registry.help.messaging.inbox_keep_days: "How many days a message stays in a person's inbox. Older messages are no longer shown; the record that they were sent stays."

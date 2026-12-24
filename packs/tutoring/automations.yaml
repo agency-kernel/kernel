@@ -10,6 +10,8 @@ principals:
   - { id: planning, label: principal.planning }
   # Finishes what ending a pair starts (blueprints/engagement.yaml `cascades`).
   - { id: pair_end, label: principal.pair_end }
+  # The matching module reads both persons of a pair as itself for its compatibility rules (matching.yaml).
+  - { id: matching, label: principal.matching }
 automations:
   # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
   - id: session_reminder

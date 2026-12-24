@@ -43,6 +43,39 @@ pub struct MatcherDecl {
     /// What each party already holds (its live outcomes): read by the matching status.
     /// Absent, the matcher answers neither.
     pub holds: Option<HoldsDecl>,
+    /// Compatibility rules over both parties' person records (ADR 022, amendment 4). Absent, any pair fits.
+    pub compatibility: Option<CompatDecl>,
+}
+
+/// Rules a pair must meet, whoever asks: CEL over one variable per side of `holds` (that side's person record).
+/// The records are read as the declared `principal`, so a rule may read fields the caller cannot see; the caller
+/// only gets the parties that fit, never which rule kept one out.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompatDecl {
+    /// A principal of `automations.yaml`; its policies are all it reads.
+    pub principal: String,
+    /// The person entity and its field naming the party (the parties of windows, ledgers and proposals).
+    pub person: PersonDecl,
+    /// The request field naming each side's party, for every side but the one searched (the proposal's party).
+    pub request: std::collections::BTreeMap<String, String>,
+    pub rules: Vec<CompatRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonDecl {
+    pub entity: String,
+    pub party: String,
+}
+
+/// One rule: applied while its declared bool key (`setting`) is on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompatRule {
+    pub name: String,
+    pub setting: String,
+    pub when: String,
 }
 
 /// What parties already hold: the live outcomes of a party on each side, counted against its places (the matching

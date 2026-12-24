@@ -2899,6 +2899,102 @@ fn matcher_refusals_at_load() {
     }
 }
 
+/// A matcher's `compatibility:` is refused at load unless it names a declared principal, a person entity with a
+/// filterable party, the request field of every side but the searched one, and boolean rules over the sides with a
+/// bool key each (k-match-compatibility, ADR 022 amendment 4).
+#[test]
+fn matcher_compatibility_refusals_at_load() {
+    const M: &str = "packs/tutoring/matching.yaml";
+    let with = |from: &'static str, to: &'static str| [(M, from, to)];
+    let cases: &[([Edit; 1], &str)] = &[
+        (
+            with("principal: matching", "principal: nobody"),
+            "nobody is not a declared principal",
+        ),
+        (
+            with(
+                "party: actor_id }\n      request",
+                "party: first_name }\n      request",
+            ),
+            "individual.first_name",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: beneficiary_id, provider: beneficiary_id }",
+            ),
+            "side provider is the one searched",
+        ),
+        (
+            with("request: { beneficiary: beneficiary_id }", "request: {}"),
+            "side beneficiary has no request field",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: site_id }",
+            ),
+            "request.site_id is not a required uuid request field",
+        ),
+        (
+            with(
+                "beneficiary.gender == 'male'\" }",
+                "tutor.gender == 'male'\" }",
+            ),
+            "rule gender",
+        ),
+        (
+            with(
+                "when: \"provider.gender != 'male' || beneficiary.gender == 'male'\"",
+                "when: \"provider.gender\"",
+            ),
+            "rule gender",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: beneficiary_id, tutor: beneficiary_id }",
+            ),
+            "tutor is not a side",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: title }",
+            ),
+            "request.title is not a required uuid request field",
+        ),
+        (
+            with(
+                "      rules:\n",
+                "      rules:\n        - { name: gender, setting: matching.rule.gender, when: \"true\" }\n",
+            ),
+            "rule gender is declared twice",
+        ),
+        (
+            with(
+                "setting: matching.rule.gender",
+                "setting: matching.weight.same_site",
+            ),
+            "is not a declared bool key",
+        ),
+    ];
+    for (edits, want) in cases {
+        let e = tutoring_edited(edits, &[]).expect_err(want);
+        assert!(e.to_string().contains(want), "{e} does not mention {want}");
+    }
+    let none = tutoring_edited(
+        &[
+            (M, "      rules:\n", "      rules: []\n"),
+            (M, "        - { name: gender,", "        # { name: gender,"),
+            (M, "        - { name: level,", "        # { name: level,"),
+        ],
+        &[],
+    )
+    .expect_err("no rule");
+    assert!(none.to_string().contains("no rule is declared"), "{none}");
+}
+
 /// A matcher's `holds:` is refused at load when a side names no filterable party field, a place count or a ledger
 /// field is wrong, or the live outcome reads a request.
 #[test]

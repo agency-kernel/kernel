@@ -75,6 +75,18 @@ matchers:
     group:
       member: beneficiary_id
       allowed: { entity: service_type, id: service_type_id, require: "record.allows_group", refused: matching.group_not_allowed }
+    # Who may be paired with whom, whoever asks (ADR 022 amendment 4): each side's person record, read as the
+    # principal `matching` (it may read gender, which most callers cannot). A caller gets the parties that fit,
+    # never which rule kept one out. Each rule is a registry key (`matching.rule.*`, on by default).
+    compatibility:
+      principal: matching
+      person: { entity: individual, party: actor_id }
+      request: { beneficiary: beneficiary_id }
+      rules:
+        # A male provider only for a male beneficiary; no recorded gender counts as not male.
+        - { name: gender, setting: matching.rule.gender, when: "provider.gender != 'male' || beneficiary.gender == 'male'" }
+        # A provider who lists levels takes only those; a beneficiary with no level goes to one who lists none.
+        - { name: level, setting: matching.rule.level, when: "provider.level_ids == null || size(provider.level_ids) == 0 || (beneficiary.level_id != null && beneficiary.level_id in provider.level_ids)" }
     # What a party already holds (the matching page): a pair is live while active or paused. A provider holds up
     # to its ledger's places (never more than its ledger has left), a beneficiary one pair.
     holds:
