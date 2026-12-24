@@ -170,9 +170,13 @@ impl Kernel {
             tx.commit().await?;
         }
         self.router.refresh().await?;
+        Ok(self.tenant_item(tenant).await?)
+    }
+
+    pub(super) async fn tenant_item(&self, tenant: TenantId) -> Result<TenantItem, KernelError> {
         let l = self.tenant_items().await?;
-        Ok(l.into_iter()
+        l.into_iter()
             .find(|x| x.id == tenant.0)
-            .ok_or_else(unknown)?)
+            .ok_or_else(|| KernelError::Refused(refused("platform.unknown_tenant")))
     }
 }

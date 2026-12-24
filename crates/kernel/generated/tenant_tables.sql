@@ -95,6 +95,10 @@ BEGIN
   RETURN public.tenant_ctx_for(t, write, false);
 END $$;
 
+-- A platform admin adds a tenant (ADR 029 item 2): a name and an environment only. Where a tenant lives stays the
+-- database owner's, so a new one is always in the shared tables.
+GRANT INSERT (id, name, environment) ON tenants TO kernel_app;
+
 CREATE TABLE IF NOT EXISTS org_closure (
   tenant_id uuid NOT NULL,
   ancestor uuid NOT NULL,

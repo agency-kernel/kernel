@@ -230,6 +230,7 @@ reasons:
   - { code: identity.signup_terms_unpublished, status: 409 }
   - { code: identity.signup_not_pending, status: 409 }
   - { code: platform.not_operator, status: 403 }
+  - { code: platform.tenant_exists, status: 409 }
   - { code: platform.not_allowed, status: 403 }
 
   - { code: identity.code_address_invalid, status: 422 }

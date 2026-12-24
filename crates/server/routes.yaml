@@ -431,6 +431,7 @@ platform:
   - { method: GET, path: "/v1/platform/operators", action: view, resource: Operators, kind: list }
   - { method: GET, path: "/v1/platform/audit", action: view, resource: Audit, kind: list }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }
+  - { method: POST, path: "/v1/platform/tenants", action: create, resource: Tenants, kind: write }
   - { method: PUT, path: "/v1/platform/tenants/{id}/status", action: set_status, resource: Tenants, kind: write }
 # end bo-platform
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate

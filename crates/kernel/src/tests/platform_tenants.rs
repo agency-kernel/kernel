@@ -302,7 +302,7 @@ async fn a_tenant_in_its_own_database_is_suspended_there_too() {
     db.drop_all(&[&eu]).await;
 }
 
-/// The app role may set `suspended_at` and no other column of `tenants`: neither where a tenant lives nor its name.
+/// The app role may set `suspended_at` of a tenant and nothing else: neither where it lives, on a new one too, nor its name.
 #[tokio::test]
 async fn the_app_role_changes_nothing_else_of_a_tenant() {
     let Some(db) = TestDb::new().await else {
@@ -316,7 +316,7 @@ async fn the_app_role_changes_nothing_else_of_a_tenant() {
         ("UPDATE public.tenants SET environment = 'test'", false),
         ("UPDATE public.tenants SET name = 'x'", false),
         (
-            "INSERT INTO public.tenants (id, name) VALUES (gen_random_uuid(), 'x')",
+            "INSERT INTO public.tenants (id, name, placement) VALUES (gen_random_uuid(), 'x', 'moving')",
             false,
         ),
         ("DELETE FROM public.tenants", false),
@@ -330,7 +330,7 @@ async fn the_app_role_changes_nothing_else_of_a_tenant() {
     db.drop_db().await;
 }
 
-/// The way into a suspended tenant is the platform module's alone.
+/// The way into a suspended tenant, and the one that adds a tenant, are the platform module's alone.
 #[test]
 fn only_the_platform_module_opens_a_suspended_tenant() {
     fn walk(d: &Path, out: &mut Vec<String>) {
@@ -338,9 +338,11 @@ fn only_the_platform_module_opens_a_suspended_tenant() {
             let p = e.expect("entry").path();
             if p.is_dir() {
                 walk(&p, out);
-            } else if std::fs::read_to_string(&p)
-                .is_ok_and(|s| s.contains("begin_as_operator") || s.contains("tenant_ctx_for"))
-            {
+            } else if std::fs::read_to_string(&p).is_ok_and(|s| {
+                ["begin_as_operator", "tenant_ctx_for", "begin_new"]
+                    .iter()
+                    .any(|w| s.contains(w))
+            }) {
                 out.push(p.to_string_lossy().replace('\\', "/"));
             }
         }
@@ -354,7 +356,7 @@ fn only_the_platform_module_opens_a_suspended_tenant() {
         .map(|p| p.trim_start_matches(&root))
         .filter(|p| !p.starts_with("tests/"))
         .partition(|p| p.starts_with("platform/") || *p == "db/tx.rs");
-    assert_eq!(inside.len(), 3, "the callers were not read: {inside:?}");
+    assert_eq!(inside.len(), 4, "the callers were not read: {inside:?}");
     assert_eq!(
         outside,
         Vec::<&str>::new(),

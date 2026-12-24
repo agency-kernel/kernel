@@ -15,6 +15,11 @@ action "view" appliesTo {
   principal: [Operator],
   resource: [Operators, Audit, Tenants],
 };
+// Adds a tenant, with an invitation for its first administrator.
+action "create" appliesTo {
+  principal: [Operator],
+  resource: [Tenants],
+};
 // Suspends a tenant, or lets it back in.
 action "set_status" appliesTo {
   principal: [Operator],

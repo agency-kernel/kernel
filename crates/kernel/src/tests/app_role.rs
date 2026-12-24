@@ -259,7 +259,7 @@ const APP_EXECUTE: &[&str] = &[
 /// CHECK), any privilege on a view or materialized view (a view runs as its owner, past RLS), a `SECURITY DEFINER`
 /// function, EXECUTE on a function not in [`APP_EXECUTE`], and table privileges other than exactly the ones the app
 /// needs (no TRUNCATE, which ignores RLS; no grant option; no column grant but the
-/// platform operator's `tenants.suspended_at`, ADR 029).
+/// platform operator's own on `tenants`, ADR 029).
 async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
     let user = "n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'";
     let q = |sql: String| async move {
@@ -325,7 +325,9 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
              CROSS JOIN LATERAL aclexplode(a.attacl) x
              WHERE {user} AND a.attacl IS NOT NULL AND x.grantee IN (0, 'kernel_app'::regrole)
                AND NOT (n.nspname = 'public' AND c.relname = 'tenants' AND a.attname = 'suspended_at'
-                 AND x.privilege_type = 'UPDATE' AND x.grantee = 'kernel_app'::regrole)"
+                 AND x.privilege_type = 'UPDATE' AND x.grantee = 'kernel_app'::regrole)
+               AND NOT (n.nspname = 'public' AND c.relname = 'tenants' AND a.attname IN ('id', 'name', 'environment')
+                 AND x.privilege_type = 'INSERT' AND x.grantee = 'kernel_app'::regrole)"
         ))
         .await,
     );

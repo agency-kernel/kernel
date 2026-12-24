@@ -27,9 +27,15 @@ const ORG_ANCESTORS: &str =
 const ORG_LINK: &str =
     "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ($1, $3, $2)";
 
+/// The org-unit table (the org closure's nodes) and the kind of its root, as in its blueprint: a network holds sites.
+pub(crate) const UNITS: &str = "org_units";
+pub(crate) const ROOT_KIND: &str = "network";
+/// The unit without a parent, made with its tenant only: the record paths refuse one (`org_unit.parent_required`).
+const ORG_ROOT: &str = "INSERT INTO org_units (tenant_id, id, kind, name) VALUES ($1, $2, $3, $4)";
+
 /// Fixed statements of this module (lint test).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![ORG_SELF, ORG_ANCESTORS, ORG_LINK]
+    vec![ORG_ROOT, ORG_SELF, ORG_ANCESTORS, ORG_LINK]
 }
 
 fn built(ctx: &RequestCtx, sql: &str, rest: Vec<Param>) -> Built {
@@ -39,6 +45,20 @@ fn built(ctx: &RequestCtx, sql: &str, rest: Vec<Param>) -> Built {
         sql: sql.to_string(),
         params,
     }
+}
+
+/// Adds the root of a new tenant's org tree, with its closure row (the platform's `create_tenant` only).
+pub(crate) async fn add_root(
+    s: &Session,
+    ctx: &RequestCtx,
+    t: &Table,
+    id: Uuid,
+    fields: &Record,
+) -> Result<(), KernelError> {
+    let part = |f: &str| Param::Text(crate::text_of(fields, f).unwrap_or_default());
+    let rest = vec![Param::Uuid(id), part("kind"), part("name")];
+    s.tx.query(&built(ctx, ORG_ROOT, rest)).await?;
+    add_node(s, ctx, t, id, fields).await
 }
 
 /// Adds the closure rows of the node `id` just inserted into `t` (nothing for a table that is not a tree).

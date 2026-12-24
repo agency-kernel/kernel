@@ -214,7 +214,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Audit": ["view"], "Operators": ["view"], "Tenants": ["set_status", "view"] })
+            &json!({ "Audit": ["view"], "Operators": ["view"], "Tenants": ["create", "set_status", "view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -474,6 +474,44 @@ async fn an_operator_suspends_and_reopens_a_tenant() {
         let body = json!({ "suspended": true, "reason": "why" });
         let (st, b) = w.send(&s, "PUT", &p, Some(&op), body).await;
         assert_eq!((st, &b["code"]), (404, &json!("platform.unknown_tenant")));
+    }
+    w.db.drop_db().await;
+}
+
+/// A new tenant over HTTP, with the invitation to hand over.
+#[tokio::test]
+async fn an_operator_adds_a_tenant() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let op = token("op-1", json!([OPERATORS]));
+    let path = "/v1/platform/tenants";
+    let good = json!({
+        "name": "North", "environment": "production", "admin_email": "first@example.test",
+        "reason": "signed", "settings": { "tenant.week_starts_on": "sunday" },
+    });
+    let (st, b) = w.send(&s, "POST", path, Some(&op), good.clone()).await;
+    assert_eq!((st, &b["tenant"]["name"]), (201, &json!("North")), "{b}");
+    assert_eq!(b["tenant"]["suspended"], json!(false));
+    assert!(b["invitation"]["id"].is_string() && b["invitation"]["expires_at"].is_string());
+    let (_, l) = w.call(&s, "GET", path, Some(&op)).await;
+    assert_eq!(l["items"].as_array().unwrap().len(), 2);
+    let (st, b) = w.send(&s, "POST", path, Some(&op), good.clone()).await;
+    assert_eq!((st, &b["code"]), (409, &json!("platform.tenant_exists")));
+    for (field, value, want) in [
+        ("name", J::Null, "field.wrong_type"),
+        ("settings", json!([]), "field.wrong_type"),
+        ("placement", json!("own_schema"), "field.unknown"),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = value;
+        let (st, b) = w.send(&s, "POST", path, Some(&op), bad).await;
+        assert_eq!((st, &b["code"]), (422, &json!(want)), "{field}");
+    }
+    for field in ["name", "environment", "admin_email", "reason"] {
+        let mut bad = good.clone();
+        bad.as_object_mut().unwrap().remove(field);
+        let (st, b) = w.send(&s, "POST", path, Some(&op), bad).await;
+        assert_eq!((st, &b["code"]), (422, &json!("field.missing")), "{field}");
     }
     w.db.drop_db().await;
 }

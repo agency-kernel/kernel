@@ -75,6 +75,8 @@ allow:
   # H1: words the platform operator's tenants page shares with a pack (ADR 029).
   - { rule: H1, file: crates/kernel/src/platform/tenants.rs, what: suspended, max: 2, reason: "a tenant suspended by the platform operator (ADR 029 item 2), the same word as the pack's site lifecycle but not the pack's" }
   - { rule: H1, file: crates/server/src/platform/tenants.rs, what: suspended, reason: "a tenant suspended by the platform operator (ADR 029 item 2), the same word as the pack's site lifecycle but not the pack's" }
+  - { rule: H1, file: crates/kernel/src/tree.rs, what: org_units, max: 2, reason: "the org closure's node table (blueprint `tree`): a new tenant's root is written here (ADR 029 item 2); its name and the one statement" }
+  - { rule: H1, file: crates/server/src/platform/tenants.rs, what: invitation, reason: "core contract (ADR 006): the answer to an operator who adds a tenant names the first administrator's invitation" }
   # H1: the occurrences module's binding to the blueprints it implements (debt H4: entity and table constants, its
   # timer kinds and the errors naming a missing blueprint). The commands it runs are bound in its module manifest
   # (packs/tutoring/modules/scheduling.yaml `bindings`) and are no longer allowed here.
@@ -143,6 +145,7 @@ allow:
   # cw-1: write paths that are not record writes.
   - { rule: cw-1, file: crates/kernel/src/refs.rs, what: "cascade_labels: set_label", reason: "read-model copy of a referenced record's label (H8): writes kernel-owned label columns only (query::derived_field), which no record rule can read (rules see declared fields, manifest cel::record_fields) and which are not a change of the record (no version bump)" }
   - { rule: cw-1, file: crates/kernel/src/guardrails/lint.rs, what: "INSERT INTO {t}", reason: "the SQL lint's own finding message (R1 names the table it found), not SQL the kernel sends" }
+  - { rule: cw-1, file: crates/kernel/src/tree.rs, what: "INSERT INTO org_units", reason: "a new tenant's root unit (ADR 029 item 2): the record paths refuse a unit without a parent (org_unit.parent_required, the root is made with the agency); the create checks the unit's field rules first (query::field_refusals), and the closure row is written with it" }
   - { rule: cw-2, file: crates/kernel/src/records.rs, what: "keep: integrity::version_required", reason: "one refusal per write by nature: the update names no version (record.version_required)" }
   - { rule: cw-2, file: crates/kernel/src/lifecycle.rs, what: "keep: integrity::version_required", reason: "one refusal per write by nature: the command carries fields and names no version (record.version_required)" }
   - { rule: cw-1, file: crates/kernel/src/lease.rs, what: "UPDATE {t}", max: 4, reason: "the lease core (claim, settle, renew, release on drain) over its kernel tables only (jobs, deliveries: the LeaseQueries consts), never a blueprint table" }

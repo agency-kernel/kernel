@@ -30,3 +30,8 @@ when {
 @id("tenants-set-status")
 permit (principal, action == Action::"set_status", resource is Tenants)
 when { principal.role == OperatorRole::"platform_admin" };
+
+// Makes the first administrator of a new tenant: the platform admins' decision alone.
+@id("tenants-create")
+permit (principal, action == Action::"create", resource is Tenants)
+when { principal.role == OperatorRole::"platform_admin" };
