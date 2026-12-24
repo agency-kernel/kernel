@@ -1,9 +1,15 @@
 // An agency's console against the real server, no fixture (seed.json: two publishes, then a direct change).
-// Tests in this file run in order; the last one publishes, so the ones before it read the seeded history.
+// Tests in this file run in order and share the server: the admin drafts, the manager reads that draft; the last
+// ones publish through the API, behind the page's back.
 import { expect, test, type Page } from '@playwright/test';
 import { apiLog, as, seeded } from './seeded.ts';
 
 const main = (page: Page) => page.locator('main');
+const bar = (page: Page) => page.getByTestId('draft-counter');
+const api = () => {
+  const a = seeded();
+  return { authorization: `Bearer ${a.tokens.admin}`, 'x-tenant': a.tenant };
+};
 const loaded = (page: Page) => expect(page.getByRole('status')).toHaveCount(0, { timeout: 15_000 });
 
 test('the admin: home names the published version still live after a direct change, and the settings the server counts', async ({ page }) => {
@@ -13,17 +19,32 @@ test('the admin: home names the published version still live after a direct chan
   // the PATCH moved the settings version to 3; the live one is the last published, 2
   await expect(main(page)).toContainText(/Live: version 2, published /);
   await expect(main(page)).toContainText(/\d+ of \d+ settings set for your agency/);
-  // the draft endpoint is on main, the console does not read it yet: said so, not "not available"
-  await expect(main(page).locator('[data-state="not-wired"]')).toHaveText('Not connected: this console does not read GET /v1/settings/draft yet.');
-  expect(log).toEqual(expect.arrayContaining(['GET /v1/settings/explain 200', 'GET /v1/settings/versions 200']));
+  // the server's draft, empty after the seed
+  await expect(main(page).locator('[data-pending="0"]')).toHaveText('No changes waiting in settings, look, modules or messages');
+  await expect(bar(page)).toHaveAttribute('data-count', '0');
+  expect(log).toEqual(expect.arrayContaining(['GET /v1/settings/explain 200', 'GET /v1/settings/versions 200', 'GET /v1/settings/draft 200']));
 });
 
-test('the admin: the settings page shows the value the server holds, read only', async ({ page }) => {
+test('the admin: a change is saved in the server\'s draft, and is still there after a reload', async ({ page, request }) => {
+  const log = apiLog(page);
   await as(page, 'admin', '#/agency/{agency}/settings');
   await loaded(page);
-  const week = page.locator('[data-key="tenant.week_starts_on"]');
-  await expect(week.locator('select')).toHaveValue('monday');
-  await expect(week.locator('select')).toBeDisabled();
+  const week = page.locator('[data-key="tenant.week_starts_on"] select');
+  await expect(week).toHaveValue('monday');
+  const saved = page.waitForResponse((r) => r.url().endsWith('/v1/settings/draft') && r.request().method() === 'PUT');
+  await week.selectOption('sunday');
+  expect((await saved).status()).toBe(200);
+  await expect(bar(page)).toHaveAttribute('data-count', '1');
+  // not in this tab only: the server holds it, on the settings version it was based on
+  const draft = await (await request.get('/v1/settings/draft', { headers: api() })).json();
+  expect(draft.draft).toEqual({ base_version: 3, changes: { 'tenant.week_starts_on': 'sunday' } });
+  await page.evaluate(() => sessionStorage.clear());
+  await as(page, 'admin', '#/agency/{agency}/settings');
+  await page.reload();
+  await loaded(page);
+  await expect(week).toHaveValue('sunday');
+  await expect(bar(page)).toHaveAttribute('data-count', '1');
+  expect(log).toContain('PUT /v1/settings/draft 200');
 });
 
 test('the admin: the review page lists what was published, newest first, with the reasons given', async ({ page }) => {
@@ -43,10 +64,13 @@ test('in French, from the server too', async ({ page }) => {
   await expect(main(page)).toContainText(/En ligne : version 2, publiée le /);
 });
 
-test('a manager sees the settings, read only', async ({ page }) => {
+test('a manager sees the admin\'s draft but cannot change it', async ({ page }) => {
   await as(page, 'manager', '#/agency/{agency}/settings');
   await loaded(page);
-  await expect(page.locator('[data-key="tenant.week_starts_on"] select')).toHaveValue('monday');
+  const week = page.locator('[data-key="tenant.week_starts_on"] select');
+  await expect(week).toHaveValue('sunday');
+  await expect(week).toBeDisabled();
+  await expect(bar(page)).toHaveAttribute('data-count', '1');
 });
 
 test('a tutor: every page the server refuses says so in plain words, never a bare status or a blank page', async ({ page }) => {
@@ -77,12 +101,28 @@ test('the next publish gets the number the review page shows', async ({ page, re
   await loaded(page);
   const shown = Number((await page.getByRole('button', { name: /^Publish version \d+$/ }).innerText()).match(/\d+/)![0]);
   // publish through the API as the admin, from the settings version the server holds
-  const a = seeded();
-  const h = { authorization: `Bearer ${a.tokens.admin}`, 'x-tenant': a.tenant };
+  const h = api();
   const now = await (await request.get('/v1/settings/versions', { headers: h })).json();
   expect((await request.put('/v1/settings/draft', { headers: h, data: { base_version: now.version, changes: { 'tenant.week_starts_on': 'sunday' } } })).ok()).toBe(true);
   const made = await request.post('/v1/settings/draft/publish', { headers: h, data: { reason: 'From the walk' } });
   expect(made.ok()).toBe(true);
   const after = await (await request.get('/v1/settings/versions', { headers: h })).json();
   expect(after.items[0].version).toBe(shown);
+});
+
+test('someone publishes behind the page: the next change says so and shows what is live', async ({ page, request }) => {
+  await as(page, 'admin', '#/agency/{agency}/settings');
+  await loaded(page);
+  const week = page.locator('[data-key="tenant.week_starts_on"] select');
+  const now = await (await request.get('/v1/settings/versions', { headers: api() })).json();
+  expect((await request.put('/v1/settings/draft', { headers: api(), data: { base_version: now.version, changes: { 'tenant.week_starts_on': 'friday' } } })).ok()).toBe(true);
+  expect((await request.post('/v1/settings/draft/publish', { headers: api(), data: { reason: 'Behind the page' } })).ok()).toBe(true);
+  const saved = page.waitForResponse((r) => r.url().endsWith('/v1/settings/draft') && r.request().method() === 'PUT');
+  await week.selectOption('tuesday');
+  expect((await saved).status()).toBe(409);
+  await expect(main(page).locator('[data-state="read-only"]')).toHaveText(
+    "Changes can't be saved here: Someone published other changes meanwhile: the page now shows what is live. Make your change again.",
+  );
+  // nothing of the refused change is kept as if saved
+  await expect(bar(page)).toHaveAttribute('data-count', '0');
 });

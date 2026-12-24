@@ -21,7 +21,7 @@ test('product build: any other failure keeps its status', async ({ page }) => {
   await expect(page.locator('main').getByRole('alert')).toHaveText('Could not load this page: 500');
 });
 
-test('product build: home says the draft endpoint is not read by this console yet, not that it is missing', async ({ page }) => {
+test('product build: a server without the draft route: home says the console does not read it, not that it is missing', async ({ page }) => {
   await open(page, LIVE, '#/agency/a-1/home', 1280);
   await expect(page.locator('[data-state="not-wired"]')).toHaveText('Not connected: this console does not read GET /v1/settings/draft yet.');
 });

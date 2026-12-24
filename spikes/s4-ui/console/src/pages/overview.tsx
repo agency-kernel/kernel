@@ -18,7 +18,7 @@ export type OverviewSources = {
   messages: Loaded<MessagesConfig>;
   versions: Loaded<Versions>;
 };
-type Edit = { connected: boolean; draft: Draft };
+type Edit = { connected: boolean; server?: { state: string; message?: string; status?: number }; draft: Draft };
 
 const STATUS = { live: 'tenants.status.live', setup: 'tenants.status.setup', suspended: 'tenants.status.suspended' } as const;
 
@@ -58,7 +58,10 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
           {edit.connected ? (
             <p data-pending={pending}>{pending ? t('overview.pending', { n: pending }) : t('overview.pending_none')}</p>
           ) : (
-            <p className="muted" data-state="not-wired">{t('overview.draft_not_wired', { endpoint: DRAFT_ENDPOINT })}</p>
+            <>
+              {edit.server?.state === 'absent' && <p className="muted" data-state="not-wired">{t('overview.draft_not_wired', { endpoint: DRAFT_ENDPOINT })}</p>}
+              {edit.server?.state === 'error' && <p className="error" role="alert" data-state="draft-unavailable">{failed(edit.server as { message: string; status?: number }, t)}</p>}
+            </>
           )}
           {summary(s.versions, t, (d) => {
             const live = d.items.find((h) => h.version === d.live);

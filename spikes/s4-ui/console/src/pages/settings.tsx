@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import type { Key, T } from '../i18n';
 import type { Loaded } from '../source';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
-import { Resourced, SupportName } from './state';
+import { refused, Resourced, SupportName } from './state';
 
 /** The chain, top to bottom: the declared default, then each level that sets its own value. */
 type Level = 'default' | 'platform' | 'pack' | 'tenant';
@@ -47,7 +47,7 @@ export const inheritedValue = (s: Explained): unknown => levelValue(s, inherited
 const OTHER = { id: 'other', order: Number.MAX_SAFE_INTEGER };
 const byOrder = (a: Explained, b: Explained) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
 
-type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void };
+type Edit = { connected: boolean; refusal?: { message: string; status?: number; code?: string } | null; server?: { state: string; message?: string; status?: number }; draft: Draft; set: (key: string, value: unknown) => void };
 
 export function SettingsPage({ v, t, edit }: { v: Loaded<Explain>; t: T; edit: Edit }) {
   return <Resourced v={v} t={t}>{(d) => <Settings d={d} t={t} edit={edit} />}</Resourced>;
@@ -83,9 +83,14 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
           {t('settings.only_changed')}
         </button>
       </div>
-      {!edit.connected && (
+      {edit.server?.state === 'absent' && (
         <p className="card note" role="note" data-state="read-only">
           {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
+        </p>
+      )}
+      {(edit.refusal ?? (edit.server?.state === 'error' ? edit.server : null)) && (
+        <p className="card note" role="note" data-state="read-only">
+          {t('draft.cannot_save', { why: refused((edit.refusal ?? edit.server) as { message: string; status?: number; code?: string }, t) })}
         </p>
       )}
       <div className="settings-body">

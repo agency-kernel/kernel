@@ -71,7 +71,7 @@ function Console({ token }: { token: string }) {
   const list = useResource<TenantList>('tenants', token, '', '', where.console === 'platform' || (where.console === 'agency' && where.operator));
   const name = (list.state === 'ok' && list.data.items.find((r) => r.id === agency)?.name) || agency;
   useEffect(() => setOpen(false), [where]);
-  const draft = useDraft(agency);
+  const draft = useDraft(agency, token);
 
   const page = PAGES.find((p) => p.console === where.console && p.id === where.page) ?? PAGES[0];
   const title = where.console === 'platform' ? t('console.platform') : where.operator ? name : t('console.agency');
@@ -92,7 +92,7 @@ function Console({ token }: { token: string }) {
             {t('fixture.banner')}
           </p>
         )}
-        {where.console === 'agency' && !['publish', 'screens', 'terminology', 'help'].includes(where.page) && <ChangeBar draft={draft.draft} connected={draft.connected} agency={agency} />}
+        {where.console === 'agency' && !['publish', 'screens', 'terminology', 'help'].includes(where.page) && <ChangeBar draft={draft.draft} connected={draft.connected} server={draft.server} agency={agency} />}
         <Tabs where={where} t={t} />
         <h1>{t(page.label)}</h1>
         {where.console === 'agency' && where.page === 'screens' ? (
