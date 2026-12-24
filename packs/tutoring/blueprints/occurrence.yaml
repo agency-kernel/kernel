@@ -102,9 +102,9 @@ read_model:
     # Who delivers it and for whom (G3): the provider's and the beneficiary's names, their directory records through
     # their user id, each under the reader's own view of people. Its people also read each other's
     # names (`shown_to`, ADR 004): the pupil and their guardians the tutor's, the tutor the pupil's; a substitute
-    # reads neither.
-    - { name: provider_label, entity: individual, by: actor_id, on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }], label: field.occurrence.provider_label }
-    - { name: beneficiary_label, entity: individual, by: actor_id, on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor }], label: field.occurrence.beneficiary_label }
+    # only what `names.substitute_sees` lists.
+    - { name: provider_label, entity: individual, by: actor_id, on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }, { field: substitute_id, role: tutor, setting: { key: names.substitute_sees, value: provider }, from: { field: starts_at, key: names.substitute_window_hours } }], label: field.occurrence.provider_label }
+    - { name: beneficiary_label, entity: individual, by: actor_id, on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, until: { field: ends_at, key: names.provider_past_days } }, { field: substitute_id, role: tutor, setting: { key: names.substitute_sees, value: beneficiary }, from: { field: starts_at, key: names.substitute_window_hours } }], label: field.occurrence.beneficiary_label }
   list_labels:
     - { name: level_labels, of: level_ids, label: field.occurrence.level_labels }
     - { name: subject_labels, of: subject_ids, label: field.occurrence.subject_labels }
@@ -199,7 +199,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [done, beneficiary_absent], effect: report.draft }
+          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
     # Remote tutorial: presence from the video room's join webhooks; under way once the room opens (join window).
     - applies_when: { kind: tutorial, mode: remote }
       transitions:
@@ -227,7 +227,7 @@ variants:
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
-          - { states: [done, beneficiary_absent], effect: report.draft }
+          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
     # In-person meeting: held if anyone is recorded present (or joined, with no attendance recorded), settled after the
     # overrun grace and again when the attendance is recorded later; one held opens its report.
     - applies_when: { kind: meeting, mode: in_person }
@@ -251,7 +251,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [done], effect: report.draft }
+          - { states: [done], states_key: report.opens_in, effect: report.draft }
     # Remote meeting: under way once the join window opens, held if anyone joined, no report.
     - applies_when: { kind: meeting }
       transitions:
@@ -606,7 +606,7 @@ derived:
     - state: in_progress
       when: "now >= starts_at"
   on_enter:
-    - { states: [done, beneficiary_absent], effect: report.draft }
+    - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
 # Alerts at known instants. `offset_key` is a declared config key (minutes after `field`). `when` sees the same
 # variables as the derived rules plus `deadline` (the timer's instant); a participant counts as on time if they
 # joined at or before it.

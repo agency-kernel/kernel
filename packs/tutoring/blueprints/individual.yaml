@@ -67,7 +67,7 @@ fields:
   - { name: exited_on, type: date, nullable: true, label: field.individual.exited_on }
   # Why they left: an item of the agency's list, and a comment. Both internal and staff-only, so no label column
   # shows the item (a label of an internal field would); a screen reads the list itself.
-  - { name: exit_reason_id, type: uuid, nullable: true, label: field.individual.exit_reason_id, ref: ref_item, ref_where: { kind: exit_reason } }
+  - { name: exit_reason_id, type: uuid, nullable: true, label: field.individual.exit_reason_id, ref: ref_item, ref_where: { kind: exit_reason }, source: { live: [active], search: { labels: labels } } }
   - { name: exit_reason, type: text, nullable: true, label: field.individual.exit_reason, rules: { max_len: 500 } }
   - { name: engagement_starts_on, type: date, nullable: true, label: field.individual.engagement_starts_on }
   - { name: engagement_months, type: int, nullable: true, label: field.individual.engagement_months, rules: { min: 1, max: 24 } }
@@ -89,18 +89,19 @@ fields:
   - { name: support_kind, type: text, nullable: true, label: field.individual.support_kind, rules: { options: [individual, collective] } }
   - { name: programme_id, type: uuid, nullable: true, label: field.individual.programme_id, ref: programme }
   # What the person answers when they join (k-person-profile-fields). The lists are the agency's own: reference items,
-  # saved by id, so a rename breaks no condition; a condition compares `situation_code` (ADR 035), never a label.
+  # saved by id, so a rename breaks no condition; a condition compares `situation_code` (ADR 035), never a label. An
+  # item the agency retires stays on who holds it and is offered to nobody else (`live`).
   # Free text beside a list is its "Other": one or the other, never both (the rules). Read like the level and the
   # programme: by the staff who see the person and by the person, never by a guardian (`access.summary`).
-  - { name: situation_id, type: uuid, nullable: true, label: field.individual.situation_id, ref: ref_item, ref_where: { kind: situation } }
-  - { name: employer_id, type: uuid, nullable: true, label: field.individual.employer_id, ref: ref_item, ref_where: { kind: employer } }
+  - { name: situation_id, type: uuid, nullable: true, label: field.individual.situation_id, ref: ref_item, ref_where: { kind: situation }, source: { live: [active], search: { labels: labels } } }
+  - { name: employer_id, type: uuid, nullable: true, label: field.individual.employer_id, ref: ref_item, ref_where: { kind: employer }, source: { live: [active], search: { labels: labels } } }
   - { name: employer_other, type: text, nullable: true, label: field.individual.employer_other, rules: { min_len: 1, max_len: 120 } }
-  - { name: sector_id, type: uuid, nullable: true, label: field.individual.sector_id, ref: ref_item, ref_where: { kind: sector } }
+  - { name: sector_id, type: uuid, nullable: true, label: field.individual.sector_id, ref: ref_item, ref_where: { kind: sector }, source: { live: [active], search: { labels: labels } } }
   # Where the person studies or works as a teacher, and the district, county or department it is in.
-  - { name: establishment_id, type: uuid, nullable: true, label: field.individual.establishment_id, ref: ref_item, ref_where: { kind: establishment } }
+  - { name: establishment_id, type: uuid, nullable: true, label: field.individual.establishment_id, ref: ref_item, ref_where: { kind: establishment }, source: { live: [active], search: { labels: labels } } }
   - { name: establishment_other, type: text, nullable: true, label: field.individual.establishment_other, rules: { min_len: 1, max_len: 120 } }
   - { name: establishment_department, type: text, nullable: true, label: field.individual.establishment_department, rules: { max_len: 100 } }
-  - { name: curriculum_id, type: uuid, nullable: true, label: field.individual.curriculum_id, ref: ref_item, ref_where: { kind: curriculum } }
+  - { name: curriculum_id, type: uuid, nullable: true, label: field.individual.curriculum_id, ref: ref_item, ref_where: { kind: curriculum }, source: { live: [active], search: { labels: labels } } }
   # The sites the person would like to go to, the first choice first: at most three, each once.
   - { name: wish_site_ids, type: json, nullable: true, label: field.individual.wish_site_ids, ref: org_unit, rules: { multiple: true } }
   # Someone else to call. Internal, like the person's own contacts: it names a third person.

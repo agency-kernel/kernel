@@ -270,6 +270,10 @@ reason.series.before_period_start: "The series cannot start before the period ({
 reason.series.no_occurrence: "The series has no session: every date is closed or outside its period."
 # The people directory and its pickers: a refusal reads the same whatever its cause.
 reason.directory.unavailable: "This list cannot be shown."
+reason.board.not_allowed: You may not do this on the whiteboard now
+reason.board.full: 'The whiteboard is full: clear it to draw again (at most {max} strokes)'
+reason.board.stroke_invalid: This stroke cannot be drawn (at most {max_points} points)
+reason.presence.not_a_participant: This person does not take part in the session
 directory.title: Directory
 directory.search: Search by name
 directory.empty: Nobody to show.
@@ -303,6 +307,7 @@ shell.toast.close: Close
 shell.scheme.dark: Dark mode
 shell.sign_out: Sign out
 shell.user_menu: Account
+shell.language: Language
 shell.bell: Inbox
 shell.bell.unread: "{label}, {n} unread"
 shell.nav.badge: "{label}, {n}"
@@ -431,6 +436,38 @@ video.title: "Video call"
 video.try_again: "Try again"
 video.unavailable: "The call is not available to you right now."
 video.unmute: "Unmute"
+video.person: "Person {n}"
+video.controls: "Call controls"
+video.hand.raise: "Raise hand"
+video.hand.lower: "Lower hand"
+video.hand.lower_of: "Lower the hand of {who}"
+video.hand.refused: "The hand was not taken."
+video.devices.camera: "Camera"
+video.devices.microphone: "Microphone"
+video.devices.default: "The usual one"
+video.devices.failed: "That camera or microphone could not be used; the one before is back."
+video.devices.usual: "That camera or microphone could not be used; the usual one is on."
+video.devices.none: "The camera or microphone could not be turned on."
+video.hands.count: "Hands raised: {n}"
+video.voice.noise: "Reduce background noise"
+video.voice.louder: "Make my microphone louder"
+video.panel.title: "Who is here"
+video.panel.you: "You"
+video.panel.hand: "hand raised"
+video.panel.muted: "microphone off"
+reason.call.control_off: "This is not turned on for you in this call"
+video.board.title: "Whiteboard"
+video.board.surface: "The board"
+video.board.you_draw: "You may draw."
+video.board.watch: "The animator draws; you see the board."
+video.board.after_call: "The call is over: the board is kept as it was."
+video.board.refused: "The board did not take this."
+video.board.colour: "Colour"
+video.board.width: "Line"
+video.board.clear: "Clear the board"
+video.board.who_draws: "Who may draw"
+video.board.only_me: "Only me"
+video.board.let: "Let {who} draw"
 weekly.add: Add
 weekly.clear: Clear selection
 weekly.free: free

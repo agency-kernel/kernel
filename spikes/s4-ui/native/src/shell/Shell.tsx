@@ -13,6 +13,7 @@ import { NativeChrome, type NavLinkProps } from '../NativeApp.tsx';
 import { nativeRegistry, webLink } from '../registry.tsx';
 import { HOME, locFor, pathFor } from './routes.ts';
 import { onHashRoute, sessionReady, type Session } from './session';
+import { useLanguageChoice, useShownLanguage } from './use-language.ts';
 
 type Host = ReturnType<typeof useScreenHost>;
 const HostCtx = createContext<Host | null>(null);
@@ -71,12 +72,15 @@ function Hosted({ session, manifest }: { session: Session; manifest: ClientManif
   const { width } = useWindowDimensions();
   const location = useRouterLocation();
   const registry = useMemo(() => nativeRegistry(manifest.blocks), [manifest]);
-  const st = useScreenHost({ base: session.base, sel: session.sel, width, registry, home: HOME, location, openLink: (h) => Linking.openURL(h) });
+  // f-app-language: the language shown, settled among the agency's once they are read, then the person's choice
+  const { sel, setLocale } = useShownLanguage(session.sel);
+  const st = useScreenHost({ base: session.base, sel, width, registry, home: HOME, location, openLink: (h) => Linking.openURL(h) });
   // test hook, beside the host's own (__s4): the route the host opened, with its args (native/test/**)
   (globalThis as any).__s4route = st.loc;
+  const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, session.asked, session.sel.locale, setLocale);
   return (
     <HostCtx.Provider value={st}>
-      <NativeChrome st={st} Link={RouterNavLink} onSignOut={session.signOut}>
+      <NativeChrome st={st} Link={RouterNavLink} locale={sel.locale} onSignOut={session.signOut} languages={languages}>
         <Slot />
       </NativeChrome>
     </HostCtx.Provider>

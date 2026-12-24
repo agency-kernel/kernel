@@ -53,6 +53,43 @@ impl TenantTx {
         Self::begin_with(SET_CONTEXT_OPERATOR, pool, tenant, read_only).await
     }
 
+    /// A write transaction for a tenant its own first statements put into the control plane: `lock`, then `add` with
+    /// `args`. `None`: `add` added nothing. Called by `platform` only.
+    pub(crate) async fn begin_new(
+        pool: &Pool,
+        tenant: TenantId,
+        lock: &'static str,
+        add: &'static str,
+        args: &[&(dyn ToSql + Sync)],
+    ) -> Result<Option<Self>, KernelError> {
+        let conn = pool
+            .get()
+            .await
+            .map_err(|e| KernelError::Db(format!("pool: {e}")))?;
+        let tx = TenantTx {
+            conn: Some(conn),
+            tenant,
+            done: false,
+        };
+        tx.conn().batch_execute("BEGIN").await.db()?;
+        let r = async {
+            tx.query_platform(lock, &[]).await?;
+            if tx.query_platform(add, args).await?.is_empty() {
+                return Ok(false);
+            }
+            tx.query_platform(SET_CONTEXT, &[&tenant.0, &true]).await?;
+            Ok(true)
+        }
+        .await;
+        match r {
+            Ok(true) => Ok(Some(tx)),
+            r => {
+                let _ = tx.rollback().await;
+                r.map(|_| None)
+            }
+        }
+    }
+
     async fn begin_with(
         context: &'static str,
         pool: &Pool,

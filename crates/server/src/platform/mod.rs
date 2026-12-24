@@ -63,7 +63,10 @@ pub fn routes(state: Shared) -> Router<Shared> {
         .route("/v1/platform/me", get(me))
         .route("/v1/platform/operators", get(operators))
         .route("/v1/platform/audit", get(audit::of_platform))
-        .route("/v1/platform/tenants", get(tenants::list))
+        .route(
+            "/v1/platform/tenants",
+            get(tenants::list).post(tenants::create),
+        )
         .route("/v1/platform/tenants/{id}/status", put(tenants::set_status))
         .route_layer(axum::middleware::from_fn_with_state(state, guard))
         // The tenant's own side of the log: a tenant route, outside the guard.

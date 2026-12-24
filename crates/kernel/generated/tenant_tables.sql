@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0064_tenant_secrets_connections.sql
+-- Newest migration when written: 0067_occurrence_boards_hands.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -94,6 +94,10 @@ LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS $$
 BEGIN
   RETURN public.tenant_ctx_for(t, write, false);
 END $$;
+
+-- A platform admin adds a tenant (ADR 029 item 2): a name and an environment only. Where a tenant lives stays the
+-- database owner's, so a new one is always in the shared tables.
+GRANT INSERT (id, name, environment) ON tenants TO kernel_app;
 
 CREATE TABLE IF NOT EXISTS org_closure (
   tenant_id uuid NOT NULL,
@@ -602,6 +606,20 @@ CREATE TABLE IF NOT EXISTS occurrence_rooms (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS occurrence_rooms_occurrence ON occurrence_rooms (tenant_id, occurrence_id);
 SELECT kernel_protect('occurrence_rooms');
+
+CREATE TABLE IF NOT EXISTS occurrence_boards (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  occurrence_id uuid NOT NULL,
+  drawer_id uuid,
+  strokes jsonb NOT NULL DEFAULT '[]',
+  hands jsonb NOT NULL DEFAULT '[]',
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS occurrence_boards_occurrence ON occurrence_boards (tenant_id, occurrence_id);
+SELECT kernel_protect('occurrence_boards');
 
 CREATE TABLE IF NOT EXISTS participations (
   tenant_id uuid NOT NULL,
@@ -1533,6 +1551,12 @@ BEGIN
     PERFORM kernel_protect(format('%I.occurrence_rooms', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS occurrence_rooms_occurrence ON %I.occurrence_rooms (tenant_id, occurrence_id)', s);
+  IF to_regclass(format('%I.occurrence_boards', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.occurrence_boards (LIKE public.occurrence_boards INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.occurrence_boards ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.occurrence_boards', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS occurrence_boards_occurrence ON %I.occurrence_boards (tenant_id, occurrence_id)', s);
   IF to_regclass(format('%I.participations', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.participations (LIKE public.participations INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.participations ADD PRIMARY KEY (tenant_id, id)', s);
@@ -1730,7 +1754,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'signup_codes', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'tenant_connections', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'signup_codes', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'tenant_connections', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

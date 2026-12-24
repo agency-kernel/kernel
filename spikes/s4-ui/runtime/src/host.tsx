@@ -1,6 +1,7 @@
 // Shared React host: loads the screen document for the current size class, runs page queries through the
 // API, dispatches actions, and renders nodes through a platform registry. Web and native only differ in
 // their registries (and shell).
+export { useAppLanguages } from './use-languages.ts';
 import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
 import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';

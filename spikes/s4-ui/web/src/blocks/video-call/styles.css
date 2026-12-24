@@ -35,3 +35,33 @@
 .vc-dock .vc-grid video { width: 16rem; max-width: 100%; border-radius: var(--radius-card); }
 .vc-dock .vc-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-3); }
 .vc-dock .vc-dock-bar { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+
+/* Row k-call-whiteboard: the board under the call, its tools above it, square, as wide as the call and the window's
+   height allow; only at full size. The board
+   itself stays white in every scheme: its strokes' colours are the board's, not the theme's. */
+.vc-board { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+.vc-board-surface { width: 100%; max-width: min(40rem, 70vh); max-width: min(40rem, 70dvh); aspect-ratio: 1; user-select: none; -webkit-user-select: none; border: 1px solid var(--color-border); border-radius: var(--radius-card); }
+.vc-board-tools, .vc-board-run, .vc-board [role='group'] { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.vc-swatch { width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 1px solid var(--color-border); }
+.vc-swatch[aria-pressed='true'] { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.vc-tile { margin: 0; position: relative; }
+.vc-tile figcaption { position: absolute; left: var(--space-2); bottom: var(--space-2); padding: 0 var(--space-2); background: rgb(0 0 0 / 0.6); color: #fff; border-radius: var(--radius-card); }
+.vc-dock[data-call-dock='mini'] .vc-board { display: none; }
+/* the board's paper and its eight inks (a stroke's `color` index): the same on every screen, whatever the scheme */
+.vc-board-paper { fill: #ffffff; }
+.vc-ink-0 { fill: #1f2328; background: #1f2328; }
+.vc-ink-1 { fill: #d1242f; background: #d1242f; }
+.vc-ink-2 { fill: #0969da; background: #0969da; }
+.vc-ink-3 { fill: #1a7f37; background: #1a7f37; }
+.vc-ink-4 { fill: #bf8700; background: #bf8700; }
+.vc-ink-5 { fill: #8250df; background: #8250df; }
+.vc-ink-6 { fill: #e16f24; background: #e16f24; }
+.vc-ink-7 { fill: #ffffff; background: #ffffff; }
+
+/* Row k-call-controls: the call's own controls, under its buttons; hidden in the small window like the board. */
+.vc-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-2); }
+.vc-devices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vc-devices label, .vc-voice { display: inline-flex; gap: var(--space-1); align-items: center; }
+.vc-panel { flex-basis: 100%; }
+.vc-panel ul { margin: 0; padding-left: var(--space-3); }
+.vc-dock[data-call-dock='mini'] .vc-controls { display: none; }

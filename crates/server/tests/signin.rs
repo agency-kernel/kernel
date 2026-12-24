@@ -1022,6 +1022,74 @@ async fn a_role_whose_end_has_passed_is_not_read() {
     );
 }
 
+/// Sign-up codes over HTTP (`server::signup`, kernel `identity::codes`): only with the provider's token, only where
+/// the agency takes sign-ups; the code goes out through the channel adapters (capture here) and its check answers a
+/// proof once.
+#[tokio::test]
+async fn a_signed_in_person_gets_a_code_and_checks_it_over_http() {
+    let Some(w) = world().await else { return };
+    let (tok, other) = (TRUSTED.token("new-2"), TRUSTED.token("new-3"));
+    let post = |path: &'static str, tok: Option<String>, body: J| {
+        let auth = tok.map(|t| format!("Bearer {t}"));
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .req_as("POST", path, auth.as_deref(), Some(w.a), Some(body))
+                .await;
+            (st, j["code"].as_str().unwrap_or("").to_string(), j)
+        }
+    };
+    let send = json!({ "channel": "sms", "address": "+33 6 12 34 56 78" });
+    let (st, c, _) = post("/v1/sign-up/code", Some(tok.clone()), send.clone()).await;
+    let closed = (StatusCode::FORBIDDEN, "identity.not_member".to_string());
+    assert_eq!(
+        (st, c),
+        closed,
+        "no code where the agency takes no sign-ups"
+    );
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{0}', '{1}', 'identity.self_signup', 'true'), \
+         ('{0}', '{2}', 'identity.terms_version', '\"v1\"')",
+        w.a.0,
+        Uuid::new_v4(),
+        Uuid::new_v4()
+    ))
+    .await;
+    let (st, ..) = post("/v1/sign-up/code", None, send.clone()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "no code without a sign-in");
+    assert!(w.s.channels.captured(w.a).is_empty());
+    let (st, _, j) = post("/v1/sign-up/code", Some(tok.clone()), send).await;
+    assert_eq!(
+        (st, j),
+        (StatusCode::OK, json!({})),
+        "the code is never answered"
+    );
+    let sent = w.s.channels.captured(w.a);
+    let [m] = sent.as_slice() else {
+        panic!("one message: {sent:?}")
+    };
+    assert_eq!(
+        (m.channel.as_str(), m.address.as_deref()),
+        ("sms", Some("+33612345678"))
+    );
+    let check = json!({ "channel": "sms", "address": "+33612345678", "code": m.params["code"] });
+    let invalid = (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "identity.code_invalid".to_string(),
+    );
+    let (st, c, _) = post("/v1/sign-up/code/check", Some(other), check.clone()).await;
+    assert_eq!((st, c), invalid, "another sign-in's check");
+    let (st, _, j) = post("/v1/sign-up/code/check", Some(tok.clone()), check.clone()).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the sign-in's own check answers a proof: {j}"
+    );
+    assert_eq!(j["proof"].as_str().map(str::len), Some(64));
+    let (st, c, _) = post("/v1/sign-up/code/check", Some(tok), check).await;
+    assert_eq!((st, c), invalid, "used once");
+}
+
 /// The sign-up screen's read (k-signup-screen part B): the agency's terms version and the caller's own open request,
 /// under the same checks as a request. Closed and unknown agencies answer alike, another subject's request is never
 /// the caller's, and a person linked in the agency is told so.

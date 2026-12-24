@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, type ScreenDoc } from '@s4/schema';
-import { deviceResult, levelOf, liveRoom, roomLink, START, step, type CallEvent } from '../../web/src/blocks/video-call/logic.ts';
+import { deviceResult, handsOf, levelOf, liveRoom, newerHands, roomLink, START, step, type CallEvent } from '../../web/src/blocks/video-call/logic.ts';
 import { addCallPage, CALL_NODE, CALL_PAGE_ID, JOIN_CALL } from '../video-call.ts';
 import { bundleFor, core } from './helpers.ts';
 
@@ -80,8 +80,8 @@ test('a LiveKit room is joined only from an answer, on a listed host, wss (ws to
   assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: true }), LK)?.screenShare, true);
   for (const v of [false, 'true', 1, null])
     assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: v }), LK)?.screenShare, false, 'SCREEN SHARE OFFERED WITHOUT THE ANIMATOR\'S ANSWER');
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false, attempts: 0 });
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false, attempts: 0 });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 } });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 } });
   // row k-call-reconnect: the attempts and the token's end, as the answer says, the attempts held to 0..10
   const rc = (reconnect: unknown, expires_at?: unknown) =>
     liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', reconnect, expires_at }), LK);
@@ -189,4 +189,30 @@ test('a host the tenant does not list is refused at build', () => {
     errors.some((e) => e.code === 'ui.link.not_allowed' && e.params.href === 'other.example.test'),
     JSON.stringify(errors),
   );
+});
+
+test('the join answer names the call controls this person gets, and only known ones; a hands message is the whole list', () => {
+  const LK = ['lk.example.test'];
+  const ans = (room: unknown) => ({ room, closes_at: '2026-12-22T10:00:00Z' });
+  const r = liveRoom(
+    true,
+    ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', controls: ['raise_hand', 'devices', 'nosuch', 3, 'devices'], backgrounds: ['sea', 4], hands: ['p1', null], hands_version: 7 }),
+    LK,
+  );
+  assert.deepEqual(r?.controls, ['raise_hand', 'devices'], 'A CONTROL THE ANSWER DID NOT GIVE IS SHOWN');
+  assert.deepEqual(r?.backgrounds, ['sea']);
+  assert.deepEqual(r?.hands, { hands: ['p1'], version: 7 });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', controls: 'raise_hand' }), LK)?.controls, [], 'A CONTROL GIVEN BY A STRING IS SHOWN');
+  assert.deepEqual(handsOf(JSON.stringify({ t: 'hands', hands: ['a', 'b'], version: 9 })), { hands: ['a', 'b'], version: 9 });
+  assert.deepEqual(handsOf(JSON.stringify({ t: 'hands', hands: ['a'] })), { hands: ['a'], version: 0 });
+  assert.equal(handsOf(JSON.stringify({ t: 'stroke', hands: ['a'] })), null, 'A BOARD MESSAGE IS TAKEN FOR HANDS');
+  assert.equal(handsOf('not json'), null);
+});
+
+test('a list of hands older than the one shown is dropped (review rev8 #114: two answers out of order)', () => {
+  const shown = { hands: ['pupil', 'tutor'], version: 9 };
+  assert.equal(newerHands(shown, { hands: ['pupil'], version: 8 }), shown, 'A LATE LIST OF HANDS REPLACES A NEWER ONE');
+  assert.deepEqual(newerHands(shown, { hands: ['tutor'], version: 10 }), { hands: ['tutor'], version: 10 });
+  // the same version again (an answer and its own message): taken, it is the same list
+  assert.deepEqual(newerHands(shown, { hands: ['pupil', 'tutor'], version: 9 }), shown);
 });

@@ -86,6 +86,16 @@ impl Kernel {
 
     pub(crate) async fn open(&self, ctx: &RequestCtx, write: bool) -> Result<Session, KernelError> {
         let tx = self.begin(ctx.tenant, write).await?;
+        self.session_on(tx, ctx, write).await
+    }
+
+    /// A session for `ctx` on a transaction already open for its tenant.
+    pub(crate) async fn session_on(
+        &self,
+        tx: TenantTx,
+        ctx: &RequestCtx,
+        write: bool,
+    ) -> Result<Session, KernelError> {
         let who = async {
             let p = self.principal(&tx, ctx).await?;
             self.check_acting_for(&tx, ctx, &p).await?;

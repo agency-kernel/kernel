@@ -14,6 +14,8 @@ serde_json.workspace = true
 # Room and participant tokens: HS256 with the LiveKit API secret.
 jsonwebtoken.workspace = true
 # The LiveKit server API over HTTPS: rustls with the system's root certificates (as the server's sign-in), no redirects.
+# A relayed message's bytes, as the server API's JSON takes them (row k-call-whiteboard).
+base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]

@@ -1049,6 +1049,7 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
+            "automation.session_planned/v1.tell",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2272,7 +2273,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 10);
+    assert_eq!(m.live_automations().len(), 11);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -3810,6 +3811,27 @@ fn instants_are_a_timestamp_plus_a_declared_offset() {
         "at: [starts_at, later_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at\"",
         "later_at is neither a timestamp field nor a declared instant",
     );
+}
+
+/// What entering a state does may follow settings: each names a declared list that may hold what it is asked for.
+#[test]
+fn an_effect_follows_only_a_list_that_may_ask_for_it() {
+    for (from, to) in [
+        (
+            "states_key: report.opens_in",
+            "states_key: report.no_such_key",
+        ),
+        (
+            "states_key: report.opens_in",
+            "states_key: report.section_due_days",
+        ),
+        (
+            "states_key: report.opens_in",
+            "states_key: report.scored_roles",
+        ),
+    ] {
+        refused(OCC, from, to, "is no text_list key that may list");
+    }
 }
 
 /// A relation read with the kernel's rights (`read: kernel`) must be a fixed link to one parent; anything a caller
@@ -6379,7 +6401,7 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     );
     // `shown_to`: the display only, to people the record itself names by a uuid that no reader has masked.
     const OCCURRENCE: &str = "packs/tutoring/blueprints/occurrence.yaml";
-    const SHOWN: &str = "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor }],";
+    const SHOWN: &str = "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, until: { field: ends_at, key: names.provider_past_days } }, { field: substitute_id, role: tutor, setting: { key: names.substitute_sees, value: beneficiary }, from: { field: starts_at, key: names.substitute_window_hours } }],";
     for (what, with, needle) in [
         (
             "a shown lookup naming a field",
@@ -6412,6 +6434,26 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "shown_to gives either field or guardians_of",
         ),
         (
+            "a value its setting never lists",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, setting: { key: names.substitute_sees, value: guardian } }],",
+            "shown_to provider_id: names.substitute_sees is no list setting that may hold guardian",
+        ),
+        (
+            "a list that is no list setting",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, setting: { key: names.provider_past_days, value: beneficiary } }],",
+            "shown_to provider_id: names.provider_past_days is no list setting that may hold beneficiary",
+        ),
+        (
+            "an edge that is no time",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, until: { field: title, key: names.provider_past_days } }],",
+            "shown_to provider_id: title is not a visible time of occurrence",
+        ),
+        (
+            "an edge with no number",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, from: { field: starts_at, key: names.substitute_sees } }],",
+            "shown_to provider_id: names.substitute_sees is no int setting",
+        ),
+        (
             "a lookup shown to everyone and to one",
             "on: beneficiary_id, read: kernel, shown_to: [{ field: provider_id, role: tutor }],",
             "read: kernel already shows it to every reader: no shown_to",
@@ -6435,6 +6477,16 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
          shown_to: [{ field: author_id, role: tutor }], label: field.report.author }\n",
         "shown_to author_id is not a person of report_section (or it is internal)",
+    );
+    // Nor an edge at a masked time: the name coming or going would tell its reader when it was.
+    refused_as(
+        "a lookup shown until a masked time",
+        "packs/tutoring/blueprints/report_section.yaml",
+        "\nread_model:\n",
+        "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
+         shown_to: [{ field: beneficiary_id, role: learner, until: { field: returned_at, key: names.provider_past_days } }], \
+         label: field.report.author }\n",
+        "shown_to beneficiary_id: returned_at is not a visible time of report_section",
     );
 }
 

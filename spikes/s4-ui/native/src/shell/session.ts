@@ -5,7 +5,8 @@
 import { readSelection, type Loc, type Selection } from '@s4/runtime/host';
 
 /** `signOut` (G105): how this session ends; absent where there is no sign-in to end (a device, until it has one). */
-export type Session = { base: string; sel: Selection; signOut?: (endSession?: string) => void };
+/** `asked`: the language the address asked for (f-app-language), if any; a device has no address. */
+export type Session = { base: string; sel: Selection; asked?: string; signOut?: (endSession?: string) => void };
 
 /** The client manifest a native build declares when the address names none. */
 export const NATIVE_CLIENT = 'native-1.4';

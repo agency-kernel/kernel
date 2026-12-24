@@ -29,11 +29,27 @@ keys:
   person.surname_short_modes: { group: organisation, order: 50, risk: medium, help: registry.help.person.surname_short_modes }
   person.surname_letters: { group: organisation, order: 60, risk: medium, help: registry.help.person.surname_letters }
   person.surname_mixed: { group: organisation, order: 70, risk: medium, help: registry.help.person.surname_mixed }
+  names.provider_past_days: { group: organisation, order: 90, risk: medium, help: registry.help.names.provider_past_days }
+  names.supervisor_sees: { group: organisation, order: 100, risk: medium, help: registry.help.names.supervisor_sees }
+  names.substitute_sees: { group: organisation, order: 110, risk: medium, help: registry.help.names.substitute_sees }
+  names.substitute_window_hours: { group: organisation, order: 120, risk: medium, help: registry.help.names.substitute_window_hours }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes }
   occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes }
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes }
   video.reconnect_attempts: { group: sessions, order: 35, risk: low, help: registry.help.video.reconnect_attempts }
   video.staff_pass_minutes: { group: sessions, order: 36, risk: low, help: registry.help.video.staff_pass_minutes }
+  video.controls.raise_hand: { group: sessions, order: 44, risk: low, help: registry.help.video.controls.raise_hand }
+  video.controls.people: { group: sessions, order: 45, risk: low, help: registry.help.video.controls.people }
+  video.controls.noise_reduction: { group: sessions, order: 46, risk: low, help: registry.help.video.controls.noise_reduction }
+  video.controls.devices: { group: sessions, order: 47, risk: low, help: registry.help.video.controls.devices }
+  video.controls.background: { group: sessions, order: 48, risk: low, help: registry.help.video.controls.background }
+  video.controls.mic_boost: { group: sessions, order: 49, risk: low, help: registry.help.video.controls.mic_boost }
+  video.backgrounds: { group: sessions, order: 51, risk: low, help: registry.help.video.backgrounds }
+  video.board.enabled: { group: sessions, order: 37, risk: low, help: registry.help.video.board.enabled }
+  video.board.drawers: { group: sessions, order: 38, risk: medium, help: registry.help.video.board.drawers }
+  video.board.keep: { group: sessions, order: 39, risk: medium, help: registry.help.video.board.keep }
+  video.board.max_strokes: { group: sessions, order: 42, risk: low, help: registry.help.video.board.max_strokes }
+  video.board.max_points: { group: sessions, order: 43, risk: low, help: registry.help.video.board.max_points }
   series.max_occurrences: { group: sessions, order: 40, risk: medium, help: registry.help.series.max_occurrences }
   series.monthly_short_month: { group: sessions, order: 50, risk: low, help: registry.help.series.monthly_short_month }
   series.closed_day_policy: { group: sessions, order: 60, risk: medium, help: registry.help.series.closed_day_policy }
@@ -48,6 +64,7 @@ keys:
   report.section_roles: { group: reports, order: 10, risk: medium, help: registry.help.report.section_roles }
   report.scored_roles: { group: reports, order: 20, risk: medium, help: registry.help.report.scored_roles }
   report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days }
+  report.opens_in: { group: reports, order: 32, risk: medium, help: registry.help.report.opens_in }
   report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max }

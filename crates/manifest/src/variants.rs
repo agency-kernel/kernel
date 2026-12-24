@@ -77,6 +77,21 @@ pub(crate) fn derived(
                 return Err(err(f, format!("derived: unknown state {s}")));
             }
         }
+        for o in &d.on_enter {
+            let asked = o
+                .states_key
+                .iter()
+                .flat_map(|k| o.states.iter().map(move |s| (k, s)));
+            for (key, value) in asked {
+                let fits = |k: &KeyDecl| k.ty == KeyType::TextList && k.allowed.contains(value);
+                if !m.key(key).is_some_and(fits) {
+                    return Err(err(
+                        f,
+                        format!("on_enter: {key} is no text_list key that may list {value}"),
+                    ));
+                }
+            }
+        }
         for a in &d.at {
             let field = b.field(a).is_some_and(|x| x.ty == FieldType::Timestamp);
             if !field && !b.instants.iter().any(|i| &i.name == a) {

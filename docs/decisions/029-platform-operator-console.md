@@ -41,6 +41,13 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      message a worker had already claimed when the tenant was suspended may still go out. The answer is
      an unknown tenant's, so suspension is not told to a stranger. Only the platform module opens a suspended tenant:
      to read its audit log and to reopen it. The app role may set `tenants.suspended_at` and no other column.
+   - **Adding a tenant (22 Dec 2026).** A platform admin gives a name, an environment, the first administrator's email,
+     a reason and optional tenant settings. One transaction writes the tenant (always in the shared tables; moving it
+     stays the database owner's), its root org unit, the membership of its first administrator, the settings, the
+     operator's audit row and the invitation. The operator becomes no member. The invitation is created in the new
+     administrator's name, so the ordinary redeem rules hold unchanged: only a sign-in whose verified address is the
+     invited one becomes that administrator, once, before it expires. Nothing is emailed yet: the operator hands over
+     the link. An expired one cannot be renewed from the console yet.
 3. **Support grants.** Records are reachable only through a support grant: asked by an operator with a reason,
    time-boxed, **read-only**, and stored as a row in the tenant that the tenant's admins see (and can revoke). The
    bounds are declared platform keys with `min` and `max` (ADR 024): `support.grant_max_minutes` (default and max

@@ -7,6 +7,7 @@
 //! passes only what it proved: issuer and subject.
 mod access;
 pub mod audit;
+pub mod create;
 pub mod tenants;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
     let mut v = vec![SELECT_OPERATOR, LIST_OPERATORS];
     v.extend(audit::static_sql());
     v.extend(tenants::static_sql());
+    v.extend(create::static_sql());
     v
 }
 

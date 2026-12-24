@@ -266,8 +266,8 @@ mutations:
   - id: kmob-signup-status-window
     rule: kmob-11
     file: crates/server/src/auth.rs
-    search: "            let (tenant, _, id) = self.admitted(h).await?;"
-    replace: "            let (tenant, id) = (tenant_of(h)?, self.verifier.verify_token(crate::oidc::bearer(header(h, \"authorization\")).ok_or_else(crate::oidc::missing_token)?).await?);"
+    search: "            let (tenant, _, id) = self.admitted(h).await?;\n            Ok(kernel\n                .signup_status("
+    replace: "            let (tenant, id) = (tenant_of(h)?, self.verifier.verify_token(crate::oidc::bearer(header(h, \"authorization\")).ok_or_else(crate::oidc::missing_token)?).await?);\n            Ok(kernel\n                .signup_status("
     run: cargo test -p server --all-features --test signin the_sign_up_screen_reads_within
     fails_with: "the sign-up screen's reads per subject limited"
   - id: kmob-signup-status-log

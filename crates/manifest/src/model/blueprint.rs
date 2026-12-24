@@ -549,7 +549,10 @@ pub struct DerivedRule {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OnEnter {
+    /// The states that may have the effect, whatever the settings say.
     pub states: Vec<String>,
+    /// A `text_list` key: only those of `states` it lists have it.
+    pub states_key: Option<String>,
     /// A module effect id, for example `report.draft`.
     pub effect: String,
 }

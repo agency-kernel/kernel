@@ -58,6 +58,39 @@ routes:
   - { method: GET, path: "/v1/occurrences/{id}", action: view, entity: occurrence, kind: detail }
   # G11: the room link of one session, for a participant inside its join window only (anything else: not found)
   - { method: GET, path: "/v1/occurrences/{id}/join", action: view, entity: occurrence, kind: detail }
+  # Row k-call-whiteboard: a session's shared whiteboard (crates/server/src/board.rs). Read and drawn on under the join
+  # rules inside the window (anything else: not found); who draws, clears and chooses who draws is the module's check.
+  - { method: GET, path: "/v1/occurrences/{id}/board", action: view, entity: occurrence, kind: detail }
+  - method: POST
+    path: "/v1/occurrences/{id}/board/strokes"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { color: 0, width: 0, points: [0, 0, 10, 10] }
+    input:
+      - { name: color, type: int, required: true }
+      - { name: width, type: int, required: true }
+      - { name: points, type: list, items: int, required: true }
+  - { method: POST, path: "/v1/occurrences/{id}/board/clear", action: view, entity: occurrence, kind: write, probe_body: {} }
+  - method: POST
+    path: "/v1/occurrences/{id}/board/drawer"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { party_id: "00000000-0000-7000-8000-000000000001" }
+    input:
+      - { name: party_id, type: ref }
+  # Row k-call-controls: a hand raised or lowered in the session's call (crates/server/src/board.rs), under the join
+  # rules inside the window; who may raise and who lowers another's is the module's check (`video.controls.raise_hand`).
+  - method: POST
+    path: "/v1/occurrences/{id}/hand"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { up: true }
+    input:
+      - { name: up, type: bool, required: true }
+      - { name: party_id, type: ref }
   - method: POST
     path: "/v1/occurrences/{id}/edit"
     action: edit
@@ -188,6 +221,10 @@ routes:
   # The sign-up screen's read (k-signup-screen): the agency's terms version and the caller's own open request, with
   # the same caller and limits as the request; it closes like one and says nothing else about the agency.
   - { method: GET, path: "/v1/sign-up", action: view, entity: signup, kind: detail }
+  # Sign-up codes (kernel `identity::codes`): the same token and `X-Tenant`; a code to an email address or a phone
+  # number, then its check, which gives the one-use proof a sign-up takes for an address the provider did not verify.
+  - { method: POST, path: "/v1/sign-up/code", action: create, entity: signup, kind: create }
+  - { method: POST, path: "/v1/sign-up/code/check", action: create, entity: signup, kind: create }
   - { method: POST, path: "/v1/signups/{id}/approve", command: approve, entity: signup, kind: command, probe_body: { actor_id: "00000000-0000-4000-8000-000000000000" } }
   # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
   # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each
@@ -431,6 +468,7 @@ platform:
   - { method: GET, path: "/v1/platform/operators", action: view, resource: Operators, kind: list }
   - { method: GET, path: "/v1/platform/audit", action: view, resource: Audit, kind: list }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }
+  - { method: POST, path: "/v1/platform/tenants", action: create, resource: Tenants, kind: write }
   - { method: PUT, path: "/v1/platform/tenants/{id}/status", action: set_status, resource: Tenants, kind: write }
 # end bo-platform
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate

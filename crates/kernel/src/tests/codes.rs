@@ -266,6 +266,67 @@ async fn a_code_dies_after_its_tries_or_its_time_and_an_address_gets_few_codes()
     w.send(w.a.id, EVE, "sms", "+33612345679").await.unwrap();
 }
 
+/// The code goes out once, on the channel's adapter only where the environment rule allows it (a live adapter in
+/// production; a sandbox one in staging only for an allow-listed address), to capture elsewhere, and never through
+/// the outbox: no delivery row keeps it.
+#[tokio::test]
+async fn a_code_goes_out_once_by_the_environment_rule_and_never_through_the_outbox() {
+    use adapter_channels::{CaptureChannels, ProviderStub};
+    use kernel_api::messaging::{ChannelMode, Channels};
+    let Some(w) = world().await else { return };
+    for (env, mode, live) in [
+        ("production", ChannelMode::Live, true),
+        ("staging", ChannelMode::Sandbox, false),
+        ("test", ChannelMode::Sandbox, false),
+    ] {
+        w.admin
+            .execute(
+                "UPDATE tenants SET environment = $2 WHERE id = $1",
+                &[&w.a.id.0, &env],
+            )
+            .await
+            .unwrap();
+        let cap = Arc::new(CaptureChannels::new());
+        let sms = Arc::new(ProviderStub::new(mode));
+        let (sink, adapter): (Arc<dyn Channels>, Arc<dyn Channels>) = (cap.clone(), sms.clone());
+        let d = crate::Dispatcher::new(w.k.clone(), sink)
+            .unwrap()
+            .with_adapter("sms", adapter);
+        d.send_signup_code(w.a.id, ADA, "sms", "+33 6 12 34 56 78")
+            .await
+            .unwrap();
+        let sent = if live {
+            sms.delivered()
+        } else {
+            cap.captured(w.a.id)
+        };
+        assert_eq!(
+            (sms.delivered().len(), cap.captured(w.a.id).len()),
+            if live { (1, 0) } else { (0, 1) },
+            "{env}: the adapter only where the environment rule sends, capture elsewhere"
+        );
+        let m = &sent[0];
+        assert_eq!(
+            (
+                m.template.as_str(),
+                m.channel.as_str(),
+                m.address.as_deref()
+            ),
+            ("message.identity.code", "sms", Some("+33612345678"))
+        );
+        let c = m.params["code"].as_str().unwrap();
+        assert!(
+            w.check(w.a.id, ADA, "sms", "+33612345678", c).await.is_ok(),
+            "{env}: the code sent is the code kept"
+        );
+    }
+    assert_eq!(
+        w.one("SELECT count(*) FROM deliveries").await,
+        0,
+        "a code never goes through the outbox"
+    );
+}
+
 #[tokio::test]
 async fn parallel_requests_for_one_address_get_no_more_codes_than_the_limit() {
     let Some(w) = world().await else { return };

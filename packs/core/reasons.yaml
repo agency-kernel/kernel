@@ -202,6 +202,10 @@ reasons:
   - { code: occurrence.conflict, status: 409, params: [conflicts, hidden] }
   - { code: series.edit_scope, status: 422, params: [scope] }
   - { code: presence.not_a_participant, status: 409 }
+  - { code: board.not_allowed, status: 403 }
+  - { code: call.control_off, status: 403 }
+  - { code: board.full, status: 409, params: [max] }
+  - { code: board.stroke_invalid, status: 422, params: [max_points] }
   - { code: auth.missing_token, status: 401 }
   - { code: auth.invalid_token, status: 401 }
   - { code: auth.bad_subject, status: 403 }
@@ -230,6 +234,7 @@ reasons:
   - { code: identity.signup_terms_unpublished, status: 409 }
   - { code: identity.signup_not_pending, status: 409 }
   - { code: platform.not_operator, status: 403 }
+  - { code: platform.tenant_exists, status: 409 }
   - { code: platform.not_allowed, status: 403 }
 
   - { code: identity.code_address_invalid, status: 422 }

@@ -91,7 +91,7 @@ async fn a_record_names_its_people_to_each_other_and_to_nobody_else() {
         (s.beneficiary, "the pupil", both, both),
         (guardian, "their guardian", both, both),
         (substitute, "a substitute", neither, None),
-        (referent, "the pair's referent", None, neither),
+        (referent, "the pair's referent", None, both),
         // Their own record is at a school they have no seat in, so only the pupil's name shows (as today).
         (
             s.provider,
@@ -153,6 +153,12 @@ async fn naming_oneself_on_a_record_shows_no_name() {
         return;
     };
     let a = w.agency().await;
+    // Only the entries for the tutor and the pupil are looked at: this agency's referents read no name.
+    let admin = RequestCtx::user(a.id, a.admin);
+    let none = serde_json::json!([]);
+    w.k.set_tenant_setting(&admin, "names.supervisor_sees", none)
+        .await
+        .unwrap();
     let [tutor, pupil, referent] = [(); 3].map(|_| Uuid::new_v4());
     person(&w, &a, a.there, tutor, "tutor", "Ann").await;
     person(&w, &a, a.there, pupil, "learner", "Bob").await;
@@ -208,6 +214,144 @@ async fn naming_oneself_on_a_record_shows_no_name() {
             }
             assert!(read > 0, "{whose} reads neither record: nothing is tested");
         }
+    }
+    w.db.drop_db().await;
+}
+
+/// Each agency decides: how long its tutors read a pupil's name after the end, and whose names a referent and a
+/// substitute read. No setting opens a record, and one agency's settings change nothing in another.
+#[tokio::test]
+async fn an_agency_s_settings_decide_who_reads_a_name() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let (a, other) = (w.agency().await, w.agency().await);
+    let mut there = vec![];
+    for g in [&a, &other] {
+        let s = w.session(g).await;
+        let [substitute, referent] = [(); 2].map(|_| Uuid::new_v4());
+        let (pair, kind) = (Uuid::now_v7(), Uuid::now_v7());
+        // It is noon on 1 December: the session was over at noon the day before, and so was the pair.
+        w.db.exec(&format!(
+            "UPDATE occurrences SET substitute_id = '{substitute}', starts_at = '2026-11-30T11:00Z', \
+               ends_at = '2026-11-30T12:00Z' WHERE id = '{}'; \
+             INSERT INTO service_types (tenant_id, id, name, status) VALUES ('{t}', '{kind}', 'Tutoring', 'active'); \
+             INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, \
+               referent_id, starts_on, status, ended_at) \
+             VALUES ('{t}', '{pair}', '{}', 'Pair', '{kind}', '{}', '{}', '{referent}', '2026-11-01', 'ended', \
+               '2026-11-30T12:00Z')",
+            s.id,
+            g.here,
+            s.provider,
+            s.beneficiary,
+            t = g.id.0,
+        ))
+        .await;
+        person(&w, g, g.there, s.provider, "tutor", "Ann").await;
+        person(&w, g, g.here, s.beneficiary, "learner", "Bob").await;
+        for (who, role) in [
+            (s.provider, "tutor"),
+            (substitute, "tutor"),
+            (referent, "referent"),
+        ] {
+            w.db.bootstrap_member(g.id, ActorId(who), g.here, role, &[])
+                .await;
+        }
+        there.push((s, substitute, referent, pair));
+    }
+    let set = async |key: &str, v: serde_json::Value| {
+        let ctx = RequestCtx::user(a.id, a.admin);
+        w.k.set_tenant_setting(&ctx, key, v).await.unwrap();
+    };
+    let read = async |g: &Agency, who: Uuid, entity: &str, id: Uuid| {
+        let got = names(&w, g, who, entity, id).await;
+        got.map(|n| n.map(|v| v.replace(" Doe", "")).join(" "))
+    };
+    let (s, substitute, referent, pair) = &there[0];
+    let (s2, substitute2, referent2, pair2) = &there[1];
+
+    // The tutor, a day after the end.
+    for (days, want) in [
+        (-1, "- Bob"),
+        (0, "- -"),
+        (1, "- -"),
+        (2, "- Bob"),
+        (3650, "- Bob"),
+    ] {
+        set("names.provider_past_days", days.into()).await;
+        for (entity, id) in [("occurrences", s.id), ("engagements", *pair)] {
+            let got = read(&a, s.provider, entity, id).await;
+            assert_eq!(got.as_deref(), Some(want), "{days} days after, {entity}");
+        }
+    }
+    set("names.provider_past_days", 0.into()).await;
+    for (entity, id) in [("occurrences", s2.id), ("engagements", *pair2)] {
+        let got = read(&other, s2.provider, entity, id).await;
+        assert_eq!(got.as_deref(), Some("- Bob"), "another agency's setting");
+    }
+    // A pair still under way has no end yet: the limit has not started.
+    w.db.exec(&format!(
+        "UPDATE engagements SET status = 'active', ended_at = NULL WHERE id = '{pair}'"
+    ))
+    .await;
+    let got = read(&a, s.provider, "engagements", *pair).await;
+    assert_eq!(got.as_deref(), Some("- Bob"), "a pair with no end yet");
+
+    // The referent, on the pair only: its sessions are not theirs to open.
+    for (list, want) in [
+        (vec!["beneficiary", "provider"], "Ann Bob"),
+        (vec!["beneficiary"], "- Bob"),
+        (vec!["provider"], "Ann -"),
+        (vec![], "- -"),
+    ] {
+        set("names.supervisor_sees", serde_json::json!(list)).await;
+        let got = read(&a, *referent, "engagements", *pair).await;
+        assert_eq!(got.as_deref(), Some(want), "a referent with {list:?}");
+        let on_session = read(&a, *referent, "occurrences", s.id).await;
+        assert_eq!(on_session, None, "a referent opens a session");
+    }
+    let got = read(&other, *referent2, "engagements", *pair2).await;
+    assert_eq!(got.as_deref(), Some("Ann Bob"), "another agency's referent");
+
+    // The substitute of a session that starts in five hours.
+    for id in [s.id, s2.id] {
+        w.db.exec(&format!(
+            "UPDATE occurrences SET starts_at = '2026-12-01T17:00Z', ends_at = '2026-12-01T18:00Z' WHERE id = '{id}'"
+        ))
+        .await;
+    }
+    for (list, hours, want) in [
+        (vec![], 24, "- -"),
+        (vec!["beneficiary"], 24, "- Bob"),
+        (vec!["provider"], 24, "Ann -"),
+        (vec!["beneficiary", "provider"], 5, "Ann Bob"),
+        (vec!["beneficiary", "provider"], 4, "- -"),
+        (vec!["beneficiary", "provider"], 0, "- -"),
+    ] {
+        set("names.substitute_sees", serde_json::json!(list)).await;
+        set("names.substitute_window_hours", hours.into()).await;
+        let got = read(&a, *substitute, "occurrences", s.id).await;
+        assert_eq!(
+            got.as_deref(),
+            Some(want),
+            "a substitute with {list:?}, {hours} h"
+        );
+    }
+    let got = read(&other, *substitute2, "occurrences", s2.id).await;
+    assert_eq!(got.as_deref(), Some("- -"), "another agency's substitute");
+
+    // Bounds.
+    let ctx = RequestCtx::user(a.id, a.admin);
+    for (key, v) in [
+        ("names.provider_past_days", serde_json::json!(-2)),
+        ("names.provider_past_days", 3651.into()),
+        ("names.substitute_window_hours", 25.into()),
+        ("names.substitute_window_hours", serde_json::json!(-1)),
+        ("names.supervisor_sees", serde_json::json!(["guardian"])),
+        ("names.substitute_sees", serde_json::json!(["everyone"])),
+    ] {
+        let r = w.k.set_tenant_setting(&ctx, key, v.clone()).await;
+        assert!(r.is_err(), "{key} takes {v}");
     }
     w.db.drop_db().await;
 }

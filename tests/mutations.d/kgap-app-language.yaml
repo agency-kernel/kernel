@@ -20,3 +20,23 @@ mutations:
     run: cargo test -p server --all-features --test languages the_apps_never_open
     fails_with: "LANGUAGES: THE DEFAULT IS AN OFFERED ONE"
     needs: [db]
+  # The phone app settles again each time the languages are read (a new language rebuilds the API): the choice springs
+  # back to the address's language (rev8 #348).
+  - id: kgap-app-language-settle-once
+    rule: kgap-app-language-4
+    file: spikes/s4-ui/native/src/shell/use-language.ts
+    search: "    if (!langs || settled.current) return;"
+    replace: "    if (!langs) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off app-language -g "records API"'
+    fails_with: "f-app-language: THE CHOICE DOES NOT SPRING BACK"
+  # The spike's phone entry asks for the selection's language, "en" when the address names none: the device's
+  # language and the kept choice are never taken (rev8 #348).
+  - id: kgap-app-language-native-asked
+    rule: kgap-app-language-4
+    file: spikes/s4-ui/native/App.tsx
+    search: "<NativeApp base={BASE} sel={sel} asked={asked} manifest"
+    replace: "<NativeApp base={BASE} sel={sel} asked={sel.locale} manifest"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off app-language -g "phone app"'
+    fails_with: "f-app-language: THE PHONE APP TAKES THE DEVICE LANGUAGE"

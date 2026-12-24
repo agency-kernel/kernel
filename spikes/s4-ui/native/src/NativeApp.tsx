@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { LAYOUT, openingHeader, shellText } from '@s4/runtime';
+import { useLanguageChoice, useShownLanguage } from './shell/use-language.ts';
+import { languageName, LAYOUT, openingHeader, shellText } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { buttonShape } from './button-shape.ts';
@@ -112,12 +113,16 @@ function NativeGroupButton({ g, expanded, theme, onPress }: { g: { label: string
   );
 }
 
-export function NativeApp({ base, sel, manifest, location, onSignOut }: { base: string; sel: Selection; manifest: ClientManifest; location: LocationAdapter; onSignOut?: (endSession?: string) => void }) {
+/** `asked`: the language the address asked for, if any (f-app-language: a selection's `locale` is "en" when none was). */
+export function NativeApp({ base, sel: start, asked, manifest, location, onSignOut }: { base: string; sel: Selection; asked?: string; manifest: ClientManifest; location: LocationAdapter; onSignOut?: (endSession?: string) => void }) {
   const { width } = useWindowDimensions();
   const registry = useMemo(() => nativeRegistry(manifest.blocks), [manifest]);
+  // f-app-language: the address's language is asked for; the shown one is settled among the agency's
+  const { sel, setLocale } = useShownLanguage(start);
   const st = useScreenHost({ base, sel, width, registry, home: 'page.home', location, openLink: (h) => Linking.openURL(h) });
   const Link = useMemo(() => (p: NavLinkProps) => <HashNavLink {...p} nav={(l) => location.set(l)} />, [location]);
-  return <NativeChrome st={st} Link={Link} locale={sel.locale} onSignOut={onSignOut} />;
+  const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, asked, start.locale, setLocale);
+  return <NativeChrome st={st} Link={Link} locale={sel.locale} onSignOut={onSignOut} languages={languages} />;
 }
 
 /** The app's chrome around the document on screen: the navigation in the document's pattern (bottom tabs, rail or
@@ -125,7 +130,7 @@ export function NativeApp({ base, sel, manifest, location, onSignOut }: { base: 
  *  router app renders it from the route on screen); `Link` renders the navigation's links. */
 /** `onSignOut` (G105): how this app signs out (its entry knows: a browser tab forgets its token and leaves; a device
  *  has no sign-in yet); absent, the document's Sign out is not drawn. */
-export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; locale?: string; onSignOut?: (endSession?: string) => void }) {
+export function NativeChrome({ st, Link, children, locale, onSignOut, languages }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; locale?: string; languages?: { offered: string[]; choose: (l: string) => void }; onSignOut?: (endSession?: string) => void }) {
   const { height } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
@@ -247,6 +252,16 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
               </Text>
             )}
             {doc.nav.mode_switch && <NativeModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
+            {/* f-app-language: two languages or more offered, each by its own name, the shown one checked */}
+            {languages && languages.offered.length > 1 && (
+              <View role="radiogroup" aria-label={doc.strings['shell.language'] ?? 'shell.language'} style={{ flexDirection: 'row', gap: 4 }}>
+                {languages.offered.map((l) => (
+                  <Pressable key={l} role="radio" aria-checked={l === locale} onPress={() => languages.choose(l)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}>
+                    <Text style={{ fontSize: 16, color: theme['color.text.default'], fontWeight: l === locale ? '700' : '400' }}>{languageName(l)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
             {doc.nav.sign_out && onSignOut && (
               <Pressable role="button" testID="sign-out" onPress={() => onSignOut(doc.nav.sign_out!.end_session)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}>
                 <Text style={{ fontSize: 16, color: theme['color.text.default'] }}>{doc.strings['shell.sign_out'] ?? 'shell.sign_out'}</Text>

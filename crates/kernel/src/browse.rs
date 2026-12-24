@@ -2,6 +2,7 @@
 //! restricted to the blueprint's `list` contract, a total under the same access filter, and per-row action flags
 //! (`edit` and each command) computed from the caller's policies and the record's lifecycle state. Nothing here
 //! knows an entity: names come from the catalog.
+use chrono::TimeDelta;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::{
@@ -482,23 +483,59 @@ impl Kernel {
     /// The columns of `t` that name the reader for a lookup's `shown_to`, each with whom it must hold: the reader in the
     /// role it asks for, or a child that role of theirs lists. None for whoever may create rows of `t`: they choose the
     /// people on it, so they would read anyone's name by naming themselves beside them.
-    fn named(
+    /// The agency's settings may close an entry or bound it in time.
+    async fn named(
         &self,
         s: &crate::Session,
         ctx: &RequestCtx,
         t: &Table,
         shown_to: &[ShownCol],
-    ) -> Result<Vec<(&'static str, Vec<uuid::Uuid>)>, KernelError> {
+    ) -> Result<Vec<query::Named>, KernelError> {
+        let mut out = vec![];
         if shown_to.is_empty() || !matches!(self.residual(s, ctx, t, "create")?, Residual::Never) {
-            return Ok(vec![]);
+            return Ok(out);
         }
-        let who = |c: &ShownCol| match c.guardian {
-            true => s.principal.children_of(&c.role).to_vec(),
-            false if s.principal.roles.contains(&c.role) => vec![ctx.actor.0],
-            false => vec![],
-        };
-        let all = shown_to.iter().map(|c| (c.column, who(c)));
-        Ok(all.filter(|(_, ids)| !ids.is_empty()).collect())
+        let now = self.clock.now(ctx.tenant);
+        for c in shown_to {
+            let ids = match c.guardian {
+                true => s.principal.children_of(&c.role).to_vec(),
+                false if s.principal.roles.contains(&c.role) => vec![ctx.actor.0],
+                false => vec![],
+            };
+            if ids.is_empty() {
+                continue;
+            }
+            if let Some((key, value)) = &c.setting {
+                let list = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
+                let on = (list.as_array()).is_some_and(|l| l.iter().any(|v| v == value.as_str()));
+                if !on {
+                    continue;
+                }
+            }
+            let number = async |key: &str| -> Result<i64, KernelError> {
+                let v = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
+                v.as_i64()
+                    .ok_or_else(|| KernelError::Config(format!("{key} is no number")))
+            };
+            let from = match &c.from {
+                Some((col, key)) => Some((*col, now + TimeDelta::hours(number(key).await?))),
+                None => None,
+            };
+            let until = match &c.until {
+                Some((col, key)) => match number(key).await? {
+                    n if n < 0 => None,
+                    n => Some((*col, now - TimeDelta::days(n))),
+                },
+                None => None,
+            };
+            out.push(query::Named {
+                column: c.column,
+                ids,
+                from,
+                until,
+            });
+        }
+        Ok(out)
     }
 }
 
@@ -729,7 +766,7 @@ impl Kernel {
                 ty: k.ty,
                 view,
                 named: match module_on {
-                    true => self.named(s, ctx, t, &k.shown_to)?,
+                    true => self.named(s, ctx, t, &k.shown_to).await?,
                     false => vec![],
                 },
                 list: k.list,

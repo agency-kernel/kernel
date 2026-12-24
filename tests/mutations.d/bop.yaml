@@ -234,8 +234,8 @@ mutations:
   - id: bop-only-platform-admins-suspend
     rule: ADR-029-2
     file: crates/kernel/src/platform/operators.cedar
-    search: "when { principal.role == OperatorRole::\"platform_admin\" };"
-    replace: "when { principal.role != OperatorRole::\"read_only\" };"
+    search: "permit (principal, action == Action::\"set_status\", resource is Tenants)\nwhen { principal.role == OperatorRole::\"platform_admin\" };"
+    replace: "permit (principal, action == Action::\"set_status\", resource is Tenants)\nwhen { principal.role != OperatorRole::\"read_only\" };"
     run: cargo test -p kernel --all-features --lib tests::platform_tenants::only_a_platform_admin_suspends_and_each_change_has_its_row
     fails_with: "SUSPENDED by a support operator"
     needs: [db]
@@ -283,3 +283,58 @@ mutations:
     replace: "        TenantTx::begin_as_operator(pool, tenant, !write).await"
     run: cargo test -p kernel --all-features --lib tests::platform_tenants::only_the_platform_module_opens_a_suspended_tenant
     fails_with: "A SUSPENDED TENANT OPENED outside the platform module"
+
+  # A new tenant and its first administrator (ADR 029 item 2).
+  - id: bop-only-platform-admins-add-a-tenant
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/operators.cedar
+    search: "permit (principal, action == Action::\"create\", resource is Tenants)\nwhen { principal.role == OperatorRole::\"platform_admin\" };"
+    replace: "permit (principal, action == Action::\"create\", resource is Tenants);"
+    run: cargo test -p kernel --all-features --lib tests::platform_create::a_refused_tenant_leaves_nothing_behind
+    fails_with: "A TENANT ADDED by a support operator"
+    needs: [db]
+
+  - id: bop-one-tenant-per-name-at-once
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/create.rs
+    search: "pg_advisory_xact_lock("
+    replace: "pg_try_advisory_xact_lock_shared("
+    run: cargo test -p kernel --all-features --lib tests::platform_create::a_refused_tenant_leaves_nothing_behind
+    fails_with: "ONE NAME, not one tenant"
+    needs: [db]
+
+  - id: bop-new-tenant-row-names-the-keys-only
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/create.rs
+    search: '"settings": keys,'
+    replace: '"settings": new.settings,'
+    run: cargo test -p kernel --all-features --lib tests::platform_create::the_invited_person_alone_becomes_the_first_administrator
+    fails_with: "THE CREATE'S ROW HOLDS A SETTING'S VALUE"
+    needs: [db]
+
+  - id: bop-refused-tenant-leaves-nothing
+    rule: ADR-029-2
+    file: crates/kernel/src/session.rs
+    search: "                let _ = s.tx.rollback().await;\n                Err(e)"
+    replace: "                let _ = s.tx.commit().await;\n                Err(e)"
+    run: cargo test -p kernel --all-features --lib tests::platform_create::a_refused_tenant_leaves_nothing_behind
+    fails_with: "A REFUSED TENANT LEFT rows behind"
+    needs: [db]
+
+  - id: bop-first-admin-is-the-invited-address
+    rule: ADR-029-2
+    file: crates/kernel/src/identity.rs
+    search: "                        return Err(refusal(\"identity.invitation_email_mismatch\"));"
+    replace: "                        // no address check"
+    run: cargo test -p kernel --all-features --lib tests::platform_create::the_invited_person_alone_becomes_the_first_administrator
+    fails_with: "THE FIRST ADMINISTRATOR is someone else"
+    needs: [db]
+
+  - id: bop-new-tenant-placement-is-not-the-apps
+    rule: ADR-029-2
+    file: crates/kernel/migrations/0065_platform_tenants_create.sql
+    search: "GRANT INSERT (id, name, environment) ON tenants TO kernel_app;"
+    replace: "GRANT INSERT ON tenants TO kernel_app;"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::the_app_role_changes_nothing_else_of_a_tenant
+    fails_with: "TENANT ROW changed by the app role: INSERT"
+    needs: [db]

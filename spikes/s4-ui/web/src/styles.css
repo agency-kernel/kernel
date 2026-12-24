@@ -20,9 +20,13 @@ body { background: var(--color-surface-base); }
 /* G-PCC-PW6: from a medium window up a long title does not wrap the bar: it takes the room left and cuts with an
    ellipsis (the page header below shows it whole), counting only its minimum width when the row is laid out.
    G-RESP-1: controls that do not fit beside that minimum wrap to a next row, never past the window's edge; the
-   quick actions give way last, wrapping inside their own group. A phone wraps as before. */
+   quick actions give way last, wrapping inside their own group.
+   G-PCC-PW18: on a phone too the title gives way beside the bell and the user menu (they keep their size), so a long
+   title no longer pushes them to a row of their own; its full text stays in its `title`. */
 .app:not([data-size='compact']) .top > .top-fill { flex: 1 1 0; }
 .app:not([data-size='compact']) .top > h1 { flex: 1 1 0; min-width: min(4rem, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app[data-size='compact'] .top > h1 { flex: 1 1 0; min-width: min(4rem, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app[data-size='compact'] .top > .shell-bell, .app[data-size='compact'] .top > .user-menu { flex: 0 0 auto; }
 .app:not([data-size='compact']) .top > :not(h1) { flex: 0 0 auto; }
 .app:not([data-size='compact']) .top > .row-actions { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 h1, h2, h3 { font-family: var(--font-family-heading); line-height: var(--font-lineHeight-heading); color: var(--color-text-heading); }
@@ -76,6 +80,11 @@ button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: ro
 button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-text); background: var(--nav-group-expanded-background); box-shadow: inset 0 0 0 var(--border-width-thin) var(--nav-group-expanded-border); }
 .nav-group-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .nav-rail button.nav-group-label { justify-content: center; padding-inline: 2px; font-size: var(--font-size-caption); }
+/* G-PCC-PW19: a rail is narrow: the chevron goes under the group's name, which takes the button's whole width and
+   breaks inside a long word (hyphenated in the page's language) rather than being cut */
+.nav-rail button.nav-group-label { flex-direction: column; gap: 2px; text-align: center; }
+.nav-rail .nav-group-name { flex-direction: column; gap: 2px; max-width: 100%; }
+.nav-rail .nav-group-name > span { min-width: 0; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; }
 .nav-bottom-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 16; /* over the call dock (15), under drawers (20) */ background: var(--color-surface-raised); border-top: 1px solid var(--color-surface-border); }
 .nav-bottom-tabs > ul { display: flex; }
 .nav-bottom-tabs > ul > li { flex: 1; min-width: 0; }

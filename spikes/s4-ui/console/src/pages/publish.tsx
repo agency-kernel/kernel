@@ -8,12 +8,25 @@ import type { MessagesConfig } from './messages';
 import { MESSAGE_DRAFT } from './messages';
 import type { ModulesConfig } from './modules';
 import { inheritedValue, type Explain } from './settings';
-import { Resourced, SupportName } from './state';
+import { failed, refused, Resourced, SupportName } from './state';
 import { draftOverlay, schemeLabel, THEME_DRAFT } from './theme';
 
 export type { Versions } from '../versions';
 import type { Versions } from '../versions';
-type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void; out: readonly string[]; setOut: (keys: readonly string[]) => void };
+type Refusal = { state: 'error'; message: string; status?: number; code?: string };
+type Done = { version: number; lost?: Refusal } | Refusal;
+type Edit = {
+  connected: boolean;
+  server: { state: string; message?: string; status?: number };
+  refusal?: { message: string; status?: number; code?: string } | null;
+  draft: Draft;
+  set: (key: string, value: unknown) => void;
+  out: readonly string[];
+  setOut: (keys: readonly string[]) => void;
+  publish: (reason: string, keep: readonly string[]) => Promise<Done | null>;
+  restore: (version: number, reason: string) => Promise<Done | null>;
+  busy?: boolean;
+};
 export type Sources = { settings: Loaded<Explain>; theme: Loaded<ThemeConfig>; modules: Loaded<ModulesConfig>; messages: Loaded<MessagesConfig> };
 
 const ok = <D,>(v: Loaded<D>): D | null => (v.state === 'ok' ? v.data : null);
@@ -128,8 +141,11 @@ export function PublishPage({ v, sources, t, tenant, locale, edit }: { v: Loaded
 }
 
 function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t: T; tenant: string; locale: string; edit: Edit }) {
-  // the fixtures build keeps publishes and restores in the page (the endpoint is not on main yet)
-  const [history, setHistory] = useState(d);
+  // the product build publishes and restores on the server and reads the versions again; the fixtures build keeps
+  // them in the page
+  const [local, setHistory] = useState(d);
+  const history = FIXTURES ? local : d;
+  const [problem, setProblem] = useState('');
   const [reason, setReason] = useState('');
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [at, setAt] = useState('');
@@ -154,41 +170,63 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
   };
   const scheduled = when === 'later' && at && zone ? withOffset(at, zone) : null;
   const atProblem = when !== 'later' ? null : !zone ? t('publish.zone_unknown') : at && !scheduled ? t('publish.no_such_time', { zone }) : null;
-  const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected || !FIXTURES;
+  const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected;
   const next = Math.max(history.current, ...history.items.map((h) => h.version)) + 1;
   const add = (reasonText: string, changes: number, scheduled?: string) => {
     const z = scheduled ? (zone ?? undefined) : undefined;
     setHistory((h) => ({ live: scheduled ? h.live : next, current: next, items: [{ version: next, by: t('publish.you'), at: new Date().toISOString(), reason: reasonText, changes, scheduled, zone: z }, ...h.items] }));
     setDone({ version: next, previous: history.live, scheduled, zone: z });
   };
-  const publish = () => {
-    add(reason.trim(), diff.length, when === 'later' ? scheduled ?? undefined : undefined);
-    for (const r of diff) edit.set(r.key, undefined);
+  // null: one is already running for this agency, and it will say how it went
+  const after = (r: Done | null) => {
+    if (!r) return false;
+    if ('version' in r) {
+      setDone({ version: r.version, previous: history.live });
+      // live, but the changes left out could not be put back as the next draft: said, not hidden
+      setProblem(r.lost ? t('publish.lost', { why: refused(r.lost, t) }) : '');
+      return true;
+    }
+    setProblem(t('publish.failed', { why: refused(r, t) }));
+    return false;
+  };
+  const publish = async () => {
+    if (FIXTURES) {
+      add(reason.trim(), diff.length, when === 'later' ? scheduled ?? undefined : undefined);
+      for (const r of diff) edit.set(r.key, undefined);
+    } else if (!after(await edit.publish(reason.trim(), left))) return;
     setReason('');
     // what was left out is now the next draft
     setOut([]);
   };
-  const restore = (version: number) => add(t('publish.restore_reason', { version }), 0);
+  const restore = async (version: number) => {
+    if (FIXTURES) add(t('publish.restore_reason', { version }), 0);
+    else after(await edit.restore(version, t('publish.restore_reason', { version })));
+  };
   return (
     <div className="publish">
       {done && (
         <div className="banner" role="status">
           <span>{done.scheduled ? t('publish.scheduled_banner', { version: done.version, at: at_(done.scheduled, done.zone) }) : t('publish.live_banner', { version: done.version })}</span>
           {!done.scheduled && (
-            <button type="button" className="link" onClick={() => restore(done.previous)}>
+            <button type="button" className="link" disabled={edit.busy} onClick={() => restore(done.previous)}>
               {t('publish.restore', { version: done.previous })}
             </button>
           )}
         </div>
       )}
-      {!edit.connected && (
+      {edit.server.state === 'absent' && (
         <p className="card note" role="note" data-state="read-only">
           {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
-      {edit.connected && !FIXTURES && (
-        <p className="card note" role="note" data-state="publish-not-wired">
-          {t('publish.not_wired', { endpoint: 'POST /v1/settings/draft/publish' })}
+      {(edit.refusal ?? (edit.server.state === 'error' ? edit.server : null)) && (
+        <p className="card note" role="note" data-state="read-only">
+          {t('draft.cannot_save', { why: refused((edit.refusal ?? edit.server) as { message: string; status?: number; code?: string }, t) })}
+        </p>
+      )}
+      {problem && (
+        <p className="card error" role="alert" data-state="publish-failed">
+          {problem}
         </p>
       )}
       <div className="publish-body">
@@ -270,9 +308,10 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               {t('publish.now')}
             </label>
             <label>
-              <input type="radio" name="when" checked={when === 'later'} onChange={() => setWhen('later')} />
+              <input type="radio" name="when" checked={when === 'later'} disabled={!FIXTURES} onChange={() => setWhen('later')} />
               {t('publish.later')}
             </label>
+            {!FIXTURES && <span className="muted">{t('publish.later_not_connected')}</span>}
             {when === 'later' && <input type="datetime-local" aria-label={t('publish.at', { zone: zone ?? '…' })} value={at} disabled={!zone} onChange={(e) => setAt(e.target.value)} />}
             {atProblem && (
               <span className="error" role="alert">
@@ -280,7 +319,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               </span>
             )}
           </fieldset>
-          <button type="button" className="btn primary big" disabled={blocked} onClick={publish}>
+          <button type="button" className="btn primary big" disabled={blocked || edit.busy} onClick={publish}>
             {t('publish.action', { version: next })}
           </button>
         </section>
@@ -304,7 +343,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               ) : h.version === history.live ? (
                 <span className="chip status-live">{t('publish.live')}</span>
               ) : (
-                <button type="button" className="link" disabled={!edit.connected || !FIXTURES} onClick={() => restore(h.version)}>
+                <button type="button" className="link" disabled={!edit.connected || edit.busy} onClick={() => restore(h.version)}>
                   {t('publish.restore', { version: h.version })}
                 </button>
               )}

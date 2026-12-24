@@ -1,6 +1,6 @@
 // An agency's console against the real server, no fixture (seed.json: two publishes, then a direct change).
-// Tests in this file run in order and share the server: the admin drafts, the manager reads that draft; the last
-// ones publish through the API, behind the page's back.
+// Tests in this file run in order and share the server: the admin drafts, the manager reads that draft, the admin
+// publishes and restores it from the review page; the last ones publish behind the page's back.
 import { expect, test, type Page } from '@playwright/test';
 import { apiLog, as, seeded } from './seeded.ts';
 
@@ -64,13 +64,20 @@ test('in French, from the server too', async ({ page }) => {
   await expect(main(page)).toContainText(/En ligne : version 2, publiée le /);
 });
 
-test('a manager sees the admin\'s draft but cannot change it', async ({ page }) => {
+test('a manager sees the admin\'s draft but cannot change it, nor publish it', async ({ page }) => {
   await as(page, 'manager', '#/agency/{agency}/settings');
   await loaded(page);
   const week = page.locator('[data-key="tenant.week_starts_on"] select');
   await expect(week).toHaveValue('sunday');
   await expect(week).toBeDisabled();
   await expect(bar(page)).toHaveAttribute('data-count', '1');
+  await as(page, 'manager', '#/agency/{agency}/publish');
+  await loaded(page);
+  await page.getByRole('textbox', { name: /reason/i }).fill('Not mine to publish');
+  await page.getByRole('button', { name: /^Publish version \d+$/ }).click();
+  await expect(main(page).locator('[data-state="publish-failed"]')).toHaveText("Not published: Your role can't change this.");
+  // still the admin's draft, nothing published
+  await expect(page.locator('[data-version]')).toHaveCount(2);
 });
 
 test('a tutor: every page the server refuses says so in plain words, never a bare status or a blank page', async ({ page }) => {
@@ -94,6 +101,32 @@ test('the screens and terminology pages read the agency overlay from the server'
     await expect(main(page)).toContainText('Everything is live');
     expect(log).toContain('GET /v1/screen-overlays 200');
   }
+});
+
+test('the admin publishes the draft from the review page, then restores the version before it', async ({ page, request }) => {
+  const log = apiLog(page);
+  await as(page, 'admin', '#/agency/{agency}/publish');
+  await loaded(page);
+  await page.getByRole('textbox', { name: /reason/i }).fill('Weeks start on Sunday again');
+  // one counter for publishes and direct changes: the seed's PATCH took 3
+  await page.getByRole('button', { name: 'Publish version 4' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Version 4 is live' })).toBeVisible();
+  const history = page.locator('[data-version]');
+  await expect(history).toHaveCount(3);
+  await expect(history.nth(0)).toContainText('reason: Weeks start on Sunday again');
+  await expect(history.nth(0)).toContainText('Live');
+  await expect(page.getByRole('heading', { name: 'Not live yet · 0 changes' })).toBeVisible();
+  expect((await (await request.get('/v1/settings/draft', { headers: api() })).json()).draft).toBeNull();
+  // the banner's restore publishes what version 2 held, as version 5
+  await page.getByRole('button', { name: 'Restore version 2' }).first().click();
+  await expect(page.getByRole('status').filter({ hasText: 'Version 5 is live' })).toBeVisible();
+  await expect(history).toHaveCount(4);
+  await expect(history.nth(0)).toContainText('Live');
+  expect(log).toEqual(expect.arrayContaining(['POST /v1/settings/draft/publish 200', 'POST /v1/settings/restore 200']));
+  await as(page, 'admin', '#/agency/{agency}/settings');
+  await page.reload();
+  await loaded(page);
+  await expect(page.locator('[data-key="tenant.week_starts_on"] select')).toHaveValue('saturday');
 });
 
 test('the next publish gets the number the review page shows', async ({ page, request }) => {

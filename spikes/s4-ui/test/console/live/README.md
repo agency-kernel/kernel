@@ -14,8 +14,8 @@ The seed: one agency whose `admin.roles` is the pack default (coordinator). `adm
 only read the settings, and the server refuses `tutor`. Its steps publish twice (versions 1 and 2) and then change a
 value directly (the settings version moves to 3, the live one stays 2). `agency.spec.ts` runs in order and shares
 the server: the admin drafts a change (saved on the server, still there after a reload), the manager reads that draft
-and may not change it; the last two publish through the API (publishes and direct changes share one counter), the
-second behind the page.
+and is refused a publish, the admin publishes it from the review page (version 4: publishes and direct changes share
+one counter) and restores version 2 (version 5); the last two publish through the API behind the page.
 
 `fixtures.spec.ts` holds each fixture the fixtures build reads in place of a live endpoint against that endpoint's
 real answer: `settings-explain` setting by setting (same fields, same kinds, no setting the server does not have),

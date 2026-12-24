@@ -12,6 +12,7 @@
 //! (the join route: a participant, inside the window, the session live); this module only signs.
 use std::time::Duration;
 
+use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use kernel_api::{PortError, PortResult, Reason, RequestCtx, Room, RoomRequest, VideoRooms};
@@ -56,7 +57,7 @@ pub struct JoinGrant {
     pub expires_at: DateTime<Utc>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct VideoGrant<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -65,6 +66,8 @@ struct VideoGrant<'a> {
     room_create: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     room_join: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    room_admin: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_publish: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -177,6 +180,7 @@ impl LiveKitRooms {
                 room: None,
                 room_create: true,
                 room_join: false,
+                room_admin: false,
                 can_publish: None,
                 can_subscribe: None,
                 can_publish_data: None,
@@ -215,9 +219,12 @@ impl LiveKitRooms {
                 room: Some(room),
                 room_create: false,
                 room_join: true,
+                room_admin: false,
                 can_publish: Some(true),
                 can_subscribe: Some(true),
-                can_publish_data: Some(true),
+                // only the server tells the room anything (row k-call-whiteboard: the board is relayed after its
+                // checks, `send_data`): a page cannot send to the others past them
+                can_publish_data: Some(false),
                 can_publish_sources: Some(if screen_share {
                     AV_AND_SCREEN_SOURCES
                 } else {
@@ -232,8 +239,51 @@ impl LiveKitRooms {
         })
     }
 
+    /// Sends `data` to everyone in the room of `link` (a `livekit:` link of the caller's tenant) on `topic`, as one
+    /// reliable message (row k-call-whiteboard: a board change, relayed once the module's checks held). The token
+    /// administers that one room only, for a minute. A link of another tenant or provider is `NotFound`, refused
+    /// before any call.
+    pub async fn send_data(
+        &self,
+        ctx: &RequestCtx,
+        link: &str,
+        topic: &str,
+        data: &[u8],
+    ) -> PortResult<()> {
+        let room = Self::own_room(ctx, link.strip_prefix(LINK_PREFIX).unwrap_or_default())
+            .ok_or(PortError::NotFound)?;
+        let now = Utc::now();
+        let token = self.sign(&Claims {
+            iss: &self.cfg.api_key,
+            sub: None,
+            nbf: now.timestamp(),
+            exp: now.timestamp() + ADMIN_TTL_SECS,
+            video: VideoGrant {
+                room: Some(room),
+                room_admin: true,
+                ..VideoGrant::default()
+            },
+        })?;
+        let body = json!({
+            "room": room,
+            "data": base64::engine::general_purpose::STANDARD.encode(data),
+            "kind": "RELIABLE",
+            "topic": topic,
+        });
+        self.call_with("SendData", body, token).await
+    }
+
     async fn call(&self, method: &str, body: serde_json::Value) -> PortResult<()> {
         let token = self.admin_token(Utc::now())?;
+        self.call_with(method, body, token).await
+    }
+
+    async fn call_with(
+        &self,
+        method: &str,
+        body: serde_json::Value,
+        token: String,
+    ) -> PortResult<()> {
         let res = self
             .http
             .post(format!(

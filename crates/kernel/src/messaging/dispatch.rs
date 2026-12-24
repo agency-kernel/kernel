@@ -921,6 +921,72 @@ impl Dispatcher {
         .await
     }
 
+    /// The kernel this dispatcher sends for.
+    pub(crate) fn kernel(&self) -> &Kernel {
+        &self.kernel
+    }
+
+    /// Sends one message now, outside the outbox, to `address` on `channel` with the pack's `template` (its
+    /// unconditional variant) and `params`: on the channel's adapter under the same environment rule as an outbox
+    /// row (GM4: capture unless the tenant may reach the adapter, the address allow-listed outside production), or
+    /// to capture. For what must never be stored, such as a sign-up code (kernel `identity::codes`): nothing is
+    /// kept, so a failed send is answered and the person asks again. The message has no Party (`to` is nil); `id`
+    /// is its record and its idempotency key.
+    pub(crate) async fn send_now(
+        &self,
+        tenant: TenantId,
+        id: Uuid,
+        channel: String,
+        address: String,
+        template: &str,
+        params: serde_json::Value,
+    ) -> PortResult<()> {
+        let variant = self
+            .kernel
+            .config
+            .as_ref()
+            .and_then(|c| c.messaging.templates.get(template))
+            .and_then(|t| {
+                t.variant(&kernel_api::targets::Targets::default())
+                    .ok()
+                    .flatten()
+            })
+            .map(|v| v.id.clone())
+            .ok_or_else(|| {
+                PortError::from(KernelError::Config(format!("no template {template}")))
+            })?;
+        let r = self.round(tenant).await?;
+        let allow_listed = r.allow.contains(&address);
+        let adapter = self.adapters.get(&channel);
+        let sender = match (
+            route(r.env, adapter.map(|a| a.mode()), allow_listed),
+            adapter,
+        ) {
+            (Route::Adapter, Some(a)) => a.clone(),
+            _ => self.capture.clone(),
+        };
+        let msg = Message {
+            delivery: id,
+            to: Uuid::nil(),
+            address: Some(address),
+            // A code is answered by nobody: it goes from the channel's own sender.
+            reply_to: None,
+            channel,
+            template: template.to_string(),
+            variant,
+            audience: kernel_api::messaging::Audience::Recipient,
+            locale: None,
+            record: RecordId(id),
+            params,
+            idempotency_key: format!("now:{}:{id}", tenant.0),
+            environment: r.env,
+        };
+        sender
+            .send(&RequestCtx::system(tenant, Cause::Webhook), &msg)
+            .await
+            .map(|_| ())
+    }
+
     /// Delivers one claimed row (prepare, reserve, send, mark).
     pub async fn deliver(&self, tenant: TenantId, c: &Claimed) -> PortResult<Outcome> {
         let r = self.round(tenant).await?;

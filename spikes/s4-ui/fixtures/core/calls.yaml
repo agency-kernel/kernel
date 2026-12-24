@@ -145,3 +145,28 @@ matching.accept:
 occurrences.join:
   method: GET
   path: /v1/occurrences/{id}/join
+# Row k-call-whiteboard: a session's board, under the join rules (anyone else: not found). The read answers the strokes
+# and who may draw; a stroke is points on a 0..10000 square, a colour and a width (indexes); clear and drawer are the
+# animator's (`party_id`: the one person let draw, none for the animator alone). The board posts its own bodies, so
+# only the drawer's input is declared (no form lays out a stroke).
+occurrences.board:
+  method: GET
+  path: /v1/occurrences/{id}/board
+occurrences.board_stroke:
+  method: POST
+  path: /v1/occurrences/{id}/board/strokes
+occurrences.board_clear:
+  method: POST
+  path: /v1/occurrences/{id}/board/clear
+occurrences.board_drawer:
+  method: POST
+  path: /v1/occurrences/{id}/board/drawer
+  input:
+    - { name: party_id, type: ref }
+# Row k-call-controls: a hand raised or lowered in the session's call, under the join rules; one's own (no `party_id`),
+# or another's lowered by the animator. The call posts its own body.
+occurrences.hand:
+  method: POST
+  path: /v1/occurrences/{id}/hand
+  input:
+    - { name: party_id, type: ref }

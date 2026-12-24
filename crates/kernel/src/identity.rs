@@ -32,6 +32,7 @@ use crate::{Kernel, KernelError, db, query, text_of};
 mod codes;
 mod signup;
 
+pub(crate) use codes::CODE_TEMPLATE;
 pub use codes::IssuedCode;
 use manifest::SYSTEM_ROLE_PREFIX;
 pub use signup::SignupStatus;
@@ -141,7 +142,7 @@ impl Kernel {
 
     /// The command that redeems an invitation: the table's one module-only command, whatever the pack calls it (a
     /// command name is the pack's, never the kernel's).
-    fn redeem_command<'t>(&self, t: &'t Table) -> Result<&'t str, KernelError> {
+    pub(crate) fn redeem_command<'t>(&self, t: &'t Table) -> Result<&'t str, KernelError> {
         let mut only = t
             .commands
             .iter()

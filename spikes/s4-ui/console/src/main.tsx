@@ -158,7 +158,7 @@ function Overview({ tenants, tenant, draft }: { tenants: Loaded<TenantList> | un
   const settings = useResource<Explain>('settings', token, tenant, locale);
   const modules = useResource<ModulesConfig>('modules', token, tenant, locale);
   const messages = useResource<MessagesConfig>('messages', token, tenant, locale);
-  const versions = useResource<Versions>('versions', token, tenant, locale);
+  const versions = useResource<Versions>('versions', token, tenant, locale, true, draft.published);
   const s = useMemo(() => ({ tenants, settings, modules, messages, versions }), [tenants, settings, modules, messages, versions]);
   return <OverviewPage s={s} t={t} tenant={tenant} locale={locale} edit={draft} />;
 }
@@ -172,7 +172,7 @@ function Support() {
 
 function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
   const { t, locale } = useLang();
-  const v = useResource<Versions>('versions', token, tenant, locale);
+  const v = useResource<Versions>('versions', token, tenant, locale, true, draft.published);
   const settings = useResource<Explain>('settings', token, tenant, locale);
   const theme = useResource<ThemeConfig>('theme', token, tenant, locale);
   const modules = useResource<ModulesConfig>('modules', token, tenant, locale);

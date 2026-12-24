@@ -208,6 +208,28 @@ pub struct ShownTo {
     pub guardians_of: Option<String>,
     /// The role they hold, and for a guardian the role the child is listed under.
     pub role: String,
+    /// Only while the agency's setting lists a value (a `text_list` key).
+    pub setting: Option<ListedIn>,
+    /// Only from so many hours before a time of the record (an `int` key).
+    pub from: Option<TimeEdge>,
+    /// Only until so many days after a time of the record (an `int` key; negative: no limit). No time yet: shown.
+    pub until: Option<TimeEdge>,
+}
+
+/// See [`ShownTo::setting`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListedIn {
+    pub key: String,
+    pub value: String,
+}
+
+/// A time field of the record and the setting that moves it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimeEdge {
+    pub field: String,
+    pub key: String,
 }
 
 /// See [`LookupDecl::read`].

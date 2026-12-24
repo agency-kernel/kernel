@@ -8,7 +8,7 @@
 //! - [`Kernel::check_signup_code`]: the newest open code of the address. Every try counts; past
 //!   `identity.code_attempts_max`, expired, used, unknown or wrong, the answer is the same `identity.code_invalid`. A
 //!   right one is used up and gives a one-use proof (kept as a hash) the sign-up takes for the provider's check.
-use kernel_api::{Cause, ConfigKey, RequestCtx, TenantId};
+use kernel_api::{Cause, ConfigKey, PortResult, RequestCtx, TenantId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -24,6 +24,8 @@ const TTL: ConfigKey = ConfigKey("identity.code_ttl_seconds");
 const ATTEMPTS: ConfigKey = ConfigKey("identity.code_attempts_max");
 /// Codes sent to one address in an hour.
 const SENDS: ConfigKey = ConfigKey("identity.code_sends_per_hour");
+/// The pack's template of a code message: the variable `code` (text) only; checked at load (`check_signups`).
+pub(crate) const CODE_TEMPLATE: &str = "message.identity.code";
 
 /// Serialises the count and the insert of one address (`$1` tenant, `$2` channel, `$3` address) until commit, so
 /// parallel requests cannot all see the same count and pass `identity.code_sends_per_hour` together.
@@ -266,5 +268,33 @@ impl Kernel {
             Err(KernelError::UnknownTenant) => Err(refusal("identity.not_member")),
             r => r.and_then(|checked| checked),
         }
+    }
+}
+
+impl crate::Dispatcher {
+    /// Sends a sign-up code now for the signed-in `account` (issuer, subject): the kernel makes it (or refuses),
+    /// and it goes out once with the pack's template `CODE_TEMPLATE`, the code as `code`, never through the
+    /// outbox (`Dispatcher::send_now`).
+    pub async fn send_signup_code(
+        &self,
+        tenant: TenantId,
+        account: (&str, &str),
+        channel: &str,
+        address: &str,
+    ) -> PortResult<()> {
+        let issued = self
+            .kernel()
+            .issue_signup_code(tenant, account, channel, address)
+            .await?;
+        let params = serde_json::json!({ "code": issued.code });
+        self.send_now(
+            tenant,
+            issued.id,
+            issued.channel,
+            issued.address,
+            CODE_TEMPLATE,
+            params,
+        )
+        .await
     }
 }

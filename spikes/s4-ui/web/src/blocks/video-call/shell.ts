@@ -2,6 +2,8 @@
 // frame's dock (`dock.tsx`) holds the room, so opening another page keeps the call, its sound included, in a small
 // window. Only leaving ends it (or starting another call, which replaces it). No React here: the store is tested alone.
 import type { LiveRoom } from './logic.ts';
+import type { BoardApi } from './board-view.tsx';
+import type { HandApi } from './controls.tsx';
 
 /** A call to start: its room, the page it was started from (to go back), the join it came from (`key`, so the call
  * page knows its own call when it is opened again) and the page's strings. */
@@ -11,6 +13,10 @@ export type CallStart = {
   renew: () => Promise<LiveRoom | null>;
   key: string;
   home: string;
+  /** The session's whiteboard routes (row k-call-whiteboard), when the call page has a board. */
+  board?: BoardApi;
+  /** The session's hand route (row k-call-controls), when the call page has one. */
+  hand?: HandApi;
   s: (key: string, fallback?: string) => string;
 };
 /** The call under way: what started it, and its own id (one per call: the dock mounts one room per id). */

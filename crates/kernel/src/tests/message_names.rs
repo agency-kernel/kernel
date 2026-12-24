@@ -5,8 +5,7 @@ use manifest::Manifest;
 use serde_json::{Value as J, json};
 use uuid::Uuid;
 
-use super::commands::pack_with;
-use super::notify_recipients::{Agency, Session, W, world_on};
+use super::notify_recipients::{Agency, Session, W, pack_with, world_on};
 
 /// A new session tells the pupil in the app and their guardian by sms, naming the pupil and the tutor. With
 /// `tutor_shown` the session names its tutor to them, as the pack ships; without, only to who may view the tutor.
@@ -45,8 +44,8 @@ fn naming(tutor_shown: bool) -> &'static Manifest {
     let text = "message.report.write_now:";
     let words =
         format!("message.test.pairing: \"{{title}} {{pupil_name}} {{tutor_name}}\"\n{text}");
-    let label = "on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }],";
-    let own_view = "on: provider_id,";
+    let label = "{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }, ";
+    let own_view = "";
     pack_with(&[
         ("packs/tutoring/automations.yaml", "automations:\n", &auto),
         ("packs/tutoring/messaging.yaml", "templates:\n", template),
@@ -192,5 +191,74 @@ async fn names_are_read_when_sent_and_never_stored() {
     w.db.exec("DELETE FROM individuals").await;
     let page = w.k.inbox(&ctx, false).await.unwrap();
     assert_eq!(names(&page.items[0].params), ["someone", "someone"]);
+    w.db.drop_db().await;
+}
+
+/// `session_planned`: the pupil, each guardian of theirs and the tutor, once each, whatever else was planned; nobody
+/// for a session of a series, one that is over, a meeting, nor one of another agency.
+#[tokio::test]
+async fn a_planned_session_tells_the_pupil_the_family_and_the_tutor() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let (a, other) = (w.agency().await, w.agency().await);
+    let s = w.session(&a).await;
+    let guardians = [Uuid::new_v4(), Uuid::new_v4()];
+    for g in guardians {
+        w.db.add_guardian(a.id, ActorId(g), a.here, &[s.beneficiary])
+            .await;
+    }
+    w.db.bootstrap_member(a.id, ActorId(s.provider), a.here, "tutor", &[])
+        .await;
+    // Someone else's guardian, at the same site.
+    w.db.add_guardian(a.id, ActorId(Uuid::new_v4()), a.here, &[Uuid::new_v4()])
+        .await;
+    let elsewhere = w.session(&other).await;
+    let mut want = vec![s.beneficiary, s.provider, guardians[0], guardians[1]];
+    want.sort();
+    assert_eq!(w.told(&a).await, want, "who hears of a planned session");
+    assert_eq!(w.told(&a).await, want, "told again");
+    // The family reads who comes, the tutor whom they teach.
+    person(&w, &a, (s.beneficiary, "learner"), ("Kit", "Bee"), "en").await;
+    person(&w, &a, (s.provider, "tutor"), ("Noor", "Ash"), "en").await;
+    w.captured(&a).await;
+    for (who, whom, at, name) in [
+        (guardians[0], "the tutor", 1, "Noor Ash"),
+        (s.provider, "the pupil", 0, "Kit Bee"),
+    ] {
+        let ctx = RequestCtx::user(a.id, ActorId(who));
+        let page = w.k.inbox(&ctx, false).await.unwrap();
+        assert_eq!(
+            names(&page.items[0].params)[at],
+            name,
+            "{whom} is not named"
+        );
+    }
+    let mut want = vec![elsewhere.beneficiary, elsewhere.provider];
+    want.sort();
+    assert_eq!(w.told(&other).await, want, "another agency's session");
+
+    // What stays silent.
+    let quiet = w.agency().await;
+    for (set, what) in [
+        (
+            format!("series_id = '{}'", Uuid::new_v4()),
+            "one of a series",
+        ),
+        (
+            "starts_at = '2026-11-01T10:00Z', ends_at = '2026-11-01T11:00Z'".into(),
+            "one that is over",
+        ),
+        ("kind = 'meeting'".to_string(), "a meeting"),
+    ] {
+        let one = w.session(&quiet).await;
+        w.db.exec(&format!(
+            "UPDATE occurrences SET {set} WHERE id = '{}'",
+            one.id
+        ))
+        .await;
+        let told = w.told(&quiet).await;
+        assert_eq!(told, Vec::<Uuid>::new(), "{what} was announced");
+    }
     w.db.drop_db().await;
 }
