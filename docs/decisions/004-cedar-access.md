@@ -46,6 +46,12 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   caller is `by` and the state is live. It is read like `children`: only under its own role's head, and
   `Role::"x".paired.contains(resource.a)` binds a record to the caller (`bound_leaf`). Ending or pausing the
   pair takes it away on the next request; nothing is stored on the membership.
+- People on a record (added 23 Dec 2026): a blueprint may declare an access attribute `through: { entity, on, to }`,
+  the people another entity's rows put on the record (a session's participants). Its Cedar type is `People`, whose
+  members are users, and a policy asks `resource.participants in principal`: one of them is the caller. It is a
+  sub-select on that entity's table, in the caller's tenant, both in lists and on one record, so taking the row away
+  takes the access away on the next request. It binds a record to the caller (`bound_leaf`) and is no org-unit
+  hierarchy: a writer's reach does not read it.
 - Acting for someone (`check_acting_for`) stays role-independent by design: the subject must be listed as a child on
   any of the caller's non-system memberships, or hold a delegation to the caller. It decides only *whether* the
   caller may act for the subject; *what* they may then do is still the policies' answer for the caller's own

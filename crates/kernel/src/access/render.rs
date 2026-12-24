@@ -204,10 +204,12 @@ fn ev(c: &Cond, b: &mut dyn Sink) -> Result<(String, Option<String>), KernelErro
             // The closure table is a tenant table too: the sub-select carries the same bound tenant.
             (
                 format!(
-                    "({} IN (SELECT descendant FROM {} WHERE tenant_id = {} AND ancestor = ANY({arr}::uuid[])))",
+                    "({} IN (SELECT {} FROM {} WHERE tenant_id = {} AND {} = ANY({arr}::uuid[])))",
                     b.column(attr)?.0,
-                    b.closure(closure)?,
-                    b.tenant()
+                    closure.below,
+                    b.closure(closure.table)?,
+                    b.tenant(),
+                    closure.above
                 ),
                 is_null(attr, b)?,
             )

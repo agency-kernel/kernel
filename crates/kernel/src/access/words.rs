@@ -21,6 +21,8 @@ pub enum Clause {
     Children { field: String },
     /// The field is the other party of one of the caller's live pairs in this role.
     Paired { field: String },
+    /// The caller is one of the people other rows put on the record (its participants).
+    TakesPart,
     /// The field is the caller.
     IsSelf { field: String },
     /// The field is not the caller.
@@ -194,6 +196,7 @@ fn clause(c: &Cond, tenant: TenantId, p: &StandIns) -> Option<Clause> {
         Cond::InTree { attr, ids, .. } if one(ids, p.units) => {
             Some(Clause::InUnits { field: field(attr) })
         }
+        Cond::InTree { ids, .. } if one(ids, p.actor) => Some(Clause::TakesPart),
         Cond::AnyOf { attr, ids } if one(ids, p.children) => {
             Some(Clause::Children { field: field(attr) })
         }
@@ -243,7 +246,7 @@ fn field_of(c: &Clause) -> Option<String> {
         | Clause::CompareNow { field, .. }
         | Clause::IsSet { field }
         | Clause::IsUnset { field } => Some(field.clone()),
-        Clause::Other { .. } => None,
+        Clause::TakesPart | Clause::Other { .. } => None,
     }
 }
 

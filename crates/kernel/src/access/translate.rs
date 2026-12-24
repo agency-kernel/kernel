@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use crate::KernelError;
-use crate::catalog::{AccessMap, Attr, AttrKind};
+use crate::catalog::{AccessMap, Attr, AttrKind, Closure, PEOPLE};
 
 /// Condition over one resource row. Rendered to SQL by `render`.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,10 +20,10 @@ pub enum Cond {
     },
     /// `resource has <attr>`.
     Has(Attr),
-    /// `resource.<attr> in [ids]` over a closure table.
+    /// `resource.<attr> in [ids]` over a closure table, or another entity's rows.
     InTree {
         attr: Attr,
-        closure: &'static str,
+        closure: Closure,
         ids: Vec<String>,
     },
     /// `[ids].contains(resource.<attr>)`.
@@ -342,20 +342,31 @@ pub(crate) fn tr(
             let (a, b) = bin(shapes)?;
             match a {
                 Term::Attr(at) => {
-                    let closure = map
-                        .closures
-                        .iter()
-                        .find(|c| c.column == at.column)
-                        .ok_or_else(|| {
-                            shape(format!("`in` on {} without closure table", at.column))
-                        })?;
-                    let set = ids(b, &at)?;
+                    let tables = if at.ent_type == Some(PEOPLE) {
+                        &map.people
+                    } else {
+                        &map.closures
+                    };
+                    let closure =
+                        tables
+                            .iter()
+                            .find(|c| c.column == at.column)
+                            .ok_or_else(|| {
+                                shape(format!("`in` on {} without closure table", at.column))
+                            })?;
+                    let set = ids(
+                        b,
+                        &Attr {
+                            ent_type: closure.above_type,
+                            ..at.clone()
+                        },
+                    )?;
                     if set.is_empty() {
                         fixed(false, at)
                     } else {
                         Term::Cond(Cond::InTree {
                             attr: at,
-                            closure: closure.table,
+                            closure: closure.clone(),
                             ids: set,
                         })
                     }

@@ -173,13 +173,15 @@ fn bounded(e: &Expr, role: Option<&str>) -> bool {
 
 /// Whether `e` is one of the leaf conditions that bind a record to the caller (as `role`): a resource attribute
 /// inside the role's own scope, one of the role's own children or units (exactly: `units.contains`, never `in`)
-/// named by a resource attribute, or a resource attribute equal to the principal. Also used by the field-mask policy check (`access::internal`): an internal
+/// named by a resource attribute, or a resource attribute that is the principal or holds them. Also used by the field-mask policy check (`access::internal`): an internal
 /// attribute read only in these forms tells the caller nothing but whether the record is theirs.
 pub(crate) fn bound_leaf(e: &Expr, role: Option<&str>) -> bool {
     let own = |x: &Expr, attr: &str| {
         role.is_some() && matches!(x, Expr::Attr(l, a) if *a == attr && role_literal(l) == role)
     };
     match e {
+        // One of the record's people is the caller (an attribute declared `through`: `People`, whose members are users).
+        Expr::Binary("in", l, r) if r.is_principal() => l.resource_attr().is_some(),
         // Inside the role's scope (what it manages, with the units below it).
         Expr::Binary("in", l, r) => l.resource_attr().is_some() && own(r, "scope"),
         // One of the role's children, or one of its units (where the caller holds it, that unit exactly).
@@ -545,6 +547,8 @@ mod tests {
                 r#"Role::"tutor".children.contains(resource.beneficiary)"#,
                 true,
             ),
+            (r#"resource.participants in principal"#, true),
+            (r#"User::"a" in principal"#, false),
             (r#"principal == principal"#, false),
             (r#"OrgUnit::"a" in Role::"tutor".scope"#, false),
             (r#"Role::"tutor".children.contains(principal)"#, false),

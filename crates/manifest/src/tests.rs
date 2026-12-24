@@ -6349,6 +6349,50 @@ fn report_labels_read_french() {
     );
 }
 
+/// `access.attrs.<name>.through`: another entity's rows, naming this record and a person, on `id` only.
+#[test]
+fn a_through_attribute_is_checked() {
+    const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const T: &str =
+        "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id } }";
+    tutoring_with(OCC, T, T).expect("the pack's participants load");
+    let needs = "access attr participants: through needs";
+    let shape = "through is on `id`, with no ref, kind or closure";
+    for (to, msg, needle) in [
+        (
+            "{ field: id, through: { entity: nothing, on: occurrence_id, to: party_id } }",
+            "an unknown entity loads",
+            needs,
+        ),
+        (
+            "{ field: id, through: { entity: participation, on: site_id, to: party_id } }",
+            "a field that does not name the record loads",
+            needs,
+        ),
+        (
+            "{ field: id, through: { entity: participation, on: occurrence_id, to: role } }",
+            "a field that is no person loads",
+            needs,
+        ),
+        (
+            "{ field: site_id, through: { entity: participation, on: occurrence_id, to: party_id } }",
+            "a field other than the id loads",
+            shape,
+        ),
+        (
+            "{ field: id, ref: User, through: { entity: participation, on: occurrence_id, to: party_id } }",
+            "a reference type beside it loads",
+            shape,
+        ),
+    ] {
+        let e = tutoring_with(OCC, T, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{msg}: {e} does not mention {needle}"
+        );
+    }
+}
+
 /// `access.pairs` (G3): two distinct `User` attributes, a role, and live states of the blueprint's lifecycle.
 #[test]
 fn a_pairs_declaration_is_checked() {

@@ -576,6 +576,20 @@ pub struct AttrDecl {
     pub kind: Option<AttrKind>,
     /// Closure table answering `in` on this attribute.
     pub closure: Option<String>,
+    /// The people another entity's rows put on the record (its participants): `resource.<attr> in principal` holds
+    /// when one of them is the caller. In place of `ref` and `kind`, on the record's `id`.
+    pub through: Option<ThroughDecl>,
+}
+
+/// See [`AttrDecl::through`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThroughDecl {
+    pub entity: String,
+    /// The field of `entity` that names this record.
+    pub on: String,
+    /// The field of `entity` that names the person: an access attribute of type User there.
+    pub to: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

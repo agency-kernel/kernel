@@ -543,6 +543,7 @@ DO $$ BEGIN
   END LOOP;
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS part_occurrence_party ON participations (tenant_id, occurrence_id, party_id);
+CREATE INDEX IF NOT EXISTS part_party ON participations (tenant_id, party_id);
 SELECT kernel_protect('participations');
 
 CREATE TABLE IF NOT EXISTS reports (
@@ -1446,6 +1447,7 @@ BEGIN
     PERFORM kernel_protect(format('%I.participations', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS part_occurrence_party ON %I.participations (tenant_id, occurrence_id, party_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS part_party ON %I.participations (tenant_id, party_id)', s);
   IF to_regclass(format('%I.reports', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.reports (LIKE public.reports INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.reports ADD PRIMARY KEY (tenant_id, id)', s);

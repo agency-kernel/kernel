@@ -639,4 +639,7 @@ access:
     status: { field: status, kind: string }
     starts_at: { field: starts_at, kind: epoch }
     ends_at: { field: ends_at, kind: epoch }
+    # Everyone its participations name (access/policies.d/participants.cedar).
+    participants: { field: id, through: { entity: participation, on: occurrence_id, to: party_id } }
+    kind: { field: kind, kind: string }
     mode: { field: delivery_mode, kind: string }

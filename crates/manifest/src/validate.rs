@@ -518,6 +518,9 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
             return Err(err(&b.entity, format!("table {} used twice", b.table)));
         }
     }
+    for b in &m.blueprints {
+        through_attrs(m, b)?;
+    }
     lookups(m, &label)?;
     list_labels(m, &label)?;
     automations(m, &label)?;
@@ -544,6 +547,34 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
     }
     crate::onboarding::validate(m).map_err(|e| err("onboarding.yaml", e))?;
+    Ok(())
+}
+
+/// `access.attrs.<name>.through`: rows of another entity that name this record (`on`, a reference to it) and a person
+/// (`to`, an access attribute of type User there, never a masked one: it decides who sees this record).
+fn through_attrs(m: &Manifest, b: &Blueprint) -> Result<(), ManifestError> {
+    for (name, at) in b.access.iter().flat_map(|a| &a.attrs) {
+        let Some(t) = &at.through else { continue };
+        let ok = m.blueprint(&t.entity).is_some_and(|o| {
+            o.field(&t.on)
+                .is_some_and(|f| f.ref_to.as_deref() == Some(b.entity.as_str()))
+                && o.access.as_ref().is_some_and(|a| {
+                    !a.internal.contains(&t.to)
+                        && a.attrs
+                            .values()
+                            .any(|x| x.field == t.to && x.ref_type.as_deref() == Some("User"))
+                })
+        });
+        if !ok {
+            return Err(err(
+                &b.entity,
+                format!(
+                    "access attr {name}: through needs {}.{} to name a {} and {}.{} to be an unmasked attribute of type User",
+                    t.entity, t.on, b.entity, t.entity, t.to
+                ),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -1788,6 +1819,16 @@ fn blueprint(
                 ));
             }
             match (&at.ref_type, at.kind) {
+                (None, None)
+                    if at.through.is_some() && at.closure.is_none() && at.field == "id" => {}
+                _ if at.through.is_some() => {
+                    return Err(err(
+                        f,
+                        format!(
+                            "access attr {name}: through is on `id`, with no ref, kind or closure"
+                        ),
+                    ));
+                }
                 (Some(r), None) if REF_TYPES.contains(&r.as_str()) => {}
                 (None, Some(_)) => {}
                 _ => {

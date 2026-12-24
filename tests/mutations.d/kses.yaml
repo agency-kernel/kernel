@@ -147,6 +147,75 @@ mutations:
     run: cargo test -p manifest --lib a_handed_over_cascade_is_checked_at_load
     fails_with: "no refusal: cascade over provider_person: when reads internal field"
 
+  # Whoever takes part in a session sees it (k-participant-view-session, lessons pvs-*).
+  # A learner on the roster sees the session.
+  - id: participant-learner-view
+    rule: pvs-1
+    file: packs/tutoring/access/policies.d/participants.cedar
+    search: "permit (principal in Role::\"learner\", action == Action::\"view\""
+    replace: "permit (principal in Role::\"learner\", action == Action::\"create\""
+    run: cargo test -p server --all-features --test planning_server whoever_takes_part_in_a_session_sees_it
+    fails_with: "a learner on the roster lists the sessions they are on"
+    needs: [db]
+
+  # A tutor on the roster sees the session.
+  - id: participant-tutor-view
+    rule: pvs-1
+    file: packs/tutoring/access/policies.d/participants.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"view\""
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"create\""
+    run: cargo test -p server --all-features --test planning_server whoever_takes_part_in_a_session_sees_it
+    fails_with: "a tutor on the roster lists the sessions they are on"
+    needs: [db]
+
+  # A referent on the roster sees the session.
+  - id: participant-referent-view
+    rule: pvs-1
+    file: packs/tutoring/access/policies.d/participants.cedar
+    search: "permit (principal in Role::\"referent\", action == Action::\"view\""
+    replace: "permit (principal in Role::\"referent\", action == Action::\"create\""
+    run: cargo test -p server --all-features --test planning_server whoever_takes_part_in_a_session_sees_it
+    fails_with: "a referent on the roster lists the sessions they are on"
+    needs: [db]
+
+  # Only their own participation opens it.
+  - id: participant-own-row-only
+    rule: pvs-1
+    file: crates/kernel/src/access/render.rs
+    search: "AND {} = ANY({arr}::uuid[])))\","
+    replace: "AND ({} = ANY({arr}::uuid[]) OR true)))\","
+    run: cargo test -p server --all-features --test planning_server whoever_takes_part_in_a_session_sees_it
+    fails_with: "a learner who is not on it lists a session"
+    needs: [db]
+
+  # A field event stays closed to its participants: its record holds its budget.
+  - id: participant-no-field-event
+    rule: pvs-3
+    file: packs/tutoring/access/policies.d/participants.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.participants in principal && resource.kind != \"field_event\" };"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.participants in principal };"
+    run: cargo test -p server --all-features --test planning_server whoever_takes_part_in_a_session_sees_it
+    fails_with: "a tutor on a field event opens it, budget and all"
+    needs: [db]
+
+  # A `through` attribute names people.
+  - id: through-names-a-person
+    rule: pvs-1
+    file: crates/manifest/src/validate.rs
+    search: ".any(|x| x.field == t.to && x.ref_type.as_deref() == Some(\"User\"))"
+    replace: ".any(|x| x.field == t.to || x.ref_type.as_deref() == Some(\"User\"))"
+    run: cargo test -p manifest --all-features a_through_attribute_is_checked
+    fails_with: "a field that is no person loads"
+
+  # Only a record's own people tie it to the caller: a literal below the caller ties nothing.
+  - id: participant-bound-reads-the-record
+    rule: pvs-1
+    file: crates/kernel/src/access/roles.rs
+    search: "Expr::Binary(\"in\", l, r) if r.is_principal() => l.resource_attr().is_some(),"
+    replace: "Expr::Binary(\"in\", _, r) if r.is_principal() => true,"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_bound_ties_a_resource_attribute_to_the_caller
+    fails_with: "bound: User::.a. in principal"
+
   # An in-person session's outcome comes from the attendance recorded for it (lessons sout-*).
   # A pupil recorded present had their session.
   - id: session-outcome-reads-attendance
