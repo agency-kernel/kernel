@@ -368,3 +368,39 @@ mutations:
     replace: "            .field(\"code\", &self.code)"
     run: cargo test -p kernel --all-features --lib tests::codes::an_issued_codes_debug_hides_the_code
     fails_with: "an issued code's Debug never shows the code"
+
+  - id: kid-live-guardians
+    rule: kid-1
+    file: crates/kernel/src/messaging/recipients.rs
+    search: "    crate::principal::live!(\"m\", \"$4\"),\n    \" GROUP BY m.actor_id"
+    replace: "    \"($4::timestamptz IS NOT NULL)\",\n    \" GROUP BY m.actor_id"
+    run: cargo test -p kernel --all-features --lib tests::messaging::an_ended_guardian_is_not_reached
+    fails_with: "an ended guardian is never reached"
+    needs: [db]
+
+  - id: kid-live-relation
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: "        if t.name == MEMBERSHIPS {\n            query::select_live("
+    replace: "        if t.name == \"never\" {\n            query::select_live("
+    run: cargo test -p server --all-features --test planning a_tutor_whose_role_ended_is_not_eligible_for_a_pair
+    fails_with: "a tutor whose role ended is not eligible"
+    needs: [db]
+
+  - id: kid-live-guardians-set
+    rule: kid-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "                    b.bind(Param::Time(self.clock.now(tenant)));\n                    b.finish(GUARDIANS.to_string())"
+    replace: "                    b.bind(Param::Time(chrono::DateTime::UNIX_EPOCH));\n                    b.finish(GUARDIANS.to_string())"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::an_ended_guardian_is_not_in_the_guardians_set
+    fails_with: "a guardian whose role has ended is not in the guardians set"
+    needs: [db]
+
+  - id: kid-live-staff-set
+    rule: kid-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "                        Param::Time(self.clock.now(tenant)),\n                    ],"
+    replace: "                        Param::Time(chrono::DateTime::UNIX_EPOCH),\n                    ],"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::an_ended_staff_member_is_not_in_the_staff_set
+    fails_with: "a staff member whose role has ended is not in the staff set"
+    needs: [db]

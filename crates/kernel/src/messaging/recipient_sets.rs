@@ -29,11 +29,14 @@ const RECIPIENTS_MAX: ConfigKey = ConfigKey("messaging.recipients_max");
 
 /// Members holding one of the roles `$2` over the unit `$3`, at most `$4`.
 /// The one query that chooses staff: k-access-end adds "the membership is live" here.
-const STAFF: &str = "SELECT m.actor_id FROM memberships m WHERE m.tenant_id = $1 AND m.role = ANY($2) \
-     AND EXISTS (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = $3 \
+const STAFF: &str = concat!(
+    "SELECT m.actor_id FROM memberships m WHERE m.tenant_id = $1 AND m.role = ANY($2) AND ",
+    crate::principal::live!("m", "$4"),
+    " AND EXISTS (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = $3 \
      AND CASE WHEN m.scope = '[]'::jsonb THEN c.ancestor = m.org_unit_id \
      ELSE m.scope @> jsonb_build_array(c.ancestor::text) END) \
-     GROUP BY m.actor_id ORDER BY m.actor_id LIMIT $4";
+     GROUP BY m.actor_id ORDER BY m.actor_id LIMIT $5"
+);
 
 /// Fixed statements of this module (lint test).
 pub(crate) fn static_sql() -> Vec<&'static str> {
@@ -245,17 +248,26 @@ impl Kernel {
             // A pack without memberships has no staff and no guardians.
             _ if self.catalog.table(crate::MEMBERSHIPS).is_none() => return Ok(vec![]),
             Source::Staff { roles, at } => match uuid_in(rec, at) {
+                // A staff member whose membership has ended is not reached either (k-access-end).
                 Some(unit) => fixed(
                     STAFF,
-                    vec![Param::TextArray(roles.clone()), Param::Uuid(unit)],
+                    vec![
+                        Param::TextArray(roles.clone()),
+                        Param::Uuid(unit),
+                        Param::Time(self.clock.now(tenant)),
+                    ],
                 ),
                 None => return Ok(vec![]),
             },
             Source::GuardiansOf(f) => match uuid_in(rec, f) {
-                Some(p) => fixed(
-                    GUARDIANS,
-                    vec![Param::Json(serde_json::json!([p.to_string()]))],
-                ),
+                Some(p) => {
+                    let mut b = Binder::new(tenant);
+                    b.bind(Param::Json(serde_json::json!([p.to_string()])));
+                    b.bind(Param::Int8(limit));
+                    // A guardian whose membership has ended is not reached (k-access-end).
+                    b.bind(Param::Time(self.clock.now(tenant)));
+                    b.finish(GUARDIANS.to_string())
+                }
                 None => return Ok(vec![]),
             },
         };

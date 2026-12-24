@@ -323,6 +323,34 @@ async fn the_pairs_referent_is_reached_through_the_session() {
         .await;
     }
     assert_eq!(w.told(&a).await, vec![referent]);
+}
+
+/// A guardian whose role has ended is not in `guardians_of`; one whose end is still to come is (k-access-end).
+#[tokio::test]
+async fn an_ended_guardian_is_not_in_the_guardians_set() {
+    let Some(w) = world("[{ guardians_of: beneficiary_id }]").await else {
+        return;
+    };
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    let (gone, kept) = (Uuid::new_v4(), Uuid::new_v4());
+    for (g, ends) in [
+        (gone, "'2026-12-01T11:59:00Z'"),
+        (kept, "'2026-12-01T12:01:00Z'"),
+    ] {
+        w.db.add_guardian(a.id, ActorId(g), a.here, &[s.beneficiary])
+            .await;
+        w.db.exec(&format!(
+            "UPDATE memberships SET ends_at = {ends} WHERE tenant_id = '{}' AND actor_id = '{g}'",
+            a.id.0
+        ))
+        .await;
+    }
+    assert_eq!(
+        w.told(&a).await,
+        vec![kept],
+        "a guardian whose role has ended is not in the guardians set"
+    );
     w.db.drop_db().await;
 }
 
@@ -629,6 +657,33 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         }
     }
     w.db.drop_db().await;
+}
+
+/// A staff member whose role has ended is not in a staff set; one whose end is still to come is (k-access-end).
+#[tokio::test]
+async fn an_ended_staff_member_is_not_in_the_staff_set() {
+    let Some(w) = world("[{ staff: { roles: [referent], at: site_id } }]").await else {
+        return;
+    };
+    let a = w.agency().await;
+    let gone = w.member(&a, "referent", a.here, &[]).await;
+    let kept = w.member(&a, "referent", a.here, &[]).await;
+    for (m, ends) in [
+        (gone, "'2026-12-01T11:59:00Z'"),
+        (kept, "'2026-12-01T12:01:00Z'"),
+    ] {
+        w.db.exec(&format!(
+            "UPDATE memberships SET ends_at = {ends} WHERE tenant_id = '{}' AND actor_id = '{m}'",
+            a.id.0
+        ))
+        .await;
+    }
+    w.session(&a).await;
+    assert_eq!(
+        w.told(&a).await,
+        vec![kept],
+        "a staff member whose role has ended is not in the staff set"
+    );
 }
 
 const APP: &str = "https://app.example.test/app/";
