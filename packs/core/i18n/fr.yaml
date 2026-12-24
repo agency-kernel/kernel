@@ -492,6 +492,7 @@ config.matching.rule.gender: "Règle d'appariement : un intervenant homme seulem
 config.matching.rule.level: "Règle d'appariement : le niveau du bénéficiaire fait partie de ceux de l'intervenant"
 reason.record.module_only: "Cet enregistrement n'est écrit que par son module"
 config.report.opens_in: "Quand le compte rendu d'une séance s'ouvre"
+config.report.opens_for: "Types de séance qui ont un compte rendu"
 config.report.section_roles: "Rôles de participation qui rédigent leur propre partie de compte rendu"
 config.report.scored_roles: "Rôles de participation évalués dans chaque partie de compte rendu"
 config.report.section_due_days: "Jours après la fin d'une séance pour rendre une partie de compte rendu"

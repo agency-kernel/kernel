@@ -1,4 +1,4 @@
-//! What an agency declares about the reports of its sessions: when a report opens.
+//! What an agency declares about the reports of its sessions: when a report opens and for which kinds of session.
 //! Real database, real HTTP router, controlled clock.
 #![cfg(feature = "testkit")]
 
@@ -263,6 +263,61 @@ async fn a_report_opens_in_the_states_the_agency_lists() {
                 got as i64, asked,
                 "asked for what opened: {mode} {kind}, {state}, {day}"
             );
+        }
+    }
+}
+
+/// The kinds of session that have a report: today's by default (a remote meeting has none), the agency's own list
+/// once it sets one.
+#[tokio::test]
+async fn a_report_opens_for_the_kinds_the_agency_lists() {
+    let Some(w) = world().await else { return };
+    for (day, list, want) in [
+        ("2027-01-05", None, [1, 1, 1, 0]),
+        ("2027-01-06", Some(json!(["remote_meeting"])), [0, 0, 0, 1]),
+        ("2027-01-07", None, [0, 0, 0, 0]),
+    ] {
+        if let Some(l) = list {
+            w.set("report.opens_for", l).await;
+        }
+        // Listed, and still held to the states the agency lists.
+        if day == "2027-01-07" {
+            let all = json!(["tutorial", "in_person_meeting", "remote_meeting"]);
+            w.set("report.opens_for", all).await;
+            w.set("report.opens_in", json!(["provider_absent"])).await;
+        }
+        let mut sessions = vec![];
+        for (kind, mode) in [
+            ("tutorial", "in_person"),
+            ("tutorial", "remote"),
+            ("meeting", "in_person"),
+            ("meeting", "remote"),
+        ] {
+            let mut b = json!({ "kind": kind, "delivery_mode": mode,
+                "starts_at": format!("{day}T16:00:00Z"), "ends_at": format!("{day}T17:00:00Z") });
+            if kind == "meeting" {
+                b["meeting_type"] = json!("information");
+            }
+            let s = w.session_of_new_people(b).await;
+            for role in ["provider", "beneficiary"] {
+                let p = w.enrol(s, Uuid::new_v4(), role).await;
+                w.db.exec(&format!(
+                    "UPDATE participations SET joined_at = '{day}T16:05:00Z', attendance = {} WHERE id = '{p}'",
+                    if mode == "remote" { "NULL" } else { "'present'" }
+                ))
+                .await;
+            }
+            sessions.push(s);
+        }
+        w.at(&format!("{day}T20:00:00Z")).await;
+        for ((s, n), kind) in sessions.iter().zip(want).zip([
+            "tutorial",
+            "remote tutorial",
+            "meeting on site",
+            "remote meeting",
+        ]) {
+            assert_eq!(w.state(*s).await, "done", "{day}: the {kind} is held");
+            assert_eq!(w.reports(*s).await, n, "{day}: the reports of a {kind}");
         }
     }
 }

@@ -556,8 +556,18 @@ pub struct OnEnter {
     pub states: Vec<String>,
     /// A `text_list` key: only those of `states` it lists have it.
     pub states_key: Option<String>,
+    /// Only while this `text_list` key lists this value (a kind of session the agency wants a report of).
+    pub listed: Option<Listed>,
     /// A module effect id, for example `report.draft`.
     pub effect: String,
+}
+
+/// See [`OnEnter::listed`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Listed {
+    pub key: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

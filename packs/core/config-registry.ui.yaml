@@ -68,6 +68,7 @@ keys:
   report.scored_roles: { group: reports, order: 20, risk: medium, help: registry.help.report.scored_roles }
   report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days }
   report.opens_in: { group: reports, order: 32, risk: medium, help: registry.help.report.opens_in }
+  report.opens_for: { group: reports, order: 34, risk: medium, help: registry.help.report.opens_for }
   report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max }

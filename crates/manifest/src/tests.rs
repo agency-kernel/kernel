@@ -3827,7 +3827,11 @@ fn an_effect_follows_only_a_list_that_may_ask_for_it() {
         ),
         (
             "states_key: report.opens_in",
-            "states_key: report.scored_roles",
+            "states_key: report.opens_for",
+        ),
+        (
+            "key: report.opens_for, value: tutorial",
+            "key: report.opens_for, value: tutoral",
         ),
     ] {
         refused(OCC, from, to, "is no text_list key that may list");

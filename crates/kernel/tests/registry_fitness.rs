@@ -153,7 +153,7 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|b| b.access.as_ref())
         .flat_map(|a| a.set_by.values().map(String::as_str))
         .collect();
-    // Named by an effect of a derived state, read by the consumer through `states_key`.
+    // Named by an effect of a derived state, read by the consumer through `states_key` and `listed`.
     let effect_keys: BTreeSet<&str> = m
         .blueprints
         .iter()
@@ -166,7 +166,10 @@ fn config_keys_are_declared_and_consumed() {
             )
         })
         .flat_map(|d| &d.on_enter)
-        .filter_map(|e| e.states_key.as_deref())
+        .flat_map(|e| {
+            let listed = e.listed.as_ref().map(|l| l.key.as_str());
+            e.states_key.as_deref().into_iter().chain(listed)
+        })
         .collect();
     for k in &m.registry {
         for consumer in &k.consumers {

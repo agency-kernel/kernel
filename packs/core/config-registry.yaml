@@ -1388,6 +1388,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.report.opens_in
+  # The kinds of session that have a report.
+  - key: report.opens_for
+    owner: mod-occurrences
+    type: text_list
+    default: [tutorial, in_person_meeting]
+    allowed: [tutorial, in_person_meeting, remote_meeting]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.report.opens_for
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports
