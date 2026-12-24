@@ -8,6 +8,7 @@ compiles them out (`vite.config.ts`). The endpoint each file stands in for is in
 |---|---|---|
 | `platform-tenants.json` | `GET /v1/platform/tenants` | bo-platform-tenants |
 | `platform-operators.json` | `GET /v1/platform/operators` | on main (`crates/server/src/platform/mod.rs`): `live` |
+| `platform-audit.json` | `GET /v1/platform/audit` | on main (`crates/server/src/platform/audit.rs`): `live`; one page, the last (`next` null) |
 | `settings-explain.json` | `GET /v1/settings/explain` | on main (`crates/server/src/settings_explain.rs`): `live` |
 | (none: the draft lives in the tab) | `GET`/`PUT /v1/config/draft` | bo-config-drafts |
 

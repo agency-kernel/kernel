@@ -1,0 +1,56 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-0000000a0003",
+      "tenant": "00000000-0000-4000-8000-00000000a003",
+      "at": "2026-12-20T16:45:00Z",
+      "by_operator": true,
+      "actor": "00000000-0000-4000-8000-0000000b0001",
+      "actor_email": "ops@example.test",
+      "action": "tenant.set_status",
+      "object": "tenant",
+      "from": {
+        "suspended": false
+      },
+      "to": {
+        "suspended": true
+      },
+      "reason": "Unpaid since November",
+      "reason_generated": false
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000a0002",
+      "tenant": "00000000-0000-4000-8000-00000000a001",
+      "at": "2026-12-19T10:12:00Z",
+      "by_operator": false,
+      "actor": "00000000-0000-4000-8000-0000000c0007",
+      "actor_email": null,
+      "action": "settings.set",
+      "object": "locale.time_zone",
+      "from": "UTC",
+      "to": "Europe/Paris",
+      "reason": "Changed: locale.time_zone",
+      "reason_generated": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000a0001",
+      "tenant": "00000000-0000-4000-8000-00000000a002",
+      "at": "2026-12-18T08:30:00Z",
+      "by_operator": true,
+      "actor": "00000000-0000-4000-8000-0000000b0001",
+      "actor_email": "ops@example.test",
+      "action": "tenant.create",
+      "object": "tenant",
+      "from": null,
+      "to": {
+        "name": "Example Tutoring South",
+        "environment": "staging",
+        "admin_email": "first@example.test",
+        "settings": []
+      },
+      "reason": "New contract",
+      "reason_generated": false
+    }
+  ],
+  "next": null
+}
