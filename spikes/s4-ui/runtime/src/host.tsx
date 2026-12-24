@@ -450,4 +450,60 @@ export function signOut(w: { sessionStorage: Pick<Storage, 'removeItem'>; locati
   w.location.assign(endSession ?? start ?? w.location.pathname);
 }
 
+/** G-PCC-SIGNOUT: the query mark of the app's own signed-out page. */
+export const SIGNED_OUT = 'signed_out';
+
+/**
+ * G-PCC-SIGNOUT: the app's signed-out page, where a sign-out with no end-session URL lands: this app's path with the
+ * tenant, client and locale it showed (so the page keeps the agency's look and language) and the signed-out mark;
+ * never the roles nor the token (GA25), and no route.
+ */
+export function signedOutAddress(pathname: string, sel: Pick<Selection, 'tenant' | 'client' | 'locale'>): string {
+  const p = new URLSearchParams();
+  if (sel.tenant) p.set('tenant', sel.tenant);
+  p.set('client', sel.client);
+  p.set('locale', sel.locale);
+  p.set(SIGNED_OUT, '1');
+  return `${pathname}?${p.toString()}`;
+}
+
+/** G-PCC-SIGNOUT (rev8 #134): where the tab keeps the way back to the app for its signed-out page: the tenant and the
+ *  roles it showed. In this tab's sessionStorage only, never in the address; read for the same tenant only. */
+export const WAY_BACK_KEY = 's4.way_back';
+
+/** Keeps the way back before a sign-out (storage refused: the page then offers the address without roles). */
+export function keepWayBack(store: Pick<Storage, 'setItem'>, sel: Pick<Selection, 'tenant' | 'roles'>): void {
+  try {
+    store.setItem(WAY_BACK_KEY, JSON.stringify({ tenant: sel.tenant, roles: sel.roles }));
+  } catch {
+    // storage refused: the way back has no roles
+  }
+}
+
+/** The roles of the way back kept for `tenant` (another tenant, nothing kept, or unreadable: none). */
+export function wayBackRoles(store: Pick<Storage, 'getItem'>, tenant: string): string[] {
+  try {
+    const j = JSON.parse(store.getItem(WAY_BACK_KEY) ?? 'null');
+    return j && j.tenant === tenant && Array.isArray(j.roles) ? j.roles.filter((r: unknown) => typeof r === 'string' && r) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** G-PCC-SIGNOUT: the address the signed-out page's "Sign in again" opens: the same without the mark, with the roles
+ *  of the way back (rev8 #134: without them there is no document to open). */
+export function signInAgainAddress(pathname: string, search: string, roles: readonly string[] = []): string {
+  const p = new URLSearchParams(search);
+  p.delete(SIGNED_OUT);
+  // the roles joined by `+`, which the address carries as `%2B`: a plain `+` in a query reads as a space (rev8 #137)
+  if (roles.length) p.set('roles', roles.join('+'));
+  const q = p.toString();
+  return `${pathname}${q ? `?${q}` : ''}`;
+}
+
+/** G-PCC-SIGNOUT: whether the address is the signed-out page. */
+export function isSignedOut(search: string): boolean {
+  return new URLSearchParams(search).get(SIGNED_OUT) === '1';
+}
+
 export const Frag = Fragment;

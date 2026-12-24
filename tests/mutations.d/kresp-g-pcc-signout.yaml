@@ -1,0 +1,68 @@
+# Mutation checks of G-PCC-SIGNOUT (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md): the web
+# app's own signed-out page. Rules: docs/lessons.d/kresp-g-pcc-signout.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # Sign out with no end-session URL opens the bare path again: no tenant, a failed document, the old blank page.
+  - id: kresp-signout-lands-on-page
+    rule: kresp-g-pcc-signout-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "signOut(window, doc.nav.sign_out?.end_session, [], signedOutAddress(window.location.pathname, sel));"
+    replace: "signOut(window, doc.nav.sign_out?.end_session);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "no end-session URL opens"'
+    fails_with: "G-PCC-SIGNOUT: THE SIGNED-OUT PAGE OPENS"
+  # The signed-out address keeps the roles too: more of the signed-in selection than the page needs.
+  - id: kresp-signout-keeps-no-roles
+    rule: kresp-g-pcc-signout-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  p.set('client', sel.client);\n  p.set('locale', sel.locale);\n  p.set(SIGNED_OUT, '1');"
+    replace: "  p.set('client', sel.client);\n  p.set('locale', sel.locale);\n  p.set('roles', ((sel as { roles?: string[] }).roles ?? []).join('+'));\n  p.set(SIGNED_OUT, '1');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "no end-session URL opens"'
+    fails_with: "G-PCC-SIGNOUT: THE TENANT AND LOCALE ARE KEPT, NOTHING ELSE"
+  # The marked page signs in at once: the provider's session signs the person straight back in.
+  - id: kresp-signout-page-starts-no-signin
+    rule: kresp-g-pcc-signout-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "const boot = marked ? ({ kind: 'ready' } as const) : await signInFirst(window, settings.signIn, settings.tokenLinks);"
+    replace: "const boot = await signInFirst(window, settings.signIn, settings.tokenLinks);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "starts no sign-in"'
+    fails_with: "G-PCC-SIGNOUT: THE SIGNED-OUT PAGE STAYS WHERE THE SERVER SIGNS PEOPLE IN"
+  # An address with no tenant opens the app, which asks for a document it cannot have.
+  - id: kresp-signout-no-tenant-page
+    rule: kresp-g-pcc-signout-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "signedOut = marked || !sel.tenant || (provider && !sel.token);"
+    replace: "signedOut = marked || (provider && !sel.token);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "opens no app"'
+    fails_with: "G-PCC-SIGNOUT: NO TENANT, NO BLANK PAGE"
+  # rev8 #134: the way back loses the roles; the app it opens has no document for an empty role set.
+  - id: kresp-signout-way-back-roles
+    rule: kresp-g-pcc-signout-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  if (roles.length) p.set('roles', roles.join('+'));"
+    replace: "  if (roles.length) p.delete('roles');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "opens the app .planner"'
+    fails_with: "G-PCC-SIGNOUT: THE WAY BACK HAS THE ROLES"
+  # rev8 #134: a "Sign in again" with sign-in links only, where there is nothing to start.
+  - id: kresp-signout-button-only-with-provider
+    rule: kresp-g-pcc-signout-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "const again = provider ? signInAgainAddress("
+    replace: "const again = true ? signInAgainAddress("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "no end-session URL opens"'
+    fails_with: "G-PCC-SIGNOUT: WITH SIGN-IN LINKS, A LINE AND NO BUTTON"
+  # rev8 #137: two roles joined by a plain `+` in the way back's address read as one role with a space.
+  - id: kresp-signout-way-back-two-roles
+    rule: kresp-g-pcc-signout-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  const q = p.toString();\n  return `${pathname}${q ? `?${q}` : ''}`;"
+    replace: "  const q = p.toString().replace(/%2B/g, '+');\n  return `${pathname}${q ? `?${q}` : ''}`;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "finance"'
+    fails_with: "G-PCC-SIGNOUT: TWO ROLES STAY TWO IN THE WAY BACK"
