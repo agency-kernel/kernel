@@ -1,0 +1,127 @@
+//! A tenant's provider connections as adapters see them (ADR 037): which provider the tenant chose for a kind, its
+//! settings, its state and version, and the adapter's report of what it saw. kernel-api names no kind: kinds are
+//! declared in the core pack (`packs/core/connections.yaml`). Providers are declared by their adapter
+//! ([`ProviderDecl`]); the kernel checks every write against the declaration. Only adapters use this port.
+use std::collections::BTreeMap;
+use std::future::Future;
+
+use crate::{PortResult, Reason, RequestCtx};
+
+/// Where a connection stands (ADR 037 decision 1). Only `On` and `Failing` send to anyone; `Testing` sends only to
+/// the tenant's test recipients; `Off` sends nothing and accepts no inbound message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ConnectionState {
+    Off,
+    Testing,
+    On,
+    Failing,
+}
+
+impl ConnectionState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Testing => "testing",
+            Self::On => "on",
+            Self::Failing => "failing",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "off" => Self::Off,
+            "testing" => Self::Testing,
+            "on" => Self::On,
+            "failing" => Self::Failing,
+            _ => return None,
+        })
+    }
+}
+
+/// The type of one provider setting. `Host` is a host name or address that is tenant input (an SMTP server):
+/// private, loopback, link-local and internal addresses are refused at write (ADR 037 decision 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingType {
+    Text,
+    Int,
+    Bool,
+    Host,
+}
+
+/// A setting's value: never a secret (a secret key is refused in settings).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingValue {
+    Text(String),
+    Int(i64),
+    Bool(bool),
+}
+
+/// One setting a provider reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingDecl {
+    pub name: &'static str,
+    pub ty: SettingType,
+    pub required: bool,
+    /// It decides where a credential goes or how it travels (a host, a port, an endpoint, a TLS or authentication
+    /// mode): changing it deletes the provider's secrets (ADR 037 decision 3).
+    pub routes_credential: bool,
+    /// Changing it needs a new test (a sender address).
+    pub retest: bool,
+}
+
+/// A provider, as its adapter declares it: one kind, its settings, the secret keys it reads (registry keys
+/// `secret: true`) and the hosts it calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderDecl {
+    pub kind: &'static str,
+    pub id: &'static str,
+    pub settings: &'static [SettingDecl],
+    pub secrets: &'static [&'static str],
+    pub hosts: &'static [&'static str],
+}
+
+/// A tenant's connection for one kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connection {
+    pub kind: String,
+    pub provider: String,
+    pub state: ConnectionState,
+    /// Bumped by every change a test must prove (provider, a `retest` or `routes_credential` setting, a secret
+    /// set or replaced, back from `off`): a report names the version it is about.
+    pub version: i64,
+    pub settings: BTreeMap<String, SettingValue>,
+}
+
+/// What an adapter saw when it used a connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Succeeded,
+    /// A declared reason code, never provider text (it may echo a credential).
+    Failed(Reason),
+}
+
+/// The tenant's connections, read by adapters; the tenant is always `ctx`'s.
+pub trait Connections: Send + Sync {
+    /// The connection for `kind`; `None`: no provider is set ("not connected", nothing fails).
+    fn connection(
+        &self,
+        ctx: &RequestCtx,
+        kind: &str,
+    ) -> impl Future<Output = PortResult<Option<Connection>>> + Send;
+
+    /// Every connection of the tenant, `off` included.
+    fn connections(
+        &self,
+        ctx: &RequestCtx,
+    ) -> impl Future<Output = PortResult<Vec<Connection>>> + Send;
+
+    /// What the adapter saw on `version` of the connection for `kind`. A report on an older version changes
+    /// nothing, so a slow failure cannot mark a newer connection failing.
+    fn report(
+        &self,
+        ctx: &RequestCtx,
+        kind: &str,
+        version: i64,
+        outcome: Outcome,
+    ) -> impl Future<Output = PortResult<()>> + Send;
+}

@@ -203,6 +203,8 @@ impl Kernel {
         name: &str,
         value: &SecretValue,
     ) -> Result<SecretState, KernelError> {
+        // The connection a secret serves is written in the same order as its PUT (ADR 037, rev7 #70).
+        crate::connections::lock(&s.tx, ctx.tenant).await?;
         self.secret_write_allowed(s, ctx, name).await?;
         if value.expose().is_empty() {
             return Err(KernelError::Invalid(
@@ -257,6 +259,7 @@ impl Kernel {
         ]);
         self.trail(&s.tx, ctx, t, id, SET, None, None, Some(&inputs))
             .await?;
+        self.connection_secret_set(&s.tx, ctx, name).await?;
         let label = self.decl(name)?.1.label.clone();
         let row = self.secret_row(&s.tx, ctx.tenant, name).await?;
         Ok(Self::state(name, &label, row.as_ref()))
@@ -275,6 +278,8 @@ impl Kernel {
         ctx: &RequestCtx,
         name: &str,
     ) -> Result<bool, KernelError> {
+        // The connection a secret serves is written in the same order as its PUT (ADR 037, rev7 #70).
+        crate::connections::lock(&s.tx, ctx.tenant).await?;
         self.secret_write_allowed(s, ctx, name).await?;
         let t = self.internal(TABLE)?;
         let Some(old) = self.secret_row(&s.tx, ctx.tenant, name).await? else {
@@ -291,6 +296,36 @@ impl Kernel {
         self.trail(&s.tx, ctx, t, old.id, UNSET, None, None, Some(&inputs))
             .await?;
         Ok(true)
+    }
+
+    /// Deletes the tenant's secrets `names` in the caller's transaction, with their change rows: a credential follows
+    /// its address (ADR 037 decision 3), so a connection's write that names a provider or changes where its
+    /// credential goes drops what was stored for it. The caller has checked the settings door. The count deleted.
+    pub(crate) async fn drop_secrets_in(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+        names: &[&str],
+    ) -> Result<usize, KernelError> {
+        let t = self.internal(TABLE)?;
+        let mut n = 0;
+        for name in names {
+            let Some(old) = self.secret_row(tx, ctx.tenant, name).await? else {
+                continue;
+            };
+            tx.query(&query::delete_by_id(t, ctx.tenant, old.id)?)
+                .await?;
+            let inputs = Record::from([
+                ("key".to_string(), Value::Text(name.to_string())),
+                ("version".to_string(), Value::Int(old.version)),
+                ("from".to_string(), Value::Json(marker(true))),
+                ("to".to_string(), Value::Json(marker(false))),
+            ]);
+            self.trail(tx, ctx, t, old.id, UNSET, None, None, Some(&inputs))
+                .await?;
+            n += 1;
+        }
+        Ok(n)
     }
 
     /// The value of the tenant's secret `name`, for the adapter that sends with it, at the moment it sends (ADR 034

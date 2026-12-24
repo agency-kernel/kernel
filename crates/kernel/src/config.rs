@@ -30,6 +30,8 @@ pub(crate) struct ConfigSource {
     /// The pack's modules (gap 4): which are on is the `modules.enabled` value.
     pub(crate) modules: modules::Modules,
     pub(crate) automations: automations::Declarations,
+    /// The closed list of connection kinds (`packs/core/connections.yaml`, ADR 037).
+    pub(crate) connection_kinds: Vec<manifest::ConnectionKind>,
     /// The pack's measures (`metrics.yaml`), each with its entity's table.
     pub(crate) metrics: Vec<(String, manifest::MetricDecl)>,
     /// The table of each entity the generic list serves: what an agency's own measure may count.

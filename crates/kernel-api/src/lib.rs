@@ -749,6 +749,7 @@ impl<T: Settings> Settings for std::sync::Arc<T> {
     }
 }
 
+pub mod connections;
 pub mod secrets;
 
 /// The closed vocabulary of target dimensions (ADR 011, H10): what a config value, a screen, an overlay, a message

@@ -1,0 +1,191 @@
+# Mutation checks of area `kernel-connections` (format and rules: tests/mutations.d/README.md): the provider
+# connection store (ADR 037, crates/kernel/src/connections, c-provider-config part 1). One entry per wall: a
+# credential follows its address (create, a move, a routes_credential change), the state rules (stale reports, a
+# failure in testing, back from off, a retest setting, a new secret), the settings refusals, a provider of the kind,
+# the tenant-wide admin, a provider of one kind, private hosts, and no provider text kept.
+format: mutations/1
+mutations:
+
+  - id: connections-create-drops-secrets
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        if moved || routes {"
+    replace: "        if routes {"
+    run: cargo test -p server --all-features --test settings_connections a_credential_follows_its_address
+    fails_with: "A SECRET ENTERED BEFORE ITS CONNECTION WAS KEPT"
+    needs: [db]
+
+  - id: connections-routes-drop-secrets
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        if moved || routes {"
+    replace: "        if moved {"
+    run: cargo test -p server --all-features --test settings_connections a_credential_follows_its_address
+    fails_with: "A ROUTES_CREDENTIAL CHANGE KEPT THE SECRET"
+    needs: [db]
+
+  - id: connections-move-drops-old
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "            && let Some(was) = self.provider(&o.provider)"
+    replace: "            && let Some(was) = self.provider(\"\")"
+    run: cargo test -p server --all-features --test settings_connections a_credential_follows_its_address
+    fails_with: "A MOVE KEPT A SECRET OF THE OLD OR THE NEW PROVIDER"
+    needs: [db]
+
+  - id: connections-stale-report
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        if o.version != version {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test settings_connections a_report_moves_the_state_only_on_the_current_version
+    fails_with: "A STALE REPORT MOVED THE STATE"
+    needs: [db]
+
+  - id: connections-testing-failure-stays
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "                (o.state, Some(r))"
+    replace: "                (ConnectionState::Failing, Some(r))"
+    run: cargo test -p server --all-features --test settings_connections a_report_moves_the_state_only_on_the_current_version
+    fails_with: "A FAILURE IN TESTING LEFT TESTING"
+    needs: [db]
+
+  - id: connections-provider-text
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "    c.len() <= CODE_MAX\n"
+    replace: "    true || c.len() <= CODE_MAX\n"
+    run: cargo test -p server --all-features --test settings_connections a_report_moves_the_state_only_on_the_current_version
+    fails_with: "PROVIDER TEXT WAS KEPT AS A REASON"
+    needs: [db]
+
+  - id: connections-secret-key-in-settings
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "            if registry.iter().any(|d| &d.key == name && d.secret) {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test settings_connections an_undeclared_kind_provider_or_setting_a_secret_key_or_a_private_host_is_refused
+    fails_with: "EVERY SETTING REFUSAL AT ONCE"
+    needs: [db]
+
+  - id: connections-provider-kind
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        let Some(p) = self.provider(&put.provider).filter(|p| p.kind == kind) else {"
+    replace: "        let Some(p) = self.provider(&put.provider).filter(|_| true) else {"
+    run: cargo test -p server --all-features --test settings_connections an_undeclared_kind_provider_or_setting_a_secret_key_or_a_private_host_is_refused
+    fails_with: "A PROVIDER OF ANOTHER KIND WAS ACCEPTED"
+    needs: [db]
+
+  - id: connections-tenant-wide
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        self.require_tenant_wide(s, ctx).await?;\n        let Some(k) = self.kinds()"
+    replace: "        let Some(k) = self.kinds()"
+    run: cargo test -p server --all-features --test settings_connections every_kind_is_listed_with_its_providers_and_only_a_tenant_wide_admin_writes
+    fails_with: "A SITE ADMIN, NOT TENANT-WIDE, WROTE A CONNECTION"
+    needs: [db]
+
+  - id: connections-retest-bumps
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        let bump = moved || routes || retest || lifted;"
+    replace: "        let bump = moved || routes || lifted;"
+    run: cargo test -p server --all-features --test settings_connections a_change_a_test_must_prove_gives_a_new_version_in_testing
+    fails_with: "A RETEST SETTING KEPT THE VERSION"
+    needs: [db]
+
+  - id: connections-back-from-off-tests
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        let lifted = was_off && !off;"
+    replace: "        let lifted = false;"
+    run: cargo test -p server --all-features --test settings_connections a_change_a_test_must_prove_gives_a_new_version_in_testing
+    fails_with: "BACK FROM OFF IS NOT TESTING WITH A NEW VERSION"
+    needs: [db]
+
+  - id: connections-secret-set-bumps
+    rule: ADR037
+    file: crates/kernel/src/secrets/store.rs
+    search: "        self.connection_secret_set(&s.tx, ctx, name).await?;\n"
+    replace: "        let _ = Self::connection_secret_set;\n"
+    run: cargo test -p server --all-features --test settings_connections a_change_a_test_must_prove_gives_a_new_version_in_testing
+    fails_with: "A NEW SECRET KEPT THE VERSION"
+    needs: [db]
+
+  - id: connections-private-host
+    rule: ADR037
+    file: crates/kernel/src/connections/host.rs
+    search: "    a.is_private()\n"
+    replace: "    false\n"
+    run: cargo test -p kernel --lib connections::host::tests::private_and_internal_hosts_are_refused
+    fails_with: "PRIVATE HOST ACCEPTED"
+
+  - id: connections-one-kind
+    rule: ADR037
+    file: crates/kernel/src/connections/mod.rs
+    search: "        if !ids.insert(p.id) {"
+    replace: "        if false && !ids.insert(p.id) {"
+    run: cargo test -p kernel --lib connections::tests::a_provider_has_one_declared_kind_and_reads_only_tenant_secret_keys
+    fails_with: "A PROVIDER DECLARED FOR TWO KINDS WAS ACCEPTED"
+
+  - id: connections-report-lock
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        super::lock(tx, ctx.tenant).await?;\n        let Some(o) = self.connection_row(tx, ctx.tenant, kind).await? else {"
+    replace: "        let Some(o) = self.connection_row(tx, ctx.tenant, kind).await? else {"
+    run: cargo test -p server --all-features --test settings_connections a_report_overlapping_a_put_never_moves_the_newer_version
+    fails_with: "A STALE REPORT RAN OVER A NEWER VERSION"
+    needs: [db]
+
+  - id: connections-secret-lock
+    rule: ADR037
+    file: crates/kernel/src/secrets/store.rs
+    search: "        crate::connections::lock(&s.tx, ctx.tenant).await?;\n        self.secret_write_allowed(s, ctx, name).await?;\n        if value.expose().is_empty() {"
+    replace: "        self.secret_write_allowed(s, ctx, name).await?;\n        if value.expose().is_empty() {"
+    run: cargo test -p server --all-features --test settings_connections a_secret_set_overlapping_a_host_change_gets_its_own_version
+    fails_with: "TWO SETUPS SHARE ONE VERSION"
+    needs: [db]
+
+  - id: connections-off-stays-off
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "                ConnectionState::Off => ConnectionState::Off,"
+    replace: "                ConnectionState::Off => ConnectionState::Testing,"
+    run: cargo test -p server --all-features --test settings_connections every_change_writes_a_change_row_and_a_secret_set_while_off_stays_off
+    fails_with: "A SECRET SET WHILE OFF TURNED THE CONNECTION BACK ON"
+    needs: [db]
+
+  - id: connections-edit-door
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        if !self.settings_allowed(s, ctx, \"edit\")? {"
+    replace: "        if !self.settings_allowed(s, ctx, \"edit\")? && false {"
+    run: cargo test -p server --all-features --test settings_connections every_kind_is_listed_with_its_providers_and_only_a_tenant_wide_admin_writes
+    fails_with: "NOT REFUSED BY THE CONNECTIONS SETTINGS DOOR"
+    needs: [db]
+
+  - id: connections-numeric-name
+    rule: ADR037
+    file: crates/kernel/src/connections/host.rs
+    search: "        || numeric\n"
+    replace: "        || (numeric && false)\n"
+    run: cargo test -p kernel --lib connections::host::tests::a_name_ending_in_a_number_is_refused
+    fails_with: "SHORT OR HEX PRIVATE ADDRESS ACCEPTED"
+
+  - id: connections-carried-v4
+    rule: ADR037
+    file: crates/kernel/src/connections/host.rs
+    search: "    if let Some(v4) = v6_carried_v4(a) {"
+    replace: "    if let Some(v4) = v6_carried_v4(a).filter(|_| false) {"
+    run: cargo test -p kernel --lib connections::host::tests::a_private_address_carried_in_ipv6_is_refused
+    fails_with: "PRIVATE ADDRESS CARRIED IN IPV6 ACCEPTED"
+
+  - id: connections-shared-secret
+    rule: ADR037
+    file: crates/kernel/src/connections/mod.rs
+    search: "            if !secrets.insert(*name) {"
+    replace: "            if !secrets.insert(*name) && false {"
+    run: cargo test -p kernel --lib connections::tests::a_provider_has_one_declared_kind_and_reads_only_tenant_secret_keys
+    fails_with: "TWO PROVIDERS SHARE ONE SECRET"

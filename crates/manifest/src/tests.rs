@@ -7665,6 +7665,54 @@ fn a_create_with_child_is_a_fixed_ref_of_a_creatable_entity() {
     );
 }
 
+/// The connection kinds (ADR 037): the shipped list, and a kind declared twice or without a label is refused.
+#[test]
+fn connection_kinds_are_a_checked_closed_list() {
+    let ids: Vec<&str> = tutoring()
+        .connection_kinds
+        .iter()
+        .map(|k| k.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "email", "sms", "push", "calendar", "video", "crm", "training", "content", "ai"
+        ]
+    );
+    let with = |from: &str, to: &str| {
+        let owned: Vec<(String, String)> = tutoring_sources()
+            .files
+            .iter()
+            .map(|(p, t)| {
+                let t = if *p == crate::connections::PATH {
+                    assert!(t.contains(from), "fixture moved: {from}");
+                    t.replacen(from, to, 1)
+                } else {
+                    t.to_string()
+                };
+                (p.to_string(), t)
+            })
+            .collect();
+        Manifest::from_sources(&Sources {
+            files: owned
+                .iter()
+                .map(|(p, t)| (p.as_str(), t.as_str()))
+                .collect(),
+        })
+    };
+    let e = with("{ id: sms,", "{ id: email,").unwrap_err();
+    assert!(
+        e.to_string().contains("declared twice"),
+        "A KIND DECLARED TWICE WAS ACCEPTED: {e}"
+    );
+    let e = with(
+        "label: connection.kind.ai",
+        "label: connection.kind.nowhere",
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("no English text"), "{e}");
+}
+
 const PARTNER: &str = "packs/tutoring/blueprints/partner.yaml";
 const PARTNER_NOTES: &str = "  - { name: notes, type: text, nullable: true, label: field.partner.notes, rules: { max_len: 4000 } }\n";
 

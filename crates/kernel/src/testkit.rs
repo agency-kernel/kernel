@@ -355,6 +355,16 @@ impl TestDb {
     }
 
     /// One integer from a query run as the database owner (test checks on the schema).
+    /// Opens a transaction as the owner and runs `sql` in it (`SELECT ... FOR UPDATE`, an advisory lock), so a
+    /// test can make two kernel calls overlap; [`Held::release`] commits it.
+    pub async fn hold(&self, sql: &str) -> Held {
+        let c = self.owner().await;
+        c.batch_execute(&format!("BEGIN; {sql}"))
+            .await
+            .expect("hold");
+        Held { conn: c }
+    }
+
     pub async fn scalar(&self, sql: &str) -> i64 {
         self.owner()
             .await
@@ -520,5 +530,17 @@ impl TestDb {
                 self.name
             ))
             .await;
+    }
+}
+
+/// A transaction opened by [`TestDb::hold`].
+pub struct Held {
+    conn: tokio_postgres::Client,
+}
+
+impl Held {
+    /// Commits the transaction, releasing what it held.
+    pub async fn release(self) {
+        self.conn.batch_execute("COMMIT").await.expect("release");
     }
 }

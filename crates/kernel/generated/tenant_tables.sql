@@ -357,6 +357,23 @@ CREATE TABLE IF NOT EXISTS tenant_secrets (
 CREATE UNIQUE INDEX IF NOT EXISTS tenant_secrets_name ON tenant_secrets (tenant_id, name);
 SELECT kernel_protect('tenant_secrets');
 
+CREATE TABLE IF NOT EXISTS tenant_connections (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  kind text NOT NULL,
+  provider text NOT NULL,
+  state text NOT NULL,
+  settings jsonb NOT NULL,
+  version int8 NOT NULL,
+  proven boolean NOT NULL,
+  last_failure text,
+  changed_by uuid NOT NULL,
+  changed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS tenant_connections_kind ON tenant_connections (tenant_id, kind);
+SELECT kernel_protect('tenant_connections');
+
 CREATE TABLE IF NOT EXISTS org_units (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -1447,6 +1464,12 @@ BEGIN
     PERFORM kernel_protect(format('%I.tenant_secrets', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS tenant_secrets_name ON %I.tenant_secrets (tenant_id, name)', s);
+  IF to_regclass(format('%I.tenant_connections', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.tenant_connections (LIKE public.tenant_connections INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.tenant_connections ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.tenant_connections', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS tenant_connections_kind ON %I.tenant_connections (tenant_id, kind)', s);
   IF to_regclass(format('%I.org_units', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.org_units (LIKE public.org_units INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.org_units ADD PRIMARY KEY (tenant_id, id)', s);
@@ -1707,7 +1730,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'signup_codes', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'signup_codes', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'tenant_connections', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN
