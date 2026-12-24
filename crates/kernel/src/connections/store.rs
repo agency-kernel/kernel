@@ -373,6 +373,12 @@ impl Kernel {
             Some(o) if bump => o.version + 1,
             Some(o) => o.version,
         };
+        // Held messages never outlive what proved the connection (ADR 037 decision 1): off, or another provider,
+        // settles them in this transaction, under the tenant's connections lock.
+        if old.is_some() && ((off && !was_off) || moved) {
+            let why = if moved { "moved" } else { "off" };
+            crate::messaging::held::settle_held(&s.tx, ctx.tenant, kind, why).await?;
+        }
         let at = self.clock.now(ctx.tenant);
         let mut rec = Record::from([
             ("provider".to_string(), Value::Text(p.id.to_string())),
@@ -526,7 +532,24 @@ impl Kernel {
         outcome: Outcome,
     ) -> PortResult<()> {
         Ok(unit!(self, ctx, true, |s| {
-            self.report_in(&s.tx, ctx, kind, version, &outcome).await
+            self.report_in(&s.tx, ctx, kind, version, &outcome, false)
+                .await
+        })?)
+    }
+
+    /// The outcome of a test of version `version` of the tenant's `kind` connection (ADR 037 decision 1): like a
+    /// report, and a success also moves `testing` to `on`, which proves the connection and sends what was held
+    /// for it. Called by the test route once a provider's tester has run.
+    pub async fn connection_tested(
+        &self,
+        ctx: &RequestCtx,
+        kind: &str,
+        version: i64,
+        outcome: Outcome,
+    ) -> PortResult<()> {
+        Ok(unit!(self, ctx, true, |s| {
+            self.report_in(&s.tx, ctx, kind, version, &outcome, true)
+                .await
         })?)
     }
 
@@ -537,6 +560,7 @@ impl Kernel {
         kind: &str,
         version: i64,
         outcome: &Outcome,
+        test: bool,
     ) -> Result<(), KernelError> {
         super::lock(tx, ctx.tenant).await?;
         let Some(o) = self.connection_row(tx, ctx.tenant, kind).await? else {
@@ -551,6 +575,8 @@ impl Kernel {
                 (o.state, Some(r))
             }
             (ConnectionState::Failing, Outcome::Succeeded) => (ConnectionState::On, None),
+            // Only a test moves `testing` to `on`: a send to a test recipient proves nothing about the others.
+            (ConnectionState::Testing, Outcome::Succeeded) if test => (ConnectionState::On, None),
             _ => return Ok(()),
         };
         if let Some(r) = failure
@@ -561,13 +587,22 @@ impl Kernel {
             ));
         }
         let t = self.internal(TABLE)?;
-        let rec = Record::from([
+        let mut rec = Record::from([
             ("state".to_string(), Value::Text(state.as_str().to_string())),
             (
                 "last_failure".to_string(),
                 failure.map_or(Value::Null, |r| Value::Text(r.code.clone())),
             ),
         ]);
+        if state == ConnectionState::On {
+            // Proven: `on` since it was created, moved to this provider or lifted from `off` (ADR 037).
+            rec.insert("proven".to_string(), Value::Bool(true));
+        }
+        if o.state == ConnectionState::Testing && state == ConnectionState::On {
+            // A successful test of the current version sends what was held for it.
+            let now = self.clock.now(ctx.tenant);
+            crate::messaging::held::release_held(tx, ctx.tenant, kind, now).await?;
+        }
         tx.query(&query::update(
             t,
             ctx.tenant,
@@ -594,6 +629,50 @@ impl Kernel {
             .await?;
         }
         Ok(())
+    }
+}
+
+/// What the outbox reads of a channel's connection (ADR 037 decision 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Gate {
+    pub(crate) state: ConnectionState,
+    pub(crate) version: i64,
+    pub(crate) proven: bool,
+}
+
+impl Gate {
+    /// `on` and `failing` send to everyone: the connection has proven itself.
+    pub(crate) fn open(&self) -> bool {
+        matches!(self.state, ConnectionState::On | ConnectionState::Failing)
+    }
+}
+
+impl Kernel {
+    /// The connection that gates messaging `channel`, in the caller's transaction: `None` when the channel is not
+    /// a declared kind that sends to people, or the tenant names no provider for it (then the outbox works as
+    /// before: the deployment's adapter, capture by default).
+    pub(crate) async fn connection_gate(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        channel: &str,
+    ) -> Result<Option<Gate>, KernelError> {
+        let gated = self.config.as_ref().is_some_and(|c| {
+            c.connection_kinds
+                .iter()
+                .any(|k| k.id == channel && k.recipients)
+        });
+        if !gated {
+            return Ok(None);
+        }
+        Ok(self
+            .connection_row(tx, tenant, channel)
+            .await?
+            .map(|o| Gate {
+                state: o.state,
+                version: o.version,
+                proven: o.proven,
+            }))
     }
 }
 

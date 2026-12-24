@@ -27,6 +27,10 @@ fn v4_private(a: Ipv4Addr) -> bool {
         // Shared address space (carrier-grade NAT, RFC 6598) and "this network".
         || (x == 100 && (64..128).contains(&y))
         || x == 0
+        // IETF protocol assignments 192.0.0.0/24, benchmarking 198.18.0.0/15, reserved 240.0.0.0/4 (rev7 #93).
+        || (x == 192 && y == 0 && a.octets()[2] == 0)
+        || (x == 198 && (y == 18 || y == 19))
+        || x >= 240
 }
 
 /// The IPv4 address an IPv6 address carries: mapped `::ffff:a.b.c.d`, compatible `::a.b.c.d`, NAT64
@@ -40,7 +44,12 @@ fn v6_carried_v4(a: Ipv6Addr) -> Option<Ipv4Addr> {
     if s[..6] == [0; 6] && !a.is_loopback() && !a.is_unspecified() {
         return Some(low(s[6], s[7]));
     }
-    if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+    // NAT64: the well-known prefix, and the local-use 64:ff9b:1::/48 (RFC 8215).
+    if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] || s[..3] == [0x64, 0xff9b, 1] {
+        return Some(low(s[6], s[7]));
+    }
+    // SIIT translated `::ffff:0:a.b.c.d` (RFC 6145).
+    if s[..6] == [0, 0, 0, 0, 0xffff, 0] {
         return Some(low(s[6], s[7]));
     }
     if s[0] == 0x2002 {
@@ -54,12 +63,19 @@ fn v6_private(a: Ipv6Addr) -> bool {
     if let Some(v4) = v6_carried_v4(a) {
         return v4_private(v4);
     }
+    // Teredo 2001:0::/32: the server's IPv4 in segments 2 and 3, the client's (inverted) in the last two.
+    let s = a.segments();
+    if s[0] == 0x2001 && s[1] == 0 {
+        let v4 = |h: u16, l: u16| Ipv4Addr::new((h >> 8) as u8, h as u8, (l >> 8) as u8, l as u8);
+        return v4_private(v4(s[2], s[3])) || v4_private(v4(!s[6], !s[7]));
+    }
     a.is_loopback()
         || a.is_unspecified()
         || a.is_multicast()
-        // Unique local fc00::/7, link-local fe80::/10.
+        // Unique local fc00::/7, link-local fe80::/10, the old site-local fec0::/10.
         || (first & 0xfe00) == 0xfc00
         || (first & 0xffc0) == 0xfe80
+        || (first & 0xffc0) == 0xfec0
 }
 
 /// Whether `h` is not a public host name or address: a private, loopback, link-local or internal address, an
@@ -123,6 +139,10 @@ mod tests {
             "",
             // Kept as sent: a space or a line break is refused, never trimmed.
             " smtp.example.test",
+            // Reserved IPv4 ranges (rev7 #93).
+            "192.0.0.1",
+            "198.18.0.1",
+            "240.0.0.1",
             "smtp.example.test\r\n",
         ] {
             assert!(refused(h), "PRIVATE HOST ACCEPTED: {h}");
@@ -161,6 +181,11 @@ mod tests {
             "64:ff9b::a00:1",
             "2002:a00:1::",
             "2002:7f00:1::",
+            // rev7 #93: SIIT, local NAT64, Teredo (server 10.0.0.1), site-local.
+            "::ffff:0:a00:1",
+            "64:ff9b:1::a00:1",
+            "2001:0:a00:1::",
+            "fec0::1",
         ] {
             assert!(refused(h), "PRIVATE ADDRESS CARRIED IN IPV6 ACCEPTED: {h}");
         }

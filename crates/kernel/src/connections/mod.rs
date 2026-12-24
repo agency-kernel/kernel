@@ -7,6 +7,7 @@ mod store;
 pub use kernel_api::connections::{
     Connection, ConnectionState, Outcome, ProviderDecl, SettingDecl, SettingType, SettingValue,
 };
+pub(crate) use store::Gate;
 pub use store::{ConnectionPut, ConnectionView};
 
 use std::collections::BTreeSet;

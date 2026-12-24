@@ -47,6 +47,8 @@ registry.help.calendar.closed_days: "Jours fériés de cette unité, ajoutés à
 registry.help.command.related_max: "Le nombre maximal d'enregistrements liés qu'une règle de commande lit."
 registry.help.command.replay_key_max_length: "La plus longue clé de rejeu qu'une commande accepte."
 registry.help.command.replay_window_minutes: "Minutes pendant lesquelles une commande renvoyée avec la même clé de rejeu répond par son premier résultat au lieu de s'exécuter deux fois."
+registry.help.connections.hold_max_hours: "Combien de temps un tel message attend. Au-delà, il n'est pas envoyé, et la liste des envois dit pourquoi."
+registry.help.connections.hold_recheck_seconds: "Pendant qu'une connexion qui a déjà fonctionné est testée à nouveau, les messages aux personnes hors de la liste de test attendent. Voici à quelle fréquence ils sont relus."
 registry.help.edge.body_max_bytes: "Le plus grand corps de requête accepté, en octets. Les envois plus gros sont refusés."
 registry.help.files.max_bytes: "Le plus grand fichier qu'une fiche peut contenir, en octets. Un champ peut fixer une taille plus basse ; les fichiers plus gros sont refusés."
 registry.help.files.tenant_max_bytes: "Le plus d'octets de fichiers que l'organisation peut stocker en tout. Un envoi qui le dépasserait est refusé ; remplacer un fichier ne compte que le nouveau."

@@ -46,6 +46,8 @@ pub(crate) const INBOX_CHANNELS: ConfigKey = ConfigKey("messaging.inbox_channels
 const QUIET_START: ConfigKey = ConfigKey("messaging.quiet_hours_start");
 const QUIET_END: ConfigKey = ConfigKey("messaging.quiet_hours_end");
 const QUIET_CHANNELS: ConfigKey = ConfigKey("messaging.quiet_hours_channels");
+const HOLD_RECHECK: ConfigKey = ConfigKey("connections.hold_recheck_seconds");
+const HOLD_MAX: ConfigKey = ConfigKey("connections.hold_max_hours");
 const RATE_PER_HOUR: ConfigKey = ConfigKey("messaging.rate_limit_per_hour");
 const MAX_ATTEMPTS: ConfigKey = ConfigKey("messaging.max_attempts");
 const RETRY_BASE: ConfigKey = ConfigKey("messaging.retry_base_seconds");
@@ -130,6 +132,12 @@ impl Claimed {
             _ => serde_json::Value::Null,
         }
     }
+    fn time(&self, f: &str) -> Option<DateTime<Utc>> {
+        match self.row.get(f) {
+            Some(Value::Time(t)) => Some(*t),
+            _ => None,
+        }
+    }
     fn key(&self, tenant: TenantId) -> String {
         format!("{tenant}/{}", self.id)
     }
@@ -211,6 +219,8 @@ struct Round {
     /// The agency's zone (`tenant.time_zone`): a message's instants are written in it (local_times).
     zone: Tz,
     quiet_channels: Vec<String>,
+    hold_recheck: i64,
+    hold_max_hours: i64,
     rate: i64,
     max_attempts: i64,
     retry_base: i64,
@@ -224,6 +234,17 @@ enum Hold {
     Refuse(Reason),
     Defer(DateTime<Utc>, Reason),
     Dead(Reason),
+    /// Held for the connection read at prepare: written under the connections lock, and only if the connection
+    /// is still that one (rev1 #101), so a PUT's `settle_held` never misses it.
+    Held(DateTime<Utc>, crate::connections::Gate),
+}
+
+/// The connection read again is the one a row was prepared against: same version, same state (`on` and
+/// `failing` count as one: both send).
+fn same_gate(was: crate::connections::Gate, now: Option<crate::connections::Gate>) -> bool {
+    now.is_some_and(|n| {
+        n.version == was.version && (n.state == was.state || (n.open() && was.open()))
+    })
 }
 
 struct Prepared {
@@ -231,6 +252,8 @@ struct Prepared {
     adapter: Arc<dyn Channels>,
     route: Route,
     mode: ChannelMode,
+    /// The channel's connection as prepare saw it; reserve checks it again under the connections lock.
+    gate: Option<crate::connections::Gate>,
 }
 
 enum Reserve {
@@ -375,6 +398,8 @@ impl Dispatcher {
             quiet: start.zip(end).map(|(s, e)| (s, e, tz)),
             zone: tz,
             quiet_channels: text_list(&k.k_setting(&ctx, QUIET_CHANNELS).await?),
+            hold_recheck: settings::int(k, &ctx, HOLD_RECHECK).await?,
+            hold_max_hours: settings::int(k, &ctx, HOLD_MAX).await?,
             rate: settings::int(k, &ctx, RATE_PER_HOUR).await?,
             max_attempts: settings::int(k, &ctx, MAX_ATTEMPTS).await?,
             retry_base: settings::int(k, &ctx, RETRY_BASE).await?,
@@ -485,8 +510,10 @@ impl Dispatcher {
             .await;
         // and their own time zone (k-reader-time-zone), so the message also gives their time
         let own_zone = k.party_zone(&tx, tenant, decl.zone.as_ref(), reached).await;
+        let gate = k.connection_gate(&tx, tenant, &channel).await;
         let _ = tx.commit().await;
         let locale = locale?;
+        let gate = gate?;
         let own_zone = own_zone?;
         // Judged now, on the person reached: a right lost since the message was queued counts, and a guardian is held
         // to their own access.
@@ -528,6 +555,29 @@ impl Dispatcher {
             (Route::Adapter, Some(a)) => (a.clone(), a.mode()),
             _ => (self.capture.clone(), ChannelMode::Capture),
         };
+
+        // The channel's connection (ADR 037 decision 1). `off` sends nothing. `testing` sends to the test
+        // recipients only; anyone else's message is held when the connection has proven itself (pending with
+        // `connection.held`, until a successful test, `off`, a move or the hold's end), and refused otherwise,
+        // never sent later.
+        if let Some(g) = gate.filter(|g| !g.open()) {
+            use super::held::NOT_ON;
+            let not_on = |why: &str| Ok(Err(Hold::Refuse(Reason::new(NOT_ON).with("why", why))));
+            if g.state == crate::connections::ConnectionState::Off {
+                return not_on("off");
+            }
+            if !allow_listed {
+                if !g.proven {
+                    return not_on("untested");
+                }
+                let since = c.time("created_at").unwrap_or(r.now);
+                if r.now - since >= TimeDelta::hours(r.hold_max_hours) {
+                    return not_on("expired");
+                }
+                let until = r.now + TimeDelta::seconds(r.hold_recheck);
+                return Ok(Err(Hold::Held(until, g)));
+            }
+        }
 
         // Quiet hours, from config, in the tenant's zone.
         if r.quiet_channels.contains(&channel)
@@ -593,6 +643,7 @@ impl Dispatcher {
             adapter,
             route,
             mode,
+            gate,
         }))
     }
 
@@ -610,6 +661,29 @@ impl Dispatcher {
         let k = &*self.kernel;
         let tx = k.begin(tenant, true).await?;
         let res = async {
+            // The connection again, under the lock its PUT takes (#91): a row prepared before the admin set
+            // `off`, moved the provider or changed the version goes back to the queue and meets the gate again.
+            if let Some(g) = p.gate {
+                crate::connections::lock(&tx, tenant).await?;
+                let now = k.connection_gate(&tx, tenant, &p.msg.channel).await?;
+                if !same_gate(g, now) {
+                    let reason = Reason::new("connection.changed");
+                    let rel = Release {
+                        state: OUTBOX.ready,
+                        next_at: r.now,
+                        reason: Some(&reason),
+                        give_back: true,
+                    };
+                    let ours =
+                        Kernel::lease_release_in(&tx, &OUTBOX, tenant, c.id, self.owner, rel)
+                            .await?;
+                    return Ok(if ours {
+                        Reserve::Deferred
+                    } else {
+                        Reserve::Lost
+                    });
+                }
+            }
             let mut b = Binder::new(tenant);
             b.bind(Param::Uuid(p.msg.to));
             b.bind(Param::Text(p.msg.channel.clone()));
@@ -773,10 +847,14 @@ impl Dispatcher {
         h: Hold,
         now: DateTime<Utc>,
     ) -> Result<Outcome, KernelError> {
+        if let Hold::Held(until, g) = h {
+            return self.hold_for_connection(tenant, c, until, g, now).await;
+        }
         let (state, next_at, reason, give_back, outcome) = match &h {
             Hold::Refuse(r) => ("refused", now, r, false, Outcome::Refused),
             Hold::Dead(r) => ("dead", now, r, false, Outcome::Dead),
             Hold::Defer(until, r) => ("pending", *until, r, true, Outcome::Deferred),
+            Hold::Held(..) => unreachable!("written by hold_for_connection"),
         };
         let rel = Release {
             state,
@@ -785,6 +863,46 @@ impl Dispatcher {
             give_back,
         };
         self.mark(&OUTBOX, tenant, c, rel, outcome).await
+    }
+
+    /// Writes a hold for the connection under the lock its PUT takes. A connection that changed since prepare
+    /// (a PUT set `off` or moved the provider, and its `settle_held` already ran) puts the row back to meet the
+    /// gate again, instead of leaving a held row that PUT never settled.
+    async fn hold_for_connection(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        until: DateTime<Utc>,
+        g: crate::connections::Gate,
+        now: DateTime<Utc>,
+    ) -> Result<Outcome, KernelError> {
+        let k = &*self.kernel;
+        let tx = k.begin(tenant, true).await?;
+        let res = async {
+            crate::connections::lock(&tx, tenant).await?;
+            let channel = c.text("channel");
+            let still = same_gate(g, k.connection_gate(&tx, tenant, &channel).await?);
+            let (next_at, reason) = if still {
+                (until, Reason::new(super::held::HELD))
+            } else {
+                (now, Reason::new("connection.changed"))
+            };
+            let rel = Release {
+                state: OUTBOX.ready,
+                next_at,
+                reason: Some(&reason),
+                give_back: true,
+            };
+            let ours =
+                Kernel::lease_release_in(&tx, &OUTBOX, tenant, c.id, self.owner, rel).await?;
+            Ok(if ours {
+                Outcome::Deferred
+            } else {
+                Outcome::LostLease
+            })
+        }
+        .await;
+        Kernel::end(tx, res).await
     }
 
     /// Prepare and reserve; `Err(outcome)` when the row is settled without a send.

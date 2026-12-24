@@ -7,6 +7,7 @@ mod catalogue;
 mod cedar_property;
 mod codes;
 mod commands;
+mod connection_gate;
 mod diagnostics;
 mod files;
 mod filters;

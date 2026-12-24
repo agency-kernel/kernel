@@ -403,6 +403,11 @@ reasons:
   - { code: connection.missing_setting, status: 422, params: [setting] }
   - { code: connection.undeclared_reason, status: 422, params: [code] }
   - { code: connection.bad_provider, status: 500, params: [provider, why] }
+  # The outbox behind a connection (ADR 037 decision 1): held while a proven connection is tested, refused when
+  # it is off, untested or the hold ended (`why`: off, untested, expired, moved), put back when it changed.
+  - { code: connection.held, status: 409, params: [] }
+  - { code: connection.not_on, status: 409, params: [why] }
+  - { code: connection.changed, status: 409, params: [] }
   # Pack upgrade dry run (bo-packs-versions): what a candidate pack would do to one tenant's stored changes. `level`
   # is tenant, unit (with `unit`) or unpublished (the open draft); `cause` names the check the candidate fails.
   - { code: upgrade.key_removed, status: 422, params: [key, level, unit] }

@@ -12,6 +12,7 @@
 //!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
 //!   provider, once in effect).
 mod dispatch;
+pub(crate) mod held;
 pub(crate) mod links;
 mod names;
 pub(crate) mod policy;
@@ -40,6 +41,7 @@ pub(crate) const CONTACT_POINTS: &str = "contact_points";
 pub(crate) fn static_sql() -> Vec<&'static str> {
     let mut v = dispatch::static_sql();
     v.extend(recipients::static_sql());
+    v.extend(held::static_sql());
     v.extend(recipient_sets::static_sql());
     v
 }

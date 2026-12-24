@@ -47,6 +47,8 @@ registry.help.calendar.closed_days: "Holidays of this unit, added to those it in
 registry.help.command.related_max: "The most related records a command rule reads."
 registry.help.command.replay_key_max_length: "The longest replay key a command accepts."
 registry.help.command.replay_window_minutes: "Minutes a command sent again with the same replay key answers with its first result instead of running twice."
+registry.help.connections.hold_max_hours: "How long such a message waits. Past this, it is not sent, and the delivery list says why."
+registry.help.connections.hold_recheck_seconds: "While a connection that has worked before is being tested again, messages to people outside the test list wait. This is how often they are looked at again."
 registry.help.edge.body_max_bytes: "The largest request body accepted, in bytes. Larger uploads are refused."
 registry.help.files.max_bytes: "The largest file a record may hold, in bytes. A field can set a lower size; larger files are refused."
 registry.help.files.tenant_max_bytes: "The most bytes of files the organisation may store in all. An upload that would go past it is refused; replacing a file counts only the new one."

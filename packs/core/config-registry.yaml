@@ -1029,6 +1029,26 @@ keys:
     min: 256
     max: 65536
     label: config.secrets.value_max_bytes
+  # ADR 037 decision 1: a message held while its proven connection is in `testing` (reason connection.held) is
+  # looked at again this often, and settles refused (connection.not_on) once this old.
+  - key: connections.hold_recheck_seconds
+    owner: kernel
+    type: int
+    default: 300
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 60
+    max: 3600
+    label: config.connections.hold_recheck_seconds
+  - key: connections.hold_max_hours
+    owner: kernel
+    type: int
+    default: 48
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 168
+    label: config.connections.hold_max_hours
   # Read when a pack loads, before any platform value: a pack is the only level.
   - key: forms.expression_max_length
     owner: kernel

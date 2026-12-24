@@ -121,6 +121,8 @@ keys:
   ai.request_max_bytes: { group: ai, order: 40, risk: medium, help: registry.help.ai.request_max_bytes }
   ai.simulator_key: { group: ai, order: 50, risk: low, help: registry.help.ai.simulator_key }
   secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes }
+  connections.hold_recheck_seconds: { group: messaging, order: 120, risk: low, help: registry.help.connections.hold_recheck_seconds }
+  connections.hold_max_hours: { group: messaging, order: 130, risk: medium, help: registry.help.connections.hold_max_hours }
   api.page_size_max: { group: lists, order: 10, risk: low, help: registry.help.api.page_size_max }
   records.export_max_rows: { group: lists, order: 20, risk: medium, help: registry.help.records.export_max_rows }
   records.membership_children_max: { group: lists, order: 30, risk: low, help: registry.help.records.membership_children_max }

@@ -189,3 +189,77 @@ mutations:
     replace: "            if !secrets.insert(*name) && false {"
     run: cargo test -p kernel --lib connections::tests::a_provider_has_one_declared_kind_and_reads_only_tenant_secret_keys
     fails_with: "TWO PROVIDERS SHARE ONE SECRET"
+
+  # Part 2 (bok/connections-2): the outbox behind the connection, one mutation per wall (#91 d).
+  - id: connections-testing-allow-list
+    rule: ADR037
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "            if !allow_listed {"
+    replace: "            if false {"
+    run: cargo test -p kernel --lib tests::connection_gate::a_new_connection_in_testing_sends_to_test_recipients_only_and_never_later
+    fails_with: "A CONNECTION IN TESTING SENT TO SOMEONE OUTSIDE THE TEST LIST"
+    needs: [db]
+
+  - id: connections-unproven-never-later
+    rule: ADR037
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "                if !g.proven {"
+    replace: "                if false {"
+    run: cargo test -p kernel --lib tests::connection_gate::a_new_connection_in_testing_sends_to_test_recipients_only_and_never_later
+    fails_with: "OR AN UNTESTED ONE HELD IT FOR LATER"
+    needs: [db]
+
+  - id: connections-hold-expiry
+    rule: ADR037
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "                if r.now - since >= TimeDelta::hours(r.hold_max_hours) {"
+    replace: "                if false && r.now - since >= TimeDelta::hours(r.hold_max_hours) {"
+    run: cargo test -p kernel --lib tests::connection_gate::a_proven_connection_holds_messages_until_a_test_and_settles_them_at_off_or_expiry
+    fails_with: "A HELD MESSAGE OUTLIVED ITS HOLD"
+    needs: [db]
+
+  - id: connections-off-settles-held
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        if old.is_some() && ((off && !was_off) || moved) {"
+    replace: "        if old.is_some() && moved {"
+    run: cargo test -p kernel --lib tests::connection_gate::a_proven_connection_holds_messages_until_a_test_and_settles_them_at_off_or_expiry
+    fails_with: "SETTING OFF LEFT A HELD MESSAGE TO SEND LATER"
+    needs: [db]
+
+  - id: connections-move-settles-held
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "        if old.is_some() && ((off && !was_off) || moved) {"
+    replace: "        if old.is_some() && (off && !was_off) {"
+    run: cargo test -p kernel --lib tests::connection_gate::moving_to_another_provider_settles_held_messages
+    fails_with: "A MOVE TO ANOTHER PROVIDER LEFT A HELD MESSAGE TO SEND LATER"
+    needs: [db]
+
+  - id: connections-test-releases-held
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "            crate::messaging::held::release_held(tx, ctx.tenant, kind, now).await?;"
+    replace: "            let _ = now;"
+    run: cargo test -p kernel --lib tests::connection_gate::a_proven_connection_holds_messages_until_a_test_and_settles_them_at_off_or_expiry
+    fails_with: "A SUCCESSFUL TEST DID NOT SEND THE HELD MESSAGE"
+    needs: [db]
+
+  - id: connections-reserve-recheck
+    rule: ADR037
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "            if let Some(g) = p.gate {"
+    replace: "            if let Some(g) = p.gate.filter(|_| false) {"
+    run: cargo test -p kernel --lib tests::connection_gate::a_message_prepared_before_off_is_not_sent_after_it
+    fails_with: "A MESSAGE PREPARED BEFORE OFF WAS SENT AFTER IT"
+    needs: [db]
+
+
+  - id: connections-hold-under-lock
+    rule: ADR037
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "            let (next_at, reason) = if still {"
+    replace: "            let (next_at, reason) = if still || true {"
+    run: cargo test -p kernel --lib tests::connection_gate::a_hold_decided_before_a_move_is_not_written_after_it
+    fails_with: "A HOLD DECIDED BEFORE A MOVE WAS WRITTEN AFTER IT"
+    needs: [db]
