@@ -906,6 +906,7 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_beneficiary",
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
+            "automation.report_nudge/v4.tell_provider",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();

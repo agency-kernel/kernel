@@ -70,6 +70,8 @@ fields:
   - { name: absence_reason, type: text, nullable: true, label: field.occurrence.absence_reason, rules: { options: [illness, family, technical, forgot, other] } }
   - { name: justified_at, type: timestamp, nullable: true, label: field.occurrence.justified_at }
   - { name: rejustify_allowed, type: bool, default: false, label: field.occurrence.rejustify_allowed }
+  # Set when its report opens (null: none was): its tutor is asked for a report only where there is one.
+  - { name: has_report, type: bool, nullable: true, label: field.occurrence.has_report }
 read_model:
   labels:
     - { name: theme_label, of: theme_id, label: field.occurrence.theme_label }

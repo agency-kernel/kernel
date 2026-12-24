@@ -364,3 +364,19 @@ automations:
           template: message.report.write_now
           purpose: session_updates
           payload: { title: title }
+  # Asked when the report opens, whatever state opened it: once, however often the session is settled again, and never
+  # where none opens (a remote meeting).
+  - id: report_nudge
+    version: 4
+    label: automation.report_nudge
+    run_as: reminders
+    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }
+    when: "record.has_report == true"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.report.write_now
+          purpose: session_updates
+          payload: { title: title }

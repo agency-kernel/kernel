@@ -311,6 +311,69 @@ async fn attendance_recorded_after_the_end_corrects_the_outcome() {
     );
 }
 
+/// The tutor is asked once, when the report opens, though the attendance of either is recorded and corrected after it.
+#[tokio::test]
+async fn a_tutor_is_asked_once_whoever_is_recorded_absent() {
+    let Some(w) = world().await else { return };
+    let s = w.session(json!({})).await;
+    let child = w.enrol(s, w.child, "beneficiary").await;
+    let tutor = w.enrol(s, w.tutor, "provider").await;
+    w.at(AFTER).await;
+    for (who, value, outcome) in [
+        (child, "present", "done"),
+        (tutor, "absent_unexcused", "provider_absent"),
+        (child, "absent_unexcused", "missed"),
+        (child, "present", "provider_absent"),
+        (tutor, "present", "done"),
+    ] {
+        w.attendance(who, value).await;
+        w.run().await;
+        assert_eq!(w.state(s).await, outcome, "{value}");
+        let j = w.ok("GET", "/test/messages", None).await;
+        let of = |m: &&J| m["template"] == json!("message.report.write_now");
+        let n = j["items"].as_array().unwrap().iter().filter(of).count();
+        assert_eq!(n, 1, "ASKED ONCE, then {outcome}");
+    }
+}
+
+/// The tutor is asked for a report only where one opened: a remote meeting has none, so nobody is asked for it.
+#[tokio::test]
+async fn a_tutor_is_asked_only_for_a_report_that_opened() {
+    let Some(w) = world().await else { return };
+    for (day, kind, mode, reports, asked) in [
+        ("05", "tutorial", "in_person", 1, 1),
+        ("06", "meeting", "remote", 0, 1),
+        ("07", "meeting", "in_person", 1, 2),
+    ] {
+        let mut b = json!({ "kind": kind, "delivery_mode": mode,
+            "starts_at": format!("2027-01-{day}T16:00:00Z"), "ends_at": format!("2027-01-{day}T17:00:00Z") });
+        if kind == "meeting" {
+            b["meeting_type"] = json!("information");
+        }
+        let s = w.session_of_new_people(b).await;
+        let p = w.enrol(s, Uuid::new_v4(), "beneficiary").await;
+        w.db.exec(&format!(
+            "UPDATE participations SET joined_at = '2027-01-{day}T16:05:00Z', attendance = {} WHERE id = '{p}'",
+            if mode == "remote" { "NULL" } else { "'present'" }
+        ))
+        .await;
+        w.at(&format!("2027-01-{day}T20:00:00Z")).await;
+        assert_eq!(w.state(s).await, "done", "the {mode} {kind} is held");
+        assert_eq!(
+            w.reports(s).await,
+            reports,
+            "the reports of a {mode} {kind}"
+        );
+        let j = w.ok("GET", "/test/messages", None).await;
+        let of = |m: &&J| m["template"] == json!("message.report.write_now");
+        let n = j["items"].as_array().unwrap().iter().filter(of).count();
+        assert_eq!(
+            n, asked,
+            "ASKED ONLY FOR A REPORT THAT OPENED: {mode} {kind}"
+        );
+    }
+}
+
 /// A group session follows its children: one settled again after a late attendance settles its group again.
 #[tokio::test]
 async fn a_group_follows_a_child_corrected_after_the_end() {

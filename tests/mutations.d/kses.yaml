@@ -222,8 +222,8 @@ mutations:
   - id: settled-again-asks-once
     rule: sout-1
     file: packs/tutoring/automations.yaml
-    search: " && !(has(event.from) && event.from in ['done', 'beneficiary_absent'])"
-    replace: "  "
+    search: "    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }\n    when: \"record.has_report == true\"\n"
+    replace: "    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent, provider_absent] } }\n    when: \"record.has_report == true\"\n"
     run: cargo test -p server --all-features --test session_outcome attendance_recorded_after_the_end_corrects_the_outcome
     fails_with: "the tutor is asked for the report once"
     needs: [db]

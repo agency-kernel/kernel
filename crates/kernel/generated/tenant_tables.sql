@@ -484,6 +484,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   absence_reason text CHECK (absence_reason IN ('illness', 'family', 'technical', 'forgot', 'other')),
   justified_at timestamptz,
   rejustify_allowed boolean NOT NULL DEFAULT false,
+  has_report boolean,
   theme_label text,
   event_type_label text,
   activity_label text,

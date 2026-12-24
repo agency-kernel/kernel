@@ -707,6 +707,7 @@ field.occurrence.staff_unit_cost: "Staff cost per full-time equivalent"
 field.occurrence.budget_total: "Total budget"
 field.occurrence.expected_count: "Expected participants"
 field.occurrence.head_count: "Participants"
+field.occurrence.has_report: "Report opened"
 option.series.delivery_mode.in_person: "In person"
 option.series.delivery_mode.remote: "Remote"
 # ---- end: occurrence back-office fields ----
