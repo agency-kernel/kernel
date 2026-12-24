@@ -155,6 +155,7 @@ registry.help.report.sections_read_max: "Le nombre maximal de participations lue
 registry.help.series.closed_day_policy: "Si les séries sautent les jours fermés ou y placent quand même des séances."
 registry.help.occurrence.entry_back_days: "Combien de jours en arrière le personnel peut saisir une séance déjà passée. Plafonné par la valeur de la plateforme."
 registry.help.occurrence.room_seats_policy: "Si une séance avec plus de personnes que de places dans sa salle est refusée, ou seulement signalée avant l'enregistrement."
+registry.help.occurrence.provider_adds_people: "Si le tuteur d'une séance en présentiel peut y ajouter lui-même des personnes."
 registry.help.series.extend_max_pairs: "Combien de binômes le personnel peut prolonger en une fois. Plafonné par la valeur de la plateforme."
 registry.help.series.group_kinds: "Types de séance qui contiennent des séances enfants. Modifier la série déplace aussi leurs enfants."
 registry.help.series.max_occurrences: "Le nombre maximal de séances qu'une série peut créer. Une série plus longue est refusée, pour qu'une erreur de dates ne remplisse pas le calendrier."
@@ -185,3 +186,5 @@ registry.help.diagnostics.reports_per_day: "Le nombre maximal de rapports de pla
 registry.help.diagnostics.retention_days: "Combien de temps les rapports de plantage et d'appel échoué sont gardés avant d'être supprimés. Une agence ne peut que raccourcir la durée de la plateforme."
 registry.help.diagnostics.message_max_chars: "Le plus long message d'un rapport de plantage ou d'appel échoué qui est gardé ; un plus long est coupé, pas refusé."
 registry.help.diagnostics.stack_max_chars: "La plus longue pile d'un rapport de plantage qui est gardée ; une plus longue est coupée, pas refusée."
+registry.help.prefs.kept: "Les choix qu'une personne retrouve sur chaque appareil où elle se connecte, comme clair ou sombre et liste ou cartes. Un choix retiré ici n'est plus gardé ni servi."
+registry.help.prefs.max_bytes: "Le nombre maximal d'octets que les choix gardés d'une personne occupent ensemble."

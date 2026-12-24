@@ -11,7 +11,8 @@ use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use kernel::Kernel;
 use kernel_api::{
-    Clock, ConfigKey, PortError, Reason, Record, RecordId, Records, Uuid, Value, Write, settings,
+    Clock, ConfigKey, ListQuery, Op, PortError, Reason, Record, RecordId, Records, RequestCtx,
+    Uuid, Value, Write, settings,
 };
 use mod_occurrences::periods::{NewPeriod, Period};
 use mod_occurrences::recurrence;
@@ -556,6 +557,17 @@ async fn create_occurrence(
 pub struct ParticipantBody {
     party_id: Uuid,
     role: String,
+    /// `this` session (the default), or this one and the `following` ones of its series.
+    #[serde(default)]
+    scope: AddScope,
+}
+
+#[derive(Deserialize, Default, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum AddScope {
+    #[default]
+    This,
+    Following,
 }
 
 /// G57: adds a party with a role to one session (the scheduling module's `participants`). The session is read under the
@@ -575,22 +587,53 @@ async fn add_participant(
     let id = id(&i)?;
     let module = occurrences(&s).with_run(run);
     module.detail(&c, id).await?;
-    let known = s.kernel.visible_members(&c, &[b.party_id]).await?;
-    if !known.contains(&b.party_id) {
+    if !s
+        .kernel
+        .visible_members(&c, &[b.party_id])
+        .await?
+        .contains(&b.party_id)
+        && !reads_learner(&s, &c, b.party_id).await?
+    {
         return Err(bad("occurrence.participant_not_a_member", "party_id"));
     }
-    let r = module.add_participant(&c, id, b.party_id, &b.role).await?;
-    let j = json!({
-        "id": r.get("id").and_then(|v| if let Value::Uuid(u) = v { Some(*u) } else { None }),
-        "occurrence_id": id.0, "party_id": b.party_id, "role": b.role,
-    });
+    let following = b.scope == AddScope::Following;
+    let rows = module
+        .add_participant(&c, id, b.party_id, &b.role, following)
+        .await?;
+    let first = rows.first().map(participant_json).unwrap_or(J::Null);
     Ok(match run {
         Run::Preview => (
             StatusCode::OK,
-            Json(json!({ "dry_run": true, "record": j })),
+            Json(json!({ "dry_run": true, "record": first, "sessions": rows.len() })),
         ),
-        Run::Commit => (StatusCode::CREATED, Json(j)),
+        Run::Commit => {
+            let mut j = first;
+            j["sessions"] = json!(rows.len());
+            (StatusCode::CREATED, Json(j))
+        }
     })
+}
+
+/// Whether the caller reads the learner record of `person`: a provider reads those of their active pairs, and no
+/// membership but their own.
+async fn reads_learner(s: &Shared, c: &RequestCtx, person: Uuid) -> Result<bool, Problem> {
+    let q = ListQuery::default()
+        .filter("person_id", Op::Eq, Value::Uuid(person))
+        .limit(1);
+    Ok(!s.kernel.list(c, "learners", q).await?.is_empty())
+}
+
+fn participant_json(r: &Record) -> J {
+    let uuid = |f: &str| match r.get(f) {
+        Some(Value::Uuid(u)) => json!(u),
+        _ => J::Null,
+    };
+    let text = |f: &str| match r.get(f) {
+        Some(Value::Text(t)) => json!(t),
+        _ => J::Null,
+    };
+    json!({ "id": uuid("id"), "occurrence_id": uuid("occurrence_id"), "party_id": uuid("party_id"),
+        "role": text("role") })
 }
 
 #[derive(Deserialize)]

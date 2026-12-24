@@ -565,6 +565,20 @@ mutations:
     replace: "    let s = std::borrow::Cow::<str>::Owned(s.into_owned());\n"
     run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
     fails_with: "DIAGNOSTICS: QUOTED TEXT IS SCRUBBED"
+  - id: kmob-diag-scrub-low-quote
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: '["“«„‹‘`].*$'
+    replace: '["“«‹‘`].*$'
+    run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
+    fails_with: "DIAGNOSTICS: QUOTED TEXT IS SCRUBBED: unclosed „Ada Lovelace"
+  - id: kmob-diag-day-lock
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "    \"SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/client_diagnostics', 0))\";"
+    replace: "    \"SELECT $1::uuid\";"
+    run: cargo test -p kernel --all-features --lib parallel_reports_keep_no_more_than_the_day_allows
+    fails_with: "DIAGNOSTICS: PARALLEL REPORTS PASS THE DAY'S CAP"
   - id: kmob-diag-scrub-uuid
     rule: kmob-17
     file: crates/kernel/src/diagnostics.rs

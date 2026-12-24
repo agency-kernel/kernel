@@ -64,6 +64,12 @@ fn what_may_name_a_person_is_scrubbed() {
             "Unexpected token [x], [x]... is not valid JSON",
         ),
         ("said “Ada” and «Lovelace»", "said [x]"),
+        ("‘Ada’ left", "[x] left"),
+        ("‹Ada› left", "[x] left"),
+        ("„Ada“ left", "[x] left"),
+        ("unclosed „Ada Lovelace", "unclosed [x]"),
+        // `’` alone is the French apostrophe: it opens nothing
+        ("l’adresse n’existe pas", "l’adresse n’existe pas"),
         ("unclosed \"Ada Lovelace", "unclosed [x]"),
         ("unclosed 'Ada Lovelace", "unclosed [x]"),
         ("name 'O'Brien' refused", "name [x] refused"),
@@ -194,7 +200,7 @@ fn a_long_message_or_stack_is_cut_not_refused() {
 struct World {
     _db: TestDb,
     admin: Client,
-    k: Kernel,
+    k: Arc<Kernel>,
     a: TenantFx,
     b: TenantFx,
 }
@@ -229,7 +235,7 @@ async fn world_under(platform: &[(&str, J)], policies: AccessEngine) -> Option<W
     Some(World {
         _db: db,
         admin,
-        k,
+        k: Arc::new(k),
         a,
         b,
     })
@@ -477,6 +483,36 @@ async fn a_pack_that_lets_nobody_send_keeps_nothing() {
     assert!(
         w.kept(w.a.id).await.is_empty(),
         "DIAGNOSTICS: SENT WITHOUT THE PACK'S GRANT"
+    );
+}
+
+#[tokio::test]
+async fn parallel_reports_keep_no_more_than_the_day_allows() {
+    let Some(w) = world(&[("diagnostics.reports_per_day", json!(10))]).await else {
+        return;
+    };
+    let tasks: Vec<_> = (0..30)
+        .map(|_| {
+            let k = w.k.clone();
+            let c = ctx(w.a.id, w.a.tutors[0]);
+            tokio::spawn(async move {
+                k.record_diagnostic(&c, &crash("at once"))
+                    .await
+                    .map_err(code)
+            })
+        })
+        .collect();
+    let mut kept = 0;
+    for t in tasks {
+        if t.await.unwrap() == Ok(true) {
+            kept += 1;
+        }
+    }
+    assert_eq!(kept, 10, "DIAGNOSTICS: PARALLEL REPORTS PASS THE DAY'S CAP");
+    assert_eq!(
+        w.kept(w.a.id).await.len(),
+        10,
+        "DIAGNOSTICS: PARALLEL REPORTS PASS THE DAY'S CAP"
     );
 }
 

@@ -114,8 +114,8 @@ routes:
       - { name: budget_other, type: int, field: budget_other, only_if: { scope: [this] } }
       - { name: staff_fte, type: int, field: staff_fte, only_if: { scope: [this] } }
       - { name: staff_unit_cost, type: int, field: staff_unit_cost, only_if: { scope: [this] } }
-  # G57: one more participant on a session still planned (a party the writer sees, as an organiser or a role of the
-  # blueprint's participants).
+  # G57: one more participant on a session, or on it and the planned ones after it in its series (a party the writer
+  # sees, as an organiser or a role of the blueprint's participants).
   - method: POST
     path: "/v1/occurrences/{id}/participants"
     action: edit
@@ -126,6 +126,7 @@ routes:
     input:
       - { name: party_id, type: ref, required: true }
       - { name: role, type: choice, required: true, options: [organiser, provider, beneficiary] }
+      - { name: scope, type: choice, options: [this, following] }
   - { method: GET, path: "/v1/occurrences/{id}/report", action: view, entity: report, id_of: occurrence, kind: detail }
   - { method: GET, path: "/v1/series", action: view, entity: series, kind: list }
   - method: POST
@@ -466,6 +467,11 @@ kernel:
   - { method: POST, path: "/v1/inbox/read-all", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }
+# k-user-prefs: the signed-in person's own preferences (`crates/server/src/prefs.rs`, `kernel::user_prefs`): `Prefs` is
+# the caller's own (owner = principal), view to read, edit to change. `crates/server/tests/user_prefs.rs` probes these
+# for another person of the tenant and another tenant.
+  - { method: GET, path: "/v1/me/prefs", action: view, resource: Prefs, kind: detail }
+  - { method: PUT, path: "/v1/me/prefs", action: edit, resource: Prefs, kind: write, probe_body: { scheme: dark } }
 # bo-platform (lane BO-P, ADR 029): the platform operator's routes (`crates/server/src/platform/`), under /v1/platform/
 # only, for operator tokens only (their own audience). The action is checked on a platform area of the operators' own
 # Cedar schema (`crates/kernel/src/platform/operators.cedarschema`), never on a pack entity.

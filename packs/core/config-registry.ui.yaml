@@ -57,6 +57,7 @@ keys:
   series.retro_edit_days: { group: sessions, order: 70, risk: medium, help: registry.help.series.retro_edit_days }
   occurrence.entry_back_days: { group: sessions, order: 72, risk: medium, help: registry.help.occurrence.entry_back_days }
   occurrence.room_seats_policy: { group: sessions, order: 73, risk: medium, help: registry.help.occurrence.room_seats_policy }
+  occurrence.provider_adds_people: { group: sessions, order: 74, risk: medium, help: registry.help.occurrence.provider_adds_people }
   series.extend_max_pairs: { group: sessions, order: 75, risk: low, help: registry.help.series.extend_max_pairs }
   occurrence.justify_window_minutes: { group: sessions, order: 78, risk: medium, help: registry.help.occurrence.justify_window_minutes }
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds }
@@ -134,6 +135,8 @@ keys:
   records.filter_max_value_length: { group: lists, order: 80, risk: low, help: registry.help.records.filter_max_value_length }
   views.name_max_length: { group: lists, order: 90, risk: low, help: registry.help.views.name_max_length }
   views.read_max: { group: lists, order: 100, risk: low, help: registry.help.views.read_max }
+  prefs.kept: { group: lists, order: 102, risk: low, help: registry.help.prefs.kept }
+  prefs.max_bytes: { group: lists, order: 104, risk: low, help: registry.help.prefs.max_bytes }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max }
   series.read_max_occurrences: { group: lists, order: 120, risk: low, help: registry.help.series.read_max_occurrences }
   occurrence.participations_read_max: { group: lists, order: 130, risk: low, help: registry.help.occurrence.participations_read_max }

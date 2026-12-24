@@ -160,10 +160,11 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"[^\s@<>"'(),;:]+(?:@|%40)[^\s@<>"'(),;:]+\.[A-Za-z]{2,}"#).unwrap()
 });
 static QUERY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"([?#])[^\s"<>)]*"#).unwrap());
-/// From the first double quote (straight, curly, guillemet or backtick) to the last, or to the end when it is not
-/// closed: across lines, and at the cost of the words between two quoted parts, never of what was quoted.
+/// From the first double quote (straight, curly, low `„`, guillemet, single guillemet, the opening curly single `‘`
+/// or backtick) to the last, or to the end when it is not closed: across lines, and at the cost of the words between
+/// two quoted parts, never of what was quoted. `’` closes but never opens: alone, it is the French apostrophe.
 static DOUBLE_QUOTED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?s)["“”«»`].*["“”«»`]|["“«`].*$"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"(?s)["“”«»„‹›‘`].*["“”«»‹›’`]|["“«„‹‘`].*$"#).unwrap());
 /// A single quote opens only after what is not a letter or a digit (the apostrophe of `couldn't` opens nothing), and
 /// an apostrophe between letters inside it does not close it (`'O'Brien'`).
 static SINGLE_QUOTED: LazyLock<Regex> =

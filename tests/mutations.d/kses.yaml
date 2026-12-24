@@ -842,3 +842,67 @@ mutations:
     run: cargo test -p server --all-features --test conflicts events_sharing_organisers_at_once_are_told_of_the_clash
     fails_with: "told something else than the clash"
     needs: [db]
+
+  - id: roster-right-to-add
+    rule: rost-1
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        self.check_right(ctx, &o, role, PROVIDER_ADDS).await?;\n"
+    replace: "        let _ = PROVIDER_ADDS;\n"
+    run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
+    fails_with: "a tutor adds people with the right off"
+    needs: [db]
+
+  # Whoever acts for someone else is still the session's own tutor.
+  - id: roster-right-of-the-signed-in-person
+    rule: rost-9
+    file: crates/mod-occurrences/src/participants.rs
+    search: "read::uuid(o, \"provider_id\")? != ctx.actor.0"
+    replace: "read::uuid(o, \"provider_id\")? != ctx.subject.0"
+    run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
+    fails_with: "a tutor acting for their own child adds people with the right off"
+    needs: [db]
+
+  - id: roster-provider-in-person-only
+    rule: rost-1
+    file: crates/mod-occurrences/src/participants.rs
+    search: "let allowed = read::text(o, \"delivery_mode\")? == \"in_person\""
+    replace: "let allowed = read::text(o, \"delivery_mode\")? != \"none\""
+    run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
+    fails_with: "a tutor changes a remote session"
+    needs: [db]
+
+  - id: roster-provider-learners-only
+    rule: rost-1
+    file: crates/mod-occurrences/src/participants.rs
+    search: "            && seats::seated_roles(&self.blueprint).contains(role)\n"
+    replace: "            && !role.is_empty()\n"
+    run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
+    fails_with: "a tutor names an organiser"
+    needs: [db]
+
+  - id: roster-following-from-here
+    rule: rost-6
+    file: crates/mod-occurrences/src/participants.rs
+    search: "x.starts_at > after && x.status"
+    replace: "x.starts_at != after && x.status"
+    run: cargo test -p server --all-features --test session_roster this_and_following_only_adds
+    fails_with: "someone added from the second session on is on the wrong ones"
+    needs: [db]
+
+  - id: roster-validated-report-is-fixed
+    rule: rost-3
+    file: crates/mod-occurrences/src/participants.rs
+    search: "(SECTIONS, \"validated\")"
+    replace: "(SECTIONS, \"none\")"
+    run: cargo test -p server --all-features --test reports a_validated_report_closes_the_roster
+    fails_with: "a validated report gains someone"
+    needs: [db]
+
+  - id: roster-signed-report-is-fixed
+    rule: rost-3
+    file: crates/mod-occurrences/src/participants.rs
+    search: "(REPORTS, \"signed\")"
+    replace: "(REPORTS, \"none\")"
+    run: cargo test -p server --all-features --test reports a_validated_report_closes_the_roster
+    fails_with: "a signed report gains someone"
+    needs: [db]

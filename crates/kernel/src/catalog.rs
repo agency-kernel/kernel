@@ -1163,6 +1163,26 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 },
             ],
         ),
+        // A person's own preferences (k-user-prefs, `crate::user_prefs`): one row per person, the keys the platform
+        // keeps (`prefs.kept`) with short text values. Read and written by its owner only (every query is bound to
+        // the caller's actor); filters are not here, saved views keep them.
+        internal(
+            "user_prefs",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("owner_id", Uuid, false),
+                col("prefs", Jsonb, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "user_prefs_owner",
+                columns: vec!["tenant_id", "owner_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // Durable jobs (ADR 008 amendment, docs/automations.md): one row per automation run or schedule firing,
         // planned in the transaction of the write that causes it, claimed with the lease core (`crate::lease`).
         // `job_key` is unique per tenant: planning the same run twice adds nothing. `spec` is the automation

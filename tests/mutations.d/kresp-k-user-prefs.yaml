@@ -1,0 +1,50 @@
+# k-user-prefs (a), the kernel store: a person's own preferences (crates/kernel/src/user_prefs.rs). Each protection
+# removed must fail its own test in crates/server/tests/user_prefs.rs.
+format: mutations/1
+mutations:
+  # Owner-only: the query is bound to the caller; without the owner condition another person reads my row.
+  - id: kresp-prefs-owner-bound
+    rule: kresp-k-user-prefs-1
+    file: crates/kernel/src/query.rs
+    search: 'let own = format!("owner_id = {}", b.bind(Param::Uuid(owner)));'
+    replace: 'let own = format!("(owner_id = {} OR true)", b.bind(Param::Uuid(owner)));'
+    run: cargo test -p server --all-features --test user_prefs prefs_are_the_owners_only
+    fails_with: "another person of the tenant reads my preferences"
+    needs: [db]
+  # Nobody reads or changes preferences while acting for someone.
+  - id: kresp-prefs-not-acting-for
+    rule: kresp-k-user-prefs-1
+    file: crates/kernel/src/user_prefs.rs
+    search: "        if ctx.cause != Cause::User || ctx.subject != ctx.actor {"
+    replace: "        if ctx.cause != Cause::User && ctx.subject != ctx.actor {"
+    run: cargo test -p server --all-features --test user_prefs nobody_reads_prefs_while_acting_for_someone
+    fails_with: "GET acting for me"
+    needs: [db]
+  # Only kept keys (prefs.kept) are stored.
+  - id: kresp-prefs-kept-keys-only
+    rule: kresp-k-user-prefs-1
+    file: crates/kernel/src/user_prefs.rs
+    search: "        if !is_kept(kept, k) {"
+    replace: "        if false && !is_kept(kept, k) {"
+    run: cargo test -p server --all-features --test user_prefs only_kept_keys_within_the_size_are_kept
+    fails_with: "an unkept or bad key is refused as prefs.not_kept"
+    needs: [db]
+  # The whole set is bounded by prefs.max_bytes.
+  - id: kresp-prefs-max-bytes
+    rule: kresp-k-user-prefs-1
+    file: crates/kernel/src/user_prefs.rs
+    search: "    if bytes > max_bytes {"
+    replace: "    if bytes > max_bytes * 1000 {"
+    run: cargo test -p server --all-features --test user_prefs only_kept_keys_within_the_size_are_kept
+    fails_with: "a set over prefs.max_bytes is kept"
+    needs: [db]
+  # Another tenant's rows: the table is under the tenant's RLS like every kernel table; without it the migrated
+  # schema no longer equals the generated one (the tenant predicate of every query is the mutation tenant-predicate).
+  - id: kresp-prefs-tenant-rls
+    rule: kresp-k-user-prefs-1
+    file: crates/kernel/migrations/0071_user_prefs.sql
+    search: "SELECT kernel_protect('user_prefs');\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::migrations_build_the_generated_schema
+    fails_with: "policy public.user_prefs: tenant_isolation"
+    needs: [db]

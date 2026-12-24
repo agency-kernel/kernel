@@ -540,6 +540,39 @@ impl W {
     }
 }
 
+/// Nobody is added to a session once a section of its report is validated, or its report signed.
+#[tokio::test]
+async fn a_validated_report_closes_the_roster() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-03T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    for (end, sql, why) in [
+        (
+            "2026-11-03T16:00:00Z",
+            "UPDATE report_sections SET status = 'validated' WHERE report_id",
+            "a validated report gains someone",
+        ),
+        (
+            "2026-11-03T14:00:00Z",
+            "UPDATE reports SET status = 'signed' WHERE id",
+            "a signed report gains someone",
+        ),
+    ] {
+        let (occ, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
+        w.open(rep, "tutor").await;
+        w.db.exec(&format!("{sql} = '{rep}'")).await;
+        let path = format!("/v1/occurrences/{occ}/participants");
+        let b = json!({ "party_id": w.id["child2"], "role": "beneficiary" });
+        let (st, j) = w.call("POST", &path, "coord_a", Some(b)).await;
+        assert_eq!(
+            (st, code(&j)),
+            (StatusCode::CONFLICT, "occurrence.report_validated"),
+            "{why}"
+        );
+    }
+    w.done().await;
+}
+
 /// G13, G19: one section per provider of the occurrence, one score row per beneficiary in each; opening again adds
 /// only what is missing (a later roster addition gets its rows); the deadline is the end plus the declared local
 /// days in the occurrence's zone (across the autumn change), fixed when a section opens.

@@ -124,6 +124,14 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.room_seats_policy
+  # The provider of an in-person session may add people to it: off by default.
+  - key: occurrence.provider_adds_people
+    owner: mod-occurrences
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.occurrence.provider_adds_people
   # Pairs one request may extend (`POST /v1/pairs/extend`): each is its own unit of work, run while the caller waits.
   - key: series.extend_max_pairs
     owner: mod-occurrences
@@ -936,6 +944,25 @@ keys:
     min: 1
     max: 500
     label: config.views.read_max
+  # A person's own preferences (k-user-prefs): the keys a person may keep, each with a short text value (a key, or a
+  # key and a suffix after a dot, like one list's choice), and the most bytes they take together. Filters are not
+  # preferences: saved views keep them.
+  - key: prefs.kept
+    owner: kernel
+    type: text_list
+    default: [scheme, density, list_layout]
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.prefs.kept
+  - key: prefs.max_bytes
+    owner: kernel
+    type: int
+    default: 4096
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 256
+    max: 65536
+    label: config.prefs.max_bytes
   - key: screens.label_max_length
     owner: kernel
     type: int

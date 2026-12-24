@@ -155,6 +155,7 @@ registry.help.report.sections_read_max: "The most participations read to open th
 registry.help.series.closed_day_policy: "Whether series skip closed days or still place sessions on them."
 registry.help.occurrence.entry_back_days: "How many days back staff may enter a session that already took place. Capped by the platform value."
 registry.help.occurrence.room_seats_policy: "Whether a session with more people than its room has seats is refused, or only flagged before saving."
+registry.help.occurrence.provider_adds_people: "Whether the tutor of an in-person session may add people to it themselves."
 registry.help.series.extend_max_pairs: "How many pairs staff may extend in one go. Capped by the platform value."
 registry.help.series.group_kinds: "Session kinds that hold child sessions. A series edit moves their children with them."
 registry.help.series.max_occurrences: "The most sessions one series may generate. A longer series is refused, so a typo in its dates cannot fill the calendar."
@@ -185,3 +186,5 @@ registry.help.diagnostics.reports_per_day: "The most crash reports and failed ca
 registry.help.diagnostics.retention_days: "How long crash reports and failed calls are kept before they are deleted. An agency can only shorten the platform's."
 registry.help.diagnostics.message_max_chars: "The longest message of a crash report or a failed call that is kept; a longer one is cut, not refused."
 registry.help.diagnostics.stack_max_chars: "The longest stack of a crash report that is kept; a longer one is cut, not refused."
+registry.help.prefs.kept: "The choices a person keeps on every device they sign in on, such as light or dark and list or cards. A choice removed here is no longer kept or served."
+registry.help.prefs.max_bytes: "The most bytes one person's kept choices may take together."

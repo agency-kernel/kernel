@@ -65,6 +65,7 @@ allow:
   - { rule: H1, file: crates/server/src/settings_connections.rs, what: provider, max: 6, reason: "the connections route body and answer (ADR 037 wire field): the outside service a tenant connects (ADR 037 connection provider), the same word as the matching relationship but not the pack's" }
   - { rule: H1, file: crates/kernel/src/catalog.rs, what: draft, reason: "the ui_overlays column `draft`: a tenant's unpublished screen overlay document (ADR 030), the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/ui_overlays/mod.rs, what: draft, max: 3, reason: "the ui_overlays column `draft` (ADR 030): the unpublished overlay document, the same word as a report state but not the pack's" }
+  - { rule: H1, file: crates/server/src/api.rs, what: learners, reason: "a provider adding a person names one of their own learners: read through the caller's own access (debt H4)" }
   - { rule: H1, file: crates/server/src/screens.rs, what: draft, max: 6, reason: "the screen overlay draft (ADR 030): its route /v1/screen-overlays/draft and the `draft` member of the admin's JSON, the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/messaging/recipients.rs, what: memberships, reason: "core contract: guardians are read from memberships.children (ADR 004) in the GUARDIANS query; the table check uses the kernel constant" }
   - { rule: H1, file: crates/kernel/src/messaging/recipient_sets.rs, what: memberships, reason: "core contract: a unit's staff are read from memberships (ADR 004) in the STAFF query; the table check uses the kernel constant" }
@@ -97,6 +98,11 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/checks.rs, what: active, reason: "the availability windows in force (its state `active`); the Records port carries no lifecycle to read it from (debt H4, as periods.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/seats.rs, what: classrooms, reason: "module binding: the classroom table whose seats the head count is held to (debt H4, as checks.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/seats.rs, what: capacity, reason: "the classroom field that says its seats (debt H4, as checks.rs)" }
+  - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: report_sections, reason: "module binding: a validated part of the report closes the roster (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: reports, reason: "module binding: a signed report closes the roster (debt H4, as reports.rs)" }
+  - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: signed, reason: "the report state that closes the roster (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: validated, reason: "the section state that closes the roster (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: in_person, reason: "the delivery mode in which a provider changes their own roster (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/reports.rs, what: reports, max: 2, reason: "module binding: report table, and the parse error of a report body (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/summaries.rs, what: event_summaries, reason: "module binding: the event summary table its effect opens (G46, debt H4)" }
   - { rule: H1, file: crates/manifest/src/cel.rs, what: participations, reason: "the CEL variable derived rules and timers read, typed at load: the contract of the derivation runner in mod-occurrences (debt H4, same name as there)" }
@@ -125,6 +131,7 @@ allow:
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: contact_points.purposes, reason: "kernel internal: a list of contact purposes declared in messaging.yaml, written and read only by the kernel's messaging code" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: deliveries.params, reason: "kernel internal outbox: the template parameters of a DeliveryIntent, typed by the template's declared variables" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: deliveries.targets, reason: "kernel internal outbox: the serialized kernel_api Targets of a DeliveryIntent (a Rust type, not pack data)" }
+  - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: user_prefs.prefs, reason: "kernel internal: a person's own preferences, written only by user_prefs::apply (an object of kept keys, `prefs.kept`, each a text; the whole within `prefs.max_bytes`) and filtered to the kept keys on every read" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: saved_views.definition, reason: "kernel internal: a saved list view, parsed by views::parse_definition (closed keys, typed filter vocabulary) and checked against the entity's list contract when saved and read (docs/filters.md)" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: command_replays.result, reason: "kernel replay ledger: the record a command returned, rendered by record_json from a row typed by its blueprint; written and read only by crate::replay" }
   - { rule: H9, file: crates/kernel/src/replay.rs, what: "pub record: serde_json::Value,", reason: "the record a keyed command returned, rendered by record_json from a row typed by its blueprint (the edge's own rendering)" }

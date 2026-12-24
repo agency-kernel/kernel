@@ -244,6 +244,15 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::DIAGNOSTICS
     );
     types.push(crate::access::DIAGNOSTICS);
+
+    // The signed-in person's own preferences (`crate::user_prefs`): one per person; `owner` is the caller (the kernel
+    // fills it).
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n  owner: User,\n}};",
+        crate::access::PREFS
+    );
+    types.push(crate::access::PREFS);
     let actions: Vec<String> = crate::access::ACTIONS
         .iter()
         .map(|a| format!("\"{a}\""))

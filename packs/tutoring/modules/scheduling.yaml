@@ -51,6 +51,7 @@ provides:
     - series.retro_edit_days
     - occurrence.entry_back_days
     - occurrence.room_seats_policy
+    - occurrence.provider_adds_people
     - series.extend_max_pairs
     - occurrence.justify_window_minutes
     - calendar.closed_days
