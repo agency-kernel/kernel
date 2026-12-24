@@ -368,3 +368,92 @@ mutations:
     replace: "            .field(\"code\", &self.code)"
     run: cargo test -p kernel --all-features --lib tests::codes::an_issued_codes_debug_hides_the_code
     fails_with: "an issued code's Debug never shows the code"
+
+  - id: kid-live-guardians
+    rule: kid-1
+    file: crates/kernel/src/messaging/recipients.rs
+    search: "    crate::principal::live!(\"m\", \"$4\"),\n    \" GROUP BY m.actor_id"
+    replace: "    \"($4::timestamptz IS NOT NULL)\",\n    \" GROUP BY m.actor_id"
+    run: cargo test -p kernel --all-features --lib tests::messaging::an_ended_guardian_is_not_reached
+    fails_with: "an ended guardian is never reached"
+    needs: [db]
+
+  - id: kid-live-relation
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: "        if t.name == MEMBERSHIPS {\n            query::select_live("
+    replace: "        if t.name == \"never\" {\n            query::select_live("
+    run: cargo test -p server --all-features --test planning a_tutor_whose_role_ended_is_not_eligible_for_a_pair
+    fails_with: "a tutor whose role ended is not eligible"
+    needs: [db]
+
+  - id: kid-live-guardians-set
+    rule: kid-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "                    b.bind(Param::Time(self.clock.now(tenant)));\n                    b.finish(GUARDIANS.to_string())"
+    replace: "                    b.bind(Param::Time(chrono::DateTime::UNIX_EPOCH));\n                    b.finish(GUARDIANS.to_string())"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::an_ended_guardian_is_not_in_the_guardians_set
+    fails_with: "a guardian whose role has ended is not in the guardians set"
+    needs: [db]
+
+  - id: kid-live-staff-set
+    rule: kid-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "                        Param::Time(self.clock.now(tenant)),\n                    ],"
+    replace: "                        Param::Time(chrono::DateTime::UNIX_EPOCH),\n                    ],"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::an_ended_staff_member_is_not_in_the_staff_set
+    fails_with: "a staff member whose role has ended is not in the staff set"
+
+  - id: kid-end-grant
+    rule: kid-1
+    file: crates/kernel/src/identity/ends.rs
+    search: "                {\n                    return Err(KernelError::Forbidden);\n                }"
+    replace: "                {\n                    let _ = grant;\n                }"
+    run: cargo test -p server --all-features --test signin an_ended_role_closes_the_next_request_with_the_same_token
+    fails_with: "a membership the caller could not grant is not theirs to end"
+    needs: [db]
+
+  - id: kid-end-reach
+    rule: kid-1
+    file: crates/kernel/src/identity/ends.rs
+    search: "                self.check_membership_write(s, ctx, t, &row).await?;\n"
+    replace: "                let _ = &row;\n"
+    run: cargo test -p server --all-features --test signin an_ended_role_closes_the_next_request_with_the_same_token
+    fails_with: "nobody ends their own role"
+    needs: [db]
+
+  - id: kid-end-once
+    rule: kid-1
+    file: crates/kernel/src/identity/ends.rs
+    search: "                    return Err(super::refusal(\"membership.ended\"));"
+    replace: "                    let _ = now;"
+    run: cargo test -p server --all-features --test signin an_ended_role_closes_the_next_request_with_the_same_token
+    fails_with: "an ended role is not ended again"
+    needs: [db]
+
+  - id: kid-end-lasting-admin
+    rule: kid-1
+    file: crates/kernel/src/identity/ends.rs
+    search: "                    && !matches!(m.get(ENDS_AT), Some(Value::Time(_)))\n"
+    replace: "                    && !matches!(m.get(ENDS_AT), Some(Value::Time(_)) if false)\n"
+    run: cargo test -p server --all-features --test signin an_admin_set_to_end_does_not_keep_the_agency
+    fails_with: "a stand-in whose admin role ends tomorrow cannot end the lasting admin"
+    needs: [db]
+
+  - id: kid-end-last-admin
+    rule: kid-1
+    file: crates/kernel/src/identity/ends.rs
+    search: "                    if !self.another_admin(s, ctx.tenant, id).await? {"
+    replace: "                    if !self.another_admin(s, ctx.tenant, id).await? && id.is_nil() {"
+    run: cargo test -p server --all-features --test signin two_admins_ending_each_other_keep_one
+    fails_with: "the other end is refused"
+    needs: [db]
+
+  - id: kid-end-only-by-end
+    rule: kid-1
+    file: crates/kernel/src/identity/ends.rs
+    search: "    if t.name != MEMBERSHIPS || set(before) == set(after) {"
+    replace: "    if true || set(before) == set(after) {"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_plain_write_never_sets_a_roles_end
+    fails_with: "a plain update never sets a role's end"
+    needs: [db]

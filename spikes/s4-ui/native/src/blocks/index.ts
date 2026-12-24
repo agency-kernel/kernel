@@ -9,6 +9,7 @@ import { NativeRecordsDetail } from './records/detail.tsx';
 import { NativeRecordsForm } from './records/form.tsx';
 import { NativeRecordsCalendar } from './records/calendar.tsx';
 import { NativeHistory } from './records/history.tsx';
+import { NativeOnboarding } from './records/onboarding.tsx';
 import { NativeRouteForm } from './records/route-form.tsx';
 
 export const RECORDS_BLOCKS: Record<string, ComponentType<NodeProps>> = {
@@ -25,6 +26,7 @@ export const RECORDS_BLOCKS: Record<string, ComponentType<NodeProps>> = {
  *  records door, nothing elsewhere, as the web registry's `recordsOnly`. */
 export const RECORDS_ONLY_BLOCKS: Record<string, ComponentType<NodeProps>> = {
   'history@1': NativeHistory,
+  'onboarding@1': NativeOnboarding,
   'route-form@1': NativeRouteForm,
   'route-form@2': NativeRouteForm,
 };

@@ -9,7 +9,7 @@ import { SEGMENTED_WIDGET } from '@s4/schema';
 import { decimalInput, decimalInputText, decimalOf, decimalScale, interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
-import { optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
+import { filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 import { useOnlyOption } from '../../../../web/src/blocks/picker/hooks.ts';
 import { pickerHint } from '../../../../web/src/blocks/picker/hint.ts';
 import { NativeSegmented } from '../../../../web/src/blocks/segmented/native.tsx';
@@ -133,7 +133,7 @@ function WallTime({ th, err, a11y, value, zone, set }: { th: any; err?: string; 
  * caller's view to the search), each record shown by the target's display; the value is the chosen id. A people
  * picker (`send`) searches a directory query and sends the person's link field, never offering one without it.
  */
-export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; label: string; shown?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; label: string; shown?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
   const th = useT();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -149,7 +149,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
   const rows = useRecords({}, ctx, args ?? {}, open && args ? f.picker.query : undefined).res.rows;
   const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
   const hint = pickerHint(m, meta, values, q, ctx);
-  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling }, value, (r) => set(String(r.id), show(r)));
+  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
   const placeholder = f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'));
   return (
     <View style={{ gap: th.space(1) }}>
@@ -176,7 +176,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
             if (send && (typeof sent !== 'string' || sent === '')) return [];
             const text = send ? String(r.display_name ?? '') : show(r);
             return [
-              <Pressable key={String(r.id)} role="option" aria-selected={String(sent) === String(value)} onPress={() => (set(String(sent), text), setOpen(false), setQ(''))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: th.space(2) }}>
+              <Pressable key={String(r.id)} role="option" aria-selected={String(sent) === String(value)} onPress={() => (set(String(sent), text, filledBy(sourceOf(m), target, r as any)), setOpen(false), setQ(''))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: th.space(2) }}>
                 <Text style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>{text}</Text>
               </Pressable>,
             ];

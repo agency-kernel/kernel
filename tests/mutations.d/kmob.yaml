@@ -474,3 +474,129 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/app.test.ts
     fails_with: "a full build's data file names the agency's kernel id"
+  - id: kmob-diag-scrub-email
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "    let s = EMAIL.replace_all(&s, \"[x]\");\n"
+    replace: "    let s = std::borrow::Cow::<str>::Owned(s.into_owned());\n"
+    run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
+    fails_with: "DIAGNOSTICS: AN EMAIL IS SCRUBBED"
+  - id: kmob-diag-scrub-digits
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "    DIGITS.replace_all(&s, \"[x]\").into_owned()\n"
+    replace: "    s.into_owned()\n"
+    run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
+    fails_with: "DIAGNOSTICS: A DIGIT RUN IS SCRUBBED"
+  - id: kmob-diag-scrub-kept
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "            message: scrub(&message),\n"
+    replace: "            message,\n"
+    run: cargo test -p kernel --all-features --lib a_report_is_kept_scrubbed_with_only_its_tenant_and_hour
+    fails_with: "DIAGNOSTICS: KEPT SCRUBBED"
+  - id: kmob-diag-closed-schema
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "        if let Some(k) = m.keys().find(|k| !KEYS.contains(&k.as_str())) {\n"
+    replace: "        if let Some(k) = m.keys().find(|k| k.is_empty() && !KEYS.contains(&k.as_str())) {\n"
+    run: cargo test -p kernel --all-features --lib a_report_outside_the_schema_is_refused_at_its_field
+    fails_with: "DIAGNOSTICS: OUTSIDE THE SCHEMA IS REFUSED"
+  - id: kmob-diag-member-only
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "                    return Err(KernelError::Forbidden);\n"
+    replace: "                    let _ = KernelError::Forbidden;\n"
+    run: cargo test -p kernel --all-features --lib a_pack_that_lets_nobody_send_keeps_nothing
+    fails_with: "DIAGNOSTICS: SENT WITHOUT THE PACK'S GRANT"
+  - id: kmob-diag-tenant-off
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "                if !on(&self.setting_in(&s.tx, tenant, ENABLED).await?) {\n"
+    replace: "                if !on(&self.setting_in(&s.tx, tenant, ENABLED).await?) && false {\n"
+    run: cargo test -p kernel --all-features --lib diagnostics_off_for_the_platform_or_the_tenant_keep_nothing
+    fails_with: "DIAGNOSTICS: KEPT WHERE THE TENANT TURNED THEM OFF"
+  - id: kmob-diag-platform-off
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "        if !on(&self.ceiling_of(ENABLED.0)?) {\n"
+    replace: "        if !on(&self.ceiling_of(ENABLED.0)?) && false {\n"
+    run: cargo test -p kernel --all-features --lib diagnostics_off_for_the_platform_or_the_tenant_keep_nothing
+    fails_with: "DIAGNOSTICS: A TENANT TURNED ON WHAT THE PLATFORM TURNED OFF"
+  - id: kmob-diag-by-hour
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "                    .duration_trunc(TimeDelta::hours(1))\n"
+    replace: "                    .duration_trunc(TimeDelta::seconds(1))\n"
+    run: cargo test -p kernel --all-features --lib a_report_is_kept_scrubbed_with_only_its_tenant_and_hour
+    fails_with: "DIAGNOSTICS: KEPT BY THE HOUR ONLY"
+  - id: kmob-diag-purge
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "                let before = self.clock.now(tenant) - TimeDelta::days(days);\n"
+    replace: "                let before = self.clock.now(tenant) - TimeDelta::days(days + 30);\n"
+    run: cargo test -p kernel --all-features --lib reports_past_the_retention_go_and_a_tenant_only_shortens_it
+    fails_with: "DIAGNOSTICS: PAST THE RETENTION GOES"
+  - id: kmob-diag-member-policy
+    rule: kmob-17
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal, action == Action::\"create\", resource is Diagnostics)\n"
+    replace: "forbid (principal, action == Action::\"create\", resource is Diagnostics)\n"
+    run: cargo test -p server --all-features --test diagnostics every_members_app_reports_to_its_own_agency_only
+    fails_with: "DIAGNOSTICS: EVERY MEMBER SENDS"
+  - id: kmob-diag-cut
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "        let r = Report::parse(body)?.cut_to(self.chars(MESSAGE_CHARS)?, self.chars(STACK_CHARS)?);\n"
+    replace: "        let r = Report::parse(body)?.cut_to(usize::MAX, self.chars(STACK_CHARS)?);\n"
+    run: cargo test -p kernel --all-features --lib a_report_is_kept_scrubbed_with_only_its_tenant_and_hour
+    fails_with: "DIAGNOSTICS: CUT TO THE PLATFORM'S LENGTHS"
+  - id: kmob-diag-scrub-query
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "    let s = QUERY.replace_all(&s, \"${1}[x]\");\n"
+    replace: "    let s = std::borrow::Cow::<str>::Owned(s.into_owned());\n"
+    run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
+    fails_with: "DIAGNOSTICS: A URL QUERY IS SCRUBBED"
+  - id: kmob-diag-scrub-quotes
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "    let s = SINGLE_QUOTED.replace_all(&s, \"${1}[x]\");\n"
+    replace: "    let s = std::borrow::Cow::<str>::Owned(s.into_owned());\n"
+    run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
+    fails_with: "DIAGNOSTICS: QUOTED TEXT IS SCRUBBED"
+  - id: kmob-diag-scrub-uuid
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "    let s = UUID.replace_all(&s, \"[x]\");\n"
+    replace: "    let s = std::borrow::Cow::<str>::Owned(s.into_owned());\n"
+    run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
+    fails_with: "DIAGNOSTICS: A RECORD ID IS SCRUBBED"
+  - id: kmob-diag-scrub-control
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "    let s = CONTROL.replace_all(s, \"\");\n"
+    replace: "    let s = std::borrow::Cow::Borrowed(s);\n"
+    run: cargo test -p kernel --all-features --lib what_may_name_a_person_is_scrubbed
+    fails_with: "DIAGNOSTICS: CONTROL CHARACTERS ARE DROPPED"
+  - id: kmob-diag-scrub-stack
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "            stack: text(\"stack\")?.map(|s| scrub(&s)),\n"
+    replace: "            stack: text(\"stack\")?,\n"
+    run: cargo test -p kernel --all-features --lib a_report_is_kept_scrubbed_with_only_its_tenant_and_hour
+    fails_with: "DIAGNOSTICS: THE STACK IS KEPT SCRUBBED"
+  - id: kmob-diag-route-pattern
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "        if route.as_deref().is_some_and(|r| scrub(r) != r) {\n"
+    replace: "        if route.as_deref().is_some_and(|r| r.is_empty()) {\n"
+    run: cargo test -p kernel --all-features --lib a_report_outside_the_schema_is_refused_at_its_field
+    fails_with: "DIAGNOSTICS: A ROUTE HOLDS ITS PATTERN, NOT ITS VALUES"
+  - id: kmob-diag-per-day
+    rule: kmob-17
+    file: crates/kernel/src/diagnostics.rs
+    search: "                if recent >= per_day {\n"
+    replace: "                if recent >= per_day * 100 {\n"
+    run: cargo test -p kernel --all-features --lib past_the_reports_a_day_more_are_not_kept
+    fails_with: "DIAGNOSTICS: MORE THAN A DAY'S REPORTS KEPT"

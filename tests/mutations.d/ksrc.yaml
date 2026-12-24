@@ -68,8 +68,8 @@ mutations:
   - id: source-empty-parent
     rule: S64
     file: crates/kernel/src/sources.rs
-    search: "            let or_empty = d.or_empty && !any.is_empty();\n            out.push"
-    replace: "            let or_empty = d.or_empty;\n            out.push"
+    search: "        let or_empty = d.or_empty && !any.is_empty();\n        Some(Cond {"
+    replace: "        let or_empty = d.or_empty;\n        Some(Cond {"
     run: cargo test -p server --all-features --test field_sources an_empty_parent_or_a_role
     fails_with: "an empty parent allows no choice"
     needs: [db]
@@ -120,6 +120,24 @@ mutations:
     needs: [db]
 
   # A choice that fills other fields (ADR 035 decision 5).
+  - id: fill-once
+    rule: S64
+    file: crates/kernel/src/sources_fill.rs
+    search: "if before.is_some_and(|b| b.get(*f) == Some(chosen)) {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test field_sources a_choice_fills_the_fields
+    fails_with: "the same choice sent again"
+    needs: [db]
+
+  - id: fill-field-rules
+    rule: S64
+    file: crates/kernel/src/sources_fill.rs
+    search: "                invalid_all(bad)?;\n"
+    replace: "                drop(bad);\n"
+    run: cargo test -p server --all-features --test field_sources a_choice_fills_the_fields
+    fails_with: "every copy the rules refuse is named"
+    needs: [db]
+
   - id: fill-internal
     rule: S66
     file: crates/manifest/src/sources_fill.rs
@@ -127,3 +145,84 @@ mutations:
     replace: "    if attr || state || crate::KERNEL_COLUMNS.contains(&to) {"
     run: cargo test -p manifest --lib a_fill_is_checked_at_load
     fails_with: "{ pick: code, to: notes }"
+
+  - id: fill-under-locks
+    rule: S64
+    file: crates/kernel/src/records.rs
+    search: "        let changed = command::changed(&cur, &fields_all);\n"
+    replace: "        let changed = command::changed(&cur, &sent);\n"
+    run: cargo test -p server --all-features --test field_sources a_choice_fills_the_fields
+    fails_with: "a locked copy is written"
+    needs: [db]
+
+  - id: fill-self-edit-staff-field
+    rule: S64
+    file: crates/kernel/src/records.rs
+    search: "        sent.retain(|k, _| !t.sources.values().any(|x| x.locked.contains(k)));\n"
+    replace: "        sent.retain(|k, _| !t.sources.values().any(|x| x.fill.iter().any(|d| d.to().contains(&k.as_str()))));\n"
+    run: cargo test -p server --all-features --test field_sources a_self_edit_fills
+    fails_with: "a self edit filled a staff field"
+    needs: [db]
+
+  - id: fill-self-edit-locked-copy
+    rule: S64
+    file: crates/kernel/src/records.rs
+    search: "        sent.retain(|k, _| !t.sources.values().any(|x| x.locked.contains(k)));\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test field_sources a_self_edit_fills
+    fails_with: "a locked copy is the server's to write"
+    needs: [db]
+
+  - id: fill-hidden-choice
+    rule: S64
+    file: crates/kernel/src/sources_fill.rs
+    search: "            if hidden.is_empty() {"
+    replace: "            if hidden.len() < 9 {"
+    run: cargo test -p server --all-features --test field_sources a_choice_a_form_rule_hides
+    fails_with: "a hidden choice left a copy"
+    needs: [db]
+
+  - id: fill-after-parent-copy
+    rule: S64
+    file: crates/kernel/src/records.rs
+    search: "        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n        // Form rules (ADR 033). Where the create touches an internal field, their refusal waits for the field mask of\n        // the row as inserted, so it tells nothing to a caller who may not see that field.\n        let masked = !crate::masks::create_touches(t, &fields).is_empty();\n        let mut form = self\n            .fill_and_rule(s, ctx, t, None, &given, &mut fields)\n            .await?;\n"
+    replace: "        // Form rules (ADR 033). Where the create touches an internal field, their refusal waits for the field mask of\n        // the row as inserted, so it tells nothing to a caller who may not see that field.\n        let masked = !crate::masks::create_touches(t, &fields).is_empty();\n        let mut form = self\n            .fill_and_rule(s, ctx, t, None, &given, &mut fields)\n            .await?;\n        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n"
+    run: cargo test -p server --all-features --test field_sources a_choice_copied_from_the_parent
+    fails_with: "a copied choice brings its copies"
+    needs: [db]
+
+  - id: fill-copies-read-hidden
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: "        out.extend(copies);\n"
+    replace: "        drop(copies);\n"
+    run: cargo test -p server --all-features --test field_sources a_copy_that_runs_a_rule
+    fails_with: "a copy ran a rule on a hidden field: nib_id"
+    needs: [db]
+
+  - id: fill-copies-form-rule-hidden
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: "    let all = may_change(t, written);\n"
+    replace: "    let all = t.form.rules.may_write(written);\n"
+    run: cargo test -p server --all-features --test field_sources a_copy_that_runs_a_rule
+    fails_with: "a copy ran a rule on a hidden field: ink_id"
+    needs: [db]
+
+  - id: fill-command
+    rule: S64
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.fill_and_rule(s, ctx, t, Some(&cur), &caller, &mut fields)"
+    replace: "        self.form_rules(s, ctx, t, Some(&cur), &caller, &mut fields)"
+    run: cargo test -p server --all-features --test field_sources a_choice_a_form_rule_hides
+    fails_with: "a command's choice brings its copies"
+    needs: [db]
+
+  - id: source-outdated-names-parent
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "                        d = x;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test field_sources a_parent_changed_under_a_kept_choice
+    fails_with: "names the parent that no longer fits"
+    needs: [db]

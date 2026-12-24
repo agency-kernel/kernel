@@ -446,7 +446,7 @@ impl Kernel {
 }
 
 /// What a label copies of the record `r`: its `field` where it names one (G61), else its display.
-fn label_of(t: &Table, field: Option<&str>, r: &Record) -> Value {
+pub(crate) fn label_of(t: &Table, field: Option<&str>, r: &Record) -> Value {
     match field {
         Some(f) => r.get(f).cloned().unwrap_or(Value::Null),
         None => display_of(t, r),

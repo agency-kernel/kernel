@@ -1,0 +1,79 @@
+# What a choice fills in the record forms, web and phone (ADR 035, k-lookup-fill; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The same choice again fills nothing.
+  - id: fill-ui-same-choice
+    rule: S64
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "v !== cur.values[n] && k !== n"
+    replace: "k !== n"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/field-source.test.ts'
+    fails_with: "the same choice"
+
+  # A choice the form makes by itself leaves what the person wrote.
+  - id: fill-ui-auto-over-words
+    rule: S64
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: " && !(auto && cur.byHand.has(k))"
+    replace: " && (auto || true)"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/field-source.test.ts'
+    fails_with: "an automatic choice"
+
+  # Each form passes on what a choice fills, made by the person or by itself.
+  - id: fill-ui-web-choice
+    rule: S64
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "set(String(sent), text, filledBy(sourceOf(m), target, r as any))"
+    replace: "set(String(sent), text)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off field-source -g "ADR 035 web: a choice"'
+    fails_with: "FILL UI web: a choice fills nothing"
+
+  - id: fill-ui-web-auto
+    rule: S64
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "(r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true)"
+    replace: "(r) => set(String(r.id), show(r))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off field-source -g "ADR 035 web: the only"'
+    fails_with: "FILL UI web: an automatic choice fills nothing"
+
+  - id: fill-ui-native-choice
+    rule: S64
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "set(String(sent), text, filledBy(sourceOf(m), target, r as any))"
+    replace: "set(String(sent), text)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off field-source -g "ADR 035 native: a choice"'
+    fails_with: "FILL UI native: a choice fills nothing"
+
+  - id: fill-ui-native-auto
+    rule: S64
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "(r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true)"
+    replace: "(r) => set(String(r.id), show(r))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off field-source -g "ADR 035 native: the only"'
+    fails_with: "FILL UI native: an automatic choice fills nothing"
+
+  # The phone form says which choices it made by itself.
+  - id: fill-ui-native-auto-said
+    rule: S64
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "set(v, l ?? '', filled, auto)"
+    replace: "set(v, l ?? '', filled)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off field-source -g "ADR 035 native: the only"'
+    fails_with: "FILL UI native: an automatic choice took the person's words"
+
+  - id: fill-ui-web-auto-said
+    rule: S64
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "change(n, v, l ?? '', filled, auto)"
+    replace: "change(n, v, l ?? '', filled)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off field-source -g "ADR 035 web: the only"'
+    fails_with: "FILL UI web: an automatic choice took the person's words"

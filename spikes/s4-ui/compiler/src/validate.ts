@@ -2,7 +2,7 @@
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
 import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
-import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
+import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
@@ -103,6 +103,11 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       const filterable = (x: string) => c.list.filter.includes(x);
       if (q.kind === 'history') {
         for (const fl of q.fields ?? []) if (!(HISTORY_FIELDS as readonly string[]).includes(fl)) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
+        continue;
+      }
+      // A person's onboarding dossier (GET /v1/onboarding/{id}): the steps as the route serves them, nothing else.
+      if (q.kind === 'onboarding') {
+        for (const fl of q.fields ?? []) if (!(ONBOARDING_FIELDS as readonly string[]).includes(fl)) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
         continue;
       }
       for (const fl of q.fields ?? []) {
@@ -397,6 +402,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // The directory block lists a directory query, nothing else (a records list has its own blocks).
         if (blockRef === 'directory@1' && typeof props.query === 'string' && props.query in queries && queries[props.query].kind !== 'directory')
           out.push({ code: 'ui.query.wrong_kind', params: { node: where, query: props.query, kind: 'directory' } });
+        // The onboarding block shows a dossier, which only a query of kind `onboarding` reads.
+        if (blockRef === 'onboarding@1' && typeof props.query === 'string' && props.query in queries && queries[props.query].kind !== 'onboarding')
+          out.push({ code: 'ui.query.wrong_kind', params: { node: where, query: props.query, kind: 'onboarding' } });
         // ...and lists a person by their id and name: a query that leaves either out would list nobody
         if (blockRef === 'directory@1' && queries[props.query]?.kind === 'directory')
           for (const need of ['id', 'display_name']) if (!(queries[props.query].fields ?? []).includes(need)) out.push({ code: 'ui.query.missing_field', params: { node: where, query: props.query, field: need } });

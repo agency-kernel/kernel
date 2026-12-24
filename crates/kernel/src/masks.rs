@@ -45,22 +45,42 @@ fn among<'a>(t: &Table, keys: impl Iterator<Item = &'a str>) -> BTreeSet<&'stati
         .collect()
 }
 
+/// `written`, and every field such a write may change with them: the copies of a choice it makes or clears (ADR 035)
+/// and what a form rule may clear (ADR 033), each of which may bring the other. Told from the names alone.
+fn may_change(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = written.iter().map(|w| w.to_string()).collect();
+    loop {
+        let before = out.len();
+        let chosen = t.sources.iter().filter(|(f, _)| out.contains(**f));
+        let copies = chosen.flat_map(|(_, src)| src.fill.iter().flat_map(|d| d.to()));
+        let copies: Vec<String> = copies.map(str::to_string).collect();
+        out.extend(copies);
+        let named = out.iter().map(String::as_str).collect();
+        let cleared = t.form.rules.may_write(&named);
+        out.extend(cleared);
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
 /// The internal fields a write of `written` decides by a form rule, or that such a rule reads (ADR 033 decision 8).
 fn form_touches(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<&'static str> {
     if t.form.rules.is_empty() {
         return BTreeSet::new();
     }
-    let all = t.form.rules.touched(written);
+    let all = may_change(t, written);
+    let all = (t.form.rules).touched(&all.iter().map(String::as_str).collect());
     among(t, all.iter().map(String::as_str))
 }
 
 /// What a write of `t` checks on the row: its record rules and its overlap rule. `written` is what the write names
 /// (`None` for a create, which sets every field): a rule with `on_set` runs only when the write changes one of its
 /// fields (`RecordRule::applies`), so it reads nothing on a write that names none of them. Decided on the fields
-/// named and those a form rule may clear with them (ADR 033), never on the stored values: the same answer whatever
+/// named and those the write may change with them (`may_change`), never on the stored values: the same answer whatever
 /// the row holds.
 fn row_checks(t: &Table, written: Option<&BTreeSet<&str>>) -> BTreeSet<&'static str> {
-    let written = written.map(|w| t.form.rules.may_write(w));
+    let written = written.map(|w| may_change(t, w));
     let rules = t.record_rules.iter().filter(|r| match &written {
         Some(w) if !r.on_set.is_empty() => r.on_set.iter().any(|f| w.contains(f.as_str())),
         _ => true,
@@ -149,8 +169,9 @@ pub(crate) fn actions_setting_internal(t: &Table) -> BTreeSet<&str> {
     }
     for (name, c) in &t.commands {
         let sets = c.set.keys().chain(c.fields.iter()).map(String::as_str);
-        // ... and the fields a form rule may clear with them.
-        let sets = t.form.rules.may_write(
+        // ... and the fields the write may change with them.
+        let sets = may_change(
+            t,
             &sets
                 .chain(t.lifecycle.iter().map(|l| l.field.as_str()))
                 .collect(),
@@ -162,7 +183,7 @@ pub(crate) fn actions_setting_internal(t: &Table) -> BTreeSet<&str> {
     let update_sets = match &t.update_fields {
         Some(fs) => {
             let sets = fs.iter().map(String::as_str).collect();
-            let sets = t.form.rules.may_write(&sets);
+            let sets = may_change(t, &sets);
             !among(t, sets.iter().map(String::as_str)).is_empty()
         }
         None => true,
@@ -264,8 +285,8 @@ pub(crate) fn unique_internal_columns(t: &Table) -> BTreeSet<&'static str> {
 /// The internal fields of `t` that the invariant rules of its dependents read through their relation to it, where
 /// the write sets a field those rules read there (or the relation's key): such a write has the rules checked again
 /// on the dependents' rows, answering from the internal fields. A write that changes none of what they read leaves
-/// them holding, whatever the fields hold. `written`: the fields the write sets; those a form rule may clear with them
-/// count too (ADR 033).
+/// them holding, whatever the fields hold. `written`: the fields the write sets; those it may change with them count
+/// too (`may_change`).
 pub(crate) fn dependent_reads(
     cat: &crate::catalog::Catalog,
     t: &Table,
@@ -275,7 +296,7 @@ pub(crate) fn dependent_reads(
     if t.internal.is_empty() {
         return Ok(out);
     }
-    let written = t.form.rules.may_write(written);
+    let written = may_change(t, written);
     for d in &t.rule_dependents {
         let dt = cat
             .table(d.table)

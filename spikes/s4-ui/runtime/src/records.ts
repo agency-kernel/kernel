@@ -14,7 +14,7 @@ import { formatOf } from './registry/formats.ts';
 import type { Shorten } from './shorten.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 
-export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox'; fields: string[]; args?: Record<string, string> };
+export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox' | 'onboarding'; fields: string[]; args?: Record<string, string> };
 /** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
  *  ships none, shows what the server compiled for the reader's roles, and lets the API refuse the rest. */
 /** `kernel_tenant`: the agency's kernel id, sent as `X-Tenant` (the identity provider's sign-in needs it). */
@@ -355,6 +355,18 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const kind = q.kind ?? 'list';
       // one record (or its trail) needs its id: a page left behind, whose route param is gone, asks for nothing
       if ((kind === 'one' || kind === 'history') && !all.id) return { rows: [], can: {} };
+      // A person's onboarding dossier (ADR 032): the steps as rows, in the journey's order, the head beside them;
+      // the labels come in the reader's language, as the metadata's do.
+      if (kind === 'onboarding') {
+        if (!all.id) return { rows: [], can: {} };
+        const inLocale = opts.locale ? `?locale=${encodeURIComponent(opts.locale)}` : '';
+        const r = await fetch(`${base}/v1/onboarding/${encodeURIComponent(all.id)}${inLocale}`, { headers: headers() });
+        if (!r.ok) return { rows: [], can: {}, error: await problem(r) };
+        const j = await r.json();
+        const keep = (x: Record<string, unknown>) => Object.fromEntries(q.fields.filter((f) => f in x).map((f) => [f, x[f]]));
+        const rows = (Array.isArray(j?.steps) ? j.steps : []).map((x: Record<string, unknown>) => ({ ...keep(x), can: {} }) as Row);
+        return { rows, can: {}, dossier: { journey: String(j?.journey ?? ''), label: j?.label ?? null, status: String(j?.status ?? ''), status_label: j?.status_label ?? null } };
+      }
       const url =
         kind === 'history'
           ? `${base}/v1/history/${q.entity}/${encodeURIComponent(all.id ?? '')}`

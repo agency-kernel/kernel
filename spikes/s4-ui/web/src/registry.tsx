@@ -23,6 +23,7 @@ import { MediaCards } from './blocks/media-card/web.tsx';
 import { VideoCall } from './blocks/video-call/web.tsx';
 import { Chooser } from './blocks/chooser/web.tsx';
 import { InboxBlock } from './blocks/inbox/web.tsx';
+import { OnboardingBlock } from './blocks/onboarding/web.tsx';
 import { Media } from './blocks/media/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
@@ -632,6 +633,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'settings@1': recordsOnly(SettingsBlock),
   'route-form@2': recordsOnly(RouteFormBlock),
   'inbox@1': InboxBlock,
+  'onboarding@1': OnboardingBlock,
   'route-form@1': recordsOnly(RouteFormBlock),
   'directory@1': recordsOnly(DirectoryBlock),
   'page-header@1': PageHeader,

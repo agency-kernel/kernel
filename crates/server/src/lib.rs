@@ -5,12 +5,14 @@ pub mod api;
 pub mod auth;
 pub mod board;
 pub mod bulk;
+pub mod diagnostics;
 pub mod edge;
 pub mod health;
 pub mod history;
 pub mod inbox;
 pub mod languages;
 pub mod matching;
+pub mod memberships;
 mod modules;
 pub mod oidc;
 pub mod onboarding;
@@ -294,6 +296,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(history::routes())
         .merge(inbox::routes())
         .merge(languages::routes())
+        .merge(diagnostics::routes())
         .merge(matching::routes())
         .merge(platform::routes(state.clone()))
         .merge(onboarding::routes())
@@ -307,6 +310,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(screens::routes())
         .merge(signin::routes())
         .merge(signup::routes())
+        .merge(memberships::routes())
         .merge(ui::routes())
         .merge(ui::native_routes());
     #[cfg(feature = "testkit")]

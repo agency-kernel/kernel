@@ -8,7 +8,7 @@ import type { ModulesConfig } from './modules';
 import { zonedTime, type Versions } from './publish';
 import type { Explain } from './settings';
 import { failed } from './state';
-import type { TenantList } from './tenants';
+import { environmentOf, placementOf, TenantState, type TenantList } from './tenants';
 
 export type OverviewSources = {
   /** the platform team's agency list: only when the platform team opened the agency */
@@ -20,16 +20,13 @@ export type OverviewSources = {
 };
 type Edit = { connected: boolean; server?: { state: string; message?: string; status?: number }; draft: Draft };
 
-const STATUS = { live: 'tenants.status.live', setup: 'tenants.status.setup', suspended: 'tenants.status.suspended' } as const;
-
 /**
  * The tenant's home: one card per area, each a summary of what its own page reads, linking to it. A card whose
  * endpoint has not landed says so on its own; the others still show (never a number the endpoint did not give).
  */
 export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSources; t: T; tenant: string; locale: string; edit: Edit }) {
-  // times read in the tenant's live zone and name it, as on Publish: the zone setting, else the tenant list's, else UTC
-  const zone = (s.settings.state === 'ok' && s.settings.data.items.find((x) => x.key === 'tenant.time_zone')?.value) ||
-    (s.tenants?.state === 'ok' && s.tenants.data.items.find((r) => r.id === tenant)?.time_zone) || 'UTC';
+  // times read in the tenant's live zone and name it, as on Publish: the zone setting, else UTC
+  const zone = (s.settings.state === 'ok' && s.settings.data.items.find((x) => x.key === 'tenant.time_zone')?.value) || 'UTC';
   const when = zonedTime(locale, String(zone));
   const card = (page: string, label: Key, body: ReactNode) => (
     <section className="card" data-card={page}>
@@ -47,9 +44,9 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
         return (
           <>
             <p>
-              <strong>{row.name}</strong> <span className={`chip status-${row.status}`}>{t(STATUS[row.status])}</span>
+              <strong>{row.name}</strong> <TenantState r={row} t={t} locale={locale} />
             </p>
-            <p>{t('overview.tenant_line', { domain: row.domain, pack: `${row.pack.name} ${row.pack.version}`, zone: row.time_zone })}</p>
+            <p>{t('overview.tenant_line', { environment: environmentOf(row, t), placement: placementOf(row, t) })}</p>
           </>
         );
       }))}

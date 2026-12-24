@@ -186,7 +186,7 @@ mutations:
   - id: kform-command
     rule: ADR-033-8
     file: crates/kernel/src/lifecycle.rs
-    search: "        self.form_rules(s, ctx, t, Some(&cur), &caller, &mut fields)\n            .await?\n            .map_or(Ok(()), Err)?;"
+    search: "        self.fill_and_rule(s, ctx, t, Some(&cur), &caller, &mut fields)\n            .await?\n            .map_or(Ok(()), Err)?;"
     replace: "        let _ = caller;"
     run: cargo test -p kernel --lib --all-features form_rules::a_command_and_a_timer
     fails_with: "FORM COMMAND:"
@@ -220,7 +220,7 @@ mutations:
   - id: kform-history-update
     rule: ADR-033-8
     file: crates/kernel/src/masks.rs
-    search: "            let sets = t.form.rules.may_write(&sets);\n            !among(t, sets.iter().map(String::as_str)).is_empty()"
+    search: "            let sets = may_change(t, &sets);\n            !among(t, sets.iter().map(String::as_str)).is_empty()"
     replace: "            let sets: BTreeSet<&str> = sets;\n            !among(t, sets.into_iter()).is_empty()"
     run: cargo test -p kernel --lib --all-features masks::tests::what_a_form_rule
     fails_with: "FORM HIDDEN UPDATE"
@@ -260,7 +260,7 @@ mutations:
   - id: kform-mask-cleared-update
     rule: ADR-033-8
     file: crates/kernel/src/masks.rs
-    search: "    let written = written.map(|w| t.form.rules.may_write(w));"
+    search: "    let written = written.map(|w| may_change(t, w));"
     replace: "    let written = written.map(|w| w.iter().map(|f| f.to_string()).collect::<BTreeSet<String>>());"
     run: cargo test -p kernel --lib --all-features form_rules::a_cleared_field_sets_off
     fails_with: "FORM MASK OF A CLEARED FIELD"
@@ -277,7 +277,7 @@ mutations:
   - id: kform-mask-cleared-dependent
     rule: ADR-033-8
     file: crates/kernel/src/masks.rs
-    search: "    let written = t.form.rules.may_write(written);"
+    search: "    let written = may_change(t, written);"
     replace: "    let written: BTreeSet<String> = written.iter().map(|f| f.to_string()).collect();"
     run: cargo test -p kernel --lib --all-features masks::tests::the_checks_of_a_field
     fails_with: "FORM MASK DEPENDENT"
@@ -339,8 +339,8 @@ mutations:
   - id: kform-port-value
     rule: ADR-033-5
     file: crates/kernel/src/records.rs
-    search: "        self.form_rules(s, ctx, t, Some(&cur), &given, &mut fields_all)"
-    replace: "        self.form_rules(s, ctx, t, Some(&cur), &given, &mut fields)"
+    search: "        self.fill_and_rule(s, ctx, t, Some(&cur), &given, &mut fields_all)"
+    replace: "        self.fill_and_rule(s, ctx, t, Some(&cur), &given, &mut fields)"
     run: cargo test -p kernel --lib --all-features form_rules::a_condition_reads_the_file_a_port_writes
     fails_with: "FORM PORT VALUE"
     needs: [db]

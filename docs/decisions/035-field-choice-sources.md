@@ -89,6 +89,13 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
      `field.not_creatable` or `field.not_updatable`. A `to` field a client may write is editable: a value sent wins,
      and the server fills it only when the write changes the source and leaves it out. `/v1/meta` says which.
    - Clearing the source clears locked copies; an editable copy keeps its value unless the write sends one.
+   - A choice the form rules (ADR 033) clear counts as cleared from the start: none of what it would have brought is
+     written or meets a `required`. A choice copied from the parent (`create.copy`) brings its copies too, and is
+     refused where the writer may not see the chosen record.
+   - A copy that lands in a field the caller could send counts as sent by them (`self_update`); a locked one is the
+     server's.
+   - A choice's copies count as written when the kernel decides, from the names alone, which hidden fields a write
+     reads: a rule that runs for a copy answers `field.hidden` as it does for a field sent (ADR 004).
    - Filled values pass the same field rules as sent ones (length, options, format) before anything is written; a
      refusal names the `to` field.
    - Checked at load: types fit; a `to` field is a plain nullable value of the same blueprint (not a reference, the
@@ -103,6 +110,8 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
    source are in the target's `list.filter` (checked at load). `auto_select` picks the only option left once the parents
    are set, in a new record or after the user changed a parent, never on opening a record. A dependant is disabled while
    a parent is empty; when a parent changes, the form clears a single choice and prunes a list to what still matches.
+   In the form, the same choice made again fills nothing, and a choice the form made by itself leaves a field the
+   person wrote in; their own new choice replaces it.
 7. **"Other" is its own field.** `source: { other: <text field> }` offers "Other": the reference stays null and the text
    goes in that field. Never a fake id, never a word saved as one. Both set is refused (`field.other_with_choice`, 422)
    on a single reference; a form that requires the choice accepts either. Create-new in the picker is the target's

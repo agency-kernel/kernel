@@ -5,6 +5,11 @@ import { displayOf, type EntityMeta, type FilterNode } from '@s4/runtime';
 
 /** `source` of a field, as `/v1/meta` serves it. A dependency without `on` comes from the caller's roles, resolved. */
 export type Depends = { on?: string; match: string; map?: Record<string, string[]>; values?: string[]; or_empty?: boolean; when_empty?: 'none' | 'any' };
+/** What a choice writes in other fields: the server's closed operations (`sources_fill.rs`), no expression. */
+export type Fill =
+  | { pick: string; map?: Record<string, string>; else?: string; to: string }
+  | { join: string[]; with: string; to: string }
+  | { split: string; on: string; to: string[] };
 export type Source = {
   where: Record<string, string>;
   live: string[];
@@ -12,6 +17,9 @@ export type Source = {
   code?: string | null;
   search?: { fields?: string[]; min_length?: number; page_size?: number | null; sort?: string | null; label?: string | null; labels?: string | null } | null;
   auto_select?: boolean;
+  fill?: Fill[];
+  /** The fields `fill` writes that no form does: the server's copy. */
+  locked?: string[];
 };
 type Values = Record<string, unknown>;
 
@@ -94,6 +102,46 @@ export function clearedBy(meta: EntityMeta | null, changed: string, shown: strin
       if (sourceOf(f)?.depends.some((d) => d.on === n)) (out.push(f.name), todo.push(f.name));
     }
   return out;
+}
+
+/** The fields a chosen `row` fills in the form, as the server would: the person may then change them. A field the row
+ *  does not carry is left alone. */
+export function filledBy(s: Source | undefined, target: EntityMeta | null, row: Values): Values {
+  const out: Values = {};
+  const put = (to: string, v: unknown) => !s?.locked?.includes(to) && (out[to] = empty(v) ? null : v);
+  const read = (f: string) => (f === '$label' ? displayOf(target?.display, row) : row[f]);
+  for (const d of s?.fill ?? []) {
+    const vs = ('pick' in d ? [d.pick] : 'join' in d ? d.join : [d.split]).map(read);
+    if (vs.some((v) => v === undefined)) continue;
+    const texts = vs.filter((v) => !empty(v)).map(String);
+    if ('join' in d) put(d.to, texts.join(d.with));
+    else if ('split' in d) {
+      const parts = (texts[0] ?? '').split(d.on);
+      const last = d.to.length - 1;
+      d.to.forEach((to, i) => put(to, (i === last ? parts.slice(i).join(d.on) : (parts[i] ?? '')).trim()));
+    } else put(d.to, !d.map ? vs[0] : texts.length ? (d.map[texts[0]] ?? d.else) : null);
+  }
+  return out;
+}
+
+/** `byHand`: the fields whose value the person gave, not a choice. */
+export type Edit = { values: Record<string, any>; labels: Record<string, string>; touched: Set<string>; byHand: Set<string> };
+export const newEdit = (given: Record<string, any>): Edit => ({ values: { ...given }, labels: {}, touched: new Set(), byHand: new Set() });
+
+/** The form after `n` takes `v`: with the shown fields its choice fills, and without the choices that depended on any
+ *  of them. All are sent as edits: the server clears none by itself. The same choice again fills nothing, and one the
+ *  form made by itself (`auto`) leaves what the person wrote. */
+export function edited(meta: EntityMeta | null, cur: Edit, shown: string[], n: string, v: unknown, label?: string, filled: Values = {}, auto = false): Edit {
+  const fills = (k: string) => v !== cur.values[n] && k !== n && shown.includes(k) && !(auto && cur.byHand.has(k));
+  const next: Values = { ...Object.fromEntries(Object.entries(filled).filter(([k]) => fills(k))), [n]: v };
+  const moved = Object.keys(next).filter((k) => next[k] !== cur.values[k]);
+  const cleared = [...new Set(moved.flatMap((k) => clearedBy(meta, k, shown)))].filter((k) => !(k in next));
+  return {
+    values: { ...cur.values, ...next, ...clearedValues(meta, cleared) },
+    labels: { ...cur.labels, ...Object.fromEntries(cleared.map((k) => [k, ''])), ...(label === undefined ? {} : { [n]: label }) },
+    touched: new Set([...cur.touched, ...Object.keys(next), ...cleared]),
+    byHand: new Set([...[...cur.byHand].filter((k) => !(k in next) && !cleared.includes(k)), ...(auto ? [] : [n])]),
+  };
 }
 
 /** What clearing `cleared` puts in the form: no value, and no stored label shown in its place. */

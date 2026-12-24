@@ -30,6 +30,8 @@ use crate::session::{CONTENDED_RETRIES, Session, unit};
 use crate::{Kernel, KernelError, db, query, text_of};
 
 mod codes;
+mod ends;
+pub(crate) use ends::ends_at_unchanged;
 mod signup;
 
 pub(crate) use codes::CODE_TEMPLATE;
@@ -97,6 +99,8 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         codes::OPEN_CODES,
         codes::COUNT_ATTEMPT,
         codes::USE_CODE,
+        ends::END_MEMBERSHIP,
+        ends::ADMIN_END_LOCK,
     ]
 }
 

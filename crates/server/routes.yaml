@@ -226,6 +226,9 @@ routes:
   - { method: POST, path: "/v1/sign-up/code", action: create, entity: signup, kind: create }
   - { method: POST, path: "/v1/sign-up/code/check", action: create, entity: signup, kind: create }
   - { method: POST, path: "/v1/signups/{id}/approve", command: approve, entity: signup, kind: command, probe_body: { actor_id: "00000000-0000-4000-8000-000000000000" } }
+  # Ending a role (k-access-end, crates/server/src/memberships.rs): a writer who could grant the membership ends it now;
+  # it then gives no right and no address. The last tenant-wide admin is kept.
+  - { method: POST, path: "/v1/memberships/{id}/end", action: create, entity: membership, kind: write, probe_body: {} }
   # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
   # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each
   # input fills the proposal field of its name. `planning_server.rs` checks them against the matcher's request.
@@ -457,6 +460,9 @@ kernel:
   - { method: GET, path: "/v1/inbox", action: view, resource: Inbox, kind: list }
 # f-app-language: the languages the caller's agency offers in its apps (`crates/server/src/languages.rs`)
   - { method: GET, path: "/v1/languages", action: view, resource: Languages, kind: detail }
+# k-client-diagnostics: a crash report or a failed call from a member's app (`crates/server/src/diagnostics.rs`),
+# kept scrubbed with no actor; `Diagnostics` is the tenant's own, create to send. Nobody in the tenant reads them.
+  - { method: POST, path: "/v1/diagnostics", action: create, resource: Diagnostics, kind: write, probe_body: { kind: crash, client: web, app_version: "1", platform: web, message: probe } }
   - { method: POST, path: "/v1/inbox/read-all", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }

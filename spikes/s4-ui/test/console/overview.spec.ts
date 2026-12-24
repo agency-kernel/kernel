@@ -58,10 +58,17 @@ test('times read in the tenant\'s zone setting, else the tenant list\'s, as on P
   await expect(card(page, 'publish')).toContainText('published Dec 21, 2026, 8:48 AM America/New_York');
 });
 
-test('with the settings unreadable, times read in the zone the tenant list names', async ({ page }) => {
+test('with the settings unreadable, times read in UTC and say so: the agency list names no zone', async ({ page }) => {
   await page.route('**/assets/settings-explain-*.js', (r) => r.abort());
   await open(page, FIXTURES, at(), 1280);
-  await expect(card(page, 'publish')).toContainText('published Dec 21, 2026, 2:48 PM Europe/Paris');
+  await expect(card(page, 'publish')).toContainText('published Dec 21, 2026, 1:48 PM UTC');
+});
+
+test("the agency card: its state, environment and where its data lives, as the agency list gives them", async ({ page }) => {
+  await open(page, FIXTURES, at('00000000-0000-4000-8000-00000000a003'), 1280);
+  await expect(card(page, 'home')).toContainText('Example Learning West');
+  await expect(card(page, 'home').locator('.chip.status-suspended')).toHaveText('Suspended since Dec 20, 2026');
+  await expect(card(page, 'home')).toContainText('Production · Shared database');
 });
 
 test('a source that fails says so on its own card; the other cards still show', async ({ page }) => {
@@ -80,10 +87,12 @@ test('a tenant the list does not name is shown by id, never with an invented nam
 test('product build: the live settings endpoint is summed up, every other card is not connected', async ({ page }) => {
   const explain = fixture('settings-explain');
   await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: explain }));
+  await page.route('**/v1/platform/tenants', (r) => r.fulfill({ json: fixture('platform-tenants') }));
   await open(page, LIVE, at(), 1280);
   await expect(card(page, 'settings')).toContainText('6 of 17 settings set for your agency');
+  await expect(card(page, 'home')).toContainText('Example Tutoring North');
+  await expect(card(page, 'home')).toContainText('Production · Shared database');
   for (const [id, endpoint] of [
-    ['home', '/v1/platform/tenants'],
     ['modules', '/v1/config/modules'],
     ['messages', '/v1/config/messages'],
   ]) {

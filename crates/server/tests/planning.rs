@@ -1194,3 +1194,40 @@ async fn a_pair_ends_without_the_matching_module() {
         .await;
     assert_eq!(left, 1, "the ledger of a module that is off was written");
 }
+
+/// k-access-end: a pair's eligibility reads live memberships only. Once the tutor's role has ended they are no
+/// tutor for a new pair.
+#[tokio::test]
+async fn a_tutor_whose_role_ended_is_not_eligible_for_a_pair() {
+    let Some(w) = world().await else { return };
+    let st = w
+        .create("manager", "service_type", json!({ "name": "Reading" }))
+        .await;
+    let pair = |provider: Uuid| {
+        json!({
+            "site_id": w.site_a, "title": "French", "service_type_id": st, "provider_id": provider,
+            "beneficiary_id": w.id["child"], "starts_on": "2026-09-01"
+        })
+    };
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = '2000-01-01T00:00:00Z' WHERE tenant_id = '{}' AND actor_id = '{}'",
+        w.tenant.0, w.id["tutor"]
+    ))
+    .await;
+    let (s, j) = w
+        .call(
+            "POST",
+            "/v1/records/engagement",
+            "coord_a",
+            Some(pair(w.id["tutor"])),
+        )
+        .await;
+    assert_eq!(
+        (s, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("engagement.provider_not_eligible")
+        ),
+        "a tutor whose role ended is not eligible: {j}"
+    );
+}

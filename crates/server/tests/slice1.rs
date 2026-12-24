@@ -450,8 +450,8 @@ async fn edge_3_monthly_on_the_31st_across_the_period_end() {
     w.done().await;
 }
 
-/// Edge case 4: the provider joins at start+4:59, the beneficiary never joins, the session is cancelled at
-/// start+5:01: no lateness alert, no message, final status cancelled, no report. The control session (provider
+/// Edge case 4: the provider joins at start+4:59, the beneficiary never joins; at start+5:01 it is too late to cancel,
+/// and a session stored as cancelled stays so: no lateness alert, no message, no report. The control session (provider
 /// at 5:01) shows the alert does fire.
 #[tokio::test]
 async fn edge_4_derived_status_at_the_boundary() {
@@ -505,15 +505,23 @@ async fn edge_4_derived_status_at_the_boundary() {
         .await;
     assert_eq!(o["status"], "in_progress");
     w.clock(s + m(301)).await;
-    let c = w
-        .ok(
-            "POST",
-            &format!("/v1/occurrences/{occ_a}/edit"),
+    let (st, j) = w
+        .edit(
             &w.admin.clone(),
-            Some(json!({ "scope": "this", "cancel": { "reason": "provider_unavailable" } })),
+            &occ_a.to_string(),
+            json!({ "scope": "this", "cancel": { "reason": "provider_unavailable" } }),
         )
         .await;
-    assert_eq!(c["items"][0]["status"], "cancelled");
+    assert_eq!(
+        (st.as_u16(), &j["code"]),
+        (409, &json!("occurrence.already_started")),
+        "{j}"
+    );
+    // One cancelled under way before that was refused (stored as such) stays cancelled.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'cancelled' WHERE id = '{occ_a}'"
+    ))
+    .await;
     // The end of the session passes: the derived status does not touch a cancelled session.
     w.clock(s + TimeDelta::hours(2)).await;
     w.run_timers().await;
@@ -528,12 +536,6 @@ async fn edge_4_derived_status_at_the_boundary() {
     assert_eq!(o["status"], "cancelled");
     assert!(w.alerts().await.is_empty(), "no SMS, no message");
     assert_eq!(w.db.count(w.tenant, "reports").await, 0, "no report");
-    let trail = w.db.trail(w.tenant, occ_a).await;
-    let steps: Vec<(String, String)> = trail.iter().map(|t| (t.0.clone(), t.3.clone())).collect();
-    assert!(
-        steps.contains(&("cancel".to_string(), "user".to_string())),
-        "{steps:?}"
-    );
 
     // Control: the provider joins at 5:01 the next day; at 5:00 both are told.
     let sb = at("2026-12-08T16:00:00Z");
@@ -622,7 +624,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 65] = [
+    const UNPROBED: [(&str, &str); 66] = [
         (
             "/v1/onboarding/{id}",
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_reads_like_an_unknown_one (another site's coordinator, another agency)",
@@ -630,6 +632,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/sign-up",
             "no record id and no member: the caller's own sign-up state under the provider's token (dev-token builds answer auth.idp_unavailable); covered by signin.rs the_sign_up_screen_reads_the_terms_version_and_the_callers_own_open_request (another subject, another agency)",
+        ),
+        (
+            "/v1/memberships/{id}/end",
+            "membership has no list route of its own (the generic records edge lists it): covered by signin.rs an_ended_role_closes_the_next_request_with_the_same_token (a writer who could not grant the role, one's own role, another tenant's membership)",
         ),
         (
             "/v1/commands/event_summaries/{id}/fill_in",

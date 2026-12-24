@@ -15,6 +15,7 @@ import { FilterPanelProps } from './filter-panel.ts';
 import { SavedViewsProps } from './saved-views.ts';
 import { HistoryProps } from './history.ts';
 import { InboxProps } from './inbox.ts';
+import { OnboardingProps } from './onboarding.ts';
 import { SettingsProps } from './settings.ts';
 import { RouteForm2Props, RouteFormProps } from './route-form.ts';
 import { DirectoryProps } from './directory.ts';
@@ -42,6 +43,7 @@ export * from './filter-bar.ts';
 export * from './filter-panel.ts';
 export * from './saved-views.ts';
 export * from './inbox.ts';
+export * from './onboarding.ts';
 export * from './settings.ts';
 export * from './route-form.ts';
 export * from './directory.ts';
@@ -103,6 +105,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'settings@1': SettingsProps,
   'route-form@2': RouteForm2Props,
   'inbox@1': InboxProps,
+  'onboarding@1': OnboardingProps,
   'route-form@1': RouteFormProps,
   'directory@1': DirectoryProps,
   'page-header@1': PageHeaderProps,

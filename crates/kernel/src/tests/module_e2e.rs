@@ -72,6 +72,7 @@ async fn module_through_kernel() {
         title: "Physics".into(),
         starts_at: start,
         ends_at: start + TimeDelta::hours(1),
+        now: start,
         online: true,
         allow_closed_day: false,
         kind: None,

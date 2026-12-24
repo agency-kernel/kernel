@@ -26,7 +26,7 @@ lifecycles and the configuration; a module plans series and derives session stat
   key `(tenant_id, series_id, original_start)` is unique, so regeneration never duplicates. Edits: **this** (move,
   retitle or cancel one; it becomes `overridden`), **this and following** (a new series with `split_from`; the
   following occurrences keep their ids and take the new key), **all** (future, non-overridden ones). The past is
-  fixed, except that a session under way can still be cancelled. Cancelled and moved occurrences keep their state
+  fixed, and a session is cancelled only before its start (since 22 Dec 2026). Cancelled and moved occurrences keep their state
   in "this and following" and "all" but are re-keyed to the new rule, so an edit never revives or duplicates them.
   The part before a split keeps exactly its instants (`COUNT`), the part after keeps the rest of a `COUNT` (the total
   is unchanged), and `series.max_occurrences` caps the whole series across splits and regenerations.
@@ -101,7 +101,7 @@ Edge case decisions the tests pin down:
   series zone). A far viewer's local hour moves across the change, the agency hour does not.
 - 3: "none on holidays" skips the closed day (it is not moved).
 - 4: the start + 5 min timer judges only the provider's lateness (joined at or before the deadline counts as on
-  time); beneficiary absence is decided at the end. A session cancelled while under way stays cancelled; the end-time
+  time); beneficiary absence is decided at the end. A cancelled session stays cancelled; the end-time
   derivation leaves it alone, so no report and no reminder.
 
 ## Stubbed or not in this slice

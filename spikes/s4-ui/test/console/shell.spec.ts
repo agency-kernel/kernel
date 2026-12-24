@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, PLATFORM_PAGES, TENANT_PAGES, WIDTHS } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
+const T2 = '00000000-0000-4000-8000-00000000a002';
 
 test('signed out: the sign-in card, no navigation and no data', async ({ page }) => {
   await page.goto(`${FIXTURES}#/platform/agencies`);
@@ -29,17 +30,44 @@ test('fixtures build: the agency list from the fixture, under the fixture banner
   await expect(page).toHaveURL(new RegExp(`#/platform/agencies/${T1}/home$`));
 });
 
-test('product build: no fixture, the agency list is not connected', async ({ page }) => {
+const LIST = {
+  items: [
+    { id: T1, name: 'Served North', environment: 'production', placement: 'own_database', suspended: false, suspended_at: null },
+    { id: T2, name: 'Served South', environment: 'sandbox', placement: 'elsewhere', suspended: true, suspended_at: '2026-12-22T08:00:00Z' },
+  ],
+};
+
+test('product build: the agency list is the server\'s, asked with the token and for no agency', async ({ page }) => {
+  const asked: { auth?: string; tenant?: string }[] = [];
+  await page.route('**/v1/platform/tenants', (r) => {
+    asked.push({ auth: r.request().headers().authorization, tenant: r.request().headers()['x-tenant'] });
+    return r.fulfill({ json: LIST });
+  });
   await open(page, LIVE, '#/platform/agencies', 1280);
-  await expect(page.locator('[data-state="not-connected"]')).toContainText('GET /v1/platform/tenants');
+  const rows = page.getByRole('table').locator('tbody tr');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Served North');
+  await expect(rows.nth(0)).toContainText('Live');
+  await expect(rows.nth(0)).toContainText('Own database');
+  await expect(rows.nth(1)).toContainText('Suspended since Dec 22, 2026');
+  // a value the console has no words for shows as sent, never as another value
+  await expect(rows.nth(1)).toContainText('sandbox');
+  await expect(rows.nth(1)).toContainText('elsewhere');
   await expect(page.getByRole('note')).toHaveCount(0);
-  await expect(page.getByRole('table')).toHaveCount(0);
   await expect(page.getByText('Example Tutoring')).toHaveCount(0);
+  expect(asked).toEqual([{ auth: 'Bearer test-token', tenant: undefined }]);
+});
+
+test("product build: a token that is no operator's is refused, and no agency is listed", async ({ page }) => {
+  await page.route('**/v1/platform/tenants', (r) => r.fulfill({ status: 403, json: { code: 'platform.not_operator', params: {}, status: 403 } }));
+  await open(page, LIVE, '#/platform/agencies', 1280);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(0);
 });
 
 test('French strings', async ({ page }) => {
-  await open(page, LIVE, '#/platform/agencies', 1280, '?locale=fr');
-  await expect(page.getByRole('heading', { name: 'Agences', level: 1 })).toBeVisible();
+  await open(page, LIVE, '#/platform/limits', 1280, '?locale=fr');
+  await expect(page.getByRole('heading', { name: 'Limites et arrêts', level: 1 })).toBeVisible();
   await expect(page.locator('[data-state="not-connected"] h2')).toHaveText('Non connecté');
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('fr');
 });

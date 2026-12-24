@@ -22,6 +22,7 @@ pub mod config_versions;
 mod conflicts;
 pub mod connections;
 mod db;
+mod diagnostics;
 mod error;
 mod files;
 pub mod filter;
@@ -59,6 +60,7 @@ mod session;
 mod settings;
 mod shorten;
 mod sources;
+mod sources_fill;
 mod targets;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;

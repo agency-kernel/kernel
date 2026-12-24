@@ -237,6 +237,13 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::HELP
     );
     types.push(crate::access::HELP);
+    // The apps' crash reports and failed calls (`crate::diagnostics`): one per tenant, sent to by its members.
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n}};",
+        crate::access::DIAGNOSTICS
+    );
+    types.push(crate::access::DIAGNOSTICS);
     let actions: Vec<String> = crate::access::ACTIONS
         .iter()
         .map(|a| format!("\"{a}\""))

@@ -77,7 +77,7 @@ mutations:
   - id: ui-people-picker-sends-link
     rule: upp-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "onClick={() => (set(String(sent), text), setOpen(false), setQ(''))}"
+    search: "onClick={() => (set(String(sent), text, filledBy(sourceOf(m), target, r as any)), setOpen(false), setQ(''))}"
     replace: "onClick={() => (set(String(r.id), text), setOpen(false), setQ(''))}"
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off person-picker

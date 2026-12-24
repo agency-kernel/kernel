@@ -103,6 +103,27 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.series.retro_edit_days
+  # How many site-local calendar days back a session may be entered after the fact (0: today only). A ceiling, like
+  # `series.retro_edit_days`.
+  - key: occurrence.entry_back_days
+    owner: mod-occurrences
+    type: int
+    default: 366
+    min: 0
+    max: 3660
+    ceiling: true
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.occurrence.entry_back_days
+  # A room with fewer seats than the people a session seats: `warn` (the preview says so) or `refuse`.
+  - key: occurrence.room_seats_policy
+    owner: mod-occurrences
+    type: text
+    default: warn
+    allowed: [warn, refuse]
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.occurrence.room_seats_policy
   # Pairs one request may extend (`POST /v1/pairs/extend`): each is its own unit of work, run while the caller waits.
   - key: series.extend_max_pairs
     owner: mod-occurrences
@@ -1452,3 +1473,51 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.metrics.own
+  # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
+  # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
+  # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.
+  - key: diagnostics.enabled
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.diagnostics.enabled
+  - key: diagnostics.retention_days
+    owner: kernel
+    type: int
+    default: 30
+    min: 1
+    max: 90
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.diagnostics.retention_days
+  - key: diagnostics.reports_per_day
+    owner: kernel
+    type: int
+    default: 1000
+    min: 10
+    max: 100000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.diagnostics.reports_per_day
+  - key: diagnostics.message_max_chars
+    owner: kernel
+    type: int
+    default: 1000
+    min: 100
+    max: 4000
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.diagnostics.message_max_chars
+  - key: diagnostics.stack_max_chars
+    owner: kernel
+    type: int
+    default: 8000
+    min: 500
+    max: 32000
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.diagnostics.stack_max_chars

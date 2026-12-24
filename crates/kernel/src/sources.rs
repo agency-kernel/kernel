@@ -20,6 +20,9 @@ pub struct Source {
     live: Option<Cond>,
     /// Each dependency with the target's column it compares.
     depends: Vec<(DependsDecl, &'static str)>,
+    pub(crate) fill: Vec<manifest::FillDecl>,
+    /// The fields `fill` writes that no caller may: always the server's copy.
+    pub(crate) locked: Vec<String>,
 }
 
 /// `column` of the target holds one of `any`, or, with `or_empty`, nothing.
@@ -31,8 +34,13 @@ pub struct Cond {
 }
 
 impl Source {
-    /// The source of `f`, whose target blueprint is `tb` in table `target` (names are checked at load).
-    pub(crate) fn of(f: &Field, tb: &Blueprint, target: &'static str) -> Option<Source> {
+    /// The source of field `f` of `b`, whose target blueprint is `tb` in table `target` (names are checked at load).
+    pub(crate) fn of(
+        b: &Blueprint,
+        f: &Field,
+        tb: &Blueprint,
+        target: &'static str,
+    ) -> Option<Source> {
         let s = f.source.as_ref()?;
         let cond = |column: &str, any: Vec<String>| Cond {
             column: intern(column),
@@ -55,33 +63,39 @@ impl Source {
                 .iter()
                 .map(|d| (d.clone(), intern(&d.match_field)))
                 .collect(),
+            fill: s.fill.clone(),
+            locked: crate::sources_fill::locked(b, s),
         })
     }
 
-    /// What the record's own fields ask of the target. An empty parent asks for a value nothing holds.
+    /// What the field `d` depends on asks of the target; none: nothing. An empty parent asks for a value nothing holds.
+    fn asked(d: &DependsDecl, column: &'static str, rec: &Record) -> Option<Cond> {
+        let v = match rec.get(&d.on) {
+            Some(Value::Text(v)) if !v.is_empty() => Some(v.clone()),
+            Some(Value::Uuid(v)) => Some(v.to_string()),
+            _ => None,
+        };
+        let any = match v {
+            None if d.when_empty == WhenEmpty::Any => return None,
+            None => vec![],
+            Some(v) if d.map.is_empty() => vec![v],
+            Some(v) => d.map.get(&v).cloned().unwrap_or_default(),
+        };
+        // `or_empty` widens a set parent's choices, never an empty parent's.
+        let or_empty = d.or_empty && !any.is_empty();
+        Some(Cond {
+            column,
+            any,
+            or_empty,
+        })
+    }
+
+    /// What the record's own fields ask of the target.
     fn by_fields(&self, rec: &Record) -> Vec<Cond> {
-        let mut out = vec![];
-        for (d, column) in self.depends.iter().filter(|(d, _)| d.on != ROLES) {
-            let v = match rec.get(&d.on) {
-                Some(Value::Text(v)) if !v.is_empty() => Some(v.clone()),
-                Some(Value::Uuid(v)) => Some(v.to_string()),
-                _ => None,
-            };
-            let any = match v {
-                None if d.when_empty == WhenEmpty::Any => continue,
-                None => vec![],
-                Some(v) if d.map.is_empty() => vec![v],
-                Some(v) => d.map.get(&v).cloned().unwrap_or_default(),
-            };
-            // `or_empty` widens a set parent's choices, never an empty parent's.
-            let or_empty = d.or_empty && !any.is_empty();
-            out.push(Cond {
-                column,
-                any,
-                or_empty,
-            });
-        }
-        out
+        let of_fields = self.depends.iter().filter(|(d, _)| d.on != ROLES);
+        of_fields
+            .filter_map(|(d, column)| Source::asked(d, column, rec))
+            .collect()
     }
 
     /// What the caller's roles ask of the target.
@@ -147,12 +161,25 @@ impl Kernel {
                 .partition(|id| held.contains(id));
             let mut conds = src.fixed.clone();
             conds.extend(src.by_fields(rec));
-            let moved = src.depends.iter().find(|(d, _)| {
-                d.on != ROLES && before.is_some_and(|b| b.get(&d.on) != rec.get(&d.on))
-            });
-            if let Some((d, _)) = moved
+            let moved: Vec<_> = src
+                .depends
+                .iter()
+                .filter(|(d, _)| {
+                    d.on != ROLES && before.is_some_and(|b| b.get(&d.on) != rec.get(&d.on))
+                })
+                .collect();
+            if let Some((first, _)) = moved.first()
                 && !self.all_fit(s, ctx, src, &kept, &conds).await?
             {
+                // Names the changed parent the choice no longer fits; the first one for a hidden target, fit or not.
+                let mut d = first;
+                for (x, column) in &moved {
+                    let own = Vec::from_iter(Source::asked(x, column, rec));
+                    if !self.all_fit(s, ctx, src, &kept, &own).await? {
+                        d = x;
+                        break;
+                    }
+                }
                 return Err(KernelError::Invalid(
                     Reason::new("field.choice_outdated")
                         .with("field", *f)
@@ -228,6 +255,7 @@ impl Kernel {
                 let j = json!({
                     "where": f.ref_where, "live": s.live, "depends": depends, "code": s.code,
                     "search": s.search, "auto_select": s.auto_select,
+                    "fill": s.fill, "locked": crate::sources_fill::locked(b, s),
                 });
                 (f.name.clone(), j)
             })

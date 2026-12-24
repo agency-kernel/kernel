@@ -149,6 +149,13 @@ action.back: Retour
 state.loading: Chargement
 state.error: Impossible d’afficher ceci pour le moment.
 state.retry: Réessayer
+onboarding.title: Inscription
+onboarding.progress: "{count} étape(s) sur {of} faite(s)"
+onboarding.done_on: "Fait le {date}"
+onboarding.state.completed: Fait
+onboarding.state.available: À faire
+onboarding.state.locked: Verrouillé
+onboarding.empty: Aucune étape d'inscription
 history.title: Historique
 history.empty: Aucune modification
 history.by_me: Vous
