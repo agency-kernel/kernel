@@ -15,6 +15,17 @@ only read the settings, and the server refuses `tutor`. Its steps publish twice 
 value directly (the settings version moves to 3, the live one stays 2). `agency.spec.ts` runs in order: its last test
 publishes.
 
+`fixtures.spec.ts` holds each fixture the fixtures build reads in place of a live endpoint against that endpoint's
+real answer: `settings-explain` setting by setting (same fields, same kinds, no setting the server does not have),
+`config-versions` as served and as `versionsFrom` reads it, each overlay value of its setting's kind. What a fixture
+holds that the server does not send is listed with its reason (`FIXTURE_ONLY`), and a test fails once the server
+has it, so the list cannot go stale. The Screens and Terminology pages' fixtures (`src/screens/fixtures`, lane
+BO-S's) are held against `GET /v1/screen-overlays` and `/v1/screen-overlays/route.learners`, leaving out the data the
+seeded agency has none of (a screen draft, translated labels and texts); a field one lacks is a known gap with its
+owner (`KNOWN_GAPS`), and the test fails once it is fixed. A value the server sends as null or as an empty list fits
+any kind, so it is not compared (four settings today). Fixtures of endpoints not on main (tenants, theme, modules,
+messages) wait for them; `platform-operators` waits for the operator door.
+
 Not walked yet: the operator. The seeded server signs agency tokens only (`DevAuth`), and `/v1/platform/*` takes an
 operator audience from an OIDC verifier, so an agency token there gets 404 (no operator door), where a production
 server answers 401. The operator walk comes once the seeded example can sign operator tokens. Not in CI yet, like

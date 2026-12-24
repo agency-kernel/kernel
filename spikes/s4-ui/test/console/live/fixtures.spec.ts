@@ -1,0 +1,130 @@
+// Each fixture the fixtures build reads in place of a live endpoint has the shape of that endpoint's real answer:
+// no field the server does not send, no field it sends missing, the same kind of value in each. The fixtures build
+// is how pages are built and tested; a fixture that drifts from the server tests a page against an answer that
+// never comes (boui-34).
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { versionsFrom } from '../../../console/src/versions.ts';
+import { seeded } from './seeded.ts';
+
+type Shape = string | { [k: string]: Shape } | Shape[];
+
+/** The kind of every value, field by field; a list is the union of its items' fields. null fits any kind. */
+function shape(v: unknown, path = ''): Shape {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return [v.map((x) => shape(x, `${path}[]`)).reduce<Shape>((a, b) => merge(a, b), 'null')];
+  // a map whose keys are data (setting keys): its values are checked per key, against that setting (below)
+  if (typeof v === 'object' && MAPS.includes(path)) return { '*': 'null' };
+  if (typeof v === 'object') return Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, shape(x, `${path}.${k}`)]));
+  return typeof v;
+}
+/** Objects keyed by data, not by field names: a version's overlay holds a value per setting key. */
+const MAPS = ['.items[].overlay'];
+const kinds = (x: Shape): string[] => (typeof x === 'string' ? x.split('|') : [Array.isArray(x) ? 'array' : 'object']);
+function merge(a: Shape, b: Shape): Shape {
+  if (a === 'null') return b;
+  if (b === 'null') return a;
+  if (Array.isArray(a) && Array.isArray(b)) return [merge(a[0], b[0])];
+  if (typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    const out: Record<string, Shape> = { ...a };
+    for (const [k, x] of Object.entries(b)) out[k] = k in out ? merge(out[k], x) : x;
+    return out;
+  }
+  // a field whose value differs in kind (a setting's value: a number here, a word there): the set of its kinds
+  return [...new Set([...kinds(a), ...kinds(b)])].filter((k) => k !== 'null').sort().join('|');
+}
+/** Where `fixture` and `live` differ: `+path` only in the fixture, `-path` only in the answer, `~path` a kind only
+ *  in the fixture. */
+function differ(fixture: Shape, live: Shape, path = '', out: string[] = []): string[] {
+  if (fixture === 'null' || live === 'null') return out;
+  if (Array.isArray(fixture) && Array.isArray(live)) return differ(fixture[0], live[0], `${path}[]`, out);
+  if (typeof fixture === 'object' && typeof live === 'object' && !Array.isArray(fixture) && !Array.isArray(live)) {
+    for (const k of Object.keys(fixture)) if (!(k in live)) out.push(`+${path}.${k}`);
+    for (const k of Object.keys(live)) if (!(k in fixture)) out.push(`-${path}.${k}`);
+    for (const k of Object.keys(fixture)) if (k in live) differ(fixture[k], live[k], `${path}.${k}`, out);
+    return out;
+  }
+  // a kind the fixture holds and the server never sends
+  const extra = kinds(fixture).filter((k) => !kinds(live).includes(k));
+  if (extra.length) out.push(`~${path}: ${extra.join('|')}`);
+  return out;
+}
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../../console/fixtures/${name}.json`, import.meta.url), 'utf8'));
+// the Screens and Terminology pages' own fixtures (lane BO-S's, read by src/screens/api.ts)
+const screenFixture = (name: string) => JSON.parse(readFileSync(new URL(`../../../console/src/screens/fixtures/${name}.json`, import.meta.url), 'utf8'));
+
+// What a fixture holds that the server does not send, each with its reason, so no other difference slips in.
+const FIXTURE_ONLY: Record<string, string> = {
+  // no pack declares a secret setting yet; this row is how the settings page is tested to show a secret (never its
+  // value). Goes once a pack declares one: then the fixture takes that key.
+  'integrations.video_api_key': 'a secret setting, to test how one reads',
+};
+
+const answer = async (request: import('@playwright/test').APIRequestContext, path: string) => {
+  const a = seeded();
+  const res = await request.get(path, { headers: { authorization: `Bearer ${a.tokens.admin}`, 'x-tenant': a.tenant } });
+  expect(res.status()).toBe(200);
+  return res.json();
+};
+
+test('fixture settings-explain: each setting it holds is one the server has, with the same shape', async ({ request }) => {
+  type Item = { key: string };
+  const live = (await answer(request, '/v1/settings/explain')) as { items: Item[] };
+  const mine = fixture('settings-explain') as { items: Item[] };
+  const byKey = new Map(live.items.map((x) => [x.key, x]));
+  const diff: string[] = [];
+  // the answer around the items
+  differ(shape({ ...mine, items: [] }), shape({ ...live, items: [] }), '', diff);
+  for (const x of mine.items) {
+    const l = byKey.get(x.key);
+    if (!l) {
+      if (!(x.key in FIXTURE_ONLY)) diff.push(`+${x.key}: no such setting on the server`);
+    } else differ(shape(x), shape(l), x.key, diff);
+  }
+  expect(diff).toEqual([]);
+});
+
+test('fixture config-versions has the shape of /v1/settings/versions', async ({ request }) => {
+  // the fixture is the served answer; both go through the same adapter (versionsFrom) when a page reads them
+  expect(differ(shape(fixture('config-versions')), shape(await answer(request, '/v1/settings/versions')))).toEqual([]);
+  // each overlay value is a setting the server has, of that setting's kind (a secret reads { secret: true })
+  const settings = new Map(((await answer(request, '/v1/settings/explain')) as { items: { key: string; value: unknown; default: unknown }[] }).items.map((x) => [x.key, x]));
+  const wrong: string[] = [];
+  for (const v of (fixture('config-versions') as { items: { version: number; overlay: Record<string, unknown> }[] }).items)
+    for (const [k, x] of Object.entries(v.overlay)) {
+      const l = settings.get(k);
+      if (!l) {
+        if (!(k in FIXTURE_ONLY)) wrong.push(`version ${v.version}: ${k} is no setting on the server`);
+      } else if (x !== null) {
+        const served = [l.value, l.default].filter((y) => y !== null).map((y) => kinds(shape(y))[0]);
+        if (served.length && !served.includes(kinds(shape(x))[0])) wrong.push(`version ${v.version}: ${k} holds ${kinds(shape(x))[0]}, the server ${served[0]}`);
+      }
+    }
+  expect(wrong).toEqual([]);
+  // and the adapter reads both the same way
+  expect(differ(shape(versionsFrom(fixture('config-versions'))), shape(versionsFrom(await answer(request, '/v1/settings/versions'))))).toEqual([]);
+});
+
+test('every fixture-only setting is still absent from the server, so the list cannot go stale', async ({ request }) => {
+  const live = (await answer(request, '/v1/settings/explain')) as { items: { key: string }[] };
+  for (const k of Object.keys(FIXTURE_ONLY)) expect(live.items.map((x) => x.key)).not.toContain(k);
+});
+
+// Data the seeded agency has none of, left out of the comparison: a screen draft and translated labels.
+const NO_SEED_DATA = ['+.draft.nodes', '+.draft.labels.fr', '+.live.labels.fr', '+.texts[].draft.fr', '+.texts[].live.fr'];
+// Fields a fixture of another lane's lacks, with the owner and what the server sends: the test below fails once
+// the fixture has the field, so the entry is dropped then. Empty since BO-S's screen-overlays got `platforms`.
+const KNOWN_GAPS: Record<string, Record<string, string>> = {};
+
+for (const [name, path] of [
+  ['screen-overlays', '/v1/screen-overlays'],
+  ['screen-route.learners', '/v1/screen-overlays/route.learners'],
+] as const)
+  test(`fixture ${name} has the shape of ${path}`, async ({ request }) => {
+    const diff = differ(shape(screenFixture(name)), shape(await answer(request, path)));
+    const gaps = Object.keys(KNOWN_GAPS[name] ?? {});
+    expect(diff.filter((d) => !NO_SEED_DATA.includes(d) && !gaps.includes(d))).toEqual([]);
+    // each known gap is still there; once fixed, this fails and the entry goes
+    for (const g of gaps) expect(diff, `${g} is fixed: drop it from KNOWN_GAPS`).toContain(g);
+  });
