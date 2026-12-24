@@ -1044,6 +1044,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "kernel-api",
+ "regex",
  "semver",
  "serde",
  "serde_json",

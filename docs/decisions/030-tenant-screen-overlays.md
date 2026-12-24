@@ -152,6 +152,20 @@ required field was hidden (every create is refused), and a pack upgrade that bre
      added. A field a create requires (`/v1/meta`'s `required`) stays in a form whatever the entry says. A failed read
      shows the page as compiled. One function in the runtime (`applyOverlay`) serves web, phone web and native.
    - The API stays the wall: the app's data is masked by the kernel whatever the page shows (decision 4).
+12. **Help texts per audience.** Where people get help is two declared config keys and one pack label per audience:
+   - `help.link` (a `text` key with `format: https`) and `help.phone` (`format: phone`), scopes platform, pack and
+     tenant, edited and published like every setting (a draft never shows). A text key may name a core format
+     (`manifest::FORMATS`, the field formats' list); the empty text always fits and means "not set".
+   - `help.text.<audience>`: one pack label per audience value of the pack's targets (checked at load: a suffix
+     that names no declared audience is refused). A label key names the audience because labels have no
+     `applies_when`; the set is closed by the audience vocabulary, which H10 is about. The tenant rewords them per
+     language with this ADR's overrides, the same draft and publish as any text. `GET /v1/screen-overlays` lists
+     them under `help` (audience, key, its name `target.audience.<audience>`, the pack's text per language) for the
+     console's Help page (Look & words), which saves each change to the overlay draft.
+   - `GET /v1/help?locale=`: Cedar `view` on the kernel entity `Help` (attribute the tenant; the pack's policy lets
+     every member read it and forbids the system principals). It answers the published `link` and `phone` and, under
+     `texts`, the live text of each audience the caller holds as a role, in the locale. Never a draft, never the text
+     of an audience the caller does not hold. It reads no record.
 
 ## Alternatives considered
 
@@ -183,5 +197,8 @@ required field was hidden (every create is refused), and a pack upgrade that bre
   cannot save or publish (generated route probes); an override holding markup or braces is answered literally and
   another tenant reads the pack's text; the admin preview holds no record value; a glossary word replaces whole words
   only, on the surfaces its uses name, and a per-screen override still wins over it.
+- Help (decision 12): `crates/server/tests/help.rs`: a person reads their own audience's text only, a drafted link or
+  phone never shows, a tenant's wording shows to that audience once published, a bad link or phone is refused, another
+  tenant reads its own help, and a system principal has none (mutations `bos-help-*`).
 - Revisit when level 3 (moving blocks, layout) is planned: it needs the node patches of ADR 012 decision 1 at tenant
   level and their own limits.

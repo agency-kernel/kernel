@@ -141,5 +141,43 @@
         }
       ]
     }
+  ],
+  "help": [
+    {
+      "audience": "coordinator",
+      "key": "help.text.coordinator",
+      "names": {
+        "en": "Coordinators",
+        "fr": "Coordinateurs"
+      },
+      "pack": {
+        "en": "Questions about the sessions you plan? Call us or open the help page.",
+        "fr": "Une question sur les séances que vous planifiez ? Appelez-nous ou ouvrez la page d'aide."
+      }
+    },
+    {
+      "audience": "tutor",
+      "key": "help.text.tutor",
+      "names": {
+        "en": "Tutors",
+        "fr": "Tuteurs"
+      },
+      "pack": {
+        "en": "A problem with a session or a learner? Contact the coordination team here.",
+        "fr": "Un souci avec une séance ou un élève ? Contactez l'équipe de coordination ici."
+      }
+    },
+    {
+      "audience": "parent",
+      "key": "help.text.parent",
+      "names": {
+        "en": "Parents",
+        "fr": "Parents d'élèves"
+      },
+      "pack": {
+        "en": "A question about your child's sessions? Contact us here.",
+        "fr": "Une question sur les séances de votre enfant ? Contactez-nous ici."
+      }
+    }
   ]
 }

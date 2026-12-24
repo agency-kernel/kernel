@@ -24,6 +24,8 @@ export type Words = { one: string; other: string };
 export type TermEntry = { uses: Surface[]; words: Record<string, Words> };
 /** A term the pack declares: its words per language and a few pack texts that hold it. */
 export type TermDecl = { id: string; words: Record<string, Words>; samples: { key: string; pack: Record<string, string> }[] };
+/** A help text the tenant may reword (ADR 030 decision 12): its audience, label key, names and pack text per language. */
+export type HelpDecl = { audience: string; key: string; names: Record<string, string>; pack: Record<string, string> };
 export type Overlays = {
   version: number;
   draft: Doc;
@@ -40,6 +42,8 @@ export type Overlays = {
   platforms?: string[];
   /** The pack's declared terms; absent while the server has no glossary (bos/screen-terminology). */
   terms?: TermDecl[];
+  /** The help texts per audience; absent while the server has no help (bos/help-content). */
+  help?: HelpDecl[];
 };
 export type ElementField = { name: string; key: string | null; required: boolean; internal: boolean };
 export type Element = { id: string; block: string; fields: ElementField[]; draft: NodeEntry | null; children: Element[] };

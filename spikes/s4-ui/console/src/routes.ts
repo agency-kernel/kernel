@@ -38,6 +38,7 @@ export const PAGES: readonly Page[] = [
   { id: 'theme', console: 'agency', section: 'look', label: 'page.tenant.theme', resource: 'theme' },
   { id: 'screens', console: 'agency', section: 'look', label: 'page.tenant.screens' },
   { id: 'terminology', console: 'agency', section: 'look', label: 'page.tenant.terminology' },
+  { id: 'help', console: 'agency', section: 'look', label: 'page.tenant.help' },
   { id: 'settings', console: 'agency', section: 'work', label: 'page.tenant.settings', resource: 'settings' },
   { id: 'modules', console: 'agency', section: 'work', label: 'page.tenant.modules', resource: 'modules' },
   { id: 'messages', console: 'agency', section: 'messages', label: 'menu.agency.messages', resource: 'messages' },

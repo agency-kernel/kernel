@@ -66,6 +66,8 @@ pub const SETTINGS: &str = "Settings";
 pub const INBOX: &str = "Inbox";
 /// The languages an agency offers in its apps (`crate::languages`): a kernel entity of the tenant.
 pub const LANGUAGES: &str = "Languages";
+/// Help (`crate::ui_overlays::help`): one per tenant; a pack says who reads it (`view`).
+pub const HELP: &str = "Help";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 ///
@@ -484,6 +486,32 @@ impl AccessEngine {
             "view",
             now,
             LANGUAGES,
+            &tenant.to_string(),
+            attrs,
+        )
+    }
+
+    /// The decision for `principal` reading the tenant's help (the kernel entity `Help`, id and attribute the tenant):
+    /// a pack's policy says who has help. Anything but a clear allow is a deny: fail closed.
+    pub(crate) fn help_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+    ) -> bool {
+        if !ACTIONS.contains(&action) {
+            return false;
+        }
+        let attrs = json!({ "tenant": ent("Tenant", &tenant.to_string()) });
+        self.kernel_entity_allowed(
+            tenant,
+            actor,
+            p,
+            action,
+            now,
+            HELP,
             &tenant.to_string(),
             attrs,
         )

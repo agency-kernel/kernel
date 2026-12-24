@@ -118,6 +118,10 @@ pub struct KeyDecl {
     /// How values set at org units combine (`nearest` by default; `union` for list keys).
     #[serde(default)]
     pub inherit: Inherit,
+    /// A named format of the core list (`FORMATS`) a free `text` value must match; the empty text (not set) always
+    /// fits.
+    #[serde(default)]
+    pub format: Option<String>,
 }
 
 impl KeyDecl {
@@ -146,7 +150,9 @@ impl KeyDecl {
                 self.min.is_none_or(|lo| x >= lo) && self.max.is_none_or(|hi| x <= hi)
             }),
             KeyType::Bool => v.is_boolean(),
-            KeyType::Text => v.is_string(),
+            KeyType::Text => v.as_str().is_some_and(|s| {
+                s.is_empty() || self.format.as_deref().is_none_or(|f| formatted(f, s))
+            }),
             KeyType::TextList => v
                 .as_array()
                 .is_some_and(|a| a.iter().all(|x| x.is_string())),
@@ -193,6 +199,20 @@ impl KeyDecl {
                     _ => v.as_str().is_some_and(allowed),
                 })
     }
+}
+
+/// `s` matches the core format `name` (`FORMATS`); an unknown name matches nothing.
+fn formatted(name: &str, s: &str) -> bool {
+    static RES: std::sync::OnceLock<std::collections::BTreeMap<&'static str, regex::Regex>> =
+        std::sync::OnceLock::new();
+    RES.get_or_init(|| {
+        crate::FORMATS
+            .iter()
+            .filter_map(|(n, p)| regex::Regex::new(p).ok().map(|r| (*n, r)))
+            .collect()
+    })
+    .get(name)
+    .is_some_and(|r| r.is_match(s))
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

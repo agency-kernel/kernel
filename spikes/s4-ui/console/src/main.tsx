@@ -17,6 +17,7 @@ import { useDraft } from './draft';
 import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
 import { ScreensPage } from './screens/page';
+import { HelpPage } from './screens/help';
 import { TerminologyPage } from './screens/terminology';
 import { FIXTURES, useResource, type Loaded, type Resource } from './source';
 import './styles.css';
@@ -91,13 +92,15 @@ function Console({ token }: { token: string }) {
             {t('fixture.banner')}
           </p>
         )}
-        {where.console === 'agency' && !['publish', 'screens', 'terminology'].includes(where.page) && <ChangeBar draft={draft.draft} connected={draft.connected} agency={agency} />}
+        {where.console === 'agency' && !['publish', 'screens', 'terminology', 'help'].includes(where.page) && <ChangeBar draft={draft.draft} connected={draft.connected} agency={agency} />}
         <Tabs where={where} t={t} />
         <h1>{t(page.label)}</h1>
         {where.console === 'agency' && where.page === 'screens' ? (
           <ScreensPage token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'terminology' ? (
           <TerminologyPage token={token} tenant={agency} locale={locale} />
+        ) : where.console === 'agency' && where.page === 'help' ? (
+          <HelpPage token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'home' ? (
           <Overview tenants={where.operator ? list : undefined} tenant={agency} draft={draft} />
         ) : (

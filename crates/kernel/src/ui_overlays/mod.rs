@@ -8,10 +8,14 @@
 //! against the pack, refuses the whole publish with every refusal gathered, then copies the draft to live in the
 //! same transaction and writes one trail entry with the reason.
 mod doc;
+mod help;
 mod narrow;
 mod terms;
 
 pub use doc::{FORMAT, Labels, OverlayDoc, OverlayLimits, label_in, override_in};
+pub use help::{
+    Help, LINK as HELP_LINK, PHONE as HELP_PHONE, TEXT_PREFIX as HELP_TEXT_PREFIX, audiences_of,
+};
 pub use narrow::{
     FORM_BLOCK, MenuOverlay, NodeOverlay, menu, narrow, partial_order, required_fields,
 };
