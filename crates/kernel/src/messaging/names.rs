@@ -4,6 +4,7 @@
 //!
 //! - They are read when the message is sent and when an inbox shows it, never stored with the delivery: a correction, an
 //!   erasure or a lost right is followed.
+//! - A setting of the agency (`settings`: its help address) is read at the same two moments.
 //! - A name the reader may not see, or that nobody has, is said with the pack's word: never an empty gap.
 use std::collections::BTreeMap;
 
@@ -13,6 +14,7 @@ use manifest::i18n::canonical_tag;
 use serde_json::Value as J;
 use uuid::Uuid;
 
+use crate::db::tx::TenantTx;
 use crate::{Kernel, KernelError, Session};
 
 /// Each variable, and the label of the step's record it shows.
@@ -85,6 +87,26 @@ impl Kernel {
             params[var] = name.into();
         }
         Ok(())
+    }
+
+    /// Puts the agency's settings a step shows on `params`; the first one that is empty, if any.
+    pub(crate) async fn put_settings(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        settings: &BTreeMap<String, String>,
+        params: &mut J,
+    ) -> Result<Option<String>, KernelError> {
+        let mut empty = None;
+        for (var, key) in settings {
+            let v = self.setting_in_str(tx, tenant, key).await?;
+            let line = v.as_str().unwrap_or_default().trim();
+            if line.is_empty() {
+                empty.get_or_insert_with(|| key.clone());
+            }
+            params[var] = line.into();
+        }
+        Ok(empty)
     }
 
     /// [`Kernel::put_names`] for a message about to be sent to `person`, under their own live access. Someone with no

@@ -259,6 +259,17 @@ pub struct Shorten {
     pub refused: String,
 }
 
+/// `access.person_status` of a blueprint (k-access-end): the person's column, the status column and its closed
+/// values, and the kind column with the roles each kind carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonStatusDecl {
+    pub by: &'static str,
+    pub field: &'static str,
+    pub closed: Vec<String>,
+    pub kind: &'static str,
+    pub roles: Vec<(String, Vec<String>)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
     pub name: &'static str,
@@ -351,6 +362,8 @@ pub struct Table {
     pub summary: Vec<&'static str>,
     /// Fields the row's own person may change themself (`access.self_update`): the person attribute and the fields.
     pub self_update: Option<(&'static str, Vec<&'static str>)>,
+    /// The statuses that close a person's access (`access.person_status`, k-access-end).
+    pub person_status: Option<PersonStatusDecl>,
     /// Label columns of other tables that copy this table's display: rewritten when a record here changes.
     pub label_dependents: Vec<LabelDependent>,
     /// Counts of related records (read model), computed per request under the caller's view of the related table.
@@ -719,6 +732,7 @@ fn internal(
         internal: vec![],
         self_view: None,
         guardian_view: None,
+        person_status: None,
         summary: vec![],
         self_update: None,
         label_dependents: vec![],
@@ -1278,6 +1292,27 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // k-inbound-signed: the provider messages handled so far (`crate::inbound`), one row per provider and message
+        // id, written in the transaction of what the message did. No body: only what tells a repeat apart.
+        internal(
+            "inbound_messages",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("source", Text, false),
+                col("message_id", Text, false),
+                col("kind", Text, false),
+                col("received_at", Timestamptz, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "inbound_messages_once",
+                columns: vec!["tenant_id", "source", "message_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // c-provider-config: a tenant's provider connection per kind (ADR 037 decision 1). `settings` holds no
         // secret (a secret key is refused there); `version` names what a test proved; `proven`: it has been `on`
         // since it was created, moved to this provider or lifted from `off` (held messages, decision 1).
@@ -1737,6 +1772,17 @@ impl Catalog {
                             sv.fields.iter().map(|f| intern(f)).collect(),
                         )
                     }),
+                person_status: b.access.as_ref().and_then(|a| {
+                    let ps = a.person_status.as_ref()?;
+                    let col = a.attrs.get(&ps.by)?;
+                    Some(PersonStatusDecl {
+                        by: intern(&col.field),
+                        field: intern(&ps.field),
+                        closed: ps.closed.clone(),
+                        kind: intern(&ps.kind),
+                        roles: ps.roles.clone().into_iter().collect(),
+                    })
+                }),
                 self_update: b
                     .access
                     .as_ref()

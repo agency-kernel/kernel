@@ -1049,6 +1049,9 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
+            "automation.session_missed_pupil/v1.tell",
+            "automation.session_missed_tutor/v1.tell",
+            "automation.session_missed_both/v1.tell",
             "automation.session_planned/v1.tell",
         ]
     );
@@ -2273,7 +2276,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 11);
+    assert_eq!(m.live_automations().len(), 14);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -3827,7 +3830,11 @@ fn an_effect_follows_only_a_list_that_may_ask_for_it() {
         ),
         (
             "states_key: report.opens_in",
-            "states_key: report.scored_roles",
+            "states_key: report.opens_for",
+        ),
+        (
+            "key: report.opens_for, value: tutorial",
+            "key: report.opens_for, value: tutoral",
         ),
     ] {
         refused(OCC, from, to, "is no text_list key that may list");
@@ -4581,6 +4588,25 @@ fn names_in_a_step_are_checked_at_load() {
         let needle = format!("names title: {label} is no label of occurrence that names a person");
         refused(AUTO, GIVES, &with, &needle);
     }
+    for (line, needle) in [
+        (
+            "title: help.link",
+            "title is in settings and in payload or names",
+        ),
+        (
+            "who: help.link",
+            "settings who is no text variable of template",
+        ),
+    ] {
+        let with = format!("{GIVES}\n          settings: {{ {line} }}");
+        refused(AUTO, GIVES, &with, needle);
+    }
+    refused(
+        AUTO,
+        "settings: { help_link: help.link }",
+        "settings: { help_link: messaging.app_url }",
+        "messaging.app_url is no text setting with a format",
+    );
     let who = |with: &str, needle: &str| {
         refused("packs/tutoring/messaging.yaml", WHO, with, needle);
     };
@@ -6239,6 +6265,115 @@ fn from_settings_is_checked() {
     )
     .expect_err("at update");
     assert!(e.to_string().contains("at create only"), "{e}");
+}
+
+/// `access.person_status` (k-access-end): the person attribute is a `User` reference, the field a text field with
+/// options, and each closed value one of them.
+#[test]
+fn a_person_status_names_a_person_and_options_of_a_status_field() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const ROLES: &str = "    roles: { tutor: [tutor], learner: [learner], guardian: [parent], staff: [referent, remote_coordinator, coordinator, manager] }";
+    let ps = |by: &str, field: &str, closed: &str, kind: &str, roles: &str| {
+        format!(
+            "  person_status:\n    by: {by}\n    field: {field}\n    closed: {closed}\n    kind: {kind}\n{roles}"
+        )
+    };
+    let pack = ps("actor", "status", "[suspended, archived]", "kind", ROLES);
+    tutoring_with(IND, &pack, &pack).expect("the pack's person status loads");
+    let refused = |to: String, msg: &str, needle: &str| {
+        let e = tutoring_with(IND, &pack, &to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    };
+    refused(
+        ps("site", "status", "[suspended]", "kind", ROLES),
+        "a person status by a non-person attribute loads",
+        "person_status: by site is not an access attribute of type User",
+    );
+    refused(
+        ps("actor", "first_name", "[suspended]", "kind", ROLES),
+        "a person status on a field without options loads",
+        "person_status: first_name is not a text field with options",
+    );
+    refused(
+        ps("actor", "status", "[gone]", "kind", ROLES),
+        "a closed value that is not an option loads",
+        "person_status: each value it lists must be an option of status",
+    );
+    refused(
+        ps("actor", "status", "[]", "kind", ROLES),
+        "a person status closing nothing loads",
+        "person_status: each value it lists must be an option of status",
+    );
+    refused(
+        ps("actor", "status", "[suspended]", "first_name", ROLES),
+        "a person status whose kind field has no options loads",
+        "person_status: kind first_name is not a text field with options",
+    );
+    refused(
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES
+                .replace(
+                    " staff: [referent, remote_coordinator, coordinator, manager]",
+                    "",
+                )
+                .replace("[parent],", "[parent]"),
+        ),
+        "a kind that carries no role loads",
+        "person_status: the kind staff carries no role",
+    );
+    refused(
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES.replace("staff:", "crew:"),
+        ),
+        "roles naming no kind loads",
+        "person_status: the kind staff carries no role",
+    );
+    refused(
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES.replace("}", ", crew: [tutor] }"),
+        ),
+        "roles naming a value that is no kind loads",
+        "person_status: roles names crew, which is no option of kind",
+    );
+    let with = |from: &str, to: &str| {
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES.replace(from, to),
+        )
+    };
+    refused(
+        with("tutor: [tutor]", "tutor: []"),
+        "a kind with an empty role list loads",
+        "person_status: the kind tutor carries no role",
+    );
+    refused(
+        with("tutor: [tutor]", "tutor: [tutor, tutr]"),
+        "a role that is not the agency's loads",
+        "person_status: the kind tutor names tutr, which is no role of access.role_order",
+    );
+    refused(
+        with("[referent, remote_coordinator", "[remote_coordinator"),
+        "an agency role that no kind carries loads",
+        "person_status: the role referent of access.role_order goes with no kind",
+    );
 }
 
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain

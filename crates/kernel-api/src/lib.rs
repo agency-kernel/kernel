@@ -3,6 +3,7 @@
 //! Modules describe *what* they read or write (an entity name, field values, simple filters). The kernel decides
 //! *how*: tenant transaction, bound `tenant_id` predicate, placement, access filter. Nothing here names a database
 //! type, so a module cannot open a connection or write SQL (ADR 003, "one door").
+pub mod inbound;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;

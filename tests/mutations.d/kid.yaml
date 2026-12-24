@@ -457,3 +457,27 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::reach::a_plain_write_never_sets_a_roles_end
     fails_with: "a plain update never sets a role's end"
     needs: [db]
+
+  - id: kid-closed-role-known
+    rule: kid-1
+    file: crates/manifest/src/validate.rs
+    search: "rs.iter().find(|r| !order.contains(r))"
+    replace: "rs.iter().find(|r| !order.contains(r) && r.is_empty())"
+    run: cargo test -p manifest --lib tests::a_person_status_names_a_person_and_options_of_a_status_field
+    fails_with: "a role that is not the agency's loads"
+
+  - id: kid-closed-role-carried
+    rule: kid-1
+    file: crates/manifest/src/validate.rs
+    search: ".find(|r| !ps.roles.values().any(|rs| rs.contains(r)))"
+    replace: ".find(|r| !ps.roles.values().any(|rs| rs.contains(r)) && r.is_empty())"
+    run: cargo test -p manifest --lib tests::a_person_status_names_a_person_and_options_of_a_status_field
+    fails_with: "an agency role that no kind carries loads"
+
+  - id: kid-closed-load
+    rule: kid-1
+    file: crates/manifest/src/validate.rs
+    search: "        person_status(f, b, a, ps, &crate::recipients::declared_roles(m))?;\n"
+    replace: "        let _ = ps;\n"
+    run: cargo test -p manifest --lib a_person_status_names_a_person_and_options_of_a_status_field
+    fails_with: "a person status by a non-person attribute loads"

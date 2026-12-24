@@ -19,6 +19,7 @@ mod-matching.workspace = true
 mod-onboarding.workspace = true
 mod-reports.workspace = true
 adapter-channels.workspace = true
+adapter-inbound.workspace = true
 adapter-ai.workspace = true
 adapter-video.workspace = true
 testkit = { workspace = true, optional = true }

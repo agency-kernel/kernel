@@ -9,6 +9,7 @@ pub mod diagnostics;
 pub mod edge;
 pub mod health;
 pub mod history;
+pub mod inbound;
 pub mod inbox;
 pub mod languages;
 pub mod matching;
@@ -294,6 +295,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(bulk::routes())
         .merge(pairs::routes())
         .merge(history::routes())
+        .merge(inbound::routes())
         .merge(inbox::routes())
         .merge(languages::routes())
         .merge(diagnostics::routes())

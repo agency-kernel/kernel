@@ -205,6 +205,9 @@ async fn api() {
 }
 
 async fn worker() {
+    // One listener from the first line on, for the role check and the loop: a stop at any moment is seen.
+    let stop = server::worker::stop_signal().unwrap_or_else(|e| exit(format!("signal: {e}")));
+    tokio::pin!(stop);
     server::api::video::from_env().unwrap_or_else(|e| exit(e));
     let grace = server::worker::grace_from_env().unwrap_or_else(|e| exit(e));
     let state = state(|_| Auth::Closed);
@@ -213,28 +216,19 @@ async fn worker() {
     let role = RoleCheck::new();
     tokio::select! {
         r = role.until_checked(&state.kernel, role_check::RETRY) => r.unwrap_or_else(|e| refuse(e)),
-        _ = shutdown_signal() => {
+        _ = &mut stop => {
             eprintln!("worker stopped before the role check passed");
             return;
         }
     }
     let jobs = server::worker::Jobs::new(&state)
         .unwrap_or_else(|e| exit(format!("worker: {}", e.reason())));
-    let (how, released) = server::worker::run(&jobs, ROUND, grace, shutdown_signal()).await;
+    eprintln!("worker running");
+    let (how, released) = server::worker::run(&jobs, ROUND, grace, stop).await;
     match released {
         Some(n) => eprintln!("worker drained ({how:?}): {n} held row(s) given back"),
         None => eprintln!(
             "worker drained ({how:?}): the release ran out of time; held rows wait for their leases"
         ),
-    }
-}
-
-/// SIGTERM (the platform stopping the component) or Ctrl-C.
-async fn shutdown_signal() {
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        .unwrap_or_else(|e| exit(format!("signal: {e}")));
-    tokio::select! {
-        _ = term.recv() => {}
-        _ = tokio::signal::ctrl_c() => {}
     }
 }

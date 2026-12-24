@@ -12,6 +12,7 @@
 //!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
 //!   provider, once in effect).
 mod dispatch;
+pub(crate) mod held;
 pub(crate) mod links;
 mod names;
 pub(crate) mod policy;
@@ -40,6 +41,7 @@ pub(crate) const CONTACT_POINTS: &str = "contact_points";
 pub(crate) fn static_sql() -> Vec<&'static str> {
     let mut v = dispatch::static_sql();
     v.extend(recipients::static_sql());
+    v.extend(held::static_sql());
     v.extend(recipient_sets::static_sql());
     v
 }
@@ -67,6 +69,8 @@ pub(crate) struct StepDecl {
     pub link: Option<manifest::AppLink>,
     /// The people its text names, by the label of its record that holds each.
     pub names: names::Names,
+    /// The agency's settings its text shows, by variable.
+    pub settings: BTreeMap<String, String>,
 }
 
 /// The pack's messaging declarations, compiled once per manifest.
@@ -115,6 +119,7 @@ impl Declarations {
                             .and_then(|r| recipient_sets::source(m, s.blueprint, r)),
                         link: s.notify.link.clone(),
                         names: s.notify.names.clone(),
+                        settings: s.notify.settings.clone(),
                         viewers_only: m.automations.automations.iter().any(|a| a.flow() == s.flow),
                     },
                 )

@@ -120,6 +120,10 @@ reasons:
   - { code: file.type_refused, status: 422, params: [field] }
   - { code: field.not_a_file, status: 422, params: [field] }
   - { code: edge.origin_refused, status: 403 }
+  # Signed messages from outside providers: one answer for every message that is not genuine, fresh and expected.
+  - { code: inbound.refused, status: 401 }
+  - { code: inbound.too_large, status: 413, params: [max] }
+  - { code: inbound.malformed, status: 422 }
   # The edge sent no client address (AP_CLIENT_ADDRESS_HEADER): a deployment fault, logged; the redeem limit has no key.
   - { code: edge.client_address_missing, status: 503 }
   - { code: ready.database_unreachable, status: 503, params: [database] }
@@ -266,6 +270,7 @@ reasons:
   - { code: messaging.result_unknown, status: 503 }
   - { code: messaging.dispatch_failed, status: 503 }
   - { code: messaging.no_app_url, status: 422, params: [template] }
+  - { code: messaging.setting_empty, status: 422, params: [key, template] }
   - { code: messaging.no_variant, status: 422, params: [template] }
   # Rich filters and saved views (docs/filters.md).
   - { code: filter.malformed, status: 422, params: [at] }
@@ -403,6 +408,11 @@ reasons:
   - { code: connection.missing_setting, status: 422, params: [setting] }
   - { code: connection.undeclared_reason, status: 422, params: [code] }
   - { code: connection.bad_provider, status: 500, params: [provider, why] }
+  # The outbox behind a connection (ADR 037 decision 1): held while a proven connection is tested, refused when
+  # it is off, untested or the hold ended (`why`: off, untested, expired, moved), put back when it changed.
+  - { code: connection.held, status: 409, params: [] }
+  - { code: connection.not_on, status: 409, params: [why] }
+  - { code: connection.changed, status: 409, params: [] }
   # Pack upgrade dry run (bo-packs-versions): what a candidate pack would do to one tenant's stored changes. `level`
   # is tenant, unit (with `unit`) or unpublished (the open draft); `cause` names the check the candidate fails.
   - { code: upgrade.key_removed, status: 422, params: [key, level, unit] }

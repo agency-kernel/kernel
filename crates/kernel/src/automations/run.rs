@@ -264,7 +264,7 @@ fn skipped(code: &str) -> Finish {
 }
 
 /// A module's port error as the kernel's (so a refusal is a dead letter and an outage a retry, as for automations).
-fn from_port(e: PortError) -> KernelError {
+pub(crate) fn from_port(e: PortError) -> KernelError {
     match e {
         PortError::NotFound => KernelError::NotFound,
         PortError::Forbidden => KernelError::Forbidden,

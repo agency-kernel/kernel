@@ -1,0 +1,20 @@
+[package]
+name = "adapter-inbound"
+description = "Signed messages from outside providers: the checks every message passes before anything acts on it, and a simulator provider."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+kernel-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# HMAC-SHA256, compared in constant time: the same `ring` rustls already pulls in.
+ring = "0.17"
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

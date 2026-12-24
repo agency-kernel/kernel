@@ -389,16 +389,20 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         Ok(())
     }
 
-    /// Do the agency's settings ask for this effect in `state` (`states_key`)?
+    /// Do the agency's settings ask for this effect in `state` (`states_key`, `listed`)?
     async fn asked(&self, ctx: &RequestCtx, e: &OnEnter, state: &str) -> PortResult<bool> {
-        let Some(key) = &e.states_key else {
-            return Ok(true);
-        };
-        let v = self
-            .settings
-            .setting(ctx, declared(self.manifest, key)?)
-            .await?;
-        Ok(v.as_array().is_some_and(|a| a.iter().any(|x| x == state)))
+        let by_state = e.states_key.iter().map(|k| (k.as_str(), state));
+        let by_kind = e.listed.iter().map(|l| (l.key.as_str(), l.value.as_str()));
+        for (key, value) in by_state.chain(by_kind) {
+            let v = self
+                .settings
+                .setting(ctx, declared(self.manifest, key)?)
+                .await?;
+            if !v.as_array().is_some_and(|a| a.iter().any(|x| x == value)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Schedules the next derivation of an open record: the earliest of its derivation instants after `now`,

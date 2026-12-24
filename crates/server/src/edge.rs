@@ -329,6 +329,8 @@ impl Over {
 pub struct EdgeLimiter {
     buckets: Mutex<Buckets>,
     limits: Mutex<HashMap<TenantId, (Instant, Limits)>>,
+    /// Refused provider messages per client address (`crate::inbound`).
+    refusals: crate::auth::Windows,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -336,6 +338,17 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl EdgeLimiter {
+    /// Seconds until `address` may send a provider message again, when it had `max` refused in this minute.
+    pub(crate) fn refusals_over(&self, address: &str, max: u32, now: Instant) -> Option<u64> {
+        self.refusals.over(address, max, now)
+    }
+
+    /// Counts one refused provider message of `address`.
+    pub(crate) fn refusal(&self, address: String, max: u32, keys_max: usize, now: Instant) {
+        // Over the limit already (a racing request): the next one is refused before any work.
+        let _ = self.refusals.take(address, max, keys_max, now);
+    }
+
     /// The caller's tenant's limits, read again once `edge.limits_refresh_seconds` has passed.
     pub async fn limits(&self, k: &Kernel, c: &RequestCtx, now: Instant) -> PortResult<Limits> {
         let cached = locked(&self.limits).get(&c.tenant).cloned();

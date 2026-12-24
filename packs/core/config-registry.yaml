@@ -1020,6 +1020,52 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-ai]
     label: config.ai.simulator_key
+  # Signed messages from outside providers (`POST /v1/inbound/{tenant}/{source}`, k-inbound-signed). None is heard until
+  # the tenant lists the provider and sets its secret. A tenant may only narrow the time window and the size.
+  - key: inbound.providers
+    owner: adapter-inbound
+    type: text_list
+    default: []
+    scopes: [platform, tenant]
+    consumers: [adapter-inbound]
+    label: config.inbound.providers
+  - key: inbound.simulator_secret
+    owner: adapter-inbound
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-inbound]
+    label: config.inbound.simulator_secret
+  - key: inbound.window_seconds
+    owner: adapter-inbound
+    type: int
+    default: 300
+    min: 30
+    max: 900
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [adapter-inbound]
+    label: config.inbound.window_seconds
+  - key: inbound.body_max_bytes
+    owner: adapter-inbound
+    type: int
+    default: 262144
+    min: 1024
+    max: 1048576
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [adapter-inbound, server]
+    label: config.inbound.body_max_bytes
+  - key: inbound.refused_per_minute_address
+    owner: server
+    type: int
+    default: 30
+    min: 1
+    max: 1000
+    scopes: [platform]
+    consumers: [server]
+    label: config.inbound.refused_per_minute_address
   - key: secrets.value_max_bytes
     owner: kernel
     type: int
@@ -1029,6 +1075,26 @@ keys:
     min: 256
     max: 65536
     label: config.secrets.value_max_bytes
+  # ADR 037 decision 1: a message held while its proven connection is in `testing` (reason connection.held) is
+  # looked at again this often, and settles refused (connection.not_on) once this old.
+  - key: connections.hold_recheck_seconds
+    owner: kernel
+    type: int
+    default: 300
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 60
+    max: 3600
+    label: config.connections.hold_recheck_seconds
+  - key: connections.hold_max_hours
+    owner: kernel
+    type: int
+    default: 48
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 168
+    label: config.connections.hold_max_hours
   # Read when a pack loads, before any platform value: a pack is the only level.
   - key: forms.expression_max_length
     owner: kernel
@@ -1388,6 +1454,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.report.opens_in
+  # The kinds of session that have a report.
+  - key: report.opens_for
+    owner: mod-occurrences
+    type: text_list
+    default: [tutorial, in_person_meeting]
+    allowed: [tutorial, in_person_meeting, remote_meeting]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.report.opens_for
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

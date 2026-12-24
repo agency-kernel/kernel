@@ -47,16 +47,21 @@ connector row waits on it.
      - In `testing`:
        - a kind that sends to people (email, sms, push, calendar) sends only to the tenant's declared test
          recipients. A message to anyone else is not sent:
-         - if the connection has been proven, the message is held in the outbox with its usual expiry. Proven
+         - if the connection has been proven, the message is held in the outbox: it stays `pending` with the
+           reason `connection.held`, looked at again every `connections.hold_recheck_seconds`, for at most
+           `connections.hold_max_hours` (no new delivery state, the way quiet hours defer). Proven
            means it has been `on` since it was created, moved to this provider, or last lifted from `off`; a
            key replaced, a setting changed, then the password entered again (two changes, the second made in
            `testing`) keep it proven. A successful test of the new version sends the held messages; a message
-           that expires first settles `skipped` with `connection.not_on`. Rotating a key or moving a host loses
+           held longer settles `refused` with `connection.not_on`. Rotating a key or moving a host loses
            no reminder.
          - otherwise (a new connection, one moved to another provider, one back from `off`), its delivery
-           settles `skipped` with `connection.not_on`, visible in the delivery list, and is never sent later.
+           settles `refused` with `connection.not_on`, visible in the delivery list, and is never sent later.
          - held messages never outlive what proved the connection: setting `off`, or moving to another
-           provider, settles every held message `skipped` with `connection.not_on` in the same transaction.
+           provider, settles every held message `refused` with `connection.not_on` in the same transaction. Only
+           the rows this gate holds: a row deferred for another reason (quiet hours) meets the gate at its next
+           claim. A row the dispatcher prepared before that commit is checked again under the same lock right
+           before it is sent or written held, and goes back to the queue if the connection changed.
            Nothing held is sent by a provider no test has proven, or after the admin stopped sending.
        - a kind with no recipients (video, crm, training, content, ai) runs only the connection check of
          `POST .../test`: no person's data leaves until the state is `on`.
@@ -119,8 +124,8 @@ connector row waits on it.
    - only the declared hosts are called (and the private-address check for tenant hosts);
    - a failure in `testing` stays `testing`; a failure in `on` reports `failing` with a reason code; no secret
      appears in the reason, a log or an error;
-   - a message to a person who is not a test recipient, in `testing`, is skipped, never sent later, unless the
-     connection is proven: then it is held, sent after a successful test, skipped at expiry, at `off` and at a
+   - a message to a person who is not a test recipient, in `testing`, is refused, never sent later, unless the
+     connection is proven: then it is held, sent after a successful test, refused at expiry, at `off` and at a
      move to another provider;
    - a secret entered before its connection, or before a change of address, is not used;
    - the adapter connects to the checked address and follows no redirect to an undeclared host;
@@ -170,7 +175,7 @@ Tier 1. Each wall has a test and a mutation entry that removes it:
   names (and on a move the old provider's): a secret entered before the connection is not used by it;
 - in `testing`, a message to a non-test recipient is held when the connection is proven (it has been `on` since
   it was created, moved to this provider or last lifted from `off`; two changes in a row keep it proven), and
-  skipped otherwise; held messages are sent after a successful test and settle `skipped` at expiry, at `off`
+  refused otherwise; held messages are sent after a successful test and settle `refused` at expiry, at `off`
   and at a move to another provider;
 - a person's tokens are gone after their last membership ends, after erasure, after a provider change, and
   after a change of a `routes_credential` setting of that kind's connection;

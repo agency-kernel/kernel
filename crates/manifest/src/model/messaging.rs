@@ -47,6 +47,10 @@ pub struct Notify {
     /// person who gets the message, when it is sent or shown, and never stored.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub names: BTreeMap<String, String>,
+    /// Text variables that hold a setting of the agency (a `text` key with a `format`), read when the message is sent or
+    /// shown. While one is empty the message is not sent.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, String>,
 }
 
 /// One set of people a message step reaches, worked out from its record when the message is queued. The pack names

@@ -71,6 +71,20 @@ impl Auth {
         self.verify_as(kernel, h, None).await
     }
 
+    /// The client's address as the trusted edge sent it, for limits on callers who are nobody in a tenant. `None`
+    /// where the deployment reads none (no identity provider: tests and dev tokens); missing where it does is refused.
+    pub(crate) fn client_address(&self, h: &HeaderMap) -> Result<Option<String>, PortError> {
+        match self {
+            Auth::Oidc(s) => match &s.address_header {
+                Some(name) => client_address(h, name)
+                    .map(Some)
+                    .ok_or_else(address_missing),
+                None => Ok(None),
+            },
+            _ => Ok(None),
+        }
+    }
+
     async fn verify_as(
         &self,
         kernel: &Kernel,
@@ -160,14 +174,33 @@ const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 pub const REDEEM_KEYS_MAX: kernel_api::ConfigKey =
     kernel_api::ConfigKey("identity.redeem_limiter_keys_max");
 
+/// The declared bound of each limiter map's keys.
+pub(crate) fn keys_max(kernel: &Kernel) -> Result<usize, PortError> {
+    kernel
+        .platform_setting(REDEEM_KEYS_MAX)?
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or_else(|| PortError::Internal(format!("config {}: not a limit", REDEEM_KEYS_MAX.0)))
+}
+
 /// Fixed one-minute windows per key. At the declared key bound, expired windows are dropped first, then the oldest
 /// live window is evicted (a flood of new addresses cannot grow the map without bound; an evicted key starts afresh).
 #[derive(Default)]
-struct Windows(std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>);
+pub(crate) struct Windows(
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>,
+);
 
 impl Windows {
+    /// Seconds until `key`'s window ends, when it already holds `max` attempts. Counts nothing.
+    pub(crate) fn over(&self, key: &str, max: u32, now: std::time::Instant) -> Option<u64> {
+        let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (start, n) = *m.get(key)?;
+        let age = now.duration_since(start);
+        (age < WINDOW && n >= max).then(|| (WINDOW - age).as_secs().max(1))
+    }
+
     /// Counts one attempt for `key`; the refusal says how many seconds until its window ends.
-    fn take(
+    pub(crate) fn take(
         &self,
         key: String,
         max: u32,

@@ -4,8 +4,8 @@
 //! their own part, as a report's reminder to its author.
 use crate::Manifest;
 use crate::model::{
-    Blueprint, Fallback, FieldType, Notify, PersonNames, RecipientSet, TemplateDecl, Trigger,
-    VarType,
+    Blueprint, Fallback, FieldType, KeyDecl, KeyType, Notify, PersonNames, RecipientSet,
+    TemplateDecl, Trigger, VarType,
 };
 
 /// A field of `b` of type `ty`.
@@ -196,6 +196,29 @@ pub(crate) fn names(
             return Err(format!(
                 "names {var}: {label} is no label of {} that names a person",
                 b.entity
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The step's `settings` fill text variables of its template that nothing else does.
+pub(crate) fn settings(m: &Manifest, t: &TemplateDecl, n: &Notify) -> Result<(), String> {
+    for (var, key) in &n.settings {
+        if n.payload.contains_key(var) || n.names.contains_key(var) {
+            return Err(format!("{var} is in settings and in payload or names"));
+        }
+        if t.variables.get(var) != Some(&VarType::Text) {
+            return Err(format!(
+                "settings {var} is no text variable of template {}",
+                t.key
+            ));
+        }
+        // Everyone the message reaches reads the value: no free text, only what a format holds to one plain value.
+        let shown = |d: &KeyDecl| d.ty == KeyType::Text && d.format.is_some();
+        if !m.key(key).is_some_and(shown) {
+            return Err(format!(
+                "settings {var}: {key} is no text setting with a format"
             ));
         }
     }

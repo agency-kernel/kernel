@@ -8,7 +8,11 @@ test('G-UX-1 the shell text of each locale equals the core strings', () => {
   for (const [loc, t] of Object.entries(SHELL_TEXT)) {
     const s = (core.i18n as any)[loc];
     assert.ok(s, `core strings for ${loc}`);
-    assert.deepEqual(t, { loading: s['state.loading'], error: s['state.error'], retry: s['state.retry'] }, `G-UX-1: SHELL TEXT IS THE CORE STRINGS, ${loc}`);
+    assert.deepEqual(
+      t,
+      { loading: s['state.loading'], error: s['state.error'], retry: s['state.retry'], signedOut: s['state.signed_out'], signInAgain: s['state.sign_in_again'], noApp: s['state.no_app'], byLink: s['state.sign_in_by_link'] },
+      `G-UX-1: SHELL TEXT IS THE CORE STRINGS, ${loc}`,
+    );
   }
   assert.deepEqual(Object.keys(SHELL_TEXT).sort(), Object.keys(core.i18n).sort(), 'every core locale has shell text');
   assert.equal(shellText('fr-CA').loading, 'Chargement');

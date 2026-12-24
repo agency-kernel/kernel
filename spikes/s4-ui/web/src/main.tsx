@@ -3,7 +3,7 @@ import './no-eval.ts';
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { hashLocation, readSelection, signOut, takeToken, toHash, useAppLanguages, useScreenHost } from '@s4/runtime/host';
+import { hashLocation, isSignedOut, keepWayBack, readSelection, signedOutAddress, signInAgainAddress, signOut, takeToken, toHash, useAppLanguages, useScreenHost, WAY_BACK_KEY, wayBackRoles } from '@s4/runtime/host';
 import { languageName, openingHeader, shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
@@ -22,6 +22,7 @@ import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts'
 import { deviceStore, installApp, SELECTION_KEY, selectionSearch } from './install.ts';
 import { loadSettings, signInFirst } from './signin.ts';
 import { CallDock, showDockFrame } from './blocks/video-call/dock.tsx';
+import { SignedOut } from './shell/signed-out.tsx';
 import './styles.css';
 
 // Read at start (below), after the browser sign-in (signin.ts), which may hand the token over and restore the address
@@ -186,7 +187,10 @@ function App({ manifest }: { manifest: ClientManifest }) {
   };
   const signOutNow = () => {
     deviceStore.remove(SELECTION_KEY);
-    signOut(window, doc.nav.sign_out?.end_session);
+    // G-PCC-SIGNOUT: with no end-session URL, the app's own signed-out page, in the agency's look and language; the
+    // tab keeps the way back to this app (tenant and roles) for its "Sign in again", never in the address
+    keepWayBack(window.sessionStorage, sel);
+    signOut(window, doc.nav.sign_out?.end_session, [], signedOutAddress(window.location.pathname, sel));
   };
   // G-PCC-PW10: a declared user menu holds the header's controls at every size, after its own pages (a profile); the
   // search stays an icon button in the bar, except at the compact size
@@ -341,15 +345,44 @@ function App({ manifest }: { manifest: ClientManifest }) {
 }
 
 // Relative to the page: the app is served at the site root (tests) or under /app/ by the server.
+// G-PCC-SIGNOUT: the signed-out page instead of the app: after a sign-out (the address's mark, where no sign-in
+// starts, or the provider's session would sign the person straight back in), with no tenant, or with no token where
+// the server signs people in (a refused or failed sign-in).
+let signedOut = false;
+let provider = false;
 loadSettings(window)
   .then(async (settings) => {
-    const boot = await signInFirst(window, settings.signIn, settings.tokenLinks);
+    const marked = isSignedOut(window.location.search);
+    const boot = marked ? ({ kind: 'ready' } as const) : await signInFirst(window, settings.signIn, settings.tokenLinks);
     if (boot.kind === 'leaving') return new Promise<never>(() => {}); // on the way to the provider: render nothing
     readStart(settings.tokenLinks);
+    provider = !!settings.signIn;
+    signedOut = marked || !sel.tenant || (provider && !sel.token);
+    if (!signedOut) {
+      try {
+        window.sessionStorage.removeItem(WAY_BACK_KEY); // back in the app: the way back is spent
+      } catch {
+        // storage refused: nothing was kept
+      }
+    }
     return fetch('clients.json');
   })
   .then((r) => r.json())
   .then((clients: ClientManifest[]) => {
+    if (signedOut) {
+      document.documentElement.lang = sel.locale;
+      // the reader's choice, else the device's (rev8 #134 NIT)
+      const chosen = chosenScheme(sel.scheme, stored(SCHEME_KEY));
+      const scheme = (chosen ?? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'dark' : 'light';
+      // a way back only where the server signs people in (rev8 #134): with sign-in links there is nothing to start
+      const again = provider ? signInAgainAddress(window.location.pathname, window.location.search, wayBackRoles(window.sessionStorage, sel.tenant)) : undefined;
+      createRoot(document.getElementById('root')!).render(
+        <StrictMode>
+          <SignedOut tenant={sel.tenant} locale={sel.locale} scheme={scheme} again={again} />
+        </StrictMode>,
+      );
+      return;
+    }
     const manifest = clients.find((c) => c.id === sel.client) ?? clients.find((c) => c.id === 'web-1')!;
     document.documentElement.lang = sel.locale;
     installApp(sel.tenant);

@@ -78,10 +78,11 @@ pub(crate) fn derived(
             }
         }
         for o in &d.on_enter {
-            let asked = o
+            let states = o
                 .states_key
                 .iter()
                 .flat_map(|k| o.states.iter().map(move |s| (k, s)));
+            let asked = states.chain(o.listed.iter().map(|l| (&l.key, &l.value)));
             for (key, value) in asked {
                 let fits = |k: &KeyDecl| k.ty == KeyType::TextList && k.allowed.contains(value);
                 if !m.key(key).is_some_and(fits) {

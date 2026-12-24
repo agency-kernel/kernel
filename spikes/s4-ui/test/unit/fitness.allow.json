@@ -75,6 +75,25 @@
       "file": "native/src/registry.tsx",
       "what": "close",
       "reason": "the 'Close' fallback label of region.close_drawer on the native drawer, the same generic UI verb as the web drawer's, not the programme command `close`"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/shell-text.ts",
+      "what": "signed",
+      "reason": "the shell's own signed-out page texts (G-PCC-SIGNOUT), shown before any document has arrived: a generic UI phrase, not a pack status or command"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/shell-text.ts",
+      "what": "sign",
+      "max": 3,
+      "reason": "the shell's own signed-out page texts (G-PCC-SIGNOUT), shown before any document has arrived: a generic UI phrase, not a pack status or command"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/shell-text.ts",
+      "what": "open",
+      "reason": "the shell's own line for an address that does not open an app (G-PCC-SIGNOUT): the plain verb, not the pack's open status or command"
     }
   ]
 }

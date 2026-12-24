@@ -49,8 +49,43 @@ mutations:
   - id: kmsg-planned-family
     rule: kmsg-planned-1
     file: packs/tutoring/automations.yaml
-    search: "recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }, { field: provider_id }]"
-    replace: "recipients: [{ field: beneficiary_id }, { field: provider_id }]"
+    search: "recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }, { field: provider_id }]\n          channel: in_app\n          template: message.occurrence.scheduled"
+    replace: "recipients: [{ field: beneficiary_id }, { field: provider_id }]\n          channel: in_app\n          template: message.occurrence.scheduled"
     run: cargo test -p kernel --all-features --lib tests::message_names::a_planned_session_tells_the_pupil_the_family_and_the_tutor
     fails_with: "who hears of a planned session"
     needs: [db]
+
+  - id: kmsg-missed-tutor-only
+    rule: kmsg-missed-1
+    file: packs/tutoring/automations.yaml
+    search: "          recipients: [{ field: provider_id }]\n"
+    replace: "          recipients: [{ field: provider_id }, { guardians_of: beneficiary_id }]\n"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::each_kind_of_absence_tells_exactly_its_people
+    fails_with: "who is told of provider_absent"
+    needs: [db]
+
+  - id: kmsg-missed-told-once
+    rule: kmsg-missed-4
+    file: crates/kernel/src/lifecycle.rs
+    search: "to: cmd.to.clone().filter(|to| from.as_ref() != Some(to)),"
+    replace: "to: cmd.to.clone(),"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_corrected_absence_is_told_and_a_confirmed_one_is_not
+    fails_with: "told twice of one absence"
+    needs: [db]
+
+  - id: kmsg-setting-empty
+    rule: kmsg-missed-2
+    file: crates/kernel/src/messaging/names.rs
+    search: "if line.is_empty() {"
+    replace: "if line.is_empty() && false {"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_message_with_an_empty_setting_is_not_sent
+    fails_with: "sent with a gap"
+    needs: [db]
+
+  - id: kmsg-setting-format
+    rule: kmsg-missed-3
+    file: crates/manifest/src/recipients.rs
+    search: "&& d.format.is_some();"
+    replace: "&& (true || d.format.is_some());"
+    run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
+    fails_with: "no refusal: messaging.app_url is no text setting with a format"

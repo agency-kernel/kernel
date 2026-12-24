@@ -149,6 +149,10 @@ action.back: Retour
 state.loading: Chargement
 state.error: Impossible d’afficher ceci pour le moment.
 state.retry: Réessayer
+state.signed_out: Vous êtes déconnecté.
+state.sign_in_again: Se reconnecter
+state.no_app: Cette adresse n’ouvre aucune application. Utilisez le lien reçu pour vous connecter.
+state.sign_in_by_link: Utilisez le lien reçu pour vous reconnecter.
 onboarding.title: Inscription
 onboarding.progress: "{count} étape(s) sur {of} faite(s)"
 onboarding.done_on: "Fait le {date}"

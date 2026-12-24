@@ -539,6 +539,11 @@ pub struct Held {
 }
 
 impl Held {
+    /// Runs `sql` inside the held transaction (what a writer holding the same lock would do).
+    pub async fn exec(&self, sql: &str) {
+        self.conn.batch_execute(sql).await.expect("held exec");
+    }
+
     /// Commits the transaction, releasing what it held.
     pub async fn release(self) {
         self.conn.batch_execute("COMMIT").await.expect("release");

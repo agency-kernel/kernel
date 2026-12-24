@@ -35,8 +35,8 @@ mutations:
   - id: report-opens-in-listed-states
     rule: rpr-1
     file: crates/mod-occurrences/src/derived.rs
-    search: "let Some(key) = &e.states_key else {"
-    replace: "let Some(key) = e.states_key.as_ref().filter(|_| false) else {"
+    search: "by_state.chain(by_kind)"
+    replace: "by_state.take(0).chain(by_kind)"
     run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
     fails_with: "OPENS IN the listed states"
     needs: [db]
@@ -65,10 +65,40 @@ mutations:
   - id: report-opens-in-meeting
     rule: rpr-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "- { states: [done], states_key: report.opens_in"
-    replace: "- { states: [done]"
+    search: "states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }"
+    replace: "listed: { key: report.opens_for, value: in_person_meeting }"
     run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
     fails_with: "OPENS IN the listed states: in_person meeting"
+    needs: [db]
+
+  # A kind the agency left out opens no report.
+  - id: report-opens-for-listed-kinds
+    rule: rpr-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "by_state.chain(by_kind)"
+    replace: "by_state.chain(by_kind.take(0))"
+    run: cargo test -p server --all-features --test report_rules a_report_opens_for_the_kinds_the_agency_lists
+    fails_with: "the reports of a remote meeting"
+    needs: [db]
+
+  # A tutorial by video follows the list of kinds too.
+  - id: report-opens-for-remote-tutorial
+    rule: rpr-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial },"
+    replace: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in,"
+    run: cargo test -p server --all-features --test report_rules a_report_opens_for_the_kinds_the_agency_lists
+    fails_with: "2027-01-06: the reports of a remote tutorial"
+    needs: [db]
+
+  # The same, a meeting by video.
+  - id: report-opens-in-remote-meeting
+    rule: rpr-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "states_key: report.opens_in, listed: { key: report.opens_for, value: remote_meeting }"
+    replace: "listed: { key: report.opens_for, value: remote_meeting }"
+    run: cargo test -p server --all-features --test report_rules a_report_opens_for_the_kinds_the_agency_lists
+    fails_with: "2027-01-07: the reports of a remote meeting"
     needs: [db]
 
   # A setting that cannot ask for the state or the kind is refused when the pack loads.

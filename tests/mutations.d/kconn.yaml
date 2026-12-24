@@ -1,0 +1,122 @@
+# Mutation checks of lane K-CONN (format and rules: tests/mutations.d/README.md): signed messages from outside
+# providers (crates/adapter-inbound, crates/kernel/src/inbound.rs, crates/server/src/inbound.rs). One entry per wall:
+# signed, for this body and agency; connected; fresh; not oversized; handled once; the system principal only; refused
+# requests limited per address.
+format: mutations/1
+mutations:
+  - id: inbound-signature
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/simulator.rs
+    search: "            .map_err(|_| Refused::NotGenuine(NotGenuine::BadSignature))?;"
+    replace: "            .ok();"
+    run: cargo test -p server --all-features --test inbound a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer
+    fails_with: "SIGNED WITH ANOTHER SECRET WAS NOT REFUSED"
+    needs: [db]
+
+  - id: inbound-signature-covers-body
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/simulator.rs
+    search: "    [format!(\"{at}.\").as_bytes(), body].concat()"
+    replace: "    let _ = body;\n    format!(\"{at}.\").into_bytes()"
+    run: cargo test -p server --all-features --test inbound a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer
+    fails_with: "A CHANGED BODY WAS NOT REFUSED"
+    needs: [db]
+
+  - id: inbound-one-signature-header
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/verifier.rs
+    search: "            (Some((_, v)), None) => Some(v),"
+    replace: "            (Some((_, v)), _) => Some(v),"
+    run: cargo test -p server --all-features --test inbound a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer
+    fails_with: "TWO SIGNATURES WAS NOT REFUSED"
+    needs: [db]
+
+  - id: inbound-provider-switched-on
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/lib.rs
+    search: "verifier.filter(|_| on)"
+    replace: "verifier.filter(|_| on || true)"
+    run: cargo test -p server --all-features --test inbound a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer
+    fails_with: "A PROVIDER SWITCHED OFF WAS NOT REFUSED"
+    needs: [db]
+
+  - id: inbound-time-window
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/lib.rs
+    search: "num_seconds().abs() > window {"
+    replace: "num_seconds().abs() > window && false {"
+    run: cargo test -p server --all-features --test inbound a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer
+    fails_with: "AN OLD MESSAGE WAS NOT REFUSED"
+    needs: [db]
+
+  - id: inbound-unchecked-one-answer
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/lib.rs
+    search: "secret.map_err(Denied::Unchecked)?"
+    replace: "secret.map_err(Denied::Failed)?"
+    run: cargo test -p server --all-features --test inbound a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer
+    fails_with: "A SECRET THAT DOES NOT OPEN WAS NOT REFUSED"
+    needs: [db]
+
+  - id: inbound-unchecked-limited
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/lib.rs
+    search: "secret.map_err(Denied::Unchecked)?"
+    replace: "secret.map_err(Denied::Failed)?"
+    run: cargo test -p server --all-features --test inbound refused_messages_are_limited_per_client_address
+    fails_with: "UNCHECKED MESSAGES ARE NOT LIMITED"
+    needs: [db]
+
+  - id: inbound-size-agency
+    rule: k-inbound-signed
+    file: crates/adapter-inbound/src/lib.rs
+    search: "        check_size(request.body.len(), max).map_err(Denied::Failed)?;"
+    replace: "        let _ = check_size(request.body.len(), max);"
+    run: cargo test -p server --all-features --test inbound an_agency_narrows_the_window_and_the_size_for_itself_only
+    fails_with: "THE AGENCY'S OWN SIZE LIMIT DOES NOT HOLD"
+    needs: [db]
+
+  - id: inbound-size-platform
+    rule: k-inbound-signed
+    file: crates/server/src/inbound.rs
+    search: "    check_size(body.len(), i64::from(max)).map_err(Denied::Failed)?;"
+    replace: "    let _ = check_size(body.len(), i64::from(max));"
+    run: cargo test -p server --all-features --test inbound an_agency_narrows_the_window_and_the_size_for_itself_only
+    fails_with: "THE PLATFORM'S SIZE LIMIT DOES NOT HOLD"
+    needs: [db]
+
+  - id: inbound-handled-once
+    rule: k-inbound-signed
+    file: crates/kernel/src/inbound.rs
+    search: "            if new.is_empty() {"
+    replace: "            if new.is_empty() && false {"
+    run: cargo test -p server --all-features --test inbound a_genuine_message_is_handled_once
+    fails_with: "A REPLAYED MESSAGE WAS HANDLED AGAIN"
+    needs: [db]
+
+  - id: inbound-once-at-the-same-time
+    rule: k-inbound-signed
+    file: crates/kernel/src/inbound.rs
+    search: "(\"message_id\".to_string(), Value::Text(message.id.clone())),"
+    replace: "(\"message_id\".to_string(), Value::Text(format!(\"{}{}\", message.id, Uuid::now_v7()))),"
+    run: cargo test -p server --all-features --test inbound copies_arriving_at_once_act_once_and_only_the_webhook_principal_receives
+    fails_with: "COPIES ARRIVING AT ONCE ACTED MORE THAN ONCE"
+    needs: [db]
+
+  - id: inbound-system-principal
+    rule: k-inbound-signed
+    file: crates/kernel/src/inbound.rs
+    search: "        if *ctx != RequestCtx::system(ctx.tenant, Cause::Webhook) {"
+    replace: "        if *ctx != RequestCtx::system(ctx.tenant, Cause::Webhook) && false {"
+    run: cargo test -p server --all-features --test inbound copies_arriving_at_once_act_once_and_only_the_webhook_principal_receives
+    fails_with: "A PERSON RAN A PROVIDER'S MESSAGE"
+    needs: [db]
+
+  - id: inbound-refusals-limited
+    rule: k-inbound-signed
+    file: crates/server/src/edge.rs
+    search: "        self.refusals.over(address, max, now)"
+    replace: "        self.refusals.over(address, max, now).filter(|_| false)"
+    run: cargo test -p server --all-features --test inbound refused_messages_are_limited_per_client_address
+    fails_with: "REFUSED MESSAGES ARE NOT LIMITED"
+    needs: [db]
