@@ -5,6 +5,7 @@ pub mod api;
 pub mod auth;
 pub mod bulk;
 pub mod edge;
+pub mod files;
 pub mod health;
 pub mod history;
 pub mod inbox;
@@ -289,6 +290,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(bulk::routes())
         .merge(pairs::routes())
         .merge(history::routes())
+        .merge(files::routes())
         .merge(inbox::routes())
         .merge(languages::routes())
         .merge(matching::routes())

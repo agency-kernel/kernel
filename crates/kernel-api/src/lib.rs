@@ -460,6 +460,22 @@ pub trait Files: Send + Sync {
         name: &str,
         bytes: Vec<u8>,
     ) -> impl Future<Output = PortResult<FileMeta>> + Send;
+
+    /// The field's file, read as the field is: `view` on the record, and `view_internal` when the field is internal.
+    /// A hidden, unknown or forbidden record, or a field without a file, is `NotFound` alike.
+    fn get_file(
+        &self,
+        ctx: &RequestCtx,
+        at: &FileAt,
+    ) -> impl Future<Output = PortResult<StoredFile>> + Send;
+
+    /// Removes the field's file: an update of the field to null (the record's `edit`, the field among its update
+    /// fields, not in a read-only state), its bytes removed in the same unit of work. No file is `NotFound`.
+    fn delete_file(
+        &self,
+        ctx: &RequestCtx,
+        at: &FileAt,
+    ) -> impl Future<Output = PortResult<()>> + Send;
 }
 
 /// Where a file belongs: a `file` field of one record.
@@ -480,6 +496,13 @@ pub struct FileMeta {
     pub size: i64,
     /// Hex SHA-256 of the bytes.
     pub sha256: String,
+}
+
+/// A file as read: the field's metadata and the bytes it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredFile {
+    pub meta: FileMeta,
+    pub bytes: Vec<u8>,
 }
 
 /// Capability port for video rooms (ADR 010). Adapters implement it; modules depend on the trait only.

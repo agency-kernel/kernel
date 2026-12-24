@@ -116,6 +116,7 @@ reasons:
   # Files on records (ADR 031): a file over its field's size, of a type the field does not take (told by the
   # content), or a field that is not a file field.
   - { code: file.too_large, status: 413, params: [max] }
+  - { code: file.tenant_full, status: 409, params: [max] }
   - { code: file.type_refused, status: 422, params: [field] }
   - { code: field.not_a_file, status: 422, params: [field] }
   - { code: edge.origin_refused, status: 403 }

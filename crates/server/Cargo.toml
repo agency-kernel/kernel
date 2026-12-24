@@ -41,7 +41,8 @@ subtle = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
-http-body-util.workspace = true
+# `channel`: a body the test never sends, to prove a declared length is refused before the body is read.
+http-body-util = { workspace = true, features = ["channel"] }
 # The contract check and its frozen files (`tests/contract_http.rs`, docs/contract-v1.md).
 fitness = { path = "../fitness" }
 chrono-tz.workspace = true

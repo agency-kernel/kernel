@@ -43,6 +43,8 @@ none is used without the owner's yes.
    `view_internal` when the field is internal. A hidden, unknown or forbidden record or file gives the same answer
    (404). There is no public or signed URL: every download is an authenticated request, answered with
    `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`.
+   The route is `/v1/files/{entity}/{id}/{field}`: PUT takes the raw bytes (the name in `?name=`), GET answers them,
+   DELETE empties the field.
 6. **Lifecycle with the record.** A file belongs to one record and field. A record is created first, then its file
    uploaded, so there is no orphan to collect. Replacing a file deletes the old bytes in the same unit of work; a
    record deleted (an erasure), or a tenant removed, deletes its files with it. An archived record keeps its file
