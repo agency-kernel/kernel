@@ -176,18 +176,30 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
     })
     .expect("the provider set before any request");
     let closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+    // the connections first; the wasm part (row k-call-controls) is checked on its own below
+    let wasm = "; script-src 'self' 'wasm-unsafe-eval'";
+    let csp = |id: Option<&str>| server::ui::page_csp(id).replacen(wasm, "", 1);
     assert_eq!(
-        server::ui::page_csp(None),
+        csp(None),
         format!("{closed}; connect-src 'self' ws://127.0.0.1:9 http://127.0.0.1:9"),
         "CALL PAGE CANNOT REACH THE VIDEO SERVICE: the app's pages allow the configured LiveKit server alone"
     );
     assert_eq!(
-        server::ui::page_csp(Some("https://id.example.test")),
+        csp(Some("https://id.example.test")),
         format!(
             "{closed}; connect-src 'self' https://id.example.test ws://127.0.0.1:9 http://127.0.0.1:9"
         ),
         "CALL PAGE CANNOT REACH THE VIDEO SERVICE WITH A SIGN-IN: the sign-in's policy keeps the LiveKit server"
     );
+    // with a video service, the call's background may compile its wasm, right after the closed policy (no script
+    // from text, no other script source)
+    for id in [None, Some("https://id.example.test")] {
+        assert!(
+            server::ui::page_csp(id).starts_with(&format!("{closed}{wasm}; connect-src ")),
+            "THE CALL'S BACKGROUND CANNOT COMPILE ITS WASM: {}",
+            server::ui::page_csp(id)
+        );
+    }
     let Some((_db, w)) = world().await else {
         return;
     };

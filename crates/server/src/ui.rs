@@ -233,21 +233,28 @@ pub fn routes_with<S: Clone + Send + Sync + 'static>(
 
 /// The pages' CSP: only the app's own files, plus calls (`connect-src`) to what is configured and nothing else: with
 /// a browser sign-in, the identity provider's origin (to trade the sign-in code for a token); with a video service,
-/// its server (the call block joins its rooms in the page). Every HTML answer carries it.
+/// its server (the call block joins its rooms in the page), and WebAssembly compiled from the app's own files
+/// (`'wasm-unsafe-eval'`: the call's background, row k-call-controls, runs MediaPipe's wasm; it allows no JavaScript
+/// from strings). Every HTML answer carries it.
 pub fn page_csp(connect: Option<&str>) -> String {
     page_policy(connect, &crate::api::video::browser_sources())
 }
 
-/// `CSP`, plus `connect-src 'self'` with the identity origin and the video sources, each only when given.
+/// `CSP`, plus `connect-src 'self'` with the identity origin and the video sources, each only when given; with a
+/// video service, `script-src 'self' 'wasm-unsafe-eval'` (scripts stay the app's own).
 fn page_policy(identity: Option<&str>, video: &[String]) -> String {
     let sources: Vec<&str> = identity
         .into_iter()
         .chain(video.iter().map(String::as_str))
         .collect();
-    if sources.is_empty() {
-        return CSP.to_string();
+    let mut p = CSP.to_string();
+    if !video.is_empty() {
+        p.push_str("; script-src 'self' 'wasm-unsafe-eval'");
     }
-    format!("{CSP}; connect-src 'self' {}", sources.join(" "))
+    if !sources.is_empty() {
+        p.push_str(&format!("; connect-src 'self' {}", sources.join(" ")));
+    }
+    p
 }
 
 /// The mount's own path goes to the mount with a `/`, so the app's relative URLs resolve under it.
@@ -352,6 +359,8 @@ fn content_type(name: &str) -> &'static str {
         Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",
+        // MediaPipe's wasm for the call's background (row k-call-controls): streamed compilation needs its own type
+        Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
     }
 }
@@ -452,15 +461,23 @@ mod tests {
         );
         assert_eq!(
             page_policy(None, &lk),
-            format!("{CSP}; connect-src 'self' wss://lk.example.test https://lk.example.test"),
+            format!(
+                "{CSP}; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://lk.example.test https://lk.example.test"
+            ),
             "CALL PAGE MAY CONNECT ELSEWHERE: only the configured video service is added"
         );
         assert_eq!(
             page_policy(Some("https://id.example.test"), &lk),
             format!(
-                "{CSP}; connect-src 'self' https://id.example.test wss://lk.example.test https://lk.example.test"
+                "{CSP}; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://id.example.test wss://lk.example.test https://lk.example.test"
             ),
             "SIGN-IN AND CALL SOURCES NOT BOTH KEPT: the identity origin and the video server, and nothing else"
+        );
+        // WebAssembly only with a video service: the call's background is its only user
+        assert_eq!(
+            page_policy(Some("https://id.example.test"), &[]),
+            format!("{CSP}; connect-src 'self' https://id.example.test"),
+            "WASM ALLOWED WITHOUT A VIDEO SERVICE"
         );
     }
 
@@ -780,5 +797,20 @@ mod tests {
         ] {
             assert_eq!(content_type(name), ty, "{name}");
         }
+    }
+
+    /// The call's background files (row k-call-controls): MediaPipe's wasm with its own type (the browser compiles it
+    /// as it streams only then), the model as plain bytes.
+    #[test]
+    fn the_call_background_files_are_served_with_their_types() {
+        assert_eq!(
+            content_type("mediapipe/wasm/vision_wasm_internal.wasm"),
+            "application/wasm",
+            "THE WASM IS NOT SERVED AS WASM"
+        );
+        assert_eq!(
+            content_type("mediapipe/selfie_segmentation.tflite"),
+            "application/octet-stream"
+        );
     }
 }
