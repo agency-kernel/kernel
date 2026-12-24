@@ -18,6 +18,8 @@ split.detail: Details
 split.map: Map
 form.dismiss: Cancel
 form.submit: Save
+form.consent_read: Read the terms
+form.consent_required: Tick the box to accept the terms before sending
 form.filters: Apply filters
 table.empty: Nothing here yet
 table.actions: Actions
@@ -200,6 +202,16 @@ settings.option.tenant.week_starts_on.thursday: Thursday
 settings.option.tenant.week_starts_on.friday: Friday
 settings.option.tenant.week_starts_on.saturday: Saturday
 settings.option.tenant.week_starts_on.sunday: Sunday
+call.signups.request: "Ask to join"
+call.signups.request.name: "Your name"
+call.signups.request.account_type: "I am"
+call.signups.request.account_type.parent: "A parent"
+call.signups.request.account_type.tutor: "A tutor"
+call.signups.request.track: "I teach"
+call.signups.request.track.remote: "Online"
+call.signups.request.track.in_person: "In person"
+call.signups.request.message: "A word for the team (optional)"
+call.signups.request.terms_version: "Terms version"
 call.occurrences.edit: Edit the series
 call.occurrences.edit.scope: Apply to
 call.occurrences.edit.scope.this: This session only

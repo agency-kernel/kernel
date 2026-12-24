@@ -26,6 +26,12 @@ export const Tenant = z
      * carries its own). One per tenant file, so a deployment serving several agencies never chooses for the person.
      */
     kernel_tenant: z.string().uuid().optional(),
+    /**
+     * k-signup-screen: who is signed in at the identity provider but nobody in the agency opens `page` (a route form
+     * over `signups.request`, its params' `terms_version` sent fixed) as `role`, a role of its own with nothing else;
+     * `waiting` once their request is open. Records API only: the server answers who is nobody (runtime joining.ts).
+     */
+    sign_up: z.object({ role: z.string(), page: z.string(), waiting: z.string() }).strict().optional(),
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
       QueryId,

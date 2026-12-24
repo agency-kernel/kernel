@@ -67,8 +67,8 @@ mutations:
   - id: ui-block-states-shell-retry
     rule: uifix-bs-1
     file: spikes/s4-ui/runtime/src/host.tsx
-    search: "  }, [docUrl, attempt]);"
-    replace: "  }, [docUrl]);"
+    search: "  }, [docUrl, attempt, asking]);"
+    replace: "  }, [docUrl, asking]);"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G-UX-1 web: the shell"'
     fails_with: "G37 web: SHELL RETRY LOADS THE PAGE"

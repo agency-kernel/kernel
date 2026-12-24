@@ -145,6 +145,18 @@ matching.accept:
 occurrences.join:
   method: GET
   path: /v1/occurrences/{id}/join
+# k-signup-screen: a person signed in at the identity provider who is nobody in the agency asks to join (the kernel's
+# sign-up route; the requester's own fields of the pack's sign-up table). The terms version is the page's, sent fixed
+# (route-form@2 `values`): the one GET /v1/sign-up answered, never typed.
+signups.request:
+  method: POST
+  path: /v1/sign-up
+  input:
+    - { name: name, type: text, required: true }
+    - { name: account_type, type: choice, required: true, options: [parent, tutor] }
+    - { name: track, type: choice, required: true, options: [remote, in_person], only_if: { account_type: [tutor] } }
+    - { name: message, type: text }
+    - { name: terms_version, type: text, required: true }
 # Row k-call-whiteboard: a session's board, under the join rules (anyone else: not found). The read answers the strokes
 # and who may draw; a stroke is points on a 0..10000 square, a colour and a width (indexes); clear and drawer are the
 # animator's (`party_id`: the one person let draw, none for the animator alone). The board posts its own bodies, so

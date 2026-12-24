@@ -139,12 +139,14 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   const light = brandFor(files.theme?.assets, 'light', `brand/${name}/`);
   for (const [file, body] of Object.entries(installFiles({ tenant: name, name: files.tenant.name, theme: compileTheme(core.tokens, core.resolver, files.theme, 'light', 'comfortable', files.packTheme), brandIcon: light.logo.icon ?? light.logo.mark ?? light.favicon })))
     writeFileSync(join(OUT, 'theme', name, file), body);
+  // the tenant's sign-up (k-signup-screen): which role and pages a person who is nobody there opens
+  const signUp = files.tenant.sign_up ? { sign_up: files.tenant.sign_up } : {};
   // The product app reads every row from /v1 and leaves access to the server: no rows, no mock Cedar answers.
   write(
     join(OUT, 'data', `${name}.json`),
-    PRODUCT
+    { ...signUp, ...(PRODUCT
       ? { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }
-      : { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries },
+      : { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries }) },
   );
   const sorted = (a: number[]) => [...a].sort((x, y) => x - y);
   const pct = (a: number[], p: number) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * p))];

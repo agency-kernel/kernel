@@ -17,7 +17,7 @@ import { HistoryProps } from './history.ts';
 import { InboxProps } from './inbox.ts';
 import { OnboardingProps } from './onboarding.ts';
 import { SettingsProps } from './settings.ts';
-import { RouteForm2Props, RouteFormProps } from './route-form.ts';
+import { RouteForm2Props, RouteForm3Props, RouteFormProps } from './route-form.ts';
 import { DirectoryProps } from './directory.ts';
 import { PageHeaderProps } from './page-header.ts';
 import { WidgetCardProps } from './widget-card.ts';
@@ -104,6 +104,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'history@1': HistoryProps,
   'settings@1': SettingsProps,
   'route-form@2': RouteForm2Props,
+  'route-form@3': RouteForm3Props,
   'inbox@1': InboxProps,
   'onboarding@1': OnboardingProps,
   'route-form@1': RouteFormProps,

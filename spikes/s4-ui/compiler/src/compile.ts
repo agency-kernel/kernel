@@ -298,6 +298,10 @@ export class Compiler {
   routeOk(route: string): boolean {
     if (this.allowAll) return true;
     const page = this.resolveRoute(route);
+    // k-signup-screen: the sign-up's waiting page shows its role nothing access-controlled, by design (a person who is
+    // nobody in the agency reads nothing), yet the form leads there; only that role, only that page
+    const su = this.b.files.tenant.sign_up;
+    if (su && page === su.waiting && this.sel.roles.length === 1 && this.sel.roles[0] === su.role) return true;
     if (this.routeMemo.has(page)) return this.routeMemo.get(page)!;
     if (this.inProgress.has(page)) return true;
     this.inProgress.add(page);

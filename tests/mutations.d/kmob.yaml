@@ -169,8 +169,8 @@ mutations:
   - id: kmob-native-route-form-fixed
     rule: kmob-5
     file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
-    search: "  return fixedForm(decl, p.inputs, values, evalArgs(p.values, scope));"
-    replace: "  return fixedForm(decl, p.inputs, values, {});"
+    search: "  return consentForm(decl, p.inputs, values, evalArgs(p.values, scope), consentOf(p.consent, scope), ticked);"
+    replace: "  return consentForm(decl, p.inputs, values, {}, consentOf(p.consent, scope), ticked);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/native-route-form.test.ts
     fails_with: "native route-form@2 sends the input the page fixes"
@@ -600,3 +600,248 @@ mutations:
     replace: "                if recent >= per_day * 100 {\n"
     run: cargo test -p kernel --all-features --lib past_the_reports_a_day_more_are_not_kept
     fails_with: "DIAGNOSTICS: MORE THAN A DAY'S REPORTS KEPT"
+  # k-signup-screen part A (kmob-12): who is nobody in the agency gets the sign-up, a member never
+  - id: kmob-signup-only-nobody
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "    if (m.ok || !NOBODY.has((await codeOf(m)) ?? '')) return MEMBER;"
+    replace: "    if (m.ok) return MEMBER;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "A MEMBER REFUSED ELSEWHERE IS STILL A MEMBER"
+  - id: kmob-signup-no-terms
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "    if (typeof j?.terms_version !== 'string' || j.terms_version === '') return MEMBER;"
+    replace: "    if (typeof j?.terms_version !== 'string') return MEMBER;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "NO FORM THAT CANNOT BE SENT"
+  - id: kmob-signup-waits
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "  return v.filed ? { page: d.waiting, args: {} }"
+    replace: "  return false ? { page: d.waiting, args: {} }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "AN OPEN REQUEST WAITS"
+  - id: kmob-signup-role-set
+    rule: kmob-12
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    if (!(f.tenant.role_sets ?? []).some((r: string[]) => r.length === 1 && r[0] === su.role)) bad('role_set', su.role);"
+    replace: "    if (!(f.tenant.role_sets ?? []).some((r: string[]) => r.includes(su.role) || r.length === 1)) bad('role_set', su.role);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "THE SIGN-UP ROLE IS A ROLE SET OF ITS OWN"
+  - id: kmob-signup-records-only
+    rule: kmob-12
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    if (!records) bad('api', String(f.tenant.api ?? 'mock'));"
+    replace: "    void records;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "ONLY THE RECORDS API SIGNS UP"
+  - id: kmob-signup-waiting-link
+    rule: kmob-12
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "    if (su && page === su.waiting && this.sel.roles.length === 1 && this.sel.roles[0] === su.role) return true;"
+    replace: "    void su;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "THE FILED FORM OPENS THE WAITING PAGE"
+  - id: kmob-signup-data
+    rule: kmob-12
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "  const signUp = files.tenant.sign_up ? { sign_up: files.tenant.sign_up } : {};"
+    replace: "  const signUp = {};"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "THE DATA FILE CARRIES THE SIGN-UP"
+  - id: kmob-signup-host-role
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  const roles = signUp && visitor?.kind === 'newcomer' ? [signUp.role] : sel.roles;"
+    replace: "  const roles = sel.roles;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: nobody"'
+    fails_with: "web: NOT THE APP'S PAGES"
+  - id: kmob-signup-host-waits
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  const asking = (!tenantData && !!sel.token) || (!!signUp && visitor === null) || !!belong;"
+    replace: "  const asking = false;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: nobody"'
+    fails_with: "web: NOBODY READS THE APP'S PAGES"
+  - id: kmob-signup-native-token
+    rule: kmob-12
+    file: spikes/s4-ui/native/App.tsx
+    search: "    const t = token ? { ...s, token } : s;"
+    replace: "    const t = s;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "native: nobody"'
+    fails_with: "native: NOBODY GETS THE FORM"
+  # rev6 kmob #142: the sign-up holds a newcomer on their page and lets go of a person staff accepted
+  - id: kmob-signup-held-elsewhere
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "  return at.page === to.page && Object.entries(to.args).every(([k, x]) => (at.args[k] ?? '') === x) ? null : to;"
+    replace: "  return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "BACK LEADS TO THE FORM"
+  - id: kmob-signup-held-filed-here
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "  const to = filed || v.filed ? { page: d.waiting, args: {} } : newcomerPage(d, v);"
+    replace: "  const to = v.filed ? { page: d.waiting, args: {} } : newcomerPage(d, v);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "A FILED REQUEST NEVER SHOWS THE FORM AGAIN"
+  - id: kmob-signup-member-goes-home
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "  if (v.kind === 'member') return at.page === d.page || at.page === d.waiting ? { page: home, args: {} } : null;"
+    replace: "  if (v.kind === 'member') return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "AN ACCEPTED PERSON GOES HOME"
+  - id: kmob-signup-read-time-limit
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "    return await Promise.race([ask(base, headers, f), late]);"
+    replace: "    return await ask(base, headers, f);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "A HANGING READ IS A MEMBER'S"
+  - id: kmob-signup-host-moves
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    if (belong) (location.replace ?? location.set)(belong);"
+    replace: "    if (belong) void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: Back"'
+    fails_with: "web: THE NEWCOMER IS MOVED TO THE FORM"
+  - id: kmob-signup-host-filed-here
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  if (signUp && visitor?.kind === 'newcomer' && loc.page === signUp.waiting && lastPage.current === signUp.page && !filedHere) setFiledHere(true);"
+    replace: "  void filedHere;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: Back"'
+    fails_with: "web: THE FILED FORM STAYS ON THE WAITING PAGE"
+  # rev6 kmob #174: the form's terms are the server's, never an address's; a reload of the waiting page is no filing
+  - id: kmob-signup-held-args
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "  return at.page === to.page && Object.entries(to.args).every(([k, x]) => (at.args[k] ?? '') === x) ? null : to;"
+    replace: "  return at.page === to.page ? null : to;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "THE TERMS ARE THE SERVER'S"
+  - id: kmob-signup-held-args-native
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "  return at.page === to.page && Object.entries(to.args).every(([k, x]) => (at.args[k] ?? '') === x) ? null : to;"
+    replace: "  return at.page === to.page ? null : to;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "native: the form names"'
+    fails_with: "native: A RELOAD NAMES THE AGENCY'S NEW TERMS"
+  - id: kmob-signup-filed-from-form
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  if (signUp && visitor?.kind === 'newcomer' && loc.page === signUp.waiting && lastPage.current === signUp.page && !filedHere) setFiledHere(true);"
+    replace: "  if (signUp && visitor?.kind === 'newcomer' && loc.page === signUp.waiting && !filedHere) setFiledHere(true);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: staff decline"'
+    fails_with: "web: A DECLINED PERSON GETS THE FORM BACK"
+  # rev6 kmob #142 MUST 1, kmob #147: the sign-up form names the terms, links their text, sends the consent only ticked
+  - id: kmob-consent-unticked
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "  if (consent.readable && ticked) return f;"
+    replace: "  return f;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/consent.test.ts
+    fails_with: "AN UNTICKED CONSENT IS NEVER SENT"
+  - id: kmob-consent-closed
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "  return version.trim() && /^https:"
+    replace: "  return version.trim() || /^https:"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/consent.test.ts
+    fails_with: "A CONSENT TO NO READABLE TEXT IS CLOSED"
+  - id: kmob-consent-validate-input
+    rule: kmob-12
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (!names.has(c.input)) out.push("
+    replace: "            if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/consent.test.ts
+    fails_with: "AN UNKNOWN CONSENT INPUT IS REFUSED"
+  - id: kmob-consent-page-url
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/joining.ts
+    search: "args: { terms_version: v.terms, terms_url: v.termsUrl } };"
+    replace: "args: { terms_version: v.terms } };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/joining.test.ts
+    fails_with: "THE FORM CARRIES THE TERMS AND THEIR TEXT"
+  - id: kmob-consent-web-submit
+    rule: kmob-12
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "    if (consent && (!consent.readable || !ticked)) return setAskTick(true);"
+    replace: "    void setAskTick;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: nobody"'
+    fails_with: "web: AN UNTICKED CONSENT IS ASKED FOR"
+  - id: kmob-consent-native-submit
+    rule: kmob-12
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: "    if (consent && (!consent.readable || !ticked)) return setAskTick(true);"
+    replace: "    void setAskTick;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "native: nobody"'
+    fails_with: "native: AN UNTICKED CONSENT IS ASKED FOR"
+  - id: kmob-consent-web-closed
+    rule: kmob-12
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "  if (consent && !consent.readable)\n"
+    replace: "  if (false)\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: terms not published"'
+    fails_with: "web: AN UNPUBLISHED TEXT CLOSES THE FORM"
+  - id: kmob-consent-native-closed
+    rule: kmob-12
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: "  if (consent && !consent.readable)\n"
+    replace: "  if (false)\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "native: terms not published"'
+    fails_with: "native: AN UNPUBLISHED TEXT CLOSES THE FORM"
+  # main's live screen changes (k-overlay-in-apps) are members' reads: a newcomer reads none
+  - id: kmob-signup-no-live-reads
+    rule: kmob-12
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  const doc = useLiveDoc(rawdoc, visitor?.kind === 'newcomer' ? null : api);"
+    replace: "  const doc = useLiveDoc(rawdoc, api);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: nobody"'
+    fails_with: "web: NOBODY READS THE LIVE SCREEN CHANGES"
+  - id: kmob-signup-no-languages
+    rule: kmob-12
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  const langs = useAppLanguages(st.status === 'ready' && !st.newcomer ? (st.ctx.api as any) : undefined);"
+    replace: "  const langs = useAppLanguages(st.status === 'ready' ? (st.ctx.api as any) : undefined);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "web: nobody"'
+    fails_with: "web: A NEWCOMER READS NO LANGUAGES"
+  - id: kmob-signup-no-languages-native
+    rule: kmob-12
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "useLanguageChoice(st.status === 'ready' && !st.newcomer ? st.ctx.api : undefined, asked,"
+    replace: "useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, asked,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-up -g "native: nobody"'
+    fails_with: "native: A NEWCOMER READS NO LANGUAGES"
