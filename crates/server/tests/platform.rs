@@ -135,16 +135,41 @@ impl W {
     }
 
     async fn call(&self, s: &Shared, method: &str, path: &str, tok: Option<&str>) -> (u16, J) {
+        self.send(s, method, path, tok, json!({})).await
+    }
+
+    async fn send(
+        &self,
+        s: &Shared,
+        method: &str,
+        path: &str,
+        tok: Option<&str>,
+        body: J,
+    ) -> (u16, J) {
+        self.send_in(self.tenant.0, s, method, path, tok, body)
+            .await
+    }
+
+    /// The same, naming `tenant`.
+    async fn send_in(
+        &self,
+        tenant: Uuid,
+        s: &Shared,
+        method: &str,
+        path: &str,
+        tok: Option<&str>,
+        body: J,
+    ) -> (u16, J) {
         let mut r = Request::builder()
             .method(method)
             .uri(path)
-            .header("x-tenant", self.tenant.0.to_string())
+            .header("x-tenant", tenant.to_string())
             .header("content-type", "application/json");
         if let Some(t) = tok {
             r = r.header("authorization", format!("Bearer {t}"));
         }
         let r = app(s.clone())
-            .oneshot(r.body(Body::from("{}")).unwrap())
+            .oneshot(r.body(Body::from(body.to_string())).unwrap())
             .await
             .unwrap();
         let status = r.status().as_u16();
@@ -189,7 +214,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Operators": ["view"] })
+            &json!({ "Audit": ["view"], "Operators": ["view"], "Tenants": ["create", "set_status", "view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -309,6 +334,184 @@ async fn without_an_operator_audience_there_is_no_platform_route() {
                 "{m} {p}"
             );
         }
+    }
+    w.db.drop_db().await;
+}
+
+/// A tenant admin's change with its reason, on both sides of the log: their own `/v1/audit`, the operator's by tenant.
+#[tokio::test]
+async fn a_change_is_read_in_the_tenants_log_and_the_operators() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let staff = token("staff-1", json!([TENANTS]));
+    let op = token("op-1", json!([OPERATORS]));
+    let patch = |version: i64, reason: J| json!({ "version": version, "values": { "tenant.time_zone": "Europe/Paris" }, "reason": reason });
+    let (st, b) = w
+        .send(
+            &s,
+            "PATCH",
+            "/v1/settings",
+            Some(&staff),
+            patch(0, json!("moved")),
+        )
+        .await;
+    assert_eq!(st, 200, "{b}");
+    for (reason, want) in [
+        (json!(" "), "field.missing"),
+        (json!(3), "field.wrong_type"),
+    ] {
+        let (st, b) = w
+            .send(&s, "PATCH", "/v1/settings", Some(&staff), patch(1, reason))
+            .await;
+        assert_eq!((st, &b["code"]), (422, &json!(want)), "{b}");
+    }
+    let (st, mine) = w.call(&s, "GET", "/v1/audit", Some(&staff)).await;
+    assert_eq!(st, 200, "{mine}");
+    let e = &mine["items"][0];
+    assert_eq!(
+        (
+            &e["object"],
+            &e["from"],
+            &e["to"],
+            &e["reason"],
+            &e["by_operator"]
+        ),
+        (
+            &json!("tenant.time_zone"),
+            &J::Null,
+            &json!("Europe/Paris"),
+            &json!("moved"),
+            &json!(false)
+        )
+    );
+    let of = |t: &str| format!("/v1/platform/audit?tenant={t}");
+    let (st, theirs) = w
+        .call(&s, "GET", &of(&w.tenant.0.to_string()), Some(&op))
+        .await;
+    assert_eq!((st, &theirs["items"]), (200, &mine["items"]));
+    let (st, all) = w.call(&s, "GET", "/v1/platform/audit", Some(&op)).await;
+    assert_eq!((st, &all["items"]), (200, &mine["items"]));
+    // The next page of the last row is empty; the platform has no row of its own yet.
+    let next = format!("/v1/audit?before={}", mine["next"].as_str().unwrap());
+    for (p, t) in [(next, &staff), (of("platform"), &op)] {
+        let (st, l) = w.call(&s, "GET", &p, Some(t)).await;
+        assert_eq!((st, l), (200, json!({ "items": [], "next": null })), "{p}");
+    }
+    for (p, want) in [
+        (of("nope"), (422, "field.wrong_type")),
+        (
+            of(&Uuid::new_v4().to_string()),
+            (404, "platform.unknown_tenant"),
+        ),
+        (
+            "/v1/platform/audit?before=x".into(),
+            (422, "field.wrong_type"),
+        ),
+        (
+            "/v1/platform/audit?limit=0".into(),
+            (422, "field.wrong_type"),
+        ),
+        ("/v1/platform/audit?who=x".into(), (422, "field.unknown")),
+    ] {
+        let (st, b) = w.call(&s, "GET", &p, Some(&op)).await;
+        assert_eq!((st, b["code"].as_str().unwrap()), want, "{p}");
+    }
+    w.db.drop_db().await;
+}
+
+/// The list, and suspending and reopening over HTTP: the tenant's people are out at once and back in after.
+#[tokio::test]
+async fn an_operator_suspends_and_reopens_a_tenant() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let staff = token("staff-1", json!([TENANTS]));
+    let op = token("op-1", json!([OPERATORS]));
+    let id = w.tenant.0.to_string();
+    let path = format!("/v1/platform/tenants/{id}/status");
+    let (st, l) = w.call(&s, "GET", "/v1/platform/tenants", Some(&op)).await;
+    assert_eq!(
+        (st, &l["items"][0]["id"], &l["items"][0]["suspended"]),
+        (200, &json!(id), &json!(false)),
+        "{l}"
+    );
+    for on in [true, false] {
+        for (body, want) in [
+            (json!({ "suspended": on }), "field.missing"),
+            (json!({ "reason": "why" }), "field.missing"),
+            (json!({ "suspended": on, "reason": " " }), "field.missing"),
+            (json!({ "suspended": on, "reason": 3 }), "field.wrong_type"),
+            (
+                json!({ "suspended": "yes", "reason": "why" }),
+                "field.wrong_type",
+            ),
+            (
+                json!({ "suspended": on, "reason": "x", "name": "y" }),
+                "field.unknown",
+            ),
+        ] {
+            let (st, b) = w.send(&s, "PUT", &path, Some(&op), body).await;
+            assert_eq!((st, &b["code"]), (422, &json!(want)), "{b}");
+        }
+        let body = json!({ "suspended": on, "reason": "why" });
+        let (st, t) = w.send(&s, "PUT", &path, Some(&op), body).await;
+        assert_eq!((st, &t["suspended"]), (200, &json!(on)), "{t}");
+        let got = w.call(&s, "GET", "/v1/settings", Some(&staff)).await;
+        if on {
+            let (path, t) = ("/v1/settings", Some(staff.as_str()));
+            let unknown = w
+                .send_in(Uuid::new_v4(), &s, "GET", path, t, json!({}))
+                .await;
+            assert_eq!(
+                got, unknown,
+                "A SUSPENDED TENANT answers unlike an unknown one"
+            );
+        } else {
+            assert_eq!(got.0, 200, "reopened: {}", got.1);
+        }
+    }
+    for bad in [Uuid::new_v4().to_string(), "nope".into()] {
+        let p = format!("/v1/platform/tenants/{bad}/status");
+        let body = json!({ "suspended": true, "reason": "why" });
+        let (st, b) = w.send(&s, "PUT", &p, Some(&op), body).await;
+        assert_eq!((st, &b["code"]), (404, &json!("platform.unknown_tenant")));
+    }
+    w.db.drop_db().await;
+}
+
+/// A new tenant over HTTP, with the invitation to hand over.
+#[tokio::test]
+async fn an_operator_adds_a_tenant() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let op = token("op-1", json!([OPERATORS]));
+    let path = "/v1/platform/tenants";
+    let good = json!({
+        "name": "North", "environment": "production", "admin_email": "first@example.test",
+        "reason": "signed", "settings": { "tenant.week_starts_on": "sunday" },
+    });
+    let (st, b) = w.send(&s, "POST", path, Some(&op), good.clone()).await;
+    assert_eq!((st, &b["tenant"]["name"]), (201, &json!("North")), "{b}");
+    assert_eq!(b["tenant"]["suspended"], json!(false));
+    assert!(b["invitation"]["id"].is_string() && b["invitation"]["expires_at"].is_string());
+    let (_, l) = w.call(&s, "GET", path, Some(&op)).await;
+    assert_eq!(l["items"].as_array().unwrap().len(), 2);
+    let (st, b) = w.send(&s, "POST", path, Some(&op), good.clone()).await;
+    assert_eq!((st, &b["code"]), (409, &json!("platform.tenant_exists")));
+    for (field, value, want) in [
+        ("name", J::Null, "field.wrong_type"),
+        ("settings", json!([]), "field.wrong_type"),
+        ("placement", json!("own_schema"), "field.unknown"),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = value;
+        let (st, b) = w.send(&s, "POST", path, Some(&op), bad).await;
+        assert_eq!((st, &b["code"]), (422, &json!(want)), "{field}");
+    }
+    for field in ["name", "environment", "admin_email", "reason"] {
+        let mut bad = good.clone();
+        bad.as_object_mut().unwrap().remove(field);
+        let (st, b) = w.send(&s, "POST", path, Some(&op), bad).await;
+        assert_eq!((st, &b["code"]), (422, &json!("field.missing")), "{field}");
     }
     w.db.drop_db().await;
 }

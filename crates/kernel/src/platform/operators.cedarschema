@@ -6,8 +6,22 @@ entity Operator {
 };
 // The operator accounts themselves.
 entity Operators;
+// The audit log.
+entity Audit;
+// The platform's tenants: their metadata, never their records.
+entity Tenants;
 
 action "view" appliesTo {
   principal: [Operator],
-  resource: [Operators],
+  resource: [Operators, Audit, Tenants],
+};
+// Adds a tenant, with an invitation for its first administrator.
+action "create" appliesTo {
+  principal: [Operator],
+  resource: [Tenants],
+};
+// Suspends a tenant, or lets it back in.
+action "set_status" appliesTo {
+  principal: [Operator],
+  resource: [Tenants],
 };

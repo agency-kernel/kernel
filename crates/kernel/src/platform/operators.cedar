@@ -7,3 +7,31 @@ when {
   principal.role == OperatorRole::"support" ||
   principal.role == OperatorRole::"read_only"
 };
+
+// Every operator reads the log: it is how the platform's own people are held to account.
+@id("audit-view")
+permit (principal, action == Action::"view", resource is Audit)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support" ||
+  principal.role == OperatorRole::"read_only"
+};
+
+// Metadata only: name, environment, placement, suspended or not.
+@id("tenants-view")
+permit (principal, action == Action::"view", resource is Tenants)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support" ||
+  principal.role == OperatorRole::"read_only"
+};
+
+// Closes a tenant to all its people: the platform admins' decision alone.
+@id("tenants-set-status")
+permit (principal, action == Action::"set_status", resource is Tenants)
+when { principal.role == OperatorRole::"platform_admin" };
+
+// Makes the first administrator of a new tenant: the platform admins' decision alone.
+@id("tenants-create")
+permit (principal, action == Action::"create", resource is Tenants)
+when { principal.role == OperatorRole::"platform_admin" };

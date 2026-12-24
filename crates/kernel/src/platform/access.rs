@@ -23,7 +23,13 @@ const AREA_ID: &str = "platform";
 pub(crate) struct Area(pub(crate) &'static str);
 
 pub(crate) const OPERATORS: Area = Area("Operators");
+pub(crate) const AUDIT: Area = Area("Audit");
+pub(crate) const TENANTS: Area = Area("Tenants");
 pub(crate) const VIEW: &str = "view";
+/// Adds a tenant.
+pub(crate) const CREATE: &str = "create";
+/// Suspends a tenant or lets it back in.
+pub(crate) const SET_STATUS: &str = "set_status";
 
 struct Engine {
     schema: Schema,

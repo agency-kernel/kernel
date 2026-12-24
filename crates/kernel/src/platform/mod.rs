@@ -6,9 +6,12 @@
 //! the operator policies first. The caller verifies the token (the server's operator verifier, its own audience) and
 //! passes only what it proved: issuer and subject.
 mod access;
+pub mod audit;
+pub mod create;
+pub mod tenants;
 #[cfg(test)]
 mod tests;
-mod tx;
+pub(crate) mod tx;
 
 use std::collections::BTreeMap;
 
@@ -45,7 +48,11 @@ const LIST_OPERATORS: &str = "SELECT id, email, role, created_at FROM public.pla
 
 /// The fixed SQL of this module (guardrails lint; `tests` checks that it names platform tables only).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![SELECT_OPERATOR, LIST_OPERATORS]
+    let mut v = vec![SELECT_OPERATOR, LIST_OPERATORS];
+    v.extend(audit::static_sql());
+    v.extend(tenants::static_sql());
+    v.extend(create::static_sql());
+    v
 }
 
 /// A signed-in operator. Only [`Kernel::operator_sign_in`] makes one.
@@ -57,6 +64,13 @@ pub struct Operator {
 }
 
 impl Operator {
+    /// The same operator with another role, for tests of a role the policies do not know.
+    #[cfg(test)]
+    pub(crate) fn with_role(mut self, role: &str) -> Self {
+        self.role = role.into();
+        self
+    }
+
     pub fn id(&self) -> Uuid {
         self.id
     }

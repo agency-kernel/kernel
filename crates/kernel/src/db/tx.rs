@@ -22,6 +22,8 @@ use crate::{DbResult, KernelError};
 /// application's cache. Schema-qualified: the app role's search_path (`"$user"` first) must never pick another
 /// schema's `tenant_ctx`.
 pub(crate) const SET_CONTEXT: &str = "SELECT public.tenant_ctx($1, $2)";
+/// The same for the platform operator, who also opens a suspended tenant (ADR 029).
+pub(crate) const SET_CONTEXT_OPERATOR: &str = "SELECT public.tenant_ctx_for($1, $2, true)";
 const SAVEPOINT: &str = "SAVEPOINT kernel_shadow";
 const ROLLBACK_TO_SAVEPOINT: &str = "ROLLBACK TO SAVEPOINT kernel_shadow";
 
@@ -39,6 +41,61 @@ impl TenantTx {
         tenant: TenantId,
         read_only: bool,
     ) -> Result<Self, KernelError> {
+        Self::begin_with(SET_CONTEXT, pool, tenant, read_only).await
+    }
+
+    /// [`TenantTx::begin`] for the platform operator: a suspended tenant opens too. Called by `platform` only.
+    pub(crate) async fn begin_as_operator(
+        pool: &Pool,
+        tenant: TenantId,
+        read_only: bool,
+    ) -> Result<Self, KernelError> {
+        Self::begin_with(SET_CONTEXT_OPERATOR, pool, tenant, read_only).await
+    }
+
+    /// A write transaction for a tenant its own first statements put into the control plane: `lock`, then `add` with
+    /// `args`. `None`: `add` added nothing. Called by `platform` only.
+    pub(crate) async fn begin_new(
+        pool: &Pool,
+        tenant: TenantId,
+        lock: &'static str,
+        add: &'static str,
+        args: &[&(dyn ToSql + Sync)],
+    ) -> Result<Option<Self>, KernelError> {
+        let conn = pool
+            .get()
+            .await
+            .map_err(|e| KernelError::Db(format!("pool: {e}")))?;
+        let tx = TenantTx {
+            conn: Some(conn),
+            tenant,
+            done: false,
+        };
+        tx.conn().batch_execute("BEGIN").await.db()?;
+        let r = async {
+            tx.query_platform(lock, &[]).await?;
+            if tx.query_platform(add, args).await?.is_empty() {
+                return Ok(false);
+            }
+            tx.query_platform(SET_CONTEXT, &[&tenant.0, &true]).await?;
+            Ok(true)
+        }
+        .await;
+        match r {
+            Ok(true) => Ok(Some(tx)),
+            r => {
+                let _ = tx.rollback().await;
+                r.map(|_| None)
+            }
+        }
+    }
+
+    async fn begin_with(
+        context: &'static str,
+        pool: &Pool,
+        tenant: TenantId,
+        read_only: bool,
+    ) -> Result<Self, KernelError> {
         let conn = pool
             .get()
             .await
@@ -49,7 +106,7 @@ impl TenantTx {
             done: false,
         };
         let c = tx.conn();
-        let ctx = c.prepare_cached(SET_CONTEXT).await.db()?;
+        let ctx = c.prepare_cached(context).await.db()?;
         let write = !read_only;
         let begin = if read_only {
             // One snapshot for the whole read: a list's total, rows and grouped counts agree (exports).
