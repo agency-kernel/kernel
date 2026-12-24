@@ -595,3 +595,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 13:33 | `approved/kform/form-rules-ui/333dd6c95add` | 1 | landed | in a batch of 3; main is now 4895d98a84a9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51590354180 |
 | 2026-12-24 13:33 | `approved/kmob/reader-time-zone/838ac7a1e3b9` | 1 | landed | in a batch of 3; main is now 4895d98a84a9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51590354180 |
 | 2026-12-24 13:33 | `approved/ksrc/lookup-fill-decl/a3398d938add` | 1 | landed | in a batch of 3; main is now 4895d98a84a9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51590354180 |
+| 2026-12-24 13:54 | `approved/bos/help-content/a322585fb03d` | 1 | landed | main is now b37172df7d9f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51594082105 |
