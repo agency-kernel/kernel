@@ -334,6 +334,16 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (fields?.length) p.set('fields', fields.join(','));
       return { url: `${base}/v1/records/${q.entity}/export.csv?${p}`, headers: { authorization: `Bearer ${token}`, ...tenantHeader } };
     },
+    /** The export's file, or why there is none (G-PCW-38): a refusal's body is a problem document, never the file. */
+    async exportFile(id: string, args: Record<string, string>, fields?: string[]): Promise<{ ok: true; file: Blob } | { ok: false; error: ReasonCode }> {
+      const e = this.exportUrl(id, args, fields);
+      try {
+        const r = await fetch(e.url, { headers: e.headers });
+        return r.ok ? { ok: true, file: await r.blob() } : { ok: false, error: await problem(r) };
+      } catch {
+        return { ok: false, error: { code: 'internal.error', params: {} } };
+      }
+    },
     async query(id: string, args: Record<string, string> = {}): Promise<QueryResult & { total?: number; more?: boolean }> {
       const q = t.queries[id];
       // The people directory: one refusal for whatever goes wrong, and no count, only whether another page follows.

@@ -16,7 +16,7 @@ export const DRAFT_ENDPOINT = 'GET /v1/settings/draft';
 // absent: this server has no draft route (a 404, or an answer that is not the draft's)
 type Server = { state: 'loading' } | { state: 'absent' } | { state: 'ok'; base: number } | { state: 'error'; message: string; status?: number; code?: string };
 
-async function call(method: string, path: string, token: string | undefined, tenant: string, body?: unknown) {
+export async function call(method: string, path: string, token: string | undefined, tenant: string, body?: unknown) {
   const headers: Record<string, string> = {};
   if (token) headers.authorization = `Bearer ${token}`;
   if (tenant) headers['x-tenant'] = tenant;
@@ -28,7 +28,7 @@ async function call(method: string, path: string, token: string | undefined, ten
   return j;
 }
 /** What failed, for `failed()` in pages/state.tsx: the status, and the server's reason when it gave one. */
-const why = (e: unknown) => ({ state: 'error' as const, message: e instanceof Error ? e.message : String(e), status: (e as { status?: number }).status, code: (e as { code?: string }).code });
+export const why = (e: unknown) => ({ state: 'error' as const, message: e instanceof Error ? e.message : String(e), status: (e as { status?: number }).status, code: (e as { code?: string }).code });
 
 const storeKey = (tenant: string) => `console.draft.${tenant}`;
 const outKey = (tenant: string) => `console.left-out.${tenant}`;

@@ -7787,6 +7787,49 @@ fn connection_kinds_are_a_checked_closed_list() {
     assert!(e.to_string().contains("no English text"), "{e}");
 }
 
+/// The AI features (c-ai-port): the shipped list carries no personal data, and a feature declared twice is refused.
+#[test]
+fn ai_features_are_a_checked_closed_list() {
+    let shipped = &tutoring().ai_features;
+    assert_eq!(shipped.len(), 1);
+    assert_eq!(
+        (shipped[0].id.as_str(), shipped[0].personal_data),
+        ("help_chat", false)
+    );
+    let key = tutoring().registry.iter().find(|k| k.key == "ai.features");
+    let ids: Vec<&str> = shipped.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(
+        key.unwrap().allowed,
+        ids,
+        "A TENANT MAY SWITCH ON WHAT IS NOT AN AI FEATURE"
+    );
+    let twice = "  - { id: help_chat, personal_data: true, label: ai.feature.help_chat }\n";
+    let nameless = "  - { id: other, personal_data: true, label: ai.feature.nowhere }\n";
+    for (line, why) in [(twice, "declared twice"), (nameless, "no English text")] {
+        let owned: Vec<(String, String)> = tutoring_sources()
+            .files
+            .iter()
+            .map(|(p, t)| {
+                let more = if *p == crate::ai_features::PATH {
+                    line
+                } else {
+                    ""
+                };
+                (p.to_string(), format!("{t}{more}"))
+            })
+            .collect();
+        let files = owned.iter().map(|(p, t)| (p.as_str(), t.as_str()));
+        let e = Manifest::from_sources(&Sources {
+            files: files.collect(),
+        })
+        .unwrap_err();
+        assert!(
+            e.to_string().contains(why),
+            "A BAD AI FEATURE LIST WAS ACCEPTED: {e}"
+        );
+    }
+}
+
 const PARTNER: &str = "packs/tutoring/blueprints/partner.yaml";
 const PARTNER_NOTES: &str = "  - { name: notes, type: text, nullable: true, label: field.partner.notes, rules: { max_len: 4000 } }\n";
 

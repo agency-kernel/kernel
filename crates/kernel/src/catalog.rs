@@ -1308,6 +1308,32 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // c-ai-port: one row per AI call (`crate::ai`), never the question or the answer. `tokens` counts against the
+        // month's limit: the most the call can use until it is settled, then what it used.
+        internal(
+            "ai_calls",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("feature", Text, false),
+                col("service", Text, false),
+                col("model", Text, false),
+                col("person_id", Uuid, false),
+                col("tokens", Int8, false),
+                col("tokens_in", Int8, true),
+                col("tokens_out", Int8, true),
+                col("made_at", Timestamptz, false),
+                col("settled_at", Timestamptz, true),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "ai_calls_month",
+                columns: vec!["tenant_id", "made_at"],
+                unique: false,
+                partial: None,
+            }],
+        ),
     ]
 }
 

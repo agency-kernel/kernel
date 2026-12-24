@@ -17,6 +17,8 @@ pub struct Manifest {
     pub reasons: Vec<ReasonDecl>,
     /// The closed list of connection kinds (`packs/core/connections.yaml`, ADR 037); empty without the file.
     pub connection_kinds: Vec<crate::ConnectionKind>,
+    /// The closed list of AI features (`packs/core/ai-features.yaml`); empty without the file.
+    pub ai_features: Vec<crate::AiFeature>,
     /// English labels by i18n key (core and pack): the reference language (`i18n`).
     pub labels: BTreeMap<String, String>,
     /// Other languages' labels by BCP-47 tag, then key (`i18n/<lang>.yaml`); a missing key reads English.

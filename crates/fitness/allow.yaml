@@ -15,6 +15,7 @@ production_rust: &production_rust
     - crates/mod-onboarding/src
     - crates/mod-reports/src
     - crates/adapter-channels/src
+    - crates/adapter-ai/src
     - crates/adapter-video/src
     - crates/server/src
   exclude:

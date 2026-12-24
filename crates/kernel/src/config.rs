@@ -38,6 +38,8 @@ pub(crate) struct ConfigSource {
     pub(crate) metrics: Vec<(String, manifest::MetricDecl)>,
     /// The table of each entity the generic list serves: what an agency's own measure may count.
     pub(crate) listed: BTreeMap<String, String>,
+    /// The closed list of AI features (`packs/core/ai-features.yaml`, c-ai-port).
+    pub(crate) ai_features: Vec<manifest::AiFeature>,
 }
 
 /// Admin roles may publish policies and set tenant config.

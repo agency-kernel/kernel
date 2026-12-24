@@ -8,6 +8,7 @@ members = [
   "crates/mod-matching",
   "crates/mod-onboarding",
   "crates/mod-reports",
+  "crates/adapter-ai",
   "crates/adapter-video",
   "crates/adapter-channels",
   "crates/testkit",
@@ -28,6 +29,7 @@ mod-occurrences = { path = "crates/mod-occurrences" }
 mod-matching = { path = "crates/mod-matching" }
 mod-onboarding = { path = "crates/mod-onboarding" }
 mod-reports = { path = "crates/mod-reports" }
+adapter-ai = { path = "crates/adapter-ai" }
 adapter-video = { path = "crates/adapter-video" }
 adapter-channels = { path = "crates/adapter-channels" }
 manifest = { path = "crates/manifest" }

@@ -386,6 +386,15 @@ reasons:
   # Provider connections (ADR 037, c-provider-config): an undeclared kind, a provider that is not one of the kind's,
   # a setting the provider does not declare, of the wrong type, a private or internal host, a required one missing,
   # a failure code an adapter may not report (provider text), and a provider list the deployment refuses at start.
+  - { code: ai.unknown_feature, status: 422, params: [feature] }
+  - { code: ai.no_question, status: 422 }
+  - { code: ai.question_too_long, status: 422, params: [max] }
+  - { code: ai.switched_off, status: 409 }
+  - { code: ai.not_connected, status: 409 }
+  - { code: ai.consent_required, status: 409 }
+  - { code: ai.monthly_limit, status: 409, params: [limit] }
+  - { code: ai.question_refused, status: 409 }
+  - { code: ai.unavailable, status: 503 }
   - { code: connection.unknown_kind, status: 422, params: [kind] }
   - { code: connection.unknown_provider, status: 422, params: [kind, provider] }
   - { code: connection.unknown_setting, status: 422, params: [setting] }

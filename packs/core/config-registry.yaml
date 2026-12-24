@@ -972,6 +972,54 @@ keys:
     min: 1
     max: 5000
     label: config.screens.overlay_max_nodes
+  # AI features (c-ai-port, packs/core/ai-features.yaml): none is on until the tenant lists it. A tenant may only lower
+  # the limits; 0 tokens a month stops every AI call.
+  - key: ai.features
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [help_chat]
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.ai.features
+  - key: ai.tokens_per_month
+    owner: kernel
+    type: int
+    default: 1000000
+    min: 0
+    max: 1000000000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.ai.tokens_per_month
+  - key: ai.answer_max_tokens
+    owner: adapter-ai
+    type: int
+    default: 1024
+    min: 64
+    max: 8192
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [adapter-ai]
+    label: config.ai.answer_max_tokens
+  - key: ai.request_max_bytes
+    owner: adapter-ai
+    type: int
+    default: 65536
+    min: 1024
+    max: 1048576
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [adapter-ai]
+    label: config.ai.request_max_bytes
+  - key: ai.simulator_key
+    owner: adapter-ai
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-ai]
+    label: config.ai.simulator_key
   - key: secrets.value_max_bytes
     owner: kernel
     type: int

@@ -1,0 +1,6 @@
+# AI features (c-ai-port). All are off until an organisation lists them in `ai.features`. `personal_data`: the
+# questions may name or describe a person; such a feature also needs that person's consent (c-ai-consent) and sends
+# nothing before that exists.
+format: ai-features/1
+features:
+  - { id: help_chat, personal_data: false, label: ai.feature.help_chat }

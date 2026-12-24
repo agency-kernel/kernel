@@ -13,6 +13,7 @@ groups:
   - { id: lists, label: registry.group.lists }
   - { id: edge, label: registry.group.edge }
   - { id: identity, label: registry.group.identity }
+  - { id: ai, label: registry.group.ai }
   - { id: workers, label: registry.group.workers }
   - { id: help, label: registry.group.help }
 keys:
@@ -114,6 +115,11 @@ keys:
   access.role_order: { group: access, order: 20, risk: high, help: registry.help.access.role_order }
   access.children_roles: { group: access, order: 30, risk: high, help: registry.help.access.children_roles }
   test_api.roles: { group: access, order: 40, risk: high, help: registry.help.test_api.roles }
+  ai.features: { group: ai, order: 10, risk: high, help: registry.help.ai.features }
+  ai.tokens_per_month: { group: ai, order: 20, risk: high, help: registry.help.ai.tokens_per_month }
+  ai.answer_max_tokens: { group: ai, order: 30, risk: medium, help: registry.help.ai.answer_max_tokens }
+  ai.request_max_bytes: { group: ai, order: 40, risk: medium, help: registry.help.ai.request_max_bytes }
+  ai.simulator_key: { group: ai, order: 50, risk: low, help: registry.help.ai.simulator_key }
   secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes }
   api.page_size_max: { group: lists, order: 10, risk: low, help: registry.help.api.page_size_max }
   records.export_max_rows: { group: lists, order: 20, risk: medium, help: registry.help.records.export_max_rows }

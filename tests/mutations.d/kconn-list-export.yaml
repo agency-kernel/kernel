@@ -1,0 +1,11 @@
+format: mutations/1
+mutations:
+  # The list page checks the export's answer (G-PCW-38): without the check the error text is saved as the file.
+  - id: list-export-refusal-shown
+    rule: G-PCW-38
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        return r.ok ? { ok: true, file: await r.blob() } : { ok: false, error: await problem(r) };"
+    replace: "        return { ok: true, file: await r.blob() };"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off export-refused -g "a refused export"'
+    fails_with: "G-PCW-38: A REFUSED EXPORT SAYS WHY"
