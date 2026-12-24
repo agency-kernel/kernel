@@ -652,3 +652,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 22:47 | `approved/kid/access-end-2a/2a1e47742b00` | 1 | landed | in a batch of 7; main is now 90597d2bd18a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
 | 2026-12-24 22:47 | `approved/kresp/g-pcc-signout-rb/5b3fdccea6dd` | 1 | landed | in a batch of 7; main is now 90597d2bd18a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
 | 2026-12-24 22:47 | `approved/kconn/worker-ready-line/d70d74581c15` | 1 | landed | in a batch of 7; main is now 90597d2bd18a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
+| 2026-12-24 22:47 | `approved/bok/connections-2/a99e92d5791f` | 1 | landed | in a batch of 7; main is now 90597d2bd18a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
