@@ -101,6 +101,8 @@ registry.help.occurrence.participations_read_max: "Le nombre maximal de particip
 registry.help.occurrence.related_read_max: "Le nombre maximal d'enregistrements liés lus pour une règle d'une séance."
 registry.help.period.list_max: "Le nombre maximal de périodes qu'une liste de périodes renvoie."
 registry.help.legacy.source_name: "Le nom conservé avec chaque ancien identifiant saisi à partir de maintenant, par exemple le logiciel d'où viennent les fiches. Les anciens identifiants déjà saisis gardent le leur."
+registry.help.period.target_roles: "Les rôles qui peuvent fixer ou changer l'objectif d'une année scolaire ou d'un trimestre."
+registry.help.period.terms: "Chaque année scolaire créée désormais reçoit ces trimestres : un nom (pas plus long que ne peut l'être le nom d'un trimestre), un premier et un dernier jour. Les années existantes gardent les leurs."
 registry.help.person.surname_letters: "Nombre de lettres du nom de famille enregistrées pour un élève dont le nom est abrégé. Les noms déjà enregistrés ne changent pas."
 registry.help.person.surname_mixed: "Ce qui arrive à un élève présent dans une modalité qui abrège le nom et dans une autre : garder le nom entier ou l'abréger. Les noms déjà enregistrés ne changent pas."
 registry.help.person.surname_short_modes: "Pour les élèves dans ces modalités, seules les premières lettres du nom de famille sont enregistrées. Jamais pour les tuteurs, les responsables légaux ou l'équipe. S'applique aux noms écrits à partir de maintenant : l'activer n'abrège pas les noms déjà enregistrés, le désactiver ne rétablit pas les noms entiers. Tant que le réglage est actif, un élève doit avoir une modalité."

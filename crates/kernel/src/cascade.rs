@@ -12,6 +12,8 @@
 //! - **Field cascades** copy the fields a write set to each related record in the declared states, by the one
 //!   update path (computed from the version just read, so a concurrent edit makes the whole write stale). Only the
 //!   fields whose value differs are written: a record a command cascade already moved is not written twice.
+//! - **Create** makes, when a record is created, one linked record per span of a setting that meets the record's own
+//!   dates (a school year's terms), as the same caller through the one create path.
 //! - **Rederive** plans, in the write's transaction, a derive job now for the record a one-relation points at (by
 //!   its new and its old key), so a status derived from related records follows them.
 //!
@@ -25,7 +27,7 @@
 use std::sync::atomic::Ordering;
 
 use kernel_api::{Dir, ListQuery, Op, Record, RecordId, RequestCtx, Value};
-use manifest::CascadeDecl;
+use manifest::{CascadeDecl, CreateEach, YearSpan};
 
 use crate::access::Residual;
 use crate::automations::WriteEvent;
@@ -101,6 +103,11 @@ impl Kernel {
                 KernelError::Config(format!("{}: no relation {}", t.name, c.relation))
             })?;
             let target = self.internal(rel.table)?;
+            if let Some(x) = c.create.as_ref().filter(|_| w.ev.created) {
+                self.create_each(s, ctx, target, rel, x, w.rec)
+                    .await
+                    .map_err(|e| hidden(c, e))?;
+            }
             if let Some(on) = &c.command
                 && w.command.is_none_or(|(name, _)| on != name)
             {
@@ -259,6 +266,51 @@ impl Kernel {
             );
             let id = record_id(target, &r)?;
             Box::pin(self.s_update(s, ctx, target.name, id, fields)).await?;
+        }
+        Ok(())
+    }
+
+    /// A create cascade: one record of `target` per span of the setting that meets the dates of `rec`.
+    async fn create_each(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        target: &Table,
+        rel: &Relation,
+        x: &CreateEach,
+        rec: &Record,
+    ) -> Result<(), KernelError> {
+        let is = |(f, v): (&String, &String)| rec.get(f) == Some(&Value::Text(v.clone()));
+        let (Some(Value::Date(from)), Some(Value::Date(to)), Some(id)) =
+            (rec.get(&x.from), rec.get(&x.to), rec.get(rel.on))
+        else {
+            return Ok(());
+        };
+        if !x.when.iter().all(is) {
+            return Ok(());
+        }
+        let spans = self.setting_in_str(&s.tx, ctx.tenant, &x.setting).await?;
+        for span in YearSpan::set_of(&spans).unwrap_or_default() {
+            let Some((a, z)) = span.within(*from, *to) else {
+                continue;
+            };
+            let mut fields = Record::from([
+                (rel.to.to_string(), id.clone()),
+                (x.name.clone(), Value::Text(span.name)),
+                (x.from.clone(), Value::Date(a)),
+                (x.to.clone(), Value::Date(z)),
+            ]);
+            fields.extend(
+                x.set
+                    .iter()
+                    .map(|(f, v)| (f.clone(), Value::Text(v.clone()))),
+            );
+            fields.extend(
+                x.copy
+                    .iter()
+                    .filter_map(|f| Some((f.clone(), rec.get(f)?.clone()))),
+            );
+            Box::pin(self.s_create(s, ctx, target.name, fields)).await?;
         }
         Ok(())
     }

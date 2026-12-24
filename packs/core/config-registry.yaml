@@ -715,6 +715,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.period.list_max
+  # The terms a new school year is created with: name, first and last day (MM-DD), in order, never overlapping. A
+  # change holds for the years created after it.
+  - key: period.terms
+    owner: mod-occurrences
+    type: span_set
+    default: []
+    max: 12
+    scopes: [pack, tenant]
+    consumers: [kernel]
+    label: config.period.terms
+  # Who sets a period's target. Platform and pack only, like `admin.roles`: whoever edits the agency's settings cannot
+  # hand it to themselves.
+  - key: period.target_roles
+    owner: mod-occurrences
+    type: text_list
+    default: [manager]
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.period.target_roles
   - key: record.title_max_length
     owner: mod-occurrences
     type: int

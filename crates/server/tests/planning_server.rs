@@ -2505,18 +2505,35 @@ async fn periods_are_read_on_the_records_edge() {
     let (st, list) = w.req("GET", "/v1/records/period", &coord, None).await;
     assert_eq!(st, StatusCode::OK, "{list}");
     // The default sort is `starts_on`, then the term after the year (same start): both of this agency, in order.
+    // A school year comes with its terms: they are listed beside it.
+    let of = |list: &J, year: Uuid| -> Vec<Uuid> {
+        let made = |r: &&J| r["school_year_id"] == json!(year);
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(made)
+            .map(|r| uuid(&r["id"]))
+            .collect()
+    };
     let mut seen = ids(&list["items"]);
     seen.sort();
-    let mut want = vec![pa, pb];
+    let terms = of(&list, pa);
+    assert_eq!(terms.len(), 3, "{list}");
+    let mut want = [vec![pa, pb], terms].concat();
     want.sort();
     assert_eq!(
         seen, want,
         "G17: a member lists their agency's periods, never another's: {list}"
     );
     let (_, theirs) = w.req("GET", "/v1/records/period", &other_tok, None).await;
+    let mut want = [vec![po], of(&theirs, po)].concat();
+    want.sort();
+    let mut seen = ids(&theirs["items"]);
+    seen.sort();
     assert_eq!(
-        ids(&theirs["items"]),
-        vec![po],
+        (seen, want.len()),
+        (want.clone(), 4),
         "G17: the other agency lists its own period only: {theirs}"
     );
     // Filters and sort of the list contract: a picker narrows to a unit and a kind. The unit is a ref, so the

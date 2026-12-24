@@ -39,6 +39,8 @@ keys:
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds }
   occurrence.organiser_required_for: { group: sessions, order: 90, risk: medium, help: registry.help.occurrence.organiser_required_for }
   period.list_max: { group: sessions, order: 100, risk: low, help: registry.help.period.list_max }
+  period.terms: { group: organisation, order: 200, risk: low, help: registry.help.period.terms }
+  period.target_roles: { group: organisation, order: 210, risk: medium, help: registry.help.period.target_roles }
   report.section_roles: { group: reports, order: 10, risk: medium, help: registry.help.report.section_roles }
   report.scored_roles: { group: reports, order: 20, risk: medium, help: registry.help.report.scored_roles }
   report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days }

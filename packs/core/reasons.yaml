@@ -11,6 +11,7 @@ reasons:
   - { code: field.tenant_implicit, status: 422 }
   - { code: field.kernel_owned, status: 422, params: [field] }
   - { code: field.hidden, status: 403, params: [field] }
+  - { code: field.role_only, status: 403, params: [field] }
   - { code: field.wrong_type, status: 422, params: [field] }
   - { code: field.reserved_actor, status: 422, params: [field] }
   - { code: field.null_not_allowed, status: 422, params: [field] }
@@ -352,6 +353,8 @@ reasons:
   - { code: availability.owner_missing, status: 422 }
   # Periods and holidays (back office lane KD2: D7, D8).
   - { code: period.current_kind, status: 422 }
+  - { code: period.year_of_term, status: 422 }
+  - { code: period.year_of_unit, status: 422 }
   - { code: period.current_taken, status: 409 }
   - { code: period.current_archived, status: 422 }
   - { code: period.in_use, status: 409 }

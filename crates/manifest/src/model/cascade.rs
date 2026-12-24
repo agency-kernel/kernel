@@ -3,7 +3,7 @@
 //! pair of blueprints; the kernel names no entity, field or state (`crates/kernel/src/cascade.rs`).
 use super::*;
 
-/// One cascade of a blueprint. Exactly one of four kinds:
+/// One cascade of a blueprint. Exactly one of five kinds:
 /// - `command` + `run`: when `command` runs on a record, `run` runs on each record of the (`many`) relation that is
 ///   in one of `run`'s `from` states, with the inputs `run` declares, as the same caller. Records in other states
 ///   are left alone, so a replay changes nothing. `inputs` gives `run` fixed values (an ended pair's sessions are
@@ -15,6 +15,8 @@ use super::*;
 /// - `rederive`: when the record is created or its lifecycle state changes, the record of the (one) relation has its
 ///   derived status computed again now (a derive job, like the ones its own instants plan). With `on_set`, only when
 ///   a write changes one of these fields (a session's outcome follows the attendance recorded for it).
+/// - `create`: when a record is created, one record of the (`many`) relation is created for each span of a setting
+///   (a school year's terms), linked to it, as the same caller.
 ///
 /// A command's cascade (the first two) may also narrow and hand over its writes:
 /// - `when`: CEL over the related record (`record`) and `now`; only the records it holds for are written.
@@ -44,6 +46,52 @@ pub struct CascadeDecl {
     pub clear: Vec<String>,
     pub when: Option<String>,
     pub run_as: Option<String>,
+    #[serde(default)]
+    pub create: Option<CreateEach>,
+}
+
+/// See [`CascadeDecl`]. The spans of `setting` (type `span_set`) that meet the created record's own dates, cut to
+/// them, each make one record.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateEach {
+    pub setting: String,
+    /// Only for a created record whose text fields equal these values.
+    #[serde(default)]
+    pub when: BTreeMap<String, String>,
+    /// Text fields of each made record.
+    #[serde(default)]
+    pub set: BTreeMap<String, String>,
+    /// Fields copied from the created record.
+    #[serde(default)]
+    pub copy: Vec<String>,
+    /// The fields of both records that hold a span: its name, its first and its last day.
+    pub name: String,
+    pub from: String,
+    pub to: String,
+}
+
+impl CreateEach {
+    /// The setting is a span set, and each field exists on its side with the type it needs.
+    fn check(&self, m: &Manifest, b: &Blueprint, target: &Blueprint) -> Result<(), String> {
+        if m.key(&self.setting).map(|k| k.ty) != Some(KeyType::SpanSet) {
+            return Err(format!("{} is not a span_set key", self.setting));
+        }
+        let ty = |x: &Blueprint, f: &str| x.field(f).map(|f| f.ty);
+        let text = |x: &Blueprint, f: &str| ty(x, f) == Some(FieldType::Text);
+        let day =
+            |f: &str| ty(b, f) == Some(FieldType::Date) && ty(target, f) == Some(FieldType::Date);
+        let bad = (self.when.keys().find(|f| !text(b, f)))
+            .or_else(|| self.set.keys().find(|f| !text(target, f)))
+            .or_else(|| {
+                self.copy
+                    .iter()
+                    .find(|f| ty(b, f).is_none() || ty(b, f) != ty(target, f))
+            })
+            .or_else(|| [&self.from, &self.to].into_iter().find(|f| !day(f)))
+            .or_else(|| Some(&self.name).filter(|f| !text(target, f)));
+        bad.map_or(Ok(()), |f| Err(format!("create: {f} does not fit")))
+    }
 }
 
 impl CascadeDecl {
@@ -64,10 +112,11 @@ impl CascadeDecl {
             !self.clear.is_empty(),
             !self.fields.is_empty(),
             self.rederive,
+            self.create.is_some(),
         ];
         if kinds.iter().filter(|k| **k).count() != 1 {
             return Err(format!(
-                "{what}: declare exactly one of command and run, command and clear, fields, rederive"
+                "{what}: declare exactly one of command and run, command and clear, fields, rederive, create"
             ));
         }
         if !self.in_states.is_empty() && self.fields.is_empty() {
@@ -118,8 +167,11 @@ impl CascadeDecl {
         }
         if !rel.many {
             return Err(format!(
-                "{what}: command and fields cascades need a many relation"
+                "{what}: command, fields and create cascades need a many relation"
             ));
+        }
+        if let Some(c) = &self.create {
+            return c.check(m, b, target).map_err(|e| format!("{what}: {e}"));
         }
         if let (Some(c), Some(r)) = (&self.command, &self.run) {
             let own = b

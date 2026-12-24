@@ -1,0 +1,145 @@
+# Mutation checks of the school year (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A school year is made with its terms, in its own transaction.
+  - id: school-year-makes-terms
+    rule: GD17
+    file: crates/kernel/src/cascade.rs
+    search: "            if let Some(x) = c.create.as_ref().filter(|_| w.ev.created) {\n"
+    replace: "            if let Some(x) = c.create.as_ref().filter(|_| w.ev.created && w.before.is_some()) {\n"
+    run: cargo test -p server --all-features --test periods a_school_year_makes_its_terms_once
+    fails_with: "a school year is created without its terms"
+    needs: [db]
+
+  # The terms are the agency's own.
+  - id: school-year-agency-terms
+    rule: GR2
+    file: crates/kernel/src/cascade.rs
+    search: "        let spans = self.setting_in_str(&s.tx, ctx.tenant, &x.setting).await?;\n"
+    replace: "        let spans = self.base_setting(&x.setting)?;\n"
+    run: cargo test -p server --all-features --test periods a_school_year_makes_its_terms_once
+    fails_with: "a new year follows another agency's terms"
+    needs: [db]
+
+  # A period's target is set by the named roles only.
+  - id: period-target-roles
+    rule: GR5
+    file: crates/kernel/src/records.rs
+    search: "            if !held {\n"
+    replace: "            if !held && roles.is_null() {\n"
+    run: cargo test -p server --all-features --test periods only_the_named_roles_set_a_target
+    fails_with: "a coordinator sets a target"
+    needs: [db]
+
+  # An archived school year takes its terms with it: none stays "this term".
+  - id: school-year-archives-terms
+    rule: GD17
+    file: packs/tutoring/blueprints/period.yaml
+    search: "  - { relation: terms, command: archive, run: archive }\n"
+    replace: "  - { relation: terms, command: archive, run: open }\n"
+    run: cargo test -p server --all-features --test periods module_list_leaves_archived_periods_out
+    fails_with: "an archived year leaves its terms"
+    needs: [db]
+
+  # A code two periods of an agency share stops the migration that makes it unique, and the message names it.
+  - id: school-year-code-guard
+    rule: GD18
+    file: crates/kernel/migrations/NEXT_school_year_terms.sql
+    search: "    IF bad IS NOT NULL THEN\n"
+    replace: "    IF false THEN\n"
+    run: cargo test -p kernel --lib --all-features a_period_code_used_twice_stops_the_migration_that_makes_it_unique
+    fails_with: "is not named by the migration"
+    needs: [db]
+
+  # A year that starts just before its first term still has its last one.
+  - id: school-year-late-august
+    rule: GD17
+    file: crates/manifest/src/model/spans.rs
+    search: ".max_by_key(|(a, z)| *z - *a)"
+    replace: ".next()"
+    run: cargo test -p manifest --lib a_span_is_cut_to_the_year_it_falls_in
+    fails_with: "loses its last term"
+
+  # Nobody hangs a term on a year another unit keeps: its archive would be refused.
+  - id: school-year-own-unit
+    rule: GR5
+    file: packs/tutoring/blueprints/period.yaml
+    search: "require: \"record.school_year_id == null || related.school_year.org_unit_id == record.org_unit_id\""
+    replace: "require: \"record.school_year_id == null || related.school_year.org_unit_id != null\""
+    run: cargo test -p server --all-features --test periods a_term_joins_a_school_year_of_its_own_unit
+    fails_with: "a term hangs on the year of another unit"
+    needs: [db]
+
+  # A term's year is a school year.
+  - id: school-year-of-a-year
+    rule: GD17
+    file: packs/tutoring/blueprints/period.yaml
+    search: "ref: period, ref_where: { kind: school_year } }"
+    replace: "ref: period }"
+    run: cargo test -p server --all-features --test periods a_term_joins_a_school_year_of_its_own_unit
+    fails_with: "a term belongs to a holiday"
+    needs: [db]
+
+  # A create cascade never copies an internal field where its readers see it.
+  - id: create-cascade-internal
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "    if let Some(x) = &c.create {\n"
+    replace: "    if let Some(x) = c.create.as_ref().filter(|_| false) {\n"
+    run: cargo test -p manifest --lib a_create_cascade_is_checked_at_load
+    fails_with: "a create cascade copies an internal field"
+
+  # A create cascade reads a span set.
+  - id: create-cascade-setting
+    rule: GR2
+    file: crates/manifest/src/model/cascade.rs
+    search: "if m.key(&self.setting).map(|k| k.ty) != Some(KeyType::SpanSet) {"
+    replace: "if m.key(&self.setting).is_none() {"
+    run: cargo test -p manifest --lib a_create_cascade_is_checked_at_load
+    fails_with: "no refusal: period.target_roles is not a span_set key"
+
+  # Its fields fit both records.
+  - id: create-cascade-fields
+    rule: GR2
+    file: crates/manifest/src/model/cascade.rs
+    search: "        bad.map_or(Ok(()),"
+    replace: "        bad.filter(|_| false).map_or(Ok(()),"
+    run: cargo test -p manifest --lib a_create_cascade_is_checked_at_load
+    fails_with: "no refusal: create: target does not fit"
+
+  # A command would set the field for whoever may run it.
+  - id: set-by-command
+    rule: GR5
+    file: crates/manifest/src/validate.rs
+    search: "            || b.commands.values().any(command)\n            || m.key(key)"
+    replace: "            || b.commands.values().any(|c| command(c) && false)\n            || m.key(key)"
+    run: cargo test -p manifest --lib a_fields_roles_are_checked_at_load
+    fails_with: "no refusal: access.set_by completed_at"
+
+  # The kernel's copy from the parent would set it for anyone.
+  - id: set-by-copy
+    rule: GR5
+    file: crates/manifest/src/validate.rs
+    search: "a.set_by.contains_key(to)"
+    replace: "a.set_by.contains_key(to) && to.is_empty()"
+    run: cargo test -p manifest --lib a_fields_roles_are_checked_at_load
+    fails_with: "no refusal: create.copy site_id"
+
+  # A span set is bounded.
+  - id: span-set-max
+    rule: H11
+    file: crates/manifest/src/model/config.rs
+    search: "KeyType::SpanSet => YearSpan::set_of(v).is_some_and(|a| {\n                self.max\n                    .is_some_and("
+    replace: "KeyType::SpanSet => YearSpan::set_of(v).is_some_and(|a| {\n                self.max\n                    .is_none_or(|_| true) || self.max.is_some_and("
+    run: cargo test -p manifest --lib a_span_set_holds_at_most_its_declared_entries
+    fails_with: "a span set takes more than its declared entries"
+
+  # A term's name fits the period made from it.
+  - id: school-year-name-fits
+    rule: GD17
+    file: crates/kernel/src/settings.rs
+    search: "longest = longest.min(max as usize);"
+    replace: "longest = longest.max(max as usize);"
+    run: cargo test -p server --all-features --test periods a_term_name_fits_the_period_it_names
+    fails_with: "a term name longer than a period's is stored"
+    needs: [db]

@@ -319,6 +319,8 @@ pub struct Table {
     pub create_as_caller: Vec<&'static str>,
     /// Fields a create stamps from a tenant's setting (blueprint `create.from_settings`): see `config::stamp_settings`.
     pub create_from_settings: Vec<(&'static str, String)>,
+    /// Fields only the roles a setting lists may set (blueprint `access.set_by`): field, key.
+    pub set_by: Vec<(String, String)>,
     /// Display template of this table's records where others reference them (`{field}` placeholders).
     pub display: Option<String>,
     /// Reference label columns of this table (H8), set by the kernel from the target's display.
@@ -689,6 +691,7 @@ fn internal(
         create_copy: vec![],
         create_as_caller: vec![],
         create_from_settings: vec![],
+        set_by: vec![],
         display: None,
         labels: vec![],
         internal: vec![],
@@ -1633,6 +1636,7 @@ impl Catalog {
                     .filter_map(|w| Some((intern(&w.entity), table_of(&w.entity)?, intern(&w.by))))
                     .collect(),
                 create_module_only: b.create.as_ref().is_some_and(|c| c.module_only),
+                set_by: b.access.iter().flat_map(|a| a.set_by.clone()).collect(),
                 create_as_caller: b
                     .create
                     .iter()

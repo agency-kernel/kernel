@@ -233,6 +233,9 @@ impl Kernel {
         if d.ty == manifest::KeyType::ModuleSet {
             self.check_module_set(&value)?;
         }
+        if d.ty == manifest::KeyType::SpanSet {
+            self.check_span_names(key, &value)?;
+        }
         if d.ty == manifest::KeyType::FlowSet {
             self.check_flow_set(key, &value)?;
         }

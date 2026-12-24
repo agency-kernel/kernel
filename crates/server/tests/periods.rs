@@ -105,6 +105,15 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         &[],
     )
     .await;
+    // the settings are for the roles of `admin.roles`: the pack's coordinators
+    let admins = [
+        ("admin", tenant, net, Uuid::new_v4()),
+        ("other_admin", other_tenant, other_site, Uuid::new_v4()),
+    ];
+    for (_, t, unit, a) in admins {
+        db.bootstrap_member(t, ActorId(a), unit, "coordinator", &[unit])
+            .await;
+    }
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
     let s = Arc::new(AppState {
@@ -118,6 +127,9 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         edge: Default::default(),
     });
     let mut tok = BTreeMap::new();
+    for (who, t, _, a) in admins {
+        tok.insert(who, s.auth.issue(t, ActorId(a), 3600).unwrap());
+    }
     for who in PEOPLE {
         let t = if who == "other" { other_tenant } else { tenant };
         tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
@@ -188,7 +200,7 @@ impl W {
 
     fn year(&self, unit: Uuid, name: &str, starts: &str, ends: &str) -> J {
         json!({ "org_unit_id": unit, "kind": "school_year", "name": name, "code": name, "starts_on": starts,
-                "ends_on": ends, "time_zone": "Europe/Paris", "target": 120 })
+                "ends_on": ends, "time_zone": "Europe/Paris" })
     }
 
     fn holiday(&self, unit: Uuid, name: &str, zone: &str, starts: &str, ends: &str) -> J {
@@ -380,7 +392,7 @@ async fn one_current_school_year_per_unit() {
     let other_site = w
         .create(
             "manager",
-            w.year(w.site_b, "2026-2027", "2026-09-01", "2027-06-30"),
+            w.year(w.site_b, "South 2026-2027", "2026-09-01", "2027-06-30"),
         )
         .await;
     let (st, j) = w.patch("manager", &y1, json!({ "is_current": true })).await;
@@ -621,7 +633,7 @@ async fn series_fix_a_periods_start_and_zone() {
     for b in [
         json!({ "ends_on": "2027-07-14" }),
         json!({ "starts_on": "2026-09-01", "time_zone": "Europe/Paris", "ends_on": "2027-07-14" }),
-        json!({ "name": "2026-2027 (extended)", "target": 140 }),
+        json!({ "name": "2026-2027 (extended)" }),
     ] {
         let (st, j) = w.patch("coord_a", &y, b.clone()).await;
         assert_eq!(
@@ -674,11 +686,12 @@ async fn module_list_leaves_archived_periods_out() {
     assert_eq!(st, StatusCode::OK, "{j}");
     let (st, j) = w.call("GET", "/v1/periods", "coord_a", None).await;
     assert_eq!(st, StatusCode::OK, "{j}");
-    assert_eq!(
-        ids(&j),
-        vec![kept.clone()],
+    // the kept year and its three terms: the archived one took its own along
+    assert!(
+        ids(&j).contains(&kept) && !ids(&j).contains(&gone),
         "the module list leaves the archived period out: {j}"
     );
+    assert_eq!(ids(&j).len(), 4, "an archived year leaves its terms: {j}");
     let (_, j) = w.call("GET", "/v1/records/period", "manager", None).await;
     assert!(ids(&j).contains(&gone), "the edge still lists it: {j}");
 }
@@ -1198,4 +1211,286 @@ async fn a_period_moves_from_planned_to_closed_by_its_commands() {
         "PW3: coord_a OPENS ITS SITE's PERIOD: {st} {j}"
     );
     assert_eq!(period_status(&w, &term).await, "open");
+}
+
+impl W {
+    /// The terms of school year `id`, in order: name, first and last day.
+    async fn terms(&self, who: &str, id: &str) -> Vec<(String, String, String)> {
+        let path = format!("/v1/records/period?f.school_year_id={id}&sort=starts_on");
+        let (st, j) = self.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let t = |r: &J, f: &str| r[f].as_str().unwrap().to_string();
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                assert_eq!(
+                    (r["kind"].as_str(), r["time_zone"].as_str()),
+                    (Some("term"), Some("Europe/Paris")),
+                    "{r}"
+                );
+                (t(r, "name"), t(r, "starts_on"), t(r, "ends_on"))
+            })
+            .collect()
+    }
+
+    async fn set(&self, who: &str, key: &str, value: J) -> (StatusCode, J) {
+        let (_, doc) = self.call("GET", "/v1/settings", who, None).await;
+        let body = json!({ "version": doc["version"], "values": { key: value } });
+        self.call("PATCH", "/v1/settings", who, Some(body)).await
+    }
+}
+
+fn terms(v: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
+    v.iter()
+        .map(|(n, a, z)| (n.to_string(), a.to_string(), z.to_string()))
+        .collect()
+}
+
+/// A school year is created with its terms, cut to its own dates, by either route and only then; each agency's own
+/// terms apply to its own years.
+#[tokio::test]
+async fn a_school_year_makes_its_terms_once() {
+    let Some(w) = world().await else { return };
+    let year = |unit| w.year(unit, "2026-2027", "2026-09-03", "2027-07-05");
+    let id = w.create("manager", year(w.net)).await;
+    let pack = terms(&[
+        ("T1", "2026-09-03", "2026-12-31"),
+        ("T2", "2027-01-01", "2027-03-31"),
+        ("T3", "2027-04-01", "2027-07-05"),
+    ]);
+    assert_eq!(
+        w.terms("tutor", &id).await,
+        pack,
+        "a school year is created without its terms"
+    );
+    // a later write of the year makes none again
+    let (st, j) = w
+        .patch("manager", &id, json!({ "name": "This year" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(w.terms("manager", &id).await, pack);
+    // a term and a holiday have none of their own
+    let (_, j) = w
+        .call("GET", "/v1/records/period/count", "manager", None)
+        .await;
+    assert_eq!(j["total"], json!(4), "{j}");
+    let hol = w.holiday(w.net, "Winter", "A", "2027-02-06", "2027-02-21");
+    let hol = w.create("manager", hol).await;
+    assert!(w.terms("manager", &hol).await.is_empty());
+
+    // another agency: two halves, the first over new year; ours is unchanged
+    let halves = json!([
+        { "name": "First half", "starts": "08-16", "ends": "01-31" },
+        { "name": "Second half", "starts": "02-01", "ends": "07-15" },
+    ]);
+    let (st, j) = w.set("other_admin", "period.terms", halves).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, units) = w.call("GET", "/v1/records/org_unit", "other", None).await;
+    let unit: Uuid = units["items"][0]["id"].as_str().unwrap().parse().unwrap();
+    let theirs = w.create("other", year(unit)).await;
+    assert_eq!(
+        w.terms("other", &theirs).await,
+        terms(&[
+            ("First half", "2026-09-03", "2027-01-31"),
+            ("Second half", "2027-02-01", "2027-07-05"),
+        ]),
+        "a new year follows another agency's terms"
+    );
+    assert_eq!(w.terms("manager", &id).await, pack);
+
+    // the scheduling route makes them too
+    let mut body = w.year(w.site_a, "2027-2028", "2027-09-01", "2028-06-30");
+    body.as_object_mut().unwrap().remove("code");
+    let (st, j) = w.call("POST", "/v1/periods", "coord_a", Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    assert_eq!(w.terms("coord_a", j["id"].as_str().unwrap()).await.len(), 3);
+
+    // terms that overlap, that are not days of every year or whose name is over the declared limit are no setting
+    for bad in [
+        json!([{ "name": "A", "starts": "09-01", "ends": "12-31" }, { "name": "B", "starts": "12-01", "ends": "03-31" }]),
+        json!([{ "name": "A", "starts": "02-29", "ends": "12-31" }]),
+        json!([{ "name": " ", "starts": "09-01", "ends": "12-31" }]),
+        json!([{ "name": "x".repeat(121), "starts": "09-01", "ends": "12-31" }]),
+    ] {
+        let (st, j) = w.set("admin", "period.terms", bad.clone()).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{bad} is stored: {j}");
+    }
+}
+
+/// A year refused for its own reasons leaves no term behind, and only a term names a school year.
+#[tokio::test]
+async fn a_refused_year_leaves_no_term() {
+    let Some(w) = world().await else { return };
+    let year = w.year(w.net, "2026-2027", "2026-09-01", "2027-06-30");
+    let id = w.create("manager", year.clone()).await;
+    // the same code again, whatever its unit: one code, one period of the agency
+    let again = w.year(w.site_a, "2026-2027", "2026-09-01", "2027-06-30");
+    let (st, j) = w
+        .call("POST", "/v1/records/period", "manager", Some(again))
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, Some("record.duplicate")),
+        "two periods of an agency share a code: {j}"
+    );
+    let (_, j) = w
+        .call("GET", "/v1/records/period/count", "manager", None)
+        .await;
+    assert_eq!(j["total"], json!(4), "{j}");
+    let (_, units) = w.call("GET", "/v1/records/org_unit", "other", None).await;
+    let unit: Uuid = units["items"][0]["id"].as_str().unwrap().parse().unwrap();
+    // another agency has its own codes
+    w.create(
+        "other",
+        w.year(unit, "2026-2027", "2026-09-01", "2027-06-30"),
+    )
+    .await;
+    let mut hol = w.holiday(w.net, "Winter", "A", "2027-02-06", "2027-02-21");
+    hol["school_year_id"] = json!(id);
+    let (st, j) = w
+        .call("POST", "/v1/records/period", "manager", Some(hol))
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("period.year_of_term")
+        ),
+        "{j}"
+    );
+}
+
+/// A term hangs on a school year of its own unit only: its keeper can always archive the year, whatever others wrote.
+#[tokio::test]
+async fn a_term_joins_a_school_year_of_its_own_unit() {
+    let Some(w) = world().await else { return };
+    let ours = w
+        .create(
+            "coord_a",
+            w.year(w.site_a, "2026-2027", "2026-09-01", "2027-06-30"),
+        )
+        .await;
+    let term = |unit: Uuid, name: &str, of: &str| {
+        let mut t = w.year(unit, name, "2027-07-01", "2027-07-31");
+        t["kind"] = json!("term");
+        t["school_year_id"] = json!(of);
+        t
+    };
+    let post =
+        async |who: &str, body: J| w.call("POST", "/v1/records/period", who, Some(body)).await;
+    let (st, j) = post("coord_b", term(w.site_b, "theirs", &ours)).await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("period.year_of_unit")
+        ),
+        "a term hangs on the year of another unit: {j}"
+    );
+    let hol = w.holiday(w.site_a, "Winter", "A", "2027-02-06", "2027-02-21");
+    let hol = w.create("coord_a", hol).await;
+    let (st, j) = post("coord_a", term(w.site_a, "of a holiday", &hol)).await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::NOT_FOUND, Some("field.ref_not_found")),
+        "a term belongs to a holiday: {j}"
+    );
+    // one more term of one's own year, by hand; then the year goes with all four
+    w.create("coord_a", term(w.site_a, "Summer", &ours)).await;
+    assert_eq!(w.terms("coord_a", &ours).await.len(), 4);
+    let (_, cur) = w
+        .call(
+            "GET",
+            &format!("/v1/records/period/{ours}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/period/{ours}/archive"),
+            "coord_a",
+            Some(json!({ "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}
+
+/// A term's name fits the period it names, however long a screen label may be: a longer one would refuse every year.
+#[tokio::test]
+async fn a_term_name_fits_the_period_it_names() {
+    let pack = pack_with(&[(
+        "packs/tutoring/config.yaml",
+        "  admin.roles: [coordinator]\n",
+        "  admin.roles: [coordinator]\n  screens.label_max_length: 300\n",
+    )]);
+    let Some(w) = world_on(pack).await else {
+        return;
+    };
+    let named = |n: usize| json!([{ "name": "x".repeat(n), "starts": "09-01", "ends": "12-31" }]);
+    let (st, j) = w.set("admin", "period.terms", named(121)).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a term name longer than a period's is stored: {j}"
+    );
+    let (st, j) = w.set("admin", "period.terms", named(120)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let y = w.year(w.net, "2026-2027", "2026-09-03", "2027-07-05");
+    w.create("manager", y).await;
+}
+
+/// The target is set by the roles the pack names, managers in this one; a coordinator keeps the rest of a period, and
+/// sends the target back unchanged without a refusal. Nobody who edits the agency's settings changes who sets it.
+#[tokio::test]
+async fn only_the_named_roles_set_a_target() {
+    let Some(w) = world().await else { return };
+    let year = |n: &str| {
+        let mut y = w.year(w.site_a, n, "2026-09-01", "2027-06-30");
+        y["target"] = json!(120);
+        y
+    };
+    let id = w.create("manager", year("2026-2027")).await;
+    let refused = |(st, j): (StatusCode, J)| {
+        assert_eq!(
+            (st, code(&j), j["params"]["field"].as_str()),
+            (
+                StatusCode::FORBIDDEN,
+                Some("field.role_only"),
+                Some("target")
+            ),
+            "a coordinator sets a target: {j}"
+        );
+    };
+    refused(w.patch("coord_a", &id, json!({ "target": 5 })).await);
+    refused(w.patch("coord_a", &id, json!({ "target": null })).await);
+    refused(
+        w.call("POST", "/v1/records/period", "coord_a", Some(year("b")))
+            .await,
+    );
+    let (st, j) = w
+        .patch("coord_a", &id, json!({ "name": "Ours", "target": 120 }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.patch("manager", &id, json!({ "target": 5 })).await;
+    assert_eq!((st, &j["target"]), (StatusCode::OK, &json!(5)), "{j}");
+    let roles = json!(["manager", "coordinator"]);
+    let (st, j) = w.set("admin", "period.target_roles", roles).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+
+    // a pack that names its coordinators too
+    let pack = pack_with(&[(
+        "packs/tutoring/config.yaml",
+        "  admin.roles: [coordinator]\n",
+        "  admin.roles: [coordinator]\n  period.target_roles: [manager, coordinator]\n",
+    )]);
+    let Some(w) = world_on(pack).await else {
+        return;
+    };
+    let mut y = w.year(w.site_a, "2026-2027", "2026-09-01", "2027-06-30");
+    y["target"] = json!(7);
+    w.create("coord_a", y).await;
 }

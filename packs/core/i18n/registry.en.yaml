@@ -101,6 +101,8 @@ registry.help.occurrence.participations_read_max: "The most participations read 
 registry.help.occurrence.related_read_max: "The most related records read for one rule of a session."
 registry.help.period.list_max: "The most periods one period list returns."
 registry.help.legacy.source_name: "The name kept with each old id you enter from now on, such as the software the records came from. Old ids already entered keep theirs."
+registry.help.period.target_roles: "The roles that may set or change the target of a school year or a term."
+registry.help.period.terms: "Each school year created from now on gets these terms: a name (no longer than a term's name may be), a first day and a last day. Existing years keep theirs."
 registry.help.person.surname_letters: "How many letters of the surname are stored for a pupil whose surname is shortened. Names already stored do not change."
 registry.help.person.surname_mixed: "What happens to a pupil who is in a mode that shortens the surname and in another one: keep the full surname or shorten it. Names already stored do not change."
 registry.help.person.surname_short_modes: "Pupils in these delivery modes have only the first letters of their surname stored. Never tutors, guardians or staff. It applies to surnames written from now on: turning it on does not shorten names already stored, and turning it off does not bring full names back. While it is on, a pupil needs a delivery mode."

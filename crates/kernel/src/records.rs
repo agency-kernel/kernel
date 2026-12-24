@@ -393,6 +393,37 @@ impl Kernel {
         Ok(bad)
     }
 
+    /// Fields only some roles set (blueprint `access.set_by`): a write gives one a new value only for a caller who
+    /// holds a role its setting lists.
+    async fn check_set_by(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: Option<&Record>,
+        fields: &Record,
+    ) -> Result<(), KernelError> {
+        for (f, key) in &t.set_by {
+            let old = cur.and_then(|c| c.get(f)).unwrap_or(&Value::Null);
+            if fields.get(f).is_none_or(|v| v == old) {
+                continue;
+            }
+            let roles = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
+            let held = roles.as_array().is_some_and(|a| {
+                a.iter().any(|r| {
+                    r.as_str()
+                        .is_some_and(|r| s.principal.roles.iter().any(|x| x == r))
+                })
+            });
+            if !held {
+                return Err(KernelError::Refused(
+                    refused("field.role_only").with("field", f.as_str()),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn s_create(
         &self,
         s: &Session,
@@ -428,6 +459,7 @@ impl Kernel {
         if r == Residual::Never {
             return Err(KernelError::Forbidden);
         }
+        self.check_set_by(s, ctx, t, None, &fields).await?;
         self.check_refs(s, ctx, t, None, &fields).await?;
         // What the caller gave, for the form rules: not what is stamped or copied below.
         let given = fields.clone();
@@ -682,6 +714,8 @@ impl Kernel {
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
         let edit = self.update_residual(s, ctx, t, &fields_all, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
+        self.check_set_by(s, ctx, t, Some(&cur), &fields_all)
+            .await?;
         let rec = self.apply(s, ctx, t, &cur, &fields, &port, &edit).await?;
         // A `ref_covers` reference stays in its target's branch: after the edit right and the write's own reach
         // check, so a unit outside the caller's reach answers like any such write (the refusal rolls it back).
