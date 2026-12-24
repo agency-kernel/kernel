@@ -15,6 +15,7 @@ production_rust: &production_rust
     - crates/mod-onboarding/src
     - crates/mod-reports/src
     - crates/adapter-channels/src
+    - crates/adapter-inbound/src
     - crates/adapter-ai/src
     - crates/adapter-video/src
     - crates/server/src
@@ -133,6 +134,8 @@ allow:
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: ui_overlays.draft, reason: "kernel internal: a tenant's screen overlay document (ADR 030), parsed into ui_overlays::OverlayDoc (deny_unknown_fields, format tag, size limits) before every write" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: ui_overlays.live, reason: "kernel internal: the published copy of the screen overlay document (ADR 030), written only from a draft that passed OverlayDoc::check against the pack" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: deliveries.reason, reason: "kernel internal outbox: the serialized Reason (code plus parameters) of a failed or skipped delivery" }
+  - { rule: H9, file: crates/kernel-api/src/inbound.rs, what: "pub data: serde_json::Value,", reason: "the body of a genuine provider message: each kind is read into its handler's own Rust type before anything is written, and refused (inbound.malformed) when it does not fit" }
+  - { rule: H9, file: crates/adapter-inbound/src/simulator.rs, what: "data: serde_json::Value,", reason: "the simulated provider's message body, passed on as InboundMessage.data (typed by the handler)" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: tenant_connections.settings, reason: "kernel internal (ADR 037): a connection's settings by name, each typed by its provider's declared SettingDecl and checked by put_refusals before every write" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: audit_log.from_value, reason: "kernel internal audit log (ADR 029): a config value typed by its key's declared type (registry) and checked before the change it records, the secret marker, or a small object the kernel writes (a screen overlay's version)" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: audit_log.to_value, reason: "kernel internal audit log (ADR 029): a config value typed by its key's declared type (registry) and checked before the change it records, the secret marker, or a small object the kernel writes (a screen overlay's version)" }

@@ -1278,6 +1278,27 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // k-inbound-signed: the provider messages handled so far (`crate::inbound`), one row per provider and message
+        // id, written in the transaction of what the message did. No body: only what tells a repeat apart.
+        internal(
+            "inbound_messages",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("source", Text, false),
+                col("message_id", Text, false),
+                col("kind", Text, false),
+                col("received_at", Timestamptz, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "inbound_messages_once",
+                columns: vec!["tenant_id", "source", "message_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // c-provider-config: a tenant's provider connection per kind (ADR 037 decision 1). `settings` holds no
         // secret (a secret key is refused there); `version` names what a test proved; `proven`: it has been `on`
         // since it was created, moved to this provider or lifted from `off` (held messages, decision 1).

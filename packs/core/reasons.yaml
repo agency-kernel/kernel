@@ -120,6 +120,10 @@ reasons:
   - { code: file.type_refused, status: 422, params: [field] }
   - { code: field.not_a_file, status: 422, params: [field] }
   - { code: edge.origin_refused, status: 403 }
+  # Signed messages from outside providers: one answer for every message that is not genuine, fresh and expected.
+  - { code: inbound.refused, status: 401 }
+  - { code: inbound.too_large, status: 413, params: [max] }
+  - { code: inbound.malformed, status: 422 }
   # The edge sent no client address (AP_CLIENT_ADDRESS_HEADER): a deployment fault, logged; the redeem limit has no key.
   - { code: edge.client_address_missing, status: 503 }
   - { code: ready.database_unreachable, status: 503, params: [database] }

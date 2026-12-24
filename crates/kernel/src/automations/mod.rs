@@ -28,6 +28,7 @@ use kernel_api::{ActorId, ConfigKey, Reason, Record, RequestCtx, TenantId, Value
 use manifest::{AutomationDecl, Manifest, Trigger};
 use uuid::Uuid;
 
+pub(crate) use run::from_port;
 pub use run::{Automations, ClaimedJob, JobOutcome, RunReport};
 pub use unit::JobUnit;
 

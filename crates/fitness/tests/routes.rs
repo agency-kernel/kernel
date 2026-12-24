@@ -102,6 +102,7 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         "generic_api",
         "health",
         "kernel",
+        "inbound",
         "platform",
         "ui",
     ] {
@@ -122,6 +123,16 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
                         && r["command"].is_null()
                         && r["guard"].is_null()
                         && !key.1.contains('{')
+                }
+                // Signed provider messages: no action, only `kind: inbound`, only POST under /v1/inbound/.
+                _ if section == "inbound" => {
+                    s("kind") == "inbound"
+                        && key.0 == "POST"
+                        && key.1.starts_with("/v1/inbound/")
+                        && r["action"].is_null()
+                        && r["command"].is_null()
+                        && r["guard"].is_null()
+                        && r["entity"].is_null()
                 }
                 // The web app's static files: no action, only `kind: ui`, only GET under /app.
                 _ if section == "ui" => {

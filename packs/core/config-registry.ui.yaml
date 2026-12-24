@@ -159,6 +159,11 @@ keys:
   files.max_bytes: { group: edge, order: 105, risk: medium, help: registry.help.files.max_bytes }
   files.tenant_max_bytes: { group: edge, order: 106, risk: medium, help: registry.help.files.tenant_max_bytes }
   edge.limits_refresh_seconds: { group: edge, order: 110, risk: low, help: registry.help.edge.limits_refresh_seconds }
+  inbound.providers: { group: edge, order: 120, risk: high, help: registry.help.inbound.providers }
+  inbound.simulator_secret: { group: edge, order: 130, risk: high, help: registry.help.inbound.simulator_secret }
+  inbound.window_seconds: { group: edge, order: 140, risk: high, help: registry.help.inbound.window_seconds }
+  inbound.body_max_bytes: { group: edge, order: 150, risk: medium, help: registry.help.inbound.body_max_bytes }
+  inbound.refused_per_minute_address: { group: edge, order: 160, risk: medium, help: registry.help.inbound.refused_per_minute_address }
   identity.token_leeway_seconds: { group: identity, order: 10, risk: high, help: registry.help.identity.token_leeway_seconds }
   identity.jwks_cache_seconds: { group: identity, order: 20, risk: high, help: registry.help.identity.jwks_cache_seconds }
   identity.jwks_refetch_seconds: { group: identity, order: 30, risk: medium, help: registry.help.identity.jwks_refetch_seconds }
