@@ -1531,3 +1531,61 @@ async fn release_held_gives_back_the_dispatchers_rows_but_the_one_in_hand() {
     );
     w.done().await;
 }
+
+/// k-access-end: a guardian whose membership has ended is told nothing; a guardian still live is reached instead.
+#[tokio::test]
+async fn an_ended_guardian_is_not_reached() {
+    let Some(w) = world(Environment::Test).await else {
+        return;
+    };
+    let t = w.tenant;
+    let [child, gone, kept] = [(); 3].map(|_| Uuid::new_v4());
+    for (g, n) in [(gone, "+15550121"), (kept, "+15550122")] {
+        w.db.add_contact_point(
+            t,
+            ContactPoint {
+                party: g,
+                channel: "sms",
+                value: n,
+                verified: true,
+                purposes: PURPOSE,
+                preferred: false,
+                opted_out: false,
+            },
+        )
+        .await;
+        w.db.add_guardian(t, ActorId(g), w.net, &[child]).await;
+    }
+    // The first guardian (in id order) ended a minute before the kernel's clock: without the end it is the one
+    // reached. The second ends a minute after it: still live.
+    let (gone, kept) = if gone < kept {
+        (gone, kept)
+    } else {
+        (kept, gone)
+    };
+    for (g, ends) in [
+        (gone, "2026-12-01T11:59:00Z"),
+        (kept, "2026-12-01T12:01:00Z"),
+    ] {
+        w.db.exec(&format!(
+            "UPDATE memberships SET ends_at = '{ends}' WHERE tenant_id = '{}' AND actor_id = '{g}'",
+            t.0
+        ))
+        .await;
+    }
+    w.enqueue(intent(FAMILY, child, Uuid::new_v4(), "t1"))
+        .await
+        .unwrap();
+    let (d, cap) = w.capture_dispatcher();
+    d.drain(t).await.unwrap();
+    let rows = w.db.deliveries(t).await;
+    assert_eq!(
+        rows.iter()
+            .find(|r| r.recipient == child)
+            .and_then(|r| r.reached),
+        Some(kept),
+        "an ended guardian is never reached; a live one is"
+    );
+    assert!(cap.captured(t).iter().all(|m| m.to != gone));
+    w.done().await;
+}

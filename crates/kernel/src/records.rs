@@ -709,6 +709,7 @@ impl Kernel {
         let mut after = cur.clone();
         after.extend(fields_all.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.check_children_count(t, &after)?;
+        crate::identity::ends_at_unchanged(t, &cur, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.

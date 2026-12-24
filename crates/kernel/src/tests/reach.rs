@@ -240,6 +240,35 @@ async fn an_update_stays_within_reach_before_and_after() {
 }
 
 /// A coordinator of one site who is also a tutor across the network: two memberships, two ranks, two scopes.
+/// k-access-end: only the kernel's end cuts a role short. An update (or a command) that changes `ends_at` is refused,
+/// so the end's checks (one's own role, the last admin) cannot be stepped around by module code or a pack that opens
+/// updates of memberships on the edge.
+#[tokio::test]
+async fn a_plain_write_never_sets_a_roles_end() {
+    let Some(w) = world().await else { return };
+    let tutor = create(&w, &w.site_coord, membership(w.site, "tutor", &[]))
+        .await
+        .unwrap();
+    let Some(Value::Uuid(id)) = tutor.get("id").cloned() else {
+        panic!("{tutor:?}")
+    };
+    let end = Record::from([
+        (
+            "ends_at".into(),
+            Value::Time(chrono::DateTime::from_timestamp(NOW, 0).unwrap()),
+        ),
+        ("version".into(), tutor.get("version").cloned().unwrap()),
+    ]);
+    assert_eq!(
+        code(
+            w.k.update(&w.site_coord, "memberships", RecordId(id), end)
+                .await
+        ),
+        "field.not_updatable",
+        "a plain update never sets a role's end"
+    );
+}
+
 async fn two_hats(w: &World) -> (RequestCtx, Uuid) {
     let u = Uuid::new_v4();
     let own = seat(&w.admin, &w.t, u, w.site, "coordinator", &[w.site]).await;

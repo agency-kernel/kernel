@@ -305,6 +305,29 @@ impl Kernel {
         })
     }
 
+    /// A list of `t` for the kernel's own checks: `select_list`, and live rows only when `t` holds memberships
+    /// (k-access-end). A relation into memberships (a pair's provider is a tutor) counts roles that have not ended.
+    pub(crate) fn select_current(
+        &self,
+        t: &crate::catalog::Table,
+        tenant: TenantId,
+        q: &ListQuery,
+        access: &Residual,
+    ) -> Result<query::Built, KernelError> {
+        if t.name == MEMBERSHIPS {
+            query::select_live(
+                t,
+                tenant,
+                q,
+                access,
+                self.limits.list,
+                (ENDS_AT, self.clock.now(tenant)),
+            )
+        } else {
+            query::select_list(t, tenant, q, access, self.limits.list)
+        }
+    }
+
     /// The memberships of `actor` live now (no end, or one still ahead: `live!`), at most `limit` (`limit + 1` lets a
     /// caller see a cut), in id order, under `access`. The one read of memberships by person: an ended row gives no
     /// role, scope, unit, child or reach.

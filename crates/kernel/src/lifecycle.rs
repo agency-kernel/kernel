@@ -130,7 +130,7 @@ impl Kernel {
             };
             if let (Some(q), false) = (rel.lookup(cur), view == Residual::Never) {
                 let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
-                let built = query::select_list(target, ctx.tenant, &q, &view, self.limits.list)?;
+                let built = self.select_current(target, ctx.tenant, &q, &view)?;
                 let built = if s.write {
                     query::for_share(built)
                 } else {
@@ -157,8 +157,7 @@ impl Kernel {
         for q in self.relation_lookups(s, ctx, rel, cur, false).await? {
             let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
             // A write locks the rows its checks read; a read-only session (row flags) reads them as they are.
-            let built =
-                query::select_list(target, ctx.tenant, &q, &Residual::Always, self.limits.list)?;
+            let built = self.select_current(target, ctx.tenant, &q, &Residual::Always)?;
             let built = if s.write {
                 query::for_share(built)
             } else {
@@ -188,14 +187,8 @@ impl Kernel {
                 Residual::Never => vec![],
                 Residual::Always => all,
                 Residual::Conditional(_) => {
-                    s.tx.query(&query::select_list(
-                        target,
-                        ctx.tenant,
-                        &q,
-                        &view,
-                        self.limits.list,
-                    )?)
-                    .await?
+                    s.tx.query(&self.select_current(target, ctx.tenant, &q, &view)?)
+                        .await?
                 }
             };
             if visible.len() != existing {
@@ -348,15 +341,9 @@ impl Kernel {
             if view != Residual::Never {
                 let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
                 for row in
-                    s.tx.query(&query::select_list(
-                        target,
-                        ctx.tenant,
-                        &q,
-                        &view,
-                        self.limits.list,
-                    )?)
-                    .await?
-                    .iter()
+                    s.tx.query(&self.select_current(target, ctx.tenant, &q, &view)?)
+                        .await?
+                        .iter()
                 {
                     rows.push(command::record_cel(target, &db::decode(target, row)?));
                 }
@@ -616,6 +603,7 @@ impl Kernel {
         let mut after = cur.clone();
         after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.check_children_count(t, &after)?;
+        crate::identity::ends_at_unchanged(t, &cur, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;

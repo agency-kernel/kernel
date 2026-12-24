@@ -48,8 +48,8 @@ mutations:
   - id: relation-visible-only-counted
     rule: ia-3
     file: crates/kernel/src/lifecycle.rs
-    search: "                let built = query::select_list(target, ctx.tenant, &q, &view, self.limits.list)?;"
-    replace: "                let built = query::select_list(target, ctx.tenant, &q, &Residual::Always, self.limits.list)?;"
+    search: "                let built = self.select_current(target, ctx.tenant, &q, &view)?;"
+    replace: "                let built = self.select_current(target, ctx.tenant, &q, &Residual::Always)?;"
     run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
     fails_with: "learner links answer alike"
     needs: [db]

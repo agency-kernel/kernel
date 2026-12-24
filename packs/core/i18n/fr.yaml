@@ -114,6 +114,8 @@ reason.membership.beyond_reach: "Vous ne pouvez donner que des rôles jusqu'au v
 reason.membership.too_many_children: "Un rattachement peut lister au plus {max} enfants"
 reason.membership.self_grant: "Vous ne pouvez pas vous donner un rôle"
 reason.membership.admin_grant: "Seul un administrateur de toute l'organisation peut en créer un"
+reason.membership.ended: "Ce rôle a déjà pris fin"
+reason.membership.last_admin: "Le dernier administrateur de toute l'organisation ne peut pas être retiré"
 reason.membership.children_role: "Seul un rôle de responsable légal peut lister des enfants"
 reason.delegation.admin_subject: "Personne ne peut agir pour un administrateur de toute l'organisation"
 reason.delegation.same_person: "Une personne ne peut pas agir pour elle-même"

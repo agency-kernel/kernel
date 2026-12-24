@@ -17,9 +17,12 @@ use crate::{Kernel, KernelError};
 use super::CONTACT_POINTS;
 
 /// Guardians of a Party: members whose `children` (legal authority, the core `memberships` contract) list it.
-/// The one query that chooses guardians: k-access-end adds "the membership is live" here.
-pub(crate) const GUARDIANS: &str = "SELECT actor_id FROM memberships WHERE tenant_id = $1 AND children @> $2 \
-     GROUP BY actor_id ORDER BY actor_id LIMIT $3";
+/// The one query that chooses guardians: live memberships only (k-access-end), at the kernel clock ($4).
+pub(crate) const GUARDIANS: &str = concat!(
+    "SELECT m.actor_id FROM memberships m WHERE m.tenant_id = $1 AND m.children @> $2 AND ",
+    crate::principal::live!("m", "$4"),
+    " GROUP BY m.actor_id ORDER BY m.actor_id LIMIT $3"
+);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Resolved {
@@ -113,6 +116,8 @@ impl Kernel {
         let mut b = Binder::new(tenant);
         b.bind(Param::Json(serde_json::json!([party.to_string()])));
         b.bind(Param::Int8(i64::from(self.limits.list.max)));
+        // A guardian whose membership has ended is told nothing (k-access-end).
+        b.bind(Param::Time(self.clock.now(tenant)));
         let rows = tx.query(&b.finish(GUARDIANS.to_string())).await?;
         rows.iter()
             .map(|r| {

@@ -953,6 +953,17 @@ impl W {
         TRUSTED.token(sub)
     }
 
+    async fn end(&self, tok: &str, id: Uuid) -> (StatusCode, J) {
+        self.req(
+            "POST",
+            &format!("/v1/memberships/{id}/end"),
+            tok,
+            Some(self.a),
+            None,
+        )
+        .await
+    }
+
     async fn memberships_seen(&self, tok: &str) -> usize {
         let (st, j) = self
             .req(
@@ -1089,7 +1100,156 @@ async fn a_signed_in_person_gets_a_code_and_checks_it_over_http() {
     let (st, c, _) = post("/v1/sign-up/code/check", Some(tok), check).await;
     assert_eq!((st, c), invalid, "used once");
 }
+/// k-access-end: a coordinator ends one of a person's roles, and the person's next request with the same token is
+/// judged without it; their other role stays. A viewer who grants nothing ends nothing, nobody ends their own role,
+/// an ended role cannot be ended again, and another tenant's membership is not found.
+#[tokio::test]
+async fn an_ended_role_closes_the_next_request_with_the_same_token() {
+    let Some(w) = world().await else { return };
+    let (person, b_unit) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(w.b, &[(b_unit, None)]).await;
+    let [coord, tutor, in_b] = [(); 3].map(|_| Uuid::new_v4());
+    let tok = w
+        .member(
+            person,
+            "person-1",
+            &[
+                (coord, w.a, w.net, "coordinator", &[w.net]),
+                (tutor, w.a, w.net, "tutor", &[]),
+                (in_b, w.b, b_unit, "tutor", &[]),
+            ],
+        )
+        .await;
+    // As coordinator the person sees every membership of the unit: the staff member's, the tutor's, the parent's and
+    // their own two (the viewer below comes after this count).
+    assert_eq!(w.memberships_seen(&tok).await, 5);
+    // A remote coordinator reads staff memberships but grants none: they end none either. Nobody ends their own.
+    let viewer = w
+        .member(
+            Uuid::new_v4(),
+            "viewer-1",
+            &[(Uuid::new_v4(), w.a, w.net, "remote_coordinator", &[])],
+        )
+        .await;
+    let code = |r: (StatusCode, J)| (r.0, r.1["code"].as_str().unwrap_or("").to_string());
+    assert_eq!(
+        code(w.end(&viewer, tutor).await),
+        (StatusCode::FORBIDDEN, "access.forbidden".into()),
+        "a membership the caller could not grant is not theirs to end"
+    );
+    assert_eq!(
+        code(w.end(&tok, tutor).await),
+        (StatusCode::FORBIDDEN, "membership.self_grant".into()),
+        "nobody ends their own role"
+    );
 
+    let (st, j) = w.end(&w.staff, coord).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert!(j["record"]["ends_at"].is_string(), "{j}");
+    assert_eq!(
+        w.memberships_seen(&tok).await,
+        2,
+        "with the same token, the ended coordinator role is gone and the tutor role kept (own memberships only)"
+    );
+    let (st, j) = w.end(&w.staff, coord).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("membership.ended")),
+        "an ended role is not ended again: {j}"
+    );
+
+    // What an ended role no longer gives (sign-in, reach, the other tenant) is part 1's test,
+    // a_role_whose_end_has_passed_is_not_read.
+    let (st, _) = w.end(&w.staff, in_b).await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "another tenant's membership is not found"
+    );
+}
+
+/// k-access-end: two tenant-wide admins ending each other at once leave the agency one; the other end is refused.
+#[tokio::test]
+async fn two_admins_ending_each_other_keep_one() {
+    let Some(w) = world().await else { return };
+    let (staff_m, other_m, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    // The world's staff member is the agency's one tenant-wide admin (a coordinator of its top unit): name their row.
+    w.db.exec(&format!(
+        "UPDATE memberships SET id = '{staff_m}' WHERE tenant_id = '{}' AND role = 'coordinator'",
+        w.a.0
+    ))
+    .await;
+    let tok = w
+        .member(
+            other,
+            "staff-2",
+            &[(other_m, w.a, w.net, "coordinator", &[w.net])],
+        )
+        .await;
+    let (x, y) = tokio::join!(w.end(&w.staff, other_m), w.end(&tok, staff_m));
+    let mut got = vec![(x.0, x.1["code"].clone()), (y.0, y.1["code"].clone())];
+    got.sort_by_key(|g| g.0);
+    // The second end is refused either as the last admin's or, when the first committed before it read its reach,
+    // as beyond the reach of a writer who no longer holds the role.
+    assert_eq!(got[0], (StatusCode::OK, J::Null), "one end goes through");
+    assert!(
+        [
+            (StatusCode::CONFLICT, J::from("membership.last_admin")),
+            (StatusCode::FORBIDDEN, J::from("membership.beyond_reach"))
+        ]
+        .contains(&got[1]),
+        "the other end is refused: {got:?}"
+    );
+    // Exactly one live admin row is left (the statement fails otherwise).
+    w.db.exec(&format!(
+        "DO $$ BEGIN IF (SELECT count(*) FROM memberships WHERE tenant_id = '{}' AND role = 'coordinator' \
+         AND (ends_at IS NULL OR ends_at > now())) <> 1 THEN RAISE EXCEPTION 'one admin always remains'; \
+         END IF; END $$",
+        w.a.0
+    ))
+    .await;
+}
+
+/// k-access-end: an admin whose role is set to end does not keep the agency. A stand-in given the admin role until
+/// tomorrow cannot end the one lasting admin; with no end, they can.
+#[tokio::test]
+async fn an_admin_set_to_end_does_not_keep_the_agency() {
+    let Some(w) = world().await else { return };
+    let (staff_m, stand_in_m, stand_in) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w.db.exec(&format!(
+        "UPDATE memberships SET id = '{staff_m}' WHERE tenant_id = '{}' AND role = 'coordinator'",
+        w.a.0
+    ))
+    .await;
+    let tok = w
+        .member(
+            stand_in,
+            "staff-2",
+            &[(stand_in_m, w.a, w.net, "coordinator", &[w.net])],
+        )
+        .await;
+    let set_end = |sql: &'static str| {
+        let db = &w.db;
+        let a = w.a;
+        async move {
+            db.exec(&format!(
+                "UPDATE memberships SET ends_at = {sql} WHERE tenant_id = '{}' AND id = '{stand_in_m}'",
+                a.0
+            ))
+            .await
+        }
+    };
+    set_end("now() + interval '1 day'").await;
+    let r = w.end(&tok, staff_m).await;
+    assert_eq!(
+        (r.0, r.1["code"].clone()),
+        (StatusCode::CONFLICT, J::from("membership.last_admin")),
+        "a stand-in whose admin role ends tomorrow cannot end the lasting admin"
+    );
+    set_end("NULL").await;
+    let r = w.end(&tok, staff_m).await;
+    assert_eq!(r.0, StatusCode::OK, "a lasting stand-in can: {r:?}");
+}
 /// The sign-up screen's read (k-signup-screen part B): the agency's terms version and the caller's own open request,
 /// under the same checks as a request. Closed and unknown agencies answer alike, another subject's request is never
 /// the caller's, and a person linked in the agency is told so.

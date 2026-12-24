@@ -11,6 +11,7 @@ pub mod history;
 pub mod inbox;
 pub mod languages;
 pub mod matching;
+pub mod memberships;
 mod modules;
 pub mod oidc;
 pub mod onboarding;
@@ -307,6 +308,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(screens::routes())
         .merge(signin::routes())
         .merge(signup::routes())
+        .merge(memberships::routes())
         .merge(ui::routes())
         .merge(ui::native_routes());
     #[cfg(feature = "testkit")]

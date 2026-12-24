@@ -114,6 +114,8 @@ reason.membership.beyond_reach: "You can only give roles up to your own, inside 
 reason.membership.too_many_children: "A membership can list at most {max} children"
 reason.membership.self_grant: "You cannot give yourself a role"
 reason.membership.admin_grant: "Only an administrator of the whole organisation can make one"
+reason.membership.ended: "This role has already ended"
+reason.membership.last_admin: "The last administrator of the whole organisation cannot be removed"
 reason.membership.children_role: "Only a guardian role can list children"
 reason.delegation.admin_subject: "Nobody can act for an administrator of the whole organisation"
 reason.delegation.same_person: "A person cannot act for themselves"

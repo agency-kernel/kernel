@@ -188,6 +188,15 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
     They decide the labels of the session and the pair only. A session's participant list (`participation.party_label`,
     `read: kernel`) still names the pupil to its tutor after the end, whatever `names.provider_past_days` says.
     Left as it was: whoever creates a session or a pair may still name a person they do not see on it.
+  - *A role ends (amendment, 22 Dec 2026, k-access-end).* `memberships.ends_at` (null: none) ends a role. From then
+    on it gives no right and no address: every read of memberships that grants (the principal's roles, scopes,
+    units and children, sign-in, a writer's or inviter's own reach, an invitee inside a unit, visible members,
+    guardians reached by messages, a relation into memberships such as a pair's eligibility) counts live rows only,
+    judged at the kernel clock's time (`principal::live!`, `Kernel::live_memberships`). A read that limits a right
+    (is the subject a tenant-wide admin, does a writer reach every membership of a person) keeps every row and fails
+    closed. Only the kernel's `end` cuts a live role short (`POST /v1/memberships/{id}/end`, for a writer who could
+    grant the row, held to the same reach); no update or command changes `ends_at` (`field.not_updatable`). The agency's last live tenant-wide admin is kept (`membership.last_admin`,
+    ends of admin rows one at a time per tenant).
 
 ## How it is enforced or revisited
 
