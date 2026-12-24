@@ -6,7 +6,7 @@ import type { EntityForm, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
-import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
+import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { withControls } from './filters.ts';
@@ -17,7 +17,8 @@ import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type Dir
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox'; fields: string[]; args?: Record<string, string> };
 /** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
  *  ships none, shows what the server compiled for the reader's roles, and lets the API refuse the rest. */
-export type RecordsTenant = { tenant: string; commands: string[]; cedar?: CedarFixture; queries: Record<string, QueryDecl> };
+/** `kernel_tenant`: the agency's kernel id, sent as `X-Tenant` (the identity provider's sign-in needs it). */
+export type RecordsTenant = { tenant: string; kernel_tenant?: string; commands: string[]; cedar?: CedarFixture; queries: Record<string, QueryDecl> };
 export type FieldMeta = {
   name: string;
   type: string;
@@ -196,7 +197,9 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   const metas = new Map<string, Promise<EntityMeta>>();
   const lives = new Map<string, Promise<LiveOverlay | null>>();
   let menuRead: Promise<LiveOverlay['menu'] | null> | null = null;
-  const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
+  // the agency the call is for, under the identity provider's sign-in (the server checks the person is a member there)
+  const tenantHeader: Record<string, string> = t.kernel_tenant ? { 'x-tenant': t.kernel_tenant } : {};
+  const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json', ...tenantHeader });
   const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
   /** Every refusal of a problem document (`errors`, else the document's own code). */
   const problems = async (r: Response): Promise<ReasonCode[]> => {
@@ -329,7 +332,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       p.delete('offset');
       p.delete('limit');
       if (fields?.length) p.set('fields', fields.join(','));
-      return { url: `${base}/v1/records/${q.entity}/export.csv?${p}`, headers: { authorization: `Bearer ${token}` } };
+      return { url: `${base}/v1/records/${q.entity}/export.csv?${p}`, headers: { authorization: `Bearer ${token}`, ...tenantHeader } };
     },
     async query(id: string, args: Record<string, string> = {}): Promise<QueryResult & { total?: number; more?: boolean }> {
       const q = t.queries[id];
@@ -341,7 +344,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         const a: Record<string, string> = { ...(q.args ?? {}), ...args };
         for (const [k, v] of Object.entries(fixed)) a[k] = v;
         const filters = Object.fromEntries(Object.entries(a).flatMap(([k, v]) => (k.startsWith('f.') ? [[k.slice(2), v]] : [])));
-        const r = await peopleDirectory(base, token, { entity: q.entity, filters, present: presentOf(a), sort: a.sort, q: a.q, offset: Number(a.offset ?? 0), limit: Number(a.limit ?? 0) || undefined }, directory);
+        const r = await peopleDirectory(base, token, { entity: q.entity, filters, present: presentOf(a), sort: a.sort, q: a.q, offset: Number(a.offset ?? 0), limit: Number(a.limit ?? 0) || undefined }, directory, tenantHeader);
         if (!r.ok) return { rows: [], can: {}, error: r.error };
         // each person as the query declares it: a column it does not name never reaches a block
         const rows = r.page.items.map((x) => ({ ...Object.fromEntries(q.fields.filter((f) => f in x).map((f) => [f, (x as Record<string, unknown>)[f]])), can: {} }) as Row);
@@ -422,6 +425,15 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);
       return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}) };
+    },
+    /** Where the caller gets help (`GET /v1/help`), in the reader's language: the kernel answers only their own texts. */
+    async help(): Promise<Help | { error: ReasonCode }> {
+      const lang = locale ? `?locale=${encodeURIComponent(locale)}` : '';
+      const r = await fetch(`${base}/v1/help${lang}`, { headers: headers() });
+      if (!r.ok) return { error: await problem(r) };
+      const j = await r.json().catch(() => null);
+      const texts = j?.texts && typeof j.texts === 'object' ? Object.fromEntries(Object.entries(j.texts).filter(([, v]) => typeof v === 'string')) : {};
+      return { link: typeof j?.link === 'string' ? j.link : '', phone: typeof j?.phone === 'string' ? j.phone : '', texts: texts as Record<string, string> };
     },
     /** Marks one of the caller's own messages read (or unread again); the kernel refuses anyone else's as not found. */
     async markInbox(msg: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }> {

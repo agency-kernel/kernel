@@ -784,6 +784,8 @@ pub struct Blueprint {
     /// fixed once created: no writer changes it (`tree.parent_fixed`), so the closure never needs a rewrite and no
     /// chain can loop.
     pub tree: Option<TreeDecl>,
+    /// The records are the agency's calendar: what `this_term` and `this_school_year` mean in a filter.
+    pub calendar: Option<CalendarDecl>,
 }
 
 /// `tree:` of a blueprint (see [`Blueprint::tree`]).

@@ -1,0 +1,14 @@
+# Connection kinds (ADR 037 decision 1): what a tenant connects a provider for. One connection per tenant and kind;
+# a provider (declared by its adapter) belongs to exactly one kind. `recipients`: the kind sends to people, so in
+# `testing` it sends only to the tenant's test recipients; a kind without recipients runs only the connection check.
+format: connections/1
+kinds:
+  - { id: email, recipients: true, label: connection.kind.email }
+  - { id: sms, recipients: true, label: connection.kind.sms }
+  - { id: push, recipients: true, label: connection.kind.push }
+  - { id: calendar, recipients: true, label: connection.kind.calendar }
+  - { id: video, recipients: false, label: connection.kind.video }
+  - { id: crm, recipients: false, label: connection.kind.crm }
+  - { id: training, recipients: false, label: connection.kind.training }
+  - { id: content, recipients: false, label: connection.kind.content }
+  - { id: ai, recipients: false, label: connection.kind.ai }

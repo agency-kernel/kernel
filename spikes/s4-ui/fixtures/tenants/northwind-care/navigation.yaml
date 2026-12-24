@@ -7,7 +7,7 @@ items:
   - { id: planning, label: { t: nav.planning }, icon: calendar,   route: page.planning, requires_query: q.occurrences.range }
   - { id: team,     label: { t: nav.team },     icon: chart,      route: page.team, show_if: "'planning.edit' in principal.capabilities" }
   - { id: me,       label: { t: nav.me },       icon: user,       route: page.me }
-  - { id: help,     label: { t: nav.help },     icon: help,       kind: link, href: "https://help.northwind.example/carers", place: footer }
+  - { id: help,     label: { t: nav.help },     icon: help,       kind: help, href: "https://help.northwind.example/carers", place: footer }
 # the shell's light/dark switch (the reader's choice, kept on the device)
 scheme_switch: true
 # the inbox bell: the signed-in person's unread messages, opening their page (where the inbox block lists them)

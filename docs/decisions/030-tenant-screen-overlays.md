@@ -166,6 +166,9 @@ required field was hidden (every create is refused), and a pack upgrade that bre
      every member read it and forbids the system principals). It answers the published `link` and `phone` and, under
      `texts`, the live text of each audience the caller holds as a role, in the locale. Never a draft, never the text
      of an audience the caller does not hold. It reads no record.
+   - The apps: a navigation item of `kind: help` (it keeps an `href`, required) opens the web shell's help panel,
+     which shows what `GET /v1/help` answers (the caller's own texts, a `tel:` link to the phone, the help page). The
+     compiler marks it `help` for the web only; a client without the panel follows the link.
 
 ## Alternatives considered
 

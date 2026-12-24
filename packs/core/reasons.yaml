@@ -116,6 +116,7 @@ reasons:
   # Files on records (ADR 031): a file over its field's size, of a type the field does not take (told by the
   # content), or a field that is not a file field.
   - { code: file.too_large, status: 413, params: [max] }
+  - { code: file.tenant_full, status: 409, params: [max] }
   - { code: file.type_refused, status: 422, params: [field] }
   - { code: field.not_a_file, status: 422, params: [field] }
   - { code: edge.origin_refused, status: 403 }
@@ -372,6 +373,17 @@ reasons:
   - { code: ui.overlay.unknown_id, status: 422, params: [path] }
   - { code: ui.overlay.root_hidden, status: 422, params: [page] }
   - { code: ui.overlay.required_hidden, status: 422, params: [page, node, field] }
+  # Provider connections (ADR 037, c-provider-config): an undeclared kind, a provider that is not one of the kind's,
+  # a setting the provider does not declare, of the wrong type, a private or internal host, a required one missing,
+  # a failure code an adapter may not report (provider text), and a provider list the deployment refuses at start.
+  - { code: connection.unknown_kind, status: 422, params: [kind] }
+  - { code: connection.unknown_provider, status: 422, params: [kind, provider] }
+  - { code: connection.unknown_setting, status: 422, params: [setting] }
+  - { code: connection.bad_setting, status: 422, params: [setting] }
+  - { code: connection.private_host, status: 422, params: [setting] }
+  - { code: connection.missing_setting, status: 422, params: [setting] }
+  - { code: connection.undeclared_reason, status: 422, params: [code] }
+  - { code: connection.bad_provider, status: 500, params: [provider, why] }
   # Pack upgrade dry run (bo-packs-versions): what a candidate pack would do to one tenant's stored changes. `level`
   # is tenant, unit (with `unit`) or unpublished (the open draft); `cause` names the check the candidate fails.
   - { code: upgrade.key_removed, status: 422, params: [key, level, unit] }

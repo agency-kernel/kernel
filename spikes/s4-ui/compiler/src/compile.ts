@@ -672,7 +672,7 @@ export class Compiler {
     const items: DocNavItem[] = [];
     for (const it of nav.items ?? []) {
       if (!this.staticIf(it.show_if, `nav ${it.id}`)) continue;
-      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}), ...(it.place === 'footer' ? { place: 'footer' as const } : {}), ...(it.badge ? { badge: { query: it.badge.query, count: it.badge.count ?? 'total' } } : {}), ...(it.contexts ? { contexts: it.contexts } : {}) });
+      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}), ...(it.place === 'footer' ? { place: 'footer' as const } : {}), ...(it.kind === 'help' && SEARCH_PLATFORMS.has(this.sel.client.platform) ? { help: true as const } : {}), ...(it.badge ? { badge: { query: it.badge.query, count: it.badge.count ?? 'total' } } : {}), ...(it.contexts ? { contexts: it.contexts } : {}) });
     }
     let shown = items;
     let more: DocNavItem[] = [];

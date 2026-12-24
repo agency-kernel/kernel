@@ -63,7 +63,7 @@ pub const VERSION: &str = "version";
 /// The kernel's own tables (its tenant tables and the control plane's `tenants`). No pack may declare an entity or
 /// a table with one of these names: it would override a kernel entity. The kernel's catalogue test
 /// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates.
-pub const KERNEL_TABLES: [&str; 22] = [
+pub const KERNEL_TABLES: [&str; 23] = [
     "accounts",
     "platform_operators",
     "audit_log",
@@ -85,6 +85,7 @@ pub const KERNEL_TABLES: [&str; 22] = [
     "access_policies",
     "ui_overlays",
     "tenant_secrets",
+    "tenant_connections",
     "files",
 ];
 
@@ -1356,6 +1357,15 @@ fn blueprint(
         }
     }
 
+    if let Some(c) = &b.calendar {
+        c.check(b).map_err(|e| err(f, e))?;
+        if m.blueprints
+            .iter()
+            .any(|x| x.calendar.is_some() && x.entity != b.entity)
+        {
+            return Err(err(f, "calendar: another blueprint has one".to_string()));
+        }
+    }
     for (n, key) in b.access.iter().flat_map(|a| &a.set_by) {
         let command = |c: &CommandDecl| c.fields.contains(n) || c.set.contains_key(n);
         if b.field(n).is_none()

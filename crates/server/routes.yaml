@@ -407,6 +407,13 @@ kernel:
   - { method: PUT, path: "/v1/settings/secrets/{name}", action: edit, resource: Settings, kind: write, probe_body: { value: probe } }
   - { method: DELETE, path: "/v1/settings/secrets/{name}", action: edit, resource: Settings, kind: write, probe_body: {} }
 # end c-secrets
+# c-provider-config: a tenant's provider connections (ADR 037, `crates/server/src/settings_connections.rs`): the settings
+# readers see each kind's connection, the settings editors (a tenant-wide admin) choose a provider, its settings and
+# `off`. `crates/server/tests/settings_connections.rs` checks the walls; `tests/settings.rs` probes every `Settings`
+# route for a role without the action and from another tenant.
+  - { method: GET, path: "/v1/settings/connections", action: view, resource: Settings, kind: list }
+  - { method: PUT, path: "/v1/settings/connections/{kind}", action: edit, resource: Settings, kind: write, probe_body: { provider: probe } }
+# end c-provider-config
 # The signed-in person's inbox (back office D19, `crates/server/src/inbox.rs`): their own messages on an inbox channel,
 # under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to
 # mark. `crates/server/tests/inbox.rs` probes these for another person, acting for someone and another tenant.

@@ -343,6 +343,18 @@ keys:
     scopes: [platform, tenant]
     consumers: [manifest, kernel]
     label: config.files.max_bytes
+  # All the file bytes one tenant may store (ADR 031): each put is checked under a per-tenant lock, so two puts at
+  # once cannot both pass it.
+  - key: files.tenant_max_bytes
+    owner: kernel
+    type: int
+    default: 1073741824
+    min: 1048576
+    max: 107374182400
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.files.tenant_max_bytes
   # How long the edge uses a tenant's resolved limits before reading them again (0: every request).
   - key: edge.limits_refresh_seconds
     owner: server

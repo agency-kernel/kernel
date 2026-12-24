@@ -23,6 +23,7 @@ pub mod role_check;
 pub mod screens;
 pub mod settings;
 pub mod settings_access;
+pub mod settings_connections;
 pub mod settings_drafts;
 pub mod settings_explain;
 pub mod settings_secrets;
@@ -296,6 +297,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(onboarding::routes())
         .merge(reports::routes())
         .merge(settings::routes())
+        .merge(settings_connections::routes())
         .merge(settings_access::routes())
         .merge(settings_drafts::routes())
         .merge(settings_explain::routes())

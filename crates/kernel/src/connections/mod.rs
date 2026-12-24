@@ -1,0 +1,153 @@
+//! Provider connections (ADR 037): a tenant's chosen provider per kind in the kernel table `tenant_connections`,
+//! written only through the settings door, read by adapters through `kernel_api::connections::Connections`. The
+//! providers are declared by their adapters and registered at start-up ([`crate::Kernel::with_providers`]).
+mod host;
+mod store;
+
+pub use kernel_api::connections::{
+    Connection, ConnectionState, Outcome, ProviderDecl, SettingDecl, SettingType, SettingValue,
+};
+pub use store::{ConnectionPut, ConnectionView};
+
+use std::collections::BTreeSet;
+
+use kernel_api::Reason;
+use manifest::{ConnectionKind, KeyDecl, Scope};
+
+/// The providers of a deployment, checked against the pack: a declared kind each, one kind per provider id (a
+/// provider's secrets serve one connection, ADR 037 decision 1), secrets that are tenant secret keys, and
+/// settings that are not.
+/// Serialises every write of a tenant's connections and their secrets (`$1` the tenant) until commit: a PUT, a
+/// secret set or deleted, a report. READ COMMITTED alone lets two of them read the same version and both write
+/// after it (rev7 #70); a row lock misses the create, which has no row yet. Taken first, before any read.
+pub(crate) const CONNECTIONS_LOCK: &str =
+    "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/connections', 0))";
+
+/// Fixed statements of the connection store (lint test).
+pub(crate) fn static_sql() -> Vec<&'static str> {
+    vec![CONNECTIONS_LOCK]
+}
+
+/// Takes [`CONNECTIONS_LOCK`] for the transaction's tenant.
+pub(crate) async fn lock(
+    tx: &crate::db::tx::TenantTx,
+    tenant: kernel_api::TenantId,
+) -> Result<(), crate::KernelError> {
+    let b = crate::query::Binder::new(tenant);
+    tx.query(&b.finish(CONNECTIONS_LOCK.to_string())).await?;
+    Ok(())
+}
+
+pub(crate) fn check_providers(
+    kinds: &[ConnectionKind],
+    registry: &[KeyDecl],
+    ps: &[ProviderDecl],
+) -> Result<(), Reason> {
+    let refuse = |p: &ProviderDecl, why: &str| {
+        Reason::new("connection.bad_provider")
+            .with("provider", p.id)
+            .with("why", why)
+    };
+    let mut ids = BTreeSet::new();
+    // A secret serves one provider: moving another provider away would delete it (rev7 #70).
+    let mut secrets = BTreeSet::new();
+    for p in ps {
+        if !kinds.iter().any(|k| k.id == p.kind) {
+            return Err(refuse(p, "undeclared kind"));
+        }
+        if !ids.insert(p.id) {
+            return Err(refuse(p, "declared twice (a provider has one kind)"));
+        }
+        for name in p.secrets {
+            let ok = registry
+                .iter()
+                .any(|d| d.key == *name && d.secret && d.scopes.contains(&Scope::Tenant));
+            if !ok {
+                return Err(refuse(p, "a secret that is not a tenant secret key"));
+            }
+            if !secrets.insert(*name) {
+                return Err(refuse(p, "a shared secret"));
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for s in p.settings {
+            if !seen.insert(s.name) {
+                return Err(refuse(p, "a setting declared twice"));
+            }
+            if registry.iter().any(|d| d.key == s.name && d.secret) {
+                return Err(refuse(p, "a setting that is a secret key"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECRET: &str = "connector.test.password";
+
+    fn registry() -> Vec<KeyDecl> {
+        let mut r = manifest::tutoring().registry.clone();
+        let mut d = r
+            .iter()
+            .find(|d| d.key == "tenant.week_starts_on")
+            .cloned()
+            .unwrap();
+        d.key = SECRET.into();
+        d.secret = true;
+        r.push(d);
+        r
+    }
+
+    fn p(kind: &'static str, id: &'static str, secrets: &'static [&'static str]) -> ProviderDecl {
+        ProviderDecl {
+            kind,
+            id,
+            settings: &[],
+            secrets,
+            hosts: &[],
+        }
+    }
+
+    #[test]
+    fn a_provider_has_one_declared_kind_and_reads_only_tenant_secret_keys() {
+        let kinds = &manifest::tutoring().connection_kinds;
+        let r = registry();
+        let why = |ps: &[ProviderDecl]| {
+            check_providers(kinds, &r, ps)
+                .err()
+                .map(|e| e.params["why"].clone())
+        };
+        assert_eq!(
+            why(&[p("email", "a", &[SECRET]), p("video", "b", &[])]),
+            None
+        );
+        assert_eq!(
+            why(&[p("email", "a", &[]), p("sms", "a", &[])]),
+            Some("declared twice (a provider has one kind)".into()),
+            "A PROVIDER DECLARED FOR TWO KINDS WAS ACCEPTED"
+        );
+        assert_eq!(why(&[p("fax", "a", &[])]), Some("undeclared kind".into()));
+        assert_eq!(
+            why(&[p("email", "a", &[SECRET]), p("video", "b", &[SECRET])]),
+            Some("a shared secret".into()),
+            "TWO PROVIDERS SHARE ONE SECRET"
+        );
+        assert_eq!(
+            why(&[p("email", "a", &["tenant.week_starts_on"])]),
+            Some("a secret that is not a tenant secret key".into())
+        );
+        const S: &[SettingDecl] = &[SettingDecl {
+            name: SECRET,
+            ty: SettingType::Text,
+            required: false,
+            routes_credential: false,
+            retest: false,
+        }];
+        let mut bad = p("email", "a", &[]);
+        bad.settings = S;
+        assert_eq!(why(&[bad]), Some("a setting that is a secret key".into()));
+    }
+}

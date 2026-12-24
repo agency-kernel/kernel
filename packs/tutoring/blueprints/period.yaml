@@ -70,6 +70,12 @@ relations:
   series: { entity: series, on: id, to: period_id, many: true }
   terms: { entity: period, on: id, to: school_year_id, many: true }
   school_year: { entity: period, on: school_year_id }
+# What "this term" and "this school year" mean in a filter: the agency's own term and year that hold today.
+calendar:
+  from: starts_on
+  to: ends_on
+  unit: org_unit_id
+  spans: { this_term: { kind: term }, this_school_year: { kind: school_year } }
 # A school year is created with its terms: one for each of the agency's `period.terms`, cut to the year's own dates.
 # Only then: a term changed or archived later is not made again.
 cascades:

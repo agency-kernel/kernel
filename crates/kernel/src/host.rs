@@ -96,6 +96,7 @@ impl Kernel {
             limits: Limits::declared(),
             tenant_policies: RwLock::new(HashMap::new()),
             secrets: None,
+            providers: Arc::new(vec![]),
         })
     }
 
@@ -110,7 +111,12 @@ impl Kernel {
             targets: m.targets.clone(),
             messaging: messaging::Declarations::from_manifest(m),
             modules: modules::Modules::from_manifest(m),
+            calendar: m
+                .blueprints
+                .iter()
+                .find_map(|b| Some((b.table.clone(), b.calendar.clone()?))),
             automations: automations::Declarations::from_manifest(m),
+            connection_kinds: m.connection_kinds.clone(),
             metrics: m
                 .metrics
                 .iter()
@@ -124,6 +130,23 @@ impl Kernel {
                 .collect(),
         });
         self
+    }
+
+    /// The providers the deployment's adapters declare (ADR 037), checked against the pack: refused when one names
+    /// an undeclared kind, is declared twice, reads a secret that is not a tenant secret key, or names a secret
+    /// key as a setting. Call after `with_manifest`.
+    pub fn with_providers(
+        mut self,
+        ps: Vec<crate::connections::ProviderDecl>,
+    ) -> Result<Self, KernelError> {
+        let cfg = self
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("providers need the manifest first".into()))?;
+        crate::connections::check_providers(&cfg.connection_kinds, &cfg.registry, &ps)
+            .map_err(|r| KernelError::Config(format!("{}: {:?}", r.code, r.params)))?;
+        self.providers = Arc::new(ps);
+        Ok(self)
     }
 
     /// The deployment's secret keys (ADR 034): tenant secrets are stored and opened only with them.

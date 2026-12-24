@@ -31,8 +31,8 @@ mutations:
   - id: kvl-csp-video-server-only
     rule: kvl-5
     file: crates/server/src/ui.rs
-    search: "format!(\"{CSP}; connect-src 'self' {}\", sources.join(\" \"))"
-    replace: "format!(\"{CSP}; connect-src 'self' * {}\", sources.join(\" \"))"
+    search: "p.push_str(&format!(\"; connect-src 'self' {}\", sources.join(\" \")));"
+    replace: "p.push_str(&format!(\"; connect-src 'self' * {}\", sources.join(\" \")));"
     run: cargo test -p server --all-features --lib ui::tests::a_configured_video_service_is_the_only_connection_a_page_gains
     fails_with: "CALL PAGE MAY CONNECT ELSEWHERE"
   # kvl-5: the page policy is built from the configured server, not the fixed one.
@@ -109,4 +109,27 @@ mutations:
     replace: "\"expires_soon\": rfc(g.expires_at), "
     run: cargo test -p server --all-features --test video_livekit
     fails_with: "TOKEN END NOT TOLD"
+    needs: [db]
+  # Row k-call-controls (background): WebAssembly only on a deployment with a video service, never more.
+  - id: kvb-wasm-only-with-video
+    rule: kvb-1
+    file: crates/server/src/ui.rs
+    search: "    if !video.is_empty() {\n        p.push_str(\"; script-src 'self' 'wasm-unsafe-eval'\");"
+    replace: "    if !video.is_empty() || identity.is_some() {\n        p.push_str(\"; script-src 'self' 'wasm-unsafe-eval'\");"
+    run: cargo test -p server --all-features --lib ui::tests::a_configured_video_service_is_the_only_connection_a_page_gains
+    fails_with: "WASM ALLOWED WITHOUT A VIDEO SERVICE"
+  - id: kvb-wasm-served-as-wasm
+    rule: kvb-1
+    file: crates/server/src/ui.rs
+    search: "        Some(\"wasm\") => \"application/wasm\","
+    replace: "        Some(\"wasm\") => \"application/octet-stream\","
+    run: cargo test -p server --all-features --lib ui::tests::the_call_background_files_are_served_with_their_types
+    fails_with: "THE WASM IS NOT SERVED AS WASM"
+  - id: kvb-wasm-with-the-video-service
+    rule: kvb-1
+    file: crates/server/src/ui.rs
+    search: "        p.push_str(\"; script-src 'self' 'wasm-unsafe-eval'\");"
+    replace: "        p.push_str(\"\");"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "THE CALL'S BACKGROUND CANNOT COMPILE ITS WASM"
     needs: [db]

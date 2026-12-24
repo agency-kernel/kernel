@@ -1,0 +1,22 @@
+format: mutations/1
+# "This term" and "this school year" (docs/filters.md).
+mutations:
+  # "This term" is the term of the agency's highest unit, not of one site.
+  - id: calendar-highest-unit
+    rule: GR2
+    file: crates/kernel/src/query.rs
+    search: "AND c.descendant = p.{unit}), p.{from} DESC"
+    replace: "AND c.descendant = p.{unit}) DESC, p.{from} DESC"
+    run: cargo test -p server --all-features --test periods a_relative_span_follows_the_agencys_calendar
+    fails_with: "the highest unit's term is not the agency's"
+    needs: [db]
+
+  # An archived term is out of the agency's calendar.
+  - id: calendar-archived-term
+    rule: GD17
+    file: crates/kernel/src/query.rs
+    search: "        let gone = b.bind(Param::TextArray(lc.read_only.clone()));"
+    replace: "        let gone = b.bind(Param::TextArray(vec![]));"
+    run: cargo test -p server --all-features --test periods a_relative_span_follows_the_agencys_calendar
+    fails_with: "an archived term is still the agency's"
+    needs: [db]

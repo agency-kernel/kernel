@@ -1,0 +1,125 @@
+//! `/v1/settings/connections`: a tenant's provider connections (ADR 037 decision 3). `GET` lists every declared kind
+//! with its connection and the providers on offer; `PUT /{kind}` chooses a provider, its settings and `off`. The
+//! kernel decides access (the settings door), the provider, every setting and the state; a secret never travels
+//! here (a secret key in settings is refused; credentials go through `/v1/settings/secrets`).
+use std::collections::BTreeMap;
+
+use axum::extract::{Path, State};
+use axum::http::HeaderMap;
+use axum::routing::{get, put};
+use axum::{Json, Router};
+use kernel::connections::{ConnectionPut, ConnectionView, SettingValue};
+use kernel_api::{PortError, Reason};
+use serde_json::{Value as J, json};
+
+use crate::{Problem, Shared, ctx};
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/v1/settings/connections", get(list))
+        .route("/v1/settings/connections/{kind}", put(set))
+}
+
+fn view_json(s: &Shared, v: &ConnectionView) -> J {
+    json!({
+        "kind": v.kind,
+        "label": s.manifest.labels.get(&v.label).cloned().unwrap_or_else(|| v.label.clone()),
+        "recipients": v.recipients,
+        "providers": v.providers,
+        "provider": v.provider,
+        "state": v.state,
+        "version": v.version,
+        "settings": v.settings,
+        "last_failure": v.last_failure,
+        "changed_by": v.changed_by,
+        "changed_at": v.changed_at,
+    })
+}
+
+async fn list(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let items = s.kernel.connection_views(&c).await?;
+    let items: Vec<J> = items.iter().map(|x| view_json(&s, x)).collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+fn invalid(r: Reason) -> Problem {
+    Problem(PortError::Invalid(r))
+}
+
+fn wrong(field: &str) -> Problem {
+    invalid(Reason::new("field.wrong_type").with("field", field))
+}
+
+/// `{ "provider": "<id>", "settings": { "<name>": text | integer | bool }, "off"?: bool }`, nothing else.
+fn put_of(body: J) -> Result<ConnectionPut, Problem> {
+    let J::Object(mut m) = body else {
+        return Err(wrong("body"));
+    };
+    if let Some(k) = m
+        .keys()
+        .find(|k| !["provider", "settings", "off"].contains(&k.as_str()))
+    {
+        return Err(invalid(
+            Reason::new("field.unknown").with("field", k.as_str()),
+        ));
+    }
+    let provider = match m.remove("provider") {
+        Some(J::String(p)) => p,
+        None | Some(J::Null) => {
+            return Err(invalid(
+                Reason::new("field.missing").with("field", "provider"),
+            ));
+        }
+        Some(_) => return Err(wrong("provider")),
+    };
+    let off = match m.remove("off") {
+        None | Some(J::Null) => None,
+        Some(J::Bool(b)) => Some(b),
+        Some(_) => return Err(wrong("off")),
+    };
+    let mut settings = BTreeMap::new();
+    match m.remove("settings") {
+        None | Some(J::Null) => {}
+        Some(J::Object(o)) => {
+            for (k, v) in o {
+                let v = match v {
+                    J::String(t) => SettingValue::Text(t),
+                    J::Bool(b) => SettingValue::Bool(b),
+                    J::Number(n) => SettingValue::Int(n.as_i64().ok_or_else(|| {
+                        invalid(Reason::new("connection.bad_setting").with("setting", k.as_str()))
+                    })?),
+                    _ => {
+                        return Err(invalid(
+                            Reason::new("connection.bad_setting").with("setting", k.as_str()),
+                        ));
+                    }
+                };
+                settings.insert(k, v);
+            }
+        }
+        Some(_) => return Err(wrong("settings")),
+    }
+    Ok(ConnectionPut {
+        provider,
+        settings,
+        off,
+    })
+}
+
+async fn set(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(kind): Path<String>,
+    Json(body): Json<J>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let p = put_of(body)?;
+    let v = s.kernel.put_connection(&c, &kind, p).await?;
+    Ok(Json(view_json(&s, &v)))
+}

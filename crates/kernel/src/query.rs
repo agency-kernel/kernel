@@ -1967,3 +1967,44 @@ mod distinct_tests {
         );
     }
 }
+
+/// The record of the agency's calendar (blueprint `calendar`) that holds `today` among those matching `of`: its first
+/// and last day. Of several, the one whose unit is highest in the org tree, then the latest to start. A record in a
+/// read-only state (archived) is out of the calendar.
+pub(crate) fn calendar_span(
+    t: &Table,
+    tenant: TenantId,
+    d: &manifest::CalendarDecl,
+    of: &std::collections::BTreeMap<String, String>,
+    today: chrono::NaiveDate,
+) -> Result<Built, KernelError> {
+    let col = |f: &str| {
+        t.column(f)
+            .map(|c| c.name)
+            .ok_or_else(|| KernelError::Config(format!("{}: no column {f}", t.name)))
+    };
+    let mut b = Binder::new(tenant);
+    let (from, to, unit) = (col(&d.from)?, col(&d.to)?, col(&d.unit)?);
+    let day = b.bind(Param::Date(today));
+    let mut w = format!(
+        "p.tenant_id = {} AND p.{from} <= {day} AND p.{to} >= {day}",
+        Binder::TENANT
+    );
+    for (f, v) in of {
+        w.push_str(&format!(
+            " AND p.{} = {}",
+            col(f)?,
+            b.bind(Param::Text(v.clone()))
+        ));
+    }
+    if let Some(lc) = &t.lifecycle {
+        let gone = b.bind(Param::TextArray(lc.read_only.clone()));
+        w.push_str(&format!(" AND NOT p.{} = ANY({gone})", col(&lc.field)?));
+    }
+    let sql = format!(
+        "SELECT p.{from}, p.{to} FROM {} p WHERE {w} ORDER BY (SELECT count(*) FROM org_closure c \
+         WHERE c.tenant_id = p.tenant_id AND c.descendant = p.{unit}), p.{from} DESC, p.{} LIMIT 1",
+        t.name, t.id_column
+    );
+    Ok(b.finish(sql))
+}

@@ -132,6 +132,8 @@ filter.op.contains: contient
 filter.span.today: Aujourd'hui
 filter.span.this_week: Cette semaine
 filter.span.this_month: Ce mois-ci
+filter.span.this_term: Ce trimestre
+filter.span.this_school_year: Cette année scolaire
 filter.span.last_days: Derniers jours
 filter.span.next_days: Prochains jours
 view.title: Vues enregistrées
@@ -322,6 +324,13 @@ shell.search.pages: Pages
 shell.search.none: Aucun résultat.
 shell.search.busy: Recherche…
 shell.search.close: Fermer
+shell.help.title: Aide
+shell.help.close: Fermer
+shell.help.loading: Chargement…
+shell.help.error: "L'aide n'a pas pu être chargée. Réessayez plus tard."
+shell.help.none: "Votre structure n'a pas encore renseigné d'aide."
+shell.help.phone: "Appeler :"
+shell.help.page: "Ouvrir la page d'aide"
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Retour
 bulk.selected: '{n} sélectionnés'

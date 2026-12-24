@@ -570,7 +570,46 @@ impl Kernel {
             week_start: week.parse().map_err(|_| {
                 KernelError::Invalid(Reason::new("config.bad_value").with("key", WEEK_STARTS_ON.0))
             })?,
+            spans: Default::default(),
         })
+    }
+
+    /// The relative spans a filter may name: the fixed ones, then those the pack's calendar gives.
+    pub fn filter_spans(&self) -> Vec<&'static str> {
+        let own = self.config.as_ref().and_then(|c| c.calendar.as_ref());
+        let named = manifest::CALENDAR_SPANS
+            .into_iter()
+            .filter(|s| own.is_some_and(|(_, c)| c.spans.contains_key(*s)));
+        filter::SPANS.into_iter().chain(named).collect()
+    }
+
+    /// The days of each span of the agency's calendar that hold `today` (none for a tenant with the module off).
+    async fn calendar_spans(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        today: chrono::NaiveDate,
+    ) -> Result<[Option<(chrono::NaiveDate, chrono::NaiveDate)>; 2], KernelError> {
+        let mut out = [None; 2];
+        let Some((table, decl)) = self.config.as_ref().and_then(|c| c.calendar.as_ref()) else {
+            return Ok(out);
+        };
+        let t = self.internal(table)?;
+        if !self.module_on(tx, tenant, t).await? {
+            return Ok(out);
+        }
+        for (i, span) in manifest::CALENDAR_SPANS.iter().enumerate() {
+            let Some(of) = decl.spans.get(*span) else {
+                continue;
+            };
+            let rows = tx
+                .query(&query::calendar_span(t, tenant, decl, of, today)?)
+                .await?;
+            out[i] = rows
+                .first()
+                .and_then(|r| Some((r.get(0), r.get::<_, chrono::NaiveDate>(1).succ_opt()?)));
+        }
+        Ok(out)
     }
 
     /// A checked filter with the caller's view residual of every reference target (as `ref:` writes check them)
@@ -719,7 +758,11 @@ impl Kernel {
             targets.insert(n, (tt, view));
         }
         let calendar = if plan.has_relative() {
-            Some(self.calendar(&s.tx, ctx.tenant).await?)
+            let mut cal = self.calendar(&s.tx, ctx.tenant).await?;
+            if plan.has_calendar() {
+                cal.spans = self.calendar_spans(&s.tx, ctx.tenant, cal.today()).await?;
+            }
+            Some(cal)
         } else {
             None
         };

@@ -20,6 +20,7 @@ mod config;
 pub mod config_explain;
 pub mod config_versions;
 mod conflicts;
+pub mod connections;
 mod db;
 mod error;
 mod files;
@@ -120,6 +121,8 @@ pub struct Kernel {
     tenant_policies: RwLock<HashMap<TenantId, (i64, Arc<AccessEngine>)>>,
     /// The deployment's secret keys (ADR 034); `None`: no tenant secret is stored or opened.
     secrets: Option<Arc<secrets::Keyring>>,
+    /// The providers the deployment's adapters declare (ADR 037); empty: nothing can be connected.
+    providers: Arc<Vec<connections::ProviderDecl>>,
 }
 
 #[cfg(test)]

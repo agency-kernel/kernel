@@ -2093,6 +2093,28 @@ fn a_fields_roles_are_checked_at_load() {
     }
 }
 
+/// The agency's calendar names date fields, a unit and known spans, in one blueprint of the pack.
+#[test]
+fn a_calendar_is_checked_at_load() {
+    const PERIOD: &str = "packs/tutoring/blueprints/period.yaml";
+    const CAL: &str = "calendar:\n  from: starts_on\n";
+    let misfit = "calendar: a span or a field does not fit";
+    for (from, to) in [
+        (CAL, "calendar:\n  from: name\n"),
+        ("  unit: org_unit_id\n", "  unit: name\n"),
+        ("spans: { this_term:", "spans: { this_moon:"),
+        ("this_term: { kind: term }", "this_term: { target: term }"),
+    ] {
+        refused(PERIOD, from, to, misfit);
+    }
+    refused(
+        "packs/tutoring/blueprints/availability.yaml",
+        "\nfields:\n",
+        "\ncalendar: { from: valid_from, to: valid_until, unit: site_id, spans: {} }\nfields:\n",
+        "calendar: another blueprint has one",
+    );
+}
+
 /// A create cascade reads a span set, fits both records and names no internal field: the made records would show it.
 #[test]
 fn a_create_cascade_is_checked_at_load() {
@@ -7663,6 +7685,54 @@ fn a_create_with_child_is_a_fixed_ref_of_a_creatable_entity() {
         "update:\n  fields: [name]\n  with:\n    - { entity: site_profile, by: org_unit_id }",
         "update.with: children are created at create only",
     );
+}
+
+/// The connection kinds (ADR 037): the shipped list, and a kind declared twice or without a label is refused.
+#[test]
+fn connection_kinds_are_a_checked_closed_list() {
+    let ids: Vec<&str> = tutoring()
+        .connection_kinds
+        .iter()
+        .map(|k| k.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "email", "sms", "push", "calendar", "video", "crm", "training", "content", "ai"
+        ]
+    );
+    let with = |from: &str, to: &str| {
+        let owned: Vec<(String, String)> = tutoring_sources()
+            .files
+            .iter()
+            .map(|(p, t)| {
+                let t = if *p == crate::connections::PATH {
+                    assert!(t.contains(from), "fixture moved: {from}");
+                    t.replacen(from, to, 1)
+                } else {
+                    t.to_string()
+                };
+                (p.to_string(), t)
+            })
+            .collect();
+        Manifest::from_sources(&Sources {
+            files: owned
+                .iter()
+                .map(|(p, t)| (p.as_str(), t.as_str()))
+                .collect(),
+        })
+    };
+    let e = with("{ id: sms,", "{ id: email,").unwrap_err();
+    assert!(
+        e.to_string().contains("declared twice"),
+        "A KIND DECLARED TWICE WAS ACCEPTED: {e}"
+    );
+    let e = with(
+        "label: connection.kind.ai",
+        "label: connection.kind.nowhere",
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("no English text"), "{e}");
 }
 
 const PARTNER: &str = "packs/tutoring/blueprints/partner.yaml";

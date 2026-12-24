@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { T } from '../i18n';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
-import type { Loaded } from '../source';
+import { FIXTURES, type Loaded } from '../source';
 import { failingSchemes, type ThemeConfig } from '../theme-model';
 import type { MessagesConfig } from './messages';
 import { MESSAGE_DRAFT } from './messages';
@@ -154,7 +154,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
   };
   const scheduled = when === 'later' && at && zone ? withOffset(at, zone) : null;
   const atProblem = when !== 'later' ? null : !zone ? t('publish.zone_unknown') : at && !scheduled ? t('publish.no_such_time', { zone }) : null;
-  const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected;
+  const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected || !FIXTURES;
   const next = Math.max(history.current, ...history.items.map((h) => h.version)) + 1;
   const add = (reasonText: string, changes: number, scheduled?: string) => {
     const z = scheduled ? (zone ?? undefined) : undefined;
@@ -184,6 +184,11 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
       {!edit.connected && (
         <p className="card note" role="note" data-state="read-only">
           {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
+        </p>
+      )}
+      {edit.connected && !FIXTURES && (
+        <p className="card note" role="note" data-state="publish-not-wired">
+          {t('publish.not_wired', { endpoint: 'POST /v1/settings/draft/publish' })}
         </p>
       )}
       <div className="publish-body">
@@ -299,7 +304,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               ) : h.version === history.live ? (
                 <span className="chip status-live">{t('publish.live')}</span>
               ) : (
-                <button type="button" className="link" disabled={!edit.connected} onClick={() => restore(h.version)}>
+                <button type="button" className="link" disabled={!edit.connected || !FIXTURES} onClick={() => restore(h.version)}>
                   {t('publish.restore', { version: h.version })}
                 </button>
               )}

@@ -44,6 +44,11 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
   Bounds are local midnights in the tenant's zone (`tenant.time_zone`), so a week across a daylight-saving change is
   167 or 169 hours. Weeks start on `tenant.week_starts_on`. `last_days n` is the n days ending today (today
   included), `next_days n` the n days starting today.
+- `this_term` and `this_school_year` are also spans where a blueprint of the pack declares `calendar:` (tutoring: the
+  periods). They cover the days, first and last included, of the agency's own term or school year that holds today:
+  of several, the one whose unit is highest in the org tree, then the latest to start. With none today (between two
+  terms) the term matches nothing. They are read for every reader alike, so someone who may not read periods can still
+  tell the current term's dates from what a filter returns. `list.spans` in `GET /v1/meta/{entity}` says which spans are served.
 - `not_in` keeps rows whose field is empty.
 - Limits (declared keys with `min`/`max`, platform and pack scope): `records.filter_max_depth` (group nesting),
   `records.filter_max_terms` (terms in one filter, plain `f.<field>` terms included, which add no nesting level),

@@ -20,6 +20,17 @@ export function failed(v: { message: string; status?: number }, t: T): string {
   return t('state.error', { message: v.message });
 }
 
+/**
+ * Why a save, a publish or a restore was refused, in words: the role, the sign-in, someone who published meanwhile,
+ * a value the server does not take; else the server's code.
+ */
+export function refused(v: { message: string; status?: number; code?: string }, t: T): string {
+  if (v.status === 403) return t('state.forbidden_change');
+  if (v.status === 401) return t('state.signed_out');
+  if (v.code === 'record.stale') return t('state.stale');
+  return t('state.refused', { code: v.code ?? v.message });
+}
+
 /** `endpoint` is the one the page waits for; none when what it reads is not built yet. */
 export function NotConnected({ t, endpoint }: { t: T; endpoint?: string }) {
   return (

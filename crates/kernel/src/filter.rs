@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc, Weekday};
 use chrono_tz::Tz;
 use kernel_api::{Reason, Value};
+use manifest::CALENDAR_SPANS;
 use serde_json::{Map, Value as J, json};
 
 use crate::KernelError;
@@ -65,9 +66,12 @@ pub enum Period {
     LastDays(u32),
     /// The `n` days starting today (today included).
     NextDays(u32),
+    /// A span of the agency's own calendar, by its place in [`manifest::CALENDAR_SPANS`].
+    Calendar(usize),
 }
 
-/// Relative span names, the `span` of a `relative` term (served by the meta endpoint).
+/// Relative span names, the `span` of a `relative` term (served by the meta endpoint, with those of the agency's
+/// calendar: `Kernel::filter_spans`).
 pub const SPANS: [&str; 5] = ["today", "this_week", "this_month", "last_days", "next_days"];
 
 impl TermOp {
@@ -187,6 +191,9 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
                 Some("this_month") => Period::ThisMonth,
                 Some("last_days") => Period::LastDays(days()?),
                 Some("next_days") => Period::NextDays(days()?),
+                Some(s) if let Some(i) = CALENDAR_SPANS.iter().position(|x| *x == s) => {
+                    Period::Calendar(i)
+                }
                 _ => return Err(bad_value(&field)),
             };
             if n.is_some() && !matches!(p, Period::LastDays(_) | Period::NextDays(_)) {
@@ -255,6 +262,7 @@ pub fn to_json(f: &Filter) -> J {
                         Period::ThisMonth => ("this_month", None),
                         Period::LastDays(n) => ("last_days", Some(*n)),
                         Period::NextDays(n) => ("next_days", Some(*n)),
+                        Period::Calendar(i) => (CALENDAR_SPANS[*i], None),
                     };
                     o["span"] = name.into();
                     if let Some(n) = n {
@@ -508,6 +516,14 @@ impl Plan {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::has_relative),
             Plan::Leaf(l) => matches!(l.test, Test::Relative(_)),
+        }
+    }
+
+    /// Whether a term reads a span of the agency's calendar.
+    pub(crate) fn has_calendar(&self) -> bool {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::has_calendar),
+            Plan::Leaf(l) => matches!(l.test, Test::Relative(Period::Calendar(_))),
         }
     }
 }
@@ -895,6 +911,14 @@ pub(crate) struct Calendar {
     pub now: DateTime<Utc>,
     pub zone: Tz,
     pub week_start: Weekday,
+    /// The days `[from, to)` of each span of the agency's own calendar now; none between two terms, say.
+    pub spans: [Option<(NaiveDate, NaiveDate)>; CALENDAR_SPANS.len()],
+}
+
+impl Calendar {
+    pub(crate) fn today(&self) -> NaiveDate {
+        self.now.with_timezone(&self.zone).date_naive()
+    }
 }
 
 /// `[from, to)` in local days.
@@ -917,6 +941,7 @@ pub(crate) fn period_days(
         }
         Period::LastDays(n) => (minus(today, n - 1)?, plus(today, 1)?),
         Period::NextDays(n) => (today, plus(today, n)?),
+        Period::Calendar(_) => return None,
     })
 }
 
@@ -1101,8 +1126,15 @@ impl Compiled<'_> {
                 let cal = self.calendar.ok_or_else(|| {
                     KernelError::Config("relative span without a calendar".into())
                 })?;
-                let today = cal.now.with_timezone(&cal.zone).date_naive();
-                let (from, to) = period_days(*p, today, cal.week_start).ok_or_else(|| {
+                let days = match p {
+                    // No term or year holds today: nothing is in it.
+                    Period::Calendar(i) => match cal.spans[*i] {
+                        Some(days) => Some(days),
+                        None => return Ok("false".into()),
+                    },
+                    p => period_days(*p, cal.today(), cal.week_start),
+                };
+                let (from, to) = days.ok_or_else(|| {
                     KernelError::Invalid(Reason::new("filter.bad_value").with("field", col))
                 })?;
                 let (a, z) = match l.operand.ty() {

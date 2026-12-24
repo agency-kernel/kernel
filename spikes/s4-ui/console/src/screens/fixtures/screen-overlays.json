@@ -77,6 +77,10 @@
       "hidden": false
     }
   ],
+  "platforms": [
+    "mobile",
+    "web"
+  ],
   "roles": [
     "coordinator",
     "tutor",

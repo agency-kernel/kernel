@@ -1243,6 +1243,36 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // c-provider-config: a tenant's provider connection per kind (ADR 037 decision 1). `settings` holds no
+        // secret (a secret key is refused there); `version` names what a test proved; `proven`: it has been `on`
+        // since it was created, moved to this provider or lifted from `off` (held messages, decision 1).
+        internal(
+            "tenant_connections",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("kind", Text, false),
+                col("provider", Text, false),
+                col("state", Text, false),
+                col("settings", Jsonb, false),
+                col("version", Int8, false),
+                col("proven", Bool, false),
+                col("last_failure", Text, true),
+                col("changed_by", Uuid, false),
+                Column {
+                    default: Some("now()"),
+                    ..col("changed_at", Timestamptz, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "tenant_connections_kind",
+                columns: vec!["tenant_id", "kind"],
+                unique: true,
+                partial: None,
+            }],
+        ),
     ]
 }
 
