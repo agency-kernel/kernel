@@ -3,7 +3,9 @@
 //! fields, its read-only states. A plain record write naming it is refused.
 use std::sync::Arc;
 
-use kernel_api::{ActorId, FileAt, Files, PortError, Record, RecordId, Records, RequestCtx, Value};
+use kernel_api::{
+    ActorId, FileAt, Files, PortError, Record, RecordId, Records, RequestCtx, StoredFile, Value,
+};
 use uuid::Uuid;
 
 use super::fixtures::*;
@@ -296,6 +298,181 @@ async fn a_file_is_put_through_its_records_access() {
     match k.put_file(&manager, &at, "c.pdf", PDF.to_vec()).await {
         Err(PortError::Refused(r)) => assert_eq!(r.code, "lifecycle.read_only"),
         other => panic!("ADR 031: a file written to a read-only record: {other:?}"),
+    }
+    db.drop_all(&[]).await;
+}
+
+/// The files port's get and delete: a get is a read of the field (the record's view, `view_internal` for an
+/// internal field), a delete an update of it to null; neither tells a reader who may not see the file that it exists.
+#[tokio::test]
+async fn a_file_is_read_and_deleted_through_its_records_access() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    let a = seed_tenant(&admin, "public").await;
+    let b = seed_tenant(&admin, "public").await;
+    for t in [a.id, b.id] {
+        add_tenant(&admin, t.0, "shared", None, None).await;
+    }
+    let dir = Arc::new(StaticDirectory::default());
+    let person = |tenant, role: &str| {
+        let id = Uuid::new_v4();
+        let unit = if tenant == a.id { a.org.net } else { b.org.net };
+        dir.insert(
+            tenant,
+            ActorId(id),
+            PrincipalInfo::single(role, vec![unit], vec![]),
+        );
+        ctx(tenant, id)
+    };
+    let manager = person(a.id, "manager");
+    let coordinator = person(a.id, "coordinator");
+    let remote = person(a.id, "remote_coordinator");
+    let tutor = person(a.id, "tutor");
+    let other_agency = person(b.id, "manager");
+    let k = db.kernel(dir.clone(), NOW, 4, &[]);
+    let partner = Record::from([
+        ("kind".to_string(), Value::Text("partner".into())),
+        ("name".to_string(), Value::Text("A club".into())),
+    ]);
+    let p = k
+        .create(&manager, "partners", partner)
+        .await
+        .expect("partner");
+    let Some(Value::Uuid(id)) = p.get("id").cloned() else {
+        panic!("no id");
+    };
+    let at = FileAt {
+        entity: "partners".into(),
+        id: RecordId(id),
+        field: "agreement".into(),
+    };
+    let not_found = |r: Result<StoredFile, PortError>| matches!(r, Err(PortError::NotFound));
+    assert!(not_found(k.get_file(&manager, &at).await), "no file yet");
+    assert!(matches!(
+        k.delete_file(&manager, &at).await,
+        Err(PortError::NotFound)
+    ));
+    let meta = k
+        .put_file(&manager, &at, "agreement.pdf", PDF.to_vec())
+        .await
+        .expect("a manager uploads");
+
+    // Staff with `view_internal` read the bytes the metadata names.
+    for (who, c) in [("manager", &manager), ("coordinator", &coordinator)] {
+        let f = k
+            .get_file(c, &at)
+            .await
+            .unwrap_or_else(|e| panic!("{who}: {e:?}"));
+        assert_eq!(
+            (f.meta.clone(), f.bytes.as_slice()),
+            (meta.clone(), PDF),
+            "{who}"
+        );
+    }
+    // The field is internal: a remote coordinator reads the partner but not its file. A tutor and another agency
+    // see no partner. All three get the answer of a record that does not exist.
+    for (who, c) in [
+        ("remote coordinator", &remote),
+        ("tutor", &tutor),
+        ("another agency", &other_agency),
+    ] {
+        assert!(
+            not_found(k.get_file(c, &at).await),
+            "ADR 031: the {who} read a file the record's access hides"
+        );
+    }
+    let field = FileAt {
+        field: "name".into(),
+        ..at.clone()
+    };
+    match k.get_file(&manager, &field).await {
+        Err(PortError::Invalid(r)) => assert_eq!(r.code, "field.not_a_file"),
+        other => panic!("{other:?}"),
+    }
+
+    // The bytes are the ones the field's digest names: a row of another digest is not this field's file.
+    let second = k
+        .put_file(&manager, &at, "b.pdf", [PDF, b"2"].concat())
+        .await
+        .expect("replace");
+    let set_sha = |sha: String| {
+        let admin = &admin;
+        async move {
+            let q = "UPDATE files SET sha256 = $2 WHERE record_id = $1";
+            admin.execute(q, &[&id, &sha]).await.expect("sha256");
+        }
+    };
+    set_sha("0".repeat(64)).await;
+    assert!(
+        not_found(k.get_file(&manager, &at).await),
+        "ADR 031: a get returned bytes the field's digest does not name"
+    );
+    set_sha(second.sha256.clone()).await;
+    // A delete is an update: the coordinator reads the file but does not change partners; another agency sees none.
+    assert!(
+        k.delete_file(&coordinator, &at).await.is_err(),
+        "ADR 031: a file deleted without edit"
+    );
+    assert!(matches!(
+        k.delete_file(&other_agency, &at).await,
+        Err(PortError::NotFound)
+    ));
+    let rows = || async {
+        let q = "SELECT count(*) FROM files WHERE record_id = $1";
+        let n: i64 = admin.query_one(q, &[&id]).await.expect("count").get(0);
+        n
+    };
+    assert_eq!(rows().await, 1, "a refused delete leaves the file");
+    k.delete_file(&manager, &at)
+        .await
+        .expect("a manager deletes");
+    assert_eq!(rows().await, 0, "ADR 031: a deleted file kept its bytes");
+    let rec = Records::get(&k, &manager, "partners", RecordId(id))
+        .await
+        .expect("partner");
+    assert!(
+        matches!(rec.get("agreement"), None | Some(Value::Null)),
+        "ADR 031: a deleted file left its metadata: {rec:?}"
+    );
+    assert!(not_found(k.get_file(&manager, &at).await), "deleted");
+    // Each put, replace and delete leaves which file went and which came in the trail (digests, never the bytes).
+    let q = "SELECT inputs::text FROM trail WHERE record_id = $1 AND inputs IS NOT NULL";
+    let mut digests: Vec<serde_json::Value> = admin
+        .query(q, &[&id])
+        .await
+        .expect("trail")
+        .iter()
+        .map(|r| serde_json::from_str(r.get::<_, &str>(0)).expect("json"))
+        .collect();
+    digests.sort_by_key(|d| d.to_string());
+    let mut want = vec![
+        serde_json::json!({ "agreement_to": meta.sha256 }),
+        serde_json::json!({ "agreement_from": meta.sha256, "agreement_to": second.sha256 }),
+        serde_json::json!({ "agreement_from": second.sha256 }),
+    ];
+    want.sort_by_key(|d| d.to_string());
+    let wall = "ADR 031: a file's put, replace or delete left no digest in the trail";
+    assert_eq!(digests, want, "{wall}");
+    // An archived partner keeps its file: no delete (409, as any update in a read-only state).
+    k.put_file(&manager, &at, "c.pdf", PDF.to_vec())
+        .await
+        .expect("put again");
+    let v = version_of(&admin, "partners", id).await;
+    k.command(
+        &manager,
+        "partners",
+        RecordId(id),
+        "archive",
+        Record::new(),
+        at_version(Record::new(), v),
+    )
+    .await
+    .expect("archive");
+    match k.delete_file(&manager, &at).await {
+        Err(PortError::Refused(r)) => assert_eq!(r.code, "lifecycle.read_only"),
+        other => panic!("ADR 031: a file deleted from a read-only record: {other:?}"),
     }
     db.drop_all(&[]).await;
 }

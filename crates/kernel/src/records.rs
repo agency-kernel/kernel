@@ -682,6 +682,8 @@ impl Kernel {
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
         let edit = self.update_residual(s, ctx, t, &fields_all, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
+        // ADR 031 decision 6: a port's file write leaves which file went and which came (digests, never bytes).
+        let digests = port_digests(&cur, &port);
         let rec = self.apply(s, ctx, t, &cur, &fields, &port, &edit).await?;
         // A `ref_covers` reference stays in its target's branch: after the edit right and the write's own reach
         // check, so a unit outside the caller's reach answers like any such write (the refusal rolls it back).
@@ -694,7 +696,7 @@ impl Kernel {
             "update",
             change.0.clone(),
             change.1.clone(),
-            None,
+            digests.as_ref(),
         )
         .await?;
         let ev = automations::WriteEvent {
@@ -855,4 +857,23 @@ impl Records for Kernel {
     async fn dry_run(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Record>> {
         Ok(self.k_dry_run(ctx, writes).await?)
     }
+}
+
+/// The trail inputs of a port's file write: `<field>_from` and `<field>_to`, the digest the field held before and the
+/// one it holds after (a put has no `_from`, a delete no `_to`); `None` when the write sets no file.
+fn port_digests(before: &Record, port: &Record) -> Option<Record> {
+    let sha = |v: Option<&Value>| match v {
+        Some(Value::Json(j)) => j.get("sha256").and_then(|s| s.as_str()).map(str::to_string),
+        _ => None,
+    };
+    let mut out = Record::new();
+    for (k, v) in port {
+        if let Some(d) = sha(before.get(k)) {
+            out.insert(format!("{k}_from"), Value::Text(d));
+        }
+        if let Some(d) = sha(Some(v)) {
+            out.insert(format!("{k}_to"), Value::Text(d));
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
