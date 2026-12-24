@@ -555,3 +555,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 01:30 | `approved/kgap/pcc-pw10/db2fefc345e5` | 1 | landed | in a batch of 5; main is now 91a198873400; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
 | 2026-12-24 01:30 | `approved/kresp/live-inbox-and-resize/947c93779250` | 1 | landed | in a batch of 5; main is now 91a198873400; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
 | 2026-12-24 01:30 | `approved/kform/form-rules-meta/64975226dbcd` | 1 | landed | in a batch of 5; main is now 91a198873400; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
+| 2026-12-24 01:30 | `approved/kgap/files-3b-3/fc8c2949f1db` | 1 | landed | in a batch of 5; main is now 91a198873400; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
