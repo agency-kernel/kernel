@@ -9,6 +9,10 @@
 //!   requester consents to, the address of its text (`terms_url`, `null` while unpublished: no request is taken then,
 //!   `identity.signup_terms_unpublished`), and the id of their own open request (`open_request`, `null` when none). It closes like a request
 //!   (`identity.not_member`) and says nothing else about the agency.
+//! - `POST /v1/sign-up/code` `{"channel": "email" | "sms", "address": "..."}`: sends a 6-digit code to that address
+//!   for the signed-in subject (kernel `identity::codes`; the dispatcher's adapters, capture outside production);
+//!   answers `{}`. `POST /v1/sign-up/code/check` `{"channel", "address", "code"}` answers `{"proof"}`: a one-use proof
+//!   of the address for that sign-in. Both are admitted like the sign-up (client address, subject).
 //! - `POST /v1/signups/{id}/approve`: a coordinator approves an open request for a person of their reach
 //!   (`{"actor_id": "<uuid>"}`); the requester signs in as that person from then on. The pack's approving command is
 //!   module-only, so the generic command route never runs it without the link.
@@ -26,6 +30,8 @@ use crate::{Problem, Shared, ctx};
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/sign-up", post(sign_up).get(status))
+        .route("/v1/sign-up/code", post(code))
+        .route("/v1/sign-up/code/check", post(code_check))
         .route("/v1/signups/{id}/approve", post(approve))
 }
 
@@ -60,6 +66,51 @@ async fn status(State(s): State<Shared>, h: HeaderMap) -> Result<Json<J>, Proble
         "terms_url": st.terms_url,
         "open_request": st.open_request,
     })))
+}
+
+fn text<'j>(body: &'j J, field: &str) -> Result<&'j str, Problem> {
+    body.get(field).and_then(J::as_str).ok_or_else(|| {
+        Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", field),
+        ))
+    })
+}
+
+fn oidc(s: &Shared) -> Result<&crate::auth::SignIn, Problem> {
+    match &s.auth {
+        Auth::Oidc(sign_in) => Ok(sign_in),
+        _ => Err(Problem(PortError::Unavailable(Reason::new(
+            "auth.idp_unavailable",
+        )))),
+    }
+}
+
+async fn code(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Json(body): Json<J>,
+) -> Result<Json<J>, Problem> {
+    let sign_in = oidc(&s)?;
+    let (channel, address) = (text(&body, "channel")?, text(&body, "address")?);
+    sign_in
+        .signup_code(&s.dispatcher()?, &h, channel, address)
+        .await?;
+    Ok(Json(json!({})))
+}
+
+async fn code_check(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Json(body): Json<J>,
+) -> Result<Json<J>, Problem> {
+    let sign_in = oidc(&s)?;
+    let args = (
+        text(&body, "channel")?,
+        text(&body, "address")?,
+        text(&body, "code")?,
+    );
+    let proof = sign_in.signup_code_check(&s.kernel, &h, args).await?;
+    Ok(Json(json!({ "proof": proof })))
 }
 
 async fn approve(

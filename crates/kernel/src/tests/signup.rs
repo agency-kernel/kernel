@@ -526,6 +526,40 @@ async fn a_pack_whose_requests_members_could_file_or_edit_does_not_load() {
             .is_some_and(|e| e.contains("the sign-up table: update.fields")),
         "the accepted terms version is kept from updates: {terms:?}"
     );
+    // The code's message carries the code only, as text (`identity::codes`).
+    for (vars, why) in [
+        (vec![], "no code's template"),
+        (
+            vec![
+                ("code", manifest::VarType::Text),
+                ("name", manifest::VarType::Text),
+            ],
+            "a code's template with more",
+        ),
+    ] {
+        let mut m = manifest::tutoring().clone();
+        let t = m
+            .messaging
+            .templates
+            .iter_mut()
+            .find(|t| t.key == "message.identity.code")
+            .unwrap();
+        if vars.is_empty() {
+            t.key = "message.signup.other".into();
+        } else {
+            t.variables = vars.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        }
+        let e = db
+            .kernel_for(Arc::new(StaticDirectory::default()), NOW, &m)
+            .roles_from_tenant_data()
+            .err()
+            .map(|e| e.to_string());
+        assert!(
+            e.as_deref()
+                .is_some_and(|e| e.contains("message.identity.code")),
+            "a pack with {why} does not load: {e:?}"
+        );
+    }
 }
 
 #[tokio::test]

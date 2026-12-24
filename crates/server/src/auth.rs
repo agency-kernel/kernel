@@ -493,6 +493,42 @@ impl SignIn {
         .inspect_err(|e| (self.log)(&refusal_log(e)))
     }
 
+    /// Sends a sign-up code to `address` on `channel` (`email`, `sms`) for the signed-in subject, through the
+    /// dispatcher's channel adapters (kernel `identity::codes`). Admitted and logged like a sign-up.
+    pub async fn signup_code(
+        &self,
+        dispatcher: &kernel::Dispatcher,
+        h: &HeaderMap,
+        channel: &str,
+        address: &str,
+    ) -> Result<(), PortError> {
+        async {
+            let (tenant, _, id) = self.admitted(h).await?;
+            dispatcher
+                .send_signup_code(tenant, (&id.issuer, &id.subject), channel, address)
+                .await
+        }
+        .await
+        .inspect_err(|e| (self.log)(&refusal_log(e)))
+    }
+
+    /// Checks a sign-up code the signed-in subject got; returns the one-use proof of the address.
+    pub async fn signup_code_check(
+        &self,
+        kernel: &Kernel,
+        h: &HeaderMap,
+        (channel, address, code): (&str, &str, &str),
+    ) -> Result<String, PortError> {
+        async {
+            let (tenant, _, id) = self.admitted(h).await?;
+            Ok(kernel
+                .check_signup_code(tenant, (&id.issuer, &id.subject), channel, address, code)
+                .await?)
+        }
+        .await
+        .inspect_err(|e| (self.log)(&refusal_log(e)))
+    }
+
     /// The cheap checks of a caller who is nobody in the tenant yet, in order: the client address's attempts, the
     /// tenant, the token, the subject's attempts. Returns the tenant, the verified token and its identity.
     async fn admitted<'h>(

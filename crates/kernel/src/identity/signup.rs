@@ -105,6 +105,19 @@ impl Kernel {
             }
         }
         self.accept_command(t)?;
+        // The code's message (`identity::codes`): the variable `code`, as text, and nothing else.
+        let template = self
+            .config
+            .as_ref()
+            .and_then(|c| c.messaging.templates.get(super::CODE_TEMPLATE));
+        if !template.is_some_and(|tp| {
+            tp.variables.len() == 1 && tp.variables.get("code") == Some(&manifest::VarType::Text)
+        }) {
+            return Err(bad(&format!(
+                "the template {} must declare one variable, `code: text`",
+                super::CODE_TEMPLATE
+            )));
+        }
         Ok(())
     }
 

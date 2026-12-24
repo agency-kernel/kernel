@@ -188,6 +188,10 @@ routes:
   # The sign-up screen's read (k-signup-screen): the agency's terms version and the caller's own open request, with
   # the same caller and limits as the request; it closes like one and says nothing else about the agency.
   - { method: GET, path: "/v1/sign-up", action: view, entity: signup, kind: detail }
+  # Sign-up codes (kernel `identity::codes`): the same token and `X-Tenant`; a code to an email address or a phone
+  # number, then its check, which gives the one-use proof a sign-up takes for an address the provider did not verify.
+  - { method: POST, path: "/v1/sign-up/code", action: create, entity: signup, kind: create }
+  - { method: POST, path: "/v1/sign-up/code/check", action: create, entity: signup, kind: create }
   - { method: POST, path: "/v1/signups/{id}/approve", command: approve, entity: signup, kind: command, probe_body: { actor_id: "00000000-0000-4000-8000-000000000000" } }
   # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
   # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each

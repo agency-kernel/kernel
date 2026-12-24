@@ -325,6 +325,33 @@ mutations:
     fails_with: "a wrong code counts"
     needs: [db]
 
+  - id: kid-code-send-route
+    rule: kid-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "            (Route::Adapter, Some(a)) => a.clone(),\n            _ => self.capture.clone(),"
+    replace: "            (_, Some(a)) => a.clone(),\n            _ => self.capture.clone(),"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_goes_out_once_by_the_environment_rule_and_never_through_the_outbox
+    fails_with: "the adapter only where the environment rule sends, capture elsewhere"
+    needs: [db]
+
+  - id: kid-code-template-known
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "if !template.is_some_and(|tp| {"
+    replace: "if false && !template.is_some_and(|tp| {"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_pack_whose_requests_members_could_file_or_edit_does_not_load
+    fails_with: "does not load"
+    needs: [db]
+
+  - id: kid-code-edge-sign-in
+    rule: kid-1
+    file: crates/server/src/auth.rs
+    search: ".check_signup_code(tenant, (&id.issuer, &id.subject), channel, address, code)"
+    replace: ".check_signup_code(tenant, (&id.issuer, \"someone-else\"), channel, address, code)"
+    run: cargo test -p server --all-features --test signin a_signed_in_person_gets_a_code_and_checks_it_over_http
+    fails_with: "the sign-in's own check answers a proof"
+    needs: [db]
+
   - id: kid-code-send-lock
     rule: kid-1
     file: crates/kernel/src/identity/codes.rs

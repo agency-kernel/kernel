@@ -567,6 +567,7 @@ option.session_feedback.appreciation.presentation: "Les explications"
 option.session_feedback.appreciation.other: "Autre chose"
 message.report.section_overdue: "Votre partie de compte rendu était attendue le {due_at} : merci de la rédiger et de la remettre"
 message.report.daily_digest: "Le résumé des comptes rendus du jour pour vos sites est prêt"
+message.identity.code: "Votre code d'inscription est {code}. Il expire bientôt ; ne le partagez jamais."
 automation.report_section_overdue: "Rappel de partie de compte rendu en retard"
 automation.staff_report_digest: "Résumé quotidien des comptes rendus pour l'équipe du site"
 # ---- service reports (back office lane KD6, D15) ----

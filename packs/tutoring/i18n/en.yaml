@@ -599,6 +599,7 @@ option.session_feedback.appreciation.presentation: "The explanations"
 option.session_feedback.appreciation.other: "Something else"
 message.report.section_overdue: "Your report section was due on {due_at}: please write it and hand it in"
 message.report.daily_digest: "Today's report summary for your sites is ready"
+message.identity.code: "Your sign-up code is {code}. It expires soon; never share it."
 automation.report_section_overdue: "Overdue report section reminder"
 automation.staff_report_digest: "Daily report summary for site staff"
 # ---- reference data (back office lane KD2: ref_item, programme) ----

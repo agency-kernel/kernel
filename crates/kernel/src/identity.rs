@@ -32,6 +32,7 @@ use crate::{Kernel, KernelError, db, query, text_of};
 mod codes;
 mod signup;
 
+pub(crate) use codes::CODE_TEMPLATE;
 pub use codes::IssuedCode;
 use manifest::SYSTEM_ROLE_PREFIX;
 pub use signup::SignupStatus;
