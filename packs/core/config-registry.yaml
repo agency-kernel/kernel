@@ -1292,6 +1292,45 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.surname_mixed
+  # Whose name a record shows to the people it names (`shown_to`, ADR 004), only ever on a record they may open.
+  # Days after a session or a pair ends that its tutor still reads the pupil's name on it: -1 no limit, 0 hidden at
+  # the end. The session's participant list is not covered (`participation.party_label`).
+  - key: names.provider_past_days
+    owner: kernel
+    type: int
+    default: -1
+    min: -1
+    max: 3650
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.names.provider_past_days
+  # Whose names the referent of a pair reads on it.
+  - key: names.supervisor_sees
+    owner: kernel
+    type: text_list
+    default: [beneficiary, provider]
+    allowed: [beneficiary, provider]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.names.supervisor_sees
+  # Whose names a substitute reads on the session they take over, and from how many hours before it starts.
+  - key: names.substitute_sees
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [beneficiary, provider]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.names.substitute_sees
+  - key: names.substitute_window_hours
+    owner: kernel
+    type: int
+    default: 24
+    min: 0
+    max: 24
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.names.substitute_window_hours
   # The agency's own measures (ADR 025), beside the pack's: the entries of a pack's metrics.yaml, named by `labels` (a
   # text per language, English at least). Each reads only what its entity's list offers, under each reader's own access.
   - key: metrics.own

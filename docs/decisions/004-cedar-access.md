@@ -178,8 +178,15 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
     they are: they choose the people on the record, so they could read anyone's name by naming themselves beside them.
     A coordinator who is also a tutor therefore keeps their own view of people, as before.
     The tutoring pack uses it on sessions and pairs: the pupil and their guardians read the tutor's name, the tutor
-    reads the pupil's, past sessions and ended pairs included. A substitute, a pair's referent and a coordinator whose
-    scope the person is out of gain nothing. Messages follow the same labels.
+    reads the pupil's. A coordinator whose scope the person is out of gains nothing. Messages follow the same labels.
+    An entry may depend on the agency's settings: `setting: { key, value }` (only while the list holds the value),
+    `from: { field, key }` (from so many hours before a time of the record) and `until: { field, key }` (until so many
+    days after one). The tutoring pack's four, each with the default of today's screens: `names.provider_past_days` (-1:
+    past sessions and ended pairs keep the pupil's name), `names.supervisor_sees` (both names, on the pairs they are
+    named on), `names.substitute_sees` (none) and `names.substitute_window_hours` (24). None opens a record: a referent
+    reads no session, and a substitute has the session from 24 hours before it starts until it ends.
+    They decide the labels of the session and the pair only. A session's participant list (`participation.party_label`,
+    `read: kernel`) still names the pupil to its tutor after the end, whatever `names.provider_past_days` says.
     Left as it was: whoever creates a session or a pair may still name a person they do not see on it.
 
 ## How it is enforced or revisited

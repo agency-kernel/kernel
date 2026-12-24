@@ -9,7 +9,7 @@ use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, Value};
 use manifest::Manifest;
 use uuid::Uuid;
 
-use super::commands::pack_with;
+use super::commands;
 use crate::testkit::{ContactPoint, OutboxEntry, TestDb};
 use crate::{Automations, Dispatcher, Kernel};
 
@@ -25,6 +25,16 @@ impl Clock for Fixed {
 
 fn noon() -> DateTime<Utc> {
     NOON.parse().unwrap()
+}
+
+/// The pack with `edits`, where a new session is announced by the test's own steps only.
+pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
+    const PLANNED: &str =
+        "when: \"record.kind == 'tutorial' && record.status == 'planned' && record.series_id";
+    let quiet = PLANNED.replace("'planned'", "'archived'");
+    let mut all = vec![("packs/tutoring/automations.yaml", PLANNED, quiet.as_str())];
+    all.extend(edits);
+    commands::pack_with(&all)
 }
 
 /// The tutoring pack with one more automation: a new session tells `recipients`.
@@ -597,6 +607,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             let entity = auto.trigger.entity();
             let to = n.to.as_deref().unwrap_or_default();
             let (id, mut people) = match (entity, to) {
+                ("occurrence", "") if auto.id == "session_planned" => {
+                    (s.id, vec![s.beneficiary, guardian, s.provider])
+                }
                 ("occurrence", "beneficiary_id") => (s.id, vec![s.beneficiary]),
                 ("occurrence", "provider_id") => (s.id, vec![s.provider]),
                 ("engagement", "beneficiary_id") => (pair, vec![s.beneficiary]),

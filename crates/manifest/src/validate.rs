@@ -2423,6 +2423,30 @@ fn lookups(
             if people != Some(&k.entity) {
                 return Err(bad("shown_to is for a person's name only"));
             }
+            if let Some(l) = &s.setting {
+                let listed =
+                    |d: &KeyDecl| d.ty == KeyType::TextList && d.allowed.contains(&l.value);
+                if !m.key(&l.key).is_some_and(listed) {
+                    return Err(bad(&format!(
+                        "shown_to {who}: {} is no list setting that may hold {}",
+                        l.key, l.value
+                    )));
+                }
+            }
+            for e in s.from.iter().chain(&s.until) {
+                let time = b
+                    .field(&e.field)
+                    .is_some_and(|fd| fd.ty == FieldType::Timestamp);
+                if !time || internal(b, &e.field) {
+                    return Err(bad(&format!(
+                        "shown_to {who}: {} is not a visible time of {}",
+                        e.field, b.entity
+                    )));
+                }
+                if !m.key(&e.key).is_some_and(|d| d.ty == KeyType::Int) {
+                    return Err(bad(&format!("shown_to {who}: {} is no int setting", e.key)));
+                }
+            }
         }
         if let Some(how) = wide {
             let summary = x.access.as_ref().map(|a| &a.summary);

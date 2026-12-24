@@ -382,3 +382,22 @@ automations:
           template: message.report.write_now
           purpose: session_updates
           payload: { title: title }
+  # One session planned ahead on its own: the pupil, their guardians and the tutor are told once each. The sessions a
+  # series generates say nothing one by one, nor does a joint session (its children's people hear about their own).
+  - id: session_planned
+    version: 1
+    label: automation.session_planned
+    run_as: reminders
+    trigger: { record_created: { entity: occurrence } }
+    when: "record.kind == 'tutorial' && record.status == 'planned' && record.series_id == null && record.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }, { field: provider_id }]
+          channel: in_app
+          template: message.occurrence.scheduled
+          purpose: session_updates
+          payload: { starts_at: starts_at, ends_at: ends_at }
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label

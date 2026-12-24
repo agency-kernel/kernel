@@ -52,3 +52,7 @@ templates:
     variables: {}
     variants:
       - { id: default, text: message.report.daily_digest }
+  - key: message.occurrence.scheduled
+    variables: { pupil_name: text, tutor_name: text, starts_at: time, ends_at: time }
+    variants:
+      - { id: default, text: message.occurrence.scheduled }

@@ -1,6 +1,7 @@
 //! The tenant-bound query builder. Every statement it builds starts its parameters with the tenant (`$1`) and its
 //! `WHERE` (or `VALUES`) with `<tenant_column> = $1`, taken from table metadata. Field names come from the catalog
 //! only; values are always bound. There is no way to build a tenant-table statement without the predicate.
+use chrono::{DateTime, Utc};
 use kernel_api::{Dir, ListQuery, Op, Reason, Record, TenantId, Value};
 use uuid::Uuid;
 
@@ -481,10 +482,38 @@ pub(crate) struct Lookup<'a> {
     /// The value's type (`LookupCol::ty`): the field's own, or text for the display and an instant.
     pub ty: SqlType,
     pub view: Residual,
-    /// Shown whatever the view where one of these columns of the listed row holds one of its ids (`shown_to`).
-    pub named: Vec<(&'static str, Vec<Uuid>)>,
+    /// Shown whatever the view on the listed rows that name the reader (`shown_to`).
+    pub named: Vec<Named>,
     /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
     pub list: bool,
+}
+
+/// The listed rows whose `column` holds one of `ids`, at or before the instant of `from` and after that of `until` (a
+/// null time is after every instant).
+pub(crate) struct Named {
+    pub column: &'static str,
+    pub ids: Vec<Uuid>,
+    pub from: Option<(&'static str, DateTime<Utc>)>,
+    pub until: Option<(&'static str, DateTime<Utc>)>,
+}
+
+impl Named {
+    fn sql(&self, t: &Table, b: &mut Binder) -> Result<String, KernelError> {
+        let col = |c: &str| match t.column(c) {
+            Some(x) => Ok(format!("{}.{}", t.name, x.name)),
+            None => Err(KernelError::Config(format!("shown_to: {}.{c}", t.name))),
+        };
+        let ids = b.bind(Param::UuidArray(self.ids.clone()));
+        let mut all = vec![format!("{} = ANY({ids})", col(self.column)?)];
+        if let Some((c, at)) = &self.from {
+            all.push(format!("{} <= {}", col(c)?, b.bind(Param::Time(*at))));
+        }
+        if let Some((c, at)) = &self.until {
+            let (c, at) = (col(c)?, b.bind(Param::Time(*at)));
+            all.push(format!("({c} IS NULL OR {c} > {at})"));
+        }
+        Ok(format!("({})", all.join(" AND ")))
+    }
 }
 
 /// `(SELECT <display> FROM rel AS _lk WHERE _lk.tenant_id = $1 AND _lk.by = outer.on AND (view) ORDER BY _lk.id
@@ -507,10 +536,8 @@ pub(crate) fn lookup_expr(
                 c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
                 any.push(format!("({})", render(r, b)?));
             }
-            for (col, ids) in &c.named {
-                let col = outer.column(col).ok_or_else(|| cfg(col))?.name;
-                let ids = b.bind(Param::UuidArray(ids.clone()));
-                any.push(format!("{}.{col} = ANY({ids})", outer.name));
+            for n in &c.named {
+                any.push(n.sql(outer, b)?);
             }
             format!(" AND ({})", any.join(" OR "))
         }

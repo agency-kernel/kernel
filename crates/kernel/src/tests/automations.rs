@@ -66,6 +66,12 @@ fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
         .iter()
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect();
+    // These tests count the jobs of the engine: the message each planned session sends is left out (its own test is
+    // `message_names`), the last automation of the file.
+    let autos = owned.iter_mut().find(|(p, _)| p == AUTO).unwrap();
+    let planned = autos.1.find("  - id: session_planned\n").unwrap();
+    assert_eq!(autos.1[planned..].matches("  - id: ").count(), 1);
+    autos.1.truncate(planned);
     for (path, from, to) in edits {
         let f = owned.iter_mut().find(|(p, _)| p == path).unwrap();
         assert!(f.1.contains(from), "{path} does not contain {from:?}");
@@ -120,7 +126,7 @@ struct W {
 }
 
 async fn world() -> Option<W> {
-    world_on(manifest::tutoring()).await
+    world_on(pack_with(&[])).await
 }
 
 async fn world_on(m: &'static Manifest) -> Option<W> {

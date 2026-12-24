@@ -6,8 +6,8 @@ mutations:
   - id: kmsg-shown-to-named-only
     rule: kmsg-shown-1
     file: crates/kernel/src/query.rs
-    search: "any.push(format!(\"{}.{col} = ANY({ids})\", outer.name));"
-    replace: "any.push(format!(\"({}.{col} = ANY({ids}) OR TRUE)\", outer.name));"
+    search: "any.push(n.sql(outer, b)?);"
+    replace: "any.push(format!(\"({} OR TRUE)\", n.sql(outer, b)?));"
     run: cargo test -p kernel --all-features --lib tests::shown_names::a_record_names_its_people_to_each_other_and_to_nobody_else
     fails_with: "a substitute on occurrences"
     needs: [db]
@@ -54,4 +54,57 @@ mutations:
     replace: "false if true => vec![ctx.actor.0],"
     run: cargo test -p kernel --all-features --lib tests::shown_names::naming_oneself_on_a_record_shows_no_name
     fails_with: "a referent named as the tutor on"
+    needs: [db]
+
+  - id: kmsg-shown-setting-list
+    rule: kmsg-shown-4
+    file: crates/kernel/src/browse.rs
+    search: "if !on {"
+    replace: "if !on && false {"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::an_agency_s_settings_decide_who_reads_a_name
+    fails_with: "a referent with \\[\"beneficiary\"\\]"
+    needs: [db]
+
+  - id: kmsg-shown-until
+    rule: kmsg-shown-4
+    file: crates/kernel/src/query.rs
+    search: "all.push(format!(\"({c} IS NULL OR {c} > {at})\"));"
+    replace: "all.push(format!(\"({c} IS NULL OR {c} > {at} OR TRUE)\"));"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::an_agency_s_settings_decide_who_reads_a_name
+    fails_with: "0 days after, occurrences"
+    needs: [db]
+
+  - id: kmsg-shown-no-end-yet
+    rule: kmsg-shown-4
+    file: crates/kernel/src/query.rs
+    search: "({c} IS NULL OR {c} > {at})"
+    replace: "({c} > {at})"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::an_agency_s_settings_decide_who_reads_a_name
+    fails_with: "a pair with no end yet"
+    needs: [db]
+
+  - id: kmsg-shown-edge-internal
+    rule: kmsg-shown-2
+    file: crates/manifest/src/validate.rs
+    search: "if !time || internal(b, &e.field) {"
+    replace: "if !time {"
+    run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup shown until a masked time"
+
+  - id: kmsg-shown-no-limit
+    rule: kmsg-shown-4
+    file: crates/kernel/src/browse.rs
+    search: "n if n < 0 => None,"
+    replace: "n if n < -1 => None,"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::an_agency_s_settings_decide_who_reads_a_name
+    fails_with: "-1 days after, occurrences"
+    needs: [db]
+
+  - id: kmsg-shown-from
+    rule: kmsg-shown-4
+    file: crates/kernel/src/browse.rs
+    search: "now + TimeDelta::hours(number(key).await?)"
+    replace: "now + TimeDelta::hours(24.max(number(key).await?))"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::an_agency_s_settings_decide_who_reads_a_name
+    fails_with: "a substitute with \\[\"beneficiary\", \"provider\"\\], 4 h"
     needs: [db]

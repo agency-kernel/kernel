@@ -297,6 +297,9 @@ async fn cancelled_session(w: &W) -> (Uuid, Uuid, Uuid, Uuid, Uuid, Uuid) {
     .await;
     let j = w.ok("/test/timers/run", Some(json!({}))).await;
     assert_eq!(j["jobs"]["dead"], json!(0), "no dead job: {j}");
+    // Without the announcements of the two sessions, each person's only message is the cancellation.
+    w.db.exec("DELETE FROM deliveries WHERE template = 'message.occurrence.scheduled'")
+        .await;
     (tutor1, tutor2, parent, child, s1, s2)
 }
 

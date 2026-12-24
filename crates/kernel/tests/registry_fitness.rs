@@ -130,6 +130,15 @@ fn config_keys_are_declared_and_consumed() {
         .flatten()
         .map(String::as_str)
         .collect();
+    // Named by a lookup's `shown_to`, read by the kernel when the record is read.
+    let named_keys: BTreeSet<&str> = (m.blueprints.iter())
+        .flat_map(|b| &b.read_model.lookups)
+        .flat_map(|l| &l.shown_to)
+        .flat_map(|w| {
+            let edges = w.from.iter().chain(&w.until).map(|e| e.key.as_str());
+            edges.chain(w.setting.iter().map(|l| l.key.as_str()))
+        })
+        .collect();
     // Named by a `create` cascade: the spans it makes one record of each for.
     let span_keys: BTreeSet<&str> = m
         .blueprints
@@ -161,6 +170,7 @@ fn config_keys_are_declared_and_consumed() {
             let via_stamp =
                 stamp_keys.contains(k.key.as_str()) && src.contains("&t.create_from_settings");
             let via_shorten = shorten_keys.contains(k.key.as_str()) && src.contains("&sh.values");
+            let via_named = named_keys.contains(k.key.as_str()) && src.contains("&c.until");
             let via_spans = span_keys.contains(k.key.as_str()) && src.contains("&x.setting");
             let via_roles = role_keys.contains(k.key.as_str()) && src.contains("&t.set_by");
             assert!(
@@ -171,6 +181,7 @@ fn config_keys_are_declared_and_consumed() {
                     || via_rule
                     || via_shorten
                     || via_stamp
+                    || via_named
                     || via_spans
                     || via_roles,
                 "{} is declared with consumer {consumer}, which never reads it",

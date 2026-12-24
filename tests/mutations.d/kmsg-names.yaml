@@ -1,4 +1,4 @@
-# Mutation checks of lane K-MSG: names in messages (`crates/kernel/src/messaging/names.rs`). Format and rules:
+# Mutation checks of lane K-MSG: names in messages and who the session messages tell. Format and rules:
 # tests/mutations.d/README.md.
 format: mutations/1
 mutations:
@@ -36,3 +36,21 @@ mutations:
     replace: "(of == person || true).then_some(name)"
     run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
     fails_with: "names title: site_label is no label of occurrence that names a person"
+
+  - id: kmsg-planned-not-series
+    rule: kmsg-planned-1
+    file: packs/tutoring/automations.yaml
+    search: "record.series_id == null && record.starts_at > now"
+    replace: "record.starts_at > now"
+    run: cargo test -p kernel --all-features --lib tests::message_names::a_planned_session_tells_the_pupil_the_family_and_the_tutor
+    fails_with: "one of a series was announced"
+    needs: [db]
+
+  - id: kmsg-planned-family
+    rule: kmsg-planned-1
+    file: packs/tutoring/automations.yaml
+    search: "recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }, { field: provider_id }]"
+    replace: "recipients: [{ field: beneficiary_id }, { field: provider_id }]"
+    run: cargo test -p kernel --all-features --lib tests::message_names::a_planned_session_tells_the_pupil_the_family_and_the_tutor
+    fails_with: "who hears of a planned session"
+    needs: [db]
