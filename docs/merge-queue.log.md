@@ -624,3 +624,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 17:43 | `approved/bo-tenant-create-13/0a52134d844e` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
 | 2026-12-24 17:43 | `approved/kvid/k-call-controls-page/af542f2a497d` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
 | 2026-12-24 17:43 | `approved/boui/console-draft-publish/29d4ce32bbb2` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
+| 2026-12-24 17:43 | `approved/krpt/employer-directory/0cae549183cb` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
