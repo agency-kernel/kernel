@@ -85,6 +85,8 @@ export type RecordContract = {
   self_update: string[];
   /** Blueprint commands: the fields each sets and its declared inputs (what a command form may lay out). */
   commands: Record<string, { fields: string[]; inputs: string[] }>;
+  /** Fields whose visibility a form rule decides (ADR 033): a form's own `show_if` on one is refused. */
+  ruled: string[];
   states: string[];
   status_field: string | null;
   list: { search: string[]; filter: string[]; sort: string[] };
@@ -118,6 +120,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         update: b.update?.fields ?? null,
         self_update: b.access?.self_update?.fields ?? [],
         commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name) }])),
+        ruled: (b.form_rules ?? []).flatMap((r: any) => (r.visible === undefined ? [] : (r.fields ?? []))),
         states: (b.lifecycle?.states ?? []).map((st: any) => st.id),
         status_field: b.lifecycle?.field ?? null,
         list: { search: b.list?.search ?? [], filter: b.list?.filter ?? [], sort: b.list?.sort ?? [] },

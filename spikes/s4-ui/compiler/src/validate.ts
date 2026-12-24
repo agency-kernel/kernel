@@ -546,6 +546,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
                 const name = fieldOf(fl);
                 const fm = rc.fields[name];
                 if (!fm) continue;
+                // the server decides when this field shows (ADR 033): a second condition here could only disagree with it
+                if (typeof fl === 'object' && fl.show_if !== undefined && rc.ruled.includes(name)) out.push({ code: 'ui.form.show_if_on_ruled_field', params: { node: where, field: name } });
                 if (writable && !writable.includes(name)) out.push({ code: 'ui.form.field_not_writable', params: { node: where, field: name, mode: props.mode } });
                 const picker = typeof fl === 'object' ? fl.picker : undefined;
                 if (fm.ref && !picker && props.mode !== 'filter') out.push({ code: 'ui.form.ref_needs_picker', params: { node: where, field: name } });

@@ -11,6 +11,8 @@ import { narrowArgs, withControls } from './filters.ts';
 import { idleEntries } from './drawers.ts';
 import { useLiveDoc } from './overlay-live.ts';
 
+export { useFormRules } from './form-rules-hook.ts';
+
 /** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
 export function resolveScheme(scheme: string, prefersDark: boolean): string {
   return scheme === 'auto' ? (prefersDark ? 'dark' : 'light') : scheme;

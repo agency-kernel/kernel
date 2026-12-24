@@ -57,6 +57,15 @@ test('the native form shows the hint under the field, in the reader\'s words, be
   assert.ok(!textOf(view(['remote'])).includes('letters are kept'));
 });
 
+test('a mode a form rule hides is not sent on a create: the hint reads its default (ADR 033)', () => {
+  const one = field({ ...rule, when: {}, by: 'mode', by_default: 'in_person' });
+  const node = { id: 'n1', block: 'form@2', props: { entity: 'individual', mode: 'create', command: 'individual.create', layout: [{ fields: ['last_name', 'mode'] }] } };
+  const view = (visible: boolean) =>
+    textOf(html(h(FormView, { node, ctx: recordsCtx(), meta: { entity: 'individual', label: '', fields: [one], states: [], commands: {} }, values: { mode: 'remote', last_name: 'Durand' }, labels: {}, outcome: null, rules: { mode: { visible, required: false, read_only: false } }, touched: new Set<string>(), afterSubmit: false, state: 'idle', enabled: true, change() {}, submit() {} } as any)));
+  assert.ok(view(false).includes('letters are kept'), 'FORM UI HINT: a value the form does not send decided the hint');
+  assert.ok(!view(true).includes('letters are kept'));
+});
+
 test('both core languages word the two hints', () => {
   for (const lang of ['en', 'fr']) {
     const t = parse(readFileSync(join(import.meta.dirname, '../../fixtures/core', `i18n.${lang}.yaml`), 'utf8'));

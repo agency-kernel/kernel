@@ -362,3 +362,120 @@ mutations:
     run: cargo test -p server --all-features --test form_rules
     fails_with: "FORM META INTERNAL"
     needs: [db]
+  # The renderer decides every shared case as the server does; an error counts as true.
+  - id: kform-ui-error-counts-true
+    rule: ADR-033-11
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "  } catch {\n    return true;"
+    replace: "  } catch {\n    return false;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM CASES UI: the renderer decides a shared case differently"
+  # A field follows a hidden one as the write leaves it, not as it was typed.
+  - id: kform-ui-chain
+    rule: ADR-033-5
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "    rec = { ...base, ...Object"
+    replace: "    rec = { ...base }; void { ...base, ...Object"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI CHAIN: a field followed a value the write clears"
+  # A hidden field is not sent.
+  - id: kform-ui-hidden-not-sent
+    rule: ADR-033-12
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "sent: shown ? !locked.has(f.name) : f.form!.when_hidden === 'refuse',"
+    replace: "sent: !locked.has(f.name),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI SENT: a hidden field was sent"
+  # A field that has to be emptied first stays on screen.
+  - id: kform-ui-refuse-stays
+    rule: ADR-033-5
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "visible: shown || (f.form!.when_hidden === 'refuse' && filled(given[f.name])),"
+    replace: "visible: shown,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI REFUSE: nobody can empty a field they do not see"
+  # A create reads the defaults the write stores.
+  - id: kform-ui-create-default
+    rule: ADR-033-12
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "const base = ctx.create ?"
+    replace: "const base = false ?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI DEFAULT: the write stores the default"
+  # A related record that could not be read decides nothing.
+  - id: kform-ui-related-unknown
+    rule: ADR-033-12
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "unknown.some((r) => r.test(expr)) ? open :"
+    replace: "false ? open :"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI UNKNOWN: a field was asked for or locked on a guess"
+  # A form's own show_if never contradicts a rule of the server.
+  - id: kform-ui-one-condition
+    rule: ADR-033-12
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "fl.show_if !== undefined && rc.ruled.includes(name)"
+    replace: "false"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI TWO CONDITIONS: a form may contradict the server"
+  # The hint about a shortened text reads a value the form does not send.
+  - id: kform-ui-hint-undrawn
+    rule: ADR-033-12
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "shortenHint(m, drawn, stored, undrawn(all, hidden, rules))"
+    replace: "shortenHint(m, drawn, stored, hidden)"
+    run: node --import tsx --test test/unit/form-shorten.test.ts
+    fails_with: "FORM UI HINT"
+    dir: spikes/s4-ui
+  # A value typed before its field locked is not sent: the server would refuse the whole save.
+  - id: kform-ui-locked-sent
+    rule: ADR-033-6
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "sent: shown ? !locked.has(f.name) :"
+    replace: "sent: shown ? true :"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI LOCKED: a value typed before the lock was sent"
+  # Other conditions read a locked field as stored.
+  - id: kform-ui-locked-read
+    rule: ADR-033-6
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "filter((f) => locked.has(f.name) || (hidden"
+    replace: "filter((f) => (hidden"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI LOCKED READ: a condition followed a value the write does not carry"
+  # Typing never locks the field typed in.
+  - id: kform-ui-locked-itself
+    rule: ADR-033-6
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "env({ ...rec, [f.name]: kept[f.name] })"
+    replace: "env(rec)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI LOCKED ITSELF: typing locked the field"
+  # A locked field shows what is stored, on both renderers.
+  - id: kform-ui-locked-drawn
+    rule: ADR-033-6
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "<Input m={m} f={f} id={id} value={drawn[n]} err"
+    replace: "<Input m={m} f={f} id={id} value={values[n]} err"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-rules -g "form rules web: a value typed"'
+    fails_with: "FORM UI web: a locked field shows a value that is not saved"
+  # As above, on native.
+  - id: kform-ui-locked-drawn-native
+    rule: ADR-033-6
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "label={label} value={drawn[n]} err"
+    replace: "label={label} value={values[n]} err"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-rules -g "form rules native: a value typed"'
+    fails_with: "FORM UI native: a locked field shows a value that is not saved"
