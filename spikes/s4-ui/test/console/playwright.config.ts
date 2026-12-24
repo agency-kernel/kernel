@@ -6,6 +6,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.ts',
+  // live/: the same console against the real API (live.config.ts), not this suite
+  testIgnore: 'live/**',
   outputDir: '../../out/console-test-results',
   reporter: [['list']],
   workers: 4,

@@ -1,0 +1,21 @@
+{
+  "tenants": [
+    {
+      "key": "console-agency",
+      "org": [["net", null, "Network"], ["north", "net", "North site"]],
+      "members": [
+        { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"] },
+        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "tutor", "role": "tutor", "unit": "north" }
+      ],
+      "records": {},
+      "steps": [
+        { "as": "admin", "method": "PUT", "path": "/v1/settings/draft", "body": { "base_version": 0, "changes": { "tenant.week_starts_on": "sunday" } } },
+        { "as": "admin", "method": "POST", "path": "/v1/settings/draft/publish", "body": { "reason": "Weeks start on Sunday" } },
+        { "as": "admin", "method": "PUT", "path": "/v1/settings/draft", "body": { "base_version": 1, "changes": { "tenant.week_starts_on": "saturday" } } },
+        { "as": "admin", "method": "POST", "path": "/v1/settings/draft/publish", "body": { "reason": "Weekend classes" } },
+        { "as": "admin", "method": "PATCH", "path": "/v1/settings", "body": { "version": 2, "values": { "tenant.week_starts_on": "monday" } } }
+      ]
+    }
+  ]
+}

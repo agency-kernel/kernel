@@ -7,6 +7,7 @@ import type { MessagesConfig } from './messages';
 import type { ModulesConfig } from './modules';
 import { zonedTime, type Versions } from './publish';
 import type { Explain } from './settings';
+import { failed } from './state';
 import type { TenantList } from './tenants';
 
 export type OverviewSources = {
@@ -57,7 +58,7 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
           {edit.connected ? (
             <p data-pending={pending}>{pending ? t('overview.pending', { n: pending }) : t('overview.pending_none')}</p>
           ) : (
-            <p className="muted">{t('overview.not_connected', { endpoint: DRAFT_ENDPOINT })}</p>
+            <p className="muted" data-state="not-wired">{t('overview.draft_not_wired', { endpoint: DRAFT_ENDPOINT })}</p>
           )}
           {summary(s.versions, t, (d) => {
             const live = d.items.find((h) => h.version === d.live);
@@ -94,6 +95,6 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
 function summary<D>(v: Loaded<D>, t: T, body: (d: D) => ReactNode): ReactNode {
   if (v.state === 'not-connected') return <p className="muted" data-state="not-connected">{t('overview.not_connected', { endpoint: v.endpoint })}</p>;
   if (v.state === 'loading') return <p className="muted">{t('state.loading')}</p>;
-  if (v.state === 'error') return <p className="error" role="alert">{t('state.error', { message: v.message })}</p>;
+  if (v.state === 'error') return <p className="error" role="alert">{failed(v, t)}</p>;
   return body(v.data);
 }
