@@ -614,3 +614,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 16:17 | `approved/kgap/files-5/4a9de02b999f` | 1 | landed | in a batch of 8; main is now fd04e56c653a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51616779171 |
 | 2026-12-24 16:17 | `approved/bok/connections-1/6463f5f55f54` | 1 | landed | in a batch of 8; main is now fd04e56c653a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51616779171 |
 | 2026-12-24 16:17 | `approved/bos/help-panel/3e4d37576665` | 1 | landed | in a batch of 8; main is now fd04e56c653a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51616779171 |
+| 2026-12-24 16:18 | `approved/kid/access-end-1b/4057dfb183a7` | 1 | conflict | kid/access-end-1b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51616779171 |
