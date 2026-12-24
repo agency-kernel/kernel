@@ -65,3 +65,31 @@ fn steps_lock_in_order_and_the_status_follows_the_precedence() {
         "the status does not follow the journey's precedence"
     );
 }
+
+/// The journey a person's record picks, as the caller's view gave the record (`choose`); `None` for no journey.
+fn picked(rec: Record) -> Option<String> {
+    let read = HashMap::from([("individual", Some(rec))]);
+    match choose(manifest::tutoring(), &read) {
+        Ok(d) => Some(d.journey),
+        Err(PortError::Refused(r)) if r.code == NO_JOURNEY => None,
+        Err(e) => panic!("a field out of the caller's view fails the dossier: {e:?}"),
+    }
+}
+
+#[test]
+fn a_field_out_of_the_callers_view_reads_as_unset() {
+    let mut tutor = Record::new();
+    tutor.insert("kind".into(), Value::Text("tutor".into()));
+    // `modes` hidden from the caller: the remote journey's `when` reads it, and the person is an in-person tutor.
+    assert_eq!(picked(tutor.clone()).as_deref(), Some("in_person_tutor"));
+    tutor.insert("modes".into(), Value::Json(serde_json::json!(["remote"])));
+    assert_eq!(picked(tutor).as_deref(), Some("remote_tutor"));
+    // `kind` hidden: no journey is for the person (onboarding.no_journey), never an error.
+    assert_eq!(picked(Record::new()), None);
+    // Nothing seen: not found, like an unknown id.
+    let none = HashMap::from([("individual", None)]);
+    assert!(matches!(
+        choose(manifest::tutoring(), &none),
+        Err(PortError::NotFound)
+    ));
+}

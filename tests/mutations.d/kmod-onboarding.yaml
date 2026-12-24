@@ -43,3 +43,33 @@ mutations:
     replace: "    for r in j.status.iter().rev().skip(1).chain(j.status.last()) {"
     run: cargo test -p mod-onboarding steps_lock_in_order_and_the_status_follows_the_precedence
     fails_with: "the status does not follow the journey's precedence"
+
+  # The dossier read (lessons kmod-onboarding-dossier-*): a hidden person reads as an unknown one, the person is
+  # read in the caller's own view, and a field the view leaves out reads as unset.
+  - id: onboarding-hidden-person-not-found
+    rule: kmod-onboarding-dossier-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "    if read.values().any(Option::is_some) {"
+    replace: "        if true {"
+    run: cargo test -p server --all-features --test onboarding a_hidden_person_reads_like_an_unknown_one
+    fails_with: "a person out of the caller's sight is answered other than record.not_found"
+    needs: [db]
+
+  # A system read does not widen the dossier here: the pack's flow principal views no person, so the manager's own
+  # read fails first (review kmod #44, point 1).
+  - id: onboarding-person-read-in-callers-view
+    rule: kmod-onboarding-dossier-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "self.records.get(ctx, &b.table, RecordId(person))"
+    replace: "self.records.get(&RequestCtx::system(ctx.tenant, kernel_api::Cause::Flow), &b.table, RecordId(person))"
+    run: cargo test -p server --all-features --test onboarding a_hidden_person_reads_like_an_unknown_one
+    fails_with: "the manager reads the dossier"
+    needs: [db]
+
+  - id: onboarding-unseen-field-unset
+    rule: kmod-onboarding-dossier-3
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        r.entry(f.name.clone()).or_insert(Value::Null);"
+    replace: "        let _ = f;"
+    run: cargo test -p mod-onboarding a_field_out_of_the_callers_view_reads_as_unset
+    fails_with: "a field out of the caller's view fails the dossier"

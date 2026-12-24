@@ -6,6 +6,8 @@
 # `crates/server/tests/slice1.rs::same_tenant_scope_probes`): `list` routes return `items`; routes with `{id}` take
 # the id of a record of `entity` (or of `id_of`), with `probe_body` for writes. A route whose `entity` and
 # `command` are the path placeholders `{entity}` and `{command}` runs any declared command (see below).
+# `module:` names the module of a route on an entity that module does not own (a module reading core records):
+# `crates/fitness/tests/modules.rs` checks it against the module's `provides.routes`.
 # `preview: true` marks a write whose handler honours `?dry_run=true` (runs the write's unit of work and rolls it
 # back): the edge counts such a request as a preview, and every other write as a write (ADR 026,
 # `crates/server/tests/edge.rs` checks every non-GET route against this flag).
@@ -207,6 +209,8 @@ routes:
       - { name: start_minute, type: int, required: true, field: start_minute }
       - { name: end_minute, type: int, required: true, field: end_minute }
       - { name: starts_on, type: date, required: true, field: starts_on }
+  # A person's onboarding dossier (ADR 032): the journey, its status and each step's state, read as the caller.
+  - { method: GET, path: "/v1/onboarding/{id}", action: view, entity: individual, kind: detail, module: onboarding }
   - method: POST
     path: "/v1/matching/proposals/{id}/accept"
     command: agree

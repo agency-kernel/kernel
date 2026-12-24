@@ -1,0 +1,273 @@
+//! Onboarding dossiers (ADR 032) over HTTP on a real database: each person's journey is the first the pack declares
+//! for their record, each step's state follows the dates on it and the order, the status follows the journey's
+//! precedence, and a person the caller cannot see answers exactly like an unknown id.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+struct W {
+    s: Shared,
+    site_a: Uuid,
+    site_b: Uuid,
+    tok: BTreeMap<&'static str, String>,
+    /// The manager on the kernel port, as the onboarding module calls it.
+    manager: kernel_api::RequestCtx,
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+    /// A person record created by the manager on the generic edge (unlinked: no user yet).
+    async fn person(&self, site: Uuid, kind: &str, extra: J) -> String {
+        let mut body =
+            json!({ "site_id": site, "first_name": "Ada", "last_name": "Person", "kind": kind });
+        for (k, v) in extra.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        let (st, j) = self
+            .call("POST", "/v1/records/individual", "manager", Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j["id"].as_str().unwrap().to_string()
+    }
+    async fn dossier(&self, who: &str, id: &str) -> (StatusCode, J) {
+        self.call("GET", &format!("/v1/onboarding/{id}"), who, None)
+            .await
+    }
+    /// Step dates set as the manager through the module-only `onboarding_step` command, on the kernel port: the
+    /// generic edge takes none (ADR 032).
+    async fn set(&self, id: &str, dates: &[(&str, &str)]) {
+        use kernel_api::{Record, RecordId, Records, Value};
+        let id = RecordId(id.parse().unwrap());
+        let cur = Records::get(&*self.s.kernel, &self.manager, "individuals", id)
+            .await
+            .unwrap();
+        let mut fields = Record::from([("version".to_string(), cur["version"].clone())]);
+        for (f, d) in dates {
+            fields.insert(f.to_string(), Value::Date(d.parse().unwrap()));
+        }
+        let none = Record::new();
+        self.s
+            .kernel
+            .command(
+                &self.manager,
+                "individuals",
+                id,
+                "onboarding_step",
+                none,
+                fields,
+            )
+            .await
+            .expect("the step dates");
+    }
+}
+
+fn states(j: &J) -> Vec<String> {
+    j["steps"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no steps in {j}"))
+        .iter()
+        .map(|s| {
+            format!(
+                "{}:{}",
+                s["id"].as_str().unwrap(),
+                s["state"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[
+            (net, None, "Network"),
+            (site_a, Some(net), "North site"),
+            (site_b, Some(net), "South site"),
+        ],
+    )
+    .await;
+    let mut id = BTreeMap::new();
+    for k in ["manager", "coord_a", "other"] {
+        id.insert(k, Uuid::new_v4());
+    }
+    db.bootstrap_member(tenant, ActorId(id["manager"]), net, "manager", &[])
+        .await;
+    db.bootstrap_member(
+        tenant,
+        ActorId(id["coord_a"]),
+        site_a,
+        "coordinator",
+        &[site_a],
+    )
+    .await;
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in ["manager", "coord_a"] {
+        tok.insert(who, s.auth.issue(tenant, ActorId(id[who]), 3600).unwrap());
+    }
+    tok.insert(
+        "other",
+        s.auth
+            .issue(other_tenant, ActorId(id["other"]), 3600)
+            .unwrap(),
+    );
+    Some(W {
+        s,
+        site_a,
+        site_b,
+        tok,
+        manager: kernel_api::RequestCtx::user(tenant, ActorId(id["manager"])),
+    })
+}
+
+/// Each person gets the first journey declared for their record; the steps open in order and the status follows
+/// the precedence (validated, else rules accepted, else pre-registered).
+#[tokio::test]
+async fn a_dossier_follows_the_journey_of_the_person() {
+    let Some(w) = world().await else { return };
+    let parent = w.person(w.site_a, "guardian", json!({})).await;
+    let (st, j) = w.dossier("manager", &parent).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (j["journey"].clone(), j["status"].clone(), states(&j)),
+        (
+            json!("guardian"),
+            json!("pre_registered"),
+            vec![
+                "info_meeting:available".into(),
+                "rules:locked".into(),
+                "validation:locked".into()
+            ]
+        )
+    );
+    assert_eq!(
+        j["steps"][1]["by"],
+        json!(["subject"]),
+        "an acceptance is the person's own"
+    );
+
+    w.set(
+        &parent,
+        &[
+            ("info_meeting_on", "2026-10-01"),
+            ("rules_accepted_on", "2026-10-02"),
+        ],
+    )
+    .await;
+    let (_, j) = w.dossier("coord_a", &parent).await;
+    assert_eq!(
+        (j["status"].clone(), states(&j)),
+        (
+            json!("to_validate"),
+            vec![
+                "info_meeting:completed".into(),
+                "rules:completed".into(),
+                "validation:available".into()
+            ]
+        )
+    );
+    assert_eq!(j["steps"][1]["done_on"], json!("2026-10-02"));
+    w.set(&parent, &[("record_validated_on", "2026-10-03")])
+        .await;
+    let (_, j) = w.dossier("coord_a", &parent).await;
+    assert_eq!(j["status"], json!("active"));
+
+    // Tutors: a remote one and any other get their own journeys.
+    let remote = w
+        .person(w.site_a, "tutor", json!({ "modes": ["remote"] }))
+        .await;
+    let local = w
+        .person(w.site_a, "tutor", json!({ "modes": ["in_person"] }))
+        .await;
+    let (_, j) = w.dossier("manager", &remote).await;
+    assert_eq!(j["journey"], json!("remote_tutor"));
+    let (_, j) = w.dossier("manager", &local).await;
+    assert_eq!(j["journey"], json!("in_person_tutor"));
+
+    // A person no journey is for is refused, after the positive cases.
+    let staff = w.person(w.site_a, "staff", json!({})).await;
+    let (st, j) = w.dossier("manager", &staff).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::CONFLICT, json!("onboarding.no_journey"))
+    );
+}
+
+/// A person the caller may not see answers exactly like an unknown id: a coordinator of another site, another
+/// agency's manager.
+#[tokio::test]
+async fn a_hidden_person_reads_like_an_unknown_one() {
+    let Some(w) = world().await else { return };
+    let south = w.person(w.site_b, "guardian", json!({})).await;
+    let (st, _) = w.dossier("manager", &south).await;
+    assert_eq!(st, StatusCode::OK, "the manager reads the dossier");
+    let unknown = w.dossier("coord_a", &Uuid::new_v4().to_string()).await;
+    assert_eq!(
+        (unknown.0, unknown.1["code"].clone()),
+        (StatusCode::NOT_FOUND, json!("record.not_found")),
+        "a person out of the caller's sight is answered other than record.not_found"
+    );
+    for who in ["coord_a", "other"] {
+        let hidden = w.dossier(who, &south).await;
+        assert_eq!(
+            hidden, unknown,
+            "{who} tells a hidden person from an unknown one"
+        );
+    }
+}

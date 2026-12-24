@@ -6,6 +6,8 @@ id: onboarding
 version: 1.0.0
 label: module.onboarding
 provides:
+  routes:
+    - { method: GET, path: "/v1/onboarding/{id}" }
   reasons:
     - onboarding.no_journey
 needs:
