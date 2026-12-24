@@ -24,12 +24,13 @@ use tower::ServiceExt;
 /// The states an answer settles or reopens.
 const STATES: [&str; 4] = ["beneficiary_absent", "provider_absent", "missed", "done"];
 
-/// `tutor`, `coord_a`, `parent` and `child` are at site A; `parent` has legal authority for `child`.
-const PEOPLE: [&str; 4] = ["tutor", "coord_a", "parent", "child"];
+/// `tutor`, `coord_a`, `parent` and `child` are at site A; `parent` has legal authority for `child`; `admin`
+/// is over the whole agency.
+const PEOPLE: [&str; 5] = ["tutor", "coord_a", "parent", "child", "admin"];
 
 struct W {
     s: Shared,
-    db: TestDb,
+    db: Arc<TestDb>,
     tenant: TenantId,
     site: Uuid,
     tok: BTreeMap<&'static str, String>,
@@ -37,7 +38,11 @@ struct W {
 }
 
 async fn world() -> Option<W> {
-    let db = TestDb::new().await?;
+    Some(agency(Arc::new(TestDb::new().await?)).await)
+}
+
+/// One agency with its people in `db`.
+async fn agency(db: Arc<TestDb>) -> W {
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
     let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
@@ -52,6 +57,7 @@ async fn world() -> Option<W> {
         ("coord_a", "coordinator", vec![site]),
         ("parent", "parent", vec![]),
         ("child", "learner", vec![]),
+        ("admin", "coordinator", vec![net]),
     ] {
         db.bootstrap_member(tenant, ActorId(id[who]), site, role, &scope)
             .await;
@@ -81,14 +87,14 @@ async fn world() -> Option<W> {
         .iter()
         .map(|w| (*w, s.auth.issue(tenant, ActorId(id[w]), 3600).unwrap()))
         .collect();
-    Some(W {
+    W {
         s,
         db,
         tenant,
         site,
         tok,
         id,
-    })
+    }
 }
 
 impl W {
@@ -155,6 +161,36 @@ impl W {
                 self.tenant.0
             ))
             .await;
+    }
+
+    /// The session ended `ago` before now (its start an hour earlier).
+    async fn end(&self, occ: Uuid, ago: TimeDelta) {
+        let ends = Utc::now() - ago;
+        self.db
+            .exec(&format!(
+                "UPDATE occurrences SET starts_at = '{}', ends_at = '{}' WHERE id = '{occ}'",
+                (ends - TimeDelta::hours(1)).to_rfc3339(),
+                ends.to_rfc3339()
+            ))
+            .await;
+    }
+
+    /// The commands `who` is offered on the session.
+    async fn can(&self, occ: Uuid, who: &str) -> J {
+        let ctx = RequestCtx::user(self.tenant, ActorId(self.id[who]));
+        let k = &self.s.kernel;
+        let row = k.get(&ctx, "occurrences", RecordId(occ)).await.unwrap();
+        json!(k.record_permits(&ctx, "occurrences", &row).await.unwrap())
+    }
+
+    /// The agency's justification window.
+    async fn window(&self, minutes: i64) {
+        let ctx = RequestCtx::user(self.tenant, ActorId(self.id["admin"]));
+        self.s
+            .kernel
+            .set_tenant_setting(&ctx, "occurrence.justify_window_minutes", json!(minutes))
+            .await
+            .expect("setting");
     }
 
     /// The session's history as `who` reads it over HTTP.
@@ -438,5 +474,49 @@ async fn an_answer_carries_no_free_text_to_the_family() {
         let read = w.history(occ, who).await.to_string();
         assert!(read.contains("illness"), "{who} reads the reason: {read}");
         assert!(!read.contains("private note"), "{who} reads the free text");
+    }
+}
+
+/// The window is each agency's (`occurrence.justify_window_minutes`). The command and the row's `_can` flag agree a
+/// minute before its end and a minute after; a value above the platform's shortens nothing and lengthens nothing.
+#[tokio::test]
+async fn each_agency_sets_its_own_window() {
+    let Some(a) = world().await else { return };
+    let b = agency(a.db.clone()).await;
+    let c = agency(a.db.clone()).await;
+    for (w, minutes) in [(&b, 24 * 60), (&c, 30 * 24 * 60)] {
+        w.window(minutes).await;
+    }
+    let (day, week) = (TimeDelta::days(1), TimeDelta::days(7));
+    for (w, window, what) in [
+        (&a, week, "the default window"),
+        (&b, day, "a shorter window"),
+        (&c, week, "a window above the platform's"),
+    ] {
+        for (edge, open) in [(-1, true), (1, false)] {
+            let occ = w.session("remote", TimeDelta::hours(2), "missed").await;
+            w.end(occ, window + TimeDelta::minutes(edge)).await;
+            let can = w.can(occ, "tutor").await;
+            for command in [
+                "confirm_held",
+                "absent_beneficiary",
+                "absent_provider",
+                "absent_both",
+            ] {
+                assert_eq!(
+                    can[command],
+                    json!(open),
+                    "{what}: {command} offered, {edge} min"
+                );
+            }
+            let want = if open {
+                (200, json!("beneficiary_absent"))
+            } else {
+                (409, json!("occurrence.justify_window_closed"))
+            };
+            let (s, r) = w.run(occ, "absent_beneficiary", "tutor", ill()).await;
+            let got = if s == 200 { r["status"].clone() } else { r };
+            assert_eq!((s, got), want, "{what}: justified, {edge} min");
+        }
     }
 }

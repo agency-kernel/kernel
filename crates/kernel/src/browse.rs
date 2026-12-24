@@ -951,6 +951,7 @@ impl Kernel {
             None => BTreeSet::new(),
         };
         let cause = crate::cause_name(ctx.cause);
+        let offsets = self.instant_offsets(s, ctx, t, t.commands.values()).await?;
         let mut out = Vec::with_capacity(rows.len());
         for (row, id) in rows.iter().zip(&ids) {
             let internal_ok = shown.contains(id);
@@ -1008,7 +1009,7 @@ impl Kernel {
                     };
                 let met = allowed
                     && self
-                        .command_ok(s, ctx, t, row, c, state.as_deref(), &mut rel)
+                        .command_ok(s, ctx, t, row, c, state.as_deref(), &offsets, &mut rel)
                         .await?;
                 p.insert(name.clone(), met);
             }
@@ -1136,6 +1137,7 @@ impl Kernel {
         row: &Record,
         c: &manifest::CommandDecl,
         state: Option<&str>,
+        offsets: &crate::command::Offsets,
         rel: &mut RowRelations,
     ) -> Result<bool, KernelError> {
         // A required field left empty refuses the command whatever its guards say (`requires`).
@@ -1163,7 +1165,7 @@ impl Kernel {
             .chain(guards.iter().copied())
             .chain(from_row.iter().map(|(_, src)| src.as_str()));
         let env = match self.flag_env(s, ctx, t, row, srcs, rel).await? {
-            FlagEnv::Env(env) => env,
+            FlagEnv::Env(env) => env.with_instants(t, offsets, row),
             FlagEnv::Unknown => return Ok(true),
             FlagEnv::Off => return Ok(false),
         };
@@ -1195,7 +1197,7 @@ impl Kernel {
             .chain(state_field.filter(|_| moves))
             .peekable();
         let hits_lock = writes.peek().is_some() && writes.any(|f| covers(&locked, f));
-        Ok(!hits_lock && guards.iter().all(|g| env.holds(g)))
+        Ok(!hits_lock && guards.iter().all(|g| env.guard_holds(g)))
     }
 }
 

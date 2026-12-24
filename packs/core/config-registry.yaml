@@ -30,6 +30,18 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.occurrence.overrun_grace_minutes
+  # How long after its end the provider of a remote tutorial may justify an absence; staff answer at any time. A
+  # ceiling: a pack or tenant value can shorten the platform's, never lengthen it (the host raises the platform value).
+  - key: occurrence.justify_window_minutes
+    owner: mod-occurrences
+    type: int
+    default: 10080
+    min: 60
+    max: 43200
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.justify_window_minutes
   # H11: the read cap of `related` in derived rules (each relation read for one recomputation).
   - key: occurrence.related_read_max
     owner: mod-occurrences

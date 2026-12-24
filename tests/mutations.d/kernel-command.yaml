@@ -5,8 +5,8 @@ mutations:
   - id: guard-refusals-all
     rule: cw-2
     file: crates/kernel/src/command.rs
-    search: "        .filter(|g| !env.holds(&g.require))\n"
-    replace: "        .filter(|g| !env.holds(&g.require))\n        .take(1)\n"
+    search: "        .filter(|g| !env.guard_holds(&g.require))\n"
+    replace: "        .filter(|g| !env.guard_holds(&g.require))\n        .take(1)\n"
     run: cargo test -p kernel --all-features --lib tests::refusals::every_guard_lock_and_rule_refusal_is_answered_at_once
     fails_with: "a command answered fewer than its two guard refusals"
     needs: [db]

@@ -44,6 +44,9 @@ forced-RLS tenant table answers no rows inside it. Modules still never open a co
 (`BYPASSRLS` and `row_security = off` stay refused), and tenant records are read only through the tenant transaction
 (an operator under a support grant included).
 
+**Revised 22 Dec 2026 (ADR 029, suspended tenants):** `tenant_ctx` also refuses a suspended tenant (`AP404`, as for an
+unknown one). `tenant_ctx_for` is the same with a flag that opens it, for the platform operator's module alone.
+
 ## Why (S1 evidence)
 
 - RLS-only queries: Postgres estimates the RLS expression from the tenant that planned the statement first on a

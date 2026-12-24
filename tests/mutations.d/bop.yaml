@@ -101,3 +101,185 @@ mutations:
     run: cargo test -p server --all-features --test platform an_operator_is_rate_limited_apart_from_the_tenants
     fails_with: "OPERATOR REQUESTS NOT LIMITED"
     needs: [db]
+
+  # The audit log (ADR 029 item 4). The reader's own `tenant_id = $1` is a second wall behind row security, so dropping it
+  # alone shows nothing: the entries below open the database's scopes instead.
+  - id: bop-audit-row-with-the-change
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "        s.tx.query(&q).await?;\n        Ok(())"
+    replace: "        let _ = q;\n        Ok(())"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_settings_change_and_its_audit_row_are_one
+    fails_with: "AUDIT ROWS of the changes made"
+    needs: [db]
+
+  - id: bop-audit-published-version-keeps-its-reason
+    rule: ADR-029-4
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "        let why = Why::typed(reason)?;"
+    replace: "        let why = Why::generated(&[reason]);"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_published_and_a_restored_version_leave_their_rows
+    fails_with: "A PUBLISHED VERSION'S ROWS miss its reason"
+    needs: [db]
+
+  - id: bop-audit-reason-is-text
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "        if reason.trim().is_empty() {"
+    replace: "        if reason.is_empty() {"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_settings_change_and_its_audit_row_are_one
+    fails_with: "BLANK REASON OR STALE CHANGE accepted"
+    needs: [db]
+
+  - id: bop-audit-holds-no-secret
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "        if secret {"
+    replace: "        if secret && v.is_null() {"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_secret_keys_change_holds_no_value
+    fails_with: "SECRET VALUE WRITTEN to"
+    needs: [db]
+
+  - id: bop-audit-tenant-never-reads-the-platforms-rows
+    rule: ADR-029-4
+    file: crates/kernel/migrations/0059_platform_audit.sql
+    search: "ON audit_log USING (tenant_id IS NULL AND current_tenant() IS NULL)"
+    replace: "ON audit_log USING (tenant_id IS NULL)"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_tenants_log_is_its_own_and_for_its_admins
+    fails_with: "THE PLATFORM'S AUDIT ROWS answered in a tenant transaction"
+    needs: [db]
+
+  - id: bop-audit-platform-rows-hold-no-tenant
+    rule: ADR-029-4
+    file: crates/kernel/migrations/0059_platform_audit.sql
+    search: "ON audit_log USING (tenant_id IS NULL AND current_tenant() IS NULL)"
+    replace: "ON audit_log USING (current_tenant() IS NULL)"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_tenants_log_is_its_own_and_for_its_admins
+    fails_with: "TENANT AUDIT ROWS answered in a platform transaction"
+    needs: [db]
+
+  - id: bop-audit-needs-the-settings-view
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "            if !self.settings_allowed(&s, ctx, \"view\")? {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_tenants_log_is_its_own_and_for_its_admins
+    fails_with: "AUDIT LOG OPEN to a member who may not see the settings"
+    needs: [db]
+
+  - id: bop-audit-needs-a-tenant-wide-admin
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "            self.require_tenant_wide(&s, ctx).await?;\n"
+    replace: "            // any admin\n"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_tenants_log_is_its_own_and_for_its_admins
+    fails_with: "AUDIT LOG OPEN to an admin of one site"
+    needs: [db]
+
+  - id: bop-audit-operator-asks-the-policies
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "        by.require(access::VIEW, access::AUDIT)?;\n"
+    replace: "        // no view check\n"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::an_operator_reads_the_scope_they_name
+    fails_with: "the audit log answered a role without the view action"
+    needs: [db]
+
+  - id: bop-audit-is-append-only
+    rule: ADR-029-4
+    file: crates/kernel/migrations/0059_platform_audit.sql
+    search: "REVOKE ALL ON audit_log FROM kernel_app;\n"
+    replace: "-- write grants kept\n"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::no_path_rewrites_the_audit_log
+    fails_with: "AUDIT LOG REWRITTEN by"
+    needs: [db]
+
+  - id: bop-audit-generated-reason-is-marked
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "            generated: true,"
+    replace: "            generated: false,"
+    run: cargo test -p kernel --all-features --lib tests::platform_audit::a_settings_change_and_its_audit_row_are_one
+    fails_with: "GENERATED REASON not marked as the server's"
+    needs: [db]
+
+  # Suspended tenants (ADR 029 item 2).
+  - id: bop-suspended-tenant-refused
+    rule: ADR-029-2
+    file: crates/kernel/migrations/0060_platform_tenants.sql
+    search: "  IF NOT FOUND OR (p.suspended_at IS NOT NULL AND suspended_too IS NOT TRUE) THEN"
+    replace: "  IF NOT FOUND THEN"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::a_suspended_tenant_is_closed_at_once_and_opens_again
+    fails_with: "SIGN-IN to a suspended tenant"
+    needs: [db]
+
+  - id: bop-suspended-tenant-answers-like-an-unknown-one
+    rule: ADR-029-2
+    file: crates/kernel/migrations/0060_platform_tenants.sql
+    search: "  IF NOT FOUND OR (p.suspended_at IS NOT NULL AND suspended_too IS NOT TRUE) THEN"
+    replace: "  IF p.suspended_at IS NOT NULL AND suspended_too IS NOT TRUE THEN\n    RAISE EXCEPTION 'suspended' USING ERRCODE = 'AP503';\n  END IF;\n  IF NOT FOUND THEN"
+    run: cargo test -p server --all-features --test platform an_operator_suspends_and_reopens_a_tenant
+    fails_with: "A SUSPENDED TENANT answers unlike an unknown one"
+    needs: [db]
+
+  - id: bop-suspended-tenant-has-no-timers
+    rule: ADR-029-2
+    file: crates/kernel/src/placement.rs
+    search: "        self.known(|p| !p.suspended)"
+    replace: "        self.known(|_| true)"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::a_suspended_tenant_is_closed_at_once_and_opens_again
+    fails_with: "BACKGROUND WORK visits a suspended tenant"
+    needs: [db]
+
+  - id: bop-only-platform-admins-suspend
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/operators.cedar
+    search: "when { principal.role == OperatorRole::\"platform_admin\" };"
+    replace: "when { principal.role != OperatorRole::\"read_only\" };"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::only_a_platform_admin_suspends_and_each_change_has_its_row
+    fails_with: "SUSPENDED by a support operator"
+    needs: [db]
+
+  - id: bop-tenants-list-asks-the-policies
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/tenants.rs
+    search: "        by.require(access::VIEW, access::TENANTS)?;"
+    replace: "        // no view check"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::only_a_platform_admin_suspends_and_each_change_has_its_row
+    fails_with: "the tenants list answered a role without the view action"
+    needs: [db]
+
+  - id: bop-suspension-has-its-audit-row
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/tenants.rs
+    search: "        if !tx.query(&set).await?.is_empty() {"
+    replace: "        if tx.query(&set).await?.len() > 1 {"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::only_a_platform_admin_suspends_and_each_change_has_its_row
+    fails_with: "A SUSPENSION WITHOUT its audit row"
+    needs: [db]
+
+  - id: bop-own-database-tenant-suspended-in-both
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/tenants.rs
+    search: "        if matches!(place.location, Location::Database { .. }) {"
+    replace: "        if matches!(place.location, Location::Schema(_)) {"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::a_tenant_in_its_own_database_is_suspended_there_too
+    fails_with: "SUSPENSION NOT SET in the shared database"
+    needs: [db]
+
+  - id: bop-app-role-sets-one-tenant-column
+    rule: ADR-029-2
+    file: crates/kernel/migrations/0060_platform_tenants.sql
+    search: "GRANT UPDATE (suspended_at) ON tenants TO kernel_app;"
+    replace: "GRANT UPDATE ON tenants TO kernel_app;"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::the_app_role_changes_nothing_else_of_a_tenant
+    fails_with: "TENANT ROW changed by the app role"
+    needs: [db]
+
+  - id: bop-suspended-door-is-the-platforms
+    rule: ADR-029-2
+    file: crates/kernel/src/session.rs
+    search: "        TenantTx::begin(pool, tenant, !write).await"
+    replace: "        TenantTx::begin_as_operator(pool, tenant, !write).await"
+    run: cargo test -p kernel --all-features --lib tests::platform_tenants::only_the_platform_module_opens_a_suspended_tenant
+    fails_with: "A SUSPENDED TENANT OPENED outside the platform module"

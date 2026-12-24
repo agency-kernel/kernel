@@ -6,6 +6,7 @@ pub mod lint;
 pub fn kernel_static_sql() -> Vec<&'static str> {
     let mut v = vec![
         crate::db::tx::SET_CONTEXT,
+        crate::db::tx::SET_CONTEXT_OPERATOR,
         crate::placement::LOAD_PLACEMENTS,
         crate::app_role::APP_ROLE_PROPERTIES,
     ];

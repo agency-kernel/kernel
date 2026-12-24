@@ -270,6 +270,8 @@ pub struct Table {
     pub commands: BTreeMap<String, CommandDecl>,
     /// Records guards and locks may read (blueprint `relations`), by name.
     pub relations: BTreeMap<String, Relation>,
+    /// Instants guards may read (blueprint `instants`): a field plus or minus a declared setting.
+    pub instants: Vec<manifest::InstantDecl>,
     /// What a write of a record does to the records its relations link (blueprint `cascades`, planning step 8).
     pub cascades: Vec<manifest::CascadeDecl>,
     /// Field locks (blueprint), enforced on every update and command.
@@ -667,6 +669,7 @@ fn internal(
         variants: None,
         commands: BTreeMap::new(),
         relations: BTreeMap::new(),
+        instants: vec![],
         cascades: vec![],
         locks: vec![],
         shorten: vec![],
@@ -1467,6 +1470,7 @@ impl Catalog {
                         ))
                     })
                     .collect(),
+                instants: b.instants.clone(),
                 cascades: b.cascades.clone(),
                 locks: b.locks.clone(),
                 shorten: b

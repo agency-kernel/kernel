@@ -5,7 +5,7 @@
 //! Evaluation fails closed: a guard holds only when it gives `true`, a lock is open only when it gives `false`,
 //! and an input is optional only when its `required_when` gives `false`. An error (a null read, a JSON field of
 //! an unexpected shape) refuses the write.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use cel_interpreter::{Context, Program, Value as Cel};
@@ -105,6 +105,8 @@ pub(crate) fn value_json(v: &Value) -> serde_json::Value {
 #[derive(Default)]
 pub(crate) struct Env {
     vars: Vec<(String, Cel)>,
+    /// The instants with a value (see [`Env::with_instants`]).
+    instants: BTreeSet<String>,
 }
 
 impl Env {
@@ -138,6 +140,27 @@ impl Env {
     /// True only when `src` gives `true`.
     pub(crate) fn holds(&self, src: &str) -> bool {
         matches!(self.eval(src), Ok(Cel::Bool(true)))
+    }
+    /// Does the guard `src` hold? One that names an instant the record has no value for never does, whatever the
+    /// rest of it says.
+    pub(crate) fn guard_holds(&self, src: &str) -> bool {
+        let named = manifest::cel::selected(src, "instants");
+        named.iter().all(|n| self.instants.contains(n)) && self.holds(src)
+    }
+    /// Adds `instants`: each instant of `t` that `offsets` (minutes by name, [`crate::Kernel::instant_offsets`])
+    /// holds, computed on `cur`. One without a value is left out, so a guard that names it fails.
+    pub(crate) fn with_instants(mut self, t: &Table, offsets: &Offsets, cur: &Record) -> Self {
+        let mut all = HashMap::new();
+        for i in &t.instants {
+            if let (Some(Value::Time(at)), Some(v)) = (cur.get(&i.field), offsets.get(&i.name))
+                && let Some(by) = chrono::TimeDelta::try_minutes(i.minutes(*v))
+                && let Some(at) = at.checked_add_signed(by)
+            {
+                all.insert(i.name.clone(), Cel::Timestamp(at.fixed_offset()));
+            }
+        }
+        self.instants = all.keys().cloned().collect();
+        self.with("instants", all.into())
     }
     /// False only when `src` gives `false`.
     pub(crate) fn may_hold(&self, src: &str) -> bool {
@@ -501,7 +524,7 @@ pub(crate) fn check_guards(command: &str, c: &CommandDecl, env: &Env) -> Result<
     let failed = c
         .guards
         .iter()
-        .filter(|g| !env.holds(&g.require))
+        .filter(|g| !env.guard_holds(&g.require))
         .map(|g| Reason::new(&g.refused).with("command", command));
     match Reason::gather(failed) {
         Some(r) => Err(KernelError::Refused(r)),
@@ -659,6 +682,9 @@ pub(crate) fn check_locks(
         None => Ok(()),
     }
 }
+
+/// The settings' values, in minutes, of the instants guards name, by instant.
+pub(crate) type Offsets = BTreeMap<String, i64>;
 
 /// Relations the given expressions read (`related.<name>`).
 pub(crate) fn relations_read<'a>(srcs: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
@@ -878,6 +904,43 @@ mod tests {
         assert_eq!(crate::related_max(cap - 1, cap), Ok(cap - 1));
         for bad in [cap, cap + 1, 0] {
             assert!(crate::related_max(bad, cap).is_err(), "{bad}");
+        }
+    }
+
+    /// A guard that names an instant holds only when the instant has a value, whatever else it says: no date on the
+    /// record, no usable setting or a date out of range each refuse the command.
+    #[test]
+    fn a_guard_on_an_instant_without_a_value_fails() {
+        let cat = crate::Catalog::from_manifest(manifest::tutoring());
+        let t = cat.table("occurrences").unwrap();
+        let end = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let ctx = RequestCtx::user(TenantId(Uuid::nil()), ActorId(Uuid::nil()));
+        let holds = |ends_at: Value, offsets: &[(&str, i64)], now, guard: &str| {
+            let cur = Record::from([("ends_at".into(), ends_at)]);
+            let offsets = offsets.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+            Env::new(t, &cur, &ctx, now)
+                .with_instants(t, &offsets, &cur)
+                .guard_holds(guard)
+        };
+        let (window, by) = ("now <= instants.justify_until", chrono::TimeDelta::minutes);
+        let set: &[(&str, i64)] = &[("justify_until", 60)];
+        assert!(holds(Value::Time(end), set, end + by(60), window));
+        assert!(!holds(Value::Time(end), set, end + by(61), window));
+        for guard in [window, "true || now <= instants.justify_until"] {
+            for (what, ends_at, offsets) in [
+                ("no date", Value::Null, set),
+                ("no setting", Value::Time(end), &[]),
+                (
+                    "a date out of range",
+                    Value::Time(DateTime::<Utc>::MAX_UTC),
+                    set,
+                ),
+            ] {
+                assert!(
+                    !holds(ends_at, offsets, end, guard),
+                    "`{guard}` holds with {what}"
+                );
+            }
         }
     }
 

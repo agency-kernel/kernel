@@ -65,7 +65,7 @@ fields:
   - { name: specialty_ids, type: json, nullable: true, label: field.occurrence.specialty_ids, ref: ref_item, ref_where: { kind: specialty }, rules: { multiple: true } }
   - { name: class_name, type: text, nullable: true, label: field.occurrence.class_name, rules: { max_len: 80 } }
   # Absence justification of a remote tutorial (f-absence-justify): the answer to "did the session take place", who was
-  # absent and why. Set only by the commands below; the free detail stays in the command's trail entry.
+  # absent and why. Set only by the commands below.
   - { name: absent_party, type: text, nullable: true, label: field.occurrence.absent_party, rules: { options: [beneficiary, provider, both] } }
   - { name: absence_reason, type: text, nullable: true, label: field.occurrence.absence_reason, rules: { options: [illness, family, technical, forgot, other] } }
   - { name: justified_at, type: timestamp, nullable: true, label: field.occurrence.justified_at }
@@ -315,10 +315,13 @@ variants:
         # Its summary opens, empty, when the event starts (G46); one that goes straight to done has none.
         on_enter:
           - { states: [in_progress], effect: summary.open }
-# Derived instants (step 9): a field plus or minus a declared config offset, read by derived rules like a field.
+# Derived instants (step 9): a field plus or minus a declared config offset, read by derived rules like a field and by
+# guards as `instants.<name>`.
 instants:
   - { name: opens_at, field: starts_at, before: true, offset_key: occurrence.join_window_minutes }
   - { name: closes_at, field: ends_at, offset_key: occurrence.overrun_grace_minutes }
+  # Until when the provider of a remote tutorial may justify an absence (guards read it as `instants.justify_until`).
+  - { name: justify_until, field: ends_at, offset_key: occurrence.justify_window_minutes }
 # Records derived rules and guards may read as `related.<name>`.
 relations:
   attendance: { entity: participation, on: id, to: occurrence_id, many: true }
@@ -348,7 +351,7 @@ cascades:
   - { relation: itself, rederive: true, on_set: [justified_at] }
 commands:
   # Absence justification (f-absence-justify): a settled remote tutorial is answered for, "it took place" or who was absent
-  # and why. Its provider answers once, within 7 days of its end; staff who may edit it answer or correct at any
+  # and why. Its provider answers once, within the agency's window (`justify_until`); staff who may edit it answer or correct at any
   # time, or let the provider answer again (`allow_rejustify_*`, never the provider themselves). The answer is the
   # session's state from then on. Who may edit a session is Cedar's. The reason comes from the list, with no free text:
   # the history shows a command's inputs to whoever may view the session, the family included.
@@ -360,7 +363,7 @@ commands:
     guards:
       - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
       - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
-      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+      - { require: "now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
     set:
       absent_party: "null"
       absence_reason: "null"
@@ -376,7 +379,7 @@ commands:
     guards:
       - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
       - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
-      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+      - { require: "now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
     set:
       absent_party: "'beneficiary'"
       absence_reason: inputs.reason
@@ -392,7 +395,7 @@ commands:
     guards:
       - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
       - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
-      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+      - { require: "now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
     set:
       absent_party: "'provider'"
       absence_reason: inputs.reason
@@ -408,7 +411,7 @@ commands:
     guards:
       - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
       - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
-      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+      - { require: "now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
     set:
       absent_party: "'both'"
       absence_reason: inputs.reason

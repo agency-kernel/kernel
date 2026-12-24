@@ -485,6 +485,23 @@ fn guard_on_an_unknown_relation_is_refused() {
     );
 }
 
+/// Guards read the blueprint's own instants (`instants.<name>`), as timestamps; `set` expressions read none.
+#[test]
+fn guard_on_an_unknown_instant_is_refused() {
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"now < instants.closes_att\", refused: occurrence.already_ended }",
+        "instants has no field `closes_att`",
+    );
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"instants.closes_at\", refused: occurrence.already_ended }",
+        "not a boolean",
+    );
+}
+
 #[test]
 fn guard_with_wrong_types_is_refused() {
     refused(

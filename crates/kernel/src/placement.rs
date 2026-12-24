@@ -35,6 +35,8 @@ pub struct Place {
     pub test: bool,
     /// The tenant's environment: decides which channel modes it may reach (docs/messaging.md).
     pub environment: Environment,
+    /// Suspended by the platform (ADR 029): background work skips it. The database refuses it in any case.
+    pub suspended: bool,
 }
 
 impl Place {
@@ -95,12 +97,14 @@ pub(crate) fn parse_place(
             writable: true,
             test: false,
             environment: Environment::Production,
+            suspended: false,
         },
         "own_schema" => Place {
             location: Location::Schema(ident(schema, "schema")?),
             writable: true,
             test: false,
             environment: Environment::Production,
+            suspended: false,
         },
         "own_database" => Place {
             location: Location::Database {
@@ -110,12 +114,14 @@ pub(crate) fn parse_place(
             writable: true,
             test: false,
             environment: Environment::Production,
+            suspended: false,
         },
         "moving" => Place {
             location: at(schema, database)?,
             writable: false,
             test: false,
             environment: Environment::Production,
+            suspended: false,
         },
         other => return Err(KernelError::Config(format!("unknown placement {other}"))),
     })
@@ -128,8 +134,7 @@ pub(crate) struct Router {
 }
 
 /// Control-plane read. `tenants` is not a tenant table; it is readable by the app role and holds no tenant data.
-pub(crate) const LOAD_PLACEMENTS: &str =
-    "SELECT id, placement, schema_name, database_key, environment FROM tenants";
+pub(crate) const LOAD_PLACEMENTS: &str = "SELECT id, placement, schema_name, database_key, environment, suspended_at IS NOT NULL FROM tenants";
 
 impl Router {
     pub(crate) fn new(pools: BTreeMap<String, Pool>, ttl: Duration) -> Result<Self, KernelError> {
@@ -160,6 +165,7 @@ impl Router {
                 };
                 p.test = env == Environment::Test;
                 p.environment = env;
+                p.suspended = r.get(5);
                 m.insert(TenantId(id), p);
             }
         }
@@ -196,13 +202,26 @@ impl Router {
         Ok((pool, place))
     }
 
-    /// Every tenant the placement cache knows (dispatchers visit them one by one: no query crosses tenants).
+    /// Every open tenant the placement cache knows (dispatchers visit them one by one: no query crosses tenants).
     pub(crate) fn tenants(&self) -> Result<Vec<TenantId>, KernelError> {
+        self.known(|p| !p.suspended)
+    }
+
+    /// [`Router::tenants`] with the suspended ones, for the platform operator.
+    pub(crate) fn every(&self) -> Result<Vec<TenantId>, KernelError> {
+        self.known(|_| true)
+    }
+
+    fn known(&self, keep: impl Fn(&Place) -> bool) -> Result<Vec<TenantId>, KernelError> {
         let g = self
             .cache
             .read()
             .map_err(|_| KernelError::Db("placement cache poisoned".into()))?;
-        let mut v: Vec<TenantId> = g.1.keys().copied().collect();
+        let mut v: Vec<TenantId> =
+            g.1.iter()
+                .filter(|(_, p)| keep(p))
+                .map(|(t, _)| *t)
+                .collect();
         v.sort();
         Ok(v)
     }

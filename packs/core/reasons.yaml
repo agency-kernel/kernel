@@ -233,6 +233,7 @@ reasons:
   - { code: identity.code_address_invalid, status: 422 }
   - { code: identity.code_invalid, status: 422 }
   - { code: identity.code_limit, status: 429 }
+  - { code: platform.unknown_tenant, status: 404 }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }
   - { code: test_api.unknown_scenario, status: 422, params: [name] }

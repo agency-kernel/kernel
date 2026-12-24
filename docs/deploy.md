@@ -160,6 +160,10 @@ INSERT INTO platform_operators (id, issuer, subject, email, role)
 VALUES (gen_random_uuid(), '<AP_OIDC_ISSUER>', '<subject id>', '<email>', 'platform_admin');
 ```
 
+**Suspending a tenant with its own database.** The tenant is closed in its own database first, then in the shared one the
+operators' list reads. If the run stops between the two, the tenant is closed but the list still says open: ask for the
+suspension again.
+
 `crates/fitness/tests/deploy_gate.rs` (part of `cargo test`) fails if `deploy.yml` gets any trigger besides
 `workflow_dispatch`, or a job with an `environment:` loses its `DEPLOY_ENABLED` and `main` condition.
 

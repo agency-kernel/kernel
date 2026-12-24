@@ -47,9 +47,10 @@ pub const VERSION: &str = "version";
 /// The kernel's own tables (its tenant tables and the control plane's `tenants`). No pack may declare an entity or
 /// a table with one of these names: it would override a kernel entity. The kernel's catalogue test
 /// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates.
-pub const KERNEL_TABLES: [&str; 21] = [
+pub const KERNEL_TABLES: [&str; 22] = [
     "accounts",
     "platform_operators",
+    "audit_log",
     "account_links",
     "tenants",
     "org_closure",
@@ -312,12 +313,13 @@ fn command_rules(
                 .map_err(|e| err(f, format!("{what}: required_when: {e}")))?;
         }
     }
-    let env = crate::cel::command_env(m, b, c);
+    let env = crate::cel::guard_env(m, b, c);
     for g in &c.guards {
         let what = format!("command {name}: guard `{}`", g.require);
         crate::cel::check_bool(&g.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
         conflict_code(m, f, &what, &g.refused)?;
     }
+    let env = crate::cel::command_env(m, b, c);
     let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
     for (field, expr) in &c.set {
         let what = format!("command {name}: set {field}");
