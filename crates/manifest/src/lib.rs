@@ -433,6 +433,20 @@ impl Checker<'_> {
                         }
                         Ok(())
                     }
+                    (Some(JsonSchema::Languages { max_len }), Json::Object(o)) => {
+                        o.iter().try_for_each(|(tag, x)| {
+                            let text = x.as_str().map_or(0, |s| s.trim().chars().count());
+                            let fits = x
+                                .as_str()
+                                .is_some_and(|s| s.chars().count() <= usize::from(*max_len));
+                            if text > 0 && fits && i18n::canonical_tag(tag).as_deref() == Some(tag)
+                            {
+                                Ok(())
+                            } else {
+                                Err(format!("{at}.{tag}"))
+                            }
+                        })
+                    }
                     _ => Err(at.to_string()),
                 };
             }

@@ -76,6 +76,10 @@ pub enum JsonSchema {
         #[serde(default)]
         additional: Option<String>,
     },
+    /// A text per language: canonical BCP-47 tag to a text of 1 to `max_len` characters.
+    Languages {
+        max_len: u16,
+    },
 }
 
 /// Scalar kinds a schema may name.

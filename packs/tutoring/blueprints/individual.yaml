@@ -54,8 +54,8 @@ fields:
   # Volunteer roles (a multi-select). A tutor is an individual of kind tutor, not a role here.
   # Lists of reference items (G79): the subjects and levels this person teaches or follows. Each id is checked on
   # every write against the writer's view of reference items and their kind; an id is listed once.
-  - { name: subject_ids, type: json, nullable: true, label: field.individual.subject_ids, ref: ref_item, ref_where: { kind: subject }, rules: { multiple: true } }
-  - { name: level_ids, type: json, nullable: true, label: field.individual.level_ids, ref: ref_item, ref_where: { kind: level }, rules: { multiple: true } }
+  - { name: subject_ids, type: json, nullable: true, label: field.individual.subject_ids, ref: ref_item, ref_where: { kind: subject }, source: { live: [active], search: { labels: labels } }, rules: { multiple: true } }
+  - { name: level_ids, type: json, nullable: true, label: field.individual.level_ids, ref: ref_item, ref_where: { kind: level }, source: { live: [active], search: { labels: labels } }, rules: { multiple: true } }
   - { name: volunteer_roles, type: json, nullable: true, label: field.individual.volunteer_roles, rules: { multiple: true, options: [teacher, civic_service, other] } }
   # With the agency: entry and exit (with its reason), and an engagement of 3, 6 or 12 months (G70) whose end the
   # kernel computes (`engagement_ends_on`), with a target of hours.
@@ -79,7 +79,7 @@ fields:
   - { name: notes, type: text, nullable: true, label: field.individual.notes, rules: { max_len: 2000 } }
   # A learner's schooling (G88): their school level (a reference item of kind level), profile flags, the kind of
   # support they get and the programme they follow. Not internal: lists filter on them.
-  - { name: level_id, type: uuid, nullable: true, label: field.individual.level_id, ref: ref_item, ref_where: { kind: level } }
+  - { name: level_id, type: uuid, nullable: true, label: field.individual.level_id, ref: ref_item, ref_where: { kind: level }, source: { live: [active], search: { labels: labels } } }
   # Personal data of minors (G88 review): internal, like the birth date; the pupil's staff read and filter it.
   - { name: profile_flags, type: json, nullable: true, label: field.individual.profile_flags, rules: { multiple: true, options: [minor, special_needs] } }
   - { name: support_kind, type: text, nullable: true, label: field.individual.support_kind, rules: { options: [individual, collective] } }

@@ -2,7 +2,7 @@
 // check is crates/server/tests/field_sources.rs; here, that the form never offers more, and sends the clear.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearedBy, clearedValues, keptArgs, onlyArgs, pickerArgs, waitingFor, type Source } from '../../web/src/blocks/picker/logic.ts';
+import { clearedBy, clearedValues, keptArgs, onlyArgs, optionText, pickerArgs, waitingFor, type Source } from '../../web/src/blocks/picker/logic.ts';
 
 const target: any = { status_field: 'status', list: { operators: { modes: ['contains_any'], link_id: ['in'], cycle: ['in'] } } };
 const src = (s: Partial<Source>): Source => ({ where: {}, live: [], depends: [], ...s });
@@ -55,4 +55,14 @@ test('a changed parent clears what depends on it, and on that, with the label sh
   assert.deepEqual(clearedBy(meta, 'a', ['a', 'b', 'c', 'l']), ['b', 'c'], 'z is not in the form');
   assert.deepEqual(clearedBy(meta, 'c', ['a', 'b', 'c']), []);
   assert.deepEqual(clearedValues(meta, ['b', 'c']), { b: null, b_label: null, c: null });
+});
+
+test('an option shows its label in the reader\'s language, else the label template, else the display', () => {
+  const t: any = { ...target, display: '{label}' };
+  const s = src({ search: { labels: 'labels' } });
+  const row = { label: 'Yes', labels: { fr: 'Oui', 'de-AT': 'Ja' } };
+  assert.deepEqual(['fr', 'fr-CA', 'de-AT', 'de', 'en'].map((l) => optionText(s, t, row, l)), ['Oui', 'Oui', 'Ja', 'Yes', 'Yes']);
+  assert.equal(optionText(s, t, { label: 'Yes', labels: null }, 'fr'), 'Yes');
+  assert.equal(optionText(src({ search: { label: '{label}!' } }), t, row, 'fr'), 'Yes!');
+  assert.equal(optionText(undefined, t, row, 'fr'), 'Yes', 'only where the source declares it');
 });

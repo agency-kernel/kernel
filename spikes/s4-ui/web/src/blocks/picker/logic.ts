@@ -1,7 +1,7 @@
 // The picker of a field with a declared source (ADR 035), shared by the web and native renderers: which records it asks
 // the target's list for, whether it is open for a choice yet, and what a changed parent clears. The server checks every
 // write again, so this decides only what is offered. Generic: no entity, field or value is named here.
-import type { EntityMeta, FilterNode } from '@s4/runtime';
+import { displayOf, type EntityMeta, type FilterNode } from '@s4/runtime';
 
 /** `source` of a field, as `/v1/meta` serves it. A dependency without `on` comes from the caller's roles, resolved. */
 export type Depends = { on?: string; match: string; map?: Record<string, string[]>; values?: string[]; or_empty?: boolean; when_empty?: 'none' | 'any' };
@@ -10,13 +10,21 @@ export type Source = {
   live: string[];
   depends: Depends[];
   code?: string | null;
-  search?: { fields?: string[]; min_length?: number; page_size?: number | null; sort?: string | null; label?: string | null } | null;
+  search?: { fields?: string[]; min_length?: number; page_size?: number | null; sort?: string | null; label?: string | null; labels?: string | null } | null;
   auto_select?: boolean;
 };
 type Values = Record<string, unknown>;
 
 export const sourceOf = (m: unknown): Source | undefined => (m as { source?: Source | null } | undefined)?.source ?? undefined;
 const empty = (v: unknown) => v === undefined || v === null || v === '';
+
+/** What an option shows: its label in the reader's language (`search.labels`: the exact tag, then the language alone),
+ *  else the source's label template, else the target's display. */
+export function optionText(s: Source | undefined, target: EntityMeta | null | undefined, row: Values, locale: string): string {
+  const by = s?.search?.labels ? row[s.search.labels] : undefined;
+  const own = by && typeof by === 'object' ? ((by as Values)[locale] ?? (by as Values)[locale.split('-')[0]]) : undefined;
+  return typeof own === 'string' && own ? own : displayOf(s?.search?.label ?? target?.display, row);
+}
 
 /** The parents still to be set before anything may be chosen, in declared order. */
 export const waitingFor = (s: Source | undefined, values: Values): string[] =>

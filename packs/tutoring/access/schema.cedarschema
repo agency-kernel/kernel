@@ -152,6 +152,14 @@ entity RefItem {
   status: String,
   tenant: Tenant,
 };
+entity OptionList {
+  status: String,
+  tenant: Tenant,
+};
+entity OptionValue {
+  status: String,
+  tenant: Tenant,
+};
 entity Programme {
   status: String,
   tenant: Tenant,
@@ -230,6 +238,8 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     NotificationSetting,
     Occurrence,
     OccurrenceRoom,
+    OptionList,
+    OptionValue,
     OrgUnitRecord,
     Participation,
     Partner,
