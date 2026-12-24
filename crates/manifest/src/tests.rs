@@ -2293,6 +2293,51 @@ fn date_list_keys_are_bounded_and_union_needs_a_unit_list() {
     assert!(!k.accepts(&serde_json::json!(many)), "more than max dates");
 }
 
+/// kmob #147: the terms text's address is an absolute https link with a host, or none; no other scheme or shape.
+#[test]
+fn an_https_url_key_takes_an_https_link_or_none() {
+    let k = tutoring().key("identity.terms_url").unwrap();
+    for ok in [
+        "",
+        "https://example.test/terms",
+        "https://terms.example.test:8443/v3?lang=fr#top",
+        "https://example.test",
+    ] {
+        assert!(k.accepts(&serde_json::json!(ok)), "accepted: {ok}");
+    }
+    for bad in [
+        "http://example.test/terms",
+        "javascript:alert(1)",
+        "//example.test/terms",
+        "https://",
+        "https:///terms",
+        "https://exa mple.test/terms",
+        "https://example.test/te rms",
+        "https://example.test/\"><script>",
+        "https://user@example.test/terms",
+        "https://example.test:/terms",
+        "/terms",
+        "https://.",
+        "https://-",
+        "https://example..test/terms",
+        "https://-example.test/terms",
+        "https://example.test./terms",
+    ] {
+        assert!(
+            !k.accepts(&serde_json::json!(bad)),
+            "AN ADDRESS THAT IS NOT AN HTTPS LINK IS REFUSED: {bad}"
+        );
+    }
+    assert!(!k.accepts(&serde_json::json!(7)));
+    assert!(
+        !k.accepts(&serde_json::json!(format!(
+            "https://example.test/{}",
+            "a".repeat(2000)
+        ))),
+        "too long"
+    );
+}
+
 /// Lesson C54: a command action gives the command's declared inputs; required ones must be there, each value
 /// reads as its type and is one of its options.
 #[test]

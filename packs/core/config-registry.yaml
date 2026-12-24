@@ -446,6 +446,13 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.code_sends_per_hour
+  - key: identity.terms_url
+    owner: kernel
+    type: https_url
+    default: ""
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.identity.terms_url
   - key: identity.jwks_max_bytes
     owner: server
     type: int

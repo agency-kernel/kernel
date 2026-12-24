@@ -138,6 +138,7 @@ keys:
   identity.code_ttl_seconds: { group: identity, order: 96, risk: medium, help: registry.help.identity.code_ttl_seconds }
   identity.code_attempts_max: { group: identity, order: 97, risk: medium, help: registry.help.identity.code_attempts_max }
   identity.code_sends_per_hour: { group: identity, order: 98, risk: medium, help: registry.help.identity.code_sends_per_hour }
+  identity.terms_url: { group: identity, order: 99, risk: high, help: registry.help.identity.terms_url }
   messaging.lease_seconds: { group: workers, order: 10, risk: medium, help: registry.help.messaging.lease_seconds }
   messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch }
   automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch }

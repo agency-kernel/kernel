@@ -25,7 +25,7 @@ function timeZones(current: unknown): string[] {
 }
 
 /** The types edited with a widget (any type with options is a select); every other type is shown, not edited. */
-const WIDGET_TYPES = ['int', 'time_zone', 'time_of_day', 'date_list', 'text'];
+const WIDGET_TYPES = ['int', 'time_zone', 'time_of_day', 'date_list', 'text', 'https_url'];
 
 /** The widget a key's type calls for. */
 function Widget({ ctx, it, value, set, id, err, disabled }: { ctx: RenderCtx; it: SettingItem; value: unknown; set: (v: unknown) => void; id: string; err?: string; disabled: boolean }) {
@@ -71,6 +71,8 @@ function Widget({ ctx, it, value, set, id, err, disabled }: { ctx: RenderCtx; it
       return <DateList {...common} value={Array.isArray(value) ? (value as string[]) : []} set={set} />;
     case 'text':
       return <input {...common} type="text" value={value == null ? '' : String(value)} onChange={(e) => set(e.target.value)} />;
+    case 'https_url':
+      return <input {...common} type="url" inputMode="url" value={value == null ? '' : String(value)} onChange={(e) => set(e.target.value)} />;
     default:
       return null;
   }

@@ -59,6 +59,7 @@ registry.help.identity.redeem_per_minute_address: "Invitation redeem attempts pe
 registry.help.identity.redeem_per_minute_subject: "Invitation redeem attempts per minute by one signed-in person. Guards invitation codes against guessing."
 registry.help.identity.self_signup: "Whether people signed in with the identity provider may ask to join this organisation on their own. Each request waits for a coordinator, who links it to a person of their scope."
 registry.help.identity.terms_version: "The version of the terms a person accepts when asking to join. Without one, nobody can ask to join on their own. A new version applies to new requests only."
+registry.help.identity.terms_url: "The https address of the terms text, which the sign-up form links. With a terms version but no address, nobody can ask to join yet: no consent is taken to a text the person cannot read."
 registry.help.identity.token_leeway_seconds: "Clock difference allowed on a sign-in token's expiry. Larger values accept expired tokens for longer."
 registry.help.kernel.list_limit_default: "Rows a list returns when the request names no limit."
 registry.help.kernel.list_limit_max: "The most rows one list query returns, whatever the request asks."

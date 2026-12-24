@@ -91,11 +91,12 @@ fn name(n: &str) -> Record {
 }
 
 impl World {
-    /// Turns the tenant's `identity.self_signup` on with terms version `v1` (the tenant overlay, as an admin's
-    /// settings writes leave it).
+    /// Turns the tenant's `identity.self_signup` on with terms version `v1` and its text's address (the tenant
+    /// overlay, as an admin's settings writes leave it).
     async fn open(&self, t: TenantId) {
         self.set(t, "identity.self_signup", "true").await;
         self.set(t, "identity.terms_version", "\"v1\"").await;
+        self.set(t, "identity.terms_url", TERMS_AT).await;
     }
     async fn set(&self, t: TenantId, key: &str, json: &str) {
         self.admin
@@ -173,6 +174,7 @@ async fn a_request_is_filed_only_where_the_agency_takes_them_and_answers_alike_e
     // Terms are set in both agencies, so only `identity.self_signup` closes them below.
     for t in [w.a.id, w.b.id] {
         w.set(t, "identity.terms_version", "\"v1\"").await;
+        w.set(t, "identity.terms_url", TERMS_AT).await;
     }
     // Off by default: the same answer as an agency that does not exist.
     assert_eq!(
@@ -226,6 +228,55 @@ async fn a_request_is_filed_only_where_the_agency_takes_them_and_answers_alike_e
     );
 }
 
+/// The address of the agencies' terms text in these tests (a JSON string).
+const TERMS_AT: &str = "\"https://example.test/terms\"";
+
+/// kmob #147: an agency with a terms version but no address of its text takes no request, and its screen says so (no
+/// address): a consent is never taken to a text the person cannot read, whatever client asks.
+#[tokio::test]
+async fn an_agency_whose_terms_text_has_no_address_takes_no_request() {
+    let Some(w) = world().await else { return };
+    let email = Some("new@example.test");
+    w.set(w.a.id, "identity.self_signup", "true").await;
+    w.set(w.a.id, "identity.terms_version", "\"v1\"").await;
+    assert_eq!(
+        w.request(w.a.id, "sub-1", email, name("Ada")).await,
+        Err("identity.signup_terms_unpublished".into()),
+        "A VERSION WITHOUT AN ADDRESS TAKES NO CONSENT"
+    );
+    assert_eq!(w.one("SELECT count(*) FROM signups").await, 0);
+    let st =
+        w.k.signup_status(w.a.id, ISS, "sub-1")
+            .await
+            .map_err(code)
+            .unwrap();
+    assert_eq!(
+        (st.terms_version.as_str(), st.terms_url),
+        ("v1", None),
+        "the screen: the version, no address"
+    );
+    w.set(w.a.id, "identity.terms_url", TERMS_AT).await;
+    let st =
+        w.k.signup_status(w.a.id, ISS, "sub-1")
+            .await
+            .map_err(code)
+            .unwrap();
+    assert_eq!(
+        st.terms_url.as_deref(),
+        Some("https://example.test/terms"),
+        "THE SCREEN READS THE TERMS ADDRESS"
+    );
+    w.request(w.a.id, "sub-1", email, name("Ada"))
+        .await
+        .unwrap();
+    // an emptied address closes it again, for the next requester
+    w.set(w.a.id, "identity.terms_url", "\"\"").await;
+    assert_eq!(
+        w.request(w.a.id, "sub-2", email, name("Bo")).await,
+        Err("identity.signup_terms_unpublished".into())
+    );
+}
+
 /// The requester's fields of `name` with `k` set to `v`.
 fn with(n: &str, k: &str, v: &str) -> Record {
     let mut r = name(n);
@@ -245,6 +296,7 @@ async fn a_request_holds_the_current_terms_and_the_account_asked_for() {
         "an agency without terms takes no request"
     );
     w.set(w.a.id, "identity.terms_version", "\"v2\"").await;
+    w.set(w.a.id, "identity.terms_url", TERMS_AT).await;
     let mut none = name("Ada");
     none.remove("terms_version");
     for (fields, why) in [

@@ -225,6 +225,7 @@ reasons:
   - { code: identity.signup_email_unverified, status: 403 }
   - { code: identity.signup_pending, status: 409 }
   - { code: identity.signup_terms_outdated, status: 409 }
+  - { code: identity.signup_terms_unpublished, status: 409 }
   - { code: identity.signup_not_pending, status: 409 }
   - { code: platform.not_operator, status: 403 }
   - { code: platform.not_allowed, status: 403 }

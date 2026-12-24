@@ -6,7 +6,8 @@
 //!   Limited per client address and per subject with the invitation redeems (`SignIn::sign_up`). Dev-token builds
 //!   have no identity provider: `auth.idp_unavailable`.
 //! - `GET /v1/sign-up` (k-signup-screen): the same caller and limits; answers the agency's terms version, which the
-//!   requester consents to, and the id of their own open request (`open_request`, `null` when none). It closes like a request
+//!   requester consents to, the address of its text (`terms_url`, `null` while unpublished: no request is taken then,
+//!   `identity.signup_terms_unpublished`), and the id of their own open request (`open_request`, `null` when none). It closes like a request
 //!   (`identity.not_member`) and says nothing else about the agency.
 //! - `POST /v1/signups/{id}/approve`: a coordinator approves an open request for a person of their reach
 //!   (`{"actor_id": "<uuid>"}`); the requester signs in as that person from then on. The pack's approving command is
@@ -56,6 +57,7 @@ async fn status(State(s): State<Shared>, h: HeaderMap) -> Result<Json<J>, Proble
     let st = sign_in.signup_status(&s.kernel, &h).await?;
     Ok(Json(json!({
         "terms_version": st.terms_version,
+        "terms_url": st.terms_url,
         "open_request": st.open_request,
     })))
 }

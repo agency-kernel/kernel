@@ -827,7 +827,9 @@ async fn a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http() {
     assert_eq!(code(ask(TenantId(Uuid::new_v4())).await), closed);
     w.db.exec(&format!(
         "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'identity.self_signup', 'true'), \
-         ('{}', '{}', 'identity.terms_version', '\"v1\"')",
+         ('{}', '{}', 'identity.terms_version', '\"v1\"'), ('{}', '{}', 'identity.terms_url', '\"https://example.test/terms\"')",
+        w.a.0,
+        Uuid::new_v4(),
         w.a.0,
         Uuid::new_v4(),
         w.a.0,
@@ -970,14 +972,42 @@ async fn the_sign_up_screen_reads_the_terms_version_and_the_callers_own_open_req
         "an agency without a terms version takes no requests, and says so like a closed one"
     );
     set("identity.terms_version", "\"v1\"").await;
+    // kmob #147: a version without the text's address: the screen says so, and no client can file a consent
     let (st, j) = status(tok.clone(), w.a).await;
     assert_eq!(
         (st, j.clone()),
         (
             StatusCode::OK,
-            json!({ "terms_version": "v1", "open_request": null })
+            json!({ "terms_version": "v1", "terms_url": null, "open_request": null })
         ),
-        "the terms to consent to, and no request yet"
+        "terms not published yet"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/sign-up",
+            &tok,
+            Some(w.a),
+            Some(json!({ "name": "Ada", "account_type": "parent", "terms_version": "v1" })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("identity.signup_terms_unpublished")
+        ),
+        "AN OLD CLIENT FILES NO CONSENT TO AN UNPUBLISHED TEXT"
+    );
+    set("identity.terms_url", "\"https://example.test/terms\"").await;
+    let (st, j) = status(tok.clone(), w.a).await;
+    assert_eq!(
+        (st, j.clone()),
+        (
+            StatusCode::OK,
+            json!({ "terms_version": "v1", "terms_url": "https://example.test/terms", "open_request": null })
+        ),
+        "the terms to consent to, their text, and no request yet"
     );
     let (st, j) = w
         .req(
@@ -997,7 +1027,7 @@ async fn the_sign_up_screen_reads_the_terms_version_and_the_callers_own_open_req
     );
     assert_eq!(
         status(other.clone(), w.a).await.1,
-        json!({ "terms_version": "v1", "open_request": null }),
+        json!({ "terms_version": "v1", "terms_url": "https://example.test/terms", "open_request": null }),
         "another subject's request is not theirs"
     );
     assert_eq!(
