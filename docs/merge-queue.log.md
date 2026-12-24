@@ -549,3 +549,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 23:21 | `approved/kses/participant-view-session/fa14a9be25d8` | 1 | stale | kses/participant-view-session moved to a4d9e5f35c52 after the approval of fa14a9be25d8: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51445694996 |
 | 2026-12-23 23:45 | `approved/kgap/app-language-1/128b6368a9ae` | 1 | landed | main is now 0d4a1bfa20d6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51445694996 |
 | 2026-12-24 00:05 | `approved/kvid/k-video-join-who/202be902c376` | 1 | landed | main is now c3c7a6bc65ce; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51445694996 |
+| 2026-12-24 00:28 | `approved/boui/bundle-4/2bf0b6d651bc` | 1 | landed | main is now f8feab12a22d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51467475160 |
