@@ -7,7 +7,7 @@ mutations:
   - id: occurrence-participant-open
     rule: uop-1
     file: crates/mod-occurrences/src/participants.rs
-    search: "            if state.as_deref() != Some(l.initial.as_str()) {"
+    search: "            if c.ignore_states.contains(&state) {"
     replace: "            if false {"
     run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
     fails_with: "a cancelled session takes a participant"
@@ -27,8 +27,8 @@ mutations:
   - id: occurrence-participant-member
     rule: uop-1
     file: crates/server/src/api.rs
-    search: "    if !known.contains(&b.party_id) {"
-    replace: "    if known.is_empty() && false {"
+    search: "        && !reads_learner(&s, &c, b.party_id).await?\n"
+    replace: "        && reads_learner(&s, &c, b.party_id).await?\n"
     run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
     fails_with: "a party nobody sees is not a member"
     needs: [db]
@@ -47,8 +47,8 @@ mutations:
   - id: occurrence-participant-preview
     rule: uop-1
     file: crates/server/src/api.rs
-    search: "    let module = occurrences(&s).with_run(run);"
-    replace: "    let module = occurrences(&s);"
+    search: "    let module = occurrences(&s).with_run(run);\n    module.detail"
+    replace: "    let module = occurrences(&s);\n    module.detail"
     run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
     fails_with: "a preview added a participant"
     needs: [db]
@@ -57,9 +57,9 @@ mutations:
   # participations of their sessions, may not add one, not even themselves.
   - id: occurrence-participant-tutor-no-create
     rule: uop-1
-    file: packs/tutoring/access/policies.cedar
-    search: 'permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is Participation)'
-    replace: 'permit (principal in Role::"tutor", action in [Action::"view", Action::"edit", Action::"create"], resource is Participation)'
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        if allowed {"
+    replace: "        if allowed || !role.is_empty() {"
     run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
     fails_with: "the session's tutor adds themselves as a participant"
     needs: [db]

@@ -150,6 +150,7 @@ reasons:
   - { code: occurrence.already_justified, status: 409, params: [command] }
   - { code: occurrence.justify_window_closed, status: 409, params: [command] }
   - { code: occurrence.own_session, status: 409, params: [command] }
+  - { code: occurrence.report_validated, status: 409 }
   - { code: occurrence.move_to_past, status: 409, params: [command] }
   - { code: occurrence.same_slot, status: 409, params: [command] }
   - { code: occurrence.not_in_joint, status: 422 }

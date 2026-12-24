@@ -933,6 +933,19 @@ pub mod settings {
             .ok_or_else(|| PortError::Internal(format!("config {}: not an integer", key.0)))
     }
 
+    /// A bool key at an org unit ([`Settings::setting_at`]).
+    pub async fn bool_at<S: Settings>(
+        s: &S,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        unit: Uuid,
+    ) -> PortResult<bool> {
+        s.setting_at(ctx, key, unit)
+            .await?
+            .as_bool()
+            .ok_or_else(|| PortError::Internal(format!("config {}: not a bool", key.0)))
+    }
+
     /// A text key at an org unit ([`Settings::setting_at`]).
     pub async fn text_at<S: Settings>(
         s: &S,
