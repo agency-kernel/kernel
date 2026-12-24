@@ -38,6 +38,7 @@ config.edge.limits_refresh_seconds: "Seconds the server keeps an organisation's 
 config.records.export_max_rows: "Most rows one CSV export writes (a longer result is cut and flagged)"
 config.occurrence.join_window_minutes: "Minutes before the start when an occurrence opens for joining"
 config.occurrence.overrun_grace_minutes: "Minutes after the end before an occurrence's outcome is settled"
+config.occurrence.justify_window_minutes: "Minutes after the end when the tutor may still justify an absence (remote tutoring)"
 config.occurrence.related_read_max: "Most related records read for one rule of an occurrence"
 config.occurrence.late_alert_minutes: "Minutes after the start before a late provider is reported"
 config.series.group_kinds: "Session kinds that hold child sessions: a series edit moves them with the move command"

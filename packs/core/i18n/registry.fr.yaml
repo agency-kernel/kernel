@@ -123,6 +123,7 @@ registry.help.series.group_kinds: "Types de séance qui contiennent des séances
 registry.help.series.max_occurrences: "Le nombre maximal de séances qu'une série peut créer. Une série plus longue est refusée, pour qu'une erreur de dates ne remplisse pas le calendrier."
 registry.help.series.monthly_short_month: "Ce que fait une série mensuelle un jour qu'un mois n'a pas (le 31) : sauter ce mois ou prendre son dernier jour."
 registry.help.series.read_max_occurrences: "Le nombre maximal de séances lues pour une série quand elle est modifiée ou recréée."
+registry.help.occurrence.justify_window_minutes: "Combien de minutes après la fin d'une séance à distance son tuteur peut encore dire si elle a eu lieu et qui était absent. L'équipe peut répondre à tout moment. Plafonné par la valeur de la plateforme."
 registry.help.series.retro_edit_days: "Combien de jours en arrière une séance commencée peut encore être modifiée, jamais avant le début de sa période. Plafonné par la valeur de la plateforme."
 registry.help.tenant.default_language: "La langue dans laquelle les applications s'ouvrent pour un utilisateur qui n'en a pas choisi et dont la langue du navigateur ou du téléphone n'est pas proposée. Une des langues proposées, quand elles sont définies."
 registry.help.tenant.languages: "Les langues que les utilisateurs peuvent choisir dans les applications. À partir de deux, le menu utilisateur du back-office et l'application mobile proposent un choix ; vide, aucun choix. Les messages gardent la langue de chaque personne."

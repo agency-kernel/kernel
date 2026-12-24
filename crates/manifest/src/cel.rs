@@ -115,10 +115,21 @@ fn base_env(m: &Manifest, b: &Blueprint) -> Env {
     ])
 }
 
-/// Variables of a command's guards and `set` expressions.
+/// Variables of a command's `set` expressions (and, with `instants`, of its guards).
 pub fn command_env(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Env {
     let mut e = base_env(m, b);
     e.insert("inputs".into(), inputs_ty(c));
+    e
+}
+
+/// Variables of a command's guards: also `instants`, the blueprint's declared instants (timestamps) by name.
+pub fn guard_env(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Env {
+    let mut e = command_env(m, b, c);
+    let own = b.instants.iter().map(|i| (i.name.clone(), Ty::Timestamp));
+    e.insert(
+        "instants".into(),
+        Ty::Object("instants".into(), own.collect()),
+    );
     e
 }
 

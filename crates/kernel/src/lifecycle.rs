@@ -416,6 +416,29 @@ impl Kernel {
         Ok(command::Env::new(t, cur, ctx, self.clock.now(ctx.tenant)).with("related", related))
     }
 
+    /// The setting of each instant of `t` the guards of `cmds` name, as this transaction sees it: read once for a
+    /// command, once for a page of rows. A value that is no int is left out.
+    pub(crate) async fn instant_offsets<'a>(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cmds: impl Iterator<Item = &'a manifest::CommandDecl>,
+    ) -> Result<command::Offsets, KernelError> {
+        let named: std::collections::BTreeSet<String> = cmds
+            .flat_map(|c| &c.guards)
+            .flat_map(|g| manifest::cel::selected(&g.require, "instants"))
+            .collect();
+        let mut out = command::Offsets::new();
+        for i in t.instants.iter().filter(|i| named.contains(&i.name)) {
+            let v = self.setting_in_str(&s.tx, ctx.tenant, &i.offset_key);
+            if let Some(v) = v.await?.as_i64() {
+                out.insert(i.name.clone(), v);
+            }
+        }
+        Ok(out)
+    }
+
     pub(crate) async fn k_command(
         &self,
         ctx: &RequestCtx,
@@ -556,10 +579,12 @@ impl Kernel {
             .map(|g| g.require.as_str())
             .chain(cmd.set.values().map(String::as_str))
             .chain(t.locks.iter().map(|l| l.when.as_str()));
+        let offsets = self.instant_offsets(s, ctx, t, [cmd].into_iter()).await?;
         let env = self
             .env(s, ctx, t, &cur, srcs)
             .await?
-            .with("inputs", command::inputs_cel(cmd, &inputs));
+            .with("inputs", command::inputs_cel(cmd, &inputs))
+            .with_instants(t, &offsets, &cur);
         // Declared `requires` first (one refusal per empty field), then the guards.
         let mut given = cur.clone();
         given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));

@@ -269,8 +269,8 @@ mutations:
   - id: absence-justified-once
     rule: absj-2
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
-    replace: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"true\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
+    search: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
+    replace: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"true\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
     run: cargo test -p server --all-features --test absence an_absence_is_justified_once_by_its_provider
     fails_with: "the tutor answers twice"
     needs: [db]
@@ -278,7 +278,7 @@ mutations:
   - id: absence-window-closes
     rule: absj-2
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
+    search: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
     replace: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"true\", refused: occurrence.justify_window_closed }\n"
     run: cargo test -p server --all-features --test absence an_absence_is_justified_within_the_window_on_a_remote_tutorial_only
     fails_with: "the tutor justifies after the window"
@@ -287,8 +287,8 @@ mutations:
   - id: absence-remote-only
     rule: absj-2
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
-    replace: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"true\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
+    search: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
+    replace: "    label: command.occurrence.absent_beneficiary\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: beneficiary_absent\n    by: [user]\n    inputs:\n      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }\n    guards:\n      - { require: \"true\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
     run: cargo test -p server --all-features --test absence an_absence_is_justified_within_the_window_on_a_remote_tutorial_only
     fails_with: "an in-person session is justified"
     needs: [db]
@@ -296,8 +296,8 @@ mutations:
   - id: absence-reopened-by-staff
     rule: absj-3
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
-    replace: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
+    search: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
+    replace: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n"
     run: cargo test -p server --all-features --test absence staff_correct_an_answer_or_ask_for_another
     fails_with: "a reopened answer is refused"
     needs: [db]
@@ -305,8 +305,8 @@ mutations:
   - id: absence-allowance-used-once
     rule: absj-3
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n    set:\n      absent_party: \"null\"\n      absence_reason: \"null\"\n      justified_at: now\n      rejustify_allowed: \"false\"\n"
-    replace: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n    set:\n      absent_party: \"null\"\n      absence_reason: \"null\"\n      justified_at: now\n      rejustify_allowed: \"true\"\n"
+    search: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n    set:\n      absent_party: \"null\"\n      absence_reason: \"null\"\n      justified_at: now\n      rejustify_allowed: \"false\"\n"
+    replace: "    label: command.occurrence.confirm_held\n    from: [done, beneficiary_absent, provider_absent, missed]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.justified_at == null || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.already_justified }\n      - { require: \"now <= instants.justify_until || record.rejustify_allowed || record.provider_id != actor\", refused: occurrence.justify_window_closed }\n    set:\n      absent_party: \"null\"\n      absence_reason: \"null\"\n      justified_at: now\n      rejustify_allowed: \"true\"\n"
     run: cargo test -p server --all-features --test absence staff_correct_an_answer_or_ask_for_another
     fails_with: "an allowance is used twice"
     needs: [db]
@@ -500,4 +500,43 @@ mutations:
     replace: "const ROUNDS: usize = 1;"
     run: cargo test -p server --all-features --test pair_extend a_split_series_and_two_requests_at_once_plan_each_date_once
     fails_with: "both requests are answered"
+    needs: [db]
+
+  # A guard that names an instant without a value never holds.
+  - id: instant-guard-fails-closed
+    rule: absj-8
+    file: crates/kernel/src/command.rs
+    search: "named.iter().all(|n| self.instants.contains(n)) && self.holds(src)"
+    replace: "let _ = named;\n        self.holds(src)"
+    run: cargo test -p kernel --all-features --lib a_guard_on_an_instant_without_a_value_fails
+    fails_with: "`true .. now <= instants.justify_until` holds with no date"
+
+  # The window is the agency's own setting, not the platform's.
+  - id: instant-own-setting
+    rule: absj-8
+    file: crates/kernel/src/lifecycle.rs
+    search: "            let v = self.setting_in_str(&s.tx, ctx.tenant, &i.offset_key);\n            if let Some(v) = v.await?.as_i64() {"
+    replace: "            let v = self.base_setting(&i.offset_key);\n            if let Some(v) = v?.as_i64() {"
+    run: cargo test -p server --all-features --test absence each_agency_sets_its_own_window
+    fails_with: "a shorter window: "
+    needs: [db]
+
+  # An agency's value never goes above the platform's.
+  - id: instant-window-ceiling
+    rule: absj-8
+    file: packs/core/config-registry.yaml
+    search: "    default: 10080\n    min: 60\n    max: 43200\n    ceiling: true\n"
+    replace: "    default: 10080\n    min: 60\n    max: 43200\n    ceiling: false\n"
+    run: cargo test -p server --all-features --test absence each_agency_sets_its_own_window
+    fails_with: "a window above the platform's: "
+    needs: [db]
+
+  # The row's flags read the same instant as the command.
+  - id: instant-flag-same-window
+    rule: absj-8
+    file: crates/kernel/src/browse.rs
+    search: "FlagEnv::Env(env) => env.with_instants(t, offsets, row),"
+    replace: "FlagEnv::Env(env) => {\n                env.with_instants(t, &offsets.keys().map(|k| (k.clone(), 0)).collect(), row)\n            }"
+    run: cargo test -p server --all-features --test absence each_agency_sets_its_own_window
+    fails_with: "the default window: confirm_held offered"
     needs: [db]

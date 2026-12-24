@@ -312,8 +312,9 @@ grace), remote tutorial (presence from join webhooks, under way once the join wi
 when someone is recorded present, settled after the grace, opens its report), remote meeting (opens with the join
 window, no report) and field event (done by the clock after the grace). An in-person session is settled again when its
 attendance is recorded or corrected later, and its group with it (lessons `sout-*`). A settled remote tutorial is
-answered for: its provider says once, within 7 days, that it took place or who was absent and why; staff correct the
-answer or allow a new one; lists filter on `justification` (lessons `absj-*`). Derived instants with
+answered for: its provider says once, within the agency's window (`justify_until` = end plus
+`occurrence.justify_window_minutes`, 7 days by default), that it took place or who was absent and why; staff correct
+the answer or allow a new one; lists filter on `justification` (lessons `absj-*`). Derived instants with
 offsets (`instants`: `opens_at` = start minus `occurrence.join_window_minutes`, `closes_at` = end plus
 `occurrence.overrun_grace_minutes`) and derived rules over related records (`related`, capped by
 `occurrence.related_read_max`). Left: per-variant command lists, a per-variant dead-end check (GD6), variants in

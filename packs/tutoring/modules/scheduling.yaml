@@ -43,6 +43,7 @@ provides:
     - occurrence.organiser_required_for
     - series.retro_edit_days
     - series.extend_max_pairs
+    - occurrence.justify_window_minutes
     - calendar.closed_days
     - period.list_max
   reasons:

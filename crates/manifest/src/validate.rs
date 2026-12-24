@@ -312,12 +312,13 @@ fn command_rules(
                 .map_err(|e| err(f, format!("{what}: required_when: {e}")))?;
         }
     }
-    let env = crate::cel::command_env(m, b, c);
+    let env = crate::cel::guard_env(m, b, c);
     for g in &c.guards {
         let what = format!("command {name}: guard `{}`", g.require);
         crate::cel::check_bool(&g.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
         conflict_code(m, f, &what, &g.refused)?;
     }
+    let env = crate::cel::command_env(m, b, c);
     let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
     for (field, expr) in &c.set {
         let what = format!("command {name}: set {field}");
