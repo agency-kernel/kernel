@@ -639,3 +639,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 19:01 | `approved/kmob/client-diagnostics/90cb83e39f01` | 1 | landed | in a batch of 7; main is now ff084330b6fa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51645130027 |
 | 2026-12-24 19:01 | `approved/kid/access-end-1c/4d488416dda9` | 1 | landed | in a batch of 7; main is now ff084330b6fa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51645130027 |
 | 2026-12-24 19:02 | `approved/kses/session-roster-add/cc33f46bbf6b` | 1 | conflict | kses/session-roster-add does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51645130027 |
+| 2026-12-24 19:04 | `approved/kid/access-end-1b/7dacd9719fe6` | 1 | conflict | kid/access-end-1b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51648251535 |
