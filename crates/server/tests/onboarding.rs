@@ -201,6 +201,40 @@ async fn a_dossier_follows_the_journey_of_the_person() {
         json!(["subject"]),
         "an acceptance is the person's own"
     );
+    // The labels come with the dossier, in the caller's locale: a client names nothing of the pack.
+    let labels = |j: &J| {
+        (
+            j["label"].clone(),
+            j["status_label"].clone(),
+            j["steps"][0]["label"].clone(),
+        )
+    };
+    assert_eq!(
+        labels(&j),
+        (
+            json!("Guardian onboarding"),
+            json!("Pre-registered"),
+            json!("Information meeting")
+        ),
+        "labels in the default locale"
+    );
+    let (_, fr) = w
+        .call(
+            "GET",
+            &format!("/v1/onboarding/{parent}?locale=fr"),
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        labels(&fr),
+        (
+            json!("Parcours d'inscription du parent"),
+            json!("Pré-inscrit"),
+            json!("Réunion d'information")
+        ),
+        "labels in ?locale=fr"
+    );
 
     w.set(
         &parent,

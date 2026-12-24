@@ -2,6 +2,7 @@
 // (S2), field stripping and command checks. Here: decisions come from a JSON fixture of mock Cedar answers.
 // The API never reads the UI config: its only inputs are the principal, the action and the resource.
 import type { ReasonCode } from '@s4/schema';
+import type { Dossier } from './onboarding.ts';
 import type { AppLanguages } from './languages.ts';
 
 export type CedarFixture = {
@@ -17,7 +18,7 @@ export type TenantData = {
 };
 export type Row = Record<string, any> & { can: Record<string, boolean> };
 /** `groups`: a count query's grouped counts as served (`by[field][value]`), for blocks that read every value. */
-export type QueryResult = { rows: Row[]; can: Record<string, boolean>; error?: ReasonCode; groups?: Record<string, Record<string, number>> };
+export type QueryResult = { rows: Row[]; can: Record<string, boolean>; error?: ReasonCode; groups?: Record<string, Record<string, number>>; dossier?: Dossier };
 export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
 
 /** One message of the signed-in person's inbox, as `GET /v1/inbox` serves it (kernel `InboxItem`): the template key
@@ -66,6 +67,13 @@ export function createMockApi(data: TenantData, roles: string[]) {
     query(id: string, args: Record<string, string> = {}): QueryResult {
       if (!decide(data.cedar, roles, 'query', id)) return { rows: [], can: {}, error: { code: 'access.query_denied', params: { query: id } } };
       let rows = data.rows[id] ?? [];
+      // an onboarding query's mock rows: the one marked `_dossier` is the dossier's head, the others its steps
+      const head = rows.find((r) => r._dossier === true);
+      if (head) {
+        rows = rows.filter((r) => r !== head);
+        const { journey, label, status, status_label } = head as Record<string, any>;
+        return { rows: rows.map((r) => ({ ...r, can: {} }) as Row), can: {}, dossier: { journey, label: label ?? null, status, status_label: status_label ?? null } };
+      }
       for (const [k, v] of Object.entries(args)) {
         // the records API's equality filter (`f.<field>`, what a table narrowed to the page's record sends): a row
         // without the field does not match; a plain column arg as before

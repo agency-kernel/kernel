@@ -150,6 +150,13 @@ action.back: Back
 state.loading: Loading
 state.error: This cannot be shown right now.
 state.retry: Retry
+onboarding.title: Onboarding
+onboarding.progress: "{count} of {of} steps completed"
+onboarding.done_on: "Completed on {date}"
+onboarding.state.completed: Completed
+onboarding.state.available: To do
+onboarding.state.locked: Locked
+onboarding.empty: No onboarding steps
 history.title: History
 history.empty: No changes yet
 history.by_me: You

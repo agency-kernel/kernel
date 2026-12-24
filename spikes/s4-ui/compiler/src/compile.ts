@@ -762,7 +762,7 @@ function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> 
 
 /** The key families the renderers ask for by key (`ctx.s`); each ships whole to every document, in its locale,
  * plus the two loading and error texts of the `state` family (its other keys are packs' state labels). */
-export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action|directory|picker|shell|inbox|message|bulk|chart|chooser|import|media|order|video|weekly)\.|^state\.(loading|error|retry)$/;
+export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|shell|inbox|message|bulk|chart|chooser|import|media|order|video|weekly)\.|^state\.(loading|error|retry)$/;
 
 /** Strings the renderer asks for by key at run time: fixed families, plus the labels of each command and each module
  * route (`call.<id>`, `call.<id>.<input>...`) the pruned document still names (never one a role may not use). The

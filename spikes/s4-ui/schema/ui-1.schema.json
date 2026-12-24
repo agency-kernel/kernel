@@ -2912,7 +2912,8 @@
          "history",
          "settings",
          "directory",
-         "inbox"
+         "inbox",
+         "onboarding"
         ]
        },
        "args": {

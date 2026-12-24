@@ -41,8 +41,9 @@ of the pack.
   and the statuses are disjoint by construction. Read through the caller's view: a person the caller cannot see is
   `record.not_found`, like any record; a field the view leaves out reads as unset, so a `when` or a rule over it does
   not hold.
-  The read is `GET /v1/onboarding/{id}` (the subject's id): `{journey, status, steps: [{id, state, done_on, by,
-  kind}]}`. Its entry in `crates/server/routes.yaml` names the module (`module: onboarding`), since the module owns
+  The read is `GET /v1/onboarding/{id}` (the subject's id): `{journey, label, status, status_label, steps: [{id,
+  state, done_on, by, kind, label}]}`, the labels in `?locale=` with the tenant's overrides, as `/v1/meta` gives an
+  entity's (a client shows them and names nothing of the pack). Its entry in `crates/server/routes.yaml` names the module (`module: onboarding`), since the module owns
   no entity: the route is hidden when the module is off, as a module's own routes are.
 - **Who.** Every read and write is the caller's own: Cedar decides who sees and edits the subject; the module adds
   the step's `by` (the subject is the caller's own person record, through its actor; staff is anyone else the
