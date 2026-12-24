@@ -711,6 +711,9 @@ async fn timer_replay_sends_nothing_new() {
         Value::Uuid(u) => RecordId(u),
         _ => panic!(),
     };
+    // the agency's zone, in which a message's instants are written (k-timezone-badge part C)
+    w.setting("tenant.time_zone", serde_json::json!("Europe/Paris"))
+        .await;
     let clock: Arc<dyn Clock> = w.clock.clone();
     let deriv = Derivation::new(w.k.clone(), w.k.clone(), clock, manifest::tutoring()).unwrap();
     let job = TimerJob {
@@ -737,6 +740,17 @@ async fn timer_replay_sends_nothing_new() {
     );
     let in_app = got.iter().find(|m| m.channel == "in_app").unwrap();
     assert_eq!(in_app.params["title"], "Maths");
+    // k-timezone-badge part C: an instant reaches the channel as the agency's wall time and its zone, never the
+    // stored RFC 3339 value
+    let shown = in_app.params["starts_at"].as_str().unwrap_or_default();
+    assert!(
+        !shown.contains("T16:00"),
+        "a message's instant is a wall time, not the stored value: {shown}"
+    );
+    assert_eq!(
+        shown, "2026-12-01 17:00 (Europe/Paris)",
+        "a message's instant reads the agency's zone"
+    );
     assert_eq!(in_app.to, child);
     w.done().await;
 }

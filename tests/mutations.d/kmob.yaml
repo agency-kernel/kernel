@@ -344,3 +344,34 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/timezone-badge.test.ts
     fails_with: "A DATA ENTRY WITH NO META IS PASSED OVER"
+  # rev8 #112 NIT: the host's line that gives every block the agency's times, held by the browser spec (not in CI).
+  - id: kmob-host-with-times
+    rule: kmob-8
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "      doc: withTimes(doc, times),"
+    replace: "      doc,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timezone-badge -g "web: a reader in New York"'
+    fails_with: "web: a reader in New York sees the agency's time and their own"
+  # rule kmob-9 (k-timezone-badge part C): a message's instants reach the channel as the agency's wall time.
+  - id: kmob-message-local-times
+    rule: kmob-9
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "                params: local_times(params, payload, r.zone),"
+    replace: "                params: { let _ = (payload, local_times); params },"
+    run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
+    fails_with: "a message's instant is a wall time, not the stored value"
+  - id: kmob-message-agency-zone
+    rule: kmob-9
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "            zone: tz,"
+    replace: "            zone: Tz::UTC,"
+    run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
+    fails_with: "a message's instant reads the agency's zone"
+  - id: kmob-inbox-local-times
+    rule: kmob-9
+    file: crates/kernel/src/inbox.rs
+    search: "                params = crate::messaging::policy::local_times(params, &step.payload, tz);"
+    replace: "                let _ = tz;"
+    run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
+    fails_with: "an inbox message's instant reads the agency's wall time"

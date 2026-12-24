@@ -1885,10 +1885,8 @@ async fn reminders_and_the_daily_notice_are_automations() {
         ["tutor"],
         "{sent:?}"
     );
-    assert_eq!(
-        at(sent[0].1["due_at"].as_str().unwrap()),
-        at("2026-11-07T16:00:00Z")
-    );
+    // the deadline as the agency's wall time and zone (k-timezone-badge part C): 16:00Z is 17:00 in Paris
+    assert_eq!(sent[0].1["due_at"], "2026-11-07 17:00 (Europe/Paris)");
 
     // Monday 9 Nov 07:40 local: the daily notice to every coordinator and manager, nobody else. The runner plans
     // the next firing each round, so one round before it is due and one after.

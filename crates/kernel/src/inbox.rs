@@ -27,6 +27,8 @@ use crate::{Kernel, KernelError, Session, db, query};
 const TABLE: &str = "deliveries";
 const KEEP_DAYS: ConfigKey = ConfigKey("messaging.inbox_keep_days");
 const REFRESH_SECONDS: ConfigKey = ConfigKey("messaging.inbox_refresh_seconds");
+/// The agency's zone: a message's instants read its wall time, as the channels send them (k-timezone-badge part C).
+const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 
 /// One message as its owner reads it: the template key and its parameters (the step's payload as the outbox stored
 /// it when the message was queued, not re-read for the reader, but for its link and people's names, made now; the client renders the template in the reader's
@@ -190,6 +192,12 @@ impl Kernel {
         // The platform's own address, so no agency's value is looked up.
         let app = self.base_setting(links::APP_URL.0)?;
         let app = links::base(app.as_str().unwrap_or_default());
+        // A zone that does not parse leaves the stored values (validated at write time; never a broken inbox).
+        let zone = self
+            .k_setting(ctx, TIME_ZONE)
+            .await?
+            .as_str()
+            .and_then(|z| z.parse::<chrono_tz::Tz>().ok());
         let mut items = vec![];
         let mut tables: BTreeMap<String, &str> = BTreeMap::new();
         for r in rows {
@@ -209,6 +217,10 @@ impl Kernel {
             };
             if let (Some(l), Some(t)) = (&step.link, decl.templates.get(&template)) {
                 links::put(&mut params, t, l, app.as_deref(), record_id);
+            }
+            // the agency's wall time and zone of each instant (k-timezone-badge part C), over what the reader gets
+            if let (Some(tz), false) = (zone, params.is_null()) {
+                params = crate::messaging::policy::local_times(params, &step.payload, tz);
             }
             items.push(InboxItem {
                 id,
