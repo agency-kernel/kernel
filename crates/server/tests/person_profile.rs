@@ -206,6 +206,62 @@ async fn each_answer_takes_one_item_of_its_own_list() {
     }
 }
 
+/// Each list is the agency's own: an item a manager adds is offered at once and taken by the form, one they retire is
+/// neither, and stays on the person who holds it. The picker's rule is told to the client with the field.
+#[tokio::test]
+async fn an_added_item_is_offered_and_a_retired_one_is_not() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let (_, meta) = w.call("GET", "/v1/meta/individual", &m, None).await;
+    for kind in [
+        "situation",
+        "employer",
+        "sector",
+        "establishment",
+        "curriculum",
+        "exit_reason",
+    ] {
+        let field = format!("{kind}_id");
+        let offered = async |code: &str| {
+            let q = format!("/v1/records/ref_item?f.kind={kind}&f.status=active&q={code}");
+            let (st, j) = w.call("GET", &q, &w.coordinator, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"].as_array().unwrap().len()
+        };
+        assert_eq!(offered("bakery").await, 0, "{kind}");
+        let item = w.item(&m, kind, "bakery").await;
+        assert_eq!(offered("bakery").await, 1, "{kind}: a value just added");
+        let (st, held) = w.join(&m, "Held", json!({ &field: item })).await;
+        assert_eq!(st, StatusCode::CREATED, "{kind}: {held}");
+        let path = format!("/v1/records/ref_item/{item}/archive");
+        let (st, j) = w.call("POST", &path, &m, Some(json!({}))).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(offered("bakery").await, 0, "{kind}: a retired value");
+        let (st, j) = w.join(&m, "Anew", json!({ &field: item })).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
+            "a retired {kind} is taken by a new person: {j}"
+        );
+        let who = held["id"].as_str().unwrap();
+        let (st, j) = w
+            .patch(
+                "individual",
+                who,
+                json!({ "first_name": "Ava", &field: item }),
+            )
+            .await;
+        assert_eq!(
+            (st, &j[&field]),
+            (StatusCode::OK, &json!(item)),
+            "{kind}: kept by who holds it"
+        );
+        let told = meta["fields"].as_array().unwrap().iter();
+        let told = told.clone().find(|f| f["name"] == json!(field)).unwrap();
+        assert_eq!(told["source"]["live"], json!(["active"]), "{field}: {told}");
+    }
+}
+
 /// A choice and its "Other" text exclude each other, on create and on a later edit of either.
 #[tokio::test]
 async fn a_choice_excludes_its_other_text() {

@@ -1,0 +1,12 @@
+# Mutation checks of lane K-RPT: the lists a person's answers come from. Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  # An employer the agency retired is offered to nobody new.
+  - id: retired-employer
+    rule: krpt-answers-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "ref_where: { kind: employer }, source: { live: [active], search: { labels: labels } }"
+    replace: "ref_where: { kind: employer }"
+    run: cargo test -p server --all-features --test person_profile an_added_item_is_offered_and_a_retired_one_is_not
+    fails_with: "a retired employer is taken by a new person"
+    needs: [db]
