@@ -2120,7 +2120,8 @@
         "type": "string",
         "enum": [
          "route",
-         "link"
+         "link",
+         "help"
         ]
        },
        "requires_query": {

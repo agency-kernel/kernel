@@ -12,6 +12,7 @@ import { Search } from './shell/search.tsx';
 import { UserMenu, type MenuItem } from './shell/user-menu.tsx';
 import { canReload, chooseIn, settleLanguage, useAppLanguages } from './shell/language.ts';
 import { Bell } from './shell/bell.tsx';
+import { HelpOpener, HelpPanel, useHelpOpener } from './shell/help.tsx';
 import { badgeAtEnd, badgeName, useNavBadge, type BadgeApi } from './shell/nav-badge.ts';
 import { useBrand } from './shell/brand-host.tsx';
 import { logoFor } from './shell/brand.ts';
@@ -55,6 +56,21 @@ function NavLink({ it, current, iconOnly = false, atEnd = false, api, strings, t
   // G-PCL-2: icon-only tabs keep the label as the link's accessible name; a count joins the name either way
   const name = iconOnly || badge ? badgeName(it.label, badge, strings?.['shell.nav.badge']) : undefined;
   const text = iconOnly ? null : <span>{it.label}</span>;
+  const openHelp = useHelpOpener();
+  // a help item opens the shell's help panel; a modified click (new tab or window) and a client without the panel
+  // follow its link
+  if (it.help && it.href && openHelp)
+    return (
+      <a className="nav-link" href={it.href} aria-haspopup="dialog" aria-label={name} onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+          e.preventDefault();
+          openHelp();
+        }}>
+        {icon}
+        {text}
+        {end}
+      </a>
+    );
   if (it.href)
     return (
       <a className="nav-link" href={it.href} target="_blank" rel="noopener noreferrer" aria-label={name}>
@@ -111,6 +127,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
   }, [langs]);
   // G-PCM2-MENU: the user menu's search item opens the search dialog through this
   const searchOpener = useRef<(() => void) | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
   // a new page opens the group that holds it (the reader's earlier choice for that group is forgotten)
   const shown = st.status === 'ready' && 'nav' in st.doc ? st.doc : null;
@@ -264,6 +281,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const qa = doc.nav.quick_actions;
   // the tenant theme's icon set (`icons.set`) for every icon on the page
   return (
+    <HelpOpener.Provider value={() => setHelpOpen(true)}>
     <IconSetProvider set={theme['icons.set']}>
     <div className="app" data-state="ready" data-scheme={theme["mode.scheme"]} data-pattern={pattern} data-size={doc.key.size_class} data-page={doc.page} style={vars as any}>
       {pattern !== 'bottom-tabs' && nav}
@@ -315,8 +333,10 @@ function App({ manifest }: { manifest: ClientManifest }) {
         </button>
       )}
       {pattern === 'bottom-tabs' && nav}
+      <HelpPanel api={ctx.api as any} strings={doc.strings} shown={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
     </IconSetProvider>
+    </HelpOpener.Provider>
   );
 }
 

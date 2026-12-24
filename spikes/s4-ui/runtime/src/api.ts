@@ -26,6 +26,9 @@ export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
 export type InboxMessage = { id: string; entity: string; record_id: string; template: string; params: Record<string, string>; sent_at: string | null; read_at: string | null; read: boolean };
 /** `refresh_seconds`: when to read again (the agency's `messaging.inbox_refresh_seconds`). */
 export type Inbox = { items: InboxMessage[]; more: boolean; refresh_seconds?: number };
+/** Where the signed-in person gets help, as `GET /v1/help` serves it: the agency's link and phone (empty: not set) and
+ *  the help text of each of the caller's own audiences (the server picks them from the caller's roles). */
+export type Help = { link: string; phone: string; texts: Record<string, string> };
 export type Principal = { roles: string[]; capabilities: string[]; org_units: string[] };
 
 export function principalFor(cedar: CedarFixture, roles: string[]): Principal {
@@ -100,6 +103,12 @@ export function createMockApi(data: TenantData, roles: string[]) {
       const ids = new Set(rows.map((r) => String(r.id)));
       for (const id of ids) marks.set(id, '2026-11-26T12:00:00Z');
       return { ok: true, marked: ids.size, more: false };
+    },
+    /** The tenant's help (the mock row `help`), with the texts of the caller's own roles only, as the kernel answers. */
+    async help(): Promise<Help | { error: ReasonCode }> {
+      const h = (data.rows.help ?? [])[0] ?? {};
+      const texts = Object.fromEntries(Object.entries((h.texts ?? {}) as Record<string, string>).filter(([a]) => roles.includes(a)));
+      return { link: String(h.link ?? ''), phone: String(h.phone ?? ''), texts };
     },
     command(id: string, _args: Record<string, string>): CommandResult {
       if (!can(id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };

@@ -322,6 +322,13 @@ shell.search.pages: Pages
 shell.search.none: Aucun résultat.
 shell.search.busy: Recherche…
 shell.search.close: Fermer
+shell.help.title: Aide
+shell.help.close: Fermer
+shell.help.loading: Chargement…
+shell.help.error: "L'aide n'a pas pu être chargée. Réessayez plus tard."
+shell.help.none: "Votre structure n'a pas encore renseigné d'aide."
+shell.help.phone: "Appeler :"
+shell.help.page: "Ouvrir la page d'aide"
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Retour
 bulk.selected: '{n} sélectionnés'

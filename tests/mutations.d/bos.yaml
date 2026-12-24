@@ -136,3 +136,31 @@ mutations:
     run: cargo test -p server --all-features --test help help_stays_in_its_tenant_and_no_system_cause
     fails_with: "cause has no help"
     needs: [db]
+  # The web shell's help item opens the help panel (bo-help-content item 3): without it the item only follows its link
+  # and nobody reads their own help text, the phone or the page in the app.
+  - id: bos-help-panel-opens
+    rule: ADR-030-12
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  if (it.help && it.href && openHelp)"
+    replace: "  if (false)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "footer item opens"'
+    fails_with: "web help: the footer help item opens the help panel"
+  # The panel holds the keyboard (rev8 #61): without the drawer's modal hook Tab walks on through the menu behind it.
+  - id: bos-help-panel-keyboard
+    rule: ADR-030-12
+    file: spikes/s4-ui/web/src/shell/help.tsx
+    search: "  useModal(ref, onClose);"
+    replace: "  void useModal;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "web keyboard"'
+    fails_with: "web help keyboard: Tab 1 stays in the panel"
+  # The app reads the real help route (rev8 #61): a wrong path would leave everyone without help, mock tests green.
+  - id: bos-help-records-path
+    rule: ADR-030-12
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      const r = await fetch(`${base}/v1/help${lang}`, { headers: headers() });"
+    replace: "      const r = await fetch(`${base}/v1/helpx${lang}`, { headers: headers() });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/shell-help.test.ts
+    fails_with: "records help: GET /v1/help"

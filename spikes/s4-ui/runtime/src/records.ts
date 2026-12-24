@@ -6,7 +6,7 @@ import type { EntityForm, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
-import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
+import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { withControls } from './filters.ts';
@@ -422,6 +422,15 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);
       return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}) };
+    },
+    /** Where the caller gets help (`GET /v1/help`), in the reader's language: the kernel answers only their own texts. */
+    async help(): Promise<Help | { error: ReasonCode }> {
+      const lang = locale ? `?locale=${encodeURIComponent(locale)}` : '';
+      const r = await fetch(`${base}/v1/help${lang}`, { headers: headers() });
+      if (!r.ok) return { error: await problem(r) };
+      const j = await r.json().catch(() => null);
+      const texts = j?.texts && typeof j.texts === 'object' ? Object.fromEntries(Object.entries(j.texts).filter(([, v]) => typeof v === 'string')) : {};
+      return { link: typeof j?.link === 'string' ? j.link : '', phone: typeof j?.phone === 'string' ? j.phone : '', texts: texts as Record<string, string> };
     },
     /** Marks one of the caller's own messages read (or unread again); the kernel refuses anyone else's as not found. */
     async markInbox(msg: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }> {

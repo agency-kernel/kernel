@@ -42,3 +42,10 @@ q.inbox:
   - { id: m3, entity: occurrence, record_id: v3, template: message.visit.moved, params: { title: Personal care, starts_at: "10:30" }, sent_at: "2026-11-26T07:10:00Z", read_at: null }
   - { id: m2, entity: occurrence, record_id: v5, template: message.visit.cancelled, params: { title: Shopping and walk, starts_at: "14:00" }, sent_at: "2026-11-26T06:45:00Z", read_at: null }
   - { id: m1, entity: occurrence, record_id: v1, template: message.visit.reminder, params: { title: Morning care, starts_at: "07:30" }, sent_at: "2026-11-25T18:00:00Z", read_at: "2026-11-25T18:20:00Z" }
+# What GET /v1/help answers (bo-help-content): the mock keeps the texts of the caller's own roles only, as the kernel does.
+help:
+  - link: "https://help.northwind.example/carers"
+    phone: "+44 20 7946 0000"
+    texts:
+      carer: "A problem on a visit? Call the office, day or night."
+      coordinator: "Questions about rounds and the team? Call the office or open the help page."

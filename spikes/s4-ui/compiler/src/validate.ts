@@ -189,6 +189,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     cel(`nav.${it.id}`, it.show_if);
     staticCel(`nav.${it.id}`, it.show_if);
     if (it.href) link(`nav.${it.id}`, it.href);
+    if (it.kind === 'help' && !it.href) out.push({ code: 'ui.nav.help_needs_href', params: { item: it.id } });
   }
   for (const g of nav.groups ?? []) schemaChecks(`nav.groups.${g.id}`, NAV_GROUP, g);
   for (const a of nav.quick_actions ?? []) action('nav.quick_actions', a);

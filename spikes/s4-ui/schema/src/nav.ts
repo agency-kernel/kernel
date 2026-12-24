@@ -56,7 +56,9 @@ export const Navigation = z
             route: RouteRef.optional(),
             args: Args.optional(),
             href: z.string().optional(),
-            kind: z.enum(['route', 'link']).optional(),
+            // `help`: the web shell opens its help panel (`GET /v1/help`: the caller's own text, the agency's phone and
+            // link); `href` is where a client without the panel goes, so a help item needs one
+            kind: z.enum(['route', 'link', 'help']).optional(),
             requires_query: QueryRef.optional(),
             show_if: Cel.optional(),
             group: z.string().optional(),

@@ -311,6 +311,13 @@ shell.search.pages: Pages
 shell.search.none: No match.
 shell.search.busy: Searching…
 shell.search.close: Close
+shell.help.title: Help
+shell.help.close: Close
+shell.help.loading: Loading…
+shell.help.error: Help could not be loaded. Try again later.
+shell.help.none: Your organisation has not set any help yet.
+shell.help.phone: "Call:"
+shell.help.page: Open the help page
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Back
 bulk.selected: '{n} selected'
