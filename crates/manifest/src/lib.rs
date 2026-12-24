@@ -6,6 +6,7 @@
 //! without a tenant: unknown states and causes, unparseable CEL, missing labels, config values of the wrong type or
 //! scope, undeclared reason codes are all load errors.
 pub mod action_inputs;
+pub mod ai_features;
 pub mod cel;
 pub mod connections;
 pub mod expr;
@@ -38,6 +39,7 @@ pub use validate::{
 
 use std::collections::BTreeMap;
 
+pub use ai_features::AiFeature;
 pub use connections::ConnectionKind;
 pub use model::*;
 pub use modules::{Binding, Module, ModuleRefusal, Needs, Provides, RouteDecl, in_range};
@@ -72,7 +74,7 @@ fn yaml<T: serde::de::DeserializeOwned>(file: &str, text: &str) -> Result<T, Man
 impl Manifest {
     /// Parses and validates a pack from its files. Paths decide what a file is: `packs/core/config-registry.yaml`,
     /// `packs/core/config-registry.ui.yaml` and its help texts `packs/core/i18n/registry.<lang>.yaml` (ADR 029),
-    /// `packs/core/reasons.yaml`, `packs/core/connections.yaml` (ADR 037), `packs/core/i18n/<lang>.yaml`, `packs/<pack>/pack.yaml`,
+    /// `packs/core/reasons.yaml`, `packs/core/connections.yaml` (ADR 037), `packs/core/ai-features.yaml`, `packs/core/i18n/<lang>.yaml`, `packs/<pack>/pack.yaml`,
     /// `packs/<pack>/blueprints/<entity>.yaml`, `packs/<pack>/config.yaml`, `packs/<pack>/i18n/<lang>.yaml`,
     /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`),
     /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
@@ -85,6 +87,7 @@ impl Manifest {
         let mut registry: Option<RegistryFile> = None;
         let mut reasons: Option<ReasonsFile> = None;
         let mut connection_kinds: Option<connections::ConnectionsFile> = None;
+        let mut ai: Option<ai_features::AiFeaturesFile> = None;
         let mut registry_ui: Option<registry_ui::RegistryUi> = None;
         let mut overlay: Option<OverlayFile> = None;
         let mut labels: BTreeMap<String, String> = BTreeMap::new();
@@ -106,6 +109,7 @@ impl Manifest {
                 ["packs", "core", "config-registry.yaml"] => registry = Some(yaml(path, text)?),
                 ["packs", "core", "reasons.yaml"] => reasons = Some(yaml(path, text)?),
                 ["packs", "core", "connections.yaml"] => connection_kinds = Some(yaml(path, text)?),
+                ["packs", "core", "ai-features.yaml"] => ai = Some(yaml(path, text)?),
                 ["packs", "core", "config-registry.ui.yaml"] => {
                     registry_ui = Some(yaml(path, text)?)
                 }
@@ -265,6 +269,10 @@ impl Manifest {
             reasons: reasons.reasons,
             connection_kinds: match connection_kinds {
                 Some(f) => connections::kinds(f, &labels)?,
+                None => vec![],
+            },
+            ai_features: match ai {
+                Some(f) => ai_features::features(f, &labels)?,
                 None => vec![],
             },
             labels,

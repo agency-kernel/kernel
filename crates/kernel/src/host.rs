@@ -128,6 +128,7 @@ impl Kernel {
                 .filter(|b| b.generic_api)
                 .map(|b| (b.entity.clone(), b.table.clone()))
                 .collect(),
+            ai_features: m.ai_features.clone(),
         });
         self
     }

@@ -1,0 +1,139 @@
+# Mutation checks of area `adapter-ai` (format and rules: tests/mutations.d/README.md): the AI gate and the kernel's
+# record of AI calls (c-ai-port). One entry per wall: nothing is sent before the connection is proven, the feature is
+# on and consent exists; a key replaced meanwhile is not used; the month's limit holds, in the agency's own month, also for
+# calls at the same time; a lost call counts; a call is settled once, by its person; the size limit.
+format: mutations/1
+mutations:
+
+  - id: ai-connection-proven
+    rule: c-ai-port
+    file: crates/adapter-ai/src/lib.rs
+    search: "        if !matches!(c.state, ConnectionState::On | ConnectionState::Failing) {"
+    replace: "        if c.state == ConnectionState::Off {"
+    run: cargo test -p server --all-features --test ai nothing_is_asked_until_connected_proven_and_switched_on
+    fails_with: "AN UNPROVEN CONNECTION WAS USED"
+    needs: [db]
+
+  - id: ai-feature-switched-on
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "        if !on {"
+    replace: "        if !on && call.most_tokens < 0 {"
+    run: cargo test -p server --all-features --test ai nothing_is_asked_until_connected_proven_and_switched_on
+    fails_with: "A FEATURE NOBODY SWITCHED ON WAS USED"
+    needs: [db]
+
+  - id: ai-personal-data-consent
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "        if feature.personal_data {"
+    replace: "        if feature.personal_data && call.most_tokens < 0 {"
+    run: cargo test -p server --all-features --test ai nothing_is_asked_until_connected_proven_and_switched_on
+    fails_with: "PERSONAL DATA WAS SENT WITHOUT CONSENT"
+    needs: [db]
+
+  - id: ai-monthly-limit
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "        if used.saturating_add(call.most_tokens) > limit {"
+    replace: "        if used > limit {"
+    run: cargo test -p server --all-features --test ai the_monthly_limit_is_the_agencys_and_starts_again_each_month
+    fails_with: "THE MONTHLY LIMIT WAS PASSED"
+    needs: [db]
+
+  - id: ai-month-time-zone
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "now.with_timezone(&z).date_naive().with_day(1)?"
+    replace: "now.date_naive().with_day(1)?"
+    run: cargo test -p server --all-features --test ai the_monthly_limit_is_the_agencys_and_starts_again_each_month
+    fails_with: "THE MONTH DID NOT START IN THE AGENCY'S TIME ZONE"
+    needs: [db]
+
+  - id: ai-limit-lock
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "\"SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/ai_calls', 0))\""
+    replace: "\"SELECT hashtextextended($1::uuid::text || '/ai_calls', 0)\""
+    run: cargo test -p server --all-features --test ai calls_at_the_same_time_cannot_pass_the_limit_together
+    fails_with: "CALLS AT THE SAME TIME PASSED THE LIMIT"
+    needs: [db]
+
+  - id: ai-lost-call-counts
+    rule: c-ai-port
+    file: crates/adapter-ai/src/lib.rs
+    search: "        if failure != Failure::NoAnswer {"
+    replace: "        if failure != Failure::Busy {"
+    run: cargo test -p server --all-features --test ai a_failed_call_counts_what_it_may_have_used_and_the_connection_says_so
+    fails_with: "A CALL'S TOKENS ARE NOT WHAT IT MAY HAVE USED"
+    needs: [db]
+
+  - id: ai-settled-by-its-person
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "AND person_id = $3 AND settled_at"
+    replace: "AND $3::uuid IS NOT NULL AND settled_at"
+    run: cargo test -p server --all-features --test ai the_record_of_a_call_holds_no_word_and_is_settled_once_by_its_person
+    fails_with: "SOMEONE ELSE SETTLED THE CALL"
+    needs: [db]
+
+  - id: ai-settled-once
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: " AND settled_at IS NULL RETURNING id"
+    replace: " RETURNING id"
+    run: cargo test -p server --all-features --test ai the_record_of_a_call_holds_no_word_and_is_settled_once_by_its_person
+    fails_with: "A CALL WAS SETTLED TWICE"
+    needs: [db]
+
+  - id: ai-question-size
+    rule: c-ai-port
+    file: crates/adapter-ai/src/lib.rs
+    search: "        Ok(n) if n <= max => Ok(n),"
+    replace: "        Ok(n) if n <= max || max > 0 => Ok(n),"
+    run: cargo test -p server --all-features --test ai an_agency_shortens_its_questions_and_answers_for_itself_only
+    fails_with: "A QUESTION OVER THE AGENCY'S LIMIT WAS SENT"
+    needs: [db]
+
+  - id: ai-key-replaced-meanwhile
+    rule: c-ai-port
+    file: crates/adapter-ai/src/lib.rs
+    search: "a.version != c.version || a.state"
+    replace: "a.state"
+    run: cargo test -p adapter-ai --test gate a_key_replaced_during_a_call_is_not_used
+    fails_with: "A KEY NOBODY TESTED WAS USED"
+
+  - id: ai-each-message-counts
+    rule: c-ai-port
+    file: crates/adapter-ai/src/lib.rs
+    search: ".map(|m| m.text.len() + MESSAGE_BYTES)"
+    replace: ".map(|m| m.text.len())"
+    run: cargo test -p server --all-features --test ai an_agency_shortens_its_questions_and_answers_for_itself_only
+    fails_with: "EMPTY MESSAGES WERE NOT COUNTED"
+    needs: [db]
+
+  - id: ai-holds-something
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "        if call.most_tokens <= 0 {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test ai a_call_cannot_lower_the_months_count
+    fails_with: "A CALL HELD NOTHING"
+    needs: [db]
+
+  - id: ai-uses-no-less-than-nothing
+    rule: c-ai-port
+    file: crates/kernel/src/ai.rs
+    search: "        if used.tokens_in < 0 || used.tokens_out < 0 {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test ai a_call_cannot_lower_the_months_count
+    fails_with: "A CALL USED LESS THAN NOTHING"
+    needs: [db]
+
+  - id: ai-features-are-choices
+    rule: c-ai-port
+    file: packs/core/config-registry.yaml
+    search: "    allowed: [help_chat]"
+    replace: "    allowed: []"
+    run: cargo test -p manifest --lib ai_features_are_a_checked_closed_list
+    fails_with: "A TENANT MAY SWITCH ON WHAT IS NOT AN AI FEATURE"

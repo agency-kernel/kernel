@@ -125,3 +125,28 @@ pub trait Connections: Send + Sync {
         outcome: Outcome,
     ) -> impl Future<Output = PortResult<()>> + Send;
 }
+
+impl<T: Connections> Connections for std::sync::Arc<T> {
+    fn connection(
+        &self,
+        ctx: &RequestCtx,
+        kind: &str,
+    ) -> impl Future<Output = PortResult<Option<Connection>>> + Send {
+        (**self).connection(ctx, kind)
+    }
+    fn connections(
+        &self,
+        ctx: &RequestCtx,
+    ) -> impl Future<Output = PortResult<Vec<Connection>>> + Send {
+        (**self).connections(ctx)
+    }
+    fn report(
+        &self,
+        ctx: &RequestCtx,
+        kind: &str,
+        version: i64,
+        outcome: Outcome,
+    ) -> impl Future<Output = PortResult<()>> + Send {
+        (**self).report(ctx, kind, version, outcome)
+    }
+}
