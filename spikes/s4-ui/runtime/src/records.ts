@@ -2,6 +2,7 @@
 // (`/v1/records/<entity>`, `/v1/meta/<entity>`). Entity-agnostic: a query id maps to its tenant declaration
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
+import type { EntityForm, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
@@ -34,6 +35,8 @@ export type FieldMeta = {
   label_column?: string | null;
   /** A text the agency keeps short (`shorten.ts`): the form says how many letters stay; the server cuts it. */
   shorten?: Shorten | null;
+  /** Its form rules (ADR 033) for the reader's roles (`form-rules.ts`). */
+  form?: FieldForm | null;
 };
 export type EntityMeta = {
   entity: string;
@@ -43,6 +46,8 @@ export type EntityMeta = {
   status_field?: string | null;
   commands: Record<string, { label: string; from: string[]; fields: string[]; inputs?: InputMeta[] }>;
   messages?: Record<string, string>;
+  /** What the form rules read besides the values (`form-rules.ts`). */
+  form?: EntityForm | null;
   /** `{field}` template showing a record of this entity where another references it. */
   display?: string | null;
   /** The list contract; `operators` (per field) and `spans` when the server serves them. */
@@ -304,6 +309,19 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         })();
       }
       return menuRead;
+    },
+    /** The one record of `entity` whose fields equal `equals`, as the caller sees it (a form rule's relation): null for
+     *  none, undefined when it could not be read. */
+    async related(entity: string, equals: Record<string, unknown>): Promise<Record<string, unknown> | null | undefined> {
+      const path = `${base}/v1/records/${encodeURIComponent(entity)}`;
+      const { id, ...rest } = equals;
+      const byId = id !== undefined && Object.keys(rest).length === 0;
+      const q = new URLSearchParams([...Object.entries(equals).map(([k, v]) => [`f.${k}`, String(v)]), ['limit', '1']]);
+      const r = await fetch(byId ? `${path}/${encodeURIComponent(String(id))}` : `${path}?${q}`, { headers: headers() });
+      if (byId && r.status === 404) return null;
+      if (!r.ok) return undefined;
+      const j = await r.json();
+      return byId ? j : (j.items?.[0] ?? null);
     },
     exportUrl(id: string, args: Record<string, string>, fields?: string[]): { url: string; headers: Record<string, string> } {
       const q = t.queries[id];

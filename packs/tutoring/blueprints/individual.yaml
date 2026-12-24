@@ -42,6 +42,10 @@ fields:
   # The language messages reach this person in (x-locale-per-person; messaging.yaml `recipient_locale`): one of the
   # pack's languages; null reads the pack's default. Not internal: a language names no one.
   - { name: locale, type: text, nullable: true, label: field.individual.locale, rules: { options: [en, fr] } }
+  # The person's own time zone (k-reader-time-zone; messaging.yaml `recipient_time_zone`), an IANA name such as
+  # America/New_York: a message's times also read in it where it differs from the agency's. Null, or a name that is no
+  # zone: the agency's time only. Not internal: a zone names no one.
+  - { name: time_zone, type: text, nullable: true, label: field.individual.time_zone, rules: { max_len: 64 } }
   - { name: address_line, type: text, nullable: true, label: field.individual.address_line, rules: { max_len: 200 } }
   - { name: postal_code, type: text, nullable: true, label: field.individual.postal_code, rules: { max_len: 20 } }
   - { name: city, type: text, nullable: true, label: field.individual.city, rules: { max_len: 100 } }

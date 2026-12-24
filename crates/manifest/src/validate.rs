@@ -2782,7 +2782,10 @@ fn messaging(
         }
     }
     if let Some(rl) = &mf.recipient_locale {
-        recipient_locale(m, rl).map_err(|e| err(f, e))?;
+        party_field(m, "recipient_locale", rl).map_err(|e| err(f, e))?;
+    }
+    if let Some(rz) = &mf.recipient_time_zone {
+        party_field(m, "recipient_time_zone", rz).map_err(|e| err(f, e))?;
     }
     if let Some(p) = &mf.person_names {
         crate::recipients::person_names(m, p).map_err(|e| err(f, format!("person_names: {e}")))?;
@@ -2790,22 +2793,16 @@ fn messaging(
     Ok(())
 }
 
-/// `recipient_locale` names a declared entity, its uuid field holding the Party and its text field holding the
-/// language; anything else is refused at load, so the dispatcher never reads a column that is not there.
-fn recipient_locale(m: &Manifest, rl: &RecipientLocale) -> Result<(), String> {
+/// `recipient_locale` and `recipient_time_zone` name a declared entity, its uuid field holding the Party and its text
+/// field holding the value; anything else is refused at load, so the dispatcher never reads a column that is not there.
+fn party_field(m: &Manifest, key: &str, rl: &RecipientLocale) -> Result<(), String> {
     let b = m
         .blueprint(&rl.entity)
-        .ok_or_else(|| format!("recipient_locale: unknown entity {}", rl.entity))?;
+        .ok_or_else(|| format!("{key}: unknown entity {}", rl.entity))?;
     let typed = |name: &str, ty: FieldType, what: &str| match b.field(name) {
         Some(fd) if fd.ty == ty => Ok(()),
-        Some(_) => Err(format!(
-            "recipient_locale: {}.{name} is not a {what} field",
-            rl.entity
-        )),
-        None => Err(format!(
-            "recipient_locale: unknown field {}.{name}",
-            rl.entity
-        )),
+        Some(_) => Err(format!("{key}: {}.{name} is not a {what} field", rl.entity)),
+        None => Err(format!("{key}: unknown field {}.{name}", rl.entity)),
     };
     typed(&rl.party, FieldType::Uuid, "uuid")?;
     typed(&rl.field, FieldType::Text, "text")

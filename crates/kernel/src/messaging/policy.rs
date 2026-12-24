@@ -50,11 +50,14 @@ pub(crate) fn quiet_until(
 
 /// A message's params with each instant the step declares (`timestamp`) as the agency's wall time and its zone's
 /// name (`2026-12-01 17:00 (Europe/Paris)`, k-timezone-badge part C), never the stored UTC value: a person reads the
-/// agency's time and knows which it is. A value that is not an instant, and every other param, is left as it is.
+/// agency's time and knows which it is. With the reader's own zone (k-reader-time-zone), their wall time follows
+/// where it differs from the agency's at that instant (`2026-12-01 17:00 (Europe/Paris), 11:00 (America/New_York)`),
+/// with its date when the day differs. A value that is not an instant, and every other param, is left as it is.
 pub(crate) fn local_times(
     params: serde_json::Value,
     payload: &BTreeMap<String, FieldType>,
     tz: Tz,
+    reader: Option<Tz>,
 ) -> serde_json::Value {
     let serde_json::Value::Object(mut m) = params else {
         return params;
@@ -70,13 +73,35 @@ pub(crate) fn local_times(
         else {
             continue;
         };
-        let wall = at.with_timezone(&tz).format("%Y-%m-%d %H:%M");
-        m.insert(
-            name.clone(),
-            serde_json::Value::String(format!("{wall} ({})", tz.name())),
-        );
+        let here = at.with_timezone(&tz);
+        let mut text = wall(&here, true);
+        if let Some(r) = reader {
+            let theirs = at.with_timezone(&r);
+            if theirs.naive_local() != here.naive_local() {
+                let other_day = theirs.date_naive() != here.date_naive();
+                text = format!("{text}, {}", wall(&theirs, other_day));
+            }
+        }
+        m.insert(name.clone(), serde_json::Value::String(text));
     }
     serde_json::Value::Object(m)
+}
+
+/// `2026-12-01 17:00 (Europe/Paris)`, or `17:00 (Europe/Paris)` without the date. In the fall-back hour, where the
+/// wall time happens twice, its offset is named too (`2027-10-31 02:30 +01:00 (Europe/Paris)`, rev1 kmob #114 NIT 1).
+fn wall(at: &DateTime<Tz>, with_date: bool) -> String {
+    let tz = at.timezone();
+    let local = at.naive_local();
+    let mut s = at
+        .format(if with_date { "%Y-%m-%d %H:%M" } else { "%H:%M" })
+        .to_string();
+    if matches!(
+        tz.from_local_datetime(&local),
+        chrono::LocalResult::Ambiguous(..)
+    ) {
+        s = format!("{s} {}", at.format("%:z"));
+    }
+    format!("{s} ({})", tz.name())
 }
 
 #[cfg(test)]
@@ -92,28 +117,100 @@ mod tests {
         ]);
         let p = serde_json::json!({ "starts_at": "2027-01-12T15:00:00Z", "title": "2027-01-12T15:00:00Z", "extra": 1 });
         assert_eq!(
-            local_times(p, &payload, paris),
+            local_times(p, &payload, paris, None),
             serde_json::json!({ "starts_at": "2027-01-12 16:00 (Europe/Paris)", "title": "2027-01-12T15:00:00Z", "extra": 1 }),
             "only the declared instants are rewritten"
         );
         // the summer-time change: 29 March 2027 is on summer time in Paris, two hours ahead of UTC
         let p = serde_json::json!({ "starts_at": "2027-03-29T15:00:00Z" });
         assert_eq!(
-            local_times(p, &payload, paris)["starts_at"],
+            local_times(p, &payload, paris, None)["starts_at"],
             "2027-03-29 17:00 (Europe/Paris)"
         );
         // another day in the agency's zone
         let p = serde_json::json!({ "starts_at": "2027-01-12T23:30:00Z" });
         assert_eq!(
-            local_times(p, &payload, paris)["starts_at"],
+            local_times(p, &payload, paris, None)["starts_at"],
             "2027-01-13 00:30 (Europe/Paris)"
         );
         // not an instant, or not there: left as it is
         let p = serde_json::json!({ "starts_at": "soon" });
-        assert_eq!(local_times(p.clone(), &payload, paris), p);
+        assert_eq!(local_times(p.clone(), &payload, paris, None), p);
         assert_eq!(
-            local_times(serde_json::json!({}), &payload, paris),
+            local_times(serde_json::json!({}), &payload, paris, None),
             serde_json::json!({})
+        );
+    }
+
+    /// k-reader-time-zone: the reader's own wall time follows where it differs from the agency's, at that instant.
+    #[test]
+    fn a_message_instant_also_reads_the_readers_own_time_where_it_differs() {
+        let paris: Tz = "Europe/Paris".parse().unwrap();
+        let ny: Tz = "America/New_York".parse().unwrap();
+        let payload = BTreeMap::from([("starts_at".to_string(), FieldType::Timestamp)]);
+        let read = |s: &str, reader: Option<Tz>| {
+            local_times(
+                serde_json::json!({ "starts_at": s }),
+                &payload,
+                paris,
+                reader,
+            )["starts_at"]
+                .clone()
+        };
+        assert_eq!(
+            read("2026-12-01T16:00:00Z", Some(ny)),
+            "2026-12-01 17:00 (Europe/Paris), 11:00 (America/New_York)",
+            "AN OVERSEAS READER READS THEIR OWN TIME TOO"
+        );
+        // 14 to 28 March 2027: New York is on summer time, Paris not yet, five hours apart instead of six
+        assert_eq!(
+            read("2027-03-20T16:00:00Z", Some(ny)),
+            "2027-03-20 17:00 (Europe/Paris), 12:00 (America/New_York)"
+        );
+        // their day differs: their date is named
+        let tokyo: Tz = "Asia/Tokyo".parse().unwrap();
+        assert_eq!(
+            read("2026-12-01T16:00:00Z", Some(tokyo)),
+            "2026-12-01 17:00 (Europe/Paris), 2026-12-02 01:00 (Asia/Tokyo)"
+        );
+        // the same wall time (the agency's zone, or another zone with the same clock): nothing more
+        assert_eq!(
+            read("2026-12-01T16:00:00Z", Some(paris)),
+            "2026-12-01 17:00 (Europe/Paris)"
+        );
+        let berlin: Tz = "Europe/Berlin".parse().unwrap();
+        assert_eq!(
+            read("2026-12-01T16:00:00Z", Some(berlin)),
+            "2026-12-01 17:00 (Europe/Paris)"
+        );
+        assert_eq!(
+            read("2026-12-01T16:00:00Z", None),
+            "2026-12-01 17:00 (Europe/Paris)"
+        );
+    }
+
+    /// rev1 kmob #114 NIT 1: 31 October 2027, 02:30 happens twice in Paris; the offset says which.
+    #[test]
+    fn a_wall_time_of_the_fall_back_hour_names_its_offset() {
+        let paris: Tz = "Europe/Paris".parse().unwrap();
+        let payload = BTreeMap::from([("starts_at".to_string(), FieldType::Timestamp)]);
+        let read = |s: &str| {
+            local_times(serde_json::json!({ "starts_at": s }), &payload, paris, None)["starts_at"]
+                .clone()
+        };
+        assert_eq!(
+            read("2027-10-31T00:30:00Z"),
+            "2027-10-31 02:30 +02:00 (Europe/Paris)",
+            "THE FIRST 02:30 NAMES ITS OFFSET"
+        );
+        assert_eq!(
+            read("2027-10-31T01:30:00Z"),
+            "2027-10-31 02:30 +01:00 (Europe/Paris)"
+        );
+        assert_eq!(
+            read("2027-10-31T02:30:00Z"),
+            "2027-10-31 03:30 (Europe/Paris)",
+            "an hour that happens once names none"
         );
     }
 

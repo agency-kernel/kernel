@@ -3,9 +3,9 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
-import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, bindingQuery, toHash, useBinding, useFormRules, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
@@ -827,9 +827,17 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
   const enabled = write !== null;
   const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
+  // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
+  const rules = useFormRules(meta, { ...values, ...fixed }, api(ctx), p.mode === 'create' ? null : (src ?? {}));
+  const drawn = drawnValues(values, rules.states);
   // A field whose `show_if` does not hold over the form's values is not drawn, and a create does not send it.
-  const hidden = hiddenFields(p.layout, values);
-  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
+  const hidden = hiddenFields(p.layout, drawn);
+  const bodyOf = (typed: Record<string, any>) => {
+    const states = rules.of({ ...typed, ...fixed });
+    const v = drawnValues(typed, states);
+    const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
+    return sentBody(body, states);
+  };
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
   const preview = useMemo(
@@ -858,7 +866,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Changes made before the record, its flags or the metadata arrived are previewed once they have.
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
-  }, [enabled, meta, loadedFor]);
+  }, [enabled, meta, loadedFor, rules.known]);
   const change = (n: string, v: any, extra: Record<string, any> = {}) => {
     const cur = latest.current;
     // A choice that depends on this field is cleared with it, and sent so (ADR 035: the server never clears one).
@@ -874,7 +882,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Every refusal of the answer, each at its field (several at one field are joined), the rest at form level.
   const errors: Record<string, string> = {};
   const formErrors: string[] = [];
-  for (const r of visibleRefusals(outcome, all.filter((n) => !hidden.has(n)), touched, submitted)) {
+  for (const r of visibleRefusals(outcome, shownFields(all, rules.states).filter((n) => !hidden.has(n)), touched, submitted)) {
     const t = text(r.error.code, r.error.params);
     if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
     else formErrors.push(t);
@@ -918,16 +926,18 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
           ))}
         </ul>
       )}
-      {p.layout.map((g: any, gi: number) => (
+      {p.layout.map((g: any, gi: number) => shownFields(g.fields.map(fieldOf), rules.states).some((n) => !hidden.has(n)) && (
         <FormSection key={gi} g={g}>
           <div className="form-grid" style={{ gridTemplateColumns: `repeat(${g.columns ?? 1}, minmax(0, 1fr))` }}>
             {g.fields.filter((f: any) => !hidden.has(fieldOf(f))).map((f: any) => {
               const n = fieldOf(f);
+              const rule = rules.states[n];
+              if (rule?.visible === false) return null;
               const id = `${node.id}-${n}`;
               const base = fm(n);
               // form@2 `required_if` (G66): marked required while the other field holds its value (the server checks).
-              const m = base && requiredIf(f, values) ? { ...base, required: true, nullable: false } : base;
-              const hint = shortenHint(m, values, p.record ? (src ?? {}) : undefined, hidden);
+              const m = base && (rule?.required || requiredIf(f, drawn)) ? { ...base, required: true, nullable: false } : base;
+              const hint = shortenHint(m, drawn, p.record ? (src ?? {}) : undefined, undrawn(all, hidden, rules.states));
               return (
                 <div className="ff" key={n} style={fieldSpan(typeof f === 'object' ? f.span : undefined, g.columns ?? 1) ? { gridColumn: `span ${fieldSpan(f.span, g.columns ?? 1)}` } : undefined}>
                   <label htmlFor={id} id={`${id}-label`} className="ff-label">
@@ -935,23 +945,26 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                     {typeof f === 'object' && f.label ? f.label : (m?.label ?? label(ctx, meta, f))}
                     {m?.required ? ' *' : ''}
                   </label>
-                  {typeof f === 'object' && f.picker ? (
-                    <RefPicker
-                      m={m}
-                      f={f}
-                      id={id}
-                      ctx={ctx}
-                      value={values[n]}
-                      values={values}
-                      meta={meta}
-                      filling={p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false)}
-                      label={labels[n] || (m?.label_column ? values[m.label_column] : undefined)}
-                      err={errors[n]}
-                      set={(v, l) => change(n, v, { [n]: l ?? '' })}
-                    />
-                  ) : (
-                    <Input m={m} f={f} id={id} value={values[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
-                  )}
+                  {/* read-only by a form rule: every control inside is disabled, its value stays readable */}
+                  <fieldset className="ff-control" role="presentation" disabled={rule?.read_only}>
+                    {typeof f === 'object' && f.picker ? (
+                      <RefPicker
+                        m={m}
+                        f={f}
+                        id={id}
+                        ctx={ctx}
+                        value={drawn[n]}
+                        values={drawn}
+                        meta={meta}
+                        filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))}
+                        label={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)}
+                        err={errors[n]}
+                        set={(v, l) => change(n, v, { [n]: l ?? '' })}
+                      />
+                    ) : (
+                      <Input m={m} f={f} id={id} value={drawn[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
+                    )}
+                  </fieldset>
                   {hint && (
                     <span id={`${id}-hint`} className="ff-hint">
                       {interpolate(ctx.s(hint.key, hint.text), hint.params)}

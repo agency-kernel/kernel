@@ -27,8 +27,8 @@ mutations:
   - id: person-locale-canonical
     rule: kgppl-pl-1
     file: crates/kernel/src/messaging/recipients.rs
-    search: "&& let Some(tag) = manifest::i18n::canonical_tag(v.trim())"
-    replace: "&& let Some(tag) = Some(v.clone())"
+    search: "        self.party_value(tx, tenant, src, party, manifest::i18n::canonical_tag)"
+    replace: "        self.party_value(tx, tenant, src, party, |v: &str| Some(v.to_string()))"
     run: cargo test -p server --all-features --test commands a_recipient_reads_messages_in_their_stored_language
     fails_with: "a value that is no language tag reads the pack's default"
     needs: [db]
@@ -65,8 +65,8 @@ mutations:
   - id: person-locale-known-entity
     rule: kgppl-pl-1
     file: crates/manifest/src/validate.rs
-    search: "        .blueprint(&rl.entity)\n        .ok_or_else(|| format!(\"recipient_locale: unknown entity {}\", rl.entity))?;"
-    replace: "        .blueprint(&rl.entity)\n        .or_else(|| m.blueprint(\"individual\"))\n        .ok_or_else(|| format!(\"recipient_locale: unknown entity {}\", rl.entity))?;"
+    search: "        .blueprint(&rl.entity)\n        .ok_or_else(|| format!(\"{key}: unknown entity {}\", rl.entity))?;"
+    replace: "        .blueprint(&rl.entity)\n        .or_else(|| m.blueprint(\"individual\"))\n        .ok_or_else(|| format!(\"{key}: unknown entity {}\", rl.entity))?;"
     run: cargo test -p manifest --lib recipient_locale_is_checked_at_load
     fails_with: "loaded, want the refusal: unknown entity nobody"
 
@@ -74,7 +74,7 @@ mutations:
   - id: person-locale-known-field
     rule: kgppl-pl-1
     file: crates/manifest/src/validate.rs
-    search: "        None => Err(format!(\n            \"recipient_locale: unknown field {}.{name}\","
-    replace: "        None => Ok::<(), ()>(()).map_err(|_| format!(\n            \"recipient_locale: unknown field {}.{name}\","
+    search: "        None => Err(format!(\"{key}: unknown field {}.{name}\", rl.entity)),"
+    replace: "        None => Ok::<(), ()>(()).map_err(|_| format!(\"{key}: unknown field {}.{name}\", rl.entity)),"
     run: cargo test -p manifest --lib recipient_locale_is_checked_at_load
     fails_with: "loaded, want the refusal: unknown field individual.language"

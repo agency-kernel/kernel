@@ -222,6 +222,33 @@ fn a_field_source_is_checked_at_load() {
         let e = with(source).expect_err(source);
         assert!(e.contains(why), "{source}: {e}");
     }
+    // A list that is never null can still be empty.
+    let item = "packs/tutoring/blueprints/ref_item.yaml";
+    let or_empty =
+        "depends: [{ on: $roles, match: modes, or_empty: true, map: { manager: [remote] } }]";
+    let learner = text.replacen(
+        plain,
+        &[plain, &field("pick_id", "ref_item", or_empty)].join("\n"),
+        1,
+    );
+    let files = src.files.iter().map(|(p, x)| match *p {
+        p if p == path => (p, learner.clone()),
+        p if p == item => (
+            p,
+            x.replace("modes, type: json, nullable: true,", "modes, type: json,"),
+        ),
+        p => (p, x.to_string()),
+    });
+    let files: Vec<_> = files.collect();
+    assert!(
+        files
+            .iter()
+            .any(|(_, x)| x.contains("modes, type: json, label"))
+    );
+    Manifest::from_sources(&Sources {
+        files: files.iter().map(|(p, x)| (*p, x.as_str())).collect(),
+    })
+    .expect("or_empty on a list that is never null");
     // Of a target whose state is not a filter, and of an internal field.
     for (target, source, why) in [
         (
@@ -269,6 +296,104 @@ fn a_field_source_is_checked_at_load() {
     let e =
         load(&[plain.replace("rules:", "source: { live: [active] }, rules:")]).expect_err("no ref");
     assert!(e.contains("source needs a reference"), "{e}");
+}
+
+/// `fill` (ADR 035 decision 5): each entry reads plain visible fields of the target and writes a plain nullable field of
+/// the record that decides nothing, once, of the same type.
+#[test]
+fn a_fill_is_checked_at_load() {
+    let path = "packs/tutoring/blueprints/learner.yaml";
+    let src = tutoring_sources();
+    let text = src.files.iter().find(|(p, _)| *p == path).unwrap().1;
+    let plain = "  - { name: notes,";
+    let options = "option.learner.t1.a: A\noption.learner.t1.b: B\n";
+    let i18n = src
+        .files
+        .iter()
+        .filter(|(p, _)| p.starts_with("packs/tutoring/i18n/"));
+    let texts: Vec<(&str, String)> = i18n.map(|(p, x)| (*p, format!("{x}\n{options}"))).collect();
+    let load = |ty: &str, fill: &str| {
+        let added = format!(
+            "  - {{ name: t1, type: text, nullable: true, label: field.learner.notes, rules: {{ options: [a, b] }} }}
+  - {{ name: t2, type: text, nullable: true, label: field.learner.notes }}
+  - {{ name: n1, type: int, nullable: true, label: field.learner.notes }}
+  - {{ name: must, type: text, label: field.learner.notes }}
+  - {{ name: pick_id, {ty}, nullable: true, label: field.learner.notes, ref: ref_item, source: {{ fill: [{fill}] }} }}
+{plain}"
+        );
+        let t = text.replacen(plain, &added, 1);
+        Manifest::from_sources(&Sources {
+            files: src
+                .files
+                .iter()
+                .map(|(p, x)| (*p, if *p == path { t.as_str() } else { *x }))
+                .map(|(p, x)| match texts.iter().find(|(q, _)| *q == p) {
+                    Some((_, y)) => (p, y.as_str()),
+                    None => (p, x),
+                })
+                .collect(),
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+    let one = "type: uuid";
+    load(one, "{ pick: $label, to: t2 }, { pick: min_age, to: n1 }, { pick: code, map: { x: a }, else: b, to: t1 }").expect("picks");
+    load(one, "{ join: [code, min_age], with: ' ', to: t2 }").expect("a join");
+    load(one, "{ split: label, on: ' ', to: [t1, t2] }").expect("a split");
+    for (fill, why) in [
+        (
+            "{ pick: nope, to: t2 }",
+            "nope is not a plain field of ref_item",
+        ),
+        (
+            "{ pick: parent_id, to: t2 }",
+            "parent_id is not a plain field",
+        ),
+        ("{ pick: modes, to: t2 }", "modes is not a plain field"),
+        (
+            "{ pick: code, to: nope }",
+            "nope is not a plain field of the record",
+        ),
+        (
+            "{ pick: code, to: pick_id }",
+            "pick_id is not a plain field",
+        ),
+        ("{ pick: code, to: must }", "must is not nullable"),
+        ("{ pick: code, to: notes }", "or is internal"),
+        ("{ pick: code, to: status }", "status"),
+        ("{ pick: code, to: n1 }", "n1 is of another type"),
+        ("{ pick: min_age, to: t2 }", "t2 is of another type"),
+        (
+            "{ pick: min_age, map: { '1': a }, to: t2 }",
+            "min_age is not a text",
+        ),
+        (
+            "{ pick: code, map: { x: z }, to: t1 }",
+            "z is not an option of t1",
+        ),
+        (
+            "{ pick: kind, map: { z: a }, to: t1 }",
+            "z is not an option of kind",
+        ),
+        ("{ pick: code, else: a, to: t1 }", "else is for a map"),
+        ("{ join: [code], with: ' ', to: t2 }", "join needs two"),
+        (
+            "{ join: [code, main], with: ' ', to: t2 }",
+            "main is not a text",
+        ),
+        ("{ split: label, on: '', to: [t1, t2] }", "split needs"),
+        ("{ split: label, on: ' ', to: [t2] }", "split needs"),
+        (
+            "{ pick: code, to: t2 }, { pick: label, to: t2 }",
+            "t2 is written twice",
+        ),
+    ] {
+        let e = load(one, fill).expect_err(fill);
+        assert!(e.contains(why), "{fill}: {e}");
+    }
+    let many = "type: json, rules: { multiple: true }";
+    let e = load(many, "{ pick: code, to: t2 }").expect_err("a list");
+    assert!(e.contains("needs a single reference"), "{e}");
 }
 
 #[test]
@@ -7104,6 +7229,48 @@ fn recipient_locale_is_checked_at_load() {
     // Without the declaration, nothing is read: every message reads the pack's default language.
     let m = tutoring_with(MSG, decl, "").unwrap();
     assert_eq!(m.messaging.recipient_locale, None);
+}
+
+/// k-reader-time-zone: the pack says where a Party's own time zone is kept, checked at load like their language.
+#[test]
+fn recipient_time_zone_is_checked_at_load() {
+    let rz = tutoring().messaging.recipient_time_zone.clone();
+    assert_eq!(
+        rz,
+        Some(RecipientLocale {
+            entity: "individual".into(),
+            party: "actor_id".into(),
+            field: "time_zone".into(),
+        })
+    );
+    let decl = "recipient_time_zone: { entity: individual, party: actor_id, field: time_zone }";
+    for (to, why) in [
+        (
+            "recipient_time_zone: { entity: nobody, party: actor_id, field: time_zone }",
+            "recipient_time_zone: unknown entity nobody",
+        ),
+        (
+            "recipient_time_zone: { entity: individual, party: first_name, field: time_zone }",
+            "recipient_time_zone: individual.first_name is not a uuid field",
+        ),
+        (
+            "recipient_time_zone: { entity: individual, party: actor_id, field: birth_date }",
+            "recipient_time_zone: individual.birth_date is not a text field",
+        ),
+        (
+            "recipient_time_zone: { entity: individual, party: actor_id, field: zone }",
+            "recipient_time_zone: unknown field individual.zone",
+        ),
+    ] {
+        let e = match tutoring_with(MSG, decl, to) {
+            Ok(_) => panic!("{to}: loaded, want the refusal: {why}"),
+            Err(e) => e.to_string(),
+        };
+        assert!(e.contains(why), "{to}: {e}");
+    }
+    // Without the declaration, nothing is read: every message reads the agency's time only.
+    let m = tutoring_with(MSG, decl, "").unwrap();
+    assert_eq!(m.messaging.recipient_time_zone, None);
 }
 
 /// x-decimal-field: a decimal declares its scale (0 to 6) and nothing a decimal cannot hold; what reads decimals only

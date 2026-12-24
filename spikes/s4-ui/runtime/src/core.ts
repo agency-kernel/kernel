@@ -167,3 +167,13 @@ export function overlayStrings(base: Readonly<Record<string, string>>, over: Rea
 export function countText(ctx: { s(key: string, fallback?: string): string; locale: string }, key: string, n: number, fallback?: string, params: Record<string, string> = {}): string {
   return interpolate(pluralTemplate(ctx.locale, n, ctx.s(key, fallback), ctx.s(`${key}.one`, '')), { n: String(n), ...params });
 }
+
+/** The calendar day of an instant (`YYYY-MM-DD`) in `zone`; the reader's own zone when it is missing or unknown. */
+export function localDay(at: Date, zone?: string): string {
+  const day = (timeZone?: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+  try {
+    return day(zone);
+  } catch {
+    return day();
+  }
+}

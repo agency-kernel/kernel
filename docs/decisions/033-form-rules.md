@@ -107,7 +107,9 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
     once per entity `form: { relations, defaults, time_zone }`: the relations and code columns those expressions
     read (`{ name, entity, on, to }`, `{ name, of, field }`), the defaults a create starts from, and the zone of `today`. The
     renderer evaluates them over the form's values laid over its record, and reads the chosen related record through
-    the ordinary records API, so it knows only what the caller may read. The preview stays the authority: when they
+    the ordinary records API, so it knows only what the caller may read. A read-only field is not sent and shows its
+    stored value (a create's: the default), which the other conditions read too: what was typed before it locked comes
+    back when it unlocks. The preview stays the authority: when they
     disagree, the server's refusal is shown. Both evaluators run one shared case file
     (`crates/manifest/tests/form-rules.cases.json`), nulls, errors and chains included; a construct on which they
     differ leaves the closed list of decision 10.

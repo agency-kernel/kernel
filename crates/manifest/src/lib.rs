@@ -22,6 +22,7 @@ mod read_model;
 mod recipients;
 pub mod registry_ui;
 mod sources;
+mod sources_fill;
 pub mod targets;
 mod tree;
 pub mod ui;
@@ -39,6 +40,7 @@ pub use model::*;
 pub use modules::{Binding, Module, ModuleRefusal, Needs, Provides, RouteDecl, in_range};
 pub use packs::{LoadedPack, PackOrigin, load_packs};
 pub use sources::{DependsDecl, ROLES, SearchDecl, SourceDecl, WhenEmpty};
+pub use sources_fill::{DISPLAY, FillDecl, writable};
 pub use targets::TargetedValue;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

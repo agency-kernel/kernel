@@ -178,6 +178,12 @@ pub struct MessagingFile {
     /// record, an empty or malformed value) reads the pack's default language.
     #[serde(default)]
     pub recipient_locale: Option<RecipientLocale>,
+    /// Where a Party's own time zone is kept (k-reader-time-zone): the record of `entity` whose `party` field holds
+    /// the Party, its `field` an IANA zone (`America/New_York`). A message's instants then also read the reached
+    /// Party's wall time where it differs from the agency's; none (no source, no record, an empty or unknown zone)
+    /// gives the agency's time only.
+    #[serde(default)]
+    pub recipient_time_zone: Option<RecipientLocale>,
     /// Who the steps' `names` name.
     #[serde(default)]
     pub person_names: Option<PersonNames>,
@@ -193,7 +199,8 @@ pub struct PersonNames {
     pub unknown: String,
 }
 
-/// The record field holding a Party's language (`messaging.yaml` `recipient_locale`).
+/// The record field holding a Party's own value: their language (`messaging.yaml` `recipient_locale`) or their time
+/// zone (`recipient_time_zone`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecipientLocale {
@@ -201,7 +208,7 @@ pub struct RecipientLocale {
     pub entity: String,
     /// Its uuid field holding the Party (the user id people hold in memberships and records).
     pub party: String,
-    /// Its text field holding the language (BCP-47, `fr`, `fr-CA`).
+    /// Its text field holding the value (a BCP-47 language, `fr-CA`; an IANA zone, `Europe/Paris`).
     pub field: String,
 }
 
