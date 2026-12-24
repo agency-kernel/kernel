@@ -7106,6 +7106,48 @@ fn recipient_locale_is_checked_at_load() {
     assert_eq!(m.messaging.recipient_locale, None);
 }
 
+/// k-reader-time-zone: the pack says where a Party's own time zone is kept, checked at load like their language.
+#[test]
+fn recipient_time_zone_is_checked_at_load() {
+    let rz = tutoring().messaging.recipient_time_zone.clone();
+    assert_eq!(
+        rz,
+        Some(RecipientLocale {
+            entity: "individual".into(),
+            party: "actor_id".into(),
+            field: "time_zone".into(),
+        })
+    );
+    let decl = "recipient_time_zone: { entity: individual, party: actor_id, field: time_zone }";
+    for (to, why) in [
+        (
+            "recipient_time_zone: { entity: nobody, party: actor_id, field: time_zone }",
+            "recipient_time_zone: unknown entity nobody",
+        ),
+        (
+            "recipient_time_zone: { entity: individual, party: first_name, field: time_zone }",
+            "recipient_time_zone: individual.first_name is not a uuid field",
+        ),
+        (
+            "recipient_time_zone: { entity: individual, party: actor_id, field: birth_date }",
+            "recipient_time_zone: individual.birth_date is not a text field",
+        ),
+        (
+            "recipient_time_zone: { entity: individual, party: actor_id, field: zone }",
+            "recipient_time_zone: unknown field individual.zone",
+        ),
+    ] {
+        let e = match tutoring_with(MSG, decl, to) {
+            Ok(_) => panic!("{to}: loaded, want the refusal: {why}"),
+            Err(e) => e.to_string(),
+        };
+        assert!(e.contains(why), "{to}: {e}");
+    }
+    // Without the declaration, nothing is read: every message reads the agency's time only.
+    let m = tutoring_with(MSG, decl, "").unwrap();
+    assert_eq!(m.messaging.recipient_time_zone, None);
+}
+
 /// x-decimal-field: a decimal declares its scale (0 to 6) and nothing a decimal cannot hold; what reads decimals only
 /// in part B (a default, a command input, a label copy) is refused at load. Each refusal names itself in the panic.
 #[test]

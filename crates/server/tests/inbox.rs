@@ -332,9 +332,22 @@ async fn a_person_reads_and_marks_their_own_messages_only() {
         "an inbox message's instant reads the agency's wall time"
     );
     assert_eq!(mine[0]["read"], json!(false));
+    // k-reader-time-zone: the child keeps their own zone on their record; their inbox gives their time too
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, time_zone) \
+         VALUES ('{}', '{}', '{}', 'Kit', 'Bee', 'learner', '{child}', 'Europe/Paris')",
+        w.tenant.0,
+        Uuid::new_v4(),
+        w.site
+    ))
+    .await;
     let theirs = w.inbox(child, false).await;
     assert_eq!(theirs.len(), 1, "{theirs:?}");
     assert_eq!(theirs[0]["id"], json!(to_child));
+    assert_eq!(
+        theirs[0]["params"]["starts_at"], "2026-12-08 16:00 (UTC), 17:00 (Europe/Paris)",
+        "an inbox message's instant reads the reader's own time too"
+    );
     // The parent was told by SMS at most, never in-app; staff were told nothing; another agency has nothing.
     for who in [parent, tutor2, w.admin, w.coord_a, w.other] {
         assert!(

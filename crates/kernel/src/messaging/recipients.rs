@@ -131,6 +131,32 @@ impl Kernel {
         src: Option<&super::LocaleSource>,
         party: Uuid,
     ) -> Result<Option<String>, KernelError> {
+        self.party_value(tx, tenant, src, party, manifest::i18n::canonical_tag)
+            .await
+    }
+
+    /// The reached Party's own time zone (k-reader-time-zone), read like their language: the first record whose zone
+    /// field names a known IANA zone. `None` (no source, no record, an empty or unknown zone): the agency's time only.
+    pub(crate) async fn party_zone(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        src: Option<&super::LocaleSource>,
+        party: Uuid,
+    ) -> Result<Option<chrono_tz::Tz>, KernelError> {
+        self.party_value(tx, tenant, src, party, |v| v.parse::<chrono_tz::Tz>().ok())
+            .await
+    }
+
+    /// The first value `accept` takes from the Party's records of the declared source, in id order.
+    async fn party_value<T>(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        src: Option<&super::LocaleSource>,
+        party: Uuid,
+        accept: impl Fn(&str) -> Option<T>,
+    ) -> Result<Option<T>, KernelError> {
         let Some(src) = src else { return Ok(None) };
         let Some(t) = self.catalog.table(&src.table) else {
             return Ok(None);
@@ -150,9 +176,9 @@ impl Kernel {
             .await?;
         for row in &rows {
             if let Some(Value::Text(v)) = db::decode(t, row)?.get(&src.field)
-                && let Some(tag) = manifest::i18n::canonical_tag(v.trim())
+                && let Some(x) = accept(v.trim())
             {
-                return Ok(Some(tag));
+                return Ok(Some(x));
             }
         }
         Ok(None)

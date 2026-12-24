@@ -483,8 +483,11 @@ impl Dispatcher {
         let locale = k
             .party_locale(&tx, tenant, decl.locale.as_ref(), reached)
             .await;
+        // and their own time zone (k-reader-time-zone), so the message also gives their time
+        let own_zone = k.party_zone(&tx, tenant, decl.zone.as_ref(), reached).await;
         let _ = tx.commit().await;
         let locale = locale?;
+        let own_zone = own_zone?;
         // Judged now, on the person reached: a right lost since the message was queued counts, and a guardian is held
         // to their own access.
         if *viewers_only
@@ -583,7 +586,7 @@ impl Dispatcher {
                 audience,
                 locale,
                 record: RecordId(c.uuid("record_id")),
-                params: local_times(params, payload, r.zone),
+                params: local_times(params, payload, r.zone, own_zone),
                 idempotency_key: c.key(tenant),
                 environment: r.env,
             },

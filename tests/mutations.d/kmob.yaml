@@ -357,8 +357,8 @@ mutations:
   - id: kmob-message-local-times
     rule: kmob-9
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "                params: local_times(params, payload, r.zone),"
-    replace: "                params: { let _ = (payload, local_times); params },"
+    search: "                params: local_times(params, payload, r.zone, own_zone),"
+    replace: "                params: { let _ = (payload, local_times, own_zone); params },"
     run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
     fails_with: "a message's instant is a wall time, not the stored value"
   - id: kmob-message-agency-zone
@@ -371,8 +371,8 @@ mutations:
   - id: kmob-inbox-local-times
     rule: kmob-9
     file: crates/kernel/src/inbox.rs
-    search: "                params = crate::messaging::policy::local_times(params, &step.payload, tz);"
-    replace: "                let _ = tz;"
+    search: "                params = crate::messaging::policy::local_times(params, &step.payload, tz, own_zone);"
+    replace: "                let _ = (tz, own_zone);"
     run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
     fails_with: "an inbox message's instant reads the agency's wall time"
   # kmob #147: a terms version without the text's address takes no consent, whatever client asks
@@ -404,3 +404,39 @@ mutations:
     replace: "    let Some(rest) = s.split_once(\"://\").map(|(_, r)| r).or(Some(s)) else {\n"
     run: cargo test -p manifest --all-features --lib an_https_url_key_takes
     fails_with: "AN ADDRESS THAT IS NOT AN HTTPS LINK IS REFUSED"
+  # rule kmob-14 (k-reader-time-zone): a message's instants also read the reader's own wall time where it differs.
+  - id: kmob-reader-zone-sent
+    rule: kmob-14
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "                params: local_times(params, payload, r.zone, own_zone),"
+    replace: "                params: local_times(params, payload, r.zone, { let _ = own_zone; None }),"
+    run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
+    fails_with: "a message's instant reads the recipient's own time too"
+  - id: kmob-reader-zone-inbox
+    rule: kmob-14
+    file: crates/kernel/src/inbox.rs
+    search: "                params = crate::messaging::policy::local_times(params, &step.payload, tz, own_zone);"
+    replace: "                params = crate::messaging::policy::local_times(params, &step.payload, tz, { let _ = own_zone; None });"
+    run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
+    fails_with: "an inbox message's instant reads the reader's own time too"
+  - id: kmob-reader-zone-differs
+    rule: kmob-14
+    file: crates/kernel/src/messaging/policy.rs
+    search: "            if theirs.naive_local() != here.naive_local() {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib messaging::policy
+    fails_with: "AN OVERSEAS READER READS THEIR OWN TIME TOO"
+  - id: kmob-fall-back-offset
+    rule: kmob-14
+    file: crates/kernel/src/messaging/policy.rs
+    search: "        chrono::LocalResult::Ambiguous(..)"
+    replace: "        chrono::LocalResult::None"
+    run: cargo test -p kernel --all-features --lib messaging::policy
+    fails_with: "THE FIRST 02:30 NAMES ITS OFFSET"
+  - id: kmob-reader-zone-load
+    rule: kmob-14
+    file: crates/manifest/src/validate.rs
+    search: "        party_field(m, \"recipient_time_zone\", rz).map_err(|e| err(f, e))?;"
+    replace: "        let _ = rz;"
+    run: cargo test -p manifest --all-features recipient_time_zone_is_checked_at_load
+    fails_with: "loaded, want the refusal: recipient_time_zone: unknown entity nobody"

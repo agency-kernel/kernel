@@ -677,6 +677,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   email text,
   phone text,
   locale text CHECK (locale IN ('en', 'fr')),
+  time_zone text,
   address_line text,
   postal_code text,
   city text,

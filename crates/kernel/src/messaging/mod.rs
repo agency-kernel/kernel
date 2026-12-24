@@ -77,6 +77,8 @@ pub(crate) struct Declarations {
     pub targets: Vocabulary,
     /// Where a reached Party's language is read (x-locale-per-person): table, party field, locale field.
     pub locale: Option<LocaleSource>,
+    /// Where a reached Party's own time zone is read (k-reader-time-zone): the same shape as the language's.
+    pub zone: Option<LocaleSource>,
     /// What a message says for a person it may not name.
     pub unnamed: names::Unnamed,
 }
@@ -128,15 +130,20 @@ impl Declarations {
                 .collect(),
             targets: m.targets.clone(),
             unnamed: names::Unnamed::from_manifest(m),
-            locale: m.messaging.recipient_locale.as_ref().and_then(|rl| {
-                m.blueprint(&rl.entity).map(|b| LocaleSource {
-                    table: b.table.clone(),
-                    party: rl.party.clone(),
-                    field: rl.field.clone(),
-                })
-            }),
+            locale: source(m, m.messaging.recipient_locale.as_ref()),
+            zone: source(m, m.messaging.recipient_time_zone.as_ref()),
         }
     }
+}
+
+/// A pack's `recipient_locale` or `recipient_time_zone`, resolved to its table.
+fn source(m: &Manifest, rl: Option<&manifest::RecipientLocale>) -> Option<LocaleSource> {
+    let rl = rl?;
+    m.blueprint(&rl.entity).map(|b| LocaleSource {
+        table: b.table.clone(),
+        party: rl.party.clone(),
+        field: rl.field.clone(),
+    })
 }
 
 fn bad_payload(var: &str) -> KernelError {
