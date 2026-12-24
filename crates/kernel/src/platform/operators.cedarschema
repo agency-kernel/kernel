@@ -10,10 +10,17 @@ entity Operators;
 entity Audit;
 // The platform's tenants: their metadata, never their records.
 entity Tenants;
+// The platform's values of the declared config keys, kill switches included.
+entity Values;
 
 action "view" appliesTo {
   principal: [Operator],
-  resource: [Operators, Audit, Tenants],
+  resource: [Operators, Audit, Tenants, Values],
+};
+// Changes a platform value, for every tenant.
+action "edit" appliesTo {
+  principal: [Operator],
+  resource: [Values],
 };
 // Adds a tenant, with an invitation for its first administrator.
 action "create" appliesTo {

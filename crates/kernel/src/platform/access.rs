@@ -26,6 +26,9 @@ pub(crate) const OPERATORS: Area = Area("Operators");
 pub(crate) const AUDIT: Area = Area("Audit");
 pub(crate) const TENANTS: Area = Area("Tenants");
 pub(crate) const VIEW: &str = "view";
+/// The platform's values of the declared config keys.
+pub(crate) const VALUES: Area = Area("Values");
+pub(crate) const EDIT: &str = "edit";
 /// Adds a tenant.
 pub(crate) const CREATE: &str = "create";
 /// Suspends a tenant or lets it back in.

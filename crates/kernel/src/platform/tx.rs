@@ -11,6 +11,8 @@ use crate::{DbResult, KernelError};
 /// Opens the transaction. No tenant context is set, here or later.
 const BEGIN_READ: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
+const BEGIN_WRITE: &str = "BEGIN";
+
 pub(crate) struct PlatformTx {
     conn: Option<Object>,
 }
@@ -18,12 +20,21 @@ pub(crate) struct PlatformTx {
 impl PlatformTx {
     /// A read-only platform transaction (one snapshot).
     pub(crate) async fn read(pool: &Pool) -> Result<Self, KernelError> {
+        Self::begin(pool, BEGIN_READ).await
+    }
+
+    /// A platform transaction that writes platform tables. No tenant is set here either.
+    pub(crate) async fn write(pool: &Pool) -> Result<Self, KernelError> {
+        Self::begin(pool, BEGIN_WRITE).await
+    }
+
+    async fn begin(pool: &Pool, begin: &'static str) -> Result<Self, KernelError> {
         let conn = pool
             .get()
             .await
             .map_err(|e| KernelError::Db(format!("pool: {e}")))?;
         let tx = Self { conn: Some(conn) };
-        tx.conn().batch_execute(BEGIN_READ).await.db()?;
+        tx.conn().batch_execute(begin).await.db()?;
         Ok(tx)
     }
 

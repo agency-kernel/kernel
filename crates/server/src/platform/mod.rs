@@ -7,6 +7,7 @@
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
 mod audit;
 mod tenants;
+mod values;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -63,6 +64,10 @@ pub fn routes(state: Shared) -> Router<Shared> {
         .route("/v1/platform/me", get(me))
         .route("/v1/platform/operators", get(operators))
         .route("/v1/platform/audit", get(audit::of_platform))
+        .route(
+            "/v1/platform/values",
+            get(values::list).patch(values::change),
+        )
         .route(
             "/v1/platform/tenants",
             get(tenants::list).post(tenants::create),

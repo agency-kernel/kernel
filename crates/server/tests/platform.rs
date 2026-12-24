@@ -214,7 +214,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Audit": ["view"], "Operators": ["view"], "Tenants": ["create", "set_status", "view"] })
+            &json!({ "Audit": ["view"], "Operators": ["view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -513,6 +513,49 @@ async fn an_operator_adds_a_tenant() {
         let (st, b) = w.send(&s, "POST", path, Some(&op), bad).await;
         assert_eq!((st, &b["code"]), (422, &json!("field.missing")), "{field}");
     }
+    w.db.drop_db().await;
+}
+
+/// Platform values over HTTP: the list, a change with a reason, and taking it back.
+#[tokio::test]
+async fn an_operator_changes_a_platform_value() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let op = token("op-1", json!([OPERATORS]));
+    let path = "/v1/platform/values";
+    let key = "bulk.max_items";
+    let value = |b: &J| {
+        let l = b["items"].as_array().unwrap();
+        let i = l.iter().find(|i| i["key"] == json!(key)).unwrap();
+        (i["value"].clone(), i["set"].clone())
+    };
+    let (st, b) = w.call(&s, "GET", path, Some(&op)).await;
+    assert_eq!((st, &b["version"]), (200, &json!(0)), "{b}");
+    let (default, set) = value(&b);
+    assert_eq!(set, json!(false));
+    let good = json!({ "version": 0, "values": { key: 2 }, "reason": "load" });
+    let (st, b) = w.send(&s, "PATCH", path, Some(&op), good.clone()).await;
+    assert_eq!((st, value(&b)), (200, (json!(2), json!(true))), "{b}");
+    let (st, b) = w.send(&s, "PATCH", path, Some(&op), good.clone()).await;
+    assert_eq!((st, &b["code"]), (409, &json!("record.stale")));
+    for (field, v, want) in [
+        ("version", json!("1"), "field.wrong_type"),
+        ("values", json!([]), "field.wrong_type"),
+        ("extra", json!(1), "field.unknown"),
+        (
+            "values",
+            json!({ "kernel.list_limit_max": 100 }),
+            "platform.value_read_at_start",
+        ),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = v;
+        let (st, b) = w.send(&s, "PATCH", path, Some(&op), bad).await;
+        assert_eq!((st, &b["code"]), (422, &json!(want)), "{field}");
+    }
+    let undo = json!({ "version": 1, "values": { key: null }, "reason": "back" });
+    let (st, b) = w.send(&s, "PATCH", path, Some(&op), undo).await;
+    assert_eq!((st, value(&b)), (200, (default, json!(false))), "{b}");
     w.db.drop_db().await;
 }
 

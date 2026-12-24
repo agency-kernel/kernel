@@ -79,6 +79,7 @@ impl Kernel {
         tenant: TenantId,
         write: bool,
     ) -> Result<TenantTx, KernelError> {
+        self.refresh_platform_values(self.router.ttl()).await?;
         // The cache only picks the pool; the database decides the schema and refuses writes during a move.
         let (pool, _) = self.router.route(tenant).await?;
         TenantTx::begin(pool, tenant, !write).await

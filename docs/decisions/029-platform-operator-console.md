@@ -79,6 +79,16 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
    the ceiling of pack and tenant values for a `ceiling` key (C47, ADR 026: a tenant lowers it, never raises it).
    The deployment file only seeds the first version; after that it holds infrastructure and secrets only.
    Kill switches are declared keys of platform scope like any other.
+   - **As built (22 Dec 2026).** `platform_values` holds one document per version, append-only; the newest holds. A
+     change names the version it was computed from, needs a reason and a platform admin, and writes one audit row per
+     key. The first version starts from the host's own values. Servers keep a copy: background work reads it again
+     every round, so a paused flow stops at the next round on every server; a request uses a copy no older than the
+     placement cache's time (30 s). Keys read once at start-up (the kernel's list and filter limits, the identity
+     client's) are shown but refused (`platform.value_read_at_start`) until they are read live.
+     A secret key's platform value stays with the host too (ADR 034; `platform.value_secret`). No version holds either
+     kind, not even the first one: their value is the host's, whatever the version. A key that becomes one of them later
+     leaves the next version; older versions keep what they held. For the other keys, a host value changed after the
+     first version has no effect.
 6. **Tenant config versions.** Each tenant has at most one draft of its config overlay. Publishing a draft writes one
    new version in one transaction, with a reason, after the publish checks (range, ceiling, theme contrast, template
    variables) and the existing optimistic version check of the tenant overlay: a stale draft is refused, never

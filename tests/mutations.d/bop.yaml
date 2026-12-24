@@ -338,3 +338,121 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::platform_tenants::the_app_role_changes_nothing_else_of_a_tenant
     fails_with: "TENANT ROW changed by the app role: INSERT"
     needs: [db]
+
+  # Platform values (ADR 029 item 5).
+  - id: bop-only-platform-admins-set-values
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/operators.cedar
+    search: "resource is Values)\nwhen { principal.role == OperatorRole::\"platform_admin\" };"
+    replace: "resource is Values)\nwhen { principal.role != OperatorRole::\"read_only\" };"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_out_of_bounds_or_by_another_role_is_refused
+    fails_with: "A PLATFORM VALUE SET by a support operator"
+    needs: [db]
+
+  - id: bop-values-list-asks-the-policies
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        by.require(access::VIEW, access::VALUES)?;"
+    replace: "        // no view check"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_out_of_bounds_or_by_another_role_is_refused
+    fails_with: "the values answered a role without the view action"
+    needs: [db]
+
+  - id: bop-platform-value-inside-its-bounds
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "            return Ok(Some(r.with(\"min\", d.min).with(\"max\", d.max)));"
+    replace: "            let _ = r; return Ok(None);"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_out_of_bounds_or_by_another_role_is_refused
+    fails_with: "A PLATFORM VALUE OUT OF BOUNDS was set"
+    needs: [db]
+
+  - id: bop-platform-value-is-the-ceiling
+    rule: ADR-029-5
+    file: crates/kernel/src/config.rs
+    search: "            v = d.capped(tv, &self.ceiling_of(key)?);"
+    replace: "            v = tv;"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "THE CEILING ignored in a transaction"
+    needs: [db]
+
+  - id: bop-stopped-flow-stops-everywhere
+    rule: ADR-029-5
+    file: crates/kernel/src/host.rs
+    search: "        self.refresh_platform_values(Duration::ZERO).await?;"
+    replace: "        // the kept copy is good enough"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "A STOPPED FLOW runs on at another server"
+    needs: [db]
+
+  - id: bop-platform-change-has-its-audit-row
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        for (key, from, to) in rows {"
+    replace: "        for (key, from, to) in rows.into_iter().take(0) {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "PLATFORM CHANGE without its audit row"
+    needs: [db]
+
+  - id: bop-no-operator-sets-a-secret
+    rule: ADR-034-3
+    file: crates/kernel/src/platform/values.rs
+    search: "        if d.secret {\n            return Ok(Some(no(\"platform.value_secret\")));\n        }\n        if !editable(d) {"
+    replace: "        if AT_START.contains(d.key.as_str()) {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_version_holds_a_secret
+    fails_with: "A SECRET SET as a platform value"
+    needs: [db]
+
+  - id: bop-a-request-learns-the-platform-values
+    rule: ADR-029-5
+    file: crates/kernel/src/session.rs
+    search: "        self.refresh_platform_values(self.router.ttl()).await?;"
+    replace: "        // no refresh"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "AN API SERVER never learns"
+    needs: [db]
+
+  - id: bop-host-secrets-stay-out-of-the-versions
+    rule: ADR-034-3
+    file: crates/kernel/src/platform/values.rs
+    search: "    !d.secret && !AT_START"
+    replace: "    !AT_START"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_version_holds_a_secret
+    fails_with: "A HOST SECRET COPIED into a version"
+    needs: [db]
+
+  - id: bop-a-key-made-secret-leaves-the-versions
+    rule: ADR-034-3
+    file: crates/kernel/src/platform/values.rs
+    search: ".is_none_or(editable)"
+    replace: ".is_none_or(|_| true)"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_version_holds_a_secret
+    fails_with: "A SECRET REPEATED in the next version"
+    needs: [db]
+
+  - id: bop-start-keys-stay-the-hosts
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        let to = if editable(d) {"
+    replace: "        let to = if true {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_key_read_at_start_stays_the_hosts
+    fails_with: "A VALUE READ AT START frozen by the first version"
+    needs: [db]
+
+  - id: bop-only-listed-keys-are-read-at-start
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        if !SERVER_START.contains(&key.0) {"
+    replace: "        if false {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_key_read_at_start_stays_the_hosts
+    fails_with: "AN EDITABLE KEY READ AT START"
+    needs: [db]
+
+  - id: bop-platform-values-append-only
+    rule: ADR-029-5
+    file: crates/kernel/migrations/NEXT_platform_values.sql
+    search: "GRANT SELECT, INSERT ON platform_values TO kernel_app;"
+    replace: "GRANT SELECT, INSERT, UPDATE ON platform_values TO kernel_app;"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_path_rewrites_the_platform_values
+    fails_with: "PLATFORM HISTORY REWRITTEN"
+    needs: [db]

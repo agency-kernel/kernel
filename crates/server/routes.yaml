@@ -473,6 +473,8 @@ platform:
   - { method: GET, path: "/v1/platform/me", action: view, resource: Operators, kind: detail }
   - { method: GET, path: "/v1/platform/operators", action: view, resource: Operators, kind: list }
   - { method: GET, path: "/v1/platform/audit", action: view, resource: Audit, kind: list }
+  - { method: GET, path: "/v1/platform/values", action: view, resource: Values, kind: list }
+  - { method: PATCH, path: "/v1/platform/values", action: edit, resource: Values, kind: write }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }
   - { method: POST, path: "/v1/platform/tenants", action: create, resource: Tenants, kind: write }
   - { method: PUT, path: "/v1/platform/tenants/{id}/status", action: set_status, resource: Tenants, kind: write }

@@ -13,14 +13,15 @@ use crate::catalog::Table;
 use crate::db::tx::TenantTx;
 use crate::error::refused;
 use crate::platform::audit::Why;
+use crate::platform::values::PlatformValues;
 use crate::{Kernel, KernelError, Session, automations, db, messaging, modules, query};
 
 /// Declared config (ADR 024) with the pack overlay (ADR 011). The tenant overlay is read from `config_values`.
 /// Also the pack's messaging declarations: sending steps, templates and target vocabulary.
 pub(crate) struct ConfigSource {
     pub(crate) registry: Vec<KeyDecl>,
-    /// Host (platform level) values, from the deployment's configuration.
-    pub(crate) platform: BTreeMap<String, serde_json::Value>,
+    /// Platform level values: the operators' own (ADR 029), or the deployment's before there are any.
+    pub(crate) platform: PlatformValues,
     pub(crate) pack: BTreeMap<String, serde_json::Value>,
     /// Pack values under a condition (`config.yaml` `targeted:`), checked at load (no ambiguity, allowed dims).
     pub(crate) targeted: Vec<manifest::TargetedValue>,
