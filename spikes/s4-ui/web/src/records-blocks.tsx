@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
@@ -27,7 +27,7 @@ import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
-import { clearedBy, clearedValues, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
+import { clearedBy, clearedValues, optionText, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
@@ -623,12 +623,12 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
   const read = useBinding({}, ctx, args ?? {}, open && args && !f.picker.multiple ? f.picker.query : undefined);
   // While a source's list loads, the rows held are the old parent's: none is offered.
   const rows = sourceOf(m) && read.loading ? [] : read.res.rows;
-  const template = sourceOf(m)?.search?.label ?? target?.display;
+  const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
   const hint = pickerHint(m, meta, values, q, ctx);
-  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), displayOf(template, r as any)));
+  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), show(r)));
   const list = `${id}-options`;
   // Several references in one field (G79): a list of ids, chosen as chips.
-  if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} display={template} set={(v) => set(v)} target={target} values={values} filling={filling} meta={meta} />;
+  if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} text={show} set={(v) => set(v)} target={target} values={values} filling={filling} meta={meta} />;
   return (
     <div className="ref-picker" data-ref={m?.ref ?? undefined}>
       <input
@@ -651,7 +651,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
           {rows.flatMap((r) => {
             const sent = send ? (r as any)[send] : r.id;
             if (send && (typeof sent !== 'string' || sent === '')) return [];
-            const text = send ? String((r as any).display_name ?? '') : displayOf(template, r as any);
+            const text = send ? String((r as any).display_name ?? '') : show(r);
             return (
               <li key={String(r.id)} role="option" aria-selected={String(sent) === String(value)}>
                 <button type="button" onClick={() => (set(String(sent), text), setOpen(false), setQ(''))}>

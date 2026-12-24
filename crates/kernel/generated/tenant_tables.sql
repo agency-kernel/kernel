@@ -937,6 +937,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   kind text NOT NULL CHECK (kind IN ('subject', 'level', 'specialty', 'activity_type', 'activity', 'sport', 'theme', 'event_type', 'situation', 'employer', 'sector', 'establishment', 'curriculum', 'exit_reason')),
   code text NOT NULL,
   label text NOT NULL,
+  labels jsonb,
   description text,
   cycle text,
   parent_id uuid,
@@ -960,6 +961,42 @@ CREATE INDEX IF NOT EXISTS ref_items_kind_order ON ref_items (tenant_id, kind, s
 CREATE INDEX IF NOT EXISTS ref_items_parent ON ref_items (tenant_id, parent_id);
 CREATE INDEX IF NOT EXISTS ref_items_link ON ref_items (tenant_id, link_id);
 SELECT kernel_protect('ref_items');
+
+CREATE TABLE IF NOT EXISTS option_lists (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  code text NOT NULL,
+  label text NOT NULL,
+  labels jsonb,
+  description text,
+  status text NOT NULL,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT option_lists_status_values CHECK (status IN ('active', 'archived')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS option_lists_code ON option_lists (tenant_id, code);
+SELECT kernel_protect('option_lists');
+
+CREATE TABLE IF NOT EXISTS option_values (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  list_id uuid NOT NULL,
+  code text NOT NULL,
+  label text NOT NULL,
+  labels jsonb,
+  sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
+  status text NOT NULL,
+  list_label text,
+  list_code text,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT option_values_status_values CHECK (status IN ('active', 'archived')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS option_values_code ON option_values (tenant_id, list_id, code);
+CREATE INDEX IF NOT EXISTS option_values_order ON option_values (tenant_id, list_id, sort_order);
+SELECT kernel_protect('option_values');
 
 CREATE TABLE IF NOT EXISTS programmes (
   tenant_id uuid NOT NULL,
@@ -1510,6 +1547,19 @@ BEGIN
   EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_kind_order ON %I.ref_items (tenant_id, kind, sort_order)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_parent ON %I.ref_items (tenant_id, parent_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_link ON %I.ref_items (tenant_id, link_id)', s);
+  IF to_regclass(format('%I.option_lists', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.option_lists (LIKE public.option_lists INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.option_lists ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.option_lists', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS option_lists_code ON %I.option_lists (tenant_id, code)', s);
+  IF to_regclass(format('%I.option_values', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.option_values (LIKE public.option_values INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.option_values ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.option_values', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS option_values_code ON %I.option_values (tenant_id, list_id, code)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS option_values_order ON %I.option_values (tenant_id, list_id, sort_order)', s);
   IF to_regclass(format('%I.programmes', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.programmes (LIKE public.programmes INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.programmes ADD PRIMARY KEY (tenant_id, id)', s);
@@ -1586,7 +1636,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'signup_codes', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'signup_codes', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

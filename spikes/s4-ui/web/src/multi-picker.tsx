@@ -4,7 +4,7 @@
 // server checks each one again (visible to the writer, of the field's kind, not repeated). Generic: no entity, kind
 // or field is named here.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { displayOf, interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
+import { interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import { useBinding, type RenderCtx } from '@s4/runtime/host';
 import { pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
@@ -28,7 +28,7 @@ function safeParse(s: string): unknown {
 export const added = (ids: string[], id: string) => (ids.includes(id) ? ids : [...ids, id]);
 export const removed = (ids: string[], id: string) => ids.filter((x) => x !== id);
 
-export function MultiPicker({ m, f, value, set, id, err, ctx, display, target = null, values = {}, filling = false, meta }: { target?: EntityMeta | null; values?: Record<string, unknown>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: unknown; set: (v: string[]) => void; id: string; err?: string; ctx: RenderCtx; display?: string | null }) {
+export function MultiPicker({ m, f, value, set, id, err, ctx, text, target = null, values = {}, filling = false, meta }: { target?: EntityMeta | null; values?: Record<string, unknown>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: unknown; set: (v: string[]) => void; id: string; err?: string; ctx: RenderCtx; text: (r: Row) => string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const chosen = idsOf(value);
@@ -45,7 +45,6 @@ export function MultiPicker({ m, f, value, set, id, err, ctx, display, target = 
   const searched = held(useBinding({}, ctx, some ?? {}, open && q && some ? f.picker.query : undefined));
   const named = useBinding({}, ctx, { filter: JSON.stringify({ field: 'id', op: 'in', values: chosen }) }, source && chosen.length ? f.picker.query : undefined).res.rows as Row[];
   usePruned({ m, query: f.picker.query, target, values, ctx, filling }, chosen, set);
-  const text = (r: Row) => displayOf(display, r as Record<string, unknown>);
   for (const r of [...all, ...searched, ...named]) if (r.id !== undefined && r.id !== null) known.current.set(String(r.id), text(r));
   const offered = useMemo(() => (q ? searched : all).filter((r) => !chosen.includes(String(r.id))), [q, searched, all, chosen.join(',')]);
   const list = `${id}-options`;

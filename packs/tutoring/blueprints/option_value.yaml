@@ -1,0 +1,53 @@
+# One value of a tenant's option list (ADR 035, decision 8). Records save its id and, where a field's source declares
+# `code`, a copy of its code, which never changes: a condition compares the code, never the label. A retired value is
+# archived: records that hold it still show it, and no record takes it anew (`live` of the field's source).
+format: blueprint/1
+entity: option_value
+table: option_values
+label: entity.option_value
+generic_api: true
+display: "{label}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # Fixed at creation. A retired list takes no new value.
+  - { name: list_id, type: uuid, label: field.option_value.list_id, ref: option_list, source: { live: [active], code: list_code } }
+  # The stable key within its list, fixed at creation.
+  - { name: code, type: text, label: field.option_value.code, rules: { min_len: 1, max_len: 40, format: code } }
+  - { name: label, type: text, label: field.option_value.label, rules: { min_len: 1, max_len: 120 } }
+  - { name: labels, type: json, nullable: true, schema: labels_by_language, label: field.option_value.labels }
+  - { name: sort_order, type: int, default: 0, label: field.option_value.sort_order, rules: { min: 0, max: 100000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: option_values_code, columns: [tenant_id, list_id, code], unique: true }
+  - { name: option_values_order, columns: [tenant_id, list_id, sort_order] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.option_value.active }
+    - { id: archived, label: state.option_value.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.option_value.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.option_value.reactivate, from: [archived], to: active, by: [user] }
+relations:
+  list: { entity: option_list, on: list_id }
+create:
+  fields: [list_id, code, label, labels, sort_order]
+update:
+  fields: [label, labels, sort_order]
+read_model:
+  labels:
+    - { name: list_label, of: list_id, label: field.option_value.list_label }
+    - { name: list_code, of: list_id, field: code, type: text, label: field.option_value.list_code }
+list:
+  search: [label, code]
+  filter: [list_id, status, code]
+  sort: [sort_order, label, code]
+  default_sort: sort_order
+access:
+  entity_type: OptionValue
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

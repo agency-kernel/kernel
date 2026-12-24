@@ -622,7 +622,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 60] = [
+    const UNPROBED: [(&str, &str); 64] = [
         (
             "/v1/sign-up",
             "no record id and no member: the caller's own sign-up state under the provider's token (dev-token builds answer auth.idp_unavailable); covered by signin.rs the_sign_up_screen_reads_the_terms_version_and_the_callers_own_open_request (another subject, another agency)",
@@ -698,6 +698,22 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/ref_items/{id}/reactivate",
             "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
+        ),
+        (
+            "/v1/commands/option_lists/{id}/archive",
+            "option lists are not in this world: covered by option_lists.rs a_tenant_owns_its_lists (403 for every reader, 404 for another agency)",
+        ),
+        (
+            "/v1/commands/option_lists/{id}/reactivate",
+            "option lists are not in this world: covered by option_lists.rs a_tenant_owns_its_lists (403 for every reader)",
+        ),
+        (
+            "/v1/commands/option_values/{id}/archive",
+            "option lists are not in this world: covered by option_lists.rs a_tenant_owns_its_lists (403 for every reader, 404 for another agency)",
+        ),
+        (
+            "/v1/commands/option_values/{id}/reactivate",
+            "option lists are not in this world: covered by option_lists.rs a_tenant_owns_its_lists (403 for every reader)",
         ),
         (
             "/v1/commands/programmes/{id}/activate",

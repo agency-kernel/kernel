@@ -530,6 +530,22 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is RefItem)
 when { resource.tenant == principal.tenant };
 
+@id("members-see-option-lists")
+permit (principal, action == Action::"view", resource is OptionList)
+when { resource.tenant == principal.tenant };
+
+@id("manager-option-lists")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is OptionList)
+when { resource.tenant == principal.tenant };
+
+@id("members-see-option-values")
+permit (principal, action == Action::"view", resource is OptionValue)
+when { resource.tenant == principal.tenant };
+
+@id("manager-option-values")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is OptionValue)
+when { resource.tenant == principal.tenant };
+
 @id("members-see-programmes")
 permit (principal, action == Action::"view", resource is Programme)
 when { resource.tenant == principal.tenant };

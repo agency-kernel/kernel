@@ -1,0 +1,47 @@
+# A list of choices a tenant owns (ADR 035, decision 8): a new list is data, never a release. Its values are
+# `option_value` rows. Every member of the agency reads the lists (pickers, labels); managers keep them. A list is
+# archived, never deleted.
+format: blueprint/1
+entity: option_list
+table: option_lists
+label: entity.option_list
+generic_api: true
+display: "{label}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # The stable key other data names; unique in the agency and fixed at creation.
+  - { name: code, type: text, label: field.option_list.code, rules: { min_len: 1, max_len: 40, format: code } }
+  - { name: label, type: text, label: field.option_list.label, rules: { min_len: 1, max_len: 120 } }
+  # The label in other languages, by language tag; a language it lacks shows `label`.
+  - { name: labels, type: json, nullable: true, schema: labels_by_language, label: field.option_list.labels }
+  - { name: description, type: text, nullable: true, label: field.option_list.description, rules: { max_len: 2000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: option_lists_code, columns: [tenant_id, code], unique: true }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.option_list.active }
+    - { id: archived, label: state.option_list.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.option_list.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.option_list.reactivate, from: [archived], to: active, by: [user] }
+relations:
+  values: { entity: option_value, on: id, to: list_id, many: true }
+create:
+  fields: [code, label, labels, description]
+update:
+  fields: [label, labels, description]
+list:
+  search: [label, code]
+  filter: [status, code]
+  sort: [label, code]
+  default_sort: label
+access:
+  entity_type: OptionList
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

@@ -90,4 +90,31 @@ mutations:
     search: "x.ty != FieldType::Text) || !fixed(tb, of) {"
     replace: "x.ty != FieldType::Text) {"
     run: cargo test -p manifest --lib a_field_source_is_checked_at_load
-    fails_with: "code: pick_code"
+    fails_with: "code: pick_name"
+  # Option lists (ADR 035 decision 8).
+  - id: option-value-managers-only
+    rule: S64
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is OptionValue)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is OptionValue)"
+    run: cargo test -p server --all-features --test option_lists a_tenant_owns_its_lists
+    fails_with: "creates option_value"
+    needs: [db]
+
+  - id: option-list-retired
+    rule: S64
+    file: packs/tutoring/blueprints/option_value.yaml
+    search: "source: { live: [active], code: list_code }"
+    replace: "source: { code: list_code }"
+    run: cargo test -p server --all-features --test option_lists a_retired_choice_is_kept
+    fails_with: "a value of a retired list"
+    needs: [db]
+
+  - id: option-labels-canonical
+    rule: S64
+    file: crates/manifest/src/lib.rs
+    search: "if text > 0 && fits && i18n::canonical_tag(tag).as_deref() == Some(tag)"
+    replace: "if text > 0 && fits"
+    run: cargo test -p server --all-features --test option_lists codes_are_fixed_and_labels
+    fails_with: "{\"french\":\"x\"}"
+    needs: [db]

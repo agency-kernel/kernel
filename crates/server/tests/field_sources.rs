@@ -457,7 +457,7 @@ async fn the_kind_and_the_callers_role_narrow_the_choices() {
             let fields = j["fields"].as_array().unwrap().clone();
             let of =
                 move |n: &str| fields.iter().find(|f| f["name"] == n).unwrap()["source"].clone();
-            (of("tag_id"), of("peer_id"), of("level_id"))
+            (of("tag_id"), of("peer_id"), of("programme_id"))
         }
     };
     let (tag, peer, plain) = read(w.coordinator.clone()).await;

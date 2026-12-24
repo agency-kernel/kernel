@@ -111,7 +111,7 @@ fn a_field_source_is_checked_at_load() {
                 "    - {{ name: {name}, of: pick_id, field: {of}, type: text, label: field.learner.notes }}\n"
             )
         };
-        copy("pick_kind", "kind") + &copy("pick_code", "code")
+        copy("pick_code", "code") + &copy("pick_name", "label")
     };
     let load = |fields: &[String]| {
         let t = text.replacen(plain, &fields.join("\n"), 1);
@@ -135,10 +135,10 @@ fn a_field_source_is_checked_at_load() {
         )
     };
     let with = |s: &str| load(&[plain.to_string(), field("pick_id", "ref_item", s)]);
-    with("live: [active], depends: [{ on: first_name, match: cycle, or_empty: true, when_empty: any }], search: { fields: [label], min_length: 2, page_size: 20, sort: label, label: \"{label} ({code})\" }, auto_select: true")
+    with("live: [active], depends: [{ on: first_name, match: cycle, or_empty: true, when_empty: any }], search: { fields: [label], min_length: 2, page_size: 20, sort: label, label: \"{label} ({code})\", labels: labels }, auto_select: true")
         .expect("a full source");
     with("depends: [{ on: $roles, match: modes, map: { manager: [remote] } }]").expect("by role");
-    with("code: pick_kind").expect("a code nothing writes");
+    with("code: pick_code").expect("a code nothing writes");
     for (source, why) in [
         ("live: [gone]", "gone is not a state of ref_item"),
         (
@@ -180,8 +180,8 @@ fn a_field_source_is_checked_at_load() {
         ),
         ("code: nope", "nope is not a label"),
         (
-            "code: pick_code",
-            "ref_item.code must be a text field no update or command writes",
+            "code: pick_name",
+            "ref_item.label must be a text field no update or command writes",
         ),
         (
             "depends: [{ on: first_name, match: description }]",
@@ -212,6 +212,10 @@ fn a_field_source_is_checked_at_load() {
         (
             "search: { label: \"{nope}\" }",
             "label nope is not a visible field",
+        ),
+        (
+            "search: { labels: label }",
+            "labels label is not a visible field",
         ),
         ("filter: x", "unknown field"),
     ] {

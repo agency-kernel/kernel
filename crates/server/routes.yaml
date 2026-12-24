@@ -302,6 +302,10 @@ routes:
       service_type.reactivate: {}
       ref_item.archive: {}
       ref_item.reactivate: {}
+      option_list.archive: {}
+      option_list.reactivate: {}
+      option_value.archive: {}
+      option_value.reactivate: {}
       programme.activate: {}
       programme.suspend: {}
       programme.resume: {}

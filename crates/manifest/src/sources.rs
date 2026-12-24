@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Blueprint, Field, FieldType, Manifest};
+use crate::model::{Blueprint, Field, FieldType, JsonSchema, Manifest};
 
 /// `on:` of a dependency read from the caller's roles instead of a field of the record.
 pub const ROLES: &str = "$roles";
@@ -73,6 +73,8 @@ pub struct SearchDecl {
     pub sort: Option<String>,
     /// A template over the target's fields. Default: its display.
     pub label: Option<String>,
+    /// A `languages` json field of the target: its text in the reader's language is shown instead of the label.
+    pub labels: Option<String>,
 }
 
 fn internal(b: &Blueprint, f: &str) -> bool {
@@ -166,6 +168,18 @@ fn one(m: &Manifest, b: &Blueprint, f: &Field, s: &SourceDecl) -> Result<(), Str
             if tb.field(x).is_none() || internal(tb, x) {
                 return Err(format!(
                     "search: label {x} is not a visible field of {target}"
+                ));
+            }
+        }
+        if let Some(x) = &q.labels {
+            let by_language = tb
+                .field(x)
+                .and_then(|f| f.schema.as_ref())
+                .and_then(|s| m.schemas.get(s))
+                .is_some_and(|s| matches!(s, JsonSchema::Languages { .. }));
+            if !by_language || internal(tb, x) {
+                return Err(format!(
+                    "search: labels {x} is not a visible field of {target} holding a label by language"
                 ));
             }
         }

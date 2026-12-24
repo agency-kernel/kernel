@@ -21,6 +21,8 @@ schemas:
   video_room: { type: object, properties: { room_id: text, join_url: text } }
   # A report's answers by template field id.
   report_body: { type: object, additional: text }
+  # A label in other languages: language tag to text (an option list and its values).
+  labels_by_language: { type: languages, max_len: 120 }
   # Why a matching proposal scored what it did: the scoring rules that held (ADR 022).
   match_reasons: { type: list, items: match_reason }
   match_reason: { type: object, properties: { rule: text, weight: int } }

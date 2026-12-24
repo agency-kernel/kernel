@@ -1132,6 +1132,49 @@
       "not_in"
     ]
   },
+  "option_list": {
+    "id": [
+      "in"
+    ],
+    "code": [
+      "eq",
+      "in",
+      "not_in",
+      "contains"
+    ],
+    "label": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "option_value": {
+    "id": [
+      "in"
+    ],
+    "list_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "code": [
+      "eq",
+      "in",
+      "not_in",
+      "contains"
+    ],
+    "label": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
   "programme": {
     "id": [
       "in"

@@ -16,7 +16,9 @@ pub const REF_TYPES: [&str; 3] = ["Tenant", "OrgUnit", "User"];
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 2] = [
+pub const FORMATS: [(&str, &str); 3] = [
+    // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
+    ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
     // An address a page loads (an image, a video, a CSS background): `https://` and a lowercase DNS name whose last
     // label starts with a letter, as every top-level domain does (never an IP literal, `0x` hex forms included, which
@@ -485,6 +487,10 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
         let refs: Vec<&String> = match sc {
             JsonSchema::List { items } => vec![items],
+            JsonSchema::Languages { max_len: 0 } => {
+                return Err(err(f, format!("{name}: max_len is at least 1")));
+            }
+            JsonSchema::Languages { .. } => vec![],
             JsonSchema::Object {
                 properties,
                 optional,
