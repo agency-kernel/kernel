@@ -12,7 +12,7 @@ export const FIXTURES: boolean = __CONSOLE_FIXTURES__;
  * (and its fixture, which has the same shape) into what the pages read.
  */
 export const RESOURCES = {
-  tenants: { path: '/v1/platform/tenants', live: false, fixture: 'platform-tenants' },
+  tenants: { path: '/v1/platform/tenants', live: true, fixture: 'platform-tenants' },
   operators: { path: '/v1/platform/operators', live: true, fixture: 'platform-operators' },
   settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },
   theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },

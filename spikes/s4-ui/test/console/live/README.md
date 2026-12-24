@@ -25,8 +25,9 @@ has it, so the list cannot go stale. The Screens and Terminology pages' fixtures
 BO-S's) are held against `GET /v1/screen-overlays` and `/v1/screen-overlays/route.learners`, leaving out the data the
 seeded agency has none of (a screen draft, translated labels and texts); a field one lacks is a known gap with its
 owner (`KNOWN_GAPS`), and the test fails once it is fixed. A value the server sends as null or as an empty list fits
-any kind, so it is not compared (four settings today). Fixtures of endpoints not on main (tenants, theme, modules,
-messages) wait for them; `platform-operators` waits for the operator door.
+any kind, so it is not compared (four settings today). Fixtures of endpoints not on main (theme, modules, messages)
+wait for them; `platform-tenants` and `platform-operators` wait for the operator door: their endpoints answer operator
+tokens only, and the seeded server signs none yet.
 
 Not walked yet: the operator. The seeded server signs agency tokens only (`DevAuth`), and `/v1/platform/*` takes an
 operator audience from an OIDC verifier, so an agency token there gets 404 (no operator door), where a production
