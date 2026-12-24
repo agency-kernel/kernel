@@ -4025,6 +4025,14 @@ fn message_recipients_resolve_in_the_pack() {
         refuse(&format!("          to: beneficiary_id\n{line}"), needle);
     };
     more(
+        "          reply_to: { guardians_of: beneficiary_id }\n",
+        "reply_to names one person",
+    );
+    more(
+        "          reply_to: { field: title }\n",
+        "reply_to: title of occurrence is Text",
+    );
+    more(
         "          link: { page: page.sessions }\n",
         "has no link variable",
     );
@@ -4084,6 +4092,23 @@ fn names_in_a_step_are_checked_at_load() {
     who(
         "person_names: { entity: individual, unknown: message_name.nope }\n",
         "person_names: message_name.nope has no text",
+    );
+}
+
+/// Everyone a message reaches learns the reply address, so it never comes from an internal field (a report section's
+/// author), though that person may be messaged themselves.
+#[test]
+fn replies_never_go_to_an_internal_person() {
+    const AUTHOR: &str = "          to: author_id\n";
+    let e = tutoring_with(
+        AUTO,
+        AUTHOR,
+        &format!("{AUTHOR}          reply_to: {{ field: author_id }}\n"),
+    );
+    let e = e.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(
+        e.contains("author_id of report_section is internal"),
+        "an internal person's address: {e}"
     );
 }
 

@@ -61,6 +61,8 @@ pub(crate) struct StepDecl {
     pub recipients: Vec<recipient_sets::Source>,
     /// An automation's step: whoever it reaches must be able to view its record when it is sent.
     pub viewers_only: bool,
+    /// Whose address replies go to.
+    pub reply_to: Option<recipient_sets::Source>,
     /// The page its link opens.
     pub link: Option<manifest::AppLink>,
     /// The people its text names, by the label of its record that holds each.
@@ -104,6 +106,11 @@ impl Declarations {
                         entity: s.blueprint.entity.clone(),
                         table: s.blueprint.table.clone(),
                         recipients: recipient_sets::sources(m, s.blueprint, s.notify),
+                        reply_to: s
+                            .notify
+                            .reply_to
+                            .as_ref()
+                            .and_then(|r| recipient_sets::source(m, s.blueprint, r)),
                         link: s.notify.link.clone(),
                         names: s.notify.names.clone(),
                         viewers_only: m.automations.automations.iter().any(|a| a.flow() == s.flow),

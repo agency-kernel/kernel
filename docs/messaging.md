@@ -103,6 +103,11 @@ So a set reaches no further than the pack's policies. In the tutoring pack a ses
 until a policy lets a participant view the session; a substitute views it from 24 hours before it starts. With
 `fallback: guardian` the first guardian with a contact is chosen, then judged; no other one is tried.
 
+`reply_to` names one person (`{ field: provider_id }` or a `through`): replies go to their own contact point on the
+same channel and purpose. It is read when the message is sent and never stored; everyone reached learns it, so an
+internal field is refused at load. A person who opted out, or may no longer view the record, gets no replies and the
+message goes without.
+
 A staff copy is a second `notify` of the same automation: its own people, template and delivery. `link: { page:
 page.sessions, arg: id }` fills the template's one `link` variable with `<messaging.app_url>#/<page>?<arg>=<record>`,
 the form the app opens. `messaging.app_url` is the platform's (no agency redirects its people) and must be a plain

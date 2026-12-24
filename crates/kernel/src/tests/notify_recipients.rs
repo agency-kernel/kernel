@@ -620,7 +620,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
 
 const APP: &str = "https://app.example.test/app/";
 
-/// The family gets its message; the staff copy is its own step, with its own text and link.
+/// The family's message names the tutor for replies; the staff copy is its own step, with its own text and link.
 fn with_a_staff_copy() -> &'static Manifest {
     let auto = "automations:
   - id: told
@@ -632,6 +632,7 @@ fn with_a_staff_copy() -> &'static Manifest {
       - notify:
           id: family
           recipients: [{ guardians_of: beneficiary_id }]
+          reply_to: { field: provider_id }
           channel: sms
           template: message.report.write_now
           purpose: session_updates
@@ -661,9 +662,10 @@ fn with_a_staff_copy() -> &'static Manifest {
     ])
 }
 
-/// Staff get their own delivery with their own link; the family's message has none.
+/// Staff get their own delivery with their own link; a reply to the family's message goes to the session's tutor, whose
+/// address is read when the message is sent.
 #[tokio::test]
-async fn a_staff_copy_has_its_own_link() {
+async fn a_staff_copy_has_its_own_link_and_replies_go_to_the_tutor() {
     let Some(w) = world_on(with_a_staff_copy()).await else {
         return;
     };
@@ -672,10 +674,18 @@ async fn a_staff_copy_has_its_own_link() {
     let guardian = Uuid::new_v4();
     w.db.add_guardian(a.id, ActorId(guardian), a.here, &[s.beneficiary])
         .await;
+    w.db.bootstrap_member(a.id, ActorId(s.provider), a.here, "tutor", &[])
+        .await;
     w.phone(&a, guardian, "+15550110", false).await;
     assert_eq!(w.told(&a).await, sorted(vec![a.admin.0, guardian]));
+    w.phone(&a, s.provider, "+15550111", false).await;
     let got = w.captured(&a).await;
     let family = got.iter().find(|m| m.to == guardian).unwrap();
+    assert_eq!(
+        family.reply_to.as_deref(),
+        Some("+15550111"),
+        "replies go to the session's tutor"
+    );
     assert!(
         family.params.get("open").is_none(),
         "no link for the family"
@@ -700,6 +710,42 @@ async fn a_staff_copy_has_its_own_link() {
     let no_address = w.db.kernel_on(Arc::new(Fixed(noon())), with_a_staff_copy());
     let page = no_address.inbox(&ctx, false).await.unwrap();
     assert_eq!(page.items[0].params["open"], "", "a link to nowhere");
+    assert_eq!(copy.reply_to, None);
+    w.db.drop_db().await;
+}
+
+/// A tutor who opted out, or who may no longer see the session, gets no replies; the message still goes.
+#[tokio::test]
+async fn replies_go_to_nobody_who_opted_out_or_left() {
+    let Some(w) = world_on(with_a_staff_copy()).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let (quiet, left) = (w.session(&a).await, w.session(&a).await);
+    let mut family = vec![];
+    for (s, n) in [(&quiet, 120), (&left, 130)] {
+        let g = Uuid::new_v4();
+        w.db.add_guardian(a.id, ActorId(g), a.here, &[s.beneficiary])
+            .await;
+        w.phone(&a, g, &format!("+15550{n}"), false).await;
+        family.push(g);
+    }
+    // One is still the session's tutor but opted out; the other has a phone and no membership any more.
+    w.db.bootstrap_member(a.id, ActorId(quiet.provider), a.here, "tutor", &[])
+        .await;
+    w.phone(&a, quiet.provider, "+15550121", true).await;
+    w.phone(&a, left.provider, "+15550131", false).await;
+    w.told(&a).await;
+    let got = w.captured(&a).await;
+    let reply = |g: Uuid| {
+        got.iter()
+            .find(|m| m.to == g)
+            .expect("sent")
+            .reply_to
+            .clone()
+    };
+    assert_eq!(reply(family[0]), None, "an opted-out tutor's address");
+    assert_eq!(reply(family[1]), None, "the address of a tutor who left");
     w.db.drop_db().await;
 }
 

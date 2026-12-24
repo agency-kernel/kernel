@@ -18,7 +18,7 @@ use kernel_api::{ActorId, ConfigKey, Reason, Record, RequestCtx, TenantId, Value
 use manifest::{Manifest, Notify, RecipientSet};
 use uuid::Uuid;
 
-use super::recipients::GUARDIANS;
+use super::recipients::{GUARDIANS, Request};
 use crate::access::Residual;
 use crate::db::tx::TenantTx;
 use crate::db::{self, Param};
@@ -64,30 +64,33 @@ pub(crate) enum Source {
 
 /// The sets of one step (`to` is one field). A set whose entity the pack does not have was refused at load.
 pub(crate) fn sources(m: &Manifest, b: &manifest::Blueprint, n: &Notify) -> Vec<Source> {
-    let table = |e: &str| m.blueprint(e).map(|b| b.table.clone());
-    let set = |s: &RecipientSet| {
-        Some(match s {
-            RecipientSet::Field(f) => Source::Field(f.clone()),
-            RecipientSet::GuardiansOf(f) => Source::GuardiansOf(f.clone()),
-            RecipientSet::Staff(s) => Source::Staff {
-                roles: s.roles.clone(),
-                at: s.at.clone(),
-            },
-            RecipientSet::Related(r) => Source::Related {
-                table: table(&r.entity)?,
-                by: r.by.clone(),
-                party: r.party.clone(),
-                where_in: r.where_in.clone().into_iter().collect(),
-            },
-            RecipientSet::Through(t) => Source::Through {
-                on: t.on.clone(),
-                table: table(b.field(&t.on)?.single_ref()?)?,
-                field: t.field.clone(),
-            },
-        })
-    };
     let to = n.to.iter().map(|f| Source::Field(f.clone()));
-    to.chain(n.recipients.iter().filter_map(set)).collect()
+    to.chain(n.recipients.iter().filter_map(|s| source(m, b, s)))
+        .collect()
+}
+
+/// One declared set.
+pub(crate) fn source(m: &Manifest, b: &manifest::Blueprint, s: &RecipientSet) -> Option<Source> {
+    let table = |e: &str| m.blueprint(e).map(|b| b.table.clone());
+    Some(match s {
+        RecipientSet::Field(f) => Source::Field(f.clone()),
+        RecipientSet::GuardiansOf(f) => Source::GuardiansOf(f.clone()),
+        RecipientSet::Staff(s) => Source::Staff {
+            roles: s.roles.clone(),
+            at: s.at.clone(),
+        },
+        RecipientSet::Related(r) => Source::Related {
+            table: table(&r.entity)?,
+            by: r.by.clone(),
+            party: r.party.clone(),
+            where_in: r.where_in.clone().into_iter().collect(),
+        },
+        RecipientSet::Through(t) => Source::Through {
+            on: t.on.clone(),
+            table: table(b.field(&t.on)?.single_ref()?)?,
+            field: t.field.clone(),
+        },
+    })
 }
 
 fn uuid_in(rec: &Record, field: &str) -> Option<Uuid> {
@@ -159,6 +162,41 @@ impl Kernel {
         }
         .await;
         self.finish(s, r).await
+    }
+
+    /// The address replies to a message about the record `id` go to: its declared person's own contact point on the
+    /// channel and purpose, read now and never stored. `None` when there is none, when they opted out, or when they
+    /// may no longer view the record (someone who left the school gets no replies).
+    pub(crate) async fn reply_address(
+        &self,
+        tenant: TenantId,
+        (table, id): (&str, Uuid),
+        whose: &Source,
+        contact: Request<'_>,
+    ) -> Result<Option<String>, KernelError> {
+        let tx = self.begin(tenant, false).await?;
+        let found = async {
+            let t = self.internal(table)?;
+            let q = query::select_by_id(t, tenant, id, &Residual::Always)?;
+            let rows = tx.query(&q).await?;
+            let Some(row) = rows.first() else {
+                return Ok(None);
+            };
+            let rec = db::decode(t, row)?;
+            let who = self.set_members(&tx, tenant, whose, id, &rec, 1).await?;
+            let Some(party) = who.first().copied() else {
+                return Ok(None);
+            };
+            let to = Request { party, ..contact };
+            let r = self.resolve_recipient(&tx, tenant, &to).await?;
+            Ok(r.ok().and_then(|r| r.address).map(|a| (party, a)))
+        }
+        .await;
+        let Some((party, address)) = Self::end(tx, found).await? else {
+            return Ok(None);
+        };
+        let live = self.may_view(tenant, party, table, id).await?;
+        Ok(live.then_some(address))
     }
 
     async fn set_members(

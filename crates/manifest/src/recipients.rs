@@ -117,6 +117,15 @@ pub(crate) fn check(
             return Err("except_actor with a guardian fallback: name guardians_of instead".into());
         }
     }
+    match &n.reply_to {
+        None => {}
+        // Everyone the message reaches learns the address, so an internal Party is refused here.
+        Some(RecipientSet::Field(f)) => {
+            readable(b, f, FieldType::Uuid).map_err(|e| format!("reply_to: {e}"))?;
+        }
+        Some(s @ RecipientSet::Through(_)) => set(m, b, s).map_err(|e| format!("reply_to: {e}"))?,
+        Some(_) => return Err("reply_to names one person: a field or through".into()),
+    }
     match (&n.to, n.recipients.as_slice()) {
         (Some(to), []) => typed(b, to, FieldType::Uuid).map_err(|e| format!("to: {e}")),
         (None, []) => Err("names nobody: give to or recipients".into()),

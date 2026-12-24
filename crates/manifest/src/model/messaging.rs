@@ -21,6 +21,13 @@ pub struct Notify {
     /// Leaves out the person whose act caused the message (an automation on a record event only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub except_actor: bool,
+    /// Whose address replies go to (one person: a `field` or `through`), found when the message is sent.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "serde_yaml_ng::with::singleton_map_recursive"
+    )]
+    pub reply_to: Option<RecipientSet>,
     /// The page of the app the step's link opens at its record; fills the template's one `link` variable. A staff
     /// copy is a step of its own, so it has its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
