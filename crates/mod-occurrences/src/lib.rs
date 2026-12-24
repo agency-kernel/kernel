@@ -16,6 +16,7 @@ pub mod participants;
 pub mod periods;
 pub mod recurrence;
 pub mod reports;
+mod seats;
 pub mod series;
 pub mod summaries;
 
@@ -105,6 +106,7 @@ pub fn bound(m: &Manifest, slot: Slot) -> PortResult<Bound> {
 const SERIES_READ_MAX: ConfigKey = ConfigKey("series.read_max_occurrences");
 const TITLE_MAX_LENGTH: ConfigKey = ConfigKey("record.title_max_length");
 const TENANT_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
+const ENTRY_BACK_DAYS: ConfigKey = ConfigKey("occurrence.entry_back_days");
 
 /// The module's view of one occurrence.
 #[derive(Debug, Clone, PartialEq)]
@@ -170,6 +172,8 @@ pub struct NewOccurrence {
     pub title: String,
     pub starts_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
+    /// The tenant's clock now: how far back a session may be entered counts from it (`occurrence.entry_back_days`).
+    pub now: DateTime<Utc>,
     /// Open a video room through the capability port.
     pub online: bool,
     /// Take place even on a closed day of the site's calendar (otherwise refused with `occurrence.closed_day`).
@@ -446,7 +450,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         Occurrence::from_record(&self.records.get(ctx, ENTITY, id).await?)
     }
 
-    pub async fn create(&self, ctx: &RequestCtx, new: NewOccurrence) -> PortResult<Occurrence> {
+    pub async fn create(&self, ctx: &RequestCtx, mut new: NewOccurrence) -> PortResult<Occurrence> {
         check_title(&self.settings, ctx, &new.title).await?;
         check_details(&new.more.details, true)?;
         if new.more.organisers.is_empty()
@@ -466,6 +470,15 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         .await?;
         // Checked before a video room is opened; the kernel checks the same blueprint rule on the stored row.
         check_window(new.starts_at, new.ends_at)?;
+        self.check_entry(ctx, &new).await?;
+        let id = |v: Option<Uuid>| v.map_or(Value::Null, Value::Uuid);
+        let mut session = new.more.details.clone();
+        session.insert("site_id".into(), Value::Uuid(new.site_id));
+        session.insert("beneficiary_id".into(), Value::Uuid(new.beneficiary_id));
+        session.insert("classroom_id".into(), id(new.classroom_id));
+        session.insert("parent_id".into(), id(new.parent_id));
+        let (r, s, b) = (&self.records, &self.settings, &self.blueprint);
+        seats::check_session(r, s, ctx, b, &session, None).await?;
         // One holiday rule for one-offs and series: the site's calendar (inherited down the org tree), in the
         // site's zone.
         if !new.allow_closed_day {
@@ -537,6 +550,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             entity: ENTITY.into(),
             fields: r,
         }];
+        // In one order: every row locks its person, so events with the same people never wait in a circle.
+        new.more.organisers.sort_unstable();
         let mut seen = BTreeSet::new();
         for party in new.more.organisers.iter().filter(|p| seen.insert(**p)) {
             writes.push(participation(
@@ -584,6 +599,24 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             }
         }
         Occurrence::from_record(&rec)
+    }
+
+    /// A session is entered after the fact back to `occurrence.entry_back_days` at its site: from the start of the
+    /// local day that many days before today (0: today). A series only plans ahead, so this is a one-off's.
+    async fn check_entry(&self, ctx: &RequestCtx, new: &NewOccurrence) -> PortResult<()> {
+        if new.starts_at >= new.now {
+            return Ok(());
+        }
+        let days = settings::int_at(&self.settings, ctx, ENTRY_BACK_DAYS, new.site_id).await?;
+        let zone = settings::text_at(&self.settings, ctx, TENANT_ZONE, new.site_id).await?;
+        let tz = recurrence::zone(&zone)?;
+        let first = recurrence::local(new.now, tz).date() - chrono::TimeDelta::days(days.max(0));
+        if new.starts_at >= recurrence::day_start(first, tz) {
+            return Ok(());
+        }
+        Err(PortError::Refused(
+            Reason::new("occurrence.entered_too_late").with("earliest", first.to_string()),
+        ))
     }
 
     pub async fn update(

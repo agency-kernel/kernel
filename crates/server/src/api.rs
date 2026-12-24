@@ -508,6 +508,7 @@ async fn create_occurrence(
                 title: b.title,
                 starts_at: b.starts_at,
                 ends_at: b.ends_at,
+                now: s.clock.now(c.tenant),
                 online: false,
                 allow_closed_day: b.allow_closed_day,
                 kind: b.kind,

@@ -17,7 +17,7 @@ use manifest::Manifest;
 
 use crate::periods::{Period, Periods};
 use crate::recurrence::{self, Expansion, ShortMonth};
-use crate::{Occurrence, check_title, of_series};
+use crate::{Occurrence, check_title, of_series, seats};
 
 pub const ENTITY: &str = "series";
 pub const BLUEPRINT: &str = "series";
@@ -543,6 +543,14 @@ impl<R: Records, S: Settings> Planner<R, S> {
             roster: o.roster,
             version: 0,
         };
+        // Every session seats the series' learner and those of its roster.
+        let roles = self.seated_roles();
+        let seated = draft.roster.iter().filter(|r| roles.contains(&r.role));
+        let mut people: BTreeSet<Uuid> = seated.map(|r| r.party_id).collect();
+        people.insert(draft.beneficiary_id);
+        let people = i64::try_from(people.len()).unwrap_or(i64::MAX);
+        let at = (draft.site_id, draft.classroom_id);
+        seats::check(&self.records, &self.settings, ctx, at, people).await?;
         // Refuse a rule that does not parse, and a set with no date left once its site's and its period's closed
         // days are taken out (`series.no_occurrence`), before anything is stored.
         let closed = self.closed_days(ctx, &draft, &period).await?;
@@ -820,6 +828,13 @@ impl<R: Records, S: Settings> Planner<R, S> {
         }
     }
 
+    fn seated_roles(&self) -> BTreeSet<String> {
+        self.manifest
+            .blueprint(crate::BLUEPRINT)
+            .map(seats::seated_roles)
+            .unwrap_or_default()
+    }
+
     /// The tenant's clock now.
     pub fn now(&self, ctx: &RequestCtx) -> DateTime<Utc> {
         self.clock.now(ctx.tenant)
@@ -905,7 +920,16 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if scope != EditScope::This && !change.details.is_empty() {
             return Err(PortError::invalid("series.scope_this_only"));
         }
-        let o = Occurrence::from_record(&self.records.get(ctx, crate::ENTITY, occurrence).await?)?;
+        let mut row = self.records.get(ctx, crate::ENTITY, occurrence).await?;
+        let o = Occurrence::from_record(&row)?;
+        // More places need the seats, whatever else changes with them (the session's other people are counted too).
+        if seats::places(&change.details).is_some() {
+            row.extend(change.details.clone());
+            let (r, s) = (&self.records, &self.settings);
+            if let Some(b) = self.manifest.blueprint(crate::BLUEPRINT) {
+                seats::check_session(r, s, ctx, b, &row, None).await?;
+            }
+        }
         let details_only = change.local_time.is_none()
             && change.date.is_none()
             && change.duration_minutes.is_none()
@@ -966,7 +990,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if scope != EditScope::This && (change.cancel.is_some() || change.date.is_some()) {
             return Err(PortError::invalid("series.scope_this_only"));
         }
-        // The past is fixed, except that an occurrence under way may still be cancelled (the lifecycle decides) and
+        // The past is fixed, except that a cancellation is the command's to judge (its guards) and
         // one occurrence on its own may be edited back to `series.retro_edit_days` at its site, never before its
         // period's start (`floor`); it is never moved before the floor either.
         let cancel_now = scope == EditScope::This && change.cancel.is_some();

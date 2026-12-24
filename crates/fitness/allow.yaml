@@ -92,6 +92,8 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/checks.rs, what: classrooms, reason: "module binding: the classroom table whose capacity the create preview reads (G-PCB-5, debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/checks.rs, what: capacity, reason: "the classroom field the create preview compares with the people expected (G-PCB-5, debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/checks.rs, what: active, reason: "the availability windows in force (its state `active`); the Records port carries no lifecycle to read it from (debt H4, as periods.rs)" }
+  - { rule: H1, file: crates/mod-occurrences/src/seats.rs, what: classrooms, reason: "module binding: the classroom table whose seats the head count is held to (debt H4, as checks.rs)" }
+  - { rule: H1, file: crates/mod-occurrences/src/seats.rs, what: capacity, reason: "the classroom field that says its seats (debt H4, as checks.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/reports.rs, what: reports, max: 2, reason: "module binding: report table, and the parse error of a report body (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/summaries.rs, what: event_summaries, reason: "module binding: the event summary table its effect opens (G46, debt H4)" }
   - { rule: H1, file: crates/manifest/src/cel.rs, what: participations, reason: "the CEL variable derived rules and timers read, typed at load: the contract of the derivation runner in mod-occurrences (debt H4, same name as there)" }

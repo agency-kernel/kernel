@@ -1044,3 +1044,43 @@ async fn a_guest_of_an_event_stays_free() {
     assert_eq!(st, StatusCode::OK, "a move onto a guest's session: {j}");
     w.done().await;
 }
+
+/// Three events at once with the same six organisers, each naming them from another one on: one is created, the others
+/// are told of the clash and never that the write was contended.
+#[tokio::test]
+async fn events_sharing_organisers_at_once_are_told_of_the_clash() {
+    let Some(w) = world().await else { return };
+    let (mut on, mut leads) = (vec![], vec![]);
+    for _ in 0..6 {
+        on.push(w.people(w.site_a).await.0);
+    }
+    for _ in 0..3 {
+        leads.push(w.people(w.site_a).await);
+    }
+    for day in 1..=6 {
+        let (s, e) = (
+            format!("2027-03-{day:02}T10:00:00Z"),
+            format!("2027-03-{day:02}T11:00:00Z"),
+        );
+        let event = |i: usize| {
+            let (w, s, e, lead) = (&w, &s, &e, leads[i]);
+            let mut six = on.clone();
+            six.rotate_left(2 * i);
+            async move { w.event(lead, &six, s, e).await }
+        };
+        let (a, b, c) = tokio::join!(event(0), event(1), event(2));
+        let mut made = 0;
+        for (st, j) in [a, b, c] {
+            if st == StatusCode::CREATED {
+                made += 1;
+            } else {
+                assert_eq!(
+                    j["code"], CONFLICT,
+                    "told something else than the clash: {j}"
+                );
+            }
+        }
+        assert_eq!(made, 1, "events with the same organisers on day {day}");
+    }
+    w.done().await;
+}

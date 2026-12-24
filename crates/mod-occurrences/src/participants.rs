@@ -9,7 +9,7 @@ use kernel_api::{
     VideoRooms, Write, read,
 };
 
-use crate::{ENTITY, ORGANISER, Occurrences, participation};
+use crate::{ENTITY, ORGANISER, Occurrences, participation, seats};
 
 impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
     /// The roles a participant may be added with: an organiser's, and the blueprint's participation roles.
@@ -48,6 +48,10 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         }
         let site = read::uuid(&o, "site_id")?;
         let provider = read::uuid(&o, "provider_id")?;
+        if seats::seated_roles(&self.blueprint).contains(role) {
+            let (r, s, b) = (&self.records, &self.settings, &self.blueprint);
+            seats::check_session(r, s, ctx, b, &o, Some(party)).await?;
+        }
         let Write::Create { entity, fields } =
             participation(occurrence.0, site, provider, party, role)
         else {

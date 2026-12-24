@@ -156,6 +156,8 @@ reasons:
   - { code: participation.provider_not_the_session, status: 422 }
   - { code: occurrence.meeting_type_not_meeting, status: 422 }
   - { code: occurrence.organiser_required, status: 422 }
+  - { code: occurrence.entered_too_late, status: 409, params: [earliest] }
+  - { code: occurrence.room_too_small, status: 409, params: [seats, expected] }
   - { code: occurrence.reference_kind, status: 422 }
   - { code: occurrence.reference_archived, status: 422 }
   - { code: report_section.subject_invalid, status: 422 }

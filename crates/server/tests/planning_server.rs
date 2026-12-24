@@ -6022,8 +6022,8 @@ async fn join_link_only_for_a_participant_inside_the_window() {
     // A session without a room offers no join (no demo join page in tests).
     at("2027-02-02T16:30:00Z").await;
     assert_eq!(join(&bare["id"], ta).await, unknown, "no room");
-    // A cancelled session: as unknown, even inside the window.
-    at("2027-02-01T16:30:00Z").await;
+    // A cancelled session: as unknown, even inside the window (it is cancelled before its start only).
+    at("2027-02-01T15:55:00Z").await;
     assert_eq!(join(&o["id"], child).await.0, StatusCode::OK);
     let (st, j) = w
         .req(

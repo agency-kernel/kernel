@@ -6,7 +6,8 @@
 //!
 //! Design B of spike S10, which had no false accept and no false refusal under contention: in the write's
 //! transaction, a transaction-scoped advisory lock per (tenant, table, field, value), taken in one sorted order (no
-//! deadlock between two single writes), then the overlap lookup. Writes run at READ COMMITTED, so a writer that
+//! deadlock between two single writes; whoever adds several people to a roster in one unit of work adds them in one
+//! order), then the overlap lookup. Writes run at READ COMMITTED, so a writer that
 //! waited for the lock sees the winner's committed row. A refusal never names a record the caller may not see
 //! (GA17): it lists the visible conflicting records and only counts the others; a dry run gives the same answer.
 use std::collections::{BTreeMap, BTreeSet};

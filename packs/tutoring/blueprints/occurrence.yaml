@@ -458,7 +458,8 @@ commands:
       - { require: "record.provider_id != actor", refused: occurrence.own_session }
     set:
       rejustify_allowed: "true"
-  # Cancel is allowed until the occurrence is over (in progress included); the roster freezes with it. A reason
+  # Cancel is allowed until the occurrence starts (a remote one is under way from its join window on, before its
+  # start); the roster freezes with it. One that started ends as its attendance says. A reason
   # from the list is required, and a detail when the reason is "other". The state lags the clock until the
   # end-of-session timer has run, so the guard also refuses a session whose end has passed. A cancelled
   # occurrence no longer follows its series' rule (`overridden`).
@@ -480,6 +481,7 @@ commands:
         label: input.occurrence.cancel.detail
     guards:
       - { require: "now < record.ends_at", refused: occurrence.already_ended }
+      - { require: "now < record.starts_at || now >= record.ends_at", refused: occurrence.already_started }
     set:
       overridden: "true"
   # Extends a session under way by 15 minutes (f-video-extend), in its last 10 minutes, in person and remote alike

@@ -253,6 +253,10 @@ above one and the room's `warn` severity, and group edits whose intermediate sta
 Added 22 Dec 2026: `conflicts.roster` names the participations that also take the slot (an event's organisers) and the
 fields naming people who run it (`with`: provider and substitute). One of them in two live sessions is refused,
 whichever they are in each, when either side is written; the clash is named `participation` in `on`.
+Same day: a session is cancelled before its start only (`occurrence.already_started`); one-offs are entered back to
+`occurrence.entry_back_days` (`occurrence.entered_too_late`); a room with fewer seats than the learners of its session
+warns or refuses (`occurrence.room_seats_policy`, `occurrence.room_too_small`), the parts of a joint session in one
+room counted together: everyone on them, and the places a part keeps for people not named yet.
 
 **Step 5 status (built, branch `feat/command-preview`).** Every generic write (`POST /v1/records/{entity}`,
 `PATCH /v1/records/{entity}/{id}`, `POST /v1/records/{entity}/{id}/{command}`, `/v1/commands/...`) takes

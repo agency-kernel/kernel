@@ -869,10 +869,11 @@ mod tests {
         ]);
         let ctx = RequestCtx::user(TenantId(Uuid::nil()), ActorId(Uuid::nil()));
         let env = |now| Env::new(t, &cur, &ctx, now).with("inputs", inputs_cel(&c, &Record::new()));
-        assert!(check_guards("cancel", &c, &env(start)).is_ok());
-        let (k, _) = code(
-            check_guards("cancel", &c, &env(start + chrono::TimeDelta::hours(1))).unwrap_err(),
-        );
+        let hour = chrono::TimeDelta::hours(1);
+        assert!(check_guards("cancel", &c, &env(start - hour)).is_ok());
+        let (k, _) = code(check_guards("cancel", &c, &env(start)).unwrap_err());
+        assert_eq!(k, "occurrence.already_started");
+        let (k, _) = code(check_guards("cancel", &c, &env(start + hour)).unwrap_err());
         assert_eq!(k, "occurrence.already_ended");
         assert_eq!(
             set_fields(t, &c, &env(start)).unwrap(),

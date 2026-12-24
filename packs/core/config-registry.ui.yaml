@@ -54,6 +54,8 @@ keys:
   series.monthly_short_month: { group: sessions, order: 50, risk: low, help: registry.help.series.monthly_short_month }
   series.closed_day_policy: { group: sessions, order: 60, risk: medium, help: registry.help.series.closed_day_policy }
   series.retro_edit_days: { group: sessions, order: 70, risk: medium, help: registry.help.series.retro_edit_days }
+  occurrence.entry_back_days: { group: sessions, order: 72, risk: medium, help: registry.help.occurrence.entry_back_days }
+  occurrence.room_seats_policy: { group: sessions, order: 73, risk: medium, help: registry.help.occurrence.room_seats_policy }
   series.extend_max_pairs: { group: sessions, order: 75, risk: low, help: registry.help.series.extend_max_pairs }
   occurrence.justify_window_minutes: { group: sessions, order: 78, risk: medium, help: registry.help.occurrence.justify_window_minutes }
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds }

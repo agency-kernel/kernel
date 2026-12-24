@@ -720,3 +720,125 @@ mutations:
     run: cargo test -p server --all-features --test conflicts a_guest_of_an_event_stays_free
     fails_with: "a move onto a guest's session"
     needs: [db]
+
+  # ---- The checks of a session (k-session-states) ----
+
+  # A session that started is not cancelled.
+  - id: cancel-only-before-the-start
+    rule: schk-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "      - { require: \"now < record.starts_at || now >= record.ends_at\", refused: occurrence.already_started }\n"
+    replace: "      - { require: \"now != record.starts_at || now == record.starts_at\", refused: occurrence.already_started }\n"
+    run: cargo test -p server --all-features --test session_checks a_session_is_cancelled_only_before_it_starts
+    fails_with: "a session that started is cancelled"
+    needs: [db]
+
+  # How far back a session may be entered is the agency's number of days.
+  - id: entry-back-days
+    rule: schk-2
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        self.check_entry(ctx, &new).await?;\n"
+    replace: "        // entered however late\n"
+    run: cargo test -p server --all-features --test session_checks a_session_is_entered_back_to_the_agencys_days
+    fails_with: "entered further back than"
+    needs: [db]
+
+  # Whole local days: the first one starts at local midnight, not at this hour that many days ago.
+  - id: entry-back-whole-days
+    rule: schk-2
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        if new.starts_at >= recurrence::day_start(first, tz) {"
+    replace: "        if new.starts_at >= new.now - chrono::TimeDelta::days(days.max(0)) {"
+    run: cargo test -p server --all-features --test session_checks a_session_is_entered_back_to_the_agencys_days
+    fails_with: "days back, 2027-01-0"
+    needs: [db]
+
+  # The seats refuse where the agency says so.
+  - id: room-seats-refuse
+    rule: schk-3
+    file: crates/mod-occurrences/src/seats.rs
+    search: "    if people <= seats {"
+    replace: "    if people <= seats || people > 0 {"
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "created with more places"
+    needs: [db]
+
+  # ... and only warn where it does not.
+  - id: room-seats-policy-read
+    rule: schk-3
+    file: crates/mod-occurrences/src/seats.rs
+    search: "    if settings::text_at(settings, ctx, POLICY, site).await? != REFUSE {"
+    replace: "    if settings::text_at(settings, ctx, POLICY, site).await?.is_empty() {"
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "dry_run=true: 409 .*room_too_small"
+    needs: [db]
+
+  # A learner added to a full room.
+  - id: room-seats-participant
+    rule: schk-3
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        if seats::seated_roles(&self.blueprint).contains(role) {"
+    replace: "        if seats::seated_roles(&self.blueprint).contains(role) && role.is_empty() {"
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "a learner too many"
+    needs: [db]
+
+  # The roster of a series counts.
+  - id: room-seats-series-roster
+    rule: schk-3
+    file: crates/mod-occurrences/src/series.rs
+    search: "        let mut people: BTreeSet<Uuid> = seated.map(|r| r.party_id).collect();"
+    replace: "        let mut people: BTreeSet<Uuid> = seated.map(|r| r.party_id).take(0).collect();"
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "a series with a learner too many"
+    needs: [db]
+
+  # The parts of a joint session share its room.
+  - id: room-seats-joint
+    rule: schk-3
+    file: crates/mod-occurrences/src/seats.rs
+    search: "        let live = !ended.unwrap_or(&[]).contains("
+    replace: "        let live = ended.unwrap_or(&[]).contains("
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "part 3 of a joint session"
+    needs: [db]
+
+  # ... also for someone added to one of them, or for its places.
+  - id: room-seats-joint-added
+    rule: schk-3
+    file: crates/mod-occurrences/src/seats.rs
+    search: "    if let Some(parent) = read::opt_uuid(session, \"parent_id\")? {"
+    replace: "    if let Some(parent) = read::opt_uuid(session, \"parent_id\")?.filter(|_| own.is_none()) {"
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "added to a part of a full room"
+    needs: [db]
+
+  # A part with someone added keeps no seat for the next part.
+  - id: room-seats-joint-others-added
+    rule: schk-3
+    file: crates/mod-occurrences/src/seats.rs
+    search: "        let mut here = learners(records, settings, ctx, b, part).await?;"
+    replace: "        let mut here = learners(records, settings, ctx, b, part).await?;\n        if n > 0 {\n            here = BTreeSet::from([read::uuid(part, \"beneficiary_id\")?]);\n        }"
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "a part beside one with two"
+    needs: [db]
+
+  # Places are checked whatever else the edit changes.
+  - id: room-seats-places-with-a-title
+    rule: schk-3
+    file: crates/mod-occurrences/src/series.rs
+    search: "        if seats::places(&change.details).is_some() {"
+    replace: "        if seats::places(&change.details).is_some() && change.title.is_none() {"
+    run: cargo test -p server --all-features --test session_checks a_room_too_small_warns_or_refuses_as_the_agency_says
+    fails_with: "places edited with title"
+    needs: [db]
+
+  # Events with the same organisers take them in one order, so none waits for the others in a circle.
+  - id: event-organisers-one-order
+    rule: busy-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "new.more.organisers.sort_unstable();"
+    replace: "new.more.organisers.dedup();"
+    run: cargo test -p server --all-features --test conflicts events_sharing_organisers_at_once_are_told_of_the_clash
+    fails_with: "told something else than the clash"
+    needs: [db]

@@ -103,6 +103,27 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.series.retro_edit_days
+  # How many site-local calendar days back a session may be entered after the fact (0: today only). A ceiling, like
+  # `series.retro_edit_days`.
+  - key: occurrence.entry_back_days
+    owner: mod-occurrences
+    type: int
+    default: 366
+    min: 0
+    max: 3660
+    ceiling: true
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.occurrence.entry_back_days
+  # A room with fewer seats than the people a session seats: `warn` (the preview says so) or `refuse`.
+  - key: occurrence.room_seats_policy
+    owner: mod-occurrences
+    type: text
+    default: warn
+    allowed: [warn, refuse]
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.occurrence.room_seats_policy
   # Pairs one request may extend (`POST /v1/pairs/extend`): each is its own unit of work, run while the caller waits.
   - key: series.extend_max_pairs
     owner: mod-occurrences

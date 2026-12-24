@@ -184,6 +184,7 @@ fn new_occ(online: bool, start: DateTime<Utc>) -> NewOccurrence {
         title: "Maths".into(),
         starts_at: start,
         ends_at: start + TimeDelta::hours(1),
+        now: start,
         online,
         allow_closed_day: false,
         kind: None,
