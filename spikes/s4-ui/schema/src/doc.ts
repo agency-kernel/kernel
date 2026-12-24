@@ -50,8 +50,9 @@ export type ScreenDoc = {
   /** Each declared module route the document still names (after pruning): how to post to it and its input. */
   calls?: Record<string, DocCall>;
 };
-/** One input of a module route's request body. `only_if`: shown and sent only while another input has one of these values. */
-export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'ref'; required?: boolean; options?: string[]; only_if?: Record<string, string[]> };
+/** One input of a module route's request body. `only_if`: shown and sent only while another input has one of these values.
+ * A `list` holds ids separated by commas (the rows a page selected). */
+export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'ref' | 'list'; required?: boolean; options?: string[]; only_if?: Record<string, string[]> };
 /**
  * `at`: the input a refusal is about, by reason code, for the reasons that name none. `preview`: the routes manifest
  * marks the route as honouring `?dry_run=true` (never sent otherwise). `affects`: the key of the answer's list of the

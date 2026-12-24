@@ -38,6 +38,7 @@ sqlparser = { version = "0.64", features = ["visitor"] }
 # Tenant secrets (ADR 034): AES-256-GCM, the same `ring` rustls already pulls in; the sealed value is base64 text.
 ring = "0.17"
 base64 = "0.22"
+zeroize = "1"
 
 [dev-dependencies]
 mod-occurrences.workspace = true

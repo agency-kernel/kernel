@@ -4,11 +4,12 @@
 // documents that still name it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parse } from 'yaml';
 import { buildBundle, compileScreen, loadCalls, loadTenant, ROUTES, validateBundle } from '@s4/compiler';
-import { bodyOf, callPath, createRecordsApi, shownInputs } from '@s4/runtime';
+import { bodyOf, callPath, createRecordsApi, shownInputs, summaryOf } from '@s4/runtime';
 import { bundleFor, core } from './helpers.ts';
 
 const TENANT = 'oakridge-tutoring';
@@ -93,6 +94,26 @@ test('every core call is a route the kernel mounts, with the action and entity C
   assert.ok(Object.keys(calls).length > 0);
   for (const [id, c] of Object.entries(calls)) assert.ok(c.declared, `${id}: ${c.method} ${c.path} is in crates/server/routes.yaml`);
   assert.deepEqual([calls[CALL].action, calls[CALL].entity], ['edit', 'occurrence']);
+});
+
+test('a call sends the inputs its route takes, a list as an array (G-PCW-33, G50)', () => {
+  // the routes manifest's own input lists: same names, and the same ones required
+  const routes = parse(readFileSync(ROUTES, 'utf8')).routes as any[];
+  for (const id of ['pairs.extend', 'pairs.extend_many', 'matching.propose']) {
+    const c = core.calls[id];
+    const r = routes.find((x) => x.method === c.method && x.path === c.path);
+    const of = (l: any[]) => l.map((i) => [i.name, i.type, i.required === true, i.options ?? null]);
+    assert.deepEqual(of(c.input), of(r.input), id);
+  }
+  assert.deepEqual([core.calls['matching.accept'].action, core.calls['pairs.extend_many'].preview], ['agree', true]);
+  assert.deepEqual(bodyOf(core.calls['pairs.extend_many'].input, { ids: 'p1, p2,', until_on: '2027-06-30' }), { ids: ['p1', 'p2'], until_on: '2027-06-30' });
+});
+
+test('a pair the route refused is not counted as extended', () => {
+  const many = core.calls['pairs.extend_many'];
+  const refused = { outcome: 'refused', code: 'series.none_for_pair' };
+  assert.equal(summaryOf(many, { results: [refused, { outcome: 'ok', items: [] }, refused] })?.count, 1);
+  assert.equal(summaryOf(many, { results: [refused] })?.count, 0);
 });
 
 test('with the module providing its entity off, the call is never sent', () => {

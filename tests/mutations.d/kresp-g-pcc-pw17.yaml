@@ -1,0 +1,14 @@
+# Mutation checks of G-PCC-PW17 (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md): a table
+# cell's lead icon keeps its size when its value wraps. Rules: docs/lessons.d/kresp-g-pcc-pw17.md. Browser checks run
+# through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The icon may shrink again: a wrapping value squeezes it.
+  - id: kresp-pw17-icon-no-shrink
+    rule: kresp-g-pcc-pw17-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".cell-main > svg.icon { flex-shrink: 0; }"
+    replace: ".cell-main > svg.icon { }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off cells -g "G-PCC-PW17"'
+    fails_with: "G-PCC-PW17: A CELL ICON KEEPS ITS WIDTH WHEN ITS VALUE WRAPS"

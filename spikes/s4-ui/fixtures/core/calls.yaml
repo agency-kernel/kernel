@@ -99,6 +99,48 @@ signups.approve:
     field.wrong_type: actor_id
     identity.invitee_out_of_scope: actor_id
     identity.already_linked: actor_id
+# G-PCW-33: the sessions of a pair run on to a later last day; one pair, or several at once (`ids`), each on its own. A
+# date whose slot is taken is left out and listed in the answer (`blocked`), it refuses nothing.
+pairs.extend:
+  method: POST
+  path: /v1/pairs/{id}/extend
+  input:
+    - { name: until_on, type: date, required: true }
+  affects: items
+  at:
+    series.too_long: until_on
+pairs.extend_many:
+  method: POST
+  path: /v1/pairs/extend
+  input:
+    - { name: ids, type: list, required: true }
+    - { name: until_on, type: date, required: true }
+  affects: results
+  at:
+    bulk.item_count: ids
+# G50: a proposed pair, for the matcher to find a provider or for the one named, and its acceptance.
+matching.propose:
+  method: POST
+  path: /v1/matching/proposals
+  input:
+    - { name: matcher, type: choice, required: true, options: [pairing] }
+    - { name: site_id, type: ref }
+    - { name: title, type: text, required: true }
+    - { name: service_type_id, type: ref, required: true }
+    - { name: delivery_mode, type: choice, required: true, options: [in_person, remote] }
+    - { name: beneficiary_id, type: ref, required: true }
+    - { name: provider_id, type: ref }
+    - { name: weekday, type: choice, required: true, options: [mon, tue, wed, thu, fri, sat, sun] }
+    - { name: start_minute, type: int, required: true }
+    - { name: end_minute, type: int, required: true }
+    - { name: starts_on, type: date, required: true }
+  at:
+    proposal.site_required: site_id
+matching.accept:
+  method: POST
+  path: /v1/matching/proposals/{id}/accept
+  input:
+    - { name: matcher, type: choice, required: true, options: [pairing] }
 # G11: a session's join link, answered only to a participant inside the join window (`link_from` actions read it).
 occurrences.join:
   method: GET
