@@ -10,13 +10,13 @@ export function shownInputs(decl: DocCall, layout: string[] | undefined, values:
 }
 
 /** The request body: every shown input with a value, typed as the route reads it (an int as a number, a time with
- * seconds). An emptied input is left out: the route keeps what is stored. */
+ * seconds, a list as an array). An emptied input is left out: the route keeps what is stored. */
 export function bodyOf(inputs: CallInput[], values: Values): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const i of inputs) {
     const v = (values[i.name] ?? '').trim();
     if (v === '') continue;
-    out[i.name] = i.type === 'int' ? Number(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : v;
+    out[i.name] = i.type === 'int' ? Number(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : i.type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
   }
   return out;
 }
@@ -48,10 +48,12 @@ export function complete(inputs: CallInput[], values: Values): boolean {
   return inputs.every((i) => !i.required || (values[i.name] ?? '').trim() !== '');
 }
 
-/** What a write makes or changes, from its answer's `affects` list: how many, and the first and last starts. */
+/** What a write makes or changes, from its answer's `affects` list: how many, and the first and last starts. An entry
+ * the route refused (`outcome`, a route that takes several records) is not one of them. */
 export function summaryOf(decl: DocCall, answer: any): { count: number; first: string | null; last: string | null } | null {
-  const items = decl.affects ? answer?.[decl.affects] : null;
-  if (!Array.isArray(items)) return null;
+  const all = decl.affects ? answer?.[decl.affects] : null;
+  if (!Array.isArray(all)) return null;
+  const items = all.filter((x) => x?.outcome !== 'refused');
   const starts = items.map((x) => (x && typeof x.starts_at === 'string' ? x.starts_at : null)).filter((x): x is string => !!x).sort();
   return { count: items.length, first: starts[0] ?? null, last: starts.at(-1) ?? null };
 }
