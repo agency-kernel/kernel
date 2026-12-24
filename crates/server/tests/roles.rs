@@ -3,9 +3,10 @@
 //! `/readyz` only once the database is reachable and migrated.
 #![cfg(feature = "testkit")]
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use kernel::testkit::TestDb;
@@ -278,18 +279,40 @@ async fn the_worker_drains_on_sigterm_and_exits() {
     let Some(db) = TestDb::new().await else {
         return;
     };
-    let mut child = server()
+    let child = server()
         .args(["--role", "worker"])
         .env("DATABASE_URL", db.app_url())
         .env("AP_WORKER_GRACE_SECONDS", "5")
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Let it start and reach its loop.
-    std::thread::sleep(Duration::from_secs(2));
+    // Killed on drop, a failed assertion included.
+    let mut proc = Api {
+        child,
+        addr: String::new(),
+    };
+    let child = &mut proc.child;
+    // Its lines are read to the end, so it never blocks on a full pipe.
+    let (line, lines) = mpsc::channel();
+    let stderr = BufReader::new(child.stderr.take().unwrap());
+    std::thread::spawn(move || {
+        for l in stderr.lines().map_while(Result::ok) {
+            let _ = line.send(l);
+        }
+    });
+    // It says when its loop starts; however slow the machine, the signal is sent after that.
+    let mut err = String::new();
+    let t = Instant::now();
+    while !err.ends_with("worker running\n") {
+        let left = Duration::from_secs(60).saturating_sub(t.elapsed());
+        match lines.recv_timeout(left) {
+            Ok(l) => err += &format!("{l}\n"),
+            Err(e) => panic!("the worker did not say it is running ({e}): {err}"),
+        }
+    }
     assert!(
         child.try_wait().unwrap().is_none(),
-        "the worker stopped on its own"
+        "the worker stopped on its own: {err}"
     );
     let ok = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
@@ -302,19 +325,12 @@ async fn the_worker_drains_on_sigterm_and_exits() {
             break s;
         }
         if t.elapsed() > Duration::from_secs(15) {
-            let _ = child.kill();
-            let _ = child.wait();
             panic!("the worker did not exit after SIGTERM");
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let mut err = String::new();
-    child
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut err)
-        .unwrap();
+    // Until its stderr closes.
+    err.extend(lines.iter().map(|l| l + "\n"));
     assert_eq!(status.code(), Some(0), "{err}");
     assert!(err.contains("worker drained ("), "{err}");
     assert!(
@@ -417,6 +433,7 @@ async fn api_and_worker_check_the_role_once_the_database_answers() {
         );
         if role == "worker" {
             assert!(!err.contains("jobs ") && !err.contains("outbox "), "{err}");
+            assert!(!err.contains("worker running"), "{err}");
         }
     }
     db.drop_db().await;

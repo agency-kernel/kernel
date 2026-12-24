@@ -74,6 +74,21 @@ pub enum Drained {
     CutOff,
 }
 
+/// Completes once the process is asked to stop: SIGTERM (the platform stopping the component) or SIGINT (Ctrl-C). It
+/// listens from this call, not from its first poll, so a signal sent before anyone waits is kept. A listener made after
+/// a signal never sees it: a process makes one, first thing, and uses it for every wait.
+pub fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate())?;
+    let mut int = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = int.recv() => {}
+        }
+    })
+}
+
 /// Runs rounds every `every` until `shutdown` completes, then drains (see the module) within `grace` of the
 /// signal. The count of rows given back, `None` when the release itself ran out of time.
 pub async fn run<R: Rounds>(
@@ -324,5 +339,22 @@ mod tests {
         for bad in ["0", "1", "121", "86400", "-5", "1.5", ""] {
             assert!(parse_grace(Some(bad)).is_err(), "{bad:?} must be refused");
         }
+    }
+
+    /// The worker starts listening before the role check and first waits later: a stop sent in between still counts.
+    #[tokio::test]
+    async fn a_stop_sent_before_anyone_waits_is_kept() {
+        use tokio::signal::unix::{SignalKind, signal};
+        // Seen here first: proof that the signal has arrived (and it no longer ends the test process).
+        let mut seen = signal(SignalKind::terminate()).unwrap();
+        let stop = stop_signal().unwrap();
+        let sent = std::process::Command::new("kill")
+            .args(["-TERM", &std::process::id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        seen.recv().await;
+        let kept = tokio::time::timeout(Duration::from_secs(5), stop).await;
+        assert!(kept.is_ok(), "A STOP SENT BEFORE ANYONE WAITED IS LOST");
     }
 }
