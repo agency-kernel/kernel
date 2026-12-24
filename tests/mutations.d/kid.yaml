@@ -445,8 +445,10 @@ mutations:
     file: crates/kernel/src/identity/ends.rs
     search: "                    if !self.another_admin(s, ctx.tenant, id).await? {"
     replace: "                    if !self.another_admin(s, ctx.tenant, id).await? && id.is_nil() {"
-    run: cargo test -p server --all-features --test signin two_admins_ending_each_other_keep_one
-    fails_with: "the other end is refused"
+    # The race test: which refusal meets the first end's commit is a race, so one run catches this about half the time.
+    # Up to 10 runs, stopping at the first failure (a miss about 1 in 1000). Its message is the one-admin count's.
+    run: 'for i in 1 2 3 4 5 6 7 8 9 10; do cargo test -p server --all-features --test signin two_admins_ending_each_other_keep_one || exit 1; done'
+    fails_with: "one admin always remains"
     needs: [db]
 
   - id: kid-end-only-by-end

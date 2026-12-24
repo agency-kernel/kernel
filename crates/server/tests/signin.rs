@@ -1189,18 +1189,8 @@ async fn two_admins_ending_each_other_keep_one() {
     let (x, y) = tokio::join!(w.end(&w.staff, other_m), w.end(&tok, staff_m));
     let mut got = vec![(x.0, x.1["code"].clone()), (y.0, y.1["code"].clone())];
     got.sort_by_key(|g| g.0);
-    // The second end is refused either as the last admin's or, when the first committed before it read its reach,
-    // as beyond the reach of a writer who no longer holds the role.
-    assert_eq!(got[0], (StatusCode::OK, J::Null), "one end goes through");
-    assert!(
-        [
-            (StatusCode::CONFLICT, J::from("membership.last_admin")),
-            (StatusCode::FORBIDDEN, J::from("membership.beyond_reach"))
-        ]
-        .contains(&got[1]),
-        "the other end is refused: {got:?}"
-    );
-    // Exactly one live admin row is left (the statement fails otherwise).
+    // Exactly one live admin row is left (the statement fails otherwise), checked first so that a real double end
+    // shows as one whatever the answers were.
     w.db.exec(&format!(
         "DO $$ BEGIN IF (SELECT count(*) FROM memberships WHERE tenant_id = '{}' AND role = 'coordinator' \
          AND (ends_at IS NULL OR ends_at > now())) <> 1 THEN RAISE EXCEPTION 'one admin always remains'; \
@@ -1208,6 +1198,22 @@ async fn two_admins_ending_each_other_keep_one() {
         w.a.0
     ))
     .await;
+    // The second end is refused, by whichever of end_membership's refusals meets the first end's commit first: as the
+    // last admin's (`membership.last_admin`); as beyond the reach of a writer who no longer holds the role
+    // (`membership.beyond_reach`); as a writer still in reach but no longer a tenant-wide admin
+    // (`membership.admin_grant`); or, when the first committed before the second caller was even resolved, as a caller
+    // with no grant left to create anything on memberships (`access.forbidden`).
+    assert_eq!(got[0], (StatusCode::OK, J::Null), "one end goes through");
+    assert!(
+        [
+            (StatusCode::CONFLICT, J::from("membership.last_admin")),
+            (StatusCode::FORBIDDEN, J::from("membership.beyond_reach")),
+            (StatusCode::FORBIDDEN, J::from("membership.admin_grant")),
+            (StatusCode::FORBIDDEN, J::from("access.forbidden"))
+        ]
+        .contains(&got[1]),
+        "the other end is refused: {got:?}"
+    );
 }
 
 /// k-access-end: an admin whose role is set to end does not keep the agency. A stand-in given the admin role until
