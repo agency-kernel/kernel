@@ -628,3 +628,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 17:43 | `approved/kid/signup-6-send/45259cf7064f` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
 | 2026-12-24 17:43 | `approved/kmsg/session-planned/c72aaba8e19c` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
 | 2026-12-24 17:43 | `approved/krpt/report-opening/a30d25b77843` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
+| 2026-12-24 17:46 | `approved/kresp/g-pcc-signout-rb/15ec163301cb` | 1 | conflict | kresp/g-pcc-signout-rb does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
