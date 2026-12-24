@@ -719,6 +719,30 @@ pub(crate) fn select_list(
     select_list_with(t, tenant, q, None, access, limits, &[], &[], &[])
 }
 
+/// `select_list` of the rows live at `now`: `col` null, or after `now` (k-access-end: a membership that has not
+/// ended). The condition sits inside the page, so a live row is never crowded out of it by ended ones.
+pub(crate) fn select_live(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    access: &Residual,
+    limits: ListLimits,
+    live: (&str, chrono::DateTime<chrono::Utc>),
+) -> Result<Built, KernelError> {
+    page(
+        t,
+        tenant,
+        q,
+        None,
+        access,
+        limits,
+        &[],
+        &[],
+        &[],
+        Some(live),
+    )
+}
+
 /// A list page with a typed filter inside the access residual (browse uses `select_list_with`).
 #[cfg(test)]
 pub(crate) fn select_filtered(
@@ -747,6 +771,24 @@ pub(crate) fn select_list_with(
     masks: &[LabelMask],
     lookups: &[Lookup],
 ) -> Result<Built, KernelError> {
+    page(
+        t, tenant, q, filter, access, limits, counts, masks, lookups, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn page(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    limits: ListLimits,
+    counts: &[Count],
+    masks: &[LabelMask],
+    lookups: &[Lookup],
+    live: Option<(&str, chrono::DateTime<chrono::Utc>)>,
+) -> Result<Built, KernelError> {
     let mut b = Binder::new(tenant);
     let mut cols = projection(t, masks, &mut b)?;
     // G41: outside the summary, a count or lookup shows on the rows the reader reads in full only.
@@ -770,7 +812,12 @@ pub(crate) fn select_list_with(
             c.name
         ));
     }
-    let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    let mut extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    if let Some((c, now)) = live {
+        let col = readable_field(t, c)?;
+        let ph = b.bind(Param::Time(now));
+        extra.push(format!("({col} IS NULL OR {col} > {ph})"));
+    }
     let w = where_clause(t, &mut b, extra, access)?;
     let order = match &q.order_by {
         Some((f, d)) => format!(

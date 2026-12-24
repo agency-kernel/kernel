@@ -59,10 +59,13 @@ REVOKE ALL ON accounts FROM kernel_app;
 GRANT SELECT, INSERT ON accounts TO kernel_app;
 "#;
 
-/// Memberships of the person that sit inside the invitation's org unit (closure self links included).
-const INVITEE_INSIDE: &str = "SELECT count(*) FROM memberships m, org_closure c \
+/// Live memberships of the person that sit inside the invitation's org unit (closure self links included).
+const INVITEE_INSIDE: &str = concat!(
+    "SELECT count(*) FROM memberships m, org_closure c \
      WHERE m.tenant_id = $1 AND c.tenant_id = $1 AND m.actor_id = $2 AND c.descendant = m.org_unit_id \
-     AND c.ancestor = $3";
+     AND c.ancestor = $3 AND ",
+    crate::principal::live!("m", "$4")
+);
 /// Who created the invitation (its trail entry for the invitation table).
 const INVITATION_CREATOR: &str = "SELECT actor_id, subject_id FROM trail WHERE tenant_id = $1 AND record_id = $2 \
      AND entity = $3 AND action = 'create' ORDER BY at LIMIT 1";
@@ -239,10 +242,15 @@ impl Kernel {
             if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {
                 return Err(refusal("identity.not_member"));
             }
-            // Memberships have no end date yet (the blueprint has none): every row counts. When they get one, only
-            // active rows may count here (lesson id-4).
+            // Live memberships only: a person whose roles have all ended signs in as nobody (lesson id-4).
             let members = self
-                .rows_where(&tx, self.internal(MEMBERSHIPS)?, tenant, "actor_id", actor)
+                .live_memberships(
+                    &tx,
+                    tenant,
+                    actor,
+                    &crate::access::Residual::Always,
+                    self.limits.memberships,
+                )
                 .await?;
             // System roles belong to system principals only: a person holding nothing else is nobody.
             if !members
@@ -287,7 +295,11 @@ impl Kernel {
                 .query(&fixed(
                     tenant,
                     INVITEE_INSIDE,
-                    vec![Param::Uuid(actor), Param::Uuid(org_unit)],
+                    vec![
+                        Param::Uuid(actor),
+                        Param::Uuid(org_unit),
+                        Param::Time(self.clock.now(tenant)),
+                    ],
                 ))
                 .await?
                 .first()

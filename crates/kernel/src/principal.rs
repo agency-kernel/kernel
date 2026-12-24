@@ -1,5 +1,5 @@
 //! Who the caller is: system and automation principals, the host directory or `memberships`, acting for.
-use kernel_api::{Cause, ListQuery, Op, RequestCtx, SYSTEM_ACTOR, Value};
+use kernel_api::{Cause, ListQuery, Op, RequestCtx, SYSTEM_ACTOR, TenantId, Value};
 use manifest::SYSTEM_ROLE_PREFIX;
 use uuid::Uuid;
 
@@ -9,8 +9,34 @@ use crate::error::refused;
 use crate::{Kernel, KernelError, db, query, text_of};
 
 /// Columns of the `memberships` blueprint the kernel reads to know a principal (a core contract).
-pub(crate) const MEMBERSHIP_COLUMNS: [&str; 5] =
-    ["actor_id", "org_unit_id", "role", "scope", "children"];
+pub(crate) const MEMBERSHIP_COLUMNS: [&str; 6] = [
+    "actor_id",
+    "org_unit_id",
+    "role",
+    "scope",
+    "children",
+    ENDS_AT,
+];
+/// When a membership ends (k-access-end): null for none. From then on it gives no right and reaches nobody.
+pub(crate) const ENDS_AT: &str = "ends_at";
+
+/// The condition "the membership `$alias` is live at the time `$now`" (a placeholder such as `"$3"`), for fixed SQL:
+/// no end, or one after `$now`. Every read of memberships that gives a right or an address uses it, or
+/// `Kernel::live_memberships` (lesson id-4). `$now` is the kernel clock's time, never SQL `now()`.
+macro_rules! live {
+    ($alias:literal, $now:literal) => {
+        concat!(
+            "(",
+            $alias,
+            ".ends_at IS NULL OR ",
+            $alias,
+            ".ends_at > ",
+            $now,
+            ")"
+        )
+    };
+}
+pub(crate) use live;
 /// Delegations (acting for someone without being their guardian), a core contract like `memberships`:
 /// `actor_id`, `subject_id` and a nullable `until`. A pack without the table allows guardians only.
 pub(crate) const DELEGATIONS: &str = "delegations";
@@ -101,18 +127,14 @@ impl Kernel {
             p.roles.retain(|r| !r.starts_with(SYSTEM_ROLE_PREFIX));
             return Ok(p);
         }
-        let t = self.internal(MEMBERSHIPS)?;
-        let q = ListQuery::default()
-            .filter("actor_id", Op::Eq, Value::Uuid(ctx.actor.0))
-            .limit(self.limits.memberships);
-        let rows = tx
-            .query(&query::select_list(
-                t,
+        let rows = self
+            .live_memberships(
+                tx,
                 ctx.tenant,
-                &q,
+                ctx.actor.0,
                 &Residual::Always,
-                self.limits.list,
-            )?)
+                self.limits.memberships,
+            )
             .await?;
         if rows.is_empty() {
             return Err(KernelError::Forbidden);
@@ -120,9 +142,8 @@ impl Kernel {
         // A scope belongs to its membership's role: a user who is coordinator at one site and holds a wider
         // membership of another role is a coordinator at that site only (no union across roles).
         let mut p = PrincipalInfo::default();
-        for row in &rows {
-            let r = db::decode(t, row)?;
-            if let Some(role) = text_of(&r, "role")
+        for r in &rows {
+            if let Some(role) = text_of(r, "role")
                 && !role.starts_with(SYSTEM_ROLE_PREFIX)
             {
                 if !p.roles.contains(&role) {
@@ -284,6 +305,39 @@ impl Kernel {
         })
     }
 
+    /// The memberships of `actor` live now (no end, or one still ahead: `live!`), at most `limit` (`limit + 1` lets a
+    /// caller see a cut), in id order, under `access`. The one read of memberships by person: an ended row gives no
+    /// role, scope, unit, child or reach.
+    pub(crate) async fn live_memberships(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        actor: Uuid,
+        access: &Residual,
+        limit: u32,
+    ) -> Result<Vec<kernel_api::Record>, KernelError> {
+        let t = self.internal(MEMBERSHIPS)?;
+        let q = ListQuery::default()
+            .filter("actor_id", Op::Eq, Value::Uuid(actor))
+            .limit(limit);
+        let built = query::select_live(
+            t,
+            tenant,
+            &q,
+            access,
+            query::ListLimits {
+                default: limit,
+                max: limit.max(self.limits.list.max),
+            },
+            (ENDS_AT, self.clock.now(tenant)),
+        )?;
+        tx.query(&built)
+            .await?
+            .iter()
+            .map(|r| db::decode(t, r))
+            .collect()
+    }
+
     /// Of `actors`, those with a membership of the caller's agency that the caller may see (an occurrence's organiser
     /// is one, KD3). Read under the caller's own view of memberships, so a member they may not see, another agency's
     /// person and an unknown id are alike: absent. At most the declared `limits.related` ids are looked up (the rest read as absent).
@@ -303,12 +357,13 @@ impl Kernel {
             if view == crate::access::Residual::Never {
                 return Ok(out);
             }
+            // A person whose memberships have all ended is no member (k-access-end).
             for a in actors.iter().take(self.limits.related as usize) {
-                let q = kernel_api::ListQuery::default()
-                    .filter("actor_id", kernel_api::Op::Eq, kernel_api::Value::Uuid(*a))
-                    .limit(1);
-                let built = crate::query::select_list(t, ctx.tenant, &q, &view, self.limits.list)?;
-                if !s.tx.query(&built).await?.is_empty() {
+                if !self
+                    .live_memberships(&s.tx, ctx.tenant, *a, &view, 1)
+                    .await?
+                    .is_empty()
+                {
                     out.insert(*a);
                 }
             }

@@ -378,6 +378,7 @@ CREATE TABLE IF NOT EXISTS memberships (
   role text NOT NULL,
   scope jsonb NOT NULL DEFAULT '[]',
   children jsonb NOT NULL DEFAULT '[]',
+  ends_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)

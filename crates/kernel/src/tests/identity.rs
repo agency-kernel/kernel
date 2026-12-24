@@ -1226,3 +1226,41 @@ async fn the_system_principal_is_never_invited_or_signed_in() {
         "an automation principal never signs in"
     );
 }
+
+/// A person whose only role has ended is outside every unit, so an inviter cannot invite them (k-access-end); with
+/// the end an hour ahead they can.
+#[tokio::test]
+async fn a_person_whose_only_role_ended_is_not_invited() {
+    let Some(w) = world().await else { return };
+    let site = w.a.org.sites[0][0];
+    let site_coord = Uuid::new_v4();
+    member_at(&w.admin, &w.a, site_coord, site, "coordinator", &[site]).await;
+    let sc = ctx(w.a.id, site_coord);
+    for (secs, expect) in [(-3600, Some("identity.invitee_out_of_scope")), (3600, None)] {
+        let person = Uuid::new_v4();
+        member_at(&w.admin, &w.a, person, site, "tutor", &[]).await;
+        w.admin
+            .execute(
+                "UPDATE memberships SET ends_at = to_timestamp($3) WHERE tenant_id = $1 AND actor_id = $2",
+                &[&w.a.id.0, &person, &((NOW + secs) as f64)],
+            )
+            .await
+            .unwrap();
+        let r =
+            w.k.create(
+                &sc,
+                "invitations",
+                Record::from([
+                    ("org_unit_id".into(), Value::Uuid(site)),
+                    ("actor_id".into(), Value::Uuid(person)),
+                    ("email".into(), Value::Text("x@example.test".into())),
+                ]),
+            )
+            .await;
+        assert_eq!(
+            r.err().map(|e| e.reason().code),
+            expect.map(String::from),
+            "inviting a person whose only role ends {secs} s from now"
+        );
+    }
+}

@@ -205,6 +205,60 @@ mutations:
     replace: "                let _ = &m;"
     run: cargo test -p server --all-features --test guardian_view a_parent_reads_their_childs_contacts_and_nothing_staff_only
     fails_with: "a guardian reads no count of their child outside the summary"
+
+  # k-access-end part 1: a membership ends.
+  - id: kid-live-builder
+    rule: kid-1
+    file: crates/kernel/src/query.rs
+    search: "extra.push(format!(\"({col} IS NULL OR {col} > {ph})\"));"
+    replace: "extra.push(format!(\"({col} IS NULL OR {col} IS NOT NULL OR {col} > {ph})\"));"
+    run: cargo test -p server --all-features --test signin a_role_whose_end_has_passed_is_not_read
+    fails_with: "a role whose end has passed is gone and the other kept"
+    needs: [db]
+
+  - id: kid-live-granter
+    rule: kid-1
+    file: crates/kernel/src/reach.rs
+    search: "        self.live_memberships(\n            tx,\n            tenant,\n            actor,\n            &Residual::Always,\n            self.limits.memberships,\n        )\n        .await"
+    replace: "        Ok(self.memberships_read(tx, tenant, actor).await?.0)"
+    run: cargo test -p kernel --all-features --lib tests::reach::an_ended_role_reaches_nothing_beside_a_live_one
+    fails_with: "a granter whose manager role is ended grants a manager"
+    needs: [db]
+
+  - id: kid-live-children-outside
+    rule: kid-1
+    file: crates/kernel/src/reach.rs
+    search: "    live!(\"m\", \"$4\"),\n    \") OR EXISTS"
+    replace: "    live!(\"m\", \"$4\"),\n    \" IS NOT NULL) OR EXISTS"
+    run: cargo test -p kernel --all-features --lib tests::reach::an_ended_role_reaches_nothing_beside_a_live_one
+    fails_with: "a guardian over a child whose only role is ended"
+    needs: [db]
+
+  - id: kid-live-visible-members
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: "                    .live_memberships(&s.tx, ctx.tenant, *a, &view, 1)\n                    .await?\n                    .is_empty()"
+    replace: "                    .live_memberships(&s.tx, ctx.tenant, *a, &view, 1)\n                    .await?\n                    .is_empty()\n                    || true"
+    run: cargo test -p kernel --all-features --lib tests::reach::an_ended_role_reaches_nothing_beside_a_live_one
+    fails_with: "a person whose only role is ended is a visible member"
+    needs: [db]
+
+  - id: kid-live-invitee
+    rule: kid-1
+    file: crates/kernel/src/identity.rs
+    search: "    crate::principal::live!(\"m\", \"$4\")\n);"
+    replace: "    crate::principal::live!(\"m\", \"$4\"),\n    \" IS NOT NULL\"\n);"
+    run: cargo test -p kernel --all-features --lib tests::identity::a_person_whose_only_role_ended_is_not_invited
+    fails_with: "inviting a person whose only role ends -3600 s from now"
+    needs: [db]
+
+  - id: kid-live-sign-in
+    rule: kid-1
+    file: crates/kernel/src/identity.rs
+    search: "            let members = self\n                .live_memberships(\n                    &tx,\n                    tenant,\n                    actor,\n                    &crate::access::Residual::Always,\n                    self.limits.memberships,\n                )\n                .await?;"
+    replace: "            let members = self\n                .rows_where(&tx, self.internal(MEMBERSHIPS)?, tenant, \"actor_id\", actor)\n                .await?;"
+    run: cargo test -p server --all-features --test signin a_role_whose_end_has_passed_is_not_read
+    fails_with: "a person whose roles have all ended signs in as nobody"
     needs: [db]
 
   - id: kid-code-gate
