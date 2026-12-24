@@ -6241,6 +6241,115 @@ fn from_settings_is_checked() {
     assert!(e.to_string().contains("at create only"), "{e}");
 }
 
+/// `access.person_status` (k-access-end): the person attribute is a `User` reference, the field a text field with
+/// options, and each closed value one of them.
+#[test]
+fn a_person_status_names_a_person_and_options_of_a_status_field() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const ROLES: &str = "    roles: { tutor: [tutor], learner: [learner], guardian: [parent], staff: [referent, remote_coordinator, coordinator, manager] }";
+    let ps = |by: &str, field: &str, closed: &str, kind: &str, roles: &str| {
+        format!(
+            "  person_status:\n    by: {by}\n    field: {field}\n    closed: {closed}\n    kind: {kind}\n{roles}"
+        )
+    };
+    let pack = ps("actor", "status", "[suspended, archived]", "kind", ROLES);
+    tutoring_with(IND, &pack, &pack).expect("the pack's person status loads");
+    let refused = |to: String, msg: &str, needle: &str| {
+        let e = tutoring_with(IND, &pack, &to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    };
+    refused(
+        ps("site", "status", "[suspended]", "kind", ROLES),
+        "a person status by a non-person attribute loads",
+        "person_status: by site is not an access attribute of type User",
+    );
+    refused(
+        ps("actor", "first_name", "[suspended]", "kind", ROLES),
+        "a person status on a field without options loads",
+        "person_status: first_name is not a text field with options",
+    );
+    refused(
+        ps("actor", "status", "[gone]", "kind", ROLES),
+        "a closed value that is not an option loads",
+        "person_status: each value it lists must be an option of status",
+    );
+    refused(
+        ps("actor", "status", "[]", "kind", ROLES),
+        "a person status closing nothing loads",
+        "person_status: each value it lists must be an option of status",
+    );
+    refused(
+        ps("actor", "status", "[suspended]", "first_name", ROLES),
+        "a person status whose kind field has no options loads",
+        "person_status: kind first_name is not a text field with options",
+    );
+    refused(
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES
+                .replace(
+                    " staff: [referent, remote_coordinator, coordinator, manager]",
+                    "",
+                )
+                .replace("[parent],", "[parent]"),
+        ),
+        "a kind that carries no role loads",
+        "person_status: the kind staff carries no role",
+    );
+    refused(
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES.replace("staff:", "crew:"),
+        ),
+        "roles naming no kind loads",
+        "person_status: the kind staff carries no role",
+    );
+    refused(
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES.replace("}", ", crew: [tutor] }"),
+        ),
+        "roles naming a value that is no kind loads",
+        "person_status: roles names crew, which is no option of kind",
+    );
+    let with = |from: &str, to: &str| {
+        ps(
+            "actor",
+            "status",
+            "[suspended]",
+            "kind",
+            &ROLES.replace(from, to),
+        )
+    };
+    refused(
+        with("tutor: [tutor]", "tutor: []"),
+        "a kind with an empty role list loads",
+        "person_status: the kind tutor carries no role",
+    );
+    refused(
+        with("tutor: [tutor]", "tutor: [tutor, tutr]"),
+        "a role that is not the agency's loads",
+        "person_status: the kind tutor names tutr, which is no role of access.role_order",
+    );
+    refused(
+        with("[referent, remote_coordinator", "[remote_coordinator"),
+        "an agency role that no kind carries loads",
+        "person_status: the role referent of access.role_order goes with no kind",
+    );
+}
+
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain
 /// update sets, not an access attribute's field, and internal only if the same person reads it through `self_view`.
 #[test]

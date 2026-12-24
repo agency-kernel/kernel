@@ -1096,6 +1096,12 @@ fn blueprint(
         person_view(f, b, a, "guardian_view", a.guardian_view.as_ref())?;
     }
 
+    if let Some(a) = &b.access
+        && let Some(ps) = &a.person_status
+    {
+        person_status(f, b, a, ps, &crate::recipients::declared_roles(m))?;
+    }
+
     // `summary` (G41): stored fields, labels or computed columns of the blueprint, never internal fields (those stay
     // with `view_internal`; a computed column reading one is refused at load already).
     if let Some(a) = &b.access {
@@ -4125,3 +4131,109 @@ fn file_decl(m: &Manifest, f: &str, fd: &crate::Field) -> Result<(), ManifestErr
 
 /// The size limit of one file (ADR 031): its declared max bounds a field's `file.max_mb`.
 const FILES_MAX_BYTES: kernel_api::ConfigKey = kernel_api::ConfigKey("files.max_bytes");
+
+/// `access.person_status` (k-access-end): a person attribute (type User), a text field of the blueprint, and closed
+/// values that field's options list (a value it can never hold would close nobody).
+fn person_status(
+    f: &str,
+    b: &Blueprint,
+    a: &AccessDecl,
+    ps: &PersonStatus,
+    order: &[String],
+) -> Result<(), ManifestError> {
+    if !a
+        .attrs
+        .get(&ps.by)
+        .is_some_and(|x| x.ref_type.as_deref() == Some("User"))
+    {
+        return Err(err(
+            f,
+            format!(
+                "person_status: by {} is not an access attribute of type User",
+                ps.by
+            ),
+        ));
+    }
+    let options = b
+        .field(&ps.field)
+        .filter(|x| x.ty == FieldType::Text && !x.rules.options.is_empty())
+        .map(|x| &x.rules.options);
+    let Some(options) = options else {
+        return Err(err(
+            f,
+            format!(
+                "person_status: {} is not a text field with options",
+                ps.field
+            ),
+        ));
+    };
+    if ps.closed.is_empty() || ps.closed.iter().any(|c| !options.contains(c)) {
+        return Err(err(
+            f,
+            format!(
+                "person_status: each value it lists must be an option of {}",
+                ps.field
+            ),
+        ));
+    }
+    // Every kind carries roles, and only kinds do: a kind left out would never lose its roles.
+    let kinds = b
+        .field(&ps.kind)
+        .filter(|x| x.ty == FieldType::Text && !x.rules.options.is_empty())
+        .map(|x| &x.rules.options);
+    let Some(kinds) = kinds else {
+        return Err(err(
+            f,
+            format!(
+                "person_status: kind {} is not a text field with options",
+                ps.kind
+            ),
+        ));
+    };
+    for k in kinds {
+        if !ps
+            .roles
+            .get(k)
+            .is_some_and(|r| !r.is_empty() && r.iter().all(|x| !x.is_empty()))
+        {
+            return Err(err(
+                f,
+                format!(
+                    "person_status: the kind {k} carries no role (roles lists each option of {})",
+                    ps.kind
+                ),
+            ));
+        }
+    }
+    if let Some(k) = ps.roles.keys().find(|k| !kinds.contains(k)) {
+        return Err(err(
+            f,
+            format!(
+                "person_status: roles names {k}, which is no option of {}",
+                ps.kind
+            ),
+        ));
+    }
+    // Each role named is one of the agency's, and each of the agency's roles goes with some kind: a misspelt or
+    // forgotten role would stay open when the person's record closes.
+    for (k, rs) in &ps.roles {
+        if let Some(r) = rs.iter().find(|r| !order.contains(r)) {
+            return Err(err(
+                f,
+                format!(
+                    "person_status: the kind {k} names {r}, which is no role of access.role_order"
+                ),
+            ));
+        }
+    }
+    if let Some(r) = order
+        .iter()
+        .find(|r| !ps.roles.values().any(|rs| rs.contains(r)))
+    {
+        return Err(err(
+            f,
+            format!("person_status: the role {r} of access.role_order goes with no kind"),
+        ));
+    }
+    Ok(())
+}

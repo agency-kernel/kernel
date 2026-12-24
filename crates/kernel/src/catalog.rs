@@ -259,6 +259,17 @@ pub struct Shorten {
     pub refused: String,
 }
 
+/// `access.person_status` of a blueprint (k-access-end): the person's column, the status column and its closed
+/// values, and the kind column with the roles each kind carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonStatusDecl {
+    pub by: &'static str,
+    pub field: &'static str,
+    pub closed: Vec<String>,
+    pub kind: &'static str,
+    pub roles: Vec<(String, Vec<String>)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
     pub name: &'static str,
@@ -351,6 +362,8 @@ pub struct Table {
     pub summary: Vec<&'static str>,
     /// Fields the row's own person may change themself (`access.self_update`): the person attribute and the fields.
     pub self_update: Option<(&'static str, Vec<&'static str>)>,
+    /// The statuses that close a person's access (`access.person_status`, k-access-end).
+    pub person_status: Option<PersonStatusDecl>,
     /// Label columns of other tables that copy this table's display: rewritten when a record here changes.
     pub label_dependents: Vec<LabelDependent>,
     /// Counts of related records (read model), computed per request under the caller's view of the related table.
@@ -719,6 +732,7 @@ fn internal(
         internal: vec![],
         self_view: None,
         guardian_view: None,
+        person_status: None,
         summary: vec![],
         self_update: None,
         label_dependents: vec![],
@@ -1711,6 +1725,17 @@ impl Catalog {
                             sv.fields.iter().map(|f| intern(f)).collect(),
                         )
                     }),
+                person_status: b.access.as_ref().and_then(|a| {
+                    let ps = a.person_status.as_ref()?;
+                    let col = a.attrs.get(&ps.by)?;
+                    Some(PersonStatusDecl {
+                        by: intern(&col.field),
+                        field: intern(&ps.field),
+                        closed: ps.closed.clone(),
+                        kind: intern(&ps.kind),
+                        roles: ps.roles.clone().into_iter().collect(),
+                    })
+                }),
                 self_update: b
                     .access
                     .as_ref()

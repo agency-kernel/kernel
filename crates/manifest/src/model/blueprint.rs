@@ -645,6 +645,16 @@ pub struct AccessDecl {
     /// if `self_view` shows it to the same person (checked at load).
     #[serde(default)]
     pub self_update: Option<SelfView>,
+    /// The person statuses that close access (k-access-end). A record of this blueprint is a person's (a `User`, the
+    /// `by` attribute) in one capacity, its `kind`, and each kind carries roles (`roles`). When every record a
+    /// person has of one kind holds one of `closed` in `field`, they lose that kind's roles (the memberships of those
+    /// roles, with their scopes, units and children); the other roles stay. With no role left they sign in as nobody,
+    /// and nobody acts for them. A person with no record keeps access. Validated at load: a person attribute; a text
+    /// field whose options list every closed value; a kind field whose every option carries at least one role; each
+    /// role one of `access.role_order`, and each role of the order carried by some kind, so none stays open by
+    /// omission or by a misspelling.
+    #[serde(default)]
+    pub person_status: Option<PersonStatus>,
     /// Live pairs (G3): a caller who holds `role` and is a row's `by` attribute (a `User`) while the row's lifecycle
     /// state is one of `states` has the row's `to` attribute (a `User`) among their `Role::"<role>".paired`, read per
     /// request. Only that role's own policies read it (`access::roles`), to tie another entity's person to the
@@ -677,6 +687,19 @@ pub struct PairsDecl {
     pub to: String,
     /// Lifecycle states in which the pair is live.
     pub states: Vec<String>,
+}
+
+/// See [`AccessDecl::person_status`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonStatus {
+    /// An access attribute of type `User` naming the record's person.
+    pub by: String,
+    pub field: String,
+    pub closed: Vec<String>,
+    /// The text field naming the record's capacity, and the roles each of its options carries.
+    pub kind: String,
+    pub roles: BTreeMap<String, Vec<String>>,
 }
 
 /// See [`AccessDecl::self_view`] and [`AccessDecl::self_update`].
