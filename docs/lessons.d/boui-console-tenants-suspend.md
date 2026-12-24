@@ -1,0 +1,7 @@
+# Lessons from boui/console-tenants-suspend
+
+| # | Rule | Check | Status |
+|---|---|---|---|
+| boui-36 | A guard against a second submit is a ref set before the request, not React state: two clicks in one tick both read the state before the page draws the button disabled. The test clicks twice inside one `evaluate`; a click through Playwright waits for the next draw and cannot catch it. | `test/console/tenants.spec.ts` "two clicks on the confirm button send one change": with the state guard alone it sent two PUTs | new |
+| boui-37 | An action the operator policies grant one role is offered to that role only, read from who is asking (`GET /v1/platform/operators`, `you`); an unreadable team offers nothing. The server still decides: a refused change says why and leaves the row as the server last said. | `tenants.spec.ts`: support, read only and an unreadable team see no button; treating every operator as an admin fails two of them | new |
+| boui-38 | A change the server answered is kept where every view of the thing reads it, not in the page that made it: the agency list is read once in `Console`, so an answer kept on the agencies page was lost on the agency's card and on the way back. While a change is being sent, nothing else that would take its answer's place can start. | `tenants.spec.ts` "after a change, the agency's card and the list, there and back" and "while a change is being sent, no other row can be opened": keeping the answer in the page fails 4 tests, leaving the rows open fails 1 | new |

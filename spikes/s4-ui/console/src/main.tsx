@@ -11,7 +11,7 @@ import { OverviewPage } from './pages/overview';
 import { ModulesPage, type ModulesConfig } from './pages/modules';
 import { ThemePage } from './pages/theme';
 import type { ThemeConfig } from './theme-model';
-import { TenantsPage, type TenantList } from './pages/tenants';
+import { TenantsPage, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
 import { useDraft } from './draft';
 import { ChangeBar } from './changebar';
@@ -68,7 +68,14 @@ function Console({ token }: { token: string }) {
   const [open, setOpen] = useState(false);
   const agency = where.console === 'agency' ? where.agency : '';
   // the agency list is the platform team's: an agency's own console never asks for it
-  const list = useResource<TenantList>('tenants', token, '', '', where.console === 'platform' || (where.console === 'agency' && where.operator));
+  const read = useResource<TenantList>('tenants', token, '', '', where.console === 'platform' || (where.console === 'agency' && where.operator));
+  // an agency as the server answered a change, over the list as it was read: the list and the agency's card agree
+  const [changed, setChanged] = useState<Record<string, TenantRow>>({});
+  const onChanged = useCallback((r: TenantRow) => setChanged((c) => ({ ...c, [r.id]: r })), []);
+  const list = useMemo<Loaded<TenantList>>(
+    () => (read.state === 'ok' ? { state: 'ok', data: { items: read.data.items.map((r) => changed[r.id] ?? r) } } : read),
+    [read, changed],
+  );
   const name = (list.state === 'ok' && list.data.items.find((r) => r.id === agency)?.name) || agency;
   useEffect(() => setOpen(false), [where]);
   const draft = useDraft(agency, token);
@@ -104,22 +111,23 @@ function Console({ token }: { token: string }) {
         ) : where.console === 'agency' && where.page === 'home' ? (
           <Overview tenants={where.operator ? list : undefined} tenant={agency} draft={draft} />
         ) : (
-          <PageBody page={page.resource} endpoint={page.endpoint} list={list} tenant={agency} draft={draft} />
+          <PageBody page={page.resource} endpoint={page.endpoint} list={list} onChanged={onChanged} tenant={agency} draft={draft} />
         )}
       </main>
     </div>
   );
 }
 
-function PageBody({ page, endpoint, list, tenant, draft }: {
+function PageBody({ page, endpoint, list, onChanged, tenant, draft }: {
   page: Resource | undefined;
   endpoint: string | undefined;
   list: Loaded<TenantList>;
+  onChanged: (r: TenantRow) => void;
   tenant: string;
   draft: ReturnType<typeof useDraft>;
 }) {
   const { t, locale } = useLang();
-  if (page === 'tenants') return <TenantsPage v={list} t={t} locale={locale} />;
+  if (page === 'tenants') return <Agencies list={list} onChanged={onChanged} />;
   if (page === 'settings') return <Settings tenant={tenant} draft={draft} />;
   if (page === 'theme') return <Theme tenant={tenant} draft={draft} />;
   if (page === 'modules') return <Modules tenant={tenant} draft={draft} />;
@@ -127,6 +135,14 @@ function PageBody({ page, endpoint, list, tenant, draft }: {
   if (page === 'versions') return <Publish tenant={tenant} draft={draft} />;
   if (page === 'operators') return <Support />;
   return <NotConnected t={t} endpoint={endpoint} />;
+}
+
+function Agencies({ list, onChanged }: { list: Loaded<TenantList>; onChanged: (r: TenantRow) => void }) {
+  const { t, locale } = useLang();
+  // who is asking: only a platform admin may suspend an agency or let it back in (operators.cedar)
+  const team = useResource<OperatorList>('operators', token, '', locale);
+  const admin = team.state === 'ok' && team.data.items.some((o) => o.you && o.role === 'platform_admin');
+  return <TenantsPage v={list} t={t} locale={locale} token={token} admin={admin} onChanged={onChanged} />;
 }
 
 function Settings({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {

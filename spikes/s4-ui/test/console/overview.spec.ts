@@ -50,7 +50,7 @@ test('modules on are the tenant\'s own list when it has one, else the pack\'s', 
   await expect(card(page, 'modules')).toContainText('1 of 4 modules on');
 });
 
-test('times read in the tenant\'s zone setting, else the tenant list\'s, as on Publish', async ({ page }) => {
+test('times read in the tenant\'s zone setting, else UTC, as on Publish', async ({ page }) => {
   const explain = fixture('settings-explain');
   explain.items.find((x: { key: string }) => x.key === 'tenant.time_zone').value = 'America/New_York';
   await serve(page, 'settings-explain', explain);
