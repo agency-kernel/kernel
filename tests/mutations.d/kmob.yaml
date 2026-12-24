@@ -440,3 +440,37 @@ mutations:
     replace: "        let _ = rz;"
     run: cargo test -p manifest --all-features recipient_time_zone_is_checked_at_load
     fails_with: "loaded, want the refusal: recipient_time_zone: unknown entity nobody"
+  # rule kmob-10: the records API names the agency (`X-Tenant`) from the tenant file's kernel id.
+  - id: kmob-x-tenant-header
+    rule: kmob-10
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "  const tenantHeader: Record<string, string> = t.kernel_tenant ? { 'x-tenant': t.kernel_tenant } : {};"
+    replace: "  const tenantHeader: Record<string, string> = {};"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/kernel-tenant.test.ts
+    fails_with: "the agency on every call: the list"
+  - id: kmob-x-tenant-directory
+    rule: kmob-10
+    file: spikes/s4-ui/runtime/src/people.ts
+    search: "{ headers: { authorization: `Bearer ${token}`, ...headers } });"
+    replace: "{ headers: { authorization: `Bearer ${token}` } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/kernel-tenant.test.ts
+    fails_with: "the people directory names the agency"
+  # rev8 #120 MUST: the compiler's copy of the id into the data file, product and full builds.
+  - id: kmob-x-tenant-product-data
+    rule: kmob-10
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "      ? { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }"
+    replace: "      ? { tenant: name, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "the data file names the agency's kernel id"
+  - id: kmob-x-tenant-full-data
+    rule: kmob-10
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "      : { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, cedar: files.cedar,"
+    replace: "      : { tenant: name, commands: files.tenant.commands, cedar: files.cedar,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "a full build's data file names the agency's kernel id"

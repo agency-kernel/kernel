@@ -20,6 +20,12 @@ export const Tenant = z
      */
     theme_pack: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
     link_hosts: z.array(z.string()).default([]),
+    /**
+     * The agency's id in the kernel (a UUID), sent as `X-Tenant` with every call of the records API: under the
+     * identity provider the server takes the tenant from that header (`auth.tenant_missing` without it; a dev token
+     * carries its own). One per tenant file, so a deployment serving several agencies never chooses for the person.
+     */
+    kernel_tenant: z.string().uuid().optional(),
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
       QueryId,

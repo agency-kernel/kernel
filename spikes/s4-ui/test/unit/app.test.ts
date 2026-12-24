@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,25 @@ test('a product build holds one tenant and nothing the server would not answer t
   assert.deepEqual(Object.keys(data).sort(), ['api', 'commands', 'queries', 'tenant']);
   for (const f of ['index.json', 'blocks.json']) assert.equal(existsSync(join(out, f)), false, f);
   assert.equal(existsSync(join(out, 'docs', 'oakridge-tutoring', 'web-1-unknown-block')), false, 'no test documents');
+});
+
+test("a product build carries the agency's kernel id into its data file, which the app sends as X-Tenant", () => {
+  // the agency's id is the deployment's: a copy of the fixture names one (kmob/bundle-3, rev8 #120)
+  const tenants = mkdtempSync(join(tmpdir(), 's4-kernel-tenant-'));
+  cpSync(join(ROOT, 'fixtures', 'tenants', 'oakridge-tutoring'), join(tenants, 'oakridge-tutoring'), { recursive: true });
+  const id = '0b6f3c1e-5d2a-4c8e-9f1a-2e3d4c5b6a70';
+  appendFileSync(join(tenants, 'oakridge-tutoring', 'tenant.yaml'), `kernel_tenant: ${id}\n`);
+  const out = join(ROOT, 'out', 'app-test', `k${process.pid}`);
+  const r = compile(['--product', '--tenants', tenants, '--tenant', 'oakridge-tutoring', '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const data = JSON.parse(readFileSync(join(out, 'data', 'oakridge-tutoring.json'), 'utf8'));
+  assert.equal(data.kernel_tenant, id, "the data file names the agency's kernel id");
+  // a build of every page (the demo and previews) carries it the same way
+  const all = join(ROOT, 'out', 'app-test', `a${process.pid}`);
+  const r2 = compile(['--tenants', tenants, '--out', all]);
+  assert.equal(r2.status, 0, r2.stderr);
+  const data2 = JSON.parse(readFileSync(join(all, 'data', 'oakridge-tutoring.json'), 'utf8'));
+  assert.equal(data2.kernel_tenant, id, "a full build's data file names the agency's kernel id");
 });
 
 test('a product build is refused for several tenants at once, a tenant it does not hold, and a tenant off the records API', () => {

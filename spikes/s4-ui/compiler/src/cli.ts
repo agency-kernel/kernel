@@ -143,8 +143,8 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   write(
     join(OUT, 'data', `${name}.json`),
     PRODUCT
-      ? { tenant: name, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }
-      : { tenant: name, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries },
+      ? { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }
+      : { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries },
   );
   const sorted = (a: number[]) => [...a].sort((x, y) => x - y);
   const pct = (a: number[], p: number) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * p))];

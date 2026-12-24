@@ -6,8 +6,8 @@ mutations:
   - id: ui-product-no-rows
     rule: pa-1
     file: spikes/s4-ui/compiler/src/cli.ts
-    search: "      ? { tenant: name, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }"
-    replace: "      ? { tenant: name, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries, rows: files.data }"
+    search: "      ? { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }"
+    replace: "      ? { tenant: name, kernel_tenant: files.tenant.kernel_tenant, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries, rows: files.data }"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/app.test.ts
     fails_with: "(✖|not ok [0-9]+ -) a product build holds one tenant and nothing the server would not answer"

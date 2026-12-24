@@ -23,7 +23,8 @@ export type PeopleQuery = { entity: string; filters?: Record<string, string>; pr
 export type PeoplePage = { items: Person[]; more: boolean };
 export type PeopleAnswer = { ok: true; page: PeoplePage } | { ok: false; error: ReasonCode };
 /** How a directory page is fetched: its raw answer (a records list), or a throw for any refusal. */
-export type DirectoryTransport = (base: string, token: string, query: PeopleQuery) => Promise<unknown>;
+/** `headers`: more headers of the call (the agency's `x-tenant`, records.ts). */
+export type DirectoryTransport = (base: string, token: string, query: PeopleQuery, headers?: Record<string, string>) => Promise<unknown>;
 
 /** Fields a directory query may declare (the columns of a person). */
 export const DIRECTORY_FIELDS = ['id', 'display_name', 'kind', 'site', 'actor_id'] as const;
@@ -44,7 +45,7 @@ export const DIRECTORY_MAX_PAGE = 100;
 export const DIRECTORY_REFUSED: ReasonCode = { code: 'directory.unavailable', params: {} };
 
 /** The server's route (kernel#36): the records list of the query's entity, its filters and sort. */
-export const routeTransport: DirectoryTransport = async (base, token, query) => {
+export const routeTransport: DirectoryTransport = async (base, token, query, headers = {}) => {
   const p = new URLSearchParams();
   if (query.q) p.set('q', query.q);
   for (const [k, v] of Object.entries(query.filters ?? {})) p.set(`f.${k}`, v);
@@ -53,7 +54,7 @@ export const routeTransport: DirectoryTransport = async (base, token, query) => 
   if (query.sort) p.set('sort', query.sort);
   p.set('offset', String(query.offset ?? 0));
   p.set('limit', String(query.limit ?? DIRECTORY_PAGE));
-  const r = await fetch(`${base}/v1/records/${encodeURIComponent(query.entity)}?${p}`, { headers: { authorization: `Bearer ${token}` } });
+  const r = await fetch(`${base}/v1/records/${encodeURIComponent(query.entity)}?${p}`, { headers: { authorization: `Bearer ${token}`, ...headers } });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 };
@@ -78,12 +79,12 @@ export function pageOf(raw: unknown, limit: number): PeoplePage {
 }
 
 /** Reads one page of the directory through `transport`. Every failure is the same refusal (see `DIRECTORY_REFUSED`). */
-export async function peopleDirectory(base: string, token: string, query: PeopleQuery, transport: DirectoryTransport = routeTransport): Promise<PeopleAnswer> {
+export async function peopleDirectory(base: string, token: string, query: PeopleQuery, transport: DirectoryTransport = routeTransport, headers: Record<string, string> = {}): Promise<PeopleAnswer> {
   const limit = Math.min(Math.max(1, Math.trunc(Number(query.limit) || DIRECTORY_PAGE)), DIRECTORY_MAX_PAGE);
   const offset = Math.max(0, Math.trunc(Number(query.offset) || 0));
   try {
     // one row more than the page: its presence alone says that another page follows
-    const raw = await transport(base, token, { ...query, q: query.q?.trim() || undefined, offset, limit: limit + 1 });
+    const raw = await transport(base, token, { ...query, q: query.q?.trim() || undefined, offset, limit: limit + 1 }, headers);
     return { ok: true, page: pageOf(raw, limit) };
   } catch {
     return { ok: false, error: DIRECTORY_REFUSED };
