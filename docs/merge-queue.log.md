@@ -593,3 +593,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 13:10 | `approved/kgap/files-7/868a9ade265c` | 1 | conflict | kgap/files-7 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51586765216 |
 | 2026-12-24 13:10 | `approved/kgap/files-8/cadc8550d579` | 1 | conflict | kgap/files-8 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51586765216 |
 | 2026-12-24 13:33 | `approved/kform/form-rules-ui/333dd6c95add` | 1 | landed | in a batch of 3; main is now 4895d98a84a9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51590354180 |
+| 2026-12-24 13:33 | `approved/kmob/reader-time-zone/838ac7a1e3b9` | 1 | landed | in a batch of 3; main is now 4895d98a84a9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51590354180 |
