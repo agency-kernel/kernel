@@ -598,3 +598,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 13:54 | `approved/bos/help-content/a322585fb03d` | 1 | landed | main is now b37172df7d9f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51594082105 |
 | 2026-12-24 13:54 | `approved/boui/console-draft-publish/90c1faf8f3a9` | 1 | conflict | boui/console-draft-publish does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51594082105 |
 | 2026-12-24 13:55 | `approved/boui/console-draft/a30c7eb47285` | 1 | conflict | boui/console-draft does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51594082105 |
+| 2026-12-24 14:18 | `approved/kid/access-end-1a/7cda8d033101` | 1 | landed | in a batch of 3; main is now 209a14756dc2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51598259218 |
