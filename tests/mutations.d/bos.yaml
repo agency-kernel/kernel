@@ -108,3 +108,31 @@ mutations:
     replace: "        if false {"
     run: cargo test -p kernel --lib ui_overlays::terms
     fails_with: "a reason text stays the pack's"
+  # Help (bo-help-content, ADR 030 decision 12): a caller reads the help texts of their own audiences only. Without
+  # the role filter a tutor reads the parents' and coordinators' texts as well.
+  - id: bos-help-own-audience-only
+    rule: ADR-030-12
+    file: crates/kernel/src/ui_overlays/help.rs
+    search: "        .filter(|a| roles.contains(a))"
+    replace: "        .filter(|_| true)"
+    run: cargo test -p server --all-features --test help each_person_reads_the_published_help
+    fails_with: "a tutor reads the tutor text only"
+    needs: [db]
+  # A help link opens from every app: without the key's format any text (a javascript: or http: address) is kept.
+  - id: bos-help-link-format
+    rule: ADR-030-12
+    file: crates/manifest/src/model/config.rs
+    search: "                s.is_empty() || self.format.as_deref().is_none_or(|f| formatted(f, s))"
+    replace: "                true"
+    run: cargo test -p server --all-features --test help a_bad_link_or_phone_is_refused
+    fails_with: "help.link = \"http://help.example.test\" is refused"
+    needs: [db]
+  # A system principal has no help: without the pack's no-system forbid the tenant's timer reads it.
+  - id: bos-help-no-system-principal
+    rule: ADR-030-12
+    file: packs/tutoring/access/policies.d/help.cedar
+    search: "forbid (principal, action, resource is Help)"
+    replace: "forbid (principal, action, resource is Help) when { false }"
+    run: cargo test -p server --all-features --test help help_stays_in_its_tenant_and_no_system_cause
+    fails_with: "cause has no help"
+    needs: [db]

@@ -36,8 +36,8 @@ mutations:
   - id: media-item-url-at
     rule: media-2
     file: crates/manifest/src/validate.rs
-    search: "(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?|asset:"
-    replace: "(/[A-Za-z0-9._~%!$&*+,;=:/?#@-]*)?|asset:"
+    search: "(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?\""
+    replace: "(/[A-Za-z0-9._~%!$&*+,;=:/?#@-]*)?\""
     run: cargo test -p server --all-features --test media_items addresses_are_https_or_a_pack_asset
     fails_with: "at: .* must be refused on create"
     needs: [db]

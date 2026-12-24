@@ -1,4 +1,11 @@
 {
+  "help.contact": "Le lien de la page d'aide et le numéro de téléphone affichés sont des réglages :",
+  "help.contact_link": "Réglages, Aide",
+  "help.lead": "Ce que chaque groupe de personnes lit en ouvrant Aide dans l'application, dans chaque langue. Laissez un texte vide pour garder le texte standard. Chacun ne lit que le texte de son propre groupe.",
+  "help.none": "Aucun texte d'aide à modifier ici.",
+  "help.preview": "Aperçu : {audience}",
+  "help.reset": "Revenir au texte standard",
+  "help.text": "Texte d'aide : {audience}",
   "screens.all_roles": "Tous les rôles",
   "screens.audience": "Public",
   "screens.audience_note": "Le public est un filtre : un écran sert plusieurs rôles, jamais une copie par rôle.",

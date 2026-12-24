@@ -61,6 +61,8 @@ config.records.membership_children_max: "Nombre maximal d'enfants qu'un rattache
 config.series.read_max_occurrences: "Nombre maximal de séances lues pour une série (modifications et régénération)"
 config.occurrence.participations_read_max: "Nombre maximal de présences lues pour une séance"
 config.legacy.source_name: "Nom du logiciel utilisé auparavant"
+config.help.link: "Page d'aide"
+config.help.phone: "Numéro d'assistance"
 config.person.surname_letters: "Lettres conservées du nom de famille d'un élève"
 config.person.surname_mixed: "Élève dans plusieurs modalités dont certaines seulement abrègent le nom : le garder entier ou l'abréger"
 config.person.surname_short_modes: "Modalités qui abrègent le nom de famille d'un élève"

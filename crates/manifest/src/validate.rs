@@ -13,10 +13,17 @@ use crate::{ManifestError, err};
 pub const CLOSURES: [&str; 1] = ["org_closure"];
 /// Entity types principals and references may point to (core vocabulary).
 pub const REF_TYPES: [&str; 3] = ["Tenant", "OrgUnit", "User"];
+/// The `https://` address of `https_or_asset` and `https` (one text, so the two never drift apart).
+macro_rules! https_address {
+    () => {
+        r"https://[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?"
+    };
+}
+
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 3] = [
+pub const FORMATS: [(&str, &str); 5] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
@@ -29,8 +36,17 @@ pub const FORMATS: [(&str, &str); 3] = [
     // pattern runs in the kernel and in clients (`format_pattern`).
     (
         "https_or_asset",
-        r"^(https://[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?|asset:[a-z0-9_-]+(\.[a-z0-9_-]+)*(/[a-z0-9_-]+(\.[a-z0-9_-]+)*)*)$",
+        concat!(
+            "^(",
+            https_address!(),
+            r"|asset:[a-z0-9_-]+(\.[a-z0-9_-]+)*(/[a-z0-9_-]+(\.[a-z0-9_-]+)*)*)$"
+        ),
     ),
+    // A link a person opens (a help page): the `https://` half of `https_or_asset`, never a pack asset.
+    ("https", concat!("^", https_address!(), "$")),
+    // A phone number a person dials: an optional `+`, then 4 to 24 digits, spaces, dots or dashes, starting and
+    // ending with a digit.
+    ("phone", r"^\+?[0-9][0-9 .-]{2,22}[0-9]$"),
 ];
 
 /// The pattern of a declared format.
@@ -401,6 +417,17 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
                 ),
             ));
         }
+        if let Some(x) = &k.format
+            && (k.ty != KeyType::Text || !k.allowed.is_empty() || format_pattern(x).is_none())
+        {
+            return Err(err(
+                f,
+                format!(
+                    "{}: format {x} needs a known format on a free text key",
+                    k.key
+                ),
+            ));
+        }
         let bounded = counted || k.ty == KeyType::Int;
         if (!bounded && (k.min.is_some() || k.max.is_some())) || (k.ty != KeyType::Int && k.ceiling)
         {
@@ -452,6 +479,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
     }
     targeted_config(m)?;
     target_names(m)?;
+    help_texts(m)?;
 
     let mut codes = BTreeSet::new();
     for r in &m.reasons {
@@ -3503,6 +3531,23 @@ fn targeted_config(m: &Manifest) -> Result<(), ManifestError> {
             &entries,
         )
         .map_err(|e| err(f, e))?;
+    }
+    Ok(())
+}
+
+/// The help text labels (`help.text.<audience>`, `GET /v1/help`): each names an audience the targets declare, so no
+/// text waits for an audience nobody holds.
+fn help_texts(m: &Manifest) -> Result<(), ManifestError> {
+    let audiences = m.targets.values.get(&Dimension::Audience);
+    for key in m.labels.keys() {
+        if let Some(a) = key.strip_prefix("help.text.")
+            && !audiences.is_some_and(|v| v.iter().any(|x| x == a))
+        {
+            return Err(err(
+                "i18n",
+                format!("{key}: help.text.<audience> names no declared audience"),
+            ));
+        }
     }
     Ok(())
 }

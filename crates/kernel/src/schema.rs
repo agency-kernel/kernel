@@ -228,6 +228,13 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::LANGUAGES
     );
     types.push(crate::access::LANGUAGES);
+    // The tenant's help (`crate::ui_overlays::help`): one per tenant, read by whom the pack says.
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n}};",
+        crate::access::HELP
+    );
+    types.push(crate::access::HELP);
     let actions: Vec<String> = crate::access::ACTIONS
         .iter()
         .map(|a| format!("\"{a}\""))

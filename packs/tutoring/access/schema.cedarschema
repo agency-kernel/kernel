@@ -219,6 +219,9 @@ entity Inbox {
 entity Languages {
   tenant: Tenant,
 };
+entity Help {
+  tenant: Tenant,
+};
 action "view", "edit", "create", "view_internal", "view_self", "self_update", "view_summary", "view_guardian" appliesTo {
   principal: [User],
   resource: [
@@ -230,6 +233,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Delegation,
     Engagement,
     EventSummary,
+    Help,
     Inbox,
     Individual,
     Invitation,

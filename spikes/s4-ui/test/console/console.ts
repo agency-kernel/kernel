@@ -7,7 +7,7 @@ export const WIDTHS = [1280, 390] as const;
 
 /** Every page of the two consoles: `#/platform/<id>`, and `#/agency/<agency>/<id>` for an agency's. */
 export const PLATFORM_PAGES = ['home', 'agencies', 'versions', 'limits', 'support'];
-export const TENANT_PAGES = ['home', 'theme', 'screens', 'terminology', 'settings', 'modules', 'messages', 'access', 'connections', 'publish'];
+export const TENANT_PAGES = ['home', 'theme', 'screens', 'terminology', 'help', 'settings', 'modules', 'messages', 'access', 'connections', 'publish'];
 
 export async function open(page: Page, base: string, hash: string, width: number, search = '') {
   await page.setViewportSize({ width, height: 900 });

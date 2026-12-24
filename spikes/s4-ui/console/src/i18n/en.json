@@ -72,6 +72,7 @@
   "overview.tenant": "Agency",
   "overview.tenant_line": "{domain} · {pack} · {zone}",
   "overview.tenant_unknown": "The agency list does not name {tenant}.",
+  "page.tenant.help": "Help",
   "page.tenant.modules": "Modules & automations",
   "page.tenant.publish": "Changes & publish",
   "page.tenant.screens": "Screens",

@@ -1,4 +1,11 @@
 {
+  "help.contact": "The help page link and the phone number people see are settings:",
+  "help.contact_link": "Settings, Help",
+  "help.lead": "What each group of people reads when they open Help in the app, in each language. Leave a text empty to keep the standard one. People only ever read the text of their own group.",
+  "help.none": "There is no help text to change here.",
+  "help.preview": "Preview: {audience}",
+  "help.reset": "Back to the standard text",
+  "help.text": "Help text: {audience}",
   "screens.all_roles": "All roles",
   "screens.audience": "Audience",
   "screens.audience_note": "Audience is a filter: one screen serves several roles, never a copy per role.",

@@ -9,8 +9,8 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use kernel::ui_overlays::{
-    NodeOverlay, OverlayDoc, SCREENS_ENTITY, ScreenOverlays, Surface, Texts, menu, narrow,
-    replace_words, required_fields,
+    HELP_TEXT_PREFIX, NodeOverlay, OverlayDoc, SCREENS_ENTITY, ScreenOverlays, Surface, Texts,
+    menu, narrow, replace_words, required_fields,
 };
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{PortError, Reason};
@@ -30,6 +30,23 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/screen-overlays/{route}", get(screen))
         .route("/v1/screens/{entity}", get(page))
         .route("/v1/screens/{entity}/live", get(live))
+        .route("/v1/help", get(help))
+}
+
+/// `GET /v1/help?locale=` (ADR 030 decision 12): where the caller gets help. The published link and phone (empty:
+/// not set) and the help texts of the caller's own audiences in `locale`, the tenant's live wording applied.
+async fn help(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let locale = p.get("locale").map(String::as_str);
+    let help = s.kernel.help(&c, s.manifest, locale).await?;
+    Ok(Json(
+        json!({ "link": help.link, "phone": help.phone, "texts": help.texts }),
+    ))
 }
 
 fn invalid(r: Reason) -> Problem {
@@ -73,12 +90,31 @@ fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
         "platforms": vocabulary(m, Dimension::Platform),
         "screens": screens,
         "terms": terms_json(m),
+        "help": help_json(m),
         // The menu as the draft orders it (the live one is `live.menu` applied the same way).
         "menu": menu(m.ui.routes.keys(), &o.draft.menu)
             .into_iter()
             .map(|(route, hidden)| json!({ "route": route, "hidden": hidden }))
             .collect::<Vec<_>>(),
     })
+}
+
+/// The help texts a tenant rewords (ADR 030 decision 12): each audience with a `help.text.<audience>` label, its name
+/// (`target.audience.<audience>`) and the pack's text in each language.
+fn help_json(m: &Manifest) -> Vec<J> {
+    let langs = m.languages();
+    vocabulary(m, Dimension::Audience)
+        .into_iter()
+        .filter_map(|a| {
+            let key = format!("{HELP_TEXT_PREFIX}{a}");
+            m.labels.contains_key(&key).then(|| {
+                let per = |k: &str| -> BTreeMap<&str, &str> {
+                    langs.iter().filter_map(|l| Some((*l, pack_in(m, l, k)?))).collect()
+                };
+                json!({ "audience": a, "key": key, "names": per(&format!("target.audience.{a}")), "pack": per(&key) })
+            })
+        })
+        .collect()
 }
 
 /// How many sample texts the glossary page shows per term.

@@ -1227,6 +1227,24 @@ keys:
     consumers: [mod-reports]
     label: config.report.period_batch_max
   # The name of the software the agency used before, kept with each old id entered (blueprint `create.from_settings`).
+  # bo-help-content: where people get help, shown in the apps' help panel (`GET /v1/help`). Empty: not shown. The
+  # help texts per audience are pack labels (`help.text.<audience>`) a tenant rewords like any text (ADR 030).
+  - key: help.link
+    owner: kernel
+    type: text
+    default: ""
+    format: https
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.help.link
+  - key: help.phone
+    owner: kernel
+    type: text
+    default: ""
+    format: phone
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.help.phone
   - key: legacy.source_name
     owner: kernel
     type: text

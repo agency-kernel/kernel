@@ -14,6 +14,7 @@ groups:
   - { id: edge, label: registry.group.edge }
   - { id: identity, label: registry.group.identity }
   - { id: workers, label: registry.group.workers }
+  - { id: help, label: registry.group.help }
 keys:
   tenant.time_zone: { group: organisation, order: 10, risk: high, help: registry.help.tenant.time_zone }
   tenant.show_both_times: { group: organisation, order: 15, risk: low, help: registry.help.tenant.show_both_times }
@@ -22,6 +23,8 @@ keys:
   tenant.default_language: { group: organisation, order: 24, risk: medium, help: registry.help.tenant.default_language }
   modules.enabled: { group: organisation, order: 30, risk: high, help: registry.help.modules.enabled }
   calendar.closed_days: { group: organisation, order: 40, risk: medium, help: registry.help.calendar.closed_days }
+  help.link: { group: help, order: 10, risk: low, help: registry.help.help.link }
+  help.phone: { group: help, order: 20, risk: low, help: registry.help.help.phone }
   legacy.source_name: { group: organisation, order: 80, risk: low, help: registry.help.legacy.source_name }
   person.surname_short_modes: { group: organisation, order: 50, risk: medium, help: registry.help.person.surname_short_modes }
   person.surname_letters: { group: organisation, order: 60, risk: medium, help: registry.help.person.surname_letters }

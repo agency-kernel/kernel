@@ -390,6 +390,10 @@ kernel:
   - { method: GET, path: "/v1/screen-overlays/{route}", action: view, resource: Settings, kind: detail }
   - { method: PUT, path: "/v1/screen-overlays/draft", action: edit, resource: Settings, kind: write, probe_body: { version: 0, draft: { format: screen-overlays/1 } } }
   - { method: POST, path: "/v1/screen-overlays/publish", action: edit, resource: Settings, kind: write, probe_body: { version: 0, reason: probe } }
+  # bo-help-content (ADR 030 decision 12): where a signed-in person gets help, for whom the pack's policy lets `view`
+  # the tenant's `Help`: the published link and phone, and the texts of the caller's own audiences only.
+  # `crates/server/tests/help.rs` checks a system cause, another tenant and another audience.
+  - { method: GET, path: "/v1/help", action: view, resource: Help, kind: detail }
 # end bo-screens
 # c-secrets: a tenant's provider secrets (ADR 034, `crates/server/src/settings_secrets.rs`), write only: the settings
 # readers see whether each is set, the settings editors (a tenant-wide admin) set, replace and delete one. No answer
