@@ -657,3 +657,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 22:47 | `approved/kmsg/session-missed/0de09fc451c5` | 1 | landed | in a batch of 7; main is now 90597d2bd18a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
 | 2026-12-24 22:47 | `approved/kconn/inbound-signed/cd3ac3685d0a` | 1 | landed | in a batch of 7; main is now 90597d2bd18a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
 | 2026-12-24 22:48 | `approved/kppl/create-roles/3027332738e7` | 1 | conflict | kppl/create-roles does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
+| 2026-12-24 22:50 | `approved/kid/access-end-2b/489e44f91305` | 1 | conflict | kid/access-end-2b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51675137468 |
