@@ -27,7 +27,7 @@ import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
-import { clearedBy, clearedValues, optionText, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
+import { edited, filledBy, newEdit, optionText, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
@@ -613,7 +613,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
  *  A people picker (`picker.send`, G16) searches a directory query instead: it shows each person by name and sends
  *  their link field (`actor_id`), never the directory's own id; a person without one is never offered.
  *  A field with a declared source (ADR 035) offers only what fits the form's `values`, and waits for its parents. */
-export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const send: string | undefined = f.picker.send;
@@ -625,7 +625,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
   const rows = sourceOf(m) && read.loading ? [] : read.res.rows;
   const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
   const hint = pickerHint(m, meta, values, q, ctx);
-  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), show(r)));
+  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
   const list = `${id}-options`;
   // Several references in one field (G79): a list of ids, chosen as chips.
   if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} text={show} set={(v) => set(v)} target={target} values={values} filling={filling} meta={meta} />;
@@ -654,7 +654,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
             const text = send ? String((r as any).display_name ?? '') : show(r);
             return (
               <li key={String(r.id)} role="option" aria-selected={String(sent) === String(value)}>
-                <button type="button" onClick={() => (set(String(sent), text), setOpen(false), setQ(''))}>
+                <button type="button" onClick={() => (set(String(sent), text, filledBy(sourceOf(m), target, r as any)), setOpen(false), setQ(''))}>
                   {text}
                 </button>
               </li>
@@ -804,7 +804,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // The latest values and changed fields, kept in step with every edit as it happens. Handlers and effects read
   // these, never a render's copy: on a loaded host an edit can land between a render and its effects (the record
   // arriving, a Save click), and a render's copy would then miss it (finding: input lost under load).
-  const latest = useRef<{ values: Record<string, any>; touched: Set<string>; labels: Record<string, string> }>({ values: { ...given }, touched: new Set(), labels: {} });
+  const latest = useRef(newEdit(given));
   useEffect(() => {
     if (src && loadedFor !== String(src.id)) {
       // What the user already changed wins over the record arriving after it.
@@ -867,13 +867,10 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
   }, [enabled, meta, loadedFor, rules.known]);
-  const change = (n: string, v: any, extra: Record<string, any> = {}) => {
+  const change = (n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => {
     const cur = latest.current;
-    // A choice that depends on this field is cleared with it, and sent so (ADR 035: the server never clears one).
-    const cleared = v === cur.values[n] ? [] : clearedBy(meta, n, all);
-    cur.values = { ...cur.values, [n]: v, ...clearedValues(meta, cleared) };
-    cur.labels = { ...cur.labels, ...extra, ...Object.fromEntries(cleared.map((k) => [k, ''])) };
-    cur.touched = new Set([...cur.touched, n, ...cleared]);
+    // With what the choice fills, and without the choices that depended on it (ADR 035).
+    Object.assign(cur, edited(meta, cur, all, n, v, label, filled, auto));
     setValues(cur.values);
     setLabels(cur.labels);
     setTouched(cur.touched);
@@ -959,7 +956,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                         filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))}
                         label={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)}
                         err={errors[n]}
-                        set={(v, l) => change(n, v, { [n]: l ?? '' })}
+                        set={(v, l, filled, auto) => change(n, v, l ?? '', filled, auto)}
                       />
                     ) : (
                       <Input m={m} f={f} id={id} value={drawn[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />

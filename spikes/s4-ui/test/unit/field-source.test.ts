@@ -2,7 +2,7 @@
 // check is crates/server/tests/field_sources.rs; here, that the form never offers more, and sends the clear.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearedBy, clearedValues, keptArgs, onlyArgs, optionText, pickerArgs, waitingFor, type Source } from '../../web/src/blocks/picker/logic.ts';
+import { clearedBy, clearedValues, edited, filledBy, keptArgs, newEdit, onlyArgs, optionText, pickerArgs, waitingFor, type Source } from '../../web/src/blocks/picker/logic.ts';
 
 const target: any = { status_field: 'status', list: { operators: { modes: ['contains_any'], link_id: ['in'], cycle: ['in'] } } };
 const src = (s: Partial<Source>): Source => ({ where: {}, live: [], depends: [], ...s });
@@ -65,4 +65,41 @@ test('an option shows its label in the reader\'s language, else the label templa
   assert.equal(optionText(s, t, { label: 'Yes', labels: null }, 'fr'), 'Yes');
   assert.equal(optionText(src({ search: { label: '{label}!' } }), t, row, 'fr'), 'Yes!');
   assert.equal(optionText(undefined, t, row, 'fr'), 'Yes', 'only where the source declares it');
+});
+
+test('a choice fills by the closed operations, never a locked field, and drops what depended on a filled one', () => {
+  const t: any = { ...target, display: '{label}' };
+  const s = src({
+    fill: [
+      { pick: '$label', to: 'title' },
+      { pick: 'stage', map: { a: 'one' }, else: 'other', to: 'band' },
+      { join: ['code', 'cycle'], with: ' / ', to: 'summary' },
+      { split: 'range', on: '-', to: ['low', 'high'] },
+      { pick: 'code', to: 'kept_code' },
+      { pick: 'unseen', to: 'notes' },
+    ],
+    locked: ['kept_code'],
+  });
+  const row = { label: 'Maths', stage: 'b', code: 'M1', cycle: null, range: '3 - 6 - 9' };
+  assert.deepEqual(filledBy(s, t, row), { title: 'Maths', band: 'other', summary: 'M1', low: '3', high: '6 - 9' });
+  assert.deepEqual(filledBy(s, t, { ...row, stage: '', range: '' }), { title: 'Maths', band: null, summary: 'M1', low: null, high: null });
+
+  const meta: any = { fields: [{ name: 'item_id' }, { name: 'band' }, { name: 'room_id', label_column: 'room_label', source: src({ depends: [{ on: 'band', match: 'cycle' }] }) }] };
+  const cur = { values: { band: 'one', room_id: 'r', room_label: 'Room', title: 'Old' }, labels: { room_id: 'Room' }, touched: new Set<string>(), byHand: new Set<string>() };
+  const next = edited(meta, cur, ['item_id', 'band', 'room_id'], 'item_id', 'i1', 'Maths', { band: 'other', title: 'Maths' });
+  assert.deepEqual(next.values, { item_id: 'i1', band: 'other', room_id: null, room_label: null, title: 'Old' }, 'only what the form shows is filled');
+  assert.deepEqual([...next.touched].sort(), ['band', 'item_id', 'room_id']);
+  assert.deepEqual(next.labels, { room_id: '', item_id: 'Maths' });
+});
+
+test('the same choice fills nothing again; an automatic one leaves what the person wrote, not an earlier copy', () => {
+  const shown = ['type_id', 'act_id', 'words'];
+  const fill = (v: string) => ({ words: v });
+  let cur = edited(null, newEdit({}), shown, 'type_id', 't', 'Sport', fill('Sport'));
+  cur = edited(null, cur, shown, 'words', 'mine');
+  assert.equal(edited(null, cur, shown, 'type_id', 't', 'Sport', fill('Sport')).values.words, 'mine', 'the same choice');
+  assert.equal(edited(null, cur, shown, 'act_id', 'a', 'Clay', fill('Clay'), true).values.words, 'mine', 'an automatic choice');
+  cur = edited(null, cur, shown, 'type_id', 'u', 'Art', fill('Art'));
+  assert.equal(cur.values.words, 'Art', "the person's own new choice replaces it");
+  assert.equal(edited(null, cur, shown, 'act_id', 'a', 'Clay', fill('Clay'), true).values.words, 'Clay', 'a copy is replaced');
 });

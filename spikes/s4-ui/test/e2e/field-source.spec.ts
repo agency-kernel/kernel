@@ -1,20 +1,20 @@
 // ADR 035: choices that depend on another field of the form. The dependants wait for their parent, then offer only what
 // fits it; the only option left is chosen; a changed parent clears one choice and prunes a list, and the form sends
-// what it cleared. The records API is mocked (the fields are added to the entity meta here); the server's own check is
+// what it cleared. A choice fills other fields, which stay the person's to change. The records API is mocked (the fields are added to the entity meta here); the server's own check is
 // crates/server/tests/field_sources.rs.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
-import { WEB } from './util';
+import { NATIVE, WEB } from './util';
 
 const TENANT = 'oakridge-tutoring';
 const TYPES = 'q.ref_items.types';
 const ACTS = 'q.ref_items.acts';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const ITEMS = [
-  { id: 't-sport', kind: 'activity_type', label: 'Sport', status: 'active' },
-  { id: 't-art', kind: 'activity_type', label: 'Art', status: 'active' },
+  { id: 't-sport', kind: 'activity_type', label: 'Sport', code: 'S1', status: 'active' },
+  { id: 't-art', kind: 'activity_type', label: 'Art', code: 'A1', status: 'active' },
   { id: 'a-judo', kind: 'activity', link_id: 't-sport', label: 'Judo', status: 'active' },
   { id: 'a-yoga', kind: 'activity', link_id: 't-sport', label: 'Yoga', status: 'active' },
   { id: 'a-clay', kind: 'activity', link_id: 't-art', label: 'Clay', status: 'active' },
@@ -27,8 +27,8 @@ const holds = (n: Node, r: any): boolean =>
 function learnerMeta(search: object | null = null) {
   const m: any = meta('learner');
   const field = (name: string, label: string, more: object) => ({ name, type: 'uuid', nullable: true, required: false, label, rules: {}, ref: 'ref_item', label_column: null, options: [], ...more });
-  const source = { where: { kind: 'activity' }, live: ['active'], depends: [{ on: 'type_id', match: 'link_id', or_empty: false, when_empty: 'none' }], code: null, search: null, auto_select: true };
-  m.fields.push(field('type_id', 'Type', {}), field('act_id', 'Activity', { source }), field('act_ids', 'Activities', { type: 'json', rules: { multiple: true }, source: { ...source, search, auto_select: false } }));
+  const source = { where: { kind: 'activity' }, live: ['active'], depends: [{ on: 'type_id', match: 'link_id', or_empty: false, when_empty: 'none' }], code: null, search: null, auto_select: true, fill: [{ pick: 'label', to: 'act_text' }], locked: [] };
+  m.fields.push(field('type_id', 'Type', { source: { where: {}, live: [], depends: [], fill: [{ join: ['label', 'code'], with: ' ', to: 'kind_text' }], locked: [] } }), ...[['kind_text', 'Kind text'], ['act_text', 'Activity text']].map(([n, l]) => ({ ...field(n, l, { type: 'text' }), ref: null })), field('act_id', 'Activity', { source }), field('act_ids', 'Activities', { type: 'json', rules: { multiple: true }, source: { ...source, search, auto_select: false, fill: [] } }));
   return m;
 }
 
@@ -42,7 +42,7 @@ async function setUp(page: Page, more: { search?: object; filter?: object } = {}
   const page0 = files.pages['page.learners'];
   const form = find(page0, 'new_form');
   for (const g of form.props.layout) g.fields = g.fields.filter((x: any) => (typeof x === 'string' ? x : x.field) !== 'site_id');
-  form.props.layout[0].fields.push({ field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
+  form.props.layout[0].fields.push('kind_text', 'act_text', { field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
   // the edit form reads them back (its record query returns them)
   const edit = find(page0, 'edit_form');
   edit.props.layout[0].fields.push({ field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
@@ -110,6 +110,8 @@ test('ADR 035: dependants wait for their parent, follow it, and the form sends w
   await type.click();
   await options.filter({ hasText: 'Sport' }).getByRole('button').click();
   await expect(act).toBeEnabled();
+  const filled = form.locator('#new_form-kind_text');
+  await expect(filled).toHaveValue('Sport S1');
   await act.click();
   await expect(options).toHaveText(['Judo', 'Yoga']);
   await options.filter({ hasText: 'Judo' }).getByRole('button').click();
@@ -129,9 +131,10 @@ test('ADR 035: dependants wait for their parent, follow it, and the form sends w
   await type.click();
   await options.filter({ hasText: 'Sport' }).getByRole('button').click();
   await expect(act).toHaveValue('');
+  await filled.fill('My own words');
   await form.getByRole('button', { name: /save|create/i }).click();
   await expect.poll(() => api.posts.length).toBe(1);
-  expect(api.posts[0]).toMatchObject({ type_id: 't-sport', act_id: null, act_ids: [] });
+  expect(api.posts[0]).toMatchObject({ type_id: 't-sport', kind_text: 'My own words', act_id: null, act_ids: [] });
   expect(errors).toEqual([]);
 });
 
@@ -217,3 +220,47 @@ test('ADR 035: a list picker asks for more letters only until there are enough, 
   await acts.fill('ju'); // Judo fits the type, not the query
   await expect(options).toHaveCount(0);
 });
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 035 ${name}: a choice fills, the same one again keeps the person's words`, async ({ page }) => {
+    await setUp(page);
+    const f = await fillForm(page, base);
+    await f.pick('Type', 'Sport');
+    await expect(f.box('Kind text'), `FILL UI ${name}: a choice fills nothing`).toHaveValue('Sport S1');
+    await f.box('Kind text').fill('My own words');
+    await f.pick('Type', 'Sport');
+    await expect(f.box('Kind text'), `FILL UI ${name}: the same choice filled again`).toHaveValue('My own words');
+    await f.pick('Type', 'Art');
+    await expect(f.box('Kind text')).toHaveValue('Art A1');
+  });
+
+  test(`ADR 035 ${name}: the only option left fills too, but not over what the person writes meanwhile`, async ({ page }) => {
+    const api = await setUp(page);
+    const f = await fillForm(page, base);
+    await f.pick('Type', 'Art');
+    await expect(f.box('Activity text'), `FILL UI ${name}: an automatic choice fills nothing`).toHaveValue('Clay');
+    await f.pick('Type', 'Sport');
+    await f.pick('Activity', 'Judo');
+    await expect(f.box('Activity text')).toHaveValue('Judo');
+    // An earlier choice's copy is replaced; what is typed while the answer is on its way is not.
+    const g = gate();
+    api.slow.when = (x) => (x.includes('t-art') ? g.until : undefined);
+    await f.pick('Type', 'Art');
+    await f.box('Activity text').fill('My own words');
+    g.open();
+    await expect(f.box('Activity')).toHaveValue('Clay');
+    await expect(f.box('Activity text'), `FILL UI ${name}: an automatic choice took the person's words`).toHaveValue('My own words');
+  });
+}
+
+/** The create form by its labels: the same on both renderers. */
+async function fillForm(page: Page, base: string) {
+  await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners?new=1`);
+  const box = (label: string) => page.getByLabel(label, { exact: true }).and(page.locator('input'));
+  const pick = async (label: string, option: string) => {
+    await box(label).click();
+    const row = page.getByRole('option').filter({ hasText: option });
+    await (base === WEB ? row.getByRole('button') : row).click();
+  };
+  return { box, pick };
+}

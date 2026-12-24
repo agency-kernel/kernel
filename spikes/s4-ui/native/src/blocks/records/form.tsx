@@ -11,7 +11,7 @@ import { useFormRules, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
-import { clearedBy, clearedValues, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
+import { edited, newEdit, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 
 export function NativeRecordsForm(props: NodeProps) {
   return <RecordForm key={formKey(props.node.props, props.ctx.scope)} {...props} />;
@@ -23,7 +23,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   const rec = useRecords({ query: p.record?.query, args: p.record?.args }, ctx);
   const src = rec.res.rows[0];
   const given = formValues(p.values, { ...ctx.scope, row: src });
-  const latest = useRef<{ values: Record<string, any>; touched: Set<string>; labels: Record<string, string> }>({ values: { ...given }, touched: new Set(), labels: {} });
+  const latest = useRef(newEdit(given));
   const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -80,13 +80,10 @@ function RecordForm({ node, ctx }: NodeProps) {
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
   }, [enabled, meta, loadedFor, rules.known]);
-  const change = (n: string, v: any, extra: Record<string, string> = {}) => {
+  const change = (n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => {
     const cur = latest.current;
-    // A choice that depends on this field is cleared with it, and sent so (ADR 035: the server never clears one).
-    const cleared = v === cur.values[n] ? [] : clearedBy(meta, n, all);
-    cur.values = { ...cur.values, [n]: v, ...clearedValues(meta, cleared) };
-    cur.labels = { ...cur.labels, ...extra, ...Object.fromEntries(cleared.map((k) => [k, ''])) };
-    cur.touched = new Set([...cur.touched, n, ...cleared]);
+    // With what the choice fills, and without the choices that depended on it (ADR 035).
+    Object.assign(cur, edited(meta, cur, all, n, v, label, filled, auto));
     setValues(cur.values);
     setLabels(cur.labels);
     setTouched(cur.touched);
@@ -120,7 +117,7 @@ function RecordForm({ node, ctx }: NodeProps) {
 }
 
 /** The form as drawn from its state (no fetching, no writes): what the unit tests render from catalogue cases. */
-export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, touched, afterSubmit, state, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, extra?: Record<string, string>): void; submit(): void }) {
+export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, touched, afterSubmit, state, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
   const p = node.props;
   const th = useT();
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
@@ -160,7 +157,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
               const base = formFieldMeta(meta, p.command, n);
               const m = base && rule?.required ? { ...base, required: true, nullable: false } : base;
               const hint = shortenHint(m, drawn, stored, undrawn(all, hidden, rules));
-              const set = (v: any, extra?: Record<string, string>) => (rule?.read_only ? undefined : change(n, v, extra));
+              const set = (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => (rule?.read_only ? undefined : change(n, v, label, filled, auto));
               const label = typeof f === 'object' && f.label ? f.label : (m?.label ?? labelOf(ctx.doc.strings, meta, f));
               return (
                 <View key={n} style={{ gap: th.space(1) }} testID={`ff-${n}`}>
@@ -168,7 +165,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
                   {/* read-only by a form rule: nothing inside takes a touch, and a change is dropped */}
                   <View aria-disabled={rule?.read_only || undefined} pointerEvents={rule?.read_only ? 'none' : 'auto'} testID={rule?.read_only ? `ff-read-only-${n}` : undefined}>
                     {typeof f === 'object' && f.picker ? (
-                      <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l) => set(v, { [n]: l ?? '' })} />
+                      <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
                     ) : (
                       <Input m={m} f={f} id={id} label={label} value={drawn[n]} err={errors[n]} zone={zone} locale={ctx.locale} set={(v) => set(v)} />
                     )}
