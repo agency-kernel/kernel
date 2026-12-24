@@ -36,6 +36,8 @@ const TENANT_READ_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_read_per_minute
 const TENANT_WRITE_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_write_per_minute");
 const TENANT_PREVIEW_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_preview_per_minute");
 const BODY_MAX_BYTES: ConfigKey = ConfigKey("edge.body_max_bytes");
+/// The largest file one upload may hold (ADR 031): the body limit of the upload route.
+const FILES_MAX_BYTES: ConfigKey = ConfigKey("files.max_bytes");
 const REFRESH_SECONDS: ConfigKey = ConfigKey("edge.limits_refresh_seconds");
 
 const SECONDS_PER_MINUTE: f64 = 60.0;
@@ -445,6 +447,17 @@ async fn admit(s: &Shared, req: Request) -> Result<Request, Refusal> {
                     ))))
                 })?
         }
+    };
+    // An upload takes the files limit instead (ADR 031 decision 3): the edge's stays for JSON bodies. A field's own
+    // `max_mb` only lowers it, checked by the kernel.
+    let body_max = match &caller {
+        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PUT => {
+            let v = settings::int(&s.kernel, c, FILES_MAX_BYTES)
+                .await
+                .map_err(|e| Box::new(problem(e)))?;
+            usize::try_from(v).unwrap_or(usize::MAX)
+        }
+        _ => body_max,
     };
     let declared = req
         .headers()

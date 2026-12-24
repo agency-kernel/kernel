@@ -60,8 +60,8 @@ mutations:
   - id: kgap-files-put-is-an-update
     rule: kgap-files-3-1
     file: crates/kernel/src/files/mod.rs
-    search: "        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;"
-    replace: "        let _ = (fields, port);"
+    search: "        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;\n        let files = self.internal(TABLE)?;"
+    replace: "        let _ = (fields, port);\n        let files = self.internal(TABLE)?;"
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
     fails_with: "ADR 031: a file written without edit"
@@ -102,3 +102,110 @@ mutations:
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
     fails_with: "replace"
+  # Direction controls kept in a display name: `report<U+202E>fdp.exe` shows as if it ended in `.pdf`.
+  - id: kgap-files-name-no-direction-controls
+    rule: kgap-files-4-1
+    file: crates/kernel/src/files/sniff.rs
+    search: "        .filter(|c| !c.is_control() && !bidi_control(*c))"
+    replace: "        .filter(|c| !c.is_control())"
+    run: cargo test -q -p kernel --lib files::sniff::tests::a_display_name_has_no_path_or_control_characters
+    fails_with: "ADR 031: a direction control kept in a display name"
+  # A get that reads the record with its view but not its field masks: an internal field's file reaches a reader
+  # without `view_internal`.
+  - id: kgap-files-get-reads-the-field-masked
+    rule: kgap-files-4-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        let rec = self.s_get(s, ctx, &at.entity, at.id).await?;\n        let meta = meta_of(&rec, at).ok_or(KernelError::NotFound)?;"
+    replace: "        let t = self.exposed(&at.entity)?;\n        let r = self.residual(s, ctx, t, \"view\")?;\n        let rows = s.tx.query(&crate::query::select_by_id(t, ctx.tenant, at.id.0, &r)?).await?;\n        let rec = rows.first().map(|row| crate::db::decode(t, row)).ok_or(KernelError::NotFound)??;\n        let meta = meta_of(&rec, at).ok_or(KernelError::NotFound)?;"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_read_and_deleted_through_its_records_access
+    fails_with: "ADR 031: the remote coordinator read a file the record's access hides"
+  # A delete that removes the bytes without the field's update: no `edit` needed, no trail, the metadata kept.
+  - id: kgap-files-delete-is-an-update
+    rule: kgap-files-4-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;\n        let del = Built {"
+    replace: "        let _ = (fields, port);\n        let del = Built {"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_read_and_deleted_through_its_records_access
+    fails_with: "ADR 031: a file deleted without edit"
+  # A delete that clears the field but keeps the bytes.
+  - id: kgap-files-delete-removes-the-bytes
+    rule: kgap-files-4-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        s.tx.write(&del, self.internal(TABLE)?).await?;"
+    replace: "        let _ = del;"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_read_and_deleted_through_its_records_access
+    fails_with: "ADR 031: a deleted file kept its bytes"
+  # A port's file write no longer leaves its digests in the trail: a deleted agreement leaves no trace of which file.
+  - id: kgap-files-trail-digests
+    rule: kgap-files-4-1
+    file: crates/kernel/src/records.rs
+    search: "            digests.as_ref(),"
+    replace: "            None,"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_read_and_deleted_through_its_records_access
+    fails_with: "ADR 031: a file's put, replace or delete left no digest in the trail"
+  - id: kgap-files-get-by-digest
+    rule: kgap-files-4-1
+    file: crates/kernel/src/files/mod.rs
+    search: "AND field = $4 AND sha256 = $5"
+    replace: "AND field = $4 AND (sha256 = $5 OR true)"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_read_and_deleted_through_its_records_access
+    fails_with: "ADR 031: a get returned bytes the field's digest does not name"
+  # The tenant's total no longer checked: a tenant stores without bound.
+  - id: kgap-files-tenant-total
+    rule: kgap-files-5-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        if used.saturating_add(meta.size) > tenant_max {"
+    replace: "        if used.saturating_add(meta.size) > i64::MAX {"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_tenants_files_stay_under_its_total
+    fails_with: "ADR 031: a put past the tenant's total was stored"
+  # No per-tenant lock: two puts at once both read the total before either wrote, and both pass.
+  - id: kgap-files-tenant-lock
+    rule: kgap-files-5-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        s.tx.query(&lock).await?;"
+    replace: "        let _ = lock;"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_tenants_files_stay_under_its_total
+    fails_with: "ADR 031: two puts at once both passed the tenant's total"
+  # An upload held to the JSON body limit: a file under files.max_bytes is refused.
+  - id: kgap-files-upload-limit
+    rule: kgap-files-6b-1
+    file: crates/server/src/edge.rs
+    search: "        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PUT => {"
+    replace: "        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PATCH => {"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files an_upload_takes_the_files_limit
+    fails_with: "ADR 031: an upload under files.max_bytes was held to edge.body_max_bytes"
+  # A download shown in the page: no attachment disposition.
+  - id: kgap-files-attachment
+    rule: kgap-files-6-1
+    file: crates/server/src/files.rs
+    search: "    let v = format!(\"attachment; filename="
+    replace: "    let v = format!(\"inline; filename="
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
+    fails_with: "ADR 031: a download was not an attachment"
+  # A download the browser may sniff.
+  - id: kgap-files-nosniff
+    rule: kgap-files-6-1
+    file: crates/server/src/files.rs
+    search: "        HeaderValue::from_static(\"nosniff\"),"
+    replace: "        HeaderValue::from_static(\"\"),"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
+    fails_with: "ADR 031: a download may be sniffed"
+  # A download under no CSP: a file opened anyway could run script in the platform's origin.
+  - id: kgap-files-csp
+    rule: kgap-files-6-1
+    file: crates/server/src/files.rs
+    search: "const CSP: &str = \"default-src 'none'; sandbox\";"
+    replace: "const CSP: &str = \"default-src *\";"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
+    fails_with: "ADR 031: a download had no sandboxing CSP"

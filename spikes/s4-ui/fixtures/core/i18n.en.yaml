@@ -430,3 +430,8 @@ weekly.remove: Remove
 weekly.selection: Selection
 weekly.title: Weekly times
 weekly.unbound: "Set {field} first: the times are kept per {field}."
+file.download: Download
+file.upload: Upload a file
+file.replace: Replace
+file.remove: Remove the file
+file.failed: "The file could not be sent or fetched: check the connection and try again"
