@@ -5875,6 +5875,65 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "entity: occurrence, by: id, on: occurrence_id, read: kernel, label:",
         "lookup occurrence_label: read: kernel needs every field of occurrence's display in its access.summary",
     );
+    // `shown_to`: the display only, to people the record itself names by a uuid that no reader has masked.
+    const OCCURRENCE: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const SHOWN: &str = "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor }],";
+    for (what, with, needle) in [
+        (
+            "a shown lookup naming a field",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor }], field: first_name,",
+            "shown_to shows the target's display only, never a field",
+        ),
+        (
+            "a lookup shown to a text",
+            "on: beneficiary_id, shown_to: [{ guardians_of: title, role: parent }],",
+            "shown_to title is not a person of occurrence (or it is internal)",
+        ),
+        (
+            "a lookup shown to a place",
+            "on: beneficiary_id, shown_to: [{ field: site_id, role: tutor }],",
+            "shown_to site_id is not a person of occurrence (or it is internal)",
+        ),
+        (
+            "a lookup shown to a role nobody holds",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: teacher }],",
+            "shown_to provider_id: no role teacher for it",
+        ),
+        (
+            "a lookup shown to the guardians a role without children has",
+            "on: beneficiary_id, shown_to: [{ guardians_of: beneficiary_id, role: tutor }],",
+            "shown_to beneficiary_id: no role tutor for it",
+        ),
+        (
+            "a lookup shown to a role alone",
+            "on: beneficiary_id, shown_to: [{ role: tutor }],",
+            "shown_to gives either field or guardians_of",
+        ),
+        (
+            "a lookup shown to everyone and to one",
+            "on: beneficiary_id, read: kernel, shown_to: [{ field: provider_id, role: tutor }],",
+            "read: kernel already shows it to every reader: no shown_to",
+        ),
+    ] {
+        let needle = format!("lookup beneficiary_label: {needle}");
+        refused_as(what, OCCURRENCE, SHOWN, with, &needle);
+    }
+    refused_as(
+        "a programme's name shown to a person",
+        OCCURRENCE,
+        "by: id, on: programme_id,",
+        "by: id, on: programme_id, shown_to: [{ field: provider_id, role: tutor }],",
+        "lookup programme_label: shown_to is for a person's name only",
+    );
+    // A section's author is masked from its reader: a name shown by it would tell them who wrote it.
+    refused_as(
+        "a lookup shown to a masked person",
+        "packs/tutoring/blueprints/report_section.yaml",
+        "\nread_model:\n",
+        "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
+         shown_to: [{ field: author_id, role: tutor }], label: field.report.author }\n",
+        "shown_to author_id is not a person of report_section (or it is internal)",
+    );
 }
 
 /// G-PCA-6: list labels name the items of a ref list (G79) of the record, never internal (the names would show what it

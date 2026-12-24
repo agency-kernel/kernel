@@ -391,6 +391,16 @@ pub struct LookupCol {
     pub list: bool,
     /// Read under the kernel's view of `table` (G-PCB-15: `read: kernel`), not the reader's: its display only.
     pub kernel: bool,
+    /// Who else reads the display of `table`, whatever their view of it.
+    pub shown_to: Vec<ShownCol>,
+}
+
+/// A reader a record names (`shown_to`): `column` holds them, or with `guardian` a child their `role` lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownCol {
+    pub column: &'static str,
+    pub role: String,
+    pub guardian: bool,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -1718,6 +1728,18 @@ impl Catalog {
                                 .unwrap_or(SqlType::Text),
                             list: false,
                             kernel: c.read == manifest::LookupRead::Kernel,
+                            shown_to: (c.shown_to.iter())
+                                .filter_map(|s| {
+                                    let guardian = s.guardians_of.is_some();
+                                    Some(ShownCol {
+                                        column: intern(
+                                            s.field.as_ref().or(s.guardians_of.as_ref())?,
+                                        ),
+                                        role: s.role.clone(),
+                                        guardian,
+                                    })
+                                })
+                                .collect(),
                         })
                     })
                     .chain(b.read_model.list_labels.iter().filter_map(|c| {
@@ -1730,6 +1752,7 @@ impl Catalog {
                             ty: SqlType::Jsonb,
                             list: true,
                             kernel: false,
+                            shown_to: vec![],
                         })
                     }))
                     .collect(),

@@ -40,6 +40,7 @@ mod role_children;
 mod role_scope;
 mod row_flags;
 mod settings;
+mod shown_names;
 mod signup;
 mod skewed_plan;
 mod targets;

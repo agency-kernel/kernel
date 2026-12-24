@@ -2233,18 +2233,52 @@ fn lookups(
             )));
         }
         // `read: kernel` (G-PCB-15): the display only, and only a display the target shows to its least reader
-        // (every placeholder in `access.summary`), so it never shows what a summary reader would not see.
-        if k.read == crate::model::LookupRead::Kernel {
+        // (every placeholder in `access.summary`), so it never shows what a summary reader would not see. The same for
+        // `shown_to`, whose readers are people the record names.
+        let wide = match (k.read, k.shown_to.as_slice()) {
+            (crate::model::LookupRead::Kernel, []) => Some("read: kernel"),
+            (crate::model::LookupRead::Kernel, _) => {
+                return Err(bad(
+                    "read: kernel already shows it to every reader: no shown_to",
+                ));
+            }
+            (_, []) => None,
+            (_, _) => Some("shown_to"),
+        };
+        for s in &k.shown_to {
+            let (who, roles) = match (&s.field, &s.guardians_of) {
+                (Some(f), None) => (f, crate::recipients::declared_roles(m)),
+                (None, Some(f)) => (f, crate::recipients::children_roles(m)),
+                _ => return Err(bad("shown_to gives either field or guardians_of")),
+            };
+            if !roles.contains(&s.role) {
+                return Err(bad(&format!("shown_to {who}: no role {} for it", s.role)));
+            }
+            // A person of the record: a field its access map reads as a user.
+            let user = |a: &AttrDecl| a.field == *who && a.ref_type.as_deref() == Some("User");
+            let person = b.access.iter().flat_map(|a| a.attrs.values()).any(user);
+            if internal(b, who) || !person {
+                return Err(bad(&format!(
+                    "shown_to {who} is not a person of {} (or it is internal)",
+                    b.entity
+                )));
+            }
+            let people = m.messaging.person_names.as_ref().map(|p| &p.entity);
+            if people != Some(&k.entity) {
+                return Err(bad("shown_to is for a person's name only"));
+            }
+        }
+        if let Some(how) = wide {
             let summary = x.access.as_ref().map(|a| &a.summary);
             let in_summary = |p: &str| summary.is_some_and(|s| s.iter().any(|f| f == p));
             if k.field.is_some() {
-                return Err(bad(
-                    "read: kernel shows the target's display only, never a field",
-                ));
+                return Err(bad(&format!(
+                    "{how} shows the target's display only, never a field"
+                )));
             }
             if let Some(p) = x.display_fields().into_iter().find(|p| !in_summary(p)) {
                 return Err(bad(&format!(
-                    "read: kernel needs every field of {}'s display in its access.summary ({p} is not)",
+                    "{how} needs every field of {}'s display in its access.summary ({p} is not)",
                     k.entity
                 )));
             }

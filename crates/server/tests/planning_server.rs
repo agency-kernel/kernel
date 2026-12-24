@@ -4296,7 +4296,8 @@ async fn participations_name_their_party_and_session() {
         "the provider names the pupil of the session they deliver: {theirs:?}"
     );
     // G3, G61: a session list names its provider, its pupil and its school, each under the reader's own view: the admin
-    // reads all three; the tutor, who may not read the pupil's directory record, reads no pupil name there.
+    // reads all three; the tutor, who may not read the pupil's directory record, reads the pupil's name because the
+    // session names them as its tutor (`shown_to`).
     let sessions = |tok: String| {
         let (w, id) = (&w, early["id"].clone());
         async move {
@@ -4328,8 +4329,8 @@ async fn participations_name_their_party_and_session() {
     let row = sessions(ttok.clone()).await;
     assert_eq!(
         row["beneficiary_label"],
-        J::Null,
-        "G3 the names read under the reader's own view: {row}"
+        json!("Bob Doe"),
+        "a session names its pupil to its tutor: {row}"
     );
     // G61 reads for whoever reads the session (k-session-site-label, `read: kernel`; before, under the reader's own
     // view, kd3-11): the tutor, with no reach into the org tree, reads the school's name; so does the coordinator.

@@ -481,6 +481,8 @@ pub(crate) struct Lookup<'a> {
     /// The value's type (`LookupCol::ty`): the field's own, or text for the display and an instant.
     pub ty: SqlType,
     pub view: Residual,
+    /// Shown whatever the view where one of these columns of the listed row holds one of its ids (`shown_to`).
+    pub named: Vec<(&'static str, Vec<Uuid>)>,
     /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
     pub list: bool,
 }
@@ -495,15 +497,24 @@ pub(crate) fn lookup_expr(
     if c.list {
         return list_labels_expr(c, outer, b);
     }
+    let cfg = |what: &str| KernelError::Config(format!("lookup {}: {what}", c.name));
     let access = match &(c.view) {
-        Residual::Never => return Ok(format!("NULL::{}", c.ty.sql())),
+        Residual::Never if c.named.is_empty() => return Ok(format!("NULL::{}", c.ty.sql())),
         Residual::Always => String::new(),
-        Residual::Conditional(r) => {
-            c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
-            format!(" AND ({})", render(r, b)?)
+        view => {
+            let mut any = vec![];
+            if let Residual::Conditional(r) = view {
+                c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
+                any.push(format!("({})", render(r, b)?));
+            }
+            for (col, ids) in &c.named {
+                let col = outer.column(col).ok_or_else(|| cfg(col))?.name;
+                let ids = b.bind(Param::UuidArray(ids.clone()));
+                any.push(format!("{}.{col} = ANY({ids})", outer.name));
+            }
+            format!(" AND ({})", any.join(" OR "))
         }
     };
-    let cfg = |what: &str| KernelError::Config(format!("lookup {}: {what}", c.name));
     let by = c.table.column(c.by).ok_or_else(|| cfg(c.by))?.name;
     let on = match c.on {
         None => outer.id_column,
@@ -1760,6 +1771,7 @@ mod full_rows_tests {
             field: Some(t.id_column),
             ty: SqlType::Text,
             view: Residual::Always,
+            named: vec![],
             list: false,
         };
         let sql = |masks: &[LabelMask]| {

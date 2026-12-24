@@ -98,9 +98,11 @@ read_model:
     # (its name, in its access.summary); no other field, no other unit.
     - { name: site_label, entity: org_unit, by: id, on: site_id, read: kernel, label: field.occurrence.site_label }
     # Who delivers it and for whom (G3): the provider's and the beneficiary's names, their directory records through
-    # their user id, each under the reader's own view of people (a reader who may not see one reads none).
-    - { name: provider_label, entity: individual, by: actor_id, on: provider_id, label: field.occurrence.provider_label }
-    - { name: beneficiary_label, entity: individual, by: actor_id, on: beneficiary_id, label: field.occurrence.beneficiary_label }
+    # their user id, each under the reader's own view of people. Its people also read each other's
+    # names (`shown_to`, ADR 004): the pupil and their guardians the tutor's, the tutor the pupil's; a substitute
+    # reads neither.
+    - { name: provider_label, entity: individual, by: actor_id, on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }], label: field.occurrence.provider_label }
+    - { name: beneficiary_label, entity: individual, by: actor_id, on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor }], label: field.occurrence.beneficiary_label }
   list_labels:
     - { name: level_labels, of: level_ids, label: field.occurrence.level_labels }
     - { name: subject_labels, of: subject_ids, label: field.occurrence.subject_labels }

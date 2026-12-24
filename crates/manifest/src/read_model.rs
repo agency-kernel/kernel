@@ -190,7 +190,24 @@ pub struct LookupDecl {
     /// only where every field of the display is in the target's `access.summary` (checked at load).
     #[serde(default)]
     pub read: LookupRead,
+    /// Who else reads the target's display, on the records that name them: narrower than `read: kernel`, with its
+    /// load checks. Everyone else keeps their own view of the target.
+    #[serde(default)]
+    pub shown_to: Vec<ShownTo>,
     pub label: String,
+}
+
+/// A reader the record itself names (see [`LookupDecl::shown_to`]), by a uuid field of it holding a user id: either
+/// `field` or `guardians_of`. Whoever may create such records is not one of them: they choose whom it names.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShownTo {
+    /// The person in the field.
+    pub field: Option<String>,
+    /// A guardian (legal authority, their memberships' `children`) of the person in the field.
+    pub guardians_of: Option<String>,
+    /// The role they hold, and for a guardian the role the child is listed under.
+    pub role: String,
 }
 
 /// See [`LookupDecl::read`].

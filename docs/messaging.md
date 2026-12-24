@@ -114,7 +114,8 @@ message still opens its record).
 `names` puts people's names in the text: `names: { tutor_name: provider_label }`, a text variable and a label of the
 step's record that holds a person's display (`person_names` in `messaging.yaml` says whose). The record is read as the
 person who gets the message, by the same read as the app's record screen, so a message never names someone that screen
-does not: the reader may view that person, or the label is declared `read: kernel`. Otherwise, and for someone with no
+does not: the reader may view that person, or the label is shown to them (`shown_to`: the people the
+record names; `read: kernel`: every reader). Otherwise, and for someone with no
 record, the text says the pack's `unknown` word in the reader's language. Names are read when the message is sent and
 again when the inbox shows it, never stored with the delivery, so a correction, an erasure or a lost right is followed.
 

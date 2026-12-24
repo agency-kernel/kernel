@@ -48,8 +48,8 @@ pub(super) struct Agency {
     net: Uuid,
     /// Two schools under `net`.
     pub(super) here: Uuid,
-    there: Uuid,
-    admin: ActorId,
+    pub(super) there: Uuid,
+    pub(super) admin: ActorId,
 }
 
 pub(super) struct W {
@@ -96,7 +96,7 @@ impl W {
         }
     }
 
-    async fn member(&self, a: &Agency, role: &str, seat: Uuid, scope: &[Uuid]) -> Uuid {
+    pub(super) async fn member(&self, a: &Agency, role: &str, seat: Uuid, scope: &[Uuid]) -> Uuid {
         let p = Uuid::new_v4();
         self.db
             .bootstrap_member(a.id, ActorId(p), seat, role, scope)

@@ -11,7 +11,7 @@ use kernel_api::{
 
 use crate::TenantTx;
 use crate::access::Residual;
-use crate::catalog::{SqlType, Table};
+use crate::catalog::{ShownCol, SqlType, Table};
 use crate::filter::{self, Filter, Term, TermOp};
 use crate::{Kernel, KernelError, db, query, text_of};
 
@@ -478,6 +478,30 @@ impl Kernel {
     }
 }
 
+impl Kernel {
+    /// The columns of `t` that name the reader for a lookup's `shown_to`, each with whom it must hold: the reader in the
+    /// role it asks for, or a child that role of theirs lists. None for whoever may create rows of `t`: they choose the
+    /// people on it, so they would read anyone's name by naming themselves beside them.
+    fn named(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        shown_to: &[ShownCol],
+    ) -> Result<Vec<(&'static str, Vec<uuid::Uuid>)>, KernelError> {
+        if shown_to.is_empty() || !matches!(self.residual(s, ctx, t, "create")?, Residual::Never) {
+            return Ok(vec![]);
+        }
+        let who = |c: &ShownCol| match c.guardian {
+            true => s.principal.children_of(&c.role).to_vec(),
+            false if s.principal.roles.contains(&c.role) => vec![ctx.actor.0],
+            false => vec![],
+        };
+        let all = shown_to.iter().map(|c| (c.column, who(c)));
+        Ok(all.filter(|(_, ids)| !ids.is_empty()).collect())
+    }
+}
+
 /// The audience terms (G108): `roles` empty or holding one of `roles` (only the declared options among them: a role
 /// the list does not name matches nothing more), and with `mode`, `mode` empty or that mode.
 fn audience_filter(
@@ -665,6 +689,10 @@ impl Kernel {
                 field: k.field,
                 ty: k.ty,
                 view,
+                named: match module_on {
+                    true => self.named(s, ctx, t, &k.shown_to)?,
+                    false => vec![],
+                },
                 list: k.list,
             });
         }

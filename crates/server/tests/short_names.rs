@@ -599,3 +599,45 @@ async fn an_import_stores_no_longer_name_anywhere() {
     }
     assert_eq!(send().await, job, "the same file again is the same job");
 }
+
+/// A session names its pupil to their tutor as the agency stores them (`shown_to`, ADR 004): whole with the setting
+/// off, short with it on. The tutor may not read the pupil's own record, so this label is all they see.
+#[tokio::test]
+async fn a_tutor_reads_their_pupil_s_name_as_it_is_stored() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (tenant, tutor) = (a.admin.tenant, ActorId(Uuid::new_v4()));
+    w.db.bootstrap_member(tenant, tutor, a.site, "tutor", &[])
+        .await;
+    let tok = w.s.auth.issue(tenant, tutor, 3600).unwrap();
+    for (day, modes, want) in [
+        ("08", json!([]), "Ada Durand"),
+        ("09", json!(REMOTE), "Ada Du"),
+    ] {
+        w.set(a, MODES, modes).await;
+        let (id, _) = w.pupil(a, "Ada", "Durand", REMOTE).await;
+        let pupil = Uuid::new_v4();
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{pupil}' WHERE id = '{id}'"
+        ))
+        .await;
+        let session = json!({ "site_id": a.site, "provider_id": tutor.0, "beneficiary_id": pupil, "title": "Maths",
+                              "starts_at": format!("2099-12-{day}T16:00:00Z"), "ends_at": format!("2099-12-{day}T17:00:00Z") });
+        let (st, j) = w
+            .call("POST", "/v1/occurrences", &a.coord, None, Some(session))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        let path = format!("/v1/records/occurrence/{}", j["id"].as_str().unwrap());
+        let (st, j) = w.call("GET", &path, &tok, None, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            j["beneficiary_label"],
+            json!(want),
+            "the tutor reads the name as stored"
+        );
+        let path = format!("/v1/records/individual/{id}");
+        let (st, _) = w.call("GET", &path, &tok, None, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "the pupil's own record opens");
+    }
+    w.db.drop_db().await;
+}
