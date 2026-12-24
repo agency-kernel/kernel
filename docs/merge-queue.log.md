@@ -572,3 +572,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 03:47 | `approved/boui/console-e2e/95fba2ed8011` | 1 | landed | in a batch of 7; main is now 76abd0cd5e4e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51498792181 |
 | 2026-12-24 03:47 | `approved/kmod/match-compat-accept/9ca4aa4898b1` | 1 | landed | in a batch of 7; main is now 76abd0cd5e4e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51498792181 |
 | 2026-12-24 03:47 | `approved/kmsg/recipients-5/40eeaaeb4e48` | 1 | landed | in a batch of 7; main is now 76abd0cd5e4e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51498792181 |
+| 2026-12-24 03:47 | `approved/krpt/report-asked/2b930c80d95e` | 1 | landed | in a batch of 7; main is now 76abd0cd5e4e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51498792181 |
