@@ -337,6 +337,10 @@ generic_api:
   - { method: POST, path: "/v1/records/{entity}/{id}/{command}", command: "{command}", entity: "{entity}", preview: true }
   # History of one record (its trail: action, actor, state change, inputs): the caller must see the record.
   - { method: GET, path: "/v1/history/{entity}/{id}", action: view, entity: "{entity}" }
+  # A file field's bytes (ADR 031): upload and delete are an edit of the record, download a view of it.
+  - { method: PUT, path: "/v1/files/{entity}/{id}/{field}", action: edit, entity: "{entity}" }
+  - { method: GET, path: "/v1/files/{entity}/{id}/{field}", action: view, entity: "{entity}" }
+  - { method: DELETE, path: "/v1/files/{entity}/{id}/{field}", action: edit, entity: "{entity}" }
   # Measures (ADR 025): figures over the entity's records, computed under the caller's own view of them.
   - { method: GET, path: "/v1/metrics/{entity}", action: view, entity: "{entity}" }
   - { method: GET, path: "/v1/metrics/{entity}/{id}", action: view, entity: "{entity}" }

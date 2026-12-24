@@ -435,3 +435,8 @@ weekly.remove: Retirer
 weekly.selection: Sélection
 weekly.title: Horaires de la semaine
 weekly.unbound: "Renseignez d’abord {field} : les horaires sont gardés par {field}."
+file.download: Télécharger
+file.upload: Envoyer un fichier
+file.replace: Remplacer
+file.remove: Retirer le fichier
+file.failed: "Le fichier n'a pas pu être envoyé ni reçu : vérifiez la connexion et réessayez"

@@ -15,6 +15,9 @@ export function formatOptions(doc: unknown, tones?: unknown, zone?: string): For
   return o;
 }
 
+// A file value's text (ADR 031), shared with the web renderer.
+import { fileText } from '@s4/runtime';
+
 /** The display text of a field's value: option labels (several, in the order chosen), the state's label for the
  *  status field, a decimal in its own digits, else the value in its format. */
 export function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string, o: FormatOptions = {}): string {
@@ -25,6 +28,8 @@ export function display(meta: EntityMeta | null, field: string, v: unknown, form
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
   // a decimal in its own digits, grouped in the locale (x-decimal-ui), unless a format is asked for
   if (f?.type === 'decimal' && !format) return decimalText(v, locale, decimalScale(f.rules)) ?? formatValue(v, format, locale, o);
+  // a file (ADR 031): its name and size, never its digest (the bytes come through the web client for now)
+  if (f?.type === 'file') return fileText(v, locale) ?? formatValue(null, format, locale, o);
   return formatValue(v, format, locale, o);
 }
 
