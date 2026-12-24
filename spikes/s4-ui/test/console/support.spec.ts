@@ -66,7 +66,7 @@ test('product build: the team comes from GET /v1/platform/operators, with the to
 test('product build: a refused token shows the error, never a list', async ({ page }) => {
   await page.route('**/v1/platform/operators*', (r) => r.fulfill({ status: 403, json: { reason: 'auth.forbidden' } }));
   await open(page, LIVE, at, 1280);
-  await expect(team(page).getByRole('alert')).toContainText('403');
+  await expect(team(page).getByRole('alert')).toHaveText("Your role can't see this.");
   await expect(team(page).locator('tbody tr')).toHaveCount(0);
 });
 

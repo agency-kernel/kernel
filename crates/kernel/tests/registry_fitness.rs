@@ -97,6 +97,14 @@ fn config_keys_are_declared_and_consumed() {
         .iter()
         .flat_map(|mt| mt.scoring.iter().map(|s| s.weight_key.as_str()))
         .collect();
+    // Named by a matcher's compatibility rule (`setting`), read by the matching module through `r.setting`.
+    let rule_keys: BTreeSet<&str> = m
+        .matching
+        .matchers
+        .iter()
+        .filter_map(|mt| mt.compatibility.as_ref())
+        .flat_map(|c| c.rules.iter().map(|r| r.setting.as_str()))
+        .collect();
     // Named by an input's `choices` (G66), read by the kernel's command path through `choices`.
     let choice_keys: BTreeSet<&str> = m
         .blueprints
@@ -135,11 +143,18 @@ fn config_keys_are_declared_and_consumed() {
             let via_timer = offset_keys.contains(k.key.as_str()) && src.contains("offset_key");
             let via_weight = weight_keys.contains(k.key.as_str()) && src.contains("weight_key");
             let via_choices = choice_keys.contains(k.key.as_str()) && src.contains("ch.setting");
+            let via_rule = rule_keys.contains(k.key.as_str()) && src.contains("r.setting");
             let via_stamp =
                 stamp_keys.contains(k.key.as_str()) && src.contains("&t.create_from_settings");
             let via_shorten = shorten_keys.contains(k.key.as_str()) && src.contains("&sh.values");
             assert!(
-                literal || via_timer || via_weight || via_choices || via_shorten || via_stamp,
+                literal
+                    || via_timer
+                    || via_weight
+                    || via_choices
+                    || via_rule
+                    || via_shorten
+                    || via_stamp,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

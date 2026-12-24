@@ -375,3 +375,32 @@ mutations:
     replace: "                let _ = tz;"
     run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
     fails_with: "an inbox message's instant reads the agency's wall time"
+  # kmob #147: a terms version without the text's address takes no consent, whatever client asks
+  - id: kmob-terms-url-refused
+    rule: kmob-13
+    file: crates/kernel/src/identity/signup.rs
+    search: "                    if self.terms_url_in(&s.tx, tenant).await?.is_none() {\n"
+    replace: "                    if false {\n"
+    run: cargo test -p kernel --all-features --lib an_agency_whose_terms_text_has_no_address
+    fails_with: "A VERSION WITHOUT AN ADDRESS TAKES NO CONSENT"
+  - id: kmob-terms-url-refused-server
+    rule: kmob-13
+    file: crates/kernel/src/identity/signup.rs
+    search: "                    if self.terms_url_in(&s.tx, tenant).await?.is_none() {\n"
+    replace: "                    if false {\n"
+    run: cargo test -p server --all-features --test signin the_sign_up_screen_reads_the_terms_version
+    fails_with: "AN OLD CLIENT FILES NO CONSENT TO AN UNPUBLISHED TEXT"
+  - id: kmob-terms-url-read
+    rule: kmob-13
+    file: crates/kernel/src/identity/signup.rs
+    search: "                        terms_url: self.terms_url_in(&s.tx, tenant).await?,\n"
+    replace: "                        terms_url: None,\n"
+    run: cargo test -p kernel --all-features --lib an_agency_whose_terms_text_has_no_address
+    fails_with: "THE SCREEN READS THE TERMS ADDRESS"
+  - id: kmob-terms-url-https
+    rule: kmob-13
+    file: crates/manifest/src/model/config.rs
+    search: "    let Some(rest) = s.strip_prefix(\"https://\") else {\n"
+    replace: "    let Some(rest) = s.split_once(\"://\").map(|(_, r)| r).or(Some(s)) else {\n"
+    run: cargo test -p manifest --all-features --lib an_https_url_key_takes
+    fails_with: "AN ADDRESS THAT IS NOT AN HTTPS LINK IS REFUSED"

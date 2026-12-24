@@ -568,6 +568,9 @@ fn check(man: &Manifest, m: &MatcherDecl) -> Result<(), String> {
     if let Some(h) = &m.holds {
         holds(man, m, h, c, p, o).map_err(|e| format!("holds: {e}"))?;
     }
+    if let Some(k) = &m.compatibility {
+        compatibility(man, m, k).map_err(|e| format!("compatibility: {e}"))?;
+    }
     if let Some(g) = &m.group {
         if !m
             .request
@@ -658,6 +661,79 @@ fn holds(
             return Err("the slot check has no constraint".into());
         }
         constraints(proposal, &slot.constraints, &m.slot_request())?;
+    }
+    Ok(())
+}
+
+/// Variables of compatibility rules: each side's person record.
+pub fn compat_env(man: &Manifest, m: &MatcherDecl) -> Env {
+    let mut e = Env::new();
+    if let (Some(h), Some(k)) = (&m.holds, &m.compatibility)
+        && let Some(b) = man.blueprint(&k.person.entity)
+    {
+        for s in &h.sides {
+            e.insert(s.name.clone(), cel::record_ty(&s.name, b));
+        }
+    }
+    e
+}
+
+/// `compatibility:` of a matcher: a declared principal, a person entity naming parties, the request field of every
+/// side but the searched one, and rules checked as booleans over the sides, each with a declared bool key.
+fn compatibility(
+    man: &Manifest,
+    m: &MatcherDecl,
+    k: &crate::model::CompatDecl,
+) -> Result<(), String> {
+    let h = m.holds.as_ref().ok_or("needs holds: (its sides)")?;
+    if man.principal(&k.principal).is_none() {
+        return Err(format!("{} is not a declared principal", k.principal));
+    }
+    party_field(blueprint(man, &k.person.entity)?, &k.person.party)?;
+    for s in &h.sides {
+        let searched = s.proposal == m.proposal.party;
+        match k.request.get(&s.name) {
+            None if searched => {}
+            Some(_) if searched => {
+                return Err(format!(
+                    "side {} is the one searched: no request field",
+                    s.name
+                ));
+            }
+            None => return Err(format!("side {} has no request field", s.name)),
+            Some(r)
+                if m.request
+                    .iter()
+                    .any(|d| d.name == *r && d.required && d.ty == FieldType::Uuid) => {}
+            Some(r) => return Err(format!("request.{r} is not a required uuid request field")),
+        }
+    }
+    if let Some(x) = k
+        .request
+        .keys()
+        .find(|x| !h.sides.iter().any(|s| s.name == **x))
+    {
+        return Err(format!("{x} is not a side"));
+    }
+    if k.rules.is_empty() {
+        return Err("no rule is declared".into());
+    }
+    let env = compat_env(man, m);
+    let mut names = std::collections::BTreeSet::new();
+    for r in &k.rules {
+        if !names.insert(r.name.as_str()) {
+            return Err(format!("rule {} is declared twice", r.name));
+        }
+        cel::check_bool(&r.when, &env).map_err(|e| format!("rule {}: {e}", r.name))?;
+        if !man
+            .key(&r.setting)
+            .is_some_and(|d| d.ty == crate::model::KeyType::Bool)
+        {
+            return Err(format!(
+                "rule {}: {} is not a declared bool key",
+                r.name, r.setting
+            ));
+        }
     }
     Ok(())
 }

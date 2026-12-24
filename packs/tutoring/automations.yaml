@@ -10,6 +10,8 @@ principals:
   - { id: planning, label: principal.planning }
   # Finishes what ending a pair starts (blueprints/engagement.yaml `cascades`).
   - { id: pair_end, label: principal.pair_end }
+  # The matching module reads both persons of a pair as itself for its compatibility rules (matching.yaml).
+  - { id: matching, label: principal.matching }
 automations:
   # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
   - id: session_reminder
@@ -356,6 +358,22 @@ automations:
     run_as: reminders
     trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent] } }
     when: "record.kind != 'joint' && !(has(event.from) && event.from in ['done', 'beneficiary_absent'])"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.report.write_now
+          purpose: session_updates
+          payload: { title: title }
+  # Asked when the report opens, whatever state opened it: once, however often the session is settled again, and never
+  # where none opens (a remote meeting).
+  - id: report_nudge
+    version: 4
+    label: automation.report_nudge
+    run_as: reminders
+    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }
+    when: "record.has_report == true"
     actions:
       - notify:
           id: tell_provider

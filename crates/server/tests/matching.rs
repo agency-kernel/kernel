@@ -35,6 +35,8 @@ struct W {
     id: BTreeMap<&'static str, Uuid>,
     st: String,
     st_group: String,
+    other_tenant: TenantId,
+    other_site: Uuid,
 }
 
 impl W {
@@ -251,6 +253,8 @@ async fn world() -> Option<W> {
         id,
         st: String::new(),
         st_group: String::new(),
+        other_tenant,
+        other_site,
     };
     w.st = w
         .create(
@@ -2014,4 +2018,392 @@ fn a_module_acts_only_as_a_declared_principal() {
             "an undeclared principal {undeclared:?} gets a context"
         );
     }
+}
+
+impl W {
+    /// A person record of `actor` (in the other tenant when `other`), linked as seed data: a party's person
+    /// record need not be a member here (the other tenant's is not).
+    async fn person(
+        &self,
+        other: bool,
+        actor: Uuid,
+        kind: &str,
+        gender: J,
+        level: J,
+        levels: J,
+    ) -> String {
+        let (who, site, t) = if other {
+            ("other", self.other_site, self.other_tenant)
+        } else {
+            ("manager", self.site_a, self.tenant)
+        };
+        let body = json!({ "site_id": site, "first_name": "Probe", "last_name": "Person", "kind": kind,
+            "gender": gender, "level_id": level, "level_ids": levels });
+        let id = self.create(who, "individual", body).await;
+        self.db
+            .exec(&format!(
+                "UPDATE individuals SET actor_id = '{actor}' WHERE tenant_id = '{}' AND id = '{id}'",
+                t.0
+            ))
+            .await;
+        id
+    }
+    async fn proposed(&self, who: &str, beneficiary: Uuid) -> Vec<String> {
+        self.proposed_in(who, beneficiary, "in_person").await
+    }
+    async fn proposed_in(&self, who: &str, beneficiary: Uuid, mode: &str) -> Vec<String> {
+        let (st, j) = self
+            .propose(who, self.request(self.site_a, beneficiary, mode))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        let text = j.to_string();
+        for leak in ["gender", "\"male\"", "level_id", "incompatible"] {
+            assert!(!text.contains(leak), "a proposal answer names {leak}: {j}");
+        }
+        parties(&j, "items", "provider_id")
+    }
+}
+
+/// k-match-compatibility: a male provider only for a male beneficiary (no recorded gender counts as not male), and
+/// a provider who lists levels only for a beneficiary at one of them (one with no level only to a provider who lists
+/// none). The persons are read as the matching principal, so a caller who cannot see gender gets the same list as
+/// a manager; another tenant's person with the same actor is never read; each rule is a setting; an accept checks
+/// the pair again.
+#[tokio::test]
+async fn pairs_follow_the_gender_and_level_rules() {
+    let Some(w) = world().await else { return };
+    let (l1, l2) = (
+        w.create(
+            "manager",
+            "ref_item",
+            json!({ "kind": "level", "code": "L1", "label": "Level 1" }),
+        )
+        .await,
+        w.create(
+            "manager",
+            "ref_item",
+            json!({ "kind": "level", "code": "L2", "label": "Level 2" }),
+        )
+        .await,
+    );
+    let (male, female, unknown, leveled) = (
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+    );
+    // `unknown` has no person record at all: it reads as one record of nulls, so it fits every rule here.
+    let (girl, boy, blank) = (w.id["child"], w.id["child_2"], w.id["child_3"]);
+    let n = J::Null;
+    for (other, actor, kind, gender, level, levels) in [
+        (false, male, "tutor", json!("male"), n.clone(), n.clone()),
+        (
+            false,
+            female,
+            "tutor",
+            json!("female"),
+            n.clone(),
+            n.clone(),
+        ),
+        (
+            false,
+            leveled,
+            "tutor",
+            json!("female"),
+            n.clone(),
+            json!([l1]),
+        ),
+        (
+            false,
+            girl,
+            "learner",
+            json!("female"),
+            json!(l2),
+            n.clone(),
+        ),
+        (false, boy, "learner", json!("male"), json!(l1), n.clone()),
+        (false, blank, "learner", n.clone(), n.clone(), n.clone()),
+        // Another tenant's person with the male provider's actor, recorded female: never read here.
+        (true, male, "tutor", json!("female"), n.clone(), n.clone()),
+    ] {
+        w.person(other, actor, kind, gender, level, levels).await;
+    }
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    let ids = |v: &[Uuid]| sorted(v.iter().map(Uuid::to_string).collect());
+    let girl_fits = ids(&[female, unknown]);
+    let for_girl = sorted(w.proposed("manager", girl).await);
+    // The persons are read (as the principal): a provider who lists only another level is kept out.
+    assert!(
+        !for_girl.contains(&leveled.to_string()),
+        "the persons were not read: a provider of another level offered"
+    );
+    assert_eq!(for_girl, girl_fits, "a girl at level 2");
+    assert_eq!(
+        sorted(w.proposed("manager", boy).await),
+        ids(&[male, female, unknown, leveled]),
+        "a boy at level 1"
+    );
+    assert_eq!(
+        sorted(w.proposed("manager", blank).await),
+        ids(&[female, unknown]),
+        "no gender, no level"
+    );
+    // A caller who may not read gender (a remote coordinator: no view_internal on persons) gets the manager's list.
+    let remote = sorted(w.proposed_in("remote", girl, "remote").await);
+    let manager = sorted(w.proposed_in("manager", girl, "remote").await);
+    assert_eq!(
+        (&remote, &remote),
+        (&manager, &girl_fits),
+        "a caller without view_internal"
+    );
+
+    // Each rule is a setting: off, it keeps no one out.
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+        .await;
+    let set = |key: &'static str, on: bool| {
+        let w = &w;
+        async move {
+            w.s.kernel
+                .set_tenant_setting(&RequestCtx::user(w.tenant, ActorId(admin)), key, json!(on))
+                .await
+                .unwrap();
+        }
+    };
+    set("matching.rule.gender", false).await;
+    assert_eq!(
+        sorted(w.proposed("manager", girl).await),
+        ids(&[male, female, unknown]),
+        "the gender rule off"
+    );
+    set("matching.rule.level", false).await;
+    assert_eq!(
+        sorted(w.proposed("manager", girl).await),
+        ids(&[male, female, unknown, leveled]),
+        "both rules off"
+    );
+
+    // An accept checks the pair again: a proposal made while the rule was off is refused once it is on.
+    let (st, j) = w
+        .propose("manager", w.request(w.site_a, girl, "in_person"))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let offer = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["provider_id"] == json!(male.to_string()))
+        .map(|p| p["id"].as_str().unwrap().to_string())
+        .expect("the male provider proposed with the rule off");
+    set("matching.rule.gender", true).await;
+    let (st, j) = w.agree("manager", &offer).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("matching.incompatible")),
+        "an accept that breaks the gender rule: {j}"
+    );
+    assert!(
+        !j.to_string().contains("gender"),
+        "the refusal names the rule: {j}"
+    );
+    assert_eq!(
+        (w.pairs_of(male).await, w.remaining(male).await),
+        (0, 3),
+        "a refused accept wrote something"
+    );
+    // The same accept of a pair that fits goes through.
+    let fine = j_offer(&w, girl, female).await;
+    let (st, j) = w.agree("manager", &fine).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    // A party with two person records (one actor, two persons): every record must fit, whatever the row order.
+    // The second record sorts last by id, so a read that judged only the first one found would keep her.
+    let second = w
+        .person(false, female, "tutor", json!("male"), n.clone(), n.clone())
+        .await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET id = 'ffffffff-ffff-4fff-bfff-ffffffffffff' WHERE id = '{second}'"
+    ))
+    .await;
+    assert_eq!(
+        sorted(w.proposed("manager", girl).await),
+        ids(&[unknown, leveled]),
+        "a party with two person records, one of them unfit"
+    );
+}
+
+/// A proposal of `beneficiary` with `provider`, made by the manager (the provider named in the form).
+async fn j_offer(w: &W, beneficiary: Uuid, provider: Uuid) -> String {
+    let mut body = w.request(w.site_a, beneficiary, "in_person");
+    body["matcher"] = json!(MATCHER);
+    body["provider_id"] = json!(provider);
+    let (st, j) = w
+        .call("POST", "/v1/matching/proposals", "manager", Some(body))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    j["items"][0]["id"].as_str().unwrap().to_string()
+}
+
+/// The candidates for `beneficiary` as `who` reads them (`/v1/matching/candidates`, which writes nothing), sorted.
+async fn candidates_for(w: &W, who: &str, beneficiary: Uuid) -> Vec<String> {
+    let mut body = w.request(w.site_a, beneficiary, "in_person");
+    body["matcher"] = json!(MATCHER);
+    let (st, j) = w
+        .call("POST", "/v1/matching/candidates", who, Some(body))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let mut c = parties(&j, "candidates", "party");
+    c.sort();
+    c
+}
+
+/// A pupil the caller cannot see is judged as one with no person record: the rules never tell its gender or level
+/// to a caller who gets 404 on the record (review of k-match-compatibility 1b, MUST 1).
+#[tokio::test]
+async fn the_rules_tell_nothing_of_a_pupil_the_caller_cannot_see() {
+    let Some(w) = world().await else { return };
+    let l1 = w
+        .create(
+            "manager",
+            "ref_item",
+            json!({ "kind": "level", "code": "L1", "label": "Level 1" }),
+        )
+        .await;
+    let (male, female, leveled) = (
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+    );
+    let n = J::Null;
+    w.person(false, male, "tutor", json!("male"), n.clone(), n.clone())
+        .await;
+    w.person(
+        false,
+        female,
+        "tutor",
+        json!("female"),
+        n.clone(),
+        n.clone(),
+    )
+    .await;
+    w.person(
+        false,
+        leveled,
+        "tutor",
+        json!("female"),
+        n.clone(),
+        json!([l1]),
+    )
+    .await;
+    // Two pupils of site B, which site A's coordinator does not see.
+    let (girl, boy) = (Uuid::new_v4(), Uuid::new_v4());
+    for (actor, gender) in [(girl, "female"), (boy, "male")] {
+        let body = json!({ "site_id": w.site_b, "first_name": "Probe", "last_name": "Pupil", "kind": "learner",
+            "gender": gender, "level_id": l1 });
+        let id = w.create("manager", "individual", body).await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{actor}' WHERE tenant_id = '{}' AND id = '{id}'",
+            w.tenant.0
+        ))
+        .await;
+        let (st, _) = w
+            .call(
+                "GET",
+                &format!("/v1/records/individual/{id}"),
+                "coord_a",
+                None,
+            )
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "the coordinator sees a site B pupil"
+        );
+    }
+    let ids = |v: &[Uuid]| {
+        let mut v: Vec<String> = v.iter().map(Uuid::to_string).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        (
+            candidates_for(&w, "manager", girl).await,
+            candidates_for(&w, "manager", boy).await
+        ),
+        (ids(&[female, leveled]), ids(&[male, female, leveled])),
+        "the manager, who sees both pupils"
+    );
+    assert_eq!(
+        (
+            candidates_for(&w, "coord_a", girl).await,
+            candidates_for(&w, "coord_a", boy).await
+        ),
+        (ids(&[female]), ids(&[female])),
+        "a pupil the caller cannot see is judged as unknown"
+    );
+}
+
+/// A group is checked for every member, whatever their order, in the draft and in the confirm (review of
+/// k-match-compatibility 1b, MUST 2).
+#[tokio::test]
+async fn a_group_follows_the_rules_for_every_member() {
+    let Some(w) = world().await else { return };
+    let (male, female) = (
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+    );
+    let (girl, boy) = (w.id["child"], w.id["child_2"]);
+    let n = J::Null;
+    for (actor, kind, gender) in [
+        (male, "tutor", "male"),
+        (female, "tutor", "female"),
+        (girl, "learner", "female"),
+        (boy, "learner", "male"),
+    ] {
+        w.person(false, actor, kind, json!(gender), n.clone(), n.clone())
+            .await;
+    }
+    let mut req = w.request(w.site_a, Uuid::nil(), "in_person");
+    req.as_object_mut().unwrap().remove("beneficiary_id");
+    req["service_type_id"] = json!(w.st_group);
+    let call = |path: &'static str, members: [Uuid; 2], party: Option<Uuid>| {
+        let (w, req) = (&w, req.clone());
+        async move {
+            let mut body = json!({ "matcher": MATCHER, "request": req, "members": members });
+            if let Some(p) = party {
+                body["party"] = json!(p);
+            }
+            w.call("POST", path, "manager", Some(body)).await
+        }
+    };
+    for members in [[girl, boy], [boy, girl]] {
+        let (st, j) = call("/v1/matching/group-drafts", members, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            parties(&j, "candidates", "party"),
+            vec![female.to_string()],
+            "a group draft, members in either order: {members:?}"
+        );
+        let (st, j) = call("/v1/matching/group-drafts/confirm", members, Some(male)).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::CONFLICT, &json!("matching.not_a_candidate")),
+            "a group confirm that pairs a member against the rule: {members:?} {j}"
+        );
+    }
+    assert_eq!(
+        w.pairs_of(male).await,
+        0,
+        "a refused group confirm wrote a pair"
+    );
+    let (st, j) = call(
+        "/v1/matching/group-drafts/confirm",
+        [boy, girl],
+        Some(female),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "a group that fits: {j}");
 }

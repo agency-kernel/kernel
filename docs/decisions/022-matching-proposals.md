@@ -55,6 +55,43 @@ the Cedar filter), measured in slice work.
   written. Unlike the status, it counts every live pair of the tenant, read as the flow principal (the pack's
   `system-flow-read-engagement`, view on pairs only): a pupil is matched once, whoever can see the first pair. Two
   concurrent accepts for the same beneficiary are not serialised (no row to lock): see lessons kmod-bundle-1.
+- Compatibility rules (22 Dec, `compatibility:` of a matcher; amendment 4, k-match-compatibility): who may be paired
+  with whom, whoever asks. Each rule is CEL over one variable per side of `holds:` (that side's person record) and
+  has a bool registry key (`matching.rule.*`, on by default), so a pack or tenant turns it off. The tutoring pack
+  declares a gender rule (a male provider only for a male beneficiary; no recorded gender counts as not male) and a
+  level rule (a provider who lists levels takes only those; a beneficiary with no level goes to one who lists none).
+  - **Read as a declared principal.** A rule reads fields the caller may not see (gender is internal), so the person
+    records are read as the matcher's `principal` (declared in `automations.yaml`, role `system_<id>`, through
+    `Manifest::principal_ctx`), whose one policy file grants view and view_internal on persons of the tenant only.
+    The caller gets the parties that fit and nothing else: no field, no rule name, one refusal for every rule
+    (`matching.incompatible`). A caller who cannot read gender gets the same list as one who can.
+  - **Over a set the caller already reached.** The rules narrow the parties of the candidate query after its ledger
+    list (one typed list of their persons by party, `party in [...]`) and before the windows, so the result is what
+    a SQL filter on that set would give, and a rule never reaches a party the caller's own lists did not. This is
+    the one in-memory step of the candidate query: the persons are not joined to ledgers in SQL, and the rules use
+    CEL the typed filter cannot express (list membership of a scalar, "no value"). The candidate cap and
+    `truncated` are unchanged.
+  - **Which record a rule reads.** A party is an actor; `actor_id` is not unique on persons, so one actor can have
+    two (a provider who is also a parent). Every record of a party is judged, and the pair fits only when every
+    combination fits, so the answer never depends on row order. A party with no person record reads as one record
+    of nulls: it fits a rule that treats an unknown value as allowed (a provider with no gender, no levels) and fails
+    one that needs a value (a beneficiary with no level for a provider who lists levels). The persons are read in
+    one list of at most two records a party; a full page is refused rather than judged on part of the records.
+  - **What the answer still tells.** The rules are about hidden fields, so their effect is visible: a caller
+    without `view_internal` who sees every male provider missing from a pupil's list, or an accept of a known male
+    provider refused, learns that the pupil is not recorded as male (and the like for levels). ADR 004 counts such a
+    refusal as telling the hidden value. Here it is the price of the rule itself, and no form of the rule hides it;
+    the rule is a setting a tenant can turn off. Accepting this is the owner's decision, asked with this branch.
+  - **Only what the caller may know.** The searched side's parties come from the caller's own ledger list. The
+    fixed parties come from the request body, so they are first listed as the caller: one the caller does not see
+    is judged as a party with no person record. Asking about a pupil the caller gets 404 on tells nothing of its
+    gender or level. A group is checked for every member (the draft and the confirm), whatever the order of the
+    list. The persons are read below `kernel.list_limit_max`, so a clamped read cannot pass for a whole one.
+  - An accept checks the proposal's pair again before anything is written, so a proposal made while a rule was off,
+    or before a person's record changed, is refused once the pair breaks a rule that is on.
+  - Not yet: the counterparts direction (pupils for a provider's slot names no provider today), the
+    subject-kind table and a pair made by hand on the generic edge (refused by default, warn only if the platform
+    allows): next branches of the same row.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation).
 - Ending a pair gives the provider's place back (22 Dec 2026, planning T7): a cascade of `end_pair` runs the ledger's

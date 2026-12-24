@@ -12,9 +12,12 @@
 //! - Terms consent: the requester names the terms version they accepted (`terms_version`); it must be the agency's
 //!   current one (config `identity.terms_version`), else `identity.signup_terms_outdated`, and the kernel stamps
 //!   `terms_accepted_at`. An agency with no terms version takes no requests (`identity.not_member`): a request is never
-//!   filed without a consent to a known text. The consent is never updatable.
+//!   filed without a consent to a known text. One with a version but no address of its text (`identity.terms_url`)
+//!   takes none either (`identity.signup_terms_unpublished`, kmob #147): the person must be able to read what they
+//!   accept, and an old client that shows no link cannot get round it. The consent is never updatable.
 //! - [`Kernel::signup_status`] answers the screen a requester sees before and after asking (k-signup-screen): the
-//!   agency's current terms version and the subject's own open request, if any. It closes exactly like a request
+//!   agency's current terms version, the address of its text (none when unpublished: the form then says sign-up is not
+//!   open yet and posts nothing) and the subject's own open request, if any. It closes exactly like a request
 //!   (`identity.not_member` for an agency that does not exist, takes no sign-ups, has no single top unit or no terms
 //!   version; `identity.already_linked` for a subject linked there) and says nothing else about the agency.
 //! - [`Kernel::accept_signup`] runs the table's one module-only command as the caller (their access rules, the
@@ -54,6 +57,8 @@ const KERNEL_SET: [&str; 6] = [
 const TERMS: &str = "terms_version";
 /// The agency's current terms version (registry: text, empty by default; no version = no requests).
 pub(crate) const TERMS_VERSION: ConfigKey = ConfigKey("identity.terms_version");
+/// The address of the agency's terms text (registry: https_url, tenant only, empty by default; none = no requests).
+pub(crate) const TERMS_URL: ConfigKey = ConfigKey("identity.terms_url");
 /// Whether an agency takes sign-ups (registry: bool, off by default; pack and tenant may turn it on).
 pub(crate) const SELF_SIGNUP: ConfigKey = ConfigKey("identity.self_signup");
 /// The agency's top org units: those with no ancestor but themself in the closure (one only takes requests).
@@ -65,6 +70,8 @@ pub(crate) const TOP_UNITS: &str = "SELECT descendant FROM org_closure WHERE ten
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignupStatus {
     pub terms_version: String,
+    /// The terms text's address; `None` while the agency has published none (no request is taken then).
+    pub terms_url: Option<String>,
     pub open_request: Option<Uuid>,
 }
 
@@ -190,6 +197,9 @@ impl Kernel {
                 async {
                     let (top, terms) = self.takes_signups(&s.tx, tenant).await?;
                     let terms = terms.as_str();
+                    if self.terms_url_in(&s.tx, tenant).await?.is_none() {
+                        return Err(refusal("identity.signup_terms_unpublished"));
+                    }
                     if !matches!(inputs.get(TERMS), Some(Value::Text(v)) if v.trim() == terms) {
                         return Err(refusal("identity.signup_terms_outdated"));
                     }
@@ -293,6 +303,7 @@ impl Kernel {
                     };
                     Ok(SignupStatus {
                         terms_version: version.to_string(),
+                        terms_url: self.terms_url_in(&s.tx, tenant).await?,
                         open_request: open,
                     })
                 }
@@ -304,6 +315,19 @@ impl Kernel {
             Err(KernelError::UnknownTenant) => Err(closed()),
             r => r,
         }
+    }
+
+    /// The address of the agency's terms text, `None` when empty (the registry checks its shape when it is set).
+    async fn terms_url_in(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: TenantId,
+    ) -> Result<Option<String>, KernelError> {
+        let v = self.setting_in(tx, tenant, TERMS_URL).await?;
+        Ok(v.as_str()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string))
     }
 
     /// Accepts a pending sign-up request as `ctx` and links its requester to `actor`; returns that person.

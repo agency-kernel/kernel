@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0056_option_lists.sql
+-- Newest migration when written: 0058_participations_party.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -484,6 +484,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   absence_reason text CHECK (absence_reason IN ('illness', 'family', 'technical', 'forgot', 'other')),
   justified_at timestamptz,
   rejustify_allowed boolean NOT NULL DEFAULT false,
+  has_report boolean,
   theme_label text,
   event_type_label text,
   activity_label text,
@@ -543,6 +544,7 @@ DO $$ BEGIN
   END LOOP;
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS part_occurrence_party ON participations (tenant_id, occurrence_id, party_id);
+CREATE INDEX IF NOT EXISTS part_party ON participations (tenant_id, party_id);
 SELECT kernel_protect('participations');
 
 CREATE TABLE IF NOT EXISTS reports (
@@ -1446,6 +1448,7 @@ BEGIN
     PERFORM kernel_protect(format('%I.participations', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS part_occurrence_party ON %I.participations (tenant_id, occurrence_id, party_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS part_party ON %I.participations (tenant_id, party_id)', s);
   IF to_regclass(format('%I.reports', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.reports (LIKE public.reports INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.reports ADD PRIMARY KEY (tenant_id, id)', s);

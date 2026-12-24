@@ -11,6 +11,8 @@ use kernel_api::{
 };
 
 pub const ENTITY: &str = "reports";
+/// The occurrence's field that says its report was opened.
+const OPENED: &str = "has_report";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
@@ -45,13 +47,15 @@ impl Report {
 /// The draft report of an occurrence, authored by its provider. One per occurrence (unique): a second draft is
 /// a no-op. An occurrence may be settled again (a late attendance), so the report is looked for first: the unique
 /// index's refusal would undo the whole unit of work, the new state with it. The caller has just written the
-/// occurrence, which orders two settlements of one.
+/// occurrence, which orders two settlements of one. The occurrence says that it has a report ([`OPENED`]), in the same
+/// unit of work: whoever asks for a report looks there.
 pub async fn draft<R: Records>(
     records: &R,
     ctx: &RequestCtx,
     occurrence: &Record,
 ) -> PortResult<()> {
-    let id = Value::Uuid(read::uuid(occurrence, "id")?);
+    let session = RecordId(read::uuid(occurrence, "id")?);
+    let id = Value::Uuid(session.0);
     let q = ListQuery::default()
         .filter("occurrence_id", Op::Eq, id.clone())
         .limit(1);
@@ -79,10 +83,17 @@ pub async fn draft<R: Records>(
         ),
     ]);
     match records.create(ctx, ENTITY, r).await {
-        Ok(_) => Ok(()),
-        Err(PortError::Refused(r)) if r.code == "record.duplicate" => Ok(()),
-        Err(e) => Err(e),
+        Ok(_) => {}
+        Err(PortError::Refused(r)) if r.code == "record.duplicate" => {}
+        Err(e) => return Err(e),
     }
+    let version = Value::Int(read::int(occurrence, manifest::VERSION)?);
+    let set = Record::from([
+        (OPENED.to_string(), Value::Bool(true)),
+        (manifest::VERSION.to_string(), version),
+    ]);
+    records.update(ctx, crate::ENTITY, session, set).await?;
+    Ok(())
 }
 
 pub struct Reports<R> {

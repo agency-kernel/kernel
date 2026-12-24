@@ -12,6 +12,8 @@ pub enum KeyType {
     TimeZone,
     /// A wall-clock time `HH:MM`.
     TimeOfDay,
+    /// An absolute `https://` address with a host, or empty (none): a link people follow, never another scheme.
+    HttpsUrl,
     /// A set of module ids: the modules switched on. Besides its shape, a value must resolve (every module
     /// declared, its dependencies on, versions in range, no cycle) when it is loaded or published.
     ModuleSet,
@@ -36,6 +38,7 @@ impl KeyType {
             KeyType::TextList => "text_list",
             KeyType::TimeZone => "time_zone",
             KeyType::TimeOfDay => "time_of_day",
+            KeyType::HttpsUrl => "https_url",
             KeyType::ModuleSet => "module_set",
             KeyType::FlowSet => "flow_set",
             KeyType::DateList => "date_list",
@@ -149,6 +152,7 @@ impl KeyDecl {
             KeyType::TimeOfDay => v
                 .as_str()
                 .is_some_and(|s| chrono::NaiveTime::parse_from_str(s, "%H:%M").is_ok()),
+            KeyType::HttpsUrl => v.as_str().is_some_and(|s| s.is_empty() || https_url(s)),
             KeyType::DateList => v.as_array().is_some_and(|a| {
                 self.max
                     .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
@@ -206,4 +210,30 @@ impl ReasonDecl {
     pub fn label(&self) -> String {
         format!("reason.{}", self.code)
     }
+}
+
+/// `https://host[/rest]`: a host of dot-separated labels, each of letters, digits and dashes that starts and ends with a
+/// letter or digit (an optional port), then nothing or a path, with no space, control character, quote or angle bracket
+/// anywhere and at most 2000 bytes.
+fn https_url(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("https://") else {
+        return false;
+    };
+    let (host, _) = rest.split_once(['/', '?', '#']).unwrap_or((rest, ""));
+    let host = host.split_once(':').map_or(host, |(h, p)| {
+        if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) {
+            h
+        } else {
+            ""
+        }
+    });
+    s.len() <= 2000
+        && host.split('.').all(|l| {
+            l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && l.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && l.ends_with(|c: char| c.is_ascii_alphanumeric())
+        })
+        && !s
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '<' | '>' | '\\'))
 }

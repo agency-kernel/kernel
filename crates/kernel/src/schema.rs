@@ -183,7 +183,8 @@ pub fn cedar_schema(c: &Catalog) -> String {
          };\n\
          entity User in [Role] {\n\
          \x20 tenant: Tenant,\n\
-         };\n",
+         };\n\
+         entity People in [User];    // who other rows put on a record (an attribute declared `through`)\n",
     );
     let mut types = vec![];
     for t in c.tables().filter(|t| t.exposed) {

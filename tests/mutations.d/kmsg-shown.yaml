@@ -1,0 +1,57 @@
+# Mutation checks of lane K-MSG: names shown to the people a record names (`shown_to`, ADR 004). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  # Shown to every reader of the record: a substitute and a referent read the names.
+  - id: kmsg-shown-to-named-only
+    rule: kmsg-shown-1
+    file: crates/kernel/src/query.rs
+    search: "any.push(format!(\"{}.{col} = ANY({ids})\", outer.name));"
+    replace: "any.push(format!(\"({}.{col} = ANY({ids}) OR TRUE)\", outer.name));"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::a_record_names_its_people_to_each_other_and_to_nobody_else
+    fails_with: "a substitute on occurrences"
+    needs: [db]
+
+  - id: kmsg-shown-guardian
+    rule: kmsg-shown-1
+    file: crates/kernel/src/browse.rs
+    search: "true => s.principal.children_of(&c.role).to_vec(),"
+    replace: "true => vec![ctx.actor.0],"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::a_record_names_its_people_to_each_other_and_to_nobody_else
+    fails_with: "their guardian on occurrences"
+    needs: [db]
+
+  - id: kmsg-shown-internal-key
+    rule: kmsg-shown-2
+    file: crates/manifest/src/validate.rs
+    search: "if internal(b, who) || !person {"
+    replace: "if !person {"
+    run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup shown to a masked person"
+
+  - id: kmsg-shown-person-key
+    rule: kmsg-shown-2
+    file: crates/manifest/src/validate.rs
+    search: "if internal(b, who) || !person {"
+    replace: "if internal(b, who) {"
+    run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup shown to a text"
+
+  # Whoever creates sessions picks the people on them: naming themselves must not show them a name.
+  - id: kmsg-shown-not-to-creators
+    rule: kmsg-shown-3
+    file: crates/kernel/src/browse.rs
+    search: "if shown_to.is_empty() || !matches!(self.residual(s, ctx, t, \"create\")?, Residual::Never) {"
+    replace: "if shown_to.is_empty() {"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::naming_oneself_on_a_record_shows_no_name
+    fails_with: "a coordinator who is also a tutor on"
+    needs: [db]
+
+  - id: kmsg-shown-in-role
+    rule: kmsg-shown-3
+    file: crates/kernel/src/browse.rs
+    search: "false if s.principal.roles.contains(&c.role) => vec![ctx.actor.0],"
+    replace: "false if true => vec![ctx.actor.0],"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::naming_oneself_on_a_record_shows_no_name
+    fails_with: "a referent named as the tutor on"
+    needs: [db]

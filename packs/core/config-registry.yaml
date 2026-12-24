@@ -446,6 +446,13 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.code_sends_per_hour
+  - key: identity.terms_url
+    owner: kernel
+    type: https_url
+    default: ""
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.identity.terms_url
   - key: identity.jwks_max_bytes
     owner: server
     type: int
@@ -651,7 +658,7 @@ keys:
     min: 1
     max: 1000
     scopes: [platform]
-    consumers: [kernel]
+    consumers: [kernel, mod-matching]
     label: config.kernel.list_limit_max
   - key: kernel.memberships_read_max
     owner: kernel
@@ -1098,6 +1105,22 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-matching]
     label: config.matching.weight.snug_window
+  # Compatibility rules of the tutoring matcher (packs/tutoring/matching.yaml `compatibility.rules`): on, a pair
+  # that breaks the rule is never proposed nor accepted.
+  - key: matching.rule.gender
+    owner: mod-matching
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.rule.gender
+  - key: matching.rule.level
+    owner: mod-matching
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.rule.level
   # Flows (automation ids) whose due runs wait, held, until taken off the list; resuming runs them, late, once
   # (ADR 008, GC3). Additive: a tenant can pause more flows than the platform, never resume one the platform paused.
   - key: automations.paused

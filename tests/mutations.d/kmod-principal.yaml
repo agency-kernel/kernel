@@ -9,3 +9,71 @@ mutations:
     replace: "        Some(kernel_api::RequestCtx::principal(tenant, PrincipalDecl { id: id.into(), label: String::new() }.actor()))\n"
     run: cargo test -p server --all-features --test matching a_module_acts_only_as_a_declared_principal
     fails_with: "an undeclared principal"
+
+  # The matcher's compatibility rules (lessons kmod-match-compatibility-*): a pair that breaks a rule is never
+  # proposed nor accepted, whoever asks.
+  - id: match-gender-rule-dropped
+    rule: kmod-match-compatibility-1
+    file: packs/tutoring/matching.yaml
+    search: "when: \"provider.gender != 'male' || beneficiary.gender == 'male'\""
+    replace: "when: \"true\""
+    run: cargo test -p server --all-features --test matching pairs_follow_the_gender_and_level_rules
+    needs: [db]
+    fails_with: "a girl at level 2"
+
+  - id: match-persons-read-as-the-caller
+    rule: kmod-match-compatibility-1
+    file: crates/mod-matching/src/compat.rs
+    search: "                &as_principal,\n"
+    replace: "                ctx,\n"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_gender_and_level_rules
+    needs: [db]
+    fails_with: "a caller without view_internal"
+
+  - id: match-principal-policy-dropped
+    rule: kmod-match-compatibility-1
+    file: packs/tutoring/access/policies.d/matching-compatibility.cedar
+    search: "permit (principal in Role::\"system_matching\","
+    replace: "forbid (principal in Role::\"system_matching\","
+    run: cargo test -p server --all-features --test matching pairs_follow_the_gender_and_level_rules
+    needs: [db]
+    fails_with: "the persons were not read"
+
+  - id: match-accept-recheck-dropped
+    rule: kmod-match-compatibility-1
+    file: crates/mod-matching/src/lib.rs
+    search: "        self.check_compatible(ctx, m, &p).await?;\n"
+    replace: "        let _ = (ctx, &p);\n"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_gender_and_level_rules
+    needs: [db]
+    fails_with: "an accept that breaks the gender rule"
+
+  # A party with two person records is judged on every one of them, not on the first one found.
+  - id: match-every-person-record
+    rule: kmod-match-compatibility-1
+    file: crates/mod-matching/src/compat.rs
+    search: "            for rec in &persons[&c] {\n"
+    replace: "            for rec in persons[&c].iter().take(1) {\n"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_gender_and_level_rules
+    needs: [db]
+    fails_with: "a party with two person records"
+
+  # A pupil the caller cannot see is judged as one with no person record (review of 1b, MUST 1).
+  - id: match-unseen-pupil-unknown
+    rule: kmod-match-compatibility-4
+    file: crates/mod-matching/src/compat.rs
+    search: "        for p in fixed_parties.iter().filter(|p| !seen.contains(p)) {\n"
+    replace: "        for p in fixed_parties.iter().filter(|_| false) {\n"
+    run: cargo test -p server --all-features --test matching the_rules_tell_nothing_of_a_pupil_the_caller_cannot_see
+    needs: [db]
+    fails_with: "a pupil the caller cannot see is judged as unknown"
+
+  # A group is checked for every member, not only the one put in the request (review of 1b, MUST 2).
+  - id: match-group-every-member
+    rule: kmod-match-compatibility-5
+    file: crates/mod-matching/src/compat.rs
+    search: "                if !members.is_empty() && member == Some(f.as_str()) {\n"
+    replace: "                if false && member == Some(f.as_str()) {\n"
+    run: cargo test -p server --all-features --test matching a_group_follows_the_rules_for_every_member
+    needs: [db]
+    fails_with: "a group draft, members in either order"

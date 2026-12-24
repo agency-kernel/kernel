@@ -906,6 +906,7 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_beneficiary",
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
+            "automation.report_nudge/v4.tell_provider",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2293,6 +2294,51 @@ fn date_list_keys_are_bounded_and_union_needs_a_unit_list() {
     assert!(!k.accepts(&serde_json::json!(many)), "more than max dates");
 }
 
+/// kmob #147: the terms text's address is an absolute https link with a host, or none; no other scheme or shape.
+#[test]
+fn an_https_url_key_takes_an_https_link_or_none() {
+    let k = tutoring().key("identity.terms_url").unwrap();
+    for ok in [
+        "",
+        "https://example.test/terms",
+        "https://terms.example.test:8443/v3?lang=fr#top",
+        "https://example.test",
+    ] {
+        assert!(k.accepts(&serde_json::json!(ok)), "accepted: {ok}");
+    }
+    for bad in [
+        "http://example.test/terms",
+        "javascript:alert(1)",
+        "//example.test/terms",
+        "https://",
+        "https:///terms",
+        "https://exa mple.test/terms",
+        "https://example.test/te rms",
+        "https://example.test/\"><script>",
+        "https://user@example.test/terms",
+        "https://example.test:/terms",
+        "/terms",
+        "https://.",
+        "https://-",
+        "https://example..test/terms",
+        "https://-example.test/terms",
+        "https://example.test./terms",
+    ] {
+        assert!(
+            !k.accepts(&serde_json::json!(bad)),
+            "AN ADDRESS THAT IS NOT AN HTTPS LINK IS REFUSED: {bad}"
+        );
+    }
+    assert!(!k.accepts(&serde_json::json!(7)));
+    assert!(
+        !k.accepts(&serde_json::json!(format!(
+            "https://example.test/{}",
+            "a".repeat(2000)
+        ))),
+        "too long"
+    );
+}
+
 /// Lesson C54: a command action gives the command's declared inputs; required ones must be there, each value
 /// reads as its type and is one of its options.
 #[test]
@@ -2901,6 +2947,102 @@ fn matcher_refusals_at_load() {
         let e = tutoring_edited(&[*edit], &[]).expect_err(want);
         assert!(e.to_string().contains(want), "{e} does not mention {want}");
     }
+}
+
+/// A matcher's `compatibility:` is refused at load unless it names a declared principal, a person entity with a
+/// filterable party, the request field of every side but the searched one, and boolean rules over the sides with a
+/// bool key each (k-match-compatibility, ADR 022 amendment 4).
+#[test]
+fn matcher_compatibility_refusals_at_load() {
+    const M: &str = "packs/tutoring/matching.yaml";
+    let with = |from: &'static str, to: &'static str| [(M, from, to)];
+    let cases: &[([Edit; 1], &str)] = &[
+        (
+            with("principal: matching", "principal: nobody"),
+            "nobody is not a declared principal",
+        ),
+        (
+            with(
+                "party: actor_id }\n      request",
+                "party: first_name }\n      request",
+            ),
+            "individual.first_name",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: beneficiary_id, provider: beneficiary_id }",
+            ),
+            "side provider is the one searched",
+        ),
+        (
+            with("request: { beneficiary: beneficiary_id }", "request: {}"),
+            "side beneficiary has no request field",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: site_id }",
+            ),
+            "request.site_id is not a required uuid request field",
+        ),
+        (
+            with(
+                "beneficiary.gender == 'male'\" }",
+                "tutor.gender == 'male'\" }",
+            ),
+            "rule gender",
+        ),
+        (
+            with(
+                "when: \"provider.gender != 'male' || beneficiary.gender == 'male'\"",
+                "when: \"provider.gender\"",
+            ),
+            "rule gender",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: beneficiary_id, tutor: beneficiary_id }",
+            ),
+            "tutor is not a side",
+        ),
+        (
+            with(
+                "request: { beneficiary: beneficiary_id }",
+                "request: { beneficiary: title }",
+            ),
+            "request.title is not a required uuid request field",
+        ),
+        (
+            with(
+                "      rules:\n",
+                "      rules:\n        - { name: gender, setting: matching.rule.gender, when: \"true\" }\n",
+            ),
+            "rule gender is declared twice",
+        ),
+        (
+            with(
+                "setting: matching.rule.gender",
+                "setting: matching.weight.same_site",
+            ),
+            "is not a declared bool key",
+        ),
+    ];
+    for (edits, want) in cases {
+        let e = tutoring_edited(edits, &[]).expect_err(want);
+        assert!(e.to_string().contains(want), "{e} does not mention {want}");
+    }
+    let none = tutoring_edited(
+        &[
+            (M, "      rules:\n", "      rules: []\n"),
+            (M, "        - { name: gender,", "        # { name: gender,"),
+            (M, "        - { name: level,", "        # { name: level,"),
+        ],
+        &[],
+    )
+    .expect_err("no rule");
+    assert!(none.to_string().contains("no rule is declared"), "{none}");
 }
 
 /// A matcher's `holds:` is refused at load when a side names no filterable party field, a place count or a ledger
@@ -4029,6 +4171,14 @@ fn message_recipients_resolve_in_the_pack() {
         refuse(&format!("          to: beneficiary_id\n{line}"), needle);
     };
     more(
+        "          reply_to: { guardians_of: beneficiary_id }\n",
+        "reply_to names one person",
+    );
+    more(
+        "          reply_to: { field: title }\n",
+        "reply_to: title of occurrence is Text",
+    );
+    more(
         "          link: { page: page.sessions }\n",
         "has no link variable",
     );
@@ -4088,6 +4238,23 @@ fn names_in_a_step_are_checked_at_load() {
     who(
         "person_names: { entity: individual, unknown: message_name.nope }\n",
         "person_names: message_name.nope has no text",
+    );
+}
+
+/// Everyone a message reaches learns the reply address, so it never comes from an internal field (a report section's
+/// author), though that person may be messaged themselves.
+#[test]
+fn replies_never_go_to_an_internal_person() {
+    const AUTHOR: &str = "          to: author_id\n";
+    let e = tutoring_with(
+        AUTO,
+        AUTHOR,
+        &format!("{AUTHOR}          reply_to: {{ field: author_id }}\n"),
+    );
+    let e = e.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(
+        e.contains("author_id of report_section is internal"),
+        "an internal person's address: {e}"
     );
 }
 
@@ -5879,6 +6046,65 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "entity: occurrence, by: id, on: occurrence_id, read: kernel, label:",
         "lookup occurrence_label: read: kernel needs every field of occurrence's display in its access.summary",
     );
+    // `shown_to`: the display only, to people the record itself names by a uuid that no reader has masked.
+    const OCCURRENCE: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const SHOWN: &str = "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor }],";
+    for (what, with, needle) in [
+        (
+            "a shown lookup naming a field",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor }], field: first_name,",
+            "shown_to shows the target's display only, never a field",
+        ),
+        (
+            "a lookup shown to a text",
+            "on: beneficiary_id, shown_to: [{ guardians_of: title, role: parent }],",
+            "shown_to title is not a person of occurrence (or it is internal)",
+        ),
+        (
+            "a lookup shown to a place",
+            "on: beneficiary_id, shown_to: [{ field: site_id, role: tutor }],",
+            "shown_to site_id is not a person of occurrence (or it is internal)",
+        ),
+        (
+            "a lookup shown to a role nobody holds",
+            "on: beneficiary_id, shown_to: [{ field: provider_id, role: teacher }],",
+            "shown_to provider_id: no role teacher for it",
+        ),
+        (
+            "a lookup shown to the guardians a role without children has",
+            "on: beneficiary_id, shown_to: [{ guardians_of: beneficiary_id, role: tutor }],",
+            "shown_to beneficiary_id: no role tutor for it",
+        ),
+        (
+            "a lookup shown to a role alone",
+            "on: beneficiary_id, shown_to: [{ role: tutor }],",
+            "shown_to gives either field or guardians_of",
+        ),
+        (
+            "a lookup shown to everyone and to one",
+            "on: beneficiary_id, read: kernel, shown_to: [{ field: provider_id, role: tutor }],",
+            "read: kernel already shows it to every reader: no shown_to",
+        ),
+    ] {
+        let needle = format!("lookup beneficiary_label: {needle}");
+        refused_as(what, OCCURRENCE, SHOWN, with, &needle);
+    }
+    refused_as(
+        "a programme's name shown to a person",
+        OCCURRENCE,
+        "by: id, on: programme_id,",
+        "by: id, on: programme_id, shown_to: [{ field: provider_id, role: tutor }],",
+        "lookup programme_label: shown_to is for a person's name only",
+    );
+    // A section's author is masked from its reader: a name shown by it would tell them who wrote it.
+    refused_as(
+        "a lookup shown to a masked person",
+        "packs/tutoring/blueprints/report_section.yaml",
+        "\nread_model:\n",
+        "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
+         shown_to: [{ field: author_id, role: tutor }], label: field.report.author }\n",
+        "shown_to author_id is not a person of report_section (or it is internal)",
+    );
 }
 
 /// G-PCA-6: list labels name the items of a ref list (G79) of the record, never internal (the names would show what it
@@ -6347,6 +6573,50 @@ fn report_labels_read_french() {
         missing.is_empty(),
         "REPORT FRENCH: report labels without a French text: {missing:?}"
     );
+}
+
+/// `access.attrs.<name>.through`: another entity's rows, naming this record and a person, on `id` only.
+#[test]
+fn a_through_attribute_is_checked() {
+    const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const T: &str =
+        "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id } }";
+    tutoring_with(OCC, T, T).expect("the pack's participants load");
+    let needs = "access attr participants: through needs";
+    let shape = "through is on `id`, with no ref, kind or closure";
+    for (to, msg, needle) in [
+        (
+            "{ field: id, through: { entity: nothing, on: occurrence_id, to: party_id } }",
+            "an unknown entity loads",
+            needs,
+        ),
+        (
+            "{ field: id, through: { entity: participation, on: site_id, to: party_id } }",
+            "a field that does not name the record loads",
+            needs,
+        ),
+        (
+            "{ field: id, through: { entity: participation, on: occurrence_id, to: role } }",
+            "a field that is no person loads",
+            needs,
+        ),
+        (
+            "{ field: site_id, through: { entity: participation, on: occurrence_id, to: party_id } }",
+            "a field other than the id loads",
+            shape,
+        ),
+        (
+            "{ field: id, ref: User, through: { entity: participation, on: occurrence_id, to: party_id } }",
+            "a reference type beside it loads",
+            shape,
+        ),
+    ] {
+        let e = tutoring_with(OCC, T, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{msg}: {e} does not mention {needle}"
+        );
+    }
 }
 
 /// `access.pairs` (G3): two distinct `User` attributes, a role, and live states of the blueprint's lifecycle.

@@ -46,6 +46,12 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   caller is `by` and the state is live. It is read like `children`: only under its own role's head, and
   `Role::"x".paired.contains(resource.a)` binds a record to the caller (`bound_leaf`). Ending or pausing the
   pair takes it away on the next request; nothing is stored on the membership.
+- People on a record (added 23 Dec 2026): a blueprint may declare an access attribute `through: { entity, on, to }`,
+  the people another entity's rows put on the record (a session's participants). Its Cedar type is `People`, whose
+  members are users, and a policy asks `resource.participants in principal`: one of them is the caller. It is a
+  sub-select on that entity's table, in the caller's tenant, both in lists and on one record, so taking the row away
+  takes the access away on the next request. It binds a record to the caller (`bound_leaf`) and is no org-unit
+  hierarchy: a writer's reach does not read it.
 - Acting for someone (`check_acting_for`) stays role-independent by design: the subject must be listed as a child on
   any of the caller's non-system memberships, or hold a delegation to the caller. It decides only *whether* the
   caller may act for the subject; *what* they may then do is still the policies' answer for the caller's own
@@ -160,6 +166,21 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
     field in both views shows under either. For a reader who may read a row as a summary only (G41), these fields
     also show where the guardian mask does. `view_guardian` is an eighth kernel action, granted by a pack's guardian
     policies only, so the kernel's binding to the caller's own children holds whatever rows a policy grants it on.
+  - *Names on a record's own people (amendment, 23 Dec 2026, f-messages-session).* A lookup's `shown_to` lists people
+    its record names, by a uuid field holding a user id and the role they are named in: `{ field: f, role: r }` (the
+    person in `f`, while they hold role `r`) or `{ guardians_of: f, role: r }` (whoever lists the person in `f` among
+    the children of their role `r`). On a record they may view, those readers read the target's display whatever their
+    view of the target; every other reader keeps their own view of it. It is `read: kernel` for named readers only,
+    with the same load checks (the display only, every field of it in the target's `access.summary`), for a person's
+    name only, by a field the access map reads as a user and no reader has masked. It gives no other field and no view
+    of the target's record.
+    Whoever may create such records (any `create` permit on the entity) gains nothing from `shown_to`, whatever else
+    they are: they choose the people on the record, so they could read anyone's name by naming themselves beside them.
+    A coordinator who is also a tutor therefore keeps their own view of people, as before.
+    The tutoring pack uses it on sessions and pairs: the pupil and their guardians read the tutor's name, the tutor
+    reads the pupil's, past sessions and ended pairs included. A substitute, a pair's referent and a coordinator whose
+    scope the person is out of gain nothing. Messages follow the same labels.
+    Left as it was: whoever creates a session or a pair may still name a person they do not see on it.
 
 ## How it is enforced or revisited
 

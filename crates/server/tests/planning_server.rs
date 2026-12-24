@@ -4296,7 +4296,8 @@ async fn participations_name_their_party_and_session() {
         "the provider names the pupil of the session they deliver: {theirs:?}"
     );
     // G3, G61: a session list names its provider, its pupil and its school, each under the reader's own view: the admin
-    // reads all three; the tutor, who may not read the pupil's directory record, reads no pupil name there.
+    // reads all three; the tutor, who may not read the pupil's directory record, reads the pupil's name because the
+    // session names them as its tutor (`shown_to`).
     let sessions = |tok: String| {
         let (w, id) = (&w, early["id"].clone());
         async move {
@@ -4328,8 +4329,8 @@ async fn participations_name_their_party_and_session() {
     let row = sessions(ttok.clone()).await;
     assert_eq!(
         row["beneficiary_label"],
-        J::Null,
-        "G3 the names read under the reader's own view: {row}"
+        json!("Bob Doe"),
+        "a session names its pupil to its tutor: {row}"
     );
     // G61 reads for whoever reads the session (k-session-site-label, `read: kernel`; before, under the reader's own
     // view, kd3-11): the tutor, with no reach into the org tree, reads the school's name; so does the coordinator.
@@ -5636,20 +5637,26 @@ async fn join_link_for_organisers_guardians_and_staff_on_meetings() {
     };
     let unknown = join(Uuid::now_v7(), parent).await;
     assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{unknown:?}");
-    // The organiser is no participant and may not read the session (another tutor's): their participation is the link.
-    let (seen, _) = w
-        .req(
-            "GET",
-            &format!("/v1/occurrences/{tutorial}"),
-            &tok(organiser),
-            None,
-        )
-        .await;
-    assert_eq!(
-        seen,
-        StatusCode::NOT_FOUND,
-        "the organiser reads the session"
+    // The organiser of another tutor's session sees it by taking part, but not a field event: there, the link comes from
+    // their participation alone.
+    let mut body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-03T16:00:00Z",
+        "2027-03-03T17:00:00Z",
     );
+    body["kind"] = json!("field_event");
+    body["organisers"] = json!([organiser]);
+    let event = uuid(&w.occ_ok(body).await["id"]);
+    with_room(event).await;
+    for (id, want) in [(tutorial, StatusCode::OK), (event, StatusCode::NOT_FOUND)] {
+        let path = format!("/v1/occurrences/{id}");
+        let (seen, _) = w.req("GET", &path, &tok(organiser), None).await;
+        assert_eq!(seen, want, "the organiser reads {id}");
+    }
+    let (st, j) = join(event, organiser).await;
+    assert_eq!(st, StatusCode::OK, "no link without the right to read: {j}");
 
     at("2027-03-01T15:49:00Z").await;
     for (who, what) in [(organiser, "ORGANISER"), (parent, "GUARDIAN")] {
@@ -6347,4 +6354,204 @@ async fn a_session_and_a_series_carry_their_teaching_context() {
             "the context's names: {o}"
         );
     }
+}
+
+/// k-participant-view-session: whoever takes part in a session or a meeting sees it, on the list and by its id: a pupil
+/// and a tutor on its roster, a referent who observes. Each is one of two people alike in everything but the roster:
+/// the other one sees nothing, nor does a person of another agency with the same id. Seeing is all: no edit, no other
+/// participant's row, no name. A field event stays closed to them (its budget), and an archived session hidden.
+#[tokio::test]
+async fn whoever_takes_part_in_a_session_sees_it() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, child) = w.people(w.site_a).await;
+    let mut people = vec![];
+    for _ in 0..2 {
+        let (tutor, pupil) = w.people(w.site_a).await;
+        let referent = Uuid::new_v4();
+        w.db.bootstrap_member(w.tenant, ActorId(referent), w.site_a, "referent", &[])
+            .await;
+        people.push([("learner", pupil), ("tutor", tutor), ("referent", referent)]);
+    }
+    let (on, off) = (people[0], people[1]);
+    let (lead, _) = w.people(w.site_a).await;
+    let create = |day: u8, extra: J| {
+        let mut b = W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            &format!("2027-02-0{day}T16:00:00Z"),
+            &format!("2027-02-0{day}T17:00:00Z"),
+        );
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        let w = &w;
+        async move {
+            let o = w.occ_ok(b).await;
+            for (role, who) in on {
+                let as_ = if role == "learner" {
+                    "beneficiary"
+                } else {
+                    "organiser"
+                };
+                w.ok(
+                    "POST",
+                    &format!("/v1/occurrences/{}/participants", uuid(&o["id"])),
+                    Some(json!({ "party_id": who, "role": as_ })),
+                )
+                .await;
+            }
+            uuid(&o["id"])
+        }
+    };
+    let group = create(1, json!({})).await;
+    let meeting = create(
+        2,
+        json!({ "kind": "meeting", "meeting_type": "information" }),
+    )
+    .await;
+    let outing = create(
+        3,
+        json!({ "kind": "field_event", "organisers": [lead], "budget_other": 5000 }),
+    )
+    .await;
+    let alone = uuid(
+        &w.occ_ok(W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            "2027-02-04T16:00:00Z",
+            "2027-02-04T17:00:00Z",
+        ))
+        .await["id"],
+    );
+    let list = |t: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w.req("GET", "/v1/records/occurrence", &t, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            let seen: BTreeSet<Uuid> = ids(&j["items"]).into_iter().collect();
+            assert_eq!(
+                j["total"],
+                json!(seen.len()),
+                "the count follows the rows: {j}"
+            );
+            seen
+        }
+    };
+    let one = |id: Uuid, t: String| {
+        let w = &w;
+        async move {
+            w.req("GET", &format!("/v1/records/occurrence/{id}"), &t, None)
+                .await
+        }
+    };
+    for (role, who) in off {
+        assert!(
+            list(tok(who)).await.is_empty(),
+            "a {role} who is not on it lists a session"
+        );
+        let (st, _) = one(group, tok(who)).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "a {role} who is not on it opens it"
+        );
+    }
+    for (role, who) in on {
+        let (st, j) = one(outing, tok(who)).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "a {role} on a field event opens it, budget and all: {j}"
+        );
+        assert_eq!(
+            list(tok(who)).await,
+            BTreeSet::from([group, meeting]),
+            "a {role} on the roster lists the sessions they are on"
+        );
+        for id in [group, meeting] {
+            let (st, j) = one(id, tok(who)).await;
+            assert_eq!(st, StatusCode::OK, "a {role} on the roster opens it: {j}");
+            assert_eq!(
+                j["_can"]["edit"],
+                json!(false),
+                "a {role} edits nothing: {j}"
+            );
+            assert_eq!(
+                (&j["beneficiary_label"], &j["provider_label"]),
+                (&J::Null, &J::Null),
+                "a {role} reads another person's name: {j}"
+            );
+        }
+        let (st, _) = one(alone, tok(who)).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "a {role} opens a session they are not on"
+        );
+        let (st, j) = w
+            .req(
+                "GET",
+                &format!("/v1/records/participation?f.occurrence_id={group}"),
+                &tok(who),
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert!(
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p["party_id"] == json!(who)),
+            "a {role} reads another participant's row: {j}"
+        );
+        let (st, j) = w
+            .req(
+                "POST",
+                &format!("/v1/occurrences/{group}/cancel"),
+                &tok(who),
+                Some(json!({ "reason": "other" })),
+            )
+            .await;
+        assert!(
+            st.is_client_error(),
+            "a {role} cancels the session: {st} {j}"
+        );
+    }
+    // The same people in another agency: their participation here gives nothing there.
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let site = Uuid::new_v4();
+    w.db.add_org(other, &[(site, None)]).await;
+    for (role, who) in on {
+        w.db.bootstrap_member(other, ActorId(who), site, role, &[])
+            .await;
+        let t = w.s.auth.issue(other, ActorId(who), 3600).unwrap();
+        assert!(
+            list(t.clone()).await.is_empty(),
+            "another agency's {role} lists it"
+        );
+        let (st, _) = one(group, t).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "another agency's {role} opens it"
+        );
+    }
+    // Archived: hidden from them, as from its own pupil.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'archived' WHERE id = '{group}'"
+    ))
+    .await;
+    for (role, who) in on {
+        assert_eq!(
+            list(tok(who)).await,
+            BTreeSet::from([meeting]),
+            "a {role} sees an archived session"
+        );
+    }
+    w.done().await;
 }

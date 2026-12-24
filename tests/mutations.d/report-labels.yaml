@@ -19,8 +19,8 @@ mutations:
   - id: report-labels-view-in-sql
     rule: kd6-labels-1
     file: crates/kernel/src/query.rs
-    search: "            format!(\" AND ({})\", render(r, b)?)\n        }\n    };\n    let cfg ="
-    replace: "            format!(\" AND (({}) OR true)\", render(r, b)?)\n        }\n    };\n    let cfg ="
+    search: "any.push(format!(\"({})\", render(r, b)?));"
+    replace: "any.push(format!(\"(({}) OR true)\", render(r, b)?));"
     run: cargo test -p server --all-features --test assessments assessment_lists_name_the_pupil_and_site_under_the_readers_view
     fails_with: "reads the pupil's name and the site's only where they read them"
     needs: [db]

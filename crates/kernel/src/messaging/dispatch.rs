@@ -438,6 +438,7 @@ impl Dispatcher {
             fallback,
             table,
             viewers_only,
+            reply_to,
             link,
             names,
             payload,
@@ -497,6 +498,21 @@ impl Dispatcher {
                     .with("channel", channel),
             )));
         }
+
+        let reply_to = match (reply_to, &address) {
+            (Some(whose), Some(_)) => {
+                let contact = Request {
+                    party,
+                    channel: &channel,
+                    purpose,
+                    fallback: manifest::Fallback::None,
+                    inbox: &r.inbox,
+                };
+                k.reply_address(tenant, (table, c.uuid("record_id")), whose, contact)
+                    .await?
+            }
+            _ => None,
+        };
 
         // Environment (GM4): the allow-list matches the address, or the Party for inbox channels.
         let allow_listed = r
@@ -560,6 +576,7 @@ impl Dispatcher {
                 delivery: c.id,
                 to: reached,
                 address,
+                reply_to,
                 channel,
                 template,
                 variant,

@@ -1127,6 +1127,8 @@ pub mod messaging {
         pub to: Uuid,
         /// Contact point value; `None` for inbox channels (addressed to the Party itself).
         pub address: Option<String>,
+        /// Where replies go, on the same channel (a session's tutor); `None`: the channel's own sender.
+        pub reply_to: Option<String>,
         pub channel: String,
         /// Template key (i18n), never text.
         pub template: String,

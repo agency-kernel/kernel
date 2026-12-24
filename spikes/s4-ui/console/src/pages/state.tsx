@@ -6,8 +6,18 @@ import type { Loaded } from '../source';
 export function Resourced<D>({ v, t, children }: { v: Loaded<D>; t: T; children: (data: D) => ReactNode }) {
   if (v.state === 'not-connected') return <NotConnected t={t} endpoint={v.endpoint} />;
   if (v.state === 'loading') return <p className="muted" role="status">{t('state.loading')}</p>;
-  if (v.state === 'error') return <p className="card error" role="alert">{t('state.error', { message: v.message })}</p>;
+  if (v.state === 'error') return <p className="card error" role="alert">{failed(v, t)}</p>;
   return <>{children(v.data)}</>;
+}
+
+/**
+ * Why a page has nothing to show, in plain words: a refusal says who can see it, never a bare status (the walk of
+ * every page against the real server, test/console/live). Anything else keeps the server's status or the error.
+ */
+export function failed(v: { message: string; status?: number }, t: T): string {
+  if (v.status === 403) return t('state.forbidden');
+  if (v.status === 401) return t('state.signed_out');
+  return t('state.error', { message: v.message });
 }
 
 /** `endpoint` is the one the page waits for; none when what it reads is not built yet. */

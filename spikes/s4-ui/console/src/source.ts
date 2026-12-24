@@ -29,7 +29,7 @@ const adapt = (name: Resource, j: unknown) => {
 export type Loaded<D> =
   | { state: 'not-connected'; endpoint: string }
   | { state: 'loading' }
-  | { state: 'error'; message: string }
+  | { state: 'error'; message: string; status?: number }
   | { state: 'ok'; data: D };
 
 // The fixture files, compiled in only when FIXTURES is true (the constant drops this branch from the product build).
@@ -57,7 +57,7 @@ export async function load(name: Resource, token: string | undefined, tenant = '
     if (tenant) headers['x-tenant'] = tenant;
     // labels and help follow `?locale=` (English otherwise)
     const res = await fetch(locale && locale !== 'en' ? `${r.path}?locale=${encodeURIComponent(locale)}` : r.path, { headers });
-    if (!res.ok) return { state: 'error', message: `${res.status}` };
+    if (!res.ok) return { state: 'error', message: `${res.status}`, status: res.status };
     return { state: 'ok', data: adapt(name, await res.json()) };
   } catch (e) {
     return { state: 'error', message: e instanceof Error ? e.message : String(e) };

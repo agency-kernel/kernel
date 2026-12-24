@@ -1,0 +1,32 @@
+# Mutation checks of lane K-RPT, report rules (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Nobody is asked for a report that never opened.
+  - id: report-asked-only-where-open
+    rule: rpr-9
+    file: packs/tutoring/automations.yaml
+    search: "    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }\n    when: \"record.has_report == true\"\n"
+    replace: "    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent, provider_absent] } }\n    when: \"true\"\n"
+    run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_only_for_a_report_that_opened
+    fails_with: "ASKED ONLY FOR A REPORT THAT OPENED: remote meeting"
+    needs: [db]
+
+  # Once, though the tutor and the pupil are each recorded absent and present after it.
+  - id: report-asked-when-it-opens
+    rule: rpr-9
+    file: packs/tutoring/automations.yaml
+    search: "    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }\n    when: \"record.has_report == true\"\n"
+    replace: "    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent, provider_absent] } }\n    when: \"record.has_report == true && !(has(event.from) && event.from in ['done', 'beneficiary_absent'])\"\n"
+    run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_once_whoever_is_recorded_absent
+    fails_with: "ASKED ONCE, then provider_absent"
+    needs: [db]
+
+  # The session says when its report opened, or its tutor would never be asked.
+  - id: report-opened-is-kept
+    rule: rpr-9
+    file: crates/mod-occurrences/src/reports.rs
+    search: "(OPENED.to_string(), Value::Bool(true))"
+    replace: "(OPENED.to_string(), Value::Bool(false))"
+    run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_only_for_a_report_that_opened
+    fails_with: "ASKED ONLY FOR A REPORT THAT OPENED: in_person tutorial"
+    needs: [db]

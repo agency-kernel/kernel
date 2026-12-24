@@ -11,6 +11,7 @@ pub fn sample(environment: Environment, key: &str) -> Message {
         delivery: Uuid::new_v4(),
         to: Uuid::new_v4(),
         address: Some("+15550100".into()),
+        reply_to: None,
         channel: "sms".into(),
         template: "message.sample".into(),
         variant: "default".into(),

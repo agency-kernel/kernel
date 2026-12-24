@@ -47,9 +47,10 @@ fn text(c: &Cond) -> String {
         Cond::Cmp { op: o, l, r } => format!("{} {} {}", operand(l), op(*o), operand(r)),
         Cond::Has(a) => format!("has {}", a.column),
         Cond::InTree { attr, closure, ids } => format!(
-            "{} in {} (through {closure})",
+            "{} in {} (through {})",
             attr.column,
-            list(attr.ent_type, ids)
+            list(closure.above_type, ids),
+            closure.table
         ),
         Cond::AnyOf { attr, ids } => {
             format!("{}.contains({})", list(attr.ent_type, ids), attr.column)

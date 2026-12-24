@@ -11,8 +11,11 @@
 //! - an accept is one unit of work: the outcome record, the ledger's module-only `take` (which locks the ledger row
 //!   and is held to the blueprint's rule that nothing is taken past zero) and the proposal's module-only `accept`
 //!   with the version it was read at. Two concurrent accepts of the last place: one commits, the other is refused
-//!   and writes nothing.
+//!   and writes nothing;
+//! - compatibility rules (ADR 022 amendment 4) narrow those candidates: each side's person is read as the
+//!   matcher's declared principal and every rule that is on must hold, for proposals and again at accept.
 pub mod cel;
+mod compat;
 pub mod holds;
 pub mod request;
 
@@ -150,6 +153,10 @@ impl<R: Records, S: Settings> Matching<R, S> {
                 parties.push(p);
             }
         }
+        // Only the parties that fit the request's other sides (the compatibility rules, read as the principal).
+        let parties = self
+            .compatible(ctx, m, &Self::fixed_of(m, req, &[])?, parties)
+            .await?;
         if parties.is_empty() {
             return Ok(Ranked {
                 candidates: vec![],
@@ -413,6 +420,7 @@ impl<R: Records, S: Settings> Matching<R, S> {
         let p = self.records.get(ctx, &pt.table, id).await?;
         let party = read::uuid(&p, &m.proposal.party)?;
         let ledger = self.ledger_of(ctx, m, party).await?;
+        self.check_compatible(ctx, m, &p).await?;
         self.check_not_held(ctx, m, std::slice::from_ref(&p))
             .await?;
         let writes = self.accept_writes(m, &ledger, std::slice::from_ref(&p), &[])?;
@@ -486,8 +494,10 @@ impl<R: Records, S: Settings> Matching<R, S> {
     ) -> PortResult<Ranked> {
         let m = self.matcher(matcher)?;
         let (req, members) = self.group_request(ctx, m, body).await?;
-        self.candidates(ctx, m, &req, members.len() as i64, None)
-            .await
+        let ranked = self
+            .candidates(ctx, m, &req, members.len() as i64, None)
+            .await?;
+        self.fit_group(ctx, m, &req, &members, ranked).await
     }
 
     /// Confirms a group draft for the chosen party (`party` in the body): the party is checked again as a
@@ -510,6 +520,7 @@ impl<R: Records, S: Settings> Matching<R, S> {
         let (req, members) = self.group_request(ctx, m, &body).await?;
         let n = members.len() as i64;
         let ranked = self.candidates(ctx, m, &req, n, Some(party)).await?;
+        let ranked = self.fit_group(ctx, m, &req, &members, ranked).await?;
         let c = ranked
             .candidates
             .into_iter()

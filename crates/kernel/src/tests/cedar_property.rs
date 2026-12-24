@@ -31,6 +31,9 @@ struct Rec {
     id: Uuid,
     tenant: TenantId,
     o: Occ,
+    kind: &'static str,
+    /// Who its participations name.
+    people: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -90,10 +93,36 @@ async fn seed(db: &TestDb) -> World {
                 starts_at: NOW + rng.gen_range(-864_000..864_000),
             };
             let id = insert_occ(&admin, "public", t.id, &o).await;
+            let kind = match rng.gen_range(0..4) {
+                0 => "field_event",
+                _ => "tutorial",
+            };
+            let mut people: Vec<Uuid> = (0..rng.gen_range(0..4))
+                .map(|_| t.tutors[rng.gen_range(0..t.tutors.len())])
+                .collect();
+            people.sort();
+            people.dedup();
+            admin
+                .execute(
+                    "UPDATE occurrences SET kind = $2 WHERE id = $1",
+                    &[&id, &kind],
+                )
+                .await
+                .unwrap();
+            admin
+                .execute(
+                    "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role)
+                     SELECT $1, gen_random_uuid(), $2, $3, x, 'organiser' FROM unnest($4::uuid[]) x",
+                    &[&t.id.0, &id, &o.site, &people],
+                )
+                .await
+                .unwrap();
             recs.push(Rec {
                 id,
                 tenant: t.id,
                 o,
+                kind,
+                people,
             });
         }
         tenants.push(t);
@@ -260,10 +289,19 @@ fn via_point(
             "status": r.o.status, "starts_at": r.o.starts_at, "ends_at": r.o.starts_at + 3600,
             // The column's default: the seed rows do not set a delivery mode.
             "mode": "in_person",
+            "kind": r.kind, "participants": ent("People", &r.id.to_string()),
         });
         if let Some(s) = r.o.substitute {
             attrs["substitute"] = ent("User", &s.to_string());
         }
+        let on: Vec<Value> = r
+            .people
+            .iter()
+            .map(|u| json!({"type": "User", "id": u.to_string()}))
+            .collect();
+        base.push(
+            json!({"uid": {"type": "People", "id": r.id.to_string()}, "attrs": {}, "parents": on}),
+        );
         base.push(json!({"uid": {"type": "Occurrence", "id": r.id.to_string()}, "attrs": attrs, "parents": []}));
     }
     let ents = Entities::from_json_value(Value::Array(base), Some(&eng.schema)).unwrap();

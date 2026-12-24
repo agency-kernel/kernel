@@ -253,6 +253,7 @@ mod tests {
             delivery: Uuid::nil(),
             to: Uuid::nil(),
             address: None,
+            reply_to: None,
             channel: "in_app".into(),
             template: template.into(),
             variant: variant.into(),

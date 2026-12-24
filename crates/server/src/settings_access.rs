@@ -92,6 +92,7 @@ impl Words<'_> {
                 "access.clause.paired",
                 &[("field", &f(field)), ("role", role)],
             ),
+            Clause::TakesPart => self.say("access.clause.takes_part", &[]),
             Clause::IsSelf { field } => self.say("access.clause.is_self", &[("field", &f(field))]),
             Clause::NotSelf { field } => {
                 self.say("access.clause.not_self", &[("field", &f(field))])

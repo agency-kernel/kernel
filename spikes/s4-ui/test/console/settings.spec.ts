@@ -144,7 +144,7 @@ test('product build: settings read the live endpoint with the token, the tenant 
 test('product build: a refused read shows the error, never a fixture value', async ({ page }) => {
   await page.route('**/v1/settings/explain**', (r) => r.fulfill({ status: 403, json: { code: 'access.denied' } }));
   await open(page, LIVE, SETTINGS, 1280);
-  await expect(page.locator('main.content [role="alert"]')).toContainText('403');
+  await expect(page.locator('main.content [role="alert"]')).toHaveText("Your role can't see this.");
   await expect(page.locator('article.setting')).toHaveCount(0);
 });
 

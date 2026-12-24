@@ -10,6 +10,7 @@ entity Role {
 entity User in [Role] {
   tenant: Tenant,
 };
+entity People in [User];    // who other rows put on a record (an attribute declared `through`)
 entity OrgUnitRecord {
   parent?: OrgUnit,
   tenant: Tenant,
@@ -48,7 +49,9 @@ entity Series {
 entity Occurrence {
   beneficiary: User,
   ends_at: Long,
+  kind: String,
   mode: String,
+  participants: People,
   provider: User,
   site: OrgUnit,
   starts_at: Long,

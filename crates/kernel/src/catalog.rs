@@ -110,12 +110,21 @@ pub struct Attr {
     pub nullable: bool,
 }
 
-/// Hierarchy answered by a closure table: `resource.<column> in [ids]` becomes a sub-select on it.
+/// Hierarchy answered by a closure table, or by another entity's rows (`through`): `resource.<column> in [ids]`
+/// becomes a sub-select on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Closure {
     pub column: &'static str,
     pub table: &'static str,
+    /// The table's column holding what the attribute holds.
+    pub below: &'static str,
+    /// The table's column the ids are looked up in, and their Cedar type.
+    pub above: &'static str,
+    pub above_type: Option<&'static str>,
 }
+
+/// Cedar type of a `through` attribute: the people on one record.
+pub const PEOPLE: &str = "People";
 
 /// Cedar view of a table: its entity type, attributes and hierarchies.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +132,9 @@ pub struct AccessMap {
     pub entity_type: &'static str,
     pub attrs: BTreeMap<&'static str, Attr>,
     pub closures: Vec<Closure>,
+    /// The people other rows put on a record (attributes declared `through`): never an org-unit hierarchy, so apart
+    /// from `closures`, which say where a record sits.
+    pub people: Vec<Closure>,
     /// Cedar type of each entity-reference attribute (schema generation).
     pub ref_types: BTreeMap<&'static str, &'static str>,
     /// Live pairs (blueprint `access.pairs`, G3): read per request into `Role::"<role>".paired`.
@@ -391,6 +403,16 @@ pub struct LookupCol {
     pub list: bool,
     /// Read under the kernel's view of `table` (G-PCB-15: `read: kernel`), not the reader's: its display only.
     pub kernel: bool,
+    /// Who else reads the display of `table`, whatever their view of it.
+    pub shown_to: Vec<ShownCol>,
+}
+
+/// A reader a record names (`shown_to`): `column` holds them, or with `guardian` a child their `role` lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownCol {
+    pub column: &'static str,
+    pub role: String,
+    pub guardian: bool,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -1316,12 +1338,15 @@ impl Catalog {
             let access = b.access.as_ref().map(|a| {
                 let mut attrs = BTreeMap::new();
                 let mut closures = vec![];
+                let mut people = vec![];
                 let mut ref_types = BTreeMap::new();
                 for (name, d) in &a.attrs {
                     let column = intern(&d.field);
-                    let ent_type = d.ref_type.as_deref().map(intern);
+                    let through = d.through.as_ref();
+                    let ref_type = through.map(|_| PEOPLE).or(d.ref_type.as_deref());
+                    let ent_type = ref_type.map(intern);
                     let nullable = b.fields.iter().any(|f| f.name == d.field && f.nullable);
-                    let kind = match (&d.ref_type, d.kind) {
+                    let kind = match (ref_type, d.kind) {
                         (Some(r), _) => {
                             ref_types.insert(intern(name), intern(r));
                             AttrKind::EntityUuid
@@ -1345,6 +1370,21 @@ impl Catalog {
                         closures.push(Closure {
                             column,
                             table: intern(c),
+                            below: "descendant",
+                            above: "ancestor",
+                            above_type: ent_type,
+                        });
+                    }
+                    // Validation guarantees the entity (`Manifest` cross-checks).
+                    if let Some(t) = through
+                        && let Some(other) = m.blueprint(&t.entity)
+                    {
+                        people.push(Closure {
+                            column,
+                            table: intern(&other.table),
+                            below: intern(&t.on),
+                            above: intern(&t.to),
+                            above_type: Some("User"),
                         });
                     }
                 }
@@ -1362,6 +1402,7 @@ impl Catalog {
                     entity_type: intern(&a.entity_type),
                     attrs,
                     closures,
+                    people,
                     ref_types,
                     pairs,
                 }
@@ -1718,6 +1759,18 @@ impl Catalog {
                                 .unwrap_or(SqlType::Text),
                             list: false,
                             kernel: c.read == manifest::LookupRead::Kernel,
+                            shown_to: (c.shown_to.iter())
+                                .filter_map(|s| {
+                                    let guardian = s.guardians_of.is_some();
+                                    Some(ShownCol {
+                                        column: intern(
+                                            s.field.as_ref().or(s.guardians_of.as_ref())?,
+                                        ),
+                                        role: s.role.clone(),
+                                        guardian,
+                                    })
+                                })
+                                .collect(),
                         })
                     })
                     .chain(b.read_model.list_labels.iter().filter_map(|c| {
@@ -1730,6 +1783,7 @@ impl Catalog {
                             ty: SqlType::Jsonb,
                             list: true,
                             kernel: false,
+                            shown_to: vec![],
                         })
                     }))
                     .collect(),

@@ -85,10 +85,19 @@ fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
 const ROLE_ORDER: &str = "access.role_order";
 
 /// The roles of the agency, as the pack orders them.
-fn declared_roles(m: &Manifest) -> Vec<String> {
+pub(crate) fn declared_roles(m: &Manifest) -> Vec<String> {
+    texts(m, ROLE_ORDER)
+}
+
+/// The roles whose memberships may list children.
+pub(crate) fn children_roles(m: &Manifest) -> Vec<String> {
+    texts(m, "access.children_roles")
+}
+
+fn texts(m: &Manifest, key: &str) -> Vec<String> {
     m.pack_config
-        .get(ROLE_ORDER)
-        .or_else(|| m.key(ROLE_ORDER).map(|k| &k.default))
+        .get(key)
+        .or_else(|| m.key(key).map(|k| &k.default))
         .and_then(|v| v.as_array())
         .into_iter()
         .flatten()
@@ -116,6 +125,15 @@ pub(crate) fn check(
         if n.fallback == Fallback::Guardian {
             return Err("except_actor with a guardian fallback: name guardians_of instead".into());
         }
+    }
+    match &n.reply_to {
+        None => {}
+        // Everyone the message reaches learns the address, so an internal Party is refused here.
+        Some(RecipientSet::Field(f)) => {
+            readable(b, f, FieldType::Uuid).map_err(|e| format!("reply_to: {e}"))?;
+        }
+        Some(s @ RecipientSet::Through(_)) => set(m, b, s).map_err(|e| format!("reply_to: {e}"))?,
+        Some(_) => return Err("reply_to names one person: a field or through".into()),
     }
     match (&n.to, n.recipients.as_slice()) {
         (Some(to), []) => typed(b, to, FieldType::Uuid).map_err(|e| format!("to: {e}")),

@@ -9,7 +9,7 @@ use super::commands::pack_with;
 use super::notify_recipients::{Agency, Session, W, world_on};
 
 /// A new session tells the pupil in the app and their guardian by sms, naming the pupil and the tutor. With
-/// `tutor_shown` the session's tutor label is declared `read: kernel`.
+/// `tutor_shown` the session names its tutor to them, as the pack ships; without, only to who may view the tutor.
 fn naming(tutor_shown: bool) -> &'static Manifest {
     let step = |id: &str, to: &str, channel: &str| {
         format!(
@@ -45,8 +45,8 @@ fn naming(tutor_shown: bool) -> &'static Manifest {
     let text = "message.report.write_now:";
     let words =
         format!("message.test.pairing: \"{{title}} {{pupil_name}} {{tutor_name}}\"\n{text}");
-    let label = "on: provider_id, label: field.occurrence.provider_label";
-    let read = if tutor_shown { "read: kernel, " } else { "" };
+    let label = "on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }],";
+    let own_view = "on: provider_id,";
     pack_with(&[
         ("packs/tutoring/automations.yaml", "automations:\n", &auto),
         ("packs/tutoring/messaging.yaml", "templates:\n", template),
@@ -55,7 +55,7 @@ fn naming(tutor_shown: bool) -> &'static Manifest {
         (
             "packs/tutoring/blueprints/occurrence.yaml",
             label,
-            &label.replace("label:", &format!("{read}label:")),
+            if tutor_shown { label } else { own_view },
         ),
     ])
 }
@@ -99,7 +99,7 @@ async fn stored(w: &W, name: &str) -> i64 {
 }
 
 /// Seeing the session is not enough: a name shows where the session's own screen shows it to that reader, because they
-/// may view the person (themselves, their child) or because the label is declared for whoever reads the session. Else the pack's word, in the
+/// may view the person (themselves, their child) or because the label is shown to the people the session names. Else the pack's word, in the
 /// reader's language.
 #[tokio::test]
 async fn a_message_names_only_whom_its_readers_screen_names() {
@@ -136,13 +136,17 @@ async fn a_message_names_only_whom_its_readers_screen_names() {
             _ => "someone".into(),
         };
         assert_eq!(shown, tutor, "the message and the screen differ");
-        // The tutor sees the session, not the pupil's name on it.
+        // The tutor's screen names their pupil (the pack's own label).
         w.db.bootstrap_member(a.id, ActorId(s.provider), a.here, "tutor", &[])
             .await;
         let ctx = RequestCtx::user(a.id, ActorId(s.provider));
         let screen = w.k.read_detail(&ctx, "occurrences", RecordId(s.id), false);
         let label = screen.await.unwrap()["beneficiary_label"].clone();
-        assert_eq!(label, Value::Null, "the pupil's name on the tutor's screen");
+        assert_eq!(
+            label,
+            Value::Text("Kit Bee".into()),
+            "the pupil's name on the tutor's screen"
+        );
         w.db.drop_db().await;
     }
 }

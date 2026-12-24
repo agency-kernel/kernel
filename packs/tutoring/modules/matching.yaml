@@ -25,6 +25,8 @@ provides:
     - matching.weight.same_site
     - matching.weight.room_to_spare
     - matching.weight.snug_window
+    - matching.rule.gender
+    - matching.rule.level
   reasons:
     - capacity.exhausted
     - capacity.invalid
@@ -36,6 +38,7 @@ provides:
     - matching.group_not_allowed
     - matching.group_size
     - matching.no_holds
+    - matching.incompatible
     - matching.parties_count
     - matching.unknown_side
     - record.module_only
