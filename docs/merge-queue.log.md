@@ -566,3 +566,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 01:50 | `approved/kmob/timezone-badge-c/8cfa87d397ca` | 1 | landed | main is now 4afe533aeef1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51481846870 |
 | 2026-12-24 02:19 | `approved/ksrc/option-lists/d30e44523a74` | 1 | landed | main is now ac8413bad689; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51487022582 |
 | 2026-12-24 02:40 | `approved/kses/participant-view-session/56da57a47384` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51487022582 |
+| 2026-12-24 03:01 | `approved/kmsg/shown-names/8c64db3459af approved/krpt/school-presets/71bd3ed9b395` | 1 | batch-red | failed: ci; every tag kept: each approval runs alone next | https://github.com/agency-kernel/kernel/actions/runs/51491647962 |
