@@ -1,0 +1,25 @@
+# The shared whiteboard of an online session (row k-call-whiteboard): its strokes and the one pupil the animator lets
+# draw. A record of its own, like the room: only the scheduling module's flow principal sees or writes it
+# (policies.d/occurrence_board.cedar), so no generic read, export or history carries a pupil's drawing. A person reads
+# and draws through the module's board route only, under the join rules inside the join window; a board kept after
+# the call (`video.board.keep`) is read there by whoever sees the session.
+format: blueprint/1
+entity: occurrence_board
+table: occurrence_boards
+label: entity.occurrence_board
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.occurrence_board.occurrence, ref: occurrence }
+  # The pupil the animator lets draw now (none: only the animator draws, unless everyone in the call may).
+  - { name: drawer_id, type: uuid, nullable: true, label: field.occurrence_board.drawer }
+  - { name: strokes, type: json, schema: board_strokes, default: "[]", label: field.occurrence_board.strokes }
+indexes:
+  - { name: occurrence_boards_occurrence, columns: [tenant_id, occurrence_id], unique: true }
+create:
+  fields: [occurrence_id, drawer_id, strokes]
+update:
+  fields: [drawer_id, strokes]
+access:
+  entity_type: OccurrenceBoard
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

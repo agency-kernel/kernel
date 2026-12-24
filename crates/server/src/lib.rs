@@ -3,6 +3,7 @@
 //! `{code, params, status}` whose code is declared in the reason registry (ADR 024).
 pub mod api;
 pub mod auth;
+pub mod board;
 pub mod bulk;
 pub mod edge;
 pub mod health;
@@ -286,6 +287,7 @@ pub fn served(
 fn routes(state: Shared) -> axum::Router<Shared> {
     let r = api::routes()
         .merge(records::routes())
+        .merge(board::routes())
         .merge(bulk::routes())
         .merge(pairs::routes())
         .merge(history::routes())

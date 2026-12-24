@@ -201,6 +201,9 @@ reasons:
   - { code: occurrence.conflict, status: 409, params: [conflicts, hidden] }
   - { code: series.edit_scope, status: 422, params: [scope] }
   - { code: presence.not_a_participant, status: 409 }
+  - { code: board.not_allowed, status: 403 }
+  - { code: board.full, status: 409, params: [max] }
+  - { code: board.stroke_invalid, status: 422, params: [max_points] }
   - { code: auth.missing_token, status: 401 }
   - { code: auth.invalid_token, status: 401 }
   - { code: auth.bad_subject, status: 403 }
