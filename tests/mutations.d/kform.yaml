@@ -159,8 +159,8 @@ mutations:
   - id: kform-role
     rule: ADR-033-3
     file: crates/kernel/src/form_rules.rs
-    search: "        let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();"
-    replace: "        let roles: BTreeSet<String> = BTreeSet::new();"
+    search: "        let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();\n        let forms = rules.resolve(&roles)"
+    replace: "        let roles: BTreeSet<String> = BTreeSet::new();\n        let forms = rules.resolve(&roles)"
     run: cargo test -p kernel --lib --all-features form_rules::a_role_is_asked
     fails_with: "FORM ROLE:"
     needs: [db]
@@ -195,8 +195,8 @@ mutations:
   - id: kform-timer
     rule: ADR-033-6
     file: crates/kernel/src/form_rules.rs
-    search: "        if ctx.cause == Cause::User {"
-    replace: "        if ctx.cause == Cause::User || ctx.cause == Cause::Timer {"
+    search: "        if ctx.cause == Cause::User {\n            for (f, form) in in_order(rules, &forms) {"
+    replace: "        if ctx.cause == Cause::User || ctx.cause == Cause::Timer {\n            for (f, form) in in_order(rules, &forms) {"
     run: cargo test -p kernel --lib --all-features form_rules::a_command_and_a_timer
     fails_with: "FORM TIMER:"
     needs: [db]
@@ -479,3 +479,48 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-rules -g "form rules native: a value typed"'
     fails_with: "FORM UI native: a locked field shows a value that is not saved"
+  - id: kform-input-clear
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "            if inputs.remove(i).is_some() && form.when_hidden == WhenHidden::Refuse {"
+    replace: "            if inputs.get(i).is_some() && form.when_hidden == WhenHidden::Refuse {"
+    run: cargo test -p kernel --all-features --lib a_commands_inputs_follow
+    fails_with: "FORM INPUT CLEAR"
+    needs: [db]
+  - id: kform-input-refuse
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "                invalid.push(Reason::new(HIDDEN).with(\"field\", i.as_str()));"
+    replace: "                let _ = i;"
+    run: cargo test -p kernel --all-features --lib a_commands_inputs_follow
+    fails_with: "FORM INPUT REFUSE"
+    needs: [db]
+  - id: kform-input-required
+    rule: ADR-033-6
+    file: crates/kernel/src/form_rules.rs
+    search: "                    invalid.push(Reason::new(REQUIRED).with(\"field\", i.as_str()));"
+    replace: "                    let _ = i;"
+    run: cargo test -p kernel --all-features --lib a_commands_inputs_follow
+    fails_with: "FORM INPUT REQUIRED"
+    needs: [db]
+  - id: kform-input-load
+    rule: ADR-033-10
+    file: crates/manifest/src/form_rules_inputs.rs
+    search: "                    .and_then(|()| codes_only(c, &cel::parse(src)?))\n"
+    replace: "                    .and_then(|()| Ok::<(), String>(()))\n"
+    run: cargo test -p manifest --lib form_rules_of_a_command
+    fails_with: "FORM INPUT LOAD: no refusal: weather is not"
+  - id: kform-input-internal
+    rule: ADR-033-8
+    file: crates/manifest/src/form_rules_inputs.rs
+    search: ".iter().find(|f| internal(b, f)) {"
+    replace: ".iter().find(|_| false) {"
+    run: cargo test -p manifest --lib form_rules_of_a_command
+    fails_with: "FORM INPUT LOAD: no refusal: reads internal field summary"
+  - id: kform-input-related-internal
+    rule: ADR-033-8
+    file: crates/manifest/src/form_rules_inputs.rs
+    search: "            && internal(t, f)\n"
+    replace: "            && false\n"
+    run: cargo test -p manifest --lib form_rules_of_a_command
+    fails_with: "FORM INPUT LOAD: no refusal: reads internal field person.notes"

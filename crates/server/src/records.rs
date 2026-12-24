@@ -712,6 +712,7 @@ async fn meta(
     let form_relations: Vec<J> = forms
         .fields
         .values()
+        .chain(forms.inputs.values().flat_map(|c| c.values()))
         .flat_map(|f| f.exprs())
         .flat_map(|e| manifest::cel::selected(e, "related"))
         .collect::<std::collections::BTreeSet<_>>()
@@ -791,6 +792,7 @@ async fn meta(
                         "required_when": i.required_when, "min": i.min, "max": i.max,
                         "options": i.options.iter().map(|o| json!({ "value": o, "label": label(&format!("{}.{o}", i.label)) })).collect::<Vec<_>>(),
                         "format": i.format.map(|f| f.as_str()),
+                        "form": forms.inputs.get(n).and_then(|c| c.get(&i.name)),
                         "choices": i.choices.as_ref().map(|ch| json!({ "by": ch.by, "lists": lists.get(&(n.as_str(), i.name.as_str())) })),
                     })).collect::<Vec<_>>(),
                 }),

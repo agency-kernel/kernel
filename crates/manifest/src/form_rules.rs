@@ -63,14 +63,14 @@ impl FieldForm {
     }
 }
 
-type Get = fn(&FormRule) -> Option<&String>;
-const PROPERTIES: [(&str, Get); 3] = [
+pub(crate) type Get = fn(&FormRule) -> Option<&String>;
+pub(crate) const PROPERTIES: [(&str, Get); 3] = [
     ("visible", |r| r.visible.as_ref()),
     ("required", |r| r.required.as_ref()),
     ("read_only", |r| r.read_only.as_ref()),
 ];
 
-fn slot<'a>(rules: &'a [FormRule], field: &str, get: Get) -> Vec<Entry<'a, String>> {
+pub(crate) fn slot<'a>(rules: &'a [FormRule], field: &str, get: Get) -> Vec<Entry<'a, String>> {
     rules
         .iter()
         .filter(|r| r.fields.iter().any(|f| f == field))
@@ -83,7 +83,7 @@ fn slot<'a>(rules: &'a [FormRule], field: &str, get: Get) -> Vec<Entry<'a, Strin
         .collect()
 }
 
-fn covered(rules: &[FormRule]) -> BTreeSet<&str> {
+pub(crate) fn covered(rules: &[FormRule]) -> BTreeSet<&str> {
     rules
         .iter()
         .flat_map(|r| r.fields.iter().map(String::as_str))
@@ -91,7 +91,7 @@ fn covered(rules: &[FormRule]) -> BTreeSet<&str> {
 }
 
 /// What the write does with `field` when hidden (one answer for every role, checked at load).
-fn hidden_policy(rules: &[FormRule], field: &str) -> WhenHidden {
+pub(crate) fn hidden_policy(rules: &[FormRule], field: &str) -> WhenHidden {
     rules
         .iter()
         .filter(|r| r.visible.is_some() && r.fields.iter().any(|f| f == field))
@@ -235,12 +235,20 @@ pub fn order(
     rules: &[FormRule],
     relations: &BTreeMap<String, RelationDecl>,
 ) -> Result<Vec<String>, String> {
+    order_by(rules, |src| reads(relations, src))
+}
+
+/// [`order`], `reads` telling which of the covered names an expression reads.
+pub(crate) fn order_by(
+    rules: &[FormRule],
+    reads: impl Fn(&str) -> BTreeSet<String>,
+) -> Result<Vec<String>, String> {
     let needs: BTreeMap<&str, BTreeSet<String>> = covered(rules)
         .into_iter()
         .map(|f| {
             let r = slot(rules, f, PROPERTIES[0].1)
                 .iter()
-                .flat_map(|e| reads(relations, e.value))
+                .flat_map(|e| reads(e.value))
                 .collect();
             (f, r)
         })
@@ -267,7 +275,7 @@ pub fn order(
 }
 
 /// Variables of a form rule: the record as the write leaves it, single relations, `now` and `today`.
-fn env(m: &Manifest, b: &Blueprint) -> cel::Env {
+pub(crate) fn env(m: &Manifest, b: &Blueprint) -> cel::Env {
     let mut e = cel::lock_env(m, b);
     e.remove("actor");
     e.remove("subject");
@@ -310,7 +318,7 @@ fn changes(b: &Blueprint, f: &str) -> bool {
 }
 
 /// The text literals of a comparison's other side.
-fn literals(e: &IdedExpr) -> Vec<&str> {
+pub(crate) fn literals(e: &IdedExpr) -> Vec<&str> {
     match &e.expr {
         Expr::Literal(Val::String(s)) => vec![s.as_str()],
         Expr::List(l) => l.elements.iter().flat_map(literals).collect(),
@@ -367,9 +375,9 @@ fn plain(e: &IdedExpr) -> bool {
     !matches!(&e.expr, Expr::Call(c) if c.func_name != "size")
 }
 
-/// `record` or `related` itself.
+/// `record`, `related` or a command's `inputs` itself.
 fn is_record(e: &IdedExpr) -> bool {
-    matches!(&e.expr, Expr::Ident(n) if n == "record" || n == "related")
+    matches!(&e.expr, Expr::Ident(n) if ["record", "related", "inputs"].contains(&n.as_str()))
 }
 
 /// A file field, of the record or of a related one.
@@ -445,7 +453,12 @@ fn closed(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> Result<(), String> {
     }
 }
 
-fn check_expr(m: &Manifest, b: &Blueprint, env: &cel::Env, src: &str) -> Result<(), String> {
+pub(crate) fn check_expr(
+    m: &Manifest,
+    b: &Blueprint,
+    env: &cel::Env,
+    src: &str,
+) -> Result<(), String> {
     let max = m.limit(ConfigKey("forms.expression_max_length"))?;
     if src.chars().count() > max {
         return Err(format!("longer than {max} characters"));
@@ -574,14 +587,16 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
     self_edit(b)
 }
 
+/// Is `f` an internal field of `b` (ADR 004)?
+pub(crate) fn internal(b: &Blueprint, f: &str) -> bool {
+    b.access
+        .as_ref()
+        .is_some_and(|a| a.internal.iter().any(|i| i == f))
+}
+
 /// ADR 004: a condition tells what it reads to whoever sees the form. An internal field may only decide internal
 /// fields, and a related record's internal field decides nothing.
 fn masks(m: &Manifest, b: &Blueprint) -> Result<(), String> {
-    let internal = |x: &Blueprint, f: &str| {
-        x.access
-            .as_ref()
-            .is_some_and(|a| a.internal.iter().any(|i| i == f))
-    };
     for r in &b.form_rules {
         for src in PROPERTIES.iter().filter_map(|(_, get)| get(r)) {
             for (rel, f) in cel::selected_paths(src, "related") {

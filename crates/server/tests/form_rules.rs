@@ -22,11 +22,22 @@ const RULES: &str = "form_rules:
   - { id: note, fields: [notes], required: \"record.last_name == 'x'\" }
 relations:
 ";
+/// A condition on an input of the occurrence's cancel.
+const DETAIL: &str = "        required_when: \"inputs.reason == 'other'\"\n        label: input.occurrence.cancel.detail\n";
+const ASKED: &str = "        label: input.occurrence.cancel.detail
+    form_rules:
+      - { id: detail, fields: [detail], visible: \"inputs.reason == 'other' && related.parent != null\" }
+      - { id: office, fields: [detail], applies_when: { audience: [coordinator] }, required: \"true\" }
+";
 
 fn pack() -> &'static Manifest {
     const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
     let mut files = tutoring_sources().files;
     for (p, text) in &mut files {
+        if p.ends_with("blueprints/occurrence.yaml") {
+            assert!(text.contains(DETAIL));
+            *text = Box::leak(text.replacen(DETAIL, ASKED, 1).into_boxed_str());
+        }
         if *p == PERSON {
             *text = Box::leak(text.replacen("relations:\n", RULES, 1).into_boxed_str());
         }
@@ -58,20 +69,22 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
         edge: Default::default(),
         test_clock,
     });
-    let mut seen = vec![];
+    let (mut seen, mut commands) = (vec![], vec![]);
     for role in ["manager", "coordinator", "tutor"] {
         let who = ActorId(Uuid::new_v4());
         db.bootstrap_member(tenant, who, net, role, &[]).await;
         let token = s.auth.issue(tenant, who, 3600).unwrap();
-        let req = Request::builder()
-            .uri("/v1/meta/individual")
-            .header("authorization", format!("Bearer {token}"))
-            .body(Body::empty())
-            .unwrap();
-        let r = app(s.clone()).oneshot(req).await.unwrap();
-        assert_eq!(r.status(), StatusCode::OK);
-        let body = r.into_body().collect().await.unwrap().to_bytes();
-        seen.push(serde_json::from_slice::<J>(&body).unwrap());
+        for (entity, out) in [("individual", &mut seen), ("occurrence", &mut commands)] {
+            let req = Request::builder()
+                .uri(format!("/v1/meta/{entity}"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let r = app(s.clone()).oneshot(req).await.unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+            let body = r.into_body().collect().await.unwrap().to_bytes();
+            out.push(serde_json::from_slice::<J>(&body).unwrap());
+        }
     }
     let form = |j: &J, f: &str| {
         let all = j["fields"].as_array().unwrap();
@@ -114,4 +127,14 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
         "true",
         "FORM META ROLE: the rule of the caller's own role is served"
     );
+    // A command's input carries its conditions too, and the entity says which relations they read.
+    let shown = "inputs.reason == 'other' && related.parent != null";
+    for (j, required) in commands.iter().zip([J::Null, json!("true")]) {
+        let all = j["commands"]["cancel"]["inputs"].as_array().unwrap();
+        let of = |n: &str| all.iter().find(|x| x["name"] == n).unwrap()["form"].clone();
+        assert_eq!(of("detail")["visible"], shown);
+        assert_eq!(of("detail")["required"], required, "FORM META INPUT ROLE");
+        assert_eq!(of("reason"), J::Null);
+        assert_eq!(j["form"]["relations"][0]["name"], "parent");
+    }
 }
