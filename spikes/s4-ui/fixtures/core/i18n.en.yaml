@@ -390,6 +390,7 @@ table.all: All
 table.columns_hidden: 'Hidden at this width: {names}'
 table.details: Details
 table.export: Export CSV
+table.export_failed: "The file was not exported. {reason}"
 table.more_actions: More actions
 table.next: Next
 table.pages: Pages

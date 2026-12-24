@@ -357,13 +357,18 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const toggleRow = (id: string) => setOpenRows((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
   const detailSpan = shown.length + (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0) + 1;
+  const [exportError, setExportError] = useState('');
   const doExport = async () => {
+    setExportError('');
     // the rows the list shows: its fixed args and the record it is narrowed to (G81) included; nothing while narrowing waits
     const args = bindingArgs(p, ctx, extra);
     if (!args) return;
-    const e = api(ctx).exportUrl(p.query, args, p.export?.fields ?? cols.map(fieldOf));
-    const r = await fetch(e.url, { headers: e.headers });
-    const blob = await r.blob();
+    const got = await api(ctx).exportFile(p.query, args, p.export?.fields ?? cols.map(fieldOf));
+    if (!got.ok) {
+      const reason = reasonText(ctx, meta, got.error.code, got.error.params);
+      return setExportError(interpolate(ctx.s('table.export_failed', 'The file was not exported. {reason}'), { reason }));
+    }
+    const blob = got.file;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${node.id}.csv`;
@@ -432,6 +437,11 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
           </a>
         )}
       </div>
+      {exportError && (
+        <p role="alert" className="form-error" data-export-error>
+          {exportError}
+        </p>
+      )}
       {compact && filtersOpen && (
         <div id={`${node.id}-filters`} className="filter-fold" role="group" aria-label={ctx.s('table.filters', 'Filters')}>
           {filterControls}
