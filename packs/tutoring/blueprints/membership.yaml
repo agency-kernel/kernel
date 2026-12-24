@@ -23,6 +23,9 @@ fields:
   - { name: scope, type: json, ref: org_unit, rules: { multiple: true }, default: "[]", label: field.membership.scope }
   # Parties this person has legal authority for (uuid strings).
   - { name: children, type: json, schema: uuid_list, default: "[]", label: field.membership.children }
+  # When the role ends (k-access-end): set by the kernel's `end` only, never written on the edge. From then on the
+  # membership gives no right and no address; the row stays, for the history.
+  - { name: ends_at, type: timestamp, nullable: true, label: field.membership.ends_at }
 indexes:
   - { name: memberships_actor, columns: [tenant_id, actor_id] }
 # What a grant sets (review S1): `children` only on a guardian role (kernel, `membership.children_role`).

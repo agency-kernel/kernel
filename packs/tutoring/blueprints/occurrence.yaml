@@ -563,6 +563,8 @@ rules:
 # kernel for every writer; the refusal lists the conflicting sessions the caller may see and counts the others. A
 # joint session and its own children share their slot, room and people (`group`, planning step 8); two children of
 # one joint session share only the room (`group_shares`): one provider or one beneficiary in two of them conflicts.
+# Everyone who runs a session is in one place at a time (`roster`): an organiser (a participation), the provider and
+# the substitute, whichever of the three they are in the other session.
 conflicts:
   starts: starts_at
   ends: ends_at
@@ -571,6 +573,7 @@ conflicts:
   refused: occurrence.conflict
   group: parent_id
   group_shares: [classroom_id]
+  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }
 # Who takes which participation role (a substitute delivers in the provider role).
 participants:
   provider: [provider_id, substitute_id]

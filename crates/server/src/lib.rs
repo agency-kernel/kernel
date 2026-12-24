@@ -12,6 +12,7 @@ pub mod languages;
 pub mod matching;
 mod modules;
 pub mod oidc;
+pub mod onboarding;
 pub mod origin;
 mod pairs;
 pub mod platform;
@@ -47,6 +48,7 @@ use mod_occurrences::derived::{Derivation, OccurrenceTimers};
 use mod_occurrences::periods::Periods;
 use mod_occurrences::reports::Reports;
 use mod_occurrences::series::Planner;
+use mod_onboarding::Onboarding;
 
 pub use auth::Auth;
 #[cfg(feature = "testkit")]
@@ -122,6 +124,10 @@ impl AppState {
         tenant: kernel_api::TenantId,
     ) -> Result<DispatchReport, PortError> {
         self.dispatcher()?.drain(tenant).await
+    }
+    /// The onboarding module (ADR 032) on the kernel's records.
+    pub fn onboarding(&self) -> Onboarding<Arc<Kernel>> {
+        Onboarding::new(self.kernel.clone(), self.manifest)
     }
     /// The matching module (ADR 022) on the kernel's records and settings.
     pub fn matching(&self) -> Matching<Arc<Kernel>, Arc<Kernel>> {
@@ -287,6 +293,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(languages::routes())
         .merge(matching::routes())
         .merge(platform::routes(state.clone()))
+        .merge(onboarding::routes())
         .merge(reports::routes())
         .merge(settings::routes())
         .merge(settings_access::routes())

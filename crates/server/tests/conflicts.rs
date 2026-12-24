@@ -743,3 +743,304 @@ async fn concurrent_bookings_of_one_slot_keep_one() {
     }
     w.done().await;
 }
+
+impl W {
+    /// An event `[start, end)` at `site` provided by `who.0`, organised by `organisers`.
+    fn event_body(site: Uuid, who: (Uuid, Uuid), organisers: &[Uuid], start: &str, end: &str) -> J {
+        let mut b = Self::occ_body(site, who, None, start, end);
+        b["kind"] = json!("field_event");
+        b["organisers"] = json!(organisers);
+        b
+    }
+
+    async fn event(
+        &self,
+        who: (Uuid, Uuid),
+        organisers: &[Uuid],
+        start: &str,
+        end: &str,
+    ) -> (StatusCode, J) {
+        let b = Self::event_body(self.site_a, who, organisers, start, end);
+        self.req("POST", "/v1/occurrences", &self.admin, Some(b))
+            .await
+    }
+
+    async fn add(&self, tok: &str, occ: Uuid, party: Uuid, role: &str) -> (StatusCode, J) {
+        let path = format!("/v1/occurrences/{occ}/participants");
+        let b = json!({ "party_id": party, "role": role });
+        self.req("POST", &path, tok, Some(b)).await
+    }
+}
+
+/// The fields the first listed clash names.
+fn on(j: &J) -> J {
+    j["params"]["conflicts"][0]["on"].clone()
+}
+
+/// Everyone who runs a session is checked, not its provider alone: an organiser is refused a second event at the
+/// same time, a session they would provide and an event they are added to, and an event is not moved onto their
+/// session. An adjacent slot, a cancelled event and their own joint group stay free.
+#[tokio::test]
+async fn an_organiser_is_in_one_place_at_a_time() {
+    let Some(w) = world().await else { return };
+    let admin = w.admin.clone();
+    let (busy, child) = w.people(w.site_a).await;
+    let (a, b) = (w.people(w.site_a).await, w.people(w.site_a).await);
+    let c = w.people(w.site_a).await;
+    let (st, j) = w
+        .event(a, &[busy], "2026-12-08T10:00:00Z", "2026-12-08T12:00:00Z")
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let first = uuid(&j["id"]);
+    let clash = (409, CONFLICT.to_string(), vec![first.to_string()], 0);
+
+    // A second event of theirs: adjacent, then one minute into the first.
+    let (st, j) = w
+        .event(b, &[busy], "2026-12-08T12:00:00Z", "2026-12-08T13:00:00Z")
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "adjacent: {j}");
+    let next = uuid(&j["id"]);
+    let (st, j) = w
+        .event(b, &[busy], "2026-12-08T09:00:00Z", "2026-12-08T10:01:00Z")
+        .await;
+    assert_eq!(refusal(st, &j), clash, "an organiser of two events: {j}");
+    assert_eq!(on(&j), json!(["participation"]));
+
+    // A session they would provide, then an event at the time of a session they provide.
+    let (st, j) = w
+        .occ(
+            &admin,
+            w.site_a,
+            (busy, child),
+            None,
+            "2026-12-08T11:00:00Z",
+            "2026-12-08T11:30:00Z",
+        )
+        .await;
+    assert_eq!(refusal(st, &j), clash, "a provider who organises: {j}");
+    let own = w
+        .occ_ok(
+            w.site_a,
+            (busy, child),
+            None,
+            "2026-12-09T10:00:00Z",
+            "2026-12-09T11:00:00Z",
+        )
+        .await;
+    let taught = (409, CONFLICT.to_string(), vec![own.to_string()], 0);
+    let (st, j) = w
+        .event(b, &[busy], "2026-12-09T10:30:00Z", "2026-12-09T11:30:00Z")
+        .await;
+    assert_eq!(refusal(st, &j), taught, "an organiser who provides: {j}");
+
+    // Added to an event already planned: refused as an organiser; a role that runs nothing is not checked.
+    let (st, j) = w
+        .event(c, &[a.0], "2026-12-09T10:30:00Z", "2026-12-09T11:30:00Z")
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let other = uuid(&j["id"]);
+    let (st, j) = w.add(&admin, other, busy, "organiser").await;
+    assert_eq!(refusal(st, &j), taught, "added to an event: {j}");
+    let (st, j) = w.add(&admin, other, child, "beneficiary").await;
+    assert_eq!(st, StatusCode::CREATED, "a guest is not checked: {j}");
+
+    // Moved onto the session their organiser provides.
+    let moved = |s: &str, e: &str| json!({ "inputs": { "starts_at": s, "ends_at": e, "reason": "schedule_change" } });
+    let path = format!("/v1/commands/occurrences/{next}/move");
+    let (st, j) = w
+        .req(
+            "POST",
+            &path,
+            &admin,
+            Some(moved("2026-12-09T10:59:00Z", "2026-12-09T11:59:00Z")),
+        )
+        .await;
+    assert_eq!(refusal(st, &j), taught, "a move: {j}");
+    let (st, j) = w
+        .req(
+            "POST",
+            &path,
+            &admin,
+            Some(moved("2026-12-09T11:00:00Z", "2026-12-09T12:00:00Z")),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "a move to a free slot: {j}");
+
+    // A cancelled event frees its organisers.
+    w.ok(
+        "POST",
+        &format!("/v1/commands/occurrences/{first}/cancel"),
+        Some(json!({ "inputs": { "reason": "site_closed" } })),
+    )
+    .await;
+    w.occ_ok(
+        w.site_a,
+        (busy, child),
+        None,
+        "2026-12-08T11:00:00Z",
+        "2026-12-08T11:30:00Z",
+    )
+    .await;
+
+    // The organiser of a joint session provides one of its children: one slot by design.
+    let (s, e) = ("2026-12-10T10:00:00Z", "2026-12-10T11:00:00Z");
+    let mut joint = W::event_body(w.site_a, a, &[busy], s, e);
+    joint["kind"] = json!("joint");
+    let j = w.ok("POST", "/v1/occurrences", Some(joint)).await;
+    let mut part = W::occ_body(w.site_a, (busy, child), None, s, e);
+    part["parent_id"] = j["id"].clone();
+    let (st, j) = w.req("POST", "/v1/occurrences", &admin, Some(part)).await;
+    assert_eq!(st, StatusCode::CREATED, "its own group: {j}");
+    w.done().await;
+}
+
+/// A clash the planner may not see is counted, never named, through the roster as through a field.
+#[tokio::test]
+async fn an_organiser_busy_at_another_site_is_only_counted() {
+    let Some(w) = world().await else { return };
+    let (busy, child) = w.people(w.site_a).await;
+    let far = w.people(w.site_b).await;
+    let (s, e) = ("2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z");
+    let hidden = w
+        .ok(
+            "POST",
+            "/v1/occurrences",
+            Some(W::event_body(w.site_b, far, &[busy], s, e)),
+        )
+        .await;
+    let coord = w.coord_a.clone();
+    let (st, j) = w.occ(&coord, w.site_a, (busy, child), None, s, e).await;
+    assert_eq!(refusal(st, &j), (409, CONFLICT.into(), vec![], 1), "{j}");
+    assert!(!j.to_string().contains(hidden["id"].as_str().unwrap()));
+    w.done().await;
+}
+
+/// Two writers at once never put one organiser in two places: added to two overlapping events together, and added
+/// to an event while it moves onto a session they provide.
+#[tokio::test]
+async fn an_organiser_is_kept_in_one_place_by_concurrent_writers() {
+    let Some(w) = world().await else { return };
+    let admin = w.admin.clone();
+    let (busy, child) = w.people(w.site_a).await;
+    let (a, b) = (w.people(w.site_a).await, w.people(w.site_a).await);
+    for day in 1..=12 {
+        let at = |h: u32| format!("2027-02-{day:02}T{h:02}:00:00Z");
+        let mut ids = vec![];
+        for (who, from) in [(a, 8), (b, 8), (a, 12)] {
+            let (st, j) = w.event(who, &[who.0], &at(from), &at(from + 1)).await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            ids.push(uuid(&j["id"]));
+        }
+        w.occ_ok(w.site_a, (busy, child), None, &at(15), &at(16))
+            .await;
+        let (x, y) = tokio::join!(
+            w.add(&admin, ids[0], busy, "organiser"),
+            w.add(&admin, ids[1], busy, "organiser"),
+        );
+        let ok = [x.0, y.0].iter().filter(|s| s.is_success()).count();
+        assert_eq!(
+            ok, 1,
+            "one organiser in two events on day {day}: {x:?} {y:?}"
+        );
+
+        let path = format!("/v1/commands/occurrences/{}/move", ids[2]);
+        let slot = json!({ "inputs": { "starts_at": at(15), "ends_at": at(16), "reason": "schedule_change" } });
+        let (x, y) = tokio::join!(
+            w.req("POST", &path, &admin, Some(slot)),
+            w.add(&admin, ids[2], busy, "organiser"),
+        );
+        let ok = [x.0, y.0].iter().filter(|s| s.is_success()).count();
+        assert_eq!(ok, 1, "moved onto their session on day {day}: {x:?} {y:?}");
+    }
+    w.done().await;
+}
+
+/// A clash older than the rule (two events of one organiser, written before it) keeps no session from starting: a
+/// step of the lifecycle puts nobody in a new slot.
+#[tokio::test]
+async fn an_older_clash_never_keeps_a_session_from_starting() {
+    let Some(w) = world().await else { return };
+    let (busy, _) = w.people(w.site_a).await;
+    let (a, b) = (w.people(w.site_a).await, w.people(w.site_a).await);
+    let (s, e) = ("2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z");
+    let (_, j) = w.event(a, &[busy], s, e).await;
+    let first = uuid(&j["id"]);
+    let (_, j) = w.event(b, &[b.0], s, e).await;
+    let second = uuid(&j["id"]);
+    w.db.exec(&format!(
+        "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role) \
+         VALUES ('{}', '{}', '{second}', '{}', '{busy}', 'organiser')",
+        w.tenant.0,
+        Uuid::new_v4(),
+        w.site_a
+    ))
+    .await;
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2026-12-08T10:05:00Z" })),
+    )
+    .await;
+    w.ok("POST", "/test/timers/run", None).await;
+    for id in [first, second] {
+        let j = w.ok("GET", &format!("/v1/occurrences/{id}"), None).await;
+        assert_eq!(j["status"], "in_progress", "an older clash: {j}");
+    }
+    w.done().await;
+}
+
+/// A substitute runs the session too: refused where they already provide, and not free to provide at that time.
+#[tokio::test]
+async fn a_substitute_is_in_one_place_at_a_time() {
+    let Some(w) = world().await else { return };
+    let (busy, child) = w.people(w.site_a).await;
+    let (a, b) = (w.people(w.site_a).await, w.people(w.site_a).await);
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.coord_a_id));
+    let with = |s: &str, e: &str| {
+        Record::from([
+            ("site_id".to_string(), Value::Uuid(w.site_a)),
+            ("provider_id".to_string(), Value::Uuid(a.0)),
+            ("beneficiary_id".to_string(), Value::Uuid(a.1)),
+            ("substitute_id".to_string(), Value::Uuid(busy)),
+            ("title".to_string(), Value::Text("Maths".into())),
+            ("starts_at".to_string(), Value::Time(s.parse().unwrap())),
+            ("ends_at".to_string(), Value::Time(e.parse().unwrap())),
+        ])
+    };
+    let (s, e) = ("2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z");
+    w.occ_ok(w.site_a, (busy, child), None, s, e).await;
+    match w.s.kernel.create(&ctx, "occurrences", with(s, e)).await {
+        Err(PortError::Refused(r)) => assert_eq!(r.code, CONFLICT),
+        other => panic!("a substitute who provides elsewhere: {other:?}"),
+    }
+    let (s, e) = ("2026-12-08T12:00:00Z", "2026-12-08T13:00:00Z");
+    let free = w.s.kernel.create(&ctx, "occurrences", with(s, e)).await;
+    free.expect("a free substitute");
+    let (st, j) = w.occ(&w.admin, w.site_a, (busy, b.1), None, s, e).await;
+    assert_eq!(st, StatusCode::CONFLICT, "a provider who substitutes: {j}");
+    w.done().await;
+}
+
+/// A guest runs nothing: they provide a session during the event, and the event moves onto another of theirs.
+#[tokio::test]
+async fn a_guest_of_an_event_stays_free() {
+    let Some(w) = world().await else { return };
+    let (guest, child) = w.people(w.site_a).await;
+    let a = w.people(w.site_a).await;
+    let (s, e) = ("2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z");
+    let (st, j) = w.event(a, &[a.0], s, e).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let event = uuid(&j["id"]);
+    let (st, j) = w.add(&w.admin, event, guest, "beneficiary").await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let who = (guest, child);
+    let (st, j) = w.occ(&w.admin, w.site_a, who, None, s, e).await;
+    assert_eq!(st, StatusCode::CREATED, "a guest who provides: {j}");
+    let (s, e) = ("2026-12-08T14:00:00Z", "2026-12-08T15:00:00Z");
+    w.occ_ok(w.site_a, who, None, s, e).await;
+    let to = json!({ "inputs": { "starts_at": s, "ends_at": e, "reason": "schedule_change" } });
+    let path = format!("/v1/commands/occurrences/{event}/move");
+    let (st, j) = w.req("POST", &path, &w.admin, Some(to)).await;
+    assert_eq!(st, StatusCode::OK, "a move onto a guest's session: {j}");
+    w.done().await;
+}

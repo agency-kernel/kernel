@@ -77,30 +77,44 @@ impl<R: Records> Onboarding<R> {
     pub async fn dossier(&self, ctx: &RequestCtx, person: Uuid) -> PortResult<Dossier> {
         let mut read: HashMap<&str, Option<Record>> = HashMap::new();
         for j in &self.man.onboarding.journeys {
-            if !read.contains_key(j.subject.as_str()) {
-                let b = self
-                    .man
-                    .blueprint(&j.subject)
-                    .ok_or_else(|| internal(&format!("{} is not an entity", j.subject)))?;
-                let r = match self.records.get(ctx, &b.table, RecordId(person)).await {
-                    Ok(r) => Some(r),
-                    Err(PortError::NotFound) => None,
-                    Err(e) => return Err(e),
-                };
-                read.insert(j.subject.as_str(), r);
-            }
-            let Some(rec) = &read[j.subject.as_str()] else {
+            if read.contains_key(j.subject.as_str()) {
                 continue;
-            };
-            if holds(&j.when, &[("record", of_record(rec))])? {
-                return derive(j, rec);
             }
+            let b = self
+                .man
+                .blueprint(&j.subject)
+                .ok_or_else(|| internal(&format!("{} is not an entity", j.subject)))?;
+            let r = match self.records.get(ctx, &b.table, RecordId(person)).await {
+                Ok(r) => Some(r),
+                Err(PortError::NotFound) => None,
+                Err(e) => return Err(e),
+            };
+            read.insert(j.subject.as_str(), r);
         }
-        if read.values().any(Option::is_some) {
-            Err(PortError::refused(NO_JOURNEY))
-        } else {
-            Err(PortError::NotFound)
+        choose(self.man, &read)
+    }
+}
+
+/// The dossier from the subject records as the caller's view gave them (`None`: not seen): the first journey whose
+/// `when` holds, each record read with its unseen fields unset (`unset_unseen`). Nothing seen is `record.not_found`;
+/// a record seen that no journey is for is `onboarding.no_journey`.
+pub fn choose(m: &Manifest, read: &HashMap<&str, Option<Record>>) -> PortResult<Dossier> {
+    for j in &m.onboarding.journeys {
+        let Some(Some(raw)) = read.get(j.subject.as_str()) else {
+            continue;
+        };
+        let b = m
+            .blueprint(&j.subject)
+            .ok_or_else(|| internal(&format!("{} is not an entity", j.subject)))?;
+        let rec = unset_unseen(b, raw.clone());
+        if holds(&j.when, &[("record", of_record(&rec))])? {
+            return derive(j, &rec);
         }
+    }
+    if read.values().any(Option::is_some) {
+        Err(PortError::refused(NO_JOURNEY))
+    } else {
+        Err(PortError::NotFound)
     }
 }
 
@@ -192,6 +206,17 @@ fn of_json(j: &serde_json::Value) -> Cel {
             m.into()
         }
     }
+}
+
+/// The person as the journeys read it: every field of the subject the caller's view leaves out (masked or not
+/// granted) reads as unset, like a field the person never filled in. A `when` or a status rule over such a field
+/// then does not hold (the caller gets `onboarding.no_journey`, as for a person no journey is for) instead of failing
+/// on a missing key, and the dossier tells the caller nothing the view hides.
+pub fn unset_unseen(b: &manifest::Blueprint, mut r: Record) -> Record {
+    for f in &b.fields {
+        r.entry(f.name.clone()).or_insert(Value::Null);
+    }
+    r
 }
 
 fn of_record(r: &Record) -> Cel {

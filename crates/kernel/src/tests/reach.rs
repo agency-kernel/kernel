@@ -865,3 +865,92 @@ async fn the_rank_alone_refuses_a_role_above_the_granter_s() {
         "a role ranked above the coordinator's, at their own site, refused"
     );
 }
+
+/// Sets a membership's end, `secs` from the kernel clock's now (negative: already ended).
+async fn end_in(w: &World, id: Uuid, secs: i64) {
+    w.admin
+        .execute(
+            "UPDATE memberships SET ends_at = to_timestamp($3) WHERE tenant_id = $1 AND id = $2",
+            &[&w.t.id.0, &id, &((NOW + secs) as f64)],
+        )
+        .await
+        .unwrap();
+}
+
+/// An ended role reaches nothing, while a live one beside it still passes the policy (k-access-end): the granter's
+/// memberships, the children a guardian may be given and the members a caller sees read live roles only. Each case
+/// is also run with the end an hour ahead, where it is allowed.
+#[tokio::test]
+async fn an_ended_role_reaches_nothing_beside_a_live_one() {
+    let Some(w) = world().await else { return };
+    for (secs, when) in [(-3600, "ended"), (3600, "ending in an hour")] {
+        let allowed = secs > 0;
+        // A site coordinator whose second role, manager of the site, has ended: no manager granted there.
+        let u = Uuid::new_v4();
+        seat(&w.admin, &w.t, u, w.site, "coordinator", &[w.site]).await;
+        let second = seat(&w.admin, &w.t, u, w.site, "manager", &[w.site]).await;
+        end_in(&w, second, secs).await;
+        assert_eq!(
+            code(create(&w, &ctx(w.t.id, u), membership(w.site, "manager", &[])).await),
+            if allowed {
+                "created"
+            } else {
+                "membership.beyond_reach"
+            },
+            "a granter whose manager role is {when} grants a manager"
+        );
+        // A child whose only role has ended: no guardian over them.
+        let child = Uuid::new_v4();
+        let only = seat(&w.admin, &w.t, child, w.site, "learner", &[]).await;
+        end_in(&w, only, secs).await;
+        assert_eq!(
+            code(create(&w, &w.site_coord, guardian(w.site, &[child])).await),
+            if allowed {
+                "created"
+            } else {
+                "membership.beyond_reach"
+            },
+            "a guardian over a child whose only role is {when}"
+        );
+        // A person whose only role has ended is no member the caller sees.
+        let gone = Uuid::new_v4();
+        let only = seat(&w.admin, &w.t, gone, w.site, "tutor", &[]).await;
+        end_in(&w, only, secs).await;
+        assert_eq!(
+            w.k.visible_members(&w.net_coord, &[gone])
+                .await
+                .unwrap()
+                .len(),
+            usize::from(allowed),
+            "a person whose only role is {when} is a visible member"
+        );
+    }
+    // A site coordinator whose second role, coordinator of the network, has ended publishes no policies (last: a
+    // publish changes the tenant's policies).
+    let source: &'static str = manifest::tutoring().policies.as_str();
+    for (secs, when, expect) in [
+        (-3600, "ended", "access.not_admin"),
+        (3600, "ending in an hour", "published v1"),
+    ] {
+        let u = Uuid::new_v4();
+        seat(&w.admin, &w.t, u, w.site, "coordinator", &[w.site]).await;
+        let net = seat(
+            &w.admin,
+            &w.t,
+            u,
+            w.t.org.net,
+            "coordinator",
+            &[w.t.org.net],
+        )
+        .await;
+        end_in(&w, net, secs).await;
+        assert_eq!(
+            w.k.publish_policies(&ctx(w.t.id, u), source)
+                .await
+                .map(|v| format!("published v{v}"))
+                .unwrap_or_else(|e| e.reason().code),
+            expect,
+            "a coordinator whose network role is {when} publishes the agency's policies"
+        );
+    }
+}

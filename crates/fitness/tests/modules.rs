@@ -184,7 +184,10 @@ fn route_problems(ms: &BTreeMap<String, serde_yaml_ng::Value>) -> Vec<String> {
         let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
         let key = (s("method"), s("path"));
         registry.insert(key.clone());
-        let want = owner_of_entity.get(&s("entity"));
+        // A route on a module's entity is that module's; a module that owns no entity of the route (one that reads
+        // core records, ADR 032) names itself with `module:` in routes.yaml, so the claim is explicit on both sides.
+        let named = Some(s("module")).filter(|m| !m.is_empty());
+        let want = named.as_ref().or(owner_of_entity.get(&s("entity")));
         let have = listed.get(&key);
         if want != have {
             out.push(format!(

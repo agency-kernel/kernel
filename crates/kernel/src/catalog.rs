@@ -218,7 +218,20 @@ pub struct Conflicts {
     /// Same-entity reference naming a record's group (`ConflictDecl::group`, `group_shares`).
     pub group: Option<&'static str>,
     pub group_shares: Vec<&'static str>,
+    pub roster: Option<ConflictRoster>,
     pub refused: String,
+}
+
+/// `manifest::ConflictRoster`, with catalog names; `entity` names the clash in a refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConflictRoster {
+    pub entity: &'static str,
+    pub table: &'static str,
+    pub by: &'static str,
+    pub party: &'static str,
+    pub field: &'static str,
+    pub values: Vec<String>,
+    pub with: Vec<&'static str>,
 }
 
 /// A list of references (`refs`): the target table, and the fixed values its targets must hold (`ref_where`).
@@ -1516,6 +1529,17 @@ impl Catalog {
                     ignore_states: c.ignore_states.clone(),
                     group: c.group.as_deref().map(intern),
                     group_shares: c.group_shares.iter().map(|s| intern(s)).collect(),
+                    roster: c.roster.as_ref().and_then(|r| {
+                        Some(ConflictRoster {
+                            entity: intern(&r.entity),
+                            table: table_of(&r.entity)?,
+                            by: intern(&r.by),
+                            party: intern(&r.party),
+                            field: intern(&r.field),
+                            values: r.values.clone(),
+                            with: r.with.iter().map(|s| intern(s)).collect(),
+                        })
+                    }),
                     refused: c.refused.clone(),
                 }),
                 rules: b

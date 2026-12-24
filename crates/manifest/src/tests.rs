@@ -3904,6 +3904,61 @@ fn a_conflict_group_is_a_reference_to_the_entity() {
     );
 }
 
+/// The roster of an overlap rule names visible fields of both sides, fixed once a roster row is created: the rule
+/// runs on the create, so a row whose role could change later would escape it.
+#[test]
+fn a_conflict_roster_is_checked_at_load() {
+    const PART: &str = "packs/tutoring/blueprints/participation.yaml";
+    let occ = crate::tutoring().blueprint("occurrence").unwrap();
+    let r = occ.conflicts.as_ref().unwrap().roster.as_ref().unwrap();
+    assert_eq!((r.entity.as_str(), r.values.len()), ("participation", 1));
+    for (from, to, needle) in [
+        (
+            "roster: { entity: participation,",
+            "roster: { entity: nosuch,",
+            "conflicts: roster entity nosuch is unknown",
+        ),
+        (
+            "by: occurrence_id, party",
+            "by: site_id, party",
+            "conflicts: roster by site_id is not a reference to occurrence",
+        ),
+        (
+            "party: party_id, field: role",
+            "party: party_id, field: joined_at",
+            "conflicts: roster needs a uuid party_id and a text joined_at",
+        ),
+        (
+            "field: role, values",
+            "field: attendance_note, values",
+            "conflicts: roster reads internal field attendance_note",
+        ),
+        (
+            "field: role, values",
+            "field: attendance, values",
+            "conflicts: roster field attendance may change after the create",
+        ),
+        (
+            "values: [organiser]",
+            "values: []",
+            "conflicts: roster names no value",
+        ),
+        (
+            "with: [provider_id, substitute_id]",
+            "with: [provider_id, title]",
+            "conflicts: roster with title is not a visible uuid field",
+        ),
+    ] {
+        refused(OCC, from, to, needle);
+    }
+    refused(
+        PART,
+        "  fields: [joined_at, left_at,",
+        "  fields: [role, joined_at, left_at,",
+        "conflicts: roster field role may change after the create",
+    );
+}
+
 /// Review of #83 (round 3): `group_shares` names `over` fields and needs a group; `ref_edit` needs a reference.
 #[test]
 fn group_shares_and_ref_edit_are_checked_at_load() {
@@ -3982,12 +4037,16 @@ fn edge_fields_are_an_update_the_edge_offers() {
     }
     // With no `fields`, the edge's own list alone declares the update; its fields are checked the same way.
     let fields = "  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]\n";
-    assert!(tutoring_with(PART, fields, "").is_ok());
-    refused(
-        PART,
-        &format!("{fields}{from}"),
-        "  edge_fields: [id]\n",
-        "update: id is unknown, the id, the lifecycle field, kernel-owned or a command's subject",
+    // (The overlap rule's roster asks for a closed list, so it is taken out here.)
+    let roster = "  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }\n";
+    let edge_only = tutoring_with_all(&[(PART, fields, ""), (OCC, roster, "")]);
+    assert!(edge_only.is_ok(), "{:?}", edge_only.err());
+    let whole = format!("{fields}{from}");
+    let e = tutoring_with_all(&[(PART, &whole, "  edge_fields: [id]\n"), (OCC, roster, "")])
+        .expect_err("no refusal: an edge list naming the id");
+    assert!(
+        e.to_string().contains("update: id is unknown, the id, the lifecycle field, kernel-owned or a command's subject"),
+        "{e}"
     );
     refused(
         PART,

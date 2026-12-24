@@ -111,8 +111,8 @@ mutations:
   - id: reach-unknown-child
     rule: reach-2
     file: crates/kernel/src/reach.rs
-    search: "NOT EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = ch.id)"
-    replace: "false"
+    search: "AS ch(id) WHERE NOT EXISTS (SELECT 1 FROM memberships m \\"
+    replace: "AS ch(id) WHERE false AND NOT EXISTS (SELECT 1 FROM memberships m \\"
     run: cargo test -p kernel --all-features --lib tests::reach::guardian_authority_only_over_children_the_writer_manages
     fails_with: "a child unknown to the agency refused"
     needs: [db]

@@ -118,7 +118,7 @@ const PEOPLE: [&str; 11] = [
 fn without_conflicts(extra: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
     let src = manifest::tutoring_sources();
     let occ = "packs/tutoring/blueprints/occurrence.yaml";
-    let block = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n  group_shares: [classroom_id]\n";
+    let block = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n  group_shares: [classroom_id]\n  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }\n";
     let mut patches = vec![(occ, block, "")];
     patches.extend_from_slice(extra);
     let patched: Vec<(&str, String)> = src

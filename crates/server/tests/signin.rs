@@ -920,6 +920,108 @@ async fn a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http() {
     );
 }
 
+impl W {
+    /// A person of tenant A (and of B) who signs in as `sub`, with the given memberships `(id, tenant, unit, role,
+    /// scope)`; returns their token.
+    async fn member(
+        &self,
+        person: Uuid,
+        sub: &str,
+        rows: &[(Uuid, TenantId, Uuid, &str, &[Uuid])],
+    ) -> String {
+        let account = Uuid::new_v4();
+        let mut sql = format!(
+            "INSERT INTO accounts (id, issuer, subject) VALUES ('{account}', '{ISS}', '{sub}');"
+        );
+        let mut linked = BTreeSet::new();
+        for (id, t, unit, role, scope) in rows {
+            if linked.insert(t.0) {
+                sql.push_str(&format!(
+                    "INSERT INTO account_links (tenant_id, id, account_id, actor_id) VALUES ('{}', '{}', '{account}', '{person}');",
+                    t.0,
+                    Uuid::new_v4()
+                ));
+            }
+            let scope = json!(scope.iter().map(|u| u.to_string()).collect::<Vec<_>>());
+            sql.push_str(&format!(
+                "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES \
+                 ('{}', '{id}', '{person}', '{unit}', '{role}', '{scope}');",
+                t.0
+            ));
+        }
+        self.db.exec(&sql).await;
+        TRUSTED.token(sub)
+    }
+
+    async fn memberships_seen(&self, tok: &str) -> usize {
+        let (st, j) = self
+            .req(
+                "GET",
+                "/v1/records/membership?limit=100",
+                tok,
+                Some(self.a),
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j["items"].as_array().map_or(0, Vec::len)
+    }
+}
+
+/// k-access-end: a role whose end has passed is not read, on the person's next request with the same token: their
+/// other role stays, a role ending later still counts, and once every role has ended they sign in as nobody, in this
+/// tenant only.
+#[tokio::test]
+async fn a_role_whose_end_has_passed_is_not_read() {
+    let Some(w) = world().await else { return };
+    let (person, b_unit) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(w.b, &[(b_unit, None)]).await;
+    let [coord, tutor] = [(); 2].map(|_| Uuid::new_v4());
+    let tok = w
+        .member(
+            person,
+            "person-1",
+            &[
+                (coord, w.a, w.net, "coordinator", &[w.net]),
+                (tutor, w.a, w.net, "tutor", &[]),
+                (Uuid::new_v4(), w.b, b_unit, "tutor", &[]),
+            ],
+        )
+        .await;
+    let ends = |id: Uuid, when: &str| {
+        format!(
+            "UPDATE memberships SET ends_at = now() {when} WHERE tenant_id = '{}' AND id = '{id}'",
+            w.a.0
+        )
+    };
+    // As coordinator the person sees every membership of the unit: the staff member's, the tutor's, the parent's and
+    // their own two.
+    assert_eq!(w.memberships_seen(&tok).await, 5);
+    w.db.exec(&ends(coord, "- interval '1 minute'")).await;
+    assert_eq!(
+        w.memberships_seen(&tok).await,
+        2,
+        "with the same token, a role whose end has passed is gone and the other kept (own memberships only)"
+    );
+    w.db.exec(&ends(tutor, "+ interval '1 day'")).await;
+    assert_eq!(
+        w.memberships_seen(&tok).await,
+        2,
+        "a role that ends later still counts"
+    );
+    w.db.exec(&ends(tutor, "- interval '1 minute'")).await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await,
+        (StatusCode::FORBIDDEN, "identity.not_member".into()),
+        "a person whose roles have all ended signs in as nobody, with the token they hold"
+    );
+    assert_eq!(
+        w.list(&tok, Some(w.b)).await.0,
+        StatusCode::OK,
+        "tenant B is untouched"
+    );
+}
+
 /// The sign-up screen's read (k-signup-screen part B): the agency's terms version and the caller's own open request,
 /// under the same checks as a request. Closed and unknown agencies answer alike, another subject's request is never
 /// the caller's, and a person linked in the agency is told so.

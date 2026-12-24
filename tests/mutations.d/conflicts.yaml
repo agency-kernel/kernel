@@ -6,7 +6,7 @@ mutations:
   - id: conflict-on-create
     rule: GD15
     file: crates/kernel/src/integrity.rs
-    search: "        self.check_conflicts(s, ctx, t, &rec, None).await?;\n"
+    search: "        self.check_conflicts(s, ctx, t, &rec, None, None).await?;\n"
     replace: "        // no conflict check on create\n"
     run: cargo test -p server --all-features --test conflicts t3a_one_off_adjacent_accepted_overlap_refused
     fails_with: "one minute into the booked slot is refused"
@@ -15,7 +15,7 @@ mutations:
   - id: conflict-on-update
     rule: GD15
     file: crates/kernel/src/integrity.rs
-    search: "        self.check_conflicts(s, ctx, t, &rec, Some(&written))\n            .await?;\n"
+    search: "        self.check_conflicts(s, ctx, t, &rec, Some(cur), Some(&written))\n            .await?;\n"
     replace: "        // no conflict check on update\n"
     run: cargo test -p server --all-features --test conflicts t6_move_onto_a_taken_slot_is_refused_and_silent
     fails_with: "thread 't6_move_onto_a_taken_slot_is_refused_and_silent' .*panicked"

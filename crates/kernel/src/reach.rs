@@ -35,7 +35,7 @@ use crate::access::Residual;
 use crate::catalog::Table;
 use crate::db::Param;
 use crate::db::tx::TenantTx;
-use crate::principal::{DELEGATIONS, MEMBERSHIPS, uuids};
+use crate::principal::{DELEGATIONS, MEMBERSHIPS, live, uuids};
 use crate::query::Built;
 use crate::session::Session;
 use crate::{Kernel, KernelError, db, query, text_of};
@@ -54,11 +54,15 @@ const OUTSIDE_SCOPE: &str = "SELECT count(*) FROM unnest($2::uuid[]) AS u(id) WH
      (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = u.id AND c.ancestor = ANY($3))";
 
 /// The children among `$2` (guardian authority, `memberships.children`) that the units `$3` do not hold: a child with
-/// no membership (unknown to the agency, fail closed), or with any membership outside those units.
-const CHILDREN_OUTSIDE: &str = "SELECT count(*) FROM unnest($2::uuid[]) AS ch(id) WHERE \
-     NOT EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = ch.id) \
-     OR EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = ch.id AND NOT EXISTS \
-     (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = m.org_unit_id AND c.ancestor = ANY($3)))";
+/// no live membership (unknown to the agency, or gone: fail closed), or with any membership outside those units
+/// (ended ones included: fail closed).
+const CHILDREN_OUTSIDE: &str = concat!(
+    "SELECT count(*) FROM unnest($2::uuid[]) AS ch(id) WHERE NOT EXISTS (SELECT 1 FROM memberships m \
+     WHERE m.tenant_id = $1 AND m.actor_id = ch.id AND ",
+    live!("m", "$4"),
+    ") OR EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = ch.id AND NOT EXISTS \
+     (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = m.org_unit_id AND c.ancestor = ANY($3)))"
+);
 
 /// The tenant's org units that sit under none of the units `$2`.
 const UNITS_OUTSIDE: &str = "SELECT count(DISTINCT u.descendant) FROM org_closure u WHERE u.tenant_id = $1 \
@@ -99,30 +103,25 @@ impl Kernel {
         Ok(())
     }
 
-    /// The memberships of `actor` (the granter), as stored.
+    /// The live memberships of `actor` (the granter): an ended one reaches nothing (k-access-end).
     pub(crate) async fn memberships_of(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         actor: Uuid,
     ) -> Result<Vec<Record>, KernelError> {
-        let t = self.internal(MEMBERSHIPS)?;
-        let q = ListQuery::default()
-            .filter("actor_id", Op::Eq, Value::Uuid(actor))
-            .limit(self.limits.memberships);
-        let rows = tx
-            .query(&query::select_list(
-                t,
-                tenant,
-                &q,
-                &Residual::Always,
-                self.limits.list,
-            )?)
-            .await?;
-        rows.iter().map(|r| db::decode(t, r)).collect()
+        self.live_memberships(
+            tx,
+            tenant,
+            actor,
+            &Residual::Always,
+            self.limits.memberships,
+        )
+        .await
     }
 
-    /// Every membership of `person`, and whether there were more than `kernel.memberships_read_max` (then only that
+    /// Every membership of `person`, ended ones included: what reads it limits a right (is the person a tenant-wide
+    /// admin, does a writer reach all of them), so a row it skipped could only widen one (k-access-end). Also whether there were more than `kernel.memberships_read_max` (then only that
     /// many are returned). A check that must see every row (is this person a tenant-wide admin?) fails closed on a cut
     /// read: the row it misses could be the admin one (REV review of lane KD4b's bulk create, M2).
     pub(crate) async fn memberships_read(
@@ -398,6 +397,7 @@ impl Kernel {
                         Param::Uuid(tenant.0),
                         Param::UuidArray(children.clone()),
                         Param::UuidArray(scope.clone()),
+                        Param::Time(self.clock.now(tenant)),
                     ],
                 })
                 .await?;

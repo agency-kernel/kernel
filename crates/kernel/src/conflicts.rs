@@ -15,7 +15,7 @@ use kernel_api::{Dir, ListQuery, Op, Reason, Record, RequestCtx, TenantId, Value
 use uuid::Uuid;
 
 use crate::access::Residual;
-use crate::catalog::{Conflicts, Table};
+use crate::catalog::{ConflictRoster, Conflicts, Table};
 use crate::db::Param;
 use crate::query::{self, Binder, Built};
 use crate::{Kernel, KernelError, Session, db};
@@ -60,7 +60,135 @@ fn touches(t: &Table, c: &Conflicts, written: Option<&BTreeSet<String>>) -> bool
             || c.over.contains(&f.as_str())
             || Some(f.as_str()) == state
             || c.group == Some(f.as_str())
+            || (c.roster.as_ref()).is_some_and(|r| r.with.contains(&f.as_str()))
     })
+}
+
+/// The range `rec` occupies: none in an ignored state, nor for an empty or inverted range (it overlaps nothing, and
+/// the record rules refuse it with their own 422, ADR 024).
+fn slot(t: &Table, c: &Conflicts, rec: &Record) -> Option<(Value, Value)> {
+    let state = t
+        .lifecycle
+        .as_ref()
+        .and_then(|l| crate::records::text_of(rec, &l.field));
+    if state.is_some_and(|st| c.ignore_states.contains(&st)) {
+        return None;
+    }
+    let (starts, ends) = (time(rec, c.starts)?, time(rec, c.ends)?);
+    matches!((&starts, &ends), (Value::Time(a), Value::Time(b)) if a < b).then_some((starts, ends))
+}
+
+/// Whether this write puts the roster's people in a slot they were not in: a create, another range, person or group,
+/// or a state that takes a slot again. A step of the lifecycle alone (a session starts) checks nobody, so a clash
+/// older than the rule never keeps a session from starting or ending.
+fn takes(
+    t: &Table,
+    c: &Conflicts,
+    r: &ConflictRoster,
+    before: Option<&Record>,
+    rec: &Record,
+) -> bool {
+    let Some(old) = before else {
+        return true;
+    };
+    let same = |f: &&'static str| old.get(*f) == rec.get(*f);
+    slot(t, c, old) != slot(t, c, rec) || !r.with.iter().chain(c.group.iter()).all(same)
+}
+
+/// Records found to clash, by id: the fields shared (or the roster's entity) and the clashing record's range.
+type Clashes = BTreeMap<Uuid, (Vec<&'static str>, Record)>;
+
+fn uuid_of(r: &Record, f: &str) -> Option<Uuid> {
+    match r.get(f) {
+        Some(Value::Uuid(u)) => Some(*u),
+        _ => None,
+    }
+}
+
+/// The people on the roster of record `id`.
+fn roster_people(r: &ConflictRoster, tenant: TenantId, id: Uuid) -> Built {
+    let mut b = Binder::new(tenant);
+    let (id, values) = (
+        b.bind(Param::Uuid(id)),
+        b.bind(Param::TextArray(r.values.clone())),
+    );
+    b.finish(format!(
+        "SELECT DISTINCT {} FROM {} WHERE tenant_id = {} AND {} = {id} AND {} = ANY({values})",
+        r.party,
+        r.table,
+        Binder::TENANT,
+        r.by,
+        r.field
+    ))
+}
+
+/// The live records other than `rec` and its group whose range overlaps and that any of `people` takes part in, on
+/// the roster or in a `with` field: id and range, at most `limit`. Everything that is no clash is left out here, so
+/// none can fill the limit and hide one.
+fn people_clashes(
+    t: &Table,
+    c: &Conflicts,
+    r: &ConflictRoster,
+    tenant: TenantId,
+    rec: &Record,
+    people: &[Uuid],
+    limit: u32,
+) -> Result<Option<Built>, KernelError> {
+    let (Some(id), Some((starts, ends))) = (uuid_of(rec, t.id_column), slot(t, c, rec)) else {
+        return Ok(None);
+    };
+    let (Value::Time(starts), Value::Time(ends)) = (starts, ends) else {
+        return Ok(None);
+    };
+    let mut b = Binder::new(tenant);
+    let me = b.bind(Param::Uuid(id));
+    let who = b.bind(Param::UuidArray(people.to_vec()));
+    let values = b.bind(Param::TextArray(r.values.clone()));
+    let mut live = vec![
+        format!("o.tenant_id = {}", Binder::TENANT),
+        format!("o.{} <> {me}", t.id_column),
+        format!("o.{} < {}", c.starts, b.bind(Param::Time(ends))),
+        format!("o.{} > {}", c.ends, b.bind(Param::Time(starts))),
+    ];
+    if let Some(l) = &t.lifecycle {
+        let ignored = b.bind(Param::TextArray(c.ignore_states.clone()));
+        live.push(format!("o.{} <> ALL({ignored})", l.field));
+    }
+    if let Some(g) = c.group {
+        live.push(format!("o.{g} IS DISTINCT FROM {me}"));
+        if let Some(group) = uuid_of(rec, g) {
+            live.push(format!(
+                "o.{} <> {}",
+                t.id_column,
+                b.bind(Param::Uuid(group))
+            ));
+        }
+    }
+    let live = live.join(" AND ");
+    let cols = format!("o.{}, o.{}, o.{}", t.id_column, c.starts, c.ends);
+    // One arm per way to take part, each led by its own index.
+    let mut arms = vec![format!(
+        "SELECT {cols} FROM {} p JOIN {} o ON o.tenant_id = p.tenant_id AND o.{} = p.{} \
+         WHERE p.tenant_id = {} AND p.{} = ANY({who}) AND p.{} = ANY({values}) AND {live}",
+        r.table,
+        t.name,
+        t.id_column,
+        r.by,
+        Binder::TENANT,
+        r.party,
+        r.field
+    )];
+    for f in &r.with {
+        arms.push(format!(
+            "SELECT {cols} FROM {} o WHERE o.{f} = ANY({who}) AND {live}",
+            t.name
+        ));
+    }
+    let lim = b.bind(Param::Int8(limit.into()));
+    Ok(Some(b.finish(format!(
+        "{} ORDER BY 1 LIMIT {lim}",
+        arms.join(" UNION ")
+    ))))
 }
 
 /// Whether two records may share field `f` as one group (`Conflicts::group`): a record and its group share every
@@ -97,13 +225,14 @@ fn json_time(v: Option<&Value>) -> serde_json::Value {
 
 impl Kernel {
     /// The blueprint's overlap rule on the row as written (`rec`), in the write's transaction. `written`: the
-    /// fields the write set (`None` for a create).
+    /// fields the write set; `before`: the stored row (both `None` for a create).
     pub(crate) async fn check_conflicts(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
         rec: &Record,
+        before: Option<&Record>,
         written: Option<&BTreeSet<String>>,
     ) -> Result<(), KernelError> {
         let Some(c) = &t.conflicts else {
@@ -112,21 +241,22 @@ impl Kernel {
         if !touches(t, c, written) {
             return Ok(());
         }
-        let state = t
-            .lifecycle
-            .as_ref()
-            .and_then(|l| crate::records::text_of(rec, &l.field));
-        if state.is_some_and(|st| c.ignore_states.contains(&st)) {
-            return Ok(());
-        }
-        // An empty or inverted range overlaps nothing: the record rules refuse it with their own 422 (ADR 024).
-        let (Some(starts), Some(ends)) = (time(rec, c.starts), time(rec, c.ends)) else {
+        let Some((starts, ends)) = slot(t, c, rec) else {
             return Ok(());
         };
-        if !matches!((&starts, &ends), (Value::Time(a), Value::Time(b)) if a < b) {
-            return Ok(());
+        let mut keys = keys(c, rec);
+        let fields = keys.len();
+        // The people in its slot through the roster: those its `with` fields name and, on a stored record, the
+        // roster's own. A roster row added at the same time waits for this write (`check_roster` locks the record).
+        let mut people: BTreeSet<Uuid> = BTreeSet::new();
+        if let Some(r) = c.roster.as_ref().filter(|r| takes(t, c, r, before, rec)) {
+            people.extend(r.with.iter().filter_map(|f| uuid_of(rec, f)));
+            if let (Some(_), Some(id)) = (before, uuid_of(rec, t.id_column)) {
+                let rows = s.tx.query(&roster_people(r, ctx.tenant, id)).await?;
+                people.extend(rows.iter().map(|row| row.get::<_, Uuid>(0)));
+            }
+            keys.extend(people.iter().map(|u| (r.entity, *u)));
         }
-        let keys = keys(c, rec);
         if keys.is_empty() {
             return Ok(());
         }
@@ -134,8 +264,8 @@ impl Kernel {
         // Every clash, read as the kernel: id → the fields it shares and its range. At most the related-read limit
         // per field (`command.related_max`, rows that are no clash not counted): the refusal stays exact up to it,
         // and is a refusal all the same.
-        let mut clash: BTreeMap<Uuid, (Vec<&str>, Record)> = BTreeMap::new();
-        for (f, u) in &keys {
+        let mut clash = Clashes::new();
+        for (f, u) in &keys[..fields] {
             for (rid, r) in self
                 .clashes_on(s, ctx, t, c, rec, (f, *u), (&starts, &ends))
                 .await?
@@ -143,6 +273,94 @@ impl Kernel {
                 clash.entry(rid).or_insert_with(|| (vec![], r)).0.push(f);
             }
         }
+        let people: Vec<Uuid> = people.into_iter().collect();
+        self.clashes_of(s, ctx, t, c, rec, &people, &mut clash)
+            .await?;
+        self.refuse_clashes(s, ctx, t, c, clash).await
+    }
+
+    /// The same rule when a roster row of an overlap rule is created (an organiser added to an event): the person
+    /// must be free for the record it names. That record is locked first, so a move of it and this row cannot both
+    /// pass on what the other had not written yet.
+    pub(crate) async fn check_roster(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        row: &Record,
+    ) -> Result<(), KernelError> {
+        for owner in self.catalog.tables() {
+            let Some(c) = &owner.conflicts else { continue };
+            let Some(r) = c.roster.as_ref().filter(|r| r.table == t.name) else {
+                continue;
+            };
+            let listed =
+                crate::records::text_of(row, r.field).is_some_and(|v| r.values.contains(&v));
+            let (true, Some(id), Some(party)) = (listed, uuid_of(row, r.by), uuid_of(row, r.party))
+            else {
+                continue;
+            };
+            let found =
+                s.tx.query(&query::for_share(query::select_by_id(
+                    owner,
+                    ctx.tenant,
+                    id,
+                    &Residual::Always,
+                )?))
+                .await?;
+            let Some(rec) = found.first().map(|x| db::decode(owner, x)).transpose()? else {
+                continue;
+            };
+            s.tx.query(&lock_keys(owner, ctx.tenant, &[(r.entity, party)]))
+                .await?;
+            let mut clash = Clashes::new();
+            self.clashes_of(s, ctx, owner, c, &rec, &[party], &mut clash)
+                .await?;
+            self.refuse_clashes(s, ctx, owner, c, clash).await?;
+        }
+        Ok(())
+    }
+
+    /// Adds to `clash` the records any of `people` takes part in at the same time as `rec`. One already found
+    /// through a field keeps that field alone.
+    #[allow(clippy::too_many_arguments)]
+    async fn clashes_of(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        c: &Conflicts,
+        rec: &Record,
+        people: &[Uuid],
+        clash: &mut Clashes,
+    ) -> Result<(), KernelError> {
+        let Some(r) = c.roster.as_ref().filter(|_| !people.is_empty()) else {
+            return Ok(());
+        };
+        let Some(q) = people_clashes(t, c, r, ctx.tenant, rec, people, self.limits.related)? else {
+            return Ok(());
+        };
+        for row in s.tx.query(&q).await? {
+            clash.entry(row.get(0)).or_insert_with(|| {
+                let range = Record::from([
+                    (c.starts.to_string(), Value::Time(row.get(1))),
+                    (c.ends.to_string(), Value::Time(row.get(2))),
+                ]);
+                (vec![r.entity], range)
+            });
+        }
+        Ok(())
+    }
+
+    /// The refusal of the clashes found, if any: those the caller sees are listed, the others only counted.
+    async fn refuse_clashes(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        c: &Conflicts,
+        clash: Clashes,
+    ) -> Result<(), KernelError> {
         // Which clashes the caller sees: decided on the clash ids themselves, under the caller's view.
         let view = self.residual(s, ctx, t, "view")?;
         let ids: Vec<Uuid> = clash.keys().copied().collect();
@@ -180,6 +398,7 @@ impl Kernel {
                 .with("hidden", hidden),
         ))
     }
+
     /// The records that clash with `rec` on field `f` (value `u`) over `range`, read as the kernel, oldest id
     /// first, at most `command.related_max` of them. Rows that are no clash (the record itself, an ignored state,
     /// its own group) never count against that limit: the lookup pages on by id until it has that many clashes or

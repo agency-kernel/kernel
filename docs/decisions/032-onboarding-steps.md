@@ -39,7 +39,8 @@ of the pack.
   `available`. The dossier status is the first of the journey's ordered rules that holds, CEL over `steps` (a map of
   step id to done) and the subject (`pre_registered`, `to_validate`, `active`, ...): the precedence is the order,
   and the statuses are disjoint by construction. Read through the caller's view: a person the caller cannot see is
-  `record.not_found`, like any record.
+  `record.not_found`, like any record; a field the view leaves out reads as unset, so a `when` or a rule over it does
+  not hold.
   The read is `GET /v1/onboarding/{id}` (the subject's id): `{journey, status, steps: [{id, state, done_on, by,
   kind}]}`. Its entry in `crates/server/routes.yaml` names the module (`module: onboarding`), since the module owns
   no entity: the route is hidden when the module is off, as a module's own routes are.

@@ -250,6 +250,9 @@ others (`hidden`, GA17); a dry run answers the same. A series and its occurrence
 occurrence and series routes take `classroom_id`. Tests `crates/server/tests/conflicts.rs` (T3a, T6's conflict
 clause, P2, P8, concurrent writers), mutations `tests/mutations.d/conflicts.yaml`. Left (lesson conf-6): capacity
 above one and the room's `warn` severity, and group edits whose intermediate state overlaps (refused).
+Added 22 Dec 2026: `conflicts.roster` names the participations that also take the slot (an event's organisers) and the
+fields naming people who run it (`with`: provider and substitute). One of them in two live sessions is refused,
+whichever they are in each, when either side is written; the clash is named `participation` in `on`.
 
 **Step 5 status (built, branch `feat/command-preview`).** Every generic write (`POST /v1/records/{entity}`,
 `PATCH /v1/records/{entity}/{id}`, `POST /v1/records/{entity}/{id}/{command}`, `/v1/commands/...`) takes
