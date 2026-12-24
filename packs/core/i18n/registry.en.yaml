@@ -36,6 +36,7 @@ registry.help.command.replay_key_max_length: "The longest replay key a command a
 registry.help.command.replay_window_minutes: "Minutes a command sent again with the same replay key answers with its first result instead of running twice."
 registry.help.edge.body_max_bytes: "The largest request body accepted, in bytes. Larger uploads are refused."
 registry.help.files.max_bytes: "The largest file a record may hold, in bytes. A field can set a lower size; larger files are refused."
+registry.help.files.tenant_max_bytes: "The most bytes of files the organisation may store in all. An upload that would go past it is refused; replacing a file counts only the new one."
 registry.help.edge.limits_refresh_seconds: "Seconds the server keeps an organisation's request limits before reading them again. A change takes at most this long to apply."
 registry.help.edge.preview_burst: "Live form checks one person may send at once."
 registry.help.edge.preview_per_minute: "Live form checks one person may send per minute. Too low makes forms slow to validate."

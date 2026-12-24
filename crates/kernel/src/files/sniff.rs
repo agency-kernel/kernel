@@ -28,12 +28,19 @@ pub(crate) fn kind_of(bytes: &[u8], allowed: &[FileKind]) -> Option<FileKind> {
     }
 }
 
-/// The name kept for display: the last path part, without control characters, trimmed and capped; never empty.
+/// Unicode's direction controls: format characters, not control ones, that reorder what follows them on screen
+/// (`report\u{202E}fdp.exe` shows as if it ended in `.pdf`).
+fn bidi_control(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}')
+}
+
+/// The name kept for display: the last path part, without control or direction characters, trimmed and capped;
+/// never empty.
 pub(crate) fn display_name(name: &str, max_chars: usize) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or("");
     let clean: String = last
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !bidi_control(*c))
         .collect::<String>()
         .trim()
         .chars()
@@ -72,6 +79,9 @@ mod tests {
         assert_eq!(kind_of(b"\x89PNG\r\n\x1a\n....", &[Png, Pdf]), Some(Png));
         assert_eq!(kind_of(&[0xFF, 0xD8, 0xFF, 0xE0, 0], &[Jpeg]), Some(Jpeg));
         assert_eq!(kind_of(b"RIFF\x10\0\0\0WEBPVP8 ", &[Webp]), Some(Webp));
+        // The whole signature, not its first bytes: a WAV is RIFF too, and one byte off is not a PNG.
+        assert_eq!(kind_of(b"RIFF\x10\0\0\0WAVEfmt ", &[Webp]), None);
+        assert_eq!(kind_of(b"\x89PNX\r\n\x1a\n....", &[Png]), None);
         // Active content is text: refused unless the field takes text, and then it is plain text, never HTML.
         let html = b"<svg onload=alert(1)>".as_slice();
         assert_eq!(kind_of(html, &[Pdf, Png]), None);
@@ -89,6 +99,15 @@ mod tests {
         assert_eq!(display_name("C:\\Users\\x\\report.pdf", 200), "report.pdf");
         assert_eq!(display_name("a\r\nb\u{0}.pdf", 200), "ab.pdf");
         assert_eq!(display_name(" .. ", 200), "file");
+        assert_eq!(display_name(".", 200), "file");
+        // A direction control cannot make a name end in what it does not end in.
+        for (name, shown) in [
+            ("report\u{202E}fdp.exe", "reportfdp.exe"),
+            ("\u{2066}a\u{200F}.pdf", "a.pdf"),
+        ] {
+            let wall = "ADR 031: a direction control kept in a display name";
+            assert_eq!(display_name(name, 200), shown, "{wall}");
+        }
         assert_eq!(display_name("", 200), "file");
         assert_eq!(display_name("abcdef.pdf", 3), "abc");
     }
