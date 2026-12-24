@@ -6,8 +6,8 @@ export type Draft = Readonly<Record<string, unknown>>;
 
 /**
  * The draft (bo-config-drafts, crates/server/src/settings_drafts.rs): in the product build the server's, read with
- * `GET /v1/settings/draft` and saved whole with `PUT` on the settings version the server holds (publishing from the
- * review page comes next, through `POST /v1/settings/draft/publish`). Only settings keys reach it: the
+ * `GET /v1/settings/draft` and saved whole with `PUT` on the settings version it was based on; published with
+ * `POST /v1/settings/draft/publish` and restored with `POST /v1/settings/restore`. Only settings keys reach it: the
  * other editing pages (look, modules, messages) are not connected, so nothing else can be drafted there. The fixtures
  * build keeps the draft in the tab (sessionStorage), so the pages can be built and tested against the planned behaviour.
  */
@@ -63,6 +63,21 @@ export function useDraft(tenant: string, token?: string) {
   const drafts = useRef<Record<string, Draft>>({});
   const bases = useRef<Record<string, number>>({});
   const held = (t: string) => drafts.current[t] ?? (FIXTURES ? read<Draft>(storeKey(t), {}) : {});
+  // a publish or a restore made a new version: pages that read the versions ask again
+  const [published, setPublished] = useState(0);
+  // the agencies with a publish or a restore running: one at a time each, whatever the button does
+  const running = useRef(new Set<string>());
+  const [busy, setBusy] = useState<readonly string[]>([]);
+  const start = (t: string) => {
+    if (running.current.has(t)) return false;
+    running.current.add(t);
+    setBusy([...running.current]);
+    return true;
+  };
+  const end = (t: string) => {
+    running.current.delete(t);
+    setBusy([...running.current]);
+  };
   const [forTenant, setForTenant] = useState(tenant);
   // the agency shown now: an answer that arrives for another one is dropped, never shown nor saved here
   const shown = useRef(tenant);
@@ -147,6 +162,74 @@ export function useDraft(tenant: string, token?: string) {
     },
     [tenant, server.state, save],
   );
+  /**
+   * Publishes the draft but `keep`, the changes left out. The server publishes its whole draft, so the rest is saved
+   * first, on the version the server holds (a draft based on an older one could not publish); the changes left out
+   * come back as the next draft. If the publish is refused, the whole draft is put back. Answers the new version, and
+   * `lost` when it is live but the changes left out could not be put back; or why it failed.
+   */
+  const publishNow = useCallback(
+    async (reason: string, keep_: readonly string[]): Promise<{ version: number; lost?: ReturnType<typeof why> } | ReturnType<typeof why>> => {
+      await queue.current;
+      const all = held(tenant);
+      const kept = Object.fromEntries(Object.entries(all).filter(([k]) => keep_.includes(k)));
+      const sent = Object.fromEntries(Object.entries(all).filter(([k]) => !keep_.includes(k)));
+      let version: number;
+      try {
+        await call('PUT', '/v1/settings/draft', token, tenant, { base_version: bases.current[tenant] ?? 0, changes: sent });
+        version = (await call('POST', '/v1/settings/draft/publish', token, tenant, { reason })).version;
+        // this agency's entry only: the agency shown may be another one by now
+        bases.current[tenant] = version;
+      } catch (e) {
+        // not published: the server's draft is the whole draft again, left-out changes included
+        if (Object.keys(kept).length) await call('PUT', '/v1/settings/draft', token, tenant, { base_version: bases.current[tenant] ?? 0, changes: all }).catch(() => undefined);
+        await reload();
+        return why(e);
+      }
+      let lost: ReturnType<typeof why> | undefined;
+      if (Object.keys(kept).length)
+        try {
+          await call('PUT', '/v1/settings/draft', token, tenant, { base_version: version, changes: kept });
+        } catch (e) {
+          lost = why(e);
+        }
+      await reload();
+      setPublished((n) => n + 1);
+      return { version, lost };
+    },
+    [token, tenant, reload],
+  );
+  /** Publishes again what `version` held, as a new version; the draft stays. */
+  const restoreNow = useCallback(
+    async (version: number, reason: string): Promise<{ version: number } | ReturnType<typeof why>> => {
+      try {
+        const r = await call('POST', '/v1/settings/restore', token, tenant, { version, reason });
+        await reload();
+        setPublished((n) => n + 1);
+        return { version: r.version };
+      } catch (e) {
+        return why(e);
+      }
+    },
+    [token, tenant, reload],
+  );
+  /** One publish or restore at a time per agency: a second one while the first runs does nothing (null). */
+  const publish = async (reason: string, keep_: readonly string[]) => {
+    if (!start(tenant)) return null;
+    try {
+      return await publishNow(reason, keep_);
+    } finally {
+      end(tenant);
+    }
+  };
+  const restore = async (version: number, reason: string) => {
+    if (!start(tenant)) return null;
+    try {
+      return await restoreNow(version, reason);
+    } finally {
+      end(tenant);
+    }
+  };
   const connected = FIXTURES || server.state === 'ok';
-  return { connected, server, refusal, draft, set, out, setOut };
+  return { connected, server, refusal, draft, set, out, setOut, publish, restore, published, busy: busy.includes(tenant) };
 }

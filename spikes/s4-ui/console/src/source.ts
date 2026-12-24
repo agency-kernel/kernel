@@ -69,7 +69,7 @@ export async function load(name: Resource, token: string | undefined, tenant = '
  * never show beside another tenant's draft). A new language keeps the shown data until its answer comes: the page
  * stays mounted, so what a person typed or chose on it stays too. With `enabled` false nothing is asked (loading).
  */
-export function useResource<D>(name: Resource, token: string | undefined, tenant = '', locale = '', enabled = true): Loaded<D> {
+export function useResource<D>(name: Resource, token: string | undefined, tenant = '', locale = '', enabled = true, again = 0): Loaded<D> {
   const [v, setV] = useState<Loaded<D>>({ state: 'loading' });
   const asked = useRef('');
   useEffect(() => {
@@ -82,6 +82,7 @@ export function useResource<D>(name: Resource, token: string | undefined, tenant
     return () => {
       live = false;
     };
-  }, [name, token, tenant, locale, enabled]);
+    // `again`: ask once more (a publish made a new version), keeping what is shown until the answer comes
+  }, [name, token, tenant, locale, enabled, again]);
   return v;
 }
