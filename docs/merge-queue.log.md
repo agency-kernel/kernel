@@ -620,3 +620,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 17:25 | `approved/kgap/app-language-4/c375b432559a approved/kresp/g-pcc-pw18-19/62e625d08b7f` | 1 | batch-red | failed: ci; every tag kept: each approval runs alone next | https://github.com/agency-kernel/kernel/actions/runs/51629255863 |
 | 2026-12-24 17:42 | `approved/kgap/app-language-4/c375b432559a` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
 | 2026-12-24 17:43 | `approved/kresp/g-pcc-pw18-19/62e625d08b7f` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
+| 2026-12-24 17:43 | `approved/kmsg/names-settings/ed3604eeb0ad` | 1 | landed | in a batch of 10; main is now 16bdb69a36e7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51633733263 |
