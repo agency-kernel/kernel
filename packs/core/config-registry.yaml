@@ -217,6 +217,108 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [server]
     label: config.video.staff_pass_minutes
+  # Row k-call-controls: who gets each control in a call, by participation role (the `participants` roles of the
+  # session's blueprint), plus `guardian` (a guardian joining for their child) and `staff` (staff on a meeting they take
+  # no part in). None by default: a pack or an agency turns each on for the roles it wants. The join answer says which
+  # this person has; the page shows only those.
+  - key: video.controls.raise_hand
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.controls.raise_hand
+  - key: video.controls.people
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.controls.people
+  - key: video.controls.noise_reduction
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.controls.noise_reduction
+  - key: video.controls.devices
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.controls.devices
+  - key: video.controls.background
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.controls.background
+  - key: video.controls.mic_boost
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.controls.mic_boost
+  # The agency's pictures a person may put behind them in a call (`video.controls.background`), by the name of a brand
+  # asset of its theme; the page offers these and only these.
+  - key: video.backgrounds
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.backgrounds
+  # Row k-call-whiteboard: the shared whiteboard of an online session (the scheduling module's board route). On or
+  # off; who draws (the animator only, the animator and the one pupil they allow at a time, or everyone in the call);
+  # whether the board is kept with the session after the call (else it is emptied when the join window closes); and
+  # its size, both ceilings (a tenant may only lower them): strokes on one board and points in one stroke (at most
+  # 1000: a stroke goes to the call in one reliable LiveKit message, which should stay under 15 KiB).
+  - key: video.board.enabled
+    owner: mod-occurrences
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.board.enabled
+  - key: video.board.drawers
+    owner: mod-occurrences
+    type: text
+    default: animator_and_one
+    allowed: [animator, animator_and_one, everyone]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.board.drawers
+  - key: video.board.keep
+    owner: mod-occurrences
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.board.keep
+  - key: video.board.max_strokes
+    owner: mod-occurrences
+    type: int
+    default: 300
+    min: 10
+    max: 1000
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.board.max_strokes
+  - key: video.board.max_points
+    owner: mod-occurrences
+    type: int
+    default: 500
+    min: 10
+    max: 1000
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.board.max_points
   - key: api.page_size_max
     owner: server
     type: int

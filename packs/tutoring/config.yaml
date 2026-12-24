@@ -23,4 +23,12 @@ values:
     - { name: T2, starts: "01-01", ends: "03-31" }
     - { name: T3, starts: "04-01", ends: "08-31" }
   report.scored_roles: [beneficiary]
+  # Call controls (row k-call-controls): everything on for the people of a session, a guardian joining for their child
+  # and staff on a meeting; no background pictures until the agency names some.
+  video.controls.raise_hand: [provider, beneficiary, organiser, guardian, staff]
+  video.controls.people: [provider, beneficiary, organiser, guardian, staff]
+  video.controls.noise_reduction: [provider, beneficiary, organiser, guardian, staff]
+  video.controls.devices: [provider, beneficiary, organiser, guardian, staff]
+  video.controls.background: [provider, beneficiary, organiser, guardian, staff]
+  video.controls.mic_boost: [provider, beneficiary, organiser, guardian, staff]
   test_api.roles: [test_admin]

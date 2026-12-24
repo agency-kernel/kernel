@@ -4,8 +4,11 @@
 // muted, their own microphone is never played back. A lost line is joined again by itself, the token is renewed before
 // it ends, and the same person joining from another device takes the call over (`reconnect.ts`, row k-call-reconnect). Only the animator gets "Share screen" (the join answer says so,
 // and the token alone lets them publish a screen). It is mounted by the app frame's call dock (`dock.tsx`), so a page
-// change keeps the call; only leaving and another call end it.
-import { useEffect, useRef, useState } from 'react';
+// change keeps the call; only leaving and another call end it. Row k-call-whiteboard: the session's board lies under
+// the call (`board-view.tsx`); the room's messages on the board's topic, which only the server sends (the call's tokens
+// cannot), are passed to it, and each other person's camera is named "Person N", the name the animator chooses by.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CallBoard, type BoardApi, type Person } from './board-view.tsx';
 import type { LiveRoom } from './logic.ts';
 import { createLine, goneOf, type Connection, type Gone, type Line, type LineControl } from './reconnect.ts';
 
@@ -15,12 +18,15 @@ type LkConnection = Connection & { room: any };
 export function LiveCall({
   room,
   renew,
+  board,
   s,
   onLeft,
 }: {
   room: LiveRoom;
   /** Asks the join route again: a new token (row k-call-reconnect). */
   renew: () => Promise<LiveRoom | null>;
+  /** The session's board routes, when the call has a board. */
+  board?: BoardApi;
   s: (key: string, fallback?: string) => string;
   onLeft: () => void;
 }) {
@@ -35,6 +41,14 @@ export function LiveCall({
   const want = useRef({ mic: true, cam: true });
   // one id per mounted call: a page change that remounted the room would show a new one (tests read it)
   const [mount] = useState(() => Math.random().toString(36).slice(2));
+  // the board's messages from the call, and the people in it by the number the call shows them under
+  const boardListeners = useRef(new Set<(bytes: Uint8Array) => void>());
+  const onBoardData = useCallback((fn: (bytes: Uint8Array) => void) => {
+    boardListeners.current.add(fn);
+    return () => void boardListeners.current.delete(fn);
+  }, []);
+  const numbers = useRef(new Map<string, number>());
+  const [people, setPeople] = useState<Person[]>([]);
   useEffect(() => {
     let live = true;
     // one LiveKit room per connection: a rejoin starts a new one, the old one's cameras go
@@ -48,10 +62,33 @@ export function LiveCall({
         el.dataset.participant = who;
         el.dataset.kind = track.kind;
         if (own) el.dataset.own = 'true';
-        grid.current?.append(el);
+        if (own || track.kind !== 'video') return void grid.current?.append(el);
+        // another person's camera, under the name the board's "let draw" uses (the call has no names: only ids)
+        const tile = document.createElement('figure');
+        tile.className = 'vc-tile';
+        tile.dataset.participant = who;
+        const name = document.createElement('figcaption');
+        name.textContent = personLabel(who);
+        tile.append(el, name);
+        grid.current?.append(tile);
       };
+      const personLabel = (who: string) => {
+        if (!numbers.current.has(who)) numbers.current.set(who, numbers.current.size + 1);
+        return s('video.person', 'Person {n}').replace('{n}', String(numbers.current.get(who)));
+      };
+      const listPeople = () =>
+        setPeople([...r.remoteParticipants.values()].map((p: any) => ({ id: String(p.identity), label: personLabel(String(p.identity)) })));
       r.on(lk.RoomEvent.TrackSubscribed, (t: any, _p: any, who: any) => show(t, who.identity, false));
-      r.on(lk.RoomEvent.TrackUnsubscribed, (t: any) => t.detach().forEach((el: Element) => el.remove()));
+      r.on(lk.RoomEvent.TrackUnsubscribed, (t: any) =>
+        t.detach().forEach((el: Element) => (el.parentElement?.classList.contains('vc-tile') ? el.parentElement.remove() : el.remove())),
+      );
+      r.on(lk.RoomEvent.ParticipantConnected, listPeople);
+      r.on(lk.RoomEvent.ParticipantDisconnected, listPeople);
+      // only the server's messages (no participant: the call's own tokens cannot send), on the board's topic
+      r.on(lk.RoomEvent.DataReceived, (bytes: Uint8Array, from: unknown, _kind: unknown, topic?: string) => {
+        if (from || topic !== 'board') return;
+        boardListeners.current.forEach((fn) => fn(bytes));
+      });
       // only the own camera: the own microphone played back would echo
       r.on(lk.RoomEvent.LocalTrackPublished, (pub: any, who: any) => pub.track?.kind === 'video' && show(pub.track, who.identity, true));
       r.on(lk.RoomEvent.LocalTrackUnpublished, (pub: any) => pub.track?.detach().forEach((el: Element) => el.remove()));
@@ -63,6 +100,7 @@ export function LiveCall({
       });
       try {
         await r.connect(rm.url, rm.token);
+        listPeople();
       } catch (e) {
         closing = true;
         void r.disconnect();
@@ -127,6 +165,7 @@ export function LiveCall({
   return (
     <div className="vc-live" data-call-live={link} data-call-mount={mount} data-call-attempt={state.state === 'reconnecting' ? state.attempt : undefined}>
       <div className="vc-grid" ref={grid} aria-label={s('video.people', 'People in the call')} />
+      {board && <CallBoard api={board} s={s} people={people} onData={onBoardData} />}
       <p role="status">
         {link === 'joining' && s('video.joining', 'Joining the call...')}
         {link === 'failed' && s('video.join_failed', 'The call could not be joined.')}

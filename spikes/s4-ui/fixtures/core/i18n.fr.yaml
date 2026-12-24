@@ -267,6 +267,10 @@ reason.series.before_period_start: "La série ne peut pas commencer avant la pé
 reason.series.no_occurrence: "La série n'a aucune séance : toutes les dates sont fermées ou hors période."
 # L'annuaire et ses sélecteurs : un refus se lit de la même façon quelle qu'en soit la cause.
 reason.directory.unavailable: "Cette liste ne peut pas être affichée."
+reason.board.not_allowed: Vous ne pouvez pas faire cela sur le tableau pour le moment
+reason.board.full: 'Le tableau est plein : effacez-le pour dessiner à nouveau ({max} traits au plus)'
+reason.board.stroke_invalid: Ce trait ne peut pas être dessiné ({max_points} points au plus)
+reason.presence.not_a_participant: Cette personne ne participe pas à la séance
 directory.title: Annuaire
 directory.search: Rechercher par nom
 directory.empty: Personne à afficher.
@@ -427,6 +431,19 @@ video.title: "Appel vidéo"
 video.try_again: "Réessayer"
 video.unavailable: "L'appel n'est pas ouvert pour vous en ce moment."
 video.unmute: "Activer le micro"
+video.person: "Personne {n}"
+video.board.title: "Tableau blanc"
+video.board.surface: "Le tableau"
+video.board.you_draw: "Vous pouvez dessiner."
+video.board.watch: "L'animateur dessine ; vous voyez le tableau."
+video.board.after_call: "L'appel est terminé : le tableau est gardé tel quel."
+video.board.refused: "Le tableau n'a pas pris ce tracé."
+video.board.colour: "Couleur"
+video.board.width: "Trait"
+video.board.clear: "Effacer le tableau"
+video.board.who_draws: "Qui peut dessiner"
+video.board.only_me: "Moi seul"
+video.board.let: "Laisser {who} dessiner"
 weekly.add: Ajouter
 weekly.clear: Effacer la sélection
 weekly.free: libre

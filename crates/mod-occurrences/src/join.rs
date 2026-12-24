@@ -22,8 +22,8 @@
 use std::collections::BTreeSet;
 
 use kernel_api::{
-    Cause, ListQuery, Op, PortError, PortResult, RecordId, Records, RequestCtx, Settings, Uuid,
-    Value, read,
+    Cause, ConfigKey, ListQuery, Op, PortError, PortResult, RecordId, Records, RequestCtx,
+    Settings, Uuid, Value, read,
 };
 
 use crate::derived::{Derivation, PARTICIPATIONS, instant_at};
@@ -50,7 +50,31 @@ pub struct JoinLink {
     pub closes_at: chrono::DateTime<chrono::Utc>,
     pub screen_share: bool,
     pub staff_pass: bool,
+    /// The call controls this person gets (row k-call-controls): the names of [`CONTROLS`] whose `video.controls.*`
+    /// setting lists one of the ways they join (a participant role, `organiser`, `guardian`, `staff`).
+    pub controls: Vec<String>,
+    /// The agency's background pictures (`video.backgrounds`), when this person gets the background control.
+    pub backgrounds: Vec<String>,
+    /// The people whose hand is raised in the call now, with the version they were read at.
+    pub hands: crate::board::Hands,
 }
+
+/// The call controls, each with the setting that lists who gets it.
+pub const CONTROLS: [(&str, ConfigKey); 6] = [
+    ("raise_hand", ConfigKey("video.controls.raise_hand")),
+    ("people", ConfigKey("video.controls.people")),
+    (
+        "noise_reduction",
+        ConfigKey("video.controls.noise_reduction"),
+    ),
+    ("devices", ConfigKey("video.controls.devices")),
+    ("background", ConfigKey("video.controls.background")),
+    ("mic_boost", ConfigKey("video.controls.mic_boost")),
+];
+const BACKGROUNDS: ConfigKey = ConfigKey("video.backgrounds");
+/// How a guardian and staff on a meeting are named in the `video.controls.*` lists (participants by their role).
+pub const AS_GUARDIAN: &str = "guardian";
+pub const AS_STAFF: &str = "staff";
 
 /// The answer to a person who may join: the link inside the window, or the window's opening before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,11 +181,74 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             .await?
             .or(no_room)
             .ok_or(PortError::NotFound)?;
+        // who this person is in the call, as the control settings name them
+        let mut ways: Vec<&str> = roles.iter().map(|r| r.as_str()).collect();
+        if organiser {
+            ways.push(ORGANISER);
+        }
+        if guardian {
+            ways.push(AS_GUARDIAN);
+        }
+        if staff {
+            ways.push(AS_STAFF);
+        }
+        let mut controls = Vec::new();
+        for (name, key) in CONTROLS {
+            if granted(&self.settings.setting(ctx, key).await?, &ways) {
+                controls.push(name.to_string());
+            }
+        }
+        let backgrounds = if controls.iter().any(|c| c == "background") {
+            let listed = self.settings.setting(ctx, BACKGROUNDS).await?;
+            listed
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|n| n.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let hands = self.hands(ctx, occurrence).await?;
         Ok(JoinAnswer::Link(JoinLink {
             join_url,
             closes_at: closes,
             screen_share,
             staff_pass,
+            controls,
+            backgrounds,
+            hands,
         }))
+    }
+}
+
+/// Whether a control's setting (a list of the ways a person joins) lists one of `ways`.
+fn granted(listed: &serde_json::Value, ways: &[&str]) -> bool {
+    listed.as_array().is_some_and(|l| {
+        l.iter()
+            .any(|r| r.as_str().is_some_and(|r| ways.contains(&r)))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_control_goes_to_the_ways_its_setting_lists() {
+        assert!(super::granted(
+            &json!(["provider", "guardian"]),
+            &["guardian"]
+        ));
+        assert!(
+            !super::granted(&json!(["provider"]), &["beneficiary", "organiser"]),
+            "A CONTROL IS GIVEN TO A ROLE ITS SETTING DOES NOT LIST"
+        );
+        assert!(
+            !super::granted(&json!([]), &["provider"]),
+            "A CONTROL NOBODY IS GIVEN IS GIVEN"
+        );
     }
 }

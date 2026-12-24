@@ -13,6 +13,13 @@ export const CALL_NODE = {
     title: 'Video call',
     join: { call: JOIN_CALL, field: 'join_url', args: { id: 'params.id' } },
     hosts: ['video.example.test', '127.0.0.1'],
+    board: {
+      read: { call: 'occurrences.board' },
+      stroke: { call: 'occurrences.board_stroke' },
+      clear: { call: 'occurrences.board_clear' },
+      drawer: { call: 'occurrences.board_drawer' },
+      args: { id: 'params.id' },
+    },
     after_call: {
       route: 'page.report',
       args: { id: 'params.report' },

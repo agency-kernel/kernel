@@ -177,7 +177,7 @@ async fn a_participant_token_joins_one_room_of_the_callers_tenant_with_no_admin_
     );
     assert_eq!(
         t["video"],
-        serde_json::json!({ "room": room.room_id, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": true, "canPublishSources": ["camera", "microphone"] }),
+        serde_json::json!({ "room": room.room_id, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": false, "canPublishSources": ["camera", "microphone"] }),
         "TOKEN GRANTS MORE THAN JOINING ITS ROOM"
     );
     // only the session's animator shares a screen
@@ -319,4 +319,40 @@ fn the_config_is_checked_and_the_secret_never_printed() {
         !shown.contains("do-not-print-me"),
         "SECRET PRINTED: {shown}"
     );
+}
+
+/// Row k-call-whiteboard: a board change goes to the room through the server API (`SendData`), reliably, on its
+/// topic, with a token that administers that one room only; a link of another tenant is refused before any call.
+/// The participants' own tokens cannot send to the room (`canPublishData: false`, above): only the server does.
+#[tokio::test]
+async fn data_goes_to_one_room_of_the_tenant_with_a_token_for_that_room_only() {
+    let (f, url) = fake().await;
+    let v = rooms(&url);
+    let (a, b) = (ctx(), ctx());
+    let room = v.open_room(&a, request()).await.unwrap();
+    f.calls.lock().unwrap().clear();
+    assert_eq!(
+        v.send_data(&b, &room.join_url, "board", b"{}").await,
+        Err(PortError::NotFound),
+        "DATA SENT TO ANOTHER TENANT'S ROOM"
+    );
+    assert!(f.calls.lock().unwrap().is_empty(), "the server was asked");
+    v.send_data(&a, &room.join_url, "board", b"{\"t\":\"clear\"}")
+        .await
+        .unwrap();
+    let calls = f.calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1);
+    let (method, auth, body) = &calls[0];
+    assert_eq!(method, "SendData");
+    assert_eq!(
+        body,
+        &serde_json::json!({ "room": room.room_id, "data": "eyJ0IjoiY2xlYXIifQ==", "kind": "RELIABLE", "topic": "board" }),
+    );
+    let t = claims(auth.strip_prefix("Bearer ").expect("a bearer token"));
+    assert_eq!(
+        t["video"],
+        serde_json::json!({ "room": room.room_id, "roomAdmin": true }),
+        "DATA TOKEN GRANTS MORE THAN ITS ROOM"
+    );
+    assert!(t["exp"].as_i64().unwrap() - t["nbf"].as_i64().unwrap() <= 60);
 }
