@@ -578,3 +578,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 05:57 | `approved/bok/connections-1/7b7004f78415` | 1 | conflict | bok/connections-1 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51522146273 |
 | 2026-12-24 05:58 | `approved/krpt/school-presets/71bd3ed9b395` | 1 | conflict | krpt/school-presets does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51522146273 |
 | 2026-12-24 11:36 | `approved/kses/justify-window/f3ed99180469` | 1 | landed | in a batch of 2; main is now 0c4d8ac6ea48; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51573705027 |
+| 2026-12-24 11:36 | `approved/bo-platform-tenants-10/0faefe2848b1` | 1 | landed | in a batch of 2; main is now 0c4d8ac6ea48; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51573705027 |
