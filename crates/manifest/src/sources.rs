@@ -22,6 +22,9 @@ pub struct SourceDecl {
     /// The read-model label column of this reference holding the target's code, the value a condition compares. The
     /// code is a text field of the target that no update or command writes, so it never changes.
     pub code: Option<String>,
+    /// The fields of this record a choice writes, copied from the target once, when it is chosen.
+    #[serde(default)]
+    pub fill: Vec<crate::FillDecl>,
     /// How a picker searches. Presentation: it changes what is offered, never what is accepted.
     pub search: Option<SearchDecl>,
     /// The picker chooses the only option left once the fields it depends on are set. Presentation.
@@ -77,7 +80,7 @@ pub struct SearchDecl {
     pub labels: Option<String>,
 }
 
-fn internal(b: &Blueprint, f: &str) -> bool {
+pub(crate) fn internal(b: &Blueprint, f: &str) -> bool {
     b.access
         .as_ref()
         .is_some_and(|a| a.internal.iter().any(|x| x == f))
@@ -97,7 +100,10 @@ fn fixed(b: &Blueprint, f: &str) -> bool {
 }
 
 /// Every value of `vs` is one of the field's closed list (when it has one).
-fn listed<'a>(f: &Field, mut vs: impl Iterator<Item = &'a String>) -> Option<&'a String> {
+pub(crate) fn listed<'a>(
+    f: &Field,
+    mut vs: impl Iterator<Item = &'a String>,
+) -> Option<&'a String> {
     if f.rules.options.is_empty() {
         return None;
     }
@@ -106,15 +112,22 @@ fn listed<'a>(f: &Field, mut vs: impl Iterator<Item = &'a String>) -> Option<&'a
 
 /// Checks every `source` of `b`; the message names the field and what is wrong.
 pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
+    let mut filled = BTreeSet::new();
     for f in &b.fields {
         if let Some(s) = &f.source {
-            one(m, b, f, s).map_err(|e| format!("{}: source {e}", f.name))?;
+            one(m, b, f, s, &mut filled).map_err(|e| format!("{}: source {e}", f.name))?;
         }
     }
     loops(b)
 }
 
-fn one(m: &Manifest, b: &Blueprint, f: &Field, s: &SourceDecl) -> Result<(), String> {
+fn one<'a>(
+    m: &Manifest,
+    b: &'a Blueprint,
+    f: &Field,
+    s: &'a SourceDecl,
+    filled: &mut BTreeSet<&'a str>,
+) -> Result<(), String> {
     let target = f
         .single_ref()
         .or(f.ref_list())
@@ -140,6 +153,7 @@ fn one(m: &Manifest, b: &Blueprint, f: &Field, s: &SourceDecl) -> Result<(), Str
     for d in &s.depends {
         depends(b, tb, f, d).map_err(|e| format!("depends on {}: {e}", d.on))?;
     }
+    crate::sources_fill::check(b, tb, f, &s.fill, filled)?;
     if let Some(c) = &s.code {
         let of = b
             .read_model
@@ -207,7 +221,7 @@ fn depends(b: &Blueprint, tb: &Blueprint, f: &Field, d: &DependsDecl) -> Result<
             mf.name, tb.entity
         ));
     }
-    if d.or_empty && !mf.nullable {
+    if d.or_empty && !mf.nullable && !many {
         return Err(format!("or_empty: {} is never empty", mf.name));
     }
     // A list of references holds ids, a multi-select its options.

@@ -118,3 +118,12 @@ mutations:
     run: cargo test -p server --all-features --test option_lists codes_are_fixed_and_labels
     fails_with: "{\"french\":\"x\"}"
     needs: [db]
+
+  # A choice that fills other fields (ADR 035 decision 5).
+  - id: fill-internal
+    rule: S66
+    file: crates/manifest/src/sources_fill.rs
+    search: "    if attr || state || internal(b, to) || crate::KERNEL_COLUMNS.contains(&to) {"
+    replace: "    if attr || state || crate::KERNEL_COLUMNS.contains(&to) {"
+    run: cargo test -p manifest --lib a_fill_is_checked_at_load
+    fails_with: "{ pick: code, to: notes }"
