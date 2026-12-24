@@ -225,6 +225,9 @@ entity Languages {
 entity Help {
   tenant: Tenant,
 };
+entity Diagnostics {
+  tenant: Tenant,
+};
 action "view", "edit", "create", "view_internal", "view_self", "self_update", "view_summary", "view_guardian" appliesTo {
   principal: [User],
   resource: [
@@ -234,6 +237,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Classroom,
     Cohort,
     Delegation,
+    Diagnostics,
     Engagement,
     EventSummary,
     Help,

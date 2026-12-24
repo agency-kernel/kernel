@@ -978,6 +978,35 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // Client diagnostics (k-client-diagnostics, `diagnostics` module): crash reports and failed calls the apps send,
+        // scrubbed of names, emails and content before they are kept. No actor, no address, and only the hour they
+        // came in: they say what broke, never who. Purged after the tenant's `diagnostics.retention_days`; read by
+        // platform operators only, never through the records API.
+        internal(
+            "client_diagnostics",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("kind", Text, false),
+                col("client", Text, false),
+                col("app_version", Text, false),
+                col("platform", Text, false),
+                col("route", Text, true),
+                col("call_code", Text, true),
+                col("call_step", Text, true),
+                col("message", Text, false),
+                col("stack", Text, true),
+                col("hour", Timestamptz, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "client_diagnostics_hour",
+                columns: vec!["tenant_id", "hour"],
+                unique: false,
+                partial: None,
+            }],
+        ),
         // Contact points (ADR 006): the only addresses messaging uses. Login identifiers never are. A point is usable
         // when verified, not opted out, and its `purposes` (text list) holds the step's purpose; `preferred` first.
         internal(

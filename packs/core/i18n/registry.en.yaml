@@ -164,3 +164,8 @@ registry.help.screens.overlay_max_nodes: "The most screen elements (lists, forms
 registry.help.secrets.value_max_bytes: "The longest value of one provider secret (an API key, a password, a token) a tenant may store."
 registry.help.views.name_max_length: "The longest name of a saved view."
 registry.help.views.read_max: "The most saved views one list offers a person."
+registry.help.diagnostics.enabled: "Whether the apps' crash reports and failed calls are kept, to find what broke. Emails, quoted text, record ids and phone-like numbers are removed before they are kept, and only platform operators read them. Kept only where the platform keeps them too."
+registry.help.diagnostics.reports_per_day: "The most crash reports and failed calls kept for this agency in 24 hours; past it, more are not kept. An agency can only lower the platform's."
+registry.help.diagnostics.retention_days: "How long crash reports and failed calls are kept before they are deleted. An agency can only shorten the platform's."
+registry.help.diagnostics.message_max_chars: "The longest message of a crash report or a failed call that is kept; a longer one is cut, not refused."
+registry.help.diagnostics.stack_max_chars: "The longest stack of a crash report that is kept; a longer one is cut, not refused."

@@ -164,3 +164,8 @@ registry.help.screens.overlay_max_nodes: "Le nombre maximal d'éléments d'écra
 registry.help.secrets.value_max_bytes: "La plus longue valeur d'un secret de fournisseur (clé d'API, mot de passe, jeton) qu'un client peut enregistrer."
 registry.help.views.name_max_length: "Le plus long nom d'une vue enregistrée."
 registry.help.views.read_max: "Le nombre maximal de vues enregistrées qu'une liste propose à une personne."
+registry.help.diagnostics.enabled: "Si les rapports de plantage et d'appel échoué des applications sont gardés, pour trouver ce qui a cassé. Les e-mails, le texte entre guillemets, les identifiants de fiche et les numéros semblables à un téléphone en sont retirés avant qu'ils soient gardés, et seuls les opérateurs de la plateforme les lisent. Gardés seulement si la plateforme les garde aussi."
+registry.help.diagnostics.reports_per_day: "Le nombre maximal de rapports de plantage et d'appel échoué gardés pour cette agence en 24 heures ; au-delà, les suivants ne sont pas gardés. Une agence ne peut que baisser celui de la plateforme."
+registry.help.diagnostics.retention_days: "Combien de temps les rapports de plantage et d'appel échoué sont gardés avant d'être supprimés. Une agence ne peut que raccourcir la durée de la plateforme."
+registry.help.diagnostics.message_max_chars: "Le plus long message d'un rapport de plantage ou d'appel échoué qui est gardé ; un plus long est coupé, pas refusé."
+registry.help.diagnostics.stack_max_chars: "La plus longue pile d'un rapport de plantage qui est gardée ; une plus longue est coupée, pas refusée."

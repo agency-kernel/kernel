@@ -457,6 +457,9 @@ kernel:
   - { method: GET, path: "/v1/inbox", action: view, resource: Inbox, kind: list }
 # f-app-language: the languages the caller's agency offers in its apps (`crates/server/src/languages.rs`)
   - { method: GET, path: "/v1/languages", action: view, resource: Languages, kind: detail }
+# k-client-diagnostics: a crash report or a failed call from a member's app (`crates/server/src/diagnostics.rs`),
+# kept scrubbed with no actor; `Diagnostics` is the tenant's own, create to send. Nobody in the tenant reads them.
+  - { method: POST, path: "/v1/diagnostics", action: create, resource: Diagnostics, kind: write, probe_body: { kind: crash, client: web, app_version: "1", platform: web, message: probe } }
   - { method: POST, path: "/v1/inbox/read-all", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }

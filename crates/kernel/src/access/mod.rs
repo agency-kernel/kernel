@@ -68,6 +68,8 @@ pub const INBOX: &str = "Inbox";
 pub const LANGUAGES: &str = "Languages";
 /// Help (`crate::ui_overlays::help`): one per tenant; a pack says who reads it (`view`).
 pub const HELP: &str = "Help";
+/// The apps' crash reports and failed calls (`crate::diagnostics`): a kernel entity of the tenant its members send to.
+pub const DIAGNOSTICS: &str = "Diagnostics";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 ///
@@ -512,6 +514,27 @@ impl AccessEngine {
             action,
             now,
             HELP,
+            &tenant.to_string(),
+            attrs,
+        )
+    }
+
+    /// Cedar `create` on the tenant's `Diagnostics` (attributes: the tenant). Anything but a clear allow is a deny.
+    pub(crate) fn diagnostics_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        now: i64,
+    ) -> bool {
+        let attrs = json!({ "tenant": ent("Tenant", &tenant.to_string()) });
+        self.kernel_entity_allowed(
+            tenant,
+            actor,
+            p,
+            "create",
+            now,
+            DIAGNOSTICS,
             &tenant.to_string(),
             attrs,
         )

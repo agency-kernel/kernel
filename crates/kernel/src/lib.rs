@@ -22,6 +22,7 @@ pub mod config_versions;
 mod conflicts;
 pub mod connections;
 mod db;
+mod diagnostics;
 mod error;
 mod files;
 pub mod filter;

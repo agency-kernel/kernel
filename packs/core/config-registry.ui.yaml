@@ -169,3 +169,8 @@ keys:
   messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch }
   automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch }
   automations.lease_seconds: { group: workers, order: 40, risk: medium, help: registry.help.automations.lease_seconds }
+  diagnostics.enabled: { group: workers, order: 60, risk: medium, help: registry.help.diagnostics.enabled }
+  diagnostics.retention_days: { group: workers, order: 61, risk: low, help: registry.help.diagnostics.retention_days }
+  diagnostics.reports_per_day: { group: workers, order: 615, risk: low, help: registry.help.diagnostics.reports_per_day }
+  diagnostics.message_max_chars: { group: workers, order: 62, risk: low, help: registry.help.diagnostics.message_max_chars }
+  diagnostics.stack_max_chars: { group: workers, order: 63, risk: low, help: registry.help.diagnostics.stack_max_chars }

@@ -725,6 +725,14 @@ permit (principal, action == Action::"view", resource is Languages)
 when { resource.tenant == principal.tenant };
 // ---- end: app languages ----
 
+// ---- begin: client diagnostics (k-client-diagnostics) ----
+// The apps' crash reports and failed calls (kernel entity `Diagnostics`, crates/kernel/src/diagnostics.rs): every
+// member's app sends them, scrubbed and with no actor kept; nobody reads them here (platform operators do).
+@id("members-send-diagnostics")
+permit (principal, action == Action::"create", resource is Diagnostics)
+when { resource.tenant == principal.tenant };
+// ---- end: client diagnostics ----
+
 // ---- begin: sites (back office lane KD5, D10 org_unit create, site_profile, site_contact) ----
 // Managers create units under the units their manager membership manages (`scope`), never a root (a unit without
 // a parent has no `parent`) and never under a unit outside it; they rename the units inside it. The parent is fixed

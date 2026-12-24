@@ -1452,3 +1452,51 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.metrics.own
+  # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
+  # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
+  # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.
+  - key: diagnostics.enabled
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.diagnostics.enabled
+  - key: diagnostics.retention_days
+    owner: kernel
+    type: int
+    default: 30
+    min: 1
+    max: 90
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.diagnostics.retention_days
+  - key: diagnostics.reports_per_day
+    owner: kernel
+    type: int
+    default: 1000
+    min: 10
+    max: 100000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.diagnostics.reports_per_day
+  - key: diagnostics.message_max_chars
+    owner: kernel
+    type: int
+    default: 1000
+    min: 100
+    max: 4000
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.diagnostics.message_max_chars
+  - key: diagnostics.stack_max_chars
+    owner: kernel
+    type: int
+    default: 8000
+    min: 500
+    max: 32000
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.diagnostics.stack_max_chars

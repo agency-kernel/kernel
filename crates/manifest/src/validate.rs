@@ -63,7 +63,7 @@ pub const VERSION: &str = "version";
 /// The kernel's own tables (its tenant tables and the control plane's `tenants`). No pack may declare an entity or
 /// a table with one of these names: it would override a kernel entity. The kernel's catalogue test
 /// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates.
-pub const KERNEL_TABLES: [&str; 23] = [
+pub const KERNEL_TABLES: [&str; 24] = [
     "accounts",
     "platform_operators",
     "audit_log",
@@ -77,6 +77,7 @@ pub const KERNEL_TABLES: [&str; 23] = [
     "config_snapshots",
     "org_unit_config_values",
     "contact_points",
+    "client_diagnostics",
     "signup_codes",
     "deliveries",
     "saved_views",
