@@ -313,6 +313,7 @@ shell.toast.close: Fermer
 shell.scheme.dark: Mode sombre
 shell.sign_out: Se déconnecter
 shell.user_menu: Compte
+shell.language: Langue
 shell.bell: Messages
 shell.bell.unread: "{label}, {n} non lus"
 shell.bell.unread.one: "{label}, {n} non lu"

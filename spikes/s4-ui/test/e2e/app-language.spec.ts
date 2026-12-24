@@ -1,8 +1,9 @@
 // f-app-language part 3, web: with two languages or more offered (`GET /v1/languages`), the user menu lists them
 // by their own names, the shown one checked; a choice shows the app in it and is kept on the device. With none
 // offered the menu has no language items. Opened with no language asked, the app takes the browser's if offered.
+// The phone app (part 4): the same languages as a radio group in its header, a choice shown at once.
 import { expect, test, type Page } from '@playwright/test';
-import { noErrors, open, url, WEB } from './util.ts';
+import { NATIVE, noErrors, open, url, WEB } from './util.ts';
 
 const COORD = { tenant: 'northwind-care', roles: 'coordinator', route: 'page.team' };
 const USER_MENU = { items: [{ label: 'My profile', route: 'page.me', icon: 'user' }] };
@@ -80,3 +81,64 @@ for (const offered of [[], ['en', 'fr']]) {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 }
+test('f-app-language native: the header offers the languages, a choice shows the app in it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withLanguages(page, ['en', 'fr']);
+  noErrors(await open(page, url(NATIVE, COORD, 'native-1.4'), true));
+  const group = page.getByRole('radiogroup', { name: 'Language' });
+  await expect(group.getByRole('radio', { name: 'English' }), 'f-app-language: THE SHOWN LANGUAGE IS CHECKED').toHaveAttribute('aria-checked', 'true');
+  await group.getByRole('radio', { name: 'Français' }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Langue' }), 'f-app-language: THE PHONE APP SHOWS THE CHOICE').toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Français' })).toHaveAttribute('aria-checked', 'true');
+  expect(await page.evaluate(() => localStorage.getItem('s4.language')), 'f-app-language: THE CHOICE IS KEPT').toBe('fr');
+  await page.waitForLoadState('networkidle');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('f-app-language native: no languages offered, no choice in the header', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withLanguages(page, []);
+  noErrors(await open(page, url(NATIVE, COORD, 'native-1.4'), true));
+  await expect(page.getByRole('radiogroup'), 'f-app-language: NO CHOICE WITHOUT A LIST').toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+// rev8 #348: on the records API the API is rebuilt for the new language, so the languages are read again; the
+// choice must not spring back to the address's language then.
+test('f-app-language native, records API: a choice holds when the languages are read again', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let reads = 0;
+  await page.route('**/v1/**', (route) => {
+    if (new URL(route.request().url()).pathname.endsWith('/v1/languages')) {
+      reads++;
+      return route.fulfill({ json: { offered: ['en', 'fr'], default: 'en' } });
+    }
+    return route.fulfill({ json: { items: [], rows: [], more: false } });
+  });
+  noErrors(await open(page, url(NATIVE, { tenant: 'oakridge-tutoring', roles: 'tutor', route: 'page.sessions' }, 'native-1.4'), true));
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  const before = reads;
+  await page.getByRole('radiogroup', { name: 'Language' }).getByRole('radio', { name: 'Français' }).click();
+  await expect.poll(() => reads, 'the languages are read again for the new API').toBeGreaterThan(before);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('radio', { name: 'Français' }), 'f-app-language: THE CHOICE DOES NOT SPRING BACK').toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radiogroup', { name: 'Langue' })).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+// rev8 #348: the phone app takes the device's language and the kept choice when the address names none.
+test.describe('a French browser, phone app', () => {
+  test.use({ locale: 'fr-FR' });
+  test('f-app-language native: with no language asked, the device language offered is taken, then the kept one', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withLanguages(page, ['en', 'fr']);
+    const bare = `${NATIVE}/?tenant=${COORD.tenant}&roles=${COORD.roles}&client=native-1.4#/${COORD.route}`;
+    noErrors(await open(page, bare, true));
+    await expect(page.getByRole('radio', { name: 'Français' }), 'f-app-language: THE PHONE APP TAKES THE DEVICE LANGUAGE').toHaveAttribute('aria-checked', 'true');
+    await page.evaluate(() => localStorage.setItem('s4.language', 'en'));
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'English' }), 'f-app-language: THE PHONE APP TAKES THE KEPT CHOICE').toHaveAttribute('aria-checked', 'true');
+    await page.waitForLoadState('networkidle');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+});

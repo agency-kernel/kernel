@@ -15,6 +15,8 @@ export default function App() {
     const s = readSelection(Platform.OS === 'web' ? globalThis.location.search : '');
     return CLIENT && s.client === 'web-1' ? { ...s, client: CLIENT } : s;
   }, []);
+  // f-app-language: only a language the address names is asked for (readSelection fills in "en" otherwise)
+  const asked = useMemo(() => (Platform.OS === 'web' ? (new URLSearchParams(globalThis.location.search).get('locale') ?? undefined) : undefined), []);
   const loc = useMemo(() => (Platform.OS === 'web' ? hashLocation('page.home') : memoryLocation('page.home')), []);
   const [manifest, setManifest] = useState<ClientManifest | null>(null);
   useEffect(() => {
@@ -25,5 +27,5 @@ export default function App() {
   if (!manifest) return <Text>…</Text>;
   // G105: in a browser, sign out of the tab; a device has no sign-in yet, so no Sign out there
   const onSignOut = Platform.OS === 'web' ? (end?: string) => signOut(globalThis as any, end) : undefined;
-  return <NativeApp base={BASE} sel={sel} manifest={manifest} location={loc} onSignOut={onSignOut} />;
+  return <NativeApp base={BASE} sel={sel} asked={asked} manifest={manifest} location={loc} onSignOut={onSignOut} />;
 }

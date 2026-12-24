@@ -32,7 +32,7 @@ function keep(sel: Selection) {
   }
 }
 
-type Prepared = { sel: Selection; link: string | null };
+type Prepared = { sel: Selection; link: string | null; asked?: string };
 let prepared: Prepared | null = null;
 let ready: Promise<Session> | null = null;
 
@@ -46,6 +46,7 @@ export function prepareSession(): Prepared {
   const search = window.location.search;
   const params = new URLSearchParams(search);
   let sel: Selection;
+  const asked = params.get('locale') ?? undefined;
   if (params.has('tenant')) {
     sel = readSelection(search);
     if (!params.has('client')) sel.client = NATIVE_CLIENT;
@@ -58,7 +59,7 @@ export function prepareSession(): Prepared {
   const path = hash.startsWith('#/') ? `${BASE}${pathFor(parseHash(hash, HOME))}` : window.location.pathname;
   if (path !== window.location.pathname || search || hash) window.history.replaceState(null, '', path);
   installHashBridge();
-  prepared = { sel, link };
+  prepared = { sel, link, asked };
   return prepared;
 }
 
@@ -68,7 +69,7 @@ export function prepareSession(): Prepared {
  *  Never settles while the tab is on its way to the provider. */
 export function sessionReady(): Promise<Session> {
   if (ready) return ready;
-  const { sel, link } = prepareSession();
+  const { sel, link, asked } = prepareSession();
   ready = loadSettings(window, `${BASE}/signin.json`).then(async (s) => {
     const kept = linkToKeep(s, link);
     if (kept) {
@@ -82,7 +83,7 @@ export function sessionReady(): Promise<Session> {
     if (boot.kind === 'leaving') return new Promise<Session>(() => {});
     const token = takeToken(window, { links: false }) ?? kept ?? undefined;
     // G105: signing out forgets the tab's token and selection, then leaves for the end-session page or the app's start
-    return { base: BASE, sel: { ...sel, token }, signOut: (end?: string) => signOut(window, end, [SEL_KEY], `${BASE}/`) };
+    return { base: BASE, sel: { ...sel, token }, asked, signOut: (end?: string) => signOut(window, end, [SEL_KEY], `${BASE}/`) };
   });
   return ready;
 }
