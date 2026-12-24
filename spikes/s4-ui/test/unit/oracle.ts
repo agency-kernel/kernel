@@ -13,7 +13,7 @@ type Table = Record<string, string[]>;
 export type Oracle = { queries: Table; commands: Table; plugins: Table; pages: Table; calls: Table };
 
 /** The entity each declared module route acts on (crates/server/routes.yaml, read by hand): its module decides it. */
-export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'series.create': 'series' };
+export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'series.create': 'series', 'signups.request': 'signup' };
 
 export const ORACLE: Record<string, Oracle> = {
   'northwind-care': {
@@ -113,9 +113,13 @@ export const ORACLE: Record<string, Oracle> = {
       'occurrences.board_drawer': ['coordinator', 'tutor'],
       // row k-call-controls: a hand raised or lowered in the call, a `view` on the occurrence under the join rules
       'occurrences.hand': ['coordinator', 'tutor'],
+      // Sign-up (k-signup-screen): `POST /v1/sign-up` is a `create` on a signup, for a person signed in at the identity
+      // provider who is nobody in the agency yet (the pack's applicant); a member never asks to join. The two sign-up
+      // pages show the applicant nothing to read, so they are listed here by hand, for the applicant alone.
+      'signups.request': ['applicant'],
     },
     plugins: {},
-    pages: { 'page.settings': ['manager', 'coordinator', 'tutor'], 'page.reports': ['manager', 'coordinator', 'tutor'], 'page.report': ['manager', 'coordinator', 'tutor'], 'page.sessions': ['coordinator', 'tutor'], 'page.calendar': ['coordinator', 'tutor'], 'page.learners': ['manager', 'coordinator'], 'page.cohorts': ['manager', 'coordinator'] },
+    pages: { 'page.settings': ['manager', 'coordinator', 'tutor'], 'page.reports': ['manager', 'coordinator', 'tutor'], 'page.report': ['manager', 'coordinator', 'tutor'], 'page.sessions': ['coordinator', 'tutor'], 'page.calendar': ['coordinator', 'tutor'], 'page.learners': ['manager', 'coordinator'], 'page.cohorts': ['manager', 'coordinator'] , 'page.signup': ['applicant'], 'page.signup_waiting': ['applicant'] },
   },
   'lumen-learning': {
     queries: {

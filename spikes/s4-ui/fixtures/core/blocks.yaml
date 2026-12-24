@@ -35,6 +35,8 @@ onboarding@1:  {}
 route-form@1:  {}
 # ...with inputs sent fixed (`values`, G56). No downgrade: route-form@1 would post without them.
 route-form@2:  {}
+# ...with a consent the person ticks (`consent`, kmob #147). No downgrade: an older form would post no consent.
+route-form@3:  {}
 # The people directory (a query of kind `directory`): a read-only list searched by name.
 directory@1:   {}
 # A page's title, subtitle, icon and main actions (Phase 1). Older clients get the update notice.

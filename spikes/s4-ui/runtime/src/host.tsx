@@ -7,6 +7,7 @@ import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useSt
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
 import { agencyTimes, createRecordsApi, type AgencyTimes, type RecordsApi } from './records.ts';
+import { heldAt, visitorOf, type SignUpDecl, type Visitor } from './joining.ts';
 import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
 import { narrowArgs, withControls } from './filters.ts';
 import { idleEntries } from './drawers.ts';
@@ -167,7 +168,9 @@ type State =
   | { status: 'loading' }
   | { status: 'error'; message: string; retry: () => void }
   | { status: 'update'; doc: UpdateRequiredDoc }
-  | { status: 'ready'; doc: ScreenDoc; theme: Record<string, string>; ctx: RenderCtx };
+  // `newcomer`: a person signed in at the identity provider who is nobody in the agency yet (k-signup-screen). The
+  // shell reads nothing of the agency's own for them (its languages included): the server refuses every such read.
+  | { status: 'ready'; doc: ScreenDoc; theme: Record<string, string>; ctx: RenderCtx; newcomer: boolean };
 
 export function useScreenHost(opts: {
   base: string;
@@ -175,7 +178,7 @@ export function useScreenHost(opts: {
   width: number;
   registry: Registry;
   home: string;
-  location: { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
+  location: { get(): Loc; set(l: Loc): void; replace?(l: Loc): void; subscribe(fn: () => void): () => void };
   openLink?: (href: string) => void;
 }): State & { toast: string | null; toastId: number; loc: Loc } {
   const { base, sel, width, registry, location } = opts;
@@ -204,8 +207,42 @@ export function useScreenHost(opts: {
   useEffect(() => {
     fetch(`${base}/data/${sel.tenant}.json`).then((r) => r.json()).then(setTenantData, (e) => setError(String(e)));
   }, [base, sel.tenant, attempt]);
-  const docUrl = `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(sel.roles)}/${loc.page}/${sizeClass}.json`;
+  // k-signup-screen: on the records API, a tenant that takes sign-ups first asks who opens the app (joining.ts); a person
+  // the server knows as nobody there gets the sign-up role's pages, never the app's refusal
+  const signUp = tenantData && (tenantData as any).api === 'records' && sel.token ? ((tenantData as any).sign_up as SignUpDecl | undefined) : undefined;
+  const [visitor, setVisitor] = useState<Visitor | null>(null);
   useEffect(() => {
+    if (!signUp) return;
+    let live = true;
+    visitorOf('', sel.token!, (tenantData as any).kernel_tenant).then((v) => {
+      if (live) setVisitor(v);
+    });
+    return () => {
+      live = false;
+    };
+  }, [signUp, sel.token, attempt]);
+  // the form's success opens the waiting page: from then on this tab's request counts as filed (rev6 kmob #142)
+  const [filedHere, setFiledHere] = useState(false);
+  // filed here only when this tab came from the form to the waiting page (rev6 kmob #174): a first load or a reload of
+  // the waiting page is not a filing, so a person staff declined gets the form back
+  const lastPage = useRef<string | null>(null);
+  if (signUp && visitor?.kind === 'newcomer' && loc.page === signUp.waiting && lastPage.current === signUp.page && !filedHere) setFiledHere(true);
+  useEffect(() => {
+    lastPage.current = loc.page;
+  }, [loc.page]);
+  // where the visitor must be instead (joining.ts heldAt): replaced, not pushed, so Back cannot leave the sign-up
+  const belong = signUp && visitor ? heldAt(signUp, visitor, loc, filedHere, opts.home) : null;
+  useEffect(() => {
+    if (belong) (location.replace ?? location.set)(belong);
+  }, [belong?.page, JSON.stringify(belong?.args)]);
+  // a signed-in reader's page waits for the tenant data (does it take sign-ups?), then for the answer, then for the
+  // move to where they belong: a person who is nobody there would otherwise fetch a page their address names and get
+  // its refusal first, and a member a sign-up page
+  const asking = (!tenantData && !!sel.token) || (!!signUp && visitor === null) || !!belong;
+  const roles = signUp && visitor?.kind === 'newcomer' ? [signUp.role] : sel.roles;
+  const docUrl = `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(roles)}/${loc.page}/${sizeClass}.json`;
+  useEffect(() => {
+    if (asking) return;
     let live = true;
     const asked = loc.page;
     fetch(docUrl)
@@ -214,7 +251,7 @@ export function useScreenHost(opts: {
     return () => {
       live = false;
     };
-  }, [docUrl, attempt]);
+  }, [docUrl, attempt, asking]);
   const prefersDark = usePrefersDark();
   const scheme = rawdoc && rawdoc.kind === 'screen' ? resolveScheme(sel.scheme ?? rawdoc.theme.scheme, prefersDark) : null;
   // a size class the theme sets values for has its own file (G-THEME-28): `<scheme>-<density>-<size>`
@@ -229,12 +266,13 @@ export function useScreenHost(opts: {
       !tenantData
         ? null
         : (tenantData as any).api === 'records'
-          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '', { locale: sel.locale })
-          : createMockApi(tenantData, sel.roles),
-    [tenantData, sel.roles.join('+'), sel.token, sel.locale],
+          ? createRecordsApi(tenantData as any, roles, '', sel.token ?? '', { locale: sel.locale })
+          : createMockApi(tenantData, roles),
+    [tenantData, roles.join('+'), sel.token, sel.locale],
   );
-  // k-overlay-in-apps: the agency's published screen changes over the compiled page
-  const doc = useLiveDoc(rawdoc, api);
+  // k-overlay-in-apps: the agency's published screen changes over the compiled page. Not for a newcomer (k-signup-screen):
+  // those are members' reads the server can only refuse, and the sign-up pages have none
+  const doc = useLiveDoc(rawdoc, visitor?.kind === 'newcomer' ? null : api);
   const [pageData, setPageData] = useState<{ key: string; data: Record<string, QueryResult> } | null>(null);
   // The agency's times (k-timezone-badge) from the meta of the first entity the page reads (cached by the records
   // api): every reader of a page gets them, the settings stay closed. Until they come, times show as before.
@@ -283,7 +321,7 @@ export function useScreenHost(opts: {
       pageLoading,
       scope,
       locale: doc.key.locale,
-      memory: listMemory(tabStore(), sel.tenant, principalOf(sel.token, sel.roles), shown.page),
+      memory: listMemory(tabStore(), sel.tenant, principalOf(sel.token, roles), shown.page),
       sizeClass,
       theme,
       navigate,
@@ -334,7 +372,7 @@ export function useScreenHost(opts: {
   if (!ctx || !doc || doc.kind !== 'screen' || !theme) return { status: 'loading', toast, toastId, loc };
   // test hook: which document is on screen (key, fallbacks), read by the Playwright specs
   (globalThis as any).__s4 = { key: doc.key, page: doc.page, fallbacks: doc.fallbacks };
-  return { status: 'ready', doc, theme, ctx, toast, toastId, loc };
+  return { status: 'ready', doc, theme, ctx, toast, toastId, loc, newcomer: visitor?.kind === 'newcomer' };
 }
 
 export function hashLocation(home: string) {
@@ -342,6 +380,12 @@ export function hashLocation(home: string) {
     get: () => parseHash(globalThis.location?.hash ?? '', home),
     set: (l: Loc) => {
       globalThis.location.hash = toHash(l.page, l.args);
+    },
+    // in place of the current entry (no history entry to go Back to), and said like a hash change
+    replace: (l: Loc) => {
+      const g = globalThis as any;
+      g.history.replaceState(g.history.state, '', `${g.location.pathname}${g.location.search}${toHash(l.page, l.args)}`);
+      g.dispatchEvent?.(new g.HashChangeEvent('hashchange'));
     },
     subscribe: (fn: () => void) => {
       globalThis.addEventListener?.('hashchange', fn);

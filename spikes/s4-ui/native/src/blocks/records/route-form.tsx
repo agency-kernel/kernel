@@ -4,11 +4,12 @@
 // call (`call.<id>.<input>`, `call.<id>.<input>.<option>`), and every refusal is the server's, shown at the input it
 // names or above the form. Where the route previews (`preview: true`), each complete change is previewed on the
 // server: how many it would make, and what it would clash with (the visible clashes, linked, and a count of the rest).
-// route-form@2 adds `values` (G56): inputs fixed by the page, sent with every preview and write and never shown
+// route-form@2 adds `values` (G56): inputs fixed by the page, sent with every preview and write and never shown.
+// route-form@3 adds `consent` (kmob #147): a tick naming the agreement and linking its text, sent only once ticked.
 // (fixedForm, as the web block). No DOM: a day, a time and a wall time are typed (`YYYY-MM-DD`, `HH:mm`, `YYYY-MM-DDTHH:mm`), as in the records form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { bothTimes, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bothTimes, conflictsOf, consentForm, consentOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
 import { useDirectorySearch } from '../../../../web/src/route-form-block.tsx';
@@ -27,7 +28,8 @@ const initial = (decl: DocCall): Values => Object.fromEntries(decl.input.filter(
  * for one record is posted for another, and an answer for the first acts on nothing under the second. */
 export function NativeRouteForm(props: NodeProps) {
   const p = props.node.props;
-  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope)])} {...props} />;
+  // another consent (another version or text): a fresh tick
+  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope), consentOf(p.consent, props.ctx.scope)])} {...props} />;
 }
 
 /** A call's answer; a call that never reached the server (a dropped network) answers as refused with
@@ -48,6 +50,9 @@ function RouteForm({ node, ctx }: NodeProps) {
   const [submitted, setSubmitted] = useState<Answer | null>(null);
   const [preview, setPreview] = useState<Preview>({ state: 'idle', answer: null });
   const [saving, setSaving] = useState(false);
+  // route-form@3 `consent` (kmob #147): ticked by the person, asked for when they send without it
+  const [ticked, setTicked] = useState(false);
+  const [askTick, setAskTick] = useState(false);
   // An answer acts only while it is the latest call and the block is still on screen (re-armed on mount: StrictMode).
   const seq = useRef(0);
   const gone = useRef(false);
@@ -76,7 +81,7 @@ function RouteForm({ node, ctx }: NodeProps) {
     };
   }, [previews]);
   if (!decl) return null;
-  const form = (v: Values) => routeForm(decl!, p, v, ctx.scope);
+  const form = (v: Values) => routeForm(decl!, p, v, ctx.scope, ticked);
   const set = (name: string, v: string) => {
     seq.current++;
     const next = { ...values, [name]: v };
@@ -92,6 +97,9 @@ function RouteForm({ node, ctx }: NodeProps) {
   };
   const submit = async () => {
     if (saving) return;
+    // no consent is sent unticked, nor to a text the person cannot read
+    const consent = consentOf(p.consent, ctx.scope);
+    if (consent && (!consent.readable || !ticked)) return setAskTick(true);
     const mine = ++seq.current;
     // the submit's answer stands in for the preview's: drop the one in flight and what it showed
     previews.supersede();
@@ -107,19 +115,23 @@ function RouteForm({ node, ctx }: NodeProps) {
     setSubmitted(r.ok ? { ok: true, body: r.body } : { ok: false, errors: r.errors, raw: r.raw });
     if (r.ok && p.on_success) ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, ctx.scope));
   };
-  return <RouteFormView node={node} ctx={ctx} decl={decl} values={values} set={set} submit={submit} saving={saving} preview={preview} answered={submitted} />;
+  const tick = { ticked, askTick, setTicked: (v: boolean) => (setTicked(v), setSubmitted(null)) };
+  return <RouteFormView node={node} ctx={ctx} decl={decl} values={values} set={set} submit={submit} saving={saving} preview={preview} answered={submitted} tick={tick} />;
 }
 
 /** What the form shows and what it sends, for previews, writes and the drawn form alike: route-form@2's `values` are
- *  inputs the page fixes (G56), sent with every preview and write and never shown; route-form@1 has none. */
-export function routeForm(decl: DocCall, p: { inputs?: string[]; values?: Record<string, string> }, values: Values, scope: Record<string, unknown>) {
-  return fixedForm(decl, p.inputs, values, evalArgs(p.values, scope));
+ *  inputs the page fixes (G56), sent with every preview and write and never shown; route-form@1 has none. route-form@3's
+ *  `consent` is sent only once `ticked` (consentForm). */
+export function routeForm(decl: DocCall, p: { inputs?: string[]; values?: Record<string, string>; consent?: any }, values: Values, scope: Record<string, unknown>, ticked = false) {
+  return consentForm(decl, p.inputs, values, evalArgs(p.values, scope), consentOf(p.consent, scope), ticked);
 }
+
+type Tick = { ticked: boolean; askTick: boolean; setTicked(v: boolean): void };
 
 /** The form as drawn from its state (no fetching of its own but the pickers' reads, no writes): what the unit tests
  *  render from the fixture's call. */
 /** `answered`: the answer to the last submit, if any. */
-export function RouteFormView({ node, ctx, decl, values, set, submit, saving, preview, answered }: { node: any; ctx: RenderCtx; decl: DocCall; values: Values; set(name: string, v: string): void; submit(): void; saving: boolean; preview: Preview; answered: Answer | null }) {
+export function RouteFormView({ node, ctx, decl, values, set, submit, saving, preview, answered, tick }: { node: any; ctx: RenderCtx; decl: DocCall; values: Values; set(name: string, v: string): void; submit(): void; saving: boolean; preview: Preview; answered: Answer | null; tick?: Tick }) {
   const th = useT();
   const p = node.props;
   const id = p.call as string;
@@ -154,6 +166,20 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
   const day = (t: string | null) => (t ? new Intl.DateTimeFormat(ctx.locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: bothTimes(ctx.doc).agency }).format(new Date(t)) : '');
   const when = (c: Conflict) => [c.starts_at, c.ends_at].filter(Boolean).map((t) => formatValue(t, 'datetime', ctx.locale, bothTimes(ctx.doc))).join(' – ');
   const danger = { color: th.c('status.danger') };
+  const consent = consentOf(p.consent, ctx.scope);
+  // a consent with no version or no address of its text: not open yet, and nothing to send
+  if (consent && !consent.readable)
+    return (
+      <Card>
+        <View aria-label={title} testID={`node-${node.id}`} data-call={id} data-consent="unpublished" style={{ gap: th.space(3) }}>
+          <H level={2}>{title}</H>
+          <View role="status">
+            <Txt>{p.consent.unpublished}</Txt>
+          </View>
+        </View>
+      </Card>
+    );
+  const consentErr = consent && tick?.askTick && !tick.ticked;
 
   return (
     <Card>
@@ -199,6 +225,19 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
             {clashes.hidden > 0 ? (
               <View testID="conflicts-hidden">
                 <Txt>{interpolate(ctx.s(`call.${id}.conflicts_hidden`, '{count}'), { count: String(clashes.hidden) })}</Txt>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {consent?.readable ? (
+          <View testID="route-form-consent" data-consent="shown" style={{ gap: th.space(1) }}>
+            <Check label={interpolate(p.consent.label, { version: consent.version })} on={!!tick?.ticked} onPress={() => tick?.setTicked(!tick.ticked)} />
+            <Link ctx={ctx} to={{ href: consent.url }}>
+              {ctx.s('form.consent_read', 'Read the terms')}
+            </Link>
+            {consentErr ? (
+              <View role="alert" testID="route-form-consent-err">
+                <Txt style={danger}>{ctx.s('form.consent_required', 'Tick the box to accept the terms before sending')}</Txt>
               </View>
             ) : null}
           </View>

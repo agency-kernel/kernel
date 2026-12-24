@@ -21,3 +21,9 @@ roles:
     commands: [report_section.update, report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen, report_score.update, occurrence.cancel, occurrence.move]
     calls: [occurrences.edit, occurrences.join, occurrences.board, occurrences.board_stroke, occurrences.board_clear, occurrences.board_drawer, occurrences.hand]
     attributes: { capabilities: [] }
+  # k-signup-screen: nobody in the agency yet; may only ask to join (the kernel's sign-up route decides the rest).
+  applicant:
+    queries: []
+    commands: []
+    calls: [signups.request]
+    attributes: { capabilities: [] }

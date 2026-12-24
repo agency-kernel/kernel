@@ -9,7 +9,7 @@
 // (how many, the last one's start) and what it would clash with (the clashes the caller may see, linked, and a count
 // of the others, of which nothing else is shown).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { bothTimes, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bothTimes, conflictsOf, consentForm, consentOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
 
@@ -25,8 +25,8 @@ const initial = (decl: DocCall): Values => Object.fromEntries(decl.input.filter(
  * on nothing under the second. */
 export function RouteFormBlock(props: NodeProps) {
   const p = props.node.props;
-  // fixed values too: another kind of session (another chooser option) is another form
-  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope), evalArgs(p.values, props.ctx.scope)])} {...props} />;
+  // fixed values too: another kind of session (another chooser option) is another form; another consent, a fresh tick
+  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope), evalArgs(p.values, props.ctx.scope), consentOf(p.consent, props.ctx.scope)])} {...props} />;
 }
 
 function RouteForm({ node, ctx }: NodeProps) {
@@ -37,6 +37,9 @@ function RouteForm({ node, ctx }: NodeProps) {
   const [submitted, setSubmitted] = useState<Answer | null>(null);
   const [preview, setPreview] = useState<Preview>({ state: 'idle', answer: null });
   const [saving, setSaving] = useState(false);
+  // route-form@3 `consent` (kmob #147): ticked by the person, asked for when they send without it
+  const [ticked, setTicked] = useState(false);
+  const [askTick, setAskTick] = useState(false);
   // An answer acts only while it is the latest call and the block is still on screen (re-armed on mount: StrictMode).
   const seq = useRef(0);
   const gone = useRef(false);
@@ -67,7 +70,8 @@ function RouteForm({ node, ctx }: NodeProps) {
   if (!decl) return null;
   // inputs fixed by the page (route-form@2 `values`, G56): sent, never shown
   const fixed = evalArgs(p.values, ctx.scope);
-  const form = (v: Values) => fixedForm(decl, p.inputs, v, fixed);
+  const consent = consentOf(p.consent, ctx.scope);
+  const form = (v: Values) => consentForm(decl, p.inputs, v, fixed, consent, ticked);
   const inputs = form(values).shown;
   const label = (i: CallInput | string) => {
     const name = typeof i === 'string' ? i : i.name;
@@ -109,6 +113,8 @@ function RouteForm({ node, ctx }: NodeProps) {
   };
   const submit = async () => {
     if (saving) return;
+    // no consent is sent unticked, nor to a text the person cannot read
+    if (consent && (!consent.readable || !ticked)) return setAskTick(true);
     const mine = ++seq.current;
     // the submit's answer stands in for the preview's: drop the one in flight and what it showed
     previews.supersede();
@@ -128,6 +134,18 @@ function RouteForm({ node, ctx }: NodeProps) {
   // clash times are, rev8 #109), else the reader's
   const day = (t: string | null) => (t ? new Intl.DateTimeFormat(ctx.locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: bothTimes(ctx.doc).agency }).format(new Date(t)) : '');
   const when = (c: Conflict) => [c.starts_at, c.ends_at].filter(Boolean).map((t) => formatValue(t, 'datetime', ctx.locale, bothTimes(ctx.doc))).join(' – ');
+
+  // a consent with no version or no address of its text: not open yet, and nothing to send
+  if (consent && !consent.readable)
+    return (
+      <section className="block form route-form" aria-label={title} data-node={node.id} data-call={id} data-consent="unpublished">
+        <h2>{title}</h2>
+        <p role="status" className="settings-notice">
+          {p.consent.unpublished}
+        </p>
+      </section>
+    );
+  const consentErr = askTick && !ticked ? `${node.id}-consent-err` : undefined;
 
   return (
     <form className="block form route-form" aria-label={title} data-node={node.id} data-call={id} data-preview={decl.preview ? preview.state : undefined} noValidate onSubmit={(e) => (e.preventDefault(), submit())}>
@@ -168,6 +186,21 @@ function RouteForm({ node, ctx }: NodeProps) {
             </ul>
           )}
           {clashes.hidden > 0 && <p data-hidden={clashes.hidden}>{interpolate(ctx.s(`call.${id}.conflicts_hidden`, '{count}'), { count: String(clashes.hidden) })}</p>}
+        </div>
+      )}
+      {consent?.readable && (
+        <div className="field consent" data-consent="shown">
+          <label>
+            <input type="checkbox" required checked={ticked} aria-invalid={consentErr ? true : undefined} aria-describedby={consentErr} onChange={(e) => (setTicked(e.target.checked), setSubmitted(null))} /> {interpolate(p.consent.label, { version: consent.version })}
+          </label>{' '}
+          <a href={consent.url} target="_blank" rel="noopener noreferrer">
+            {ctx.s('form.consent_read', 'Read the terms')}
+          </a>
+          {consentErr && (
+            <p id={consentErr} role="alert" className="field-error">
+              {ctx.s('form.consent_required', 'Tick the box to accept the terms before sending')}
+            </p>
+          )}
         </div>
       )}
       <button type="submit" className="btn primary" disabled={saving} aria-busy={saving || undefined}>

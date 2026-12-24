@@ -120,8 +120,9 @@ function App({ manifest }: { manifest: ClientManifest }) {
   // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
   const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
-  // f-app-language: the agency's languages, the one shown settled among them once read
-  const langs = useAppLanguages(st.status === 'ready' ? (st.ctx.api as any) : undefined);
+  // f-app-language: the agency's languages, the one shown settled among them once read; never for a newcomer
+  // (k-signup-screen), who may read nothing of the agency's: the sign-up page stays in the address's language
+  const langs = useAppLanguages(st.status === 'ready' && !st.newcomer ? (st.ctx.api as any) : undefined);
   useEffect(() => {
     if (langs) settleLanguage(window, langs, asked, sel.locale);
   }, [langs]);

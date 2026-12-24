@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Text } from 'react-native';
 import type { ClientManifest } from '@s4/schema';
-import { hashLocation, memoryLocation, readSelection, signOut } from '@s4/runtime/host';
+import { hashLocation, memoryLocation, readSelection, signOut, takeToken } from '@s4/runtime/host';
 import { NativeApp } from './src/NativeApp';
 
 const BASE = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_S4_DOCS_URL ?? 'http://localhost:47302');
@@ -13,7 +13,10 @@ const CLIENT = Platform.OS === 'web' ? undefined : 'native-1.4';
 export default function App() {
   const sel = useMemo(() => {
     const s = readSelection(Platform.OS === 'web' ? globalThis.location.search : '');
-    return CLIENT && s.client === 'web-1' ? { ...s, client: CLIENT } : s;
+    // in a browser, the tab's sign-in as the Expo web export keeps it (session.web.ts): never a link's (GA22)
+    const token = Platform.OS === 'web' ? takeToken(globalThis as any, { links: false }) : undefined;
+    const t = token ? { ...s, token } : s;
+    return CLIENT && t.client === 'web-1' ? { ...t, client: CLIENT } : t;
   }, []);
   // f-app-language: only a language the address names is asked for (readSelection fills in "en" otherwise)
   const asked = useMemo(() => (Platform.OS === 'web' ? (new URLSearchParams(globalThis.location.search).get('locale') ?? undefined) : undefined), []);

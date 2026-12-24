@@ -75,9 +75,10 @@ test('two tenants on one build: a module on for one and off for the other, zero 
     return false;
   });
   assert.deepEqual(leaks, []);
-  // Pages of no module (the agency's settings) stay; every other route offered without the module is one that is
-  // offered with every module off too.
-  const coreRoutes = new Set(all(compileAll(off([])), (d) => d.nav));
+  // Pages of no module (the agency's settings, the sign-up's two pages, which no menu offers) stay; every other route
+  // offered without the module is one that is offered with every module off too.
+  const su = bundleFor(TENANT).bundle.files.tenant.sign_up;
+  const coreRoutes = new Set([...all(compileAll(off([])), (d) => d.nav), ...(su ? [su.page, su.waiting] : [])]);
   assert.deepEqual(all(without, (d) => d.nav).filter((r) => !coreRoutes.has(r)), [], 'no route of the module is offered');
   const modulePages = Object.fromEntries(Object.entries(without).filter(([k]) => !coreRoutes.has(k.split('@')[0])));
   assert.deepEqual(all(modulePages, (d) => d.blocks), [], 'its pages show nothing');

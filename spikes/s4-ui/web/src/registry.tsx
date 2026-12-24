@@ -632,6 +632,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'history@1': recordsOnly(HistoryBlock),
   'settings@1': recordsOnly(SettingsBlock),
   'route-form@2': recordsOnly(RouteFormBlock),
+  'route-form@3': recordsOnly(RouteFormBlock),
   'inbox@1': InboxBlock,
   'onboarding@1': OnboardingBlock,
   'route-form@1': recordsOnly(RouteFormBlock),

@@ -121,7 +121,8 @@ export function NativeApp({ base, sel: start, asked, manifest, location, onSignO
   const { sel, setLocale } = useShownLanguage(start);
   const st = useScreenHost({ base, sel, width, registry, home: 'page.home', location, openLink: (h) => Linking.openURL(h) });
   const Link = useMemo(() => (p: NavLinkProps) => <HashNavLink {...p} nav={(l) => location.set(l)} />, [location]);
-  const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, asked, start.locale, setLocale);
+  // never for a newcomer (k-signup-screen), who may read nothing of the agency's, as on the web
+  const languages = useLanguageChoice(st.status === 'ready' && !st.newcomer ? st.ctx.api : undefined, asked, start.locale, setLocale);
   return <NativeChrome st={st} Link={Link} locale={sel.locale} onSignOut={onSignOut} languages={languages} />;
 }
 

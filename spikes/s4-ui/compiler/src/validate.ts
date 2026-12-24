@@ -65,6 +65,16 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   // Records API: every query must stay inside its entity's blueprint list contract (fields, filters, sort, grouped
   // counts), the same contract the server enforces, read from the pack blueprints.
   const records = f.tenant.api === 'records';
+  // k-signup-screen: the sign-up's role is one of the tenant's and a role set of its own (its pages, nothing more), its
+  // two pages exist, and only the records API can say who is nobody in the agency
+  const su = f.tenant.sign_up;
+  if (su) {
+    const bad = (what: string, value: string) => out.push({ code: 'ui.sign_up.invalid', params: { what, value } });
+    if (!(f.tenant.roles ?? []).includes(su.role)) bad('role', su.role);
+    if (!(f.tenant.role_sets ?? []).some((r: string[]) => r.length === 1 && r[0] === su.role)) bad('role_set', su.role);
+    for (const page of [su.page, su.waiting]) if (!declared.has(page)) bad('page', page);
+    if (!records) bad('api', String(f.tenant.api ?? 'mock'));
+  }
   if (records) {
     for (const [id, q] of Object.entries<any>(queries)) {
       // The agency's settings are not a record: served by the settings API, they have no entity, fields or filters.
@@ -409,7 +419,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (blockRef === 'directory@1' && queries[props.query]?.kind === 'directory')
           for (const need of ['id', 'display_name']) if (!(queries[props.query].fields ?? []).includes(need)) out.push({ code: 'ui.query.missing_field', params: { node: where, query: props.query, field: need } });
         // A route form lays out only inputs the route takes.
-        if ((blockRef === 'route-form@1' || blockRef === 'route-form@2') && typeof props.call === 'string') {
+        if (/^route-form@[123]$/.test(blockRef) && typeof props.call === 'string') {
           const names = new Set((core.calls?.[props.call]?.input ?? []).map((i) => i.name));
           for (const i of props.inputs ?? []) if (!names.has(i)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: String(i) } });
           // a source feeds a `ref` input of the route
@@ -424,6 +434,18 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             const declared = !!page.params && Object.hasOwn(page.params, param);
             if (from === 'params' && !declared) out.push({ code: 'ui.form.value_unknown_param', params: { node: where, field: k, param } });
             if (from === 'row') out.push({ code: 'ui.form.value_no_row', params: { node: where, field: k } });
+          }
+          // A consent (route-form@3, kmob #147): an input of the route the form neither lays out nor fixes, its version
+          // and address read from parameters the page declares or literals, like a fixed input's
+          const c = props.consent;
+          if (c) {
+            if (!names.has(c.input)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: String(c.input) } });
+            if ((props.inputs ?? []).includes(c.input) || Object.hasOwn(props.values ?? {}, c.input)) out.push({ code: 'ui.call.fixed_input_laid_out', params: { node: where, call: props.call, input: String(c.input) } });
+            for (const v of [c.version, c.url]) {
+              const [from, param] = String(v).split('.');
+              if (from === 'params' && !(!!page.params && Object.hasOwn(page.params, param))) out.push({ code: 'ui.form.value_unknown_param', params: { node: where, field: String(c.input), param } });
+              if (from === 'row') out.push({ code: 'ui.form.value_no_row', params: { node: where, field: String(c.input) } });
+            }
           }
           // the column sent and the column shown are columns of the source's query
           for (const src of Object.values<any>(props.sources ?? {})) {

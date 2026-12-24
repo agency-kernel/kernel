@@ -25,3 +25,4 @@ export * from "./pager.ts";
 export * from "./row-actions.ts";
 export * from "./overlay.ts";
 export * from "./remember.ts";
+export * from "./joining.ts";

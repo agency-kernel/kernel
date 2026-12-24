@@ -4,8 +4,11 @@ format: ui/1
 tenant: oakridge-tutoring
 name: Oakridge Tutoring
 locales: [en, fr]
-roles: [manager, coordinator, tutor]
-role_sets: [[manager], [coordinator], [tutor]]
+roles: [manager, coordinator, tutor, applicant]
+role_sets: [[manager], [coordinator], [tutor], [applicant]]
+# k-signup-screen: a person signed in at the identity provider who is nobody in the agency opens the sign-up form as
+# `applicant` (a role with nothing but it), then the waiting page while their request is open.
+sign_up: { role: applicant, page: page.signup, waiting: page.signup_waiting }
 pack: tutoring
 # Where links may go: the video provider's rooms (a session's join link, `occurrences.join`), and the demo machine's
 # local fake room (http is allowed to a loopback host only).
@@ -37,5 +40,6 @@ queries:
   # the signed-in member's own messages (the kernel's inbox read model, GET /v1/inbox): no entity contract, no fields
   q.inbox:                { entity: inbox, kind: inbox, fields: [] }
 commands: [report_section.update, report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen, report_score.update, occurrence.cancel, occurrence.move, learner.create, learner.update, learner.archive, learner.reactivate, learner.assign_group]
-# Module routes the screens use (fixtures/core/calls.yaml): the series edit dialog, a session's join link and its board.
-calls: [occurrences.edit, occurrences.join, occurrences.board, occurrences.board_stroke, occurrences.board_clear, occurrences.board_drawer, occurrences.hand]
+# Module routes the screens use (fixtures/core/calls.yaml): the series edit dialog, a session's join link and its board, and the
+# sign-up form's request (k-signup-screen).
+calls: [occurrences.edit, occurrences.join, occurrences.board, occurrences.board_stroke, occurrences.board_clear, occurrences.board_drawer, occurrences.hand, signups.request]
