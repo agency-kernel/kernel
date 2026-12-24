@@ -6,7 +6,8 @@ use std::future::Future;
 use crate::{PortResult, RequestCtx};
 
 /// A secret's value in clear, only between the store and the adapter that sends with it. No `Clone`, `Serialize` or
-/// `Display`, and a redacted `Debug`: it cannot reach a record, a response, an event or a log line by accident.
+/// `Display`, and a redacted `Debug`: it cannot reach a record, a response, an event or a log line by accident. Its
+/// bytes are wiped when it drops.
 pub struct SecretValue(String);
 
 impl SecretValue {
@@ -17,6 +18,16 @@ impl SecretValue {
     /// The value, for the one call that sends with it.
     pub fn expose(&self) -> &str {
         &self.0
+    }
+}
+
+impl Drop for SecretValue {
+    /// Overwrites the bytes before they are freed. Std only (this crate's dependencies stay few, see
+    /// `kernel_api_has_no_database_types`); `black_box` keeps the write from being optimized away.
+    fn drop(&mut self) {
+        let mut bytes = std::mem::take(&mut self.0).into_bytes();
+        bytes.fill(0);
+        std::hint::black_box(&bytes);
     }
 }
 

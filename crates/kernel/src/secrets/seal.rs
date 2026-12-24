@@ -5,6 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
+use zeroize::Zeroizing;
 
 use crate::KernelError;
 use kernel_api::TenantId;
@@ -86,11 +87,12 @@ impl Keyring {
         self.rng
             .fill(&mut nonce)
             .map_err(|_| KernelError::Db("no random nonce".into()))?;
-        let mut buf = value.expose().as_bytes().to_vec();
+        // The plain value's copy is wiped when it drops (rev1 NIT on secrets-store; ADR 034 decision 2).
+        let mut buf = Zeroizing::new(value.expose().as_bytes().to_vec());
         key.seal_in_place_append_tag(
             Nonce::assume_unique_for_key(nonce),
             Aad::from(aad(tenant, name, version)),
-            &mut buf,
+            &mut *buf,
         )
         .map_err(|_| KernelError::Db("seal failed".into()))?;
         let mut out = nonce.to_vec();
@@ -124,11 +126,12 @@ impl Keyring {
         }
         let (nonce, ct) = raw.split_at(NONCE_LEN);
         let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| refused())?;
-        let mut buf = ct.to_vec();
+        // The opened bytes are wiped when `buf` drops; the one copy left is the SecretValue's, wiped on its drop.
+        let mut buf = Zeroizing::new(ct.to_vec());
         let plain = key
             .open_in_place(nonce, Aad::from(aad(tenant, name, version)), &mut buf)
             .map_err(|_| refused())?;
-        let text = String::from_utf8(plain.to_vec()).map_err(|_| refused())?;
+        let text = std::str::from_utf8(plain).map_err(|_| refused())?;
         Ok(SecretValue::new(text))
     }
 }
@@ -195,7 +198,11 @@ mod tests {
             "an unknown key id opens nothing"
         );
         // Two seals of one value differ (a fresh nonce each time).
-        assert_ne!(both.seal(t, "n", 1, &v).unwrap().0, s2);
+        assert_ne!(
+            both.seal(t, "n", 1, &v).unwrap().0,
+            s2,
+            "TWO SEALS OF ONE VALUE ARE EQUAL"
+        );
     }
 
     #[test]
