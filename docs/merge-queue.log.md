@@ -581,3 +581,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 11:36 | `approved/bo-platform-tenants-10/0faefe2848b1` | 1 | landed | in a batch of 2; main is now 0c4d8ac6ea48; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51573705027 |
 | 2026-12-24 12:01 | `approved/kresp/g-pcc-pw14/e537f285a88d approved/krpt/school-year/309e0e68124c` | 1 | batch-red | failed: ci; every tag kept: each approval runs alone next | https://github.com/agency-kernel/kernel/actions/runs/51577770503 |
 | 2026-12-24 12:24 | `approved/kresp/g-pcc-pw14/e537f285a88d` | 1 | landed | in a batch of 2; main is now e6c9952a55d5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51579216738 |
+| 2026-12-24 12:24 | `approved/krpt/school-year/309e0e68124c` | 1 | landed | in a batch of 2; main is now e6c9952a55d5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51579216738 |
