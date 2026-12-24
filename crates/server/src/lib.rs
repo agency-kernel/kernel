@@ -20,6 +20,7 @@ pub mod onboarding;
 pub mod origin;
 mod pairs;
 pub mod platform;
+pub mod prefs;
 pub mod records;
 pub mod reports;
 pub mod role;
@@ -299,6 +300,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(inbox::routes())
         .merge(languages::routes())
         .merge(diagnostics::routes())
+        .merge(prefs::routes())
         .merge(matching::routes())
         .merge(platform::routes(state.clone()))
         .merge(onboarding::routes())

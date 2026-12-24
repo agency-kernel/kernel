@@ -70,6 +70,8 @@ pub const LANGUAGES: &str = "Languages";
 pub const HELP: &str = "Help";
 /// The apps' crash reports and failed calls (`crate::diagnostics`): a kernel entity of the tenant its members send to.
 pub const DIAGNOSTICS: &str = "Diagnostics";
+/// The signed-in person's own preferences (`crate::user_prefs`): a kernel entity whose `owner` is the caller.
+pub const PREFS: &str = "Prefs";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 ///
@@ -467,6 +469,35 @@ impl AccessEngine {
             action,
             now,
             INBOX,
+            &actor.0.to_string(),
+            attrs,
+        )
+    }
+
+    /// Cedar `action` (`view` to read, `edit` to change) on the caller's own `Prefs` (attributes: the tenant and
+    /// the caller as owner). Anything but a clear allow is a deny.
+    pub(crate) fn prefs_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+    ) -> bool {
+        if !ACTIONS.contains(&action) {
+            return false;
+        }
+        let attrs = json!({
+            "tenant": ent("Tenant", &tenant.to_string()),
+            "owner": ent("User", &actor.0.to_string()),
+        });
+        self.kernel_entity_allowed(
+            tenant,
+            actor,
+            p,
+            action,
+            now,
+            PREFS,
             &actor.0.to_string(),
             attrs,
         )

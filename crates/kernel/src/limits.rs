@@ -32,6 +32,8 @@ pub(crate) const OVERLAY_MAX_BYTES: ConfigKey = ConfigKey("screens.overlay_max_b
 pub(crate) const OVERLAY_MAX_LABELS: ConfigKey = ConfigKey("screens.overlay_max_labels");
 pub(crate) const LABEL_MAX_LENGTH: ConfigKey = ConfigKey("screens.label_max_length");
 pub(crate) const OVERLAY_MAX_NODES: ConfigKey = ConfigKey("screens.overlay_max_nodes");
+/// A person's own preferences (k-user-prefs): most bytes of one person's kept keys and values together.
+pub(crate) const PREFS_MAX_BYTES: ConfigKey = ConfigKey("prefs.max_bytes");
 /// The longest value of one tenant secret (ADR 034).
 pub(crate) const SECRET_MAX_BYTES: ConfigKey = ConfigKey("secrets.value_max_bytes");
 
@@ -55,6 +57,8 @@ pub(crate) struct Limits {
     pub overlay: crate::ui_overlays::OverlayLimits,
     /// The longest value of one tenant secret, in bytes.
     pub secret_bytes: usize,
+    /// Most bytes of one person's preferences.
+    pub prefs_bytes: usize,
 }
 
 impl Limits {
@@ -102,6 +106,7 @@ impl Limits {
                 nodes: get(OVERLAY_MAX_NODES) as usize,
             },
             secret_bytes: get(SECRET_MAX_BYTES) as usize,
+            prefs_bytes: get(PREFS_MAX_BYTES) as usize,
         }
     }
 

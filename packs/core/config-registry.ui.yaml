@@ -134,6 +134,8 @@ keys:
   records.filter_max_value_length: { group: lists, order: 80, risk: low, help: registry.help.records.filter_max_value_length }
   views.name_max_length: { group: lists, order: 90, risk: low, help: registry.help.views.name_max_length }
   views.read_max: { group: lists, order: 100, risk: low, help: registry.help.views.read_max }
+  prefs.kept: { group: lists, order: 102, risk: low, help: registry.help.prefs.kept }
+  prefs.max_bytes: { group: lists, order: 104, risk: low, help: registry.help.prefs.max_bytes }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max }
   series.read_max_occurrences: { group: lists, order: 120, risk: low, help: registry.help.series.read_max_occurrences }
   occurrence.participations_read_max: { group: lists, order: 130, risk: low, help: registry.help.occurrence.participations_read_max }

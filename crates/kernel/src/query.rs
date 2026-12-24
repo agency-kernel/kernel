@@ -1146,6 +1146,22 @@ pub(crate) fn select_views(
     )))
 }
 
+/// A person's own preferences row (`crate::user_prefs`): the one whose owner is `owner`, locked `FOR UPDATE` when
+/// `lock` (a write). Bound to the owner: no other person's row can be read or written through it.
+pub(crate) fn select_prefs(
+    t: &Table,
+    tenant: TenantId,
+    owner: Uuid,
+    lock: bool,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let own = format!("owner_id = {}", b.bind(Param::Uuid(owner)));
+    let w = where_clause(t, &mut b, vec![own], &Residual::Always)?;
+    let cols = projection(t, &[], &mut b)?;
+    let lock = if lock { " FOR UPDATE" } else { "" };
+    Ok(b.finish(format!("SELECT {cols} FROM {} {w} LIMIT 1{lock}", t.name)))
+}
+
 /// The reader's own inbox rows (`crate::inbox`): sent on one of the inbox `channels` to the Party `reader`, newest
 /// first (`sent_at`, then id, both descending), none sent before `since` (`messaging.inbox_keep_days`). `unread` keeps rows without a read mark; `id` narrows to one row,
 /// locked `FOR UPDATE` for its mark; `after` (the last row of the previous page: its sent time and id) reads the

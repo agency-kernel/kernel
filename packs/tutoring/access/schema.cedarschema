@@ -228,6 +228,10 @@ entity Help {
 entity Diagnostics {
   tenant: Tenant,
 };
+entity Prefs {
+  tenant: Tenant,
+  owner: User,
+};
 action "view", "edit", "create", "view_internal", "view_self", "self_update", "view_summary", "view_guardian" appliesTo {
   principal: [User],
   resource: [
@@ -259,6 +263,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Participation,
     Partner,
     Period,
+    Prefs,
     Programme,
     Proposal,
     RefItem,

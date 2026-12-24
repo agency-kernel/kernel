@@ -185,3 +185,5 @@ registry.help.diagnostics.reports_per_day: "The most crash reports and failed ca
 registry.help.diagnostics.retention_days: "How long crash reports and failed calls are kept before they are deleted. An agency can only shorten the platform's."
 registry.help.diagnostics.message_max_chars: "The longest message of a crash report or a failed call that is kept; a longer one is cut, not refused."
 registry.help.diagnostics.stack_max_chars: "The longest stack of a crash report that is kept; a longer one is cut, not refused."
+registry.help.prefs.kept: "The choices a person keeps on every device they sign in on, such as light or dark and list or cards. A choice removed here is no longer kept or served."
+registry.help.prefs.max_bytes: "The most bytes one person's kept choices may take together."

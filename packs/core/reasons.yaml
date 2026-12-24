@@ -285,6 +285,11 @@ reasons:
   - { code: view.share_not_allowed, status: 403 }
   - { code: view.bad_column, status: 422, params: [field] }
   - { code: view.name_invalid, status: 422, params: [max] }
+  # A person's own preferences (k-user-prefs, `kernel::user_prefs`): a key that is not kept (`prefs.kept`), a value
+  # that is not a text, a set over `prefs.max_bytes`.
+  - { code: prefs.not_kept, status: 422, params: [key] }
+  - { code: prefs.bad_value, status: 422, params: [key] }
+  - { code: prefs.too_large, status: 422, params: [max] }
   # Notices on a saved view read against a changed contract: served in `degraded`, never as a refusal (the view
   # still opens); the status is the one saving that part again would get.
   - { code: view.filter_dropped, status: 422, params: [field, cause] }
