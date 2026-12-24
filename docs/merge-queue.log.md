@@ -560,3 +560,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 01:33 | `approved/kgap/files-4-2/f6285cbcca89` | 1 | conflict | kgap/files-4-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
 | 2026-12-24 01:33 | `approved/kgap/files-6b/6a817591ef24` | 1 | conflict | kgap/files-6b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
 | 2026-12-24 01:34 | `approved/kgap/files-8/407cdb5adc7e` | 1 | conflict | kgap/files-8 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
+| 2026-12-24 01:34 | `approved/kgap/files-5/148364b680fc` | 1 | conflict | kgap/files-5 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51479637237 |
