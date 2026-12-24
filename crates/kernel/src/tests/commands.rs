@@ -19,7 +19,7 @@ pub(super) const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
 /// The tutoring pack with text replacements (same tables, so the generated migration still applies).
 /// The occurrence's overlap rule (step 4). Tests about other rules whose fixtures book one tutor and child several
 /// times at once load the pack without it ([`without_conflicts`]); `server/tests/conflicts.rs` tests the rule.
-const CONFLICTS: &str = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n  group_shares: [classroom_id]\n";
+const CONFLICTS: &str = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n  group_shares: [classroom_id]\n  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }\n";
 
 /// `pack_with(edits)` without the occurrence's overlap rule.
 pub(super) fn without_conflicts(edits: &[(&str, &str, &str)]) -> &'static Manifest {

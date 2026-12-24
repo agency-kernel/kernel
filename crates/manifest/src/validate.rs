@@ -250,7 +250,56 @@ fn conflict_decl(
     if !c.group_shares.is_empty() && c.group.is_none() {
         return Err(err(f, "conflicts: group_shares needs a group".to_string()));
     }
+    if let Some(r) = &c.roster {
+        conflict_roster(m, b, c, r)?;
+    }
     conflict_code(m, f, "conflicts", &c.refused)
+}
+
+/// The roster of an overlap rule: typed, visible fields on both sides, and fixed once created. The rule runs when a
+/// roster row is created, so a row that could change its person, role or record later would escape it.
+fn conflict_roster(
+    m: &Manifest,
+    b: &Blueprint,
+    c: &ConflictDecl,
+    r: &ConflictRoster,
+) -> Result<(), ManifestError> {
+    let bad = |d: String| Err(err(&b.entity, format!("conflicts: roster {d}")));
+    let Some(e) = m.blueprint(&r.entity) else {
+        return bad(format!("entity {} is unknown", r.entity));
+    };
+    let hidden =
+        |x: &Blueprint, n: &String| x.access.as_ref().is_some_and(|a| a.internal.contains(n));
+    let is = |x: &Blueprint, n: &str, ty: FieldType| x.field(n).is_some_and(|d| d.ty == ty);
+    if !is(e, &r.by, FieldType::Uuid)
+        || e.field(&r.by).and_then(|d| d.ref_to.as_deref()) != Some(b.entity.as_str())
+    {
+        return bad(format!("by {} is not a reference to {}", r.by, b.entity));
+    }
+    if !is(e, &r.party, FieldType::Uuid) || !is(e, &r.field, FieldType::Text) {
+        return bad(format!("needs a uuid {} and a text {}", r.party, r.field));
+    }
+    if r.values.is_empty() {
+        return bad("names no value".into());
+    }
+    let fixed = e.update.as_ref().and_then(|u| u.fields.as_ref());
+    for n in [&r.by, &r.party, &r.field] {
+        if hidden(e, n) {
+            return bad(format!("reads internal field {n}"));
+        }
+        if fixed.is_none_or(|w| w.contains(n)) {
+            return bad(format!("field {n} may change after the create"));
+        }
+    }
+    for n in &r.with {
+        if !is(b, n, FieldType::Uuid) || hidden(b, n) {
+            return bad(format!("with {n} is not a visible uuid field"));
+        }
+    }
+    if c.over.contains(&r.entity) {
+        return bad(format!("entity {} is also an `over` field", r.entity));
+    }
+    Ok(())
 }
 
 /// Inputs, guards and `set` of one command.

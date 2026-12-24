@@ -447,8 +447,26 @@ pub struct ConflictDecl {
     /// group conflict like any two records (two children with one provider or one beneficiary at once).
     #[serde(default)]
     pub group_shares: Vec<String>,
+    /// People who take the slot through a roster entity (an event's organisers), not a field of this record.
+    pub roster: Option<ConflictRoster>,
     /// Declared reason code with status 409.
     pub refused: String,
+}
+
+/// The rows of `entity` that point at this record (`by`) and hold one of `values` in `field` put their `party` in the
+/// record's slot. A person in two live overlapping records is refused, whether each names them on its roster or in a
+/// `with` field (one organises an event while providing a session). Checked when either side is written.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConflictRoster {
+    pub entity: String,
+    pub by: String,
+    pub party: String,
+    pub field: String,
+    pub values: Vec<String>,
+    /// Uuid fields of this record naming people who take its slot too.
+    #[serde(default)]
+    pub with: Vec<String>,
 }
 
 /// A record related to this one, readable in guards and locks as `related.<name>`: the records of `entity` whose

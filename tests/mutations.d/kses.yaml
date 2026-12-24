@@ -609,3 +609,114 @@ mutations:
     run: cargo test -p server --all-features --test absence each_agency_sets_its_own_window
     fails_with: "the default window: confirm_held offered"
     needs: [db]
+
+  # ---- Everyone who runs a session is in one place at a time (the overlap rule's roster) ----
+
+  # A person put on a roster is checked against the sessions they already run.
+  - id: roster-conflict-on-create
+    rule: busy-1
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_roster(s, ctx, t, &rec).await?;\n"
+    replace: "        // roster rows are not checked\n"
+    run: cargo test -p server --all-features --test conflicts an_organiser_is_in_one_place_at_a_time
+    fails_with: "an organiser of two events"
+    needs: [db]
+
+  # A session's own provider is checked against the events they organise.
+  - id: roster-conflict-provider-organises
+    rule: busy-1
+    file: crates/kernel/src/conflicts.rs
+    search: "            people.extend(r.with.iter().filter_map(|f| uuid_of(rec, f)));\n"
+    replace: "            // the `with` fields put nobody in the slot\n"
+    run: cargo test -p server --all-features --test conflicts an_organiser_is_in_one_place_at_a_time
+    fails_with: "a provider who organises"
+    needs: [db]
+
+  # A move checks the event's organisers, not its provider alone.
+  - id: roster-conflict-on-move
+    rule: busy-1
+    file: crates/kernel/src/conflicts.rs
+    search: "                people.extend(rows.iter().map(|row| row.get::<_, Uuid>(0)));\n"
+    replace: "                let _ = rows;\n"
+    run: cargo test -p server --all-features --test conflicts an_organiser_is_in_one_place_at_a_time
+    fails_with: "a move: "
+    needs: [db]
+
+  # A joint session and its children are one slot.
+  - id: roster-conflict-own-group
+    rule: busy-1
+    file: crates/kernel/src/conflicts.rs
+    search: "        if let Some(group) = uuid_of(rec, g) {\n"
+    replace: "        if let Some(group) = uuid_of(rec, g).filter(|_| false) {\n"
+    run: cargo test -p server --all-features --test conflicts an_organiser_is_in_one_place_at_a_time
+    fails_with: "its own group"
+    needs: [db]
+
+  # Two writers adding one person at once are put one after the other.
+  - id: roster-conflict-locks-the-person
+    rule: busy-2
+    file: crates/kernel/src/conflicts.rs
+    search: "            s.tx.query(&lock_keys(owner, ctx.tenant, &[(r.entity, party)]))\n"
+    replace: "            s.tx.query(&lock_keys(owner, ctx.tenant, &[(r.entity, id)]))\n"
+    run: cargo test -p server --all-features --test conflicts an_organiser_is_kept_in_one_place_by_concurrent_writers
+    fails_with: "one organiser in two events on day"
+    needs: [db]
+
+  # A person added while the event moves: the row waits for the move, or the move for the row.
+  - id: roster-conflict-locks-the-event
+    rule: busy-2
+    file: crates/kernel/src/conflicts.rs
+    search: "                s.tx.query(&query::for_share(query::select_by_id("
+    replace: "                s.tx.query(&std::convert::identity(query::select_by_id("
+    run: cargo test -p server --all-features --test conflicts an_organiser_is_kept_in_one_place_by_concurrent_writers
+    fails_with: "moved onto their session on day"
+    needs: [db]
+
+  # A session whose clash is older than the rule still starts and ends.
+  - id: roster-conflict-older-clash
+    rule: busy-3
+    file: crates/kernel/src/conflicts.rs
+    search: "    slot(t, c, old) != slot(t, c, rec) || !r.with"
+    replace: "    old.len() == rec.len() || slot(t, c, old) != slot(t, c, rec) || !r.with"
+    run: cargo test -p server --all-features --test conflicts an_older_clash_never_keeps_a_session_from_starting
+    fails_with: "an older clash"
+    needs: [db]
+
+  # The rule runs when a roster row is created, so a row that could change later would escape it.
+  - id: roster-conflict-fixed-fields
+    rule: busy-1
+    file: crates/manifest/src/validate.rs
+    search: "        if fixed.is_none_or(|w| w.contains(n)) {"
+    replace: "        if fixed.is_none_or(|w| w.contains(n) && false) {"
+    run: cargo test -p manifest --lib a_conflict_roster_is_checked_at_load
+    fails_with: "no refusal: conflicts: roster field attendance may change after the create"
+
+  # A substitute takes the slot like the provider.
+  - id: roster-conflict-substitute
+    rule: busy-1
+    file: crates/kernel/src/conflicts.rs
+    search: "            people.extend(r.with.iter().filter_map(|f| uuid_of(rec, f)));\n"
+    replace: "            people.extend(r.with.iter().take(1).filter_map(|f| uuid_of(rec, f)));\n"
+    run: cargo test -p server --all-features --test conflicts a_substitute_is_in_one_place_at_a_time
+    fails_with: "a substitute who provides elsewhere"
+    needs: [db]
+
+  # A roster row of another role takes no slot, for a session written at that time ...
+  - id: roster-conflict-guest-provides
+    rule: busy-1
+    file: crates/kernel/src/conflicts.rs
+    search: "AND p.{} = ANY({who}) AND p.{} = ANY({values}) AND {live}"
+    replace: "AND p.{} = ANY({who}) AND (p.{} = ANY({values}) OR true) AND {live}"
+    run: cargo test -p server --all-features --test conflicts a_guest_of_an_event_stays_free
+    fails_with: "a guest who provides"
+    needs: [db]
+
+  # ... nor when the event itself moves.
+  - id: roster-conflict-guest-on-move
+    rule: busy-1
+    file: crates/kernel/src/conflicts.rs
+    search: "AND {} = {id} AND {} = ANY({values})"
+    replace: "AND {} = {id} AND ({} = ANY({values}) OR true)"
+    run: cargo test -p server --all-features --test conflicts a_guest_of_an_event_stays_free
+    fails_with: "a move onto a guest's session"
+    needs: [db]

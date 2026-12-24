@@ -30,7 +30,8 @@ fields:
   - { name: provider_id, type: uuid, nullable: true, label: field.occurrence.provider }
 indexes:
   - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
-  # The sessions a person is on, asked on every read of sessions (`access` of occurrence, `participants`).
+  # The sessions a person is on: asked on every read of sessions (`access` of occurrence, `participants`) and by the
+  # overlap rule (`conflicts` of occurrence, its roster).
   - { name: part_party, columns: [tenant_id, party_id] }
 list:
   filter: [occurrence_id, party_id, role, attendance, site_id]
