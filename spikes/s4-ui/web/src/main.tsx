@@ -357,7 +357,7 @@ loadSettings(window)
       <StrictMode>
         <App manifest={manifest} />
         {/* the tab's call under way: beside the app, never under a page or its loading and error states (k-call-shell) */}
-        <CallDock />
+        <CallDock tenant={sel.tenant} />
       </StrictMode>,
     );
   });

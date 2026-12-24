@@ -62,3 +62,6 @@ message.occurrence.cancelled: "{title} du {starts_at} est annulée"
 message.occurrence.moved: "{title} a été déplacée : elle commence désormais à {starts_at}"
 message.report.write_now: "Merci de rédiger le compte rendu de {title}"
 message.report.section_overdue: "Votre partie de compte rendu était attendue le {due_at} : merci de la rédiger et de la remettre"
+# row k-call-controls: the names of the call background pictures (theme `assets.backgrounds`)
+video.background.picture.classroom: "Salle de classe"
+video.background.picture.library: "Bibliothèque"

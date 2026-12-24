@@ -24,10 +24,32 @@ export function showDockFrame(vars: Record<string, string>, pattern: string, sch
   queueMicrotask(() => frameListeners.forEach((fn) => fn()));
 }
 
-export function CallDock({ shell = callShell }: { shell?: CallShell }) {
+/** The agency's call background pictures by name (row k-call-controls): the brand's `backgrounds` in
+ * `theme/<tenant>/brand.json` (the same in every scheme), read once when a call starts; none without a file. */
+function usePictures(tenant: string | undefined, on: boolean): Record<string, string> | undefined {
+  const [pictures, setPictures] = useState<Record<string, string> | undefined>(undefined);
+  useEffect(() => {
+    if (!tenant || !on) return;
+    let live = true;
+    fetch(`./theme/${encodeURIComponent(tenant)}/brand.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (j) => {
+          const b = j && typeof j === 'object' ? (Object.values(j)[0] as { backgrounds?: unknown } | undefined)?.backgrounds : undefined;
+          if (live) setPictures(b && typeof b === 'object' ? (b as Record<string, string>) : undefined);
+        },
+        () => undefined,
+      );
+    return () => void (live = false);
+  }, [tenant, on]);
+  return pictures;
+}
+
+export function CallDock({ shell = callShell, tenant }: { shell?: CallShell; tenant?: string }) {
   const call = useSyncExternalStore(shell.subscribe, shell.current, shell.current);
   const slot = useSyncExternalStore(shell.subscribe, shell.slot, shell.slot);
   const mode = dockMode(call, slot);
+  const pictures = usePictures(tenant, !!call?.room.controls.includes('background'));
   const { vars, pattern, scheme } = useSyncExternalStore(onFrame, frameNow, frameNow);
   const box = useSlotBox(mode === 'full' ? slot : null);
   const [dock, setDock] = useState<HTMLElement | null>(null);
@@ -55,7 +77,7 @@ export function CallDock({ shell = callShell }: { shell?: CallShell }) {
           </button>
         </div>
       )}
-      <LiveCall key={call.id} room={call.room} renew={call.renew} board={call.board} hand={call.hand} s={s} onLeft={() => shell.end()} />
+      <LiveCall key={call.id} room={call.room} renew={call.renew} board={call.board} hand={call.hand} pictures={pictures} s={s} onLeft={() => shell.end()} />
     </aside>
   );
 }

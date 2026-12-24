@@ -37,6 +37,21 @@ test('the brand of a scheme: its own file, else the light one; files under the t
   assert.deepEqual(brandFiles(a).sort(), ['b.woff2', 'd.svg', 'f.svg', 'l.svg', 'm.svg']);
 });
 
+test('row k-call-controls: the call background pictures by name, pictures only; brand.json names their files', () => {
+  assert.ok(ThemeOverlay.safeParse(overlay({ backgrounds: { classroom: 'a/class.png', 'study-2': 'a/s.jpg', hall: 'a/h.webp' } })).success);
+  for (const bad of [
+    { backgrounds: { classroom: 'a/class.svg' } },
+    { backgrounds: { classroom: '../class.png' } },
+    { backgrounds: { 'Class Room': 'a/c.png' } },
+    { backgrounds: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`p${i}`, `a/${i}.png`])) },
+  ])
+    assert.ok(!ThemeOverlay.safeParse(overlay(bad)).success, JSON.stringify(bad));
+  const a = { backgrounds: { classroom: 'a/class.png' } };
+  assert.deepEqual(brandFor(a, 'dark', 'brand/t/'), { logo: {}, fonts: [], backgrounds: { classroom: 'brand/t/a/class.png' } });
+  assert.deepEqual(brandFiles(a), ['a/class.png'], 'A BACKGROUND PICTURE IS NOT COPIED');
+  assert.deepEqual(brandFor({ backgrounds: {} }, 'light', 'brand/t/'), { logo: {}, fonts: [] });
+});
+
 test('G-THEME-32: a brand with fonts names their stylesheet; one without fonts names none', () => {
   const css = 'theme/t/brand-fonts.css';
   assert.equal(brandFor({ fonts: [{ family: 'Brand Sans', src: 'b.woff2' }] }, 'dark', 'brand/t/', css).fontsCss, css);

@@ -62,3 +62,6 @@ message.occurrence.cancelled: "{title} on {starts_at} is cancelled"
 message.occurrence.moved: "{title} has moved: it now starts at {starts_at}"
 message.report.write_now: "Please write the report for {title}"
 message.report.section_overdue: "Your report section was due on {due_at}: please write it and hand it in"
+# row k-call-controls: the names of the call background pictures (theme `assets.backgrounds`)
+video.background.picture.classroom: "Classroom"
+video.background.picture.library: "Library"

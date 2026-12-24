@@ -4,7 +4,9 @@
 // off) and a louder microphone (a gain stage on the microphone's sound, in the page). Echo cancellation and the
 // browser's automatic gain stay on. A hand goes through the server (the call's tokens cannot send to the room): its
 // answer, and the call's `hands` message, are the hands shown. The animator lowers anyone's hand from the panel.
+// The background (blur or one of the agency's pictures, `background.ts`) is offered only where the browser can make it.
 import { useEffect, useState } from 'react';
+import { backdropOf, backdropValue, type Backdrop } from './background.ts';
 import type { CallAnswer } from './board-view.tsx';
 import { handList, type Control, type HandList } from './logic.ts';
 
@@ -65,6 +67,8 @@ export const NO_DEVICES: Devices = { audioinput: '', videoinput: '' };
 export type CallMedia = {
   switchDevice(kind: keyof Devices, deviceId: string): Promise<boolean>;
   setVoice(v: Voice): Promise<unknown>;
+  /** What is behind the person (false: it could not be put, the camera is as it was). */
+  setBackdrop(b: Backdrop): Promise<boolean>;
 };
 
 /** The hands of an answer of the hand route (`{hands: [...], version}`), or null. */
@@ -110,6 +114,8 @@ export function CallControls({
   voice,
   onVoice,
   devices,
+  backdrop,
+  backdrops,
   notice,
   s,
 }: {
@@ -126,6 +132,10 @@ export function CallControls({
   onVoice: (v: Voice) => void;
   /** The camera and microphone in use: the lists show them, after a rejoin too. */
   devices: Devices;
+  /** What is behind the person now. */
+  backdrop: Backdrop;
+  /** The agency's pictures offered (names), or null when this browser cannot put anything behind the person. */
+  backdrops: readonly string[] | null;
   /** A message from the call about the camera or microphone (turning one on failed), or none. */
   notice?: string | null;
   s: (key: string, fallback?: string) => string;
@@ -156,7 +166,10 @@ export function CallControls({
     onVoice(v);
     void media?.setVoice(v);
   };
-  const shown = controls.filter((c) => c !== 'background');
+  const chooseBackdrop = (b: Backdrop) =>
+    void media?.setBackdrop(b).then((ok) => setRefused(ok ? null : s('video.background.failed', 'The background could not be changed.')));
+  // the background only where the browser can make it
+  const shown = controls.filter((c) => c !== 'background' || backdrops !== null);
   if (!shown.length) return null;
   return (
     <section className="vc-controls" aria-label={s('video.controls', 'Call controls')} data-call-controls={shown.join(' ')}>
@@ -213,6 +226,24 @@ export function CallControls({
         <label className="vc-voice">
           <input type="checkbox" checked={voice.louder} onChange={(e) => voiceOf({ ...voice, louder: e.target.checked })} />
           {s('video.voice.louder', 'Make my microphone louder')}
+        </label>
+      )}
+      {has('background') && backdrops !== null && (
+        <label className="vc-background">
+          {s('video.background.label', 'Background')}
+          <select
+            aria-label={s('video.background.label', 'Background')}
+            value={backdropValue(backdrop)}
+            onChange={(e) => chooseBackdrop(backdropOf(e.target.value))}
+          >
+            <option value="none">{s('video.background.none', 'As it is')}</option>
+            <option value="blur">{s('video.background.blur', 'Blurred')}</option>
+            {backdrops.map((n) => (
+              <option key={n} value={`picture:${n}`}>
+                {s(`video.background.picture.${n}`, n)}
+              </option>
+            ))}
+          </select>
         </label>
       )}
       {has('people') && (
