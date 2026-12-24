@@ -17,8 +17,9 @@ fields:
   # A short stable key (imports and exports match on it); unique in the agency when set.
   - { name: code, type: text, nullable: true, label: field.partner.code, rules: { min_len: 1, max_len: 40 } }
   - { name: description, type: text, nullable: true, label: field.partner.description, rules: { max_len: 4000 } }
-  # The sport a club plays: an item of the agency's sport list (see the rules).
-  - { name: sport_id, type: uuid, nullable: true, label: field.partner.sport, ref: ref_item }
+  # The sport a club plays: an item of the agency's sport list (see the rules); a retired one stays on the club that
+  # has it and goes to no other.
+  - { name: sport_id, type: uuid, nullable: true, label: field.partner.sport, ref: ref_item, source: { live: [active], search: { labels: labels } } }
   - { name: address_line1, type: text, nullable: true, label: field.partner.address_line1, rules: { max_len: 200 } }
   - { name: address_line2, type: text, nullable: true, label: field.partner.address_line2, rules: { max_len: 200 } }
   - { name: postal_code, type: text, nullable: true, label: field.partner.postal_code, rules: { max_len: 20 } }

@@ -902,3 +902,55 @@ fn partner_contacts_are_declared_internal() {
         );
     }
 }
+
+/// A sport the agency retired is given to no club anew, on create or on edit; the club that holds it keeps it and is
+/// edited as before. The page is told which items to offer.
+#[tokio::test]
+async fn a_retired_sport_goes_to_no_other_club() {
+    let Some(w) = world().await else { return };
+    let mut sports = vec![];
+    for (code, label) in [("FOOT", "Football"), ("ROW", "Rowing")] {
+        let body = json!({ "kind": "sport", "code": code, "label": label });
+        sports.push(w.create("manager", "ref_item", body).await);
+    }
+    let (kept, retired) = (sports[0].as_str(), sports[1].as_str());
+    let holder = w.create("manager", "partner", club(retired)).await;
+    let mut other = club(kept);
+    other["code"] = json!("OTHER");
+    let other = w.create("manager", "partner", other).await;
+    let path = format!("/v1/records/ref_item/{retired}/archive");
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    let mut anew = club(retired);
+    anew["code"] = json!("ANEW");
+    let created = w
+        .call("POST", "/v1/records/partner", "manager", Some(anew))
+        .await;
+    let edited = w
+        .patch("manager", &other, json!({ "sport_id": retired }))
+        .await;
+    for (how, (st, j)) in [("created", created), ("edited", edited)] {
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
+            "RETIRED SPORT: taken by a club {how} with it: {j}"
+        );
+    }
+    let (st, j) = w
+        .patch(
+            "manager",
+            &holder,
+            json!({ "city": "Lakeside", "sport_id": retired }),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["sport_id"], &j["city"]),
+        (StatusCode::OK, &json!(retired), &json!("Lakeside")),
+        "kept by the club that holds it"
+    );
+    let (_, meta) = w.call("GET", "/v1/meta/partner", "manager", None).await;
+    let mut fields = meta["fields"].as_array().unwrap().iter();
+    let told = fields.find(|f| f["name"] == "sport_id").unwrap();
+    assert_eq!(told["source"]["live"], json!(["active"]), "{told}");
+}

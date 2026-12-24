@@ -1,4 +1,4 @@
-# Mutation checks of lane K-RPT: the lists a person's answers come from. Format and rules: tests/mutations.d/README.md.
+# Mutation checks of lane K-RPT: the lists a person's answers and a club's sport come from. Format and rules: tests/mutations.d/README.md.
 format: mutations/1
 mutations:
   # An employer the agency retired is offered to nobody new.
@@ -9,4 +9,13 @@ mutations:
     replace: "ref_where: { kind: employer }"
     run: cargo test -p server --all-features --test person_profile an_added_item_is_offered_and_a_retired_one_is_not
     fails_with: "a retired employer is taken by a new person"
+    needs: [db]
+  # A sport the agency retired goes to no other club.
+  - id: retired-sport
+    rule: krpt-answers-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "ref: ref_item, source: { live: [active], search: { labels: labels } }"
+    replace: "ref: ref_item"
+    run: cargo test -p server --all-features --test partners a_retired_sport_goes_to_no_other_club
+    fails_with: "RETIRED SPORT: taken by a club created with it"
     needs: [db]
