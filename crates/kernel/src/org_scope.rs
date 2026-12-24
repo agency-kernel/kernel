@@ -16,6 +16,7 @@ use crate::access::Residual;
 use crate::db::tx::TenantTx;
 use crate::db::{self, Param};
 use crate::error::refused;
+use crate::platform::audit::{Change, Why, shown};
 use crate::query::{self, Built};
 use crate::{Kernel, KernelError};
 
@@ -172,7 +173,12 @@ impl Kernel {
                 )?)
                 .await?;
             let set = Record::from([("value".to_string(), Value::Json(value.clone()))]);
-            match rows.first().map(|row| db::decode(t, row)).transpose()? {
+            let old = rows.first().map(|row| db::decode(t, row)).transpose()?;
+            let from = old.as_ref().and_then(|r| match r.get("value") {
+                Some(Value::Json(v)) => Some(v.clone()),
+                _ => None,
+            });
+            match &old {
                 Some(r) => {
                     let Some(Value::Uuid(id)) = r.get("id") else {
                         return Err(KernelError::Db("org unit config value".into()));
@@ -188,7 +194,18 @@ impl Kernel {
                     s.tx.query(&query::insert(t, ctx.tenant, &rec)?.0).await?;
                 }
             }
-            Ok(())
+            self.audit(
+                &s,
+                ctx,
+                Change {
+                    action: "settings.set_for_unit",
+                    object: &format!("{key} {unit}"),
+                    from: shown(d.secret, from),
+                    to: shown(d.secret, Some(value)),
+                    why: &Why::generated(&[key]),
+                },
+            )
+            .await
         }
         .await;
         self.finish(s, r).await

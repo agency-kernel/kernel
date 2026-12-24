@@ -15,9 +15,10 @@ use serde_json::{Value as J, json};
 use crate::records::dry_run_of;
 use crate::{Problem, Shared, ctx};
 
-/// Body keys of a change: the version it was computed from, and the values by key (`null` removes one).
+/// Body keys of a change: the version it was computed from, the values by key (`null` removes one), and why.
 const VERSION: &str = "version";
 const VALUES: &str = "values";
+const REASON: &str = "reason";
 /// The reader's language for the labels (`?locale=`, as `/v1/meta` takes it).
 const LOCALE: &str = "locale";
 
@@ -65,14 +66,18 @@ fn invalid(r: Reason) -> Problem {
     Problem(PortError::Invalid(r))
 }
 
-/// `{ "version": n, "values": { "<key>": <value or null> } }`, nothing else.
+/// `{ "version": n, "values": { "<key>": <value or null> }, "reason": "<text>" }`, nothing else; the reason (optional)
+/// goes to the audit log.
 fn change_of(body: J) -> Result<SettingsChange, Problem> {
     let J::Object(mut m) = body else {
         return Err(invalid(
             Reason::new("field.wrong_type").with("field", VALUES),
         ));
     };
-    if let Some(k) = m.keys().find(|k| *k != VERSION && *k != VALUES) {
+    if let Some(k) = m
+        .keys()
+        .find(|k| ![VERSION, VALUES, REASON].contains(&k.as_str()))
+    {
         return Err(invalid(
             Reason::new("field.unknown").with("field", k.as_str()),
         ));
@@ -99,7 +104,20 @@ fn change_of(body: J) -> Result<SettingsChange, Problem> {
             ));
         }
     };
-    Ok(SettingsChange { version, values })
+    let reason = match m.remove(REASON) {
+        None | Some(J::Null) => None,
+        Some(J::String(r)) => Some(r),
+        Some(_) => {
+            return Err(invalid(
+                Reason::new("field.wrong_type").with("field", REASON),
+            ));
+        }
+    };
+    Ok(SettingsChange {
+        version,
+        values,
+        reason,
+    })
 }
 
 async fn change(

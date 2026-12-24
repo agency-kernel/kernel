@@ -249,6 +249,7 @@ async fn rls_is_forced_on_every_tenant_table_in_every_schema() {
 const APP_EXECUTE: &[&str] = &[
     "current_tenant()",
     "tenant_ctx(uuid,boolean)",
+    "tenant_ctx_for(uuid,boolean,boolean)",
     "kernel_protect(regclass)",
     "kernel_create_tenant_schema(text)",
 ];
@@ -257,7 +258,8 @@ const APP_EXECUTE: &[&str] = &[
 /// fail-closed one (name, permissive, every role, every command, `tenant_id = current_tenant()` in USING and WITH
 /// CHECK), any privilege on a view or materialized view (a view runs as its owner, past RLS), a `SECURITY DEFINER`
 /// function, EXECUTE on a function not in [`APP_EXECUTE`], and table privileges other than exactly the ones the app
-/// needs (no TRUNCATE, which ignores RLS; no grant option; no column grant).
+/// needs (no TRUNCATE, which ignores RLS; no grant option; no column grant but the
+/// platform operator's `tenants.suspended_at`, ADR 029).
 async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
     let user = "n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'";
     let q = |sql: String| async move {
@@ -268,19 +270,24 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
             .map(|r| r.get::<_, String>(0))
             .collect::<Vec<_>>()
     };
+    // The audit log's own rows (no tenant), only where no tenant is set (ADR 029): the one other policy.
+    let platform_rows = "((tenant_id IS NULL) AND (current_tenant() IS NULL))";
     let mut out = q(format!(
         "SELECT 'policy ' || n.nspname || '.' || t.relname || ': ' || p.polname || ' permissive=' || p.polpermissive
                 || ' roles=' || p.polroles::text || ' cmd=' || p.polcmd::text
                 || ' using=' || coalesce(pg_get_expr(p.polqual, p.polrelid), '-')
                 || ' check=' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')
          FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-         WHERE {user} AND NOT (p.polname = 'tenant_isolation' AND p.polpermissive AND p.polroles = '{{0}}'
+         WHERE {user} AND NOT (n.nspname = 'public' AND t.relname = 'audit_log' AND p.polname = 'platform_rows'
+           AND pg_get_expr(p.polqual, p.polrelid) = '{platform_rows}'
+           AND pg_get_expr(p.polwithcheck, p.polrelid) = '{platform_rows}')
+           AND NOT (p.polname = 'tenant_isolation' AND p.polpermissive AND p.polroles = '{{0}}'
            AND p.polcmd = '*' AND pg_get_expr(p.polqual, p.polrelid) = '(tenant_id = current_tenant())'
            AND pg_get_expr(p.polwithcheck, p.polrelid) = '(tenant_id = current_tenant())')"
     ))
     .await;
     // Exactly these table privileges (effective: direct, through PUBLIC or a role it belongs to): S/I/U/D on a
-    // tenant table, SELECT on tenants, kernel_migrations and platform_operators, SELECT/INSERT on accounts, nothing
+    // tenant table, SELECT on tenants, kernel_migrations and platform_operators, SELECT/INSERT on accounts and audit_log, nothing
     // elsewhere (a partition is reached only through its parent, under the parent's policy). TRUNCATE
     // ignores RLS; REFERENCES and TRIGGER are not the app's business.
     out.extend(
@@ -293,7 +300,7 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
                  'SELECT', 'TRIGGER', 'TRUNCATE', 'UPDATE']) p
                  WHERE has_table_privilege('kernel_app', c.oid, p)), '-') AS have,
                CASE WHEN n.nspname = 'public' AND c.relname IN ('tenants', 'kernel_migrations', 'platform_operators') THEN 'SELECT'
-                    WHEN n.nspname = 'public' AND c.relname = 'accounts' THEN 'INSERT,SELECT'
+                    WHEN n.nspname = 'public' AND c.relname IN ('accounts', 'audit_log') THEN 'INSERT,SELECT'
                     WHEN c.relkind IN ('r', 'p') AND NOT c.relispartition AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
                       AND a.attname = 'tenant_id' AND NOT a.attisdropped) THEN 'DELETE,INSERT,SELECT,UPDATE'
                     ELSE '-' END AS want) x
@@ -316,7 +323,9 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
                     || x.privilege_type
              FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
              CROSS JOIN LATERAL aclexplode(a.attacl) x
-             WHERE {user} AND a.attacl IS NOT NULL AND x.grantee IN (0, 'kernel_app'::regrole)"
+             WHERE {user} AND a.attacl IS NOT NULL AND x.grantee IN (0, 'kernel_app'::regrole)
+               AND NOT (n.nspname = 'public' AND c.relname = 'tenants' AND a.attname = 'suspended_at'
+                 AND x.privilege_type = 'UPDATE' AND x.grantee = 'kernel_app'::regrole)"
         ))
         .await,
     );
@@ -361,6 +370,8 @@ async fn the_app_role_reaches_rows_only_through_the_exact_tenant_policy() {
             "CREATE POLICY open_rows ON t_wall_probe.jobs USING (true);
              DROP POLICY tenant_isolation ON trail;
              CREATE POLICY tenant_isolation ON trail USING (tenant_id = current_tenant()) WITH CHECK (true);
+             DROP POLICY platform_rows ON audit_log;
+             CREATE POLICY platform_rows ON audit_log USING (tenant_id IS NULL);
              CREATE VIEW jobs_all AS SELECT * FROM jobs; GRANT SELECT ON jobs_all TO kernel_app;
              CREATE FUNCTION peek() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS $$ SELECT count(*) FROM jobs $$;
              REVOKE EXECUTE ON FUNCTION peek() FROM PUBLIC;
@@ -381,6 +392,7 @@ async fn the_app_role_reaches_rows_only_through_the_exact_tenant_policy() {
     for want in [
         "policy t_wall_probe.jobs: open_rows",
         "policy public.trail: tenant_isolation",
+        "policy public.audit_log: platform_rows",
         "view the app role reaches: public.jobs_all",
         "SECURITY DEFINER function: public.peek()",
         "unlisted function the app role executes: public.helper()",

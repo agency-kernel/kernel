@@ -97,6 +97,7 @@ reason.identity.signup_email_unverified: "Your sign-in has no verified email add
 reason.identity.signup_not_pending: "This sign-up request was already accepted or declined"
 reason.platform.not_allowed: "Your operator role does not allow this"
 reason.platform.not_operator: "You are not a platform operator"
+reason.platform.unknown_tenant: "No such tenant on this platform"
 reason.identity.signup_pending: "You have already asked to join this organisation; a coordinator will answer"
 reason.identity.code_address_invalid: "This is not an email address or a phone number we can send a code to"
 reason.identity.code_invalid: "This code is wrong, used or expired; ask for a new one"
