@@ -27,7 +27,7 @@ const ALL = ['raise_hand', 'people', 'noise_reduction', 'devices', 'background',
 async function joined(
   page: Page,
   who: string,
-  opts: { animator?: boolean; controls?: string[]; hands?: string[]; holdAnswerMs?: number; contended?: number } = {},
+  opts: { animator?: boolean; controls?: string[]; hands?: string[]; holdAnswerMs?: number; contended?: number; backgrounds?: string[]; policy?: string } = {},
 ) {
   // `version` is the board record's, raised by each write; `contended`: so many first posts are refused as the
   // server refuses a write that lost to others every time
@@ -52,7 +52,7 @@ async function joined(
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
     if (kind === 'occurrences' && id === 'join')
       return json(route, 200, {
-        room: { service: 'livekit', url: 'ws://127.0.0.1:7880', token: `${who}-1`, screen_share: !!opts.animator, reconnect: { attempts: 3 }, controls: opts.controls ?? ALL, backgrounds: [], hands: state.hands, hands_version: state.version },
+        room: { service: 'livekit', url: 'ws://127.0.0.1:7880', token: `${who}-1`, screen_share: !!opts.animator, reconnect: { attempts: 3 }, controls: opts.controls ?? ALL, backgrounds: opts.backgrounds ?? [], hands: state.hands, hands_version: state.version },
         closes_at: '2026-12-01T15:15:00Z',
       });
     if (kind === 'occurrences' && entity === 'o1' && id === 'hand') {
@@ -74,6 +74,16 @@ async function joined(
     if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
     return json(route, 404, { code: 'record.not_found' });
   });
+  // the page under the server's policy (crates/server/src/ui.rs), when the test gives one
+  if (opts.policy)
+    await page.route(
+      (u) => u.origin === new URL(WEB).origin && u.pathname === '/',
+      async (route) => {
+        if (route.request().resourceType() !== 'document') return route.fallback();
+        const res = await route.fetch();
+        await route.fulfill({ response: res, headers: { ...res.headers(), 'content-security-policy': opts.policy! } });
+      },
+    );
   const errs: string[] = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await signIn(page, 't');
@@ -95,6 +105,7 @@ test('a person gets the controls the join answer names, and only those', async (
   await expect(dock.getByLabel('Reduce background noise'), 'A CONTROL NOT GIVEN IS SHOWN').toHaveCount(0);
   await expect(dock.getByLabel('Make my microphone louder')).toHaveCount(0);
   await expect(dock.getByRole('region', { name: 'Who is here' })).toHaveCount(0);
+  await expect(dock.getByRole('combobox', { name: 'Background' }), 'A BACKGROUND CHOICE NOT GIVEN IS SHOWN').toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -325,5 +336,163 @@ test('a camera that cannot come on at all stays shown as off, and the page says 
   await dock.getByRole('button', { name: 'Turn the camera on' }).click();
   await expect(dock.getByRole('alert'), 'A CAMERA THAT CANNOT COME ON SAYS NOTHING').toContainText('could not be turned on');
   await expect(dock.getByRole('button', { name: 'Turn the camera on' }), 'A CAMERA THAT CANNOT COME ON IS SHOWN AS ON').toBeVisible();
+  // the cameras free again: it comes on, and the message goes (review rev8 #123)
+  await page.evaluate(() => (window as any).__lk.failing.clear());
+  await dock.getByRole('button', { name: 'Turn the camera on' }).click();
+  await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
+  await expect(dock.getByRole('alert'), 'A MESSAGE STAYS AFTER IT IS NO LONGER TRUE').toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a camera refusal that comes after the line was lost and joined again changes nothing shown', async ({ page }) => {
+  const { dock, errors } = await joined(page, 'tutor', { animator: true });
+  await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
+  const cams = (await fakes(page, 'videoinput')).map(([id]) => id);
+  await dock.getByRole('button', { name: 'Turn the camera off' }).click();
+  // every camera busy, and the refusal slow: the line is lost and joined again while the old connection still waits
+  await page.evaluate((ids) => {
+    const lk = (window as any).__lk;
+    lk.failAfterMs = 1500;
+    [...ids, 'default'].forEach((id) => lk.failing.add(id));
+  }, cams);
+  await dock.getByRole('button', { name: 'Turn the camera on' }).click();
+  await page.evaluate(() => {
+    const lk = (window as any).__lk;
+    lk.failing.clear();
+    lk.drop();
+  });
+  await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'joined', { timeout: 10_000 });
+  await expect.poll(() => page.evaluate(() => (window as any).__lk.rooms.length)).toBe(2);
+  await expect.poll(async () => (await own(page, 'camera'))?.live, { message: 'THE NEW CONNECTION’S CAMERA DOES NOT COME ON' }).toBe(true);
+  // the old connection's refusal arrives now
+  await page.waitForTimeout(2000);
+  await expect(dock.getByRole('button', { name: 'Turn the camera off' }), 'A LOST CONNECTION’S REFUSAL SHOWS THE CAMERA OFF').toBeVisible();
+  await expect(dock.getByRole('alert'), 'A LOST CONNECTION’S REFUSAL IS SAID').toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// ---- What is behind the person (row k-call-controls, gap G-TRI-VBG-1). The fake camera shows no person, so the
+// segmentation finds only background: a picture fills the frame the camera sends, a blur softens all of it.
+
+/** The pages' policy as the server sends it with a video service (crates/server/src/ui.rs, lesson kvb-1). */
+const SERVER_POLICY = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws://127.0.0.1:7880 http://127.0.0.1:7880";
+const look = (page: Page) => page.evaluate(() => (window as any).__lk.look('camera')) as Promise<{ r: number; g: number; b: number; edge: number } | null>;
+/** The camera sends the classroom picture (flat red, fixtures/tenants/oakridge-tutoring/assets/backgrounds). */
+const red = async (page: Page) => {
+  const f = await look(page);
+  return !!f && f.r > 150 && f.g < 90 && f.b < 90;
+};
+const blue = async (page: Page) => {
+  const f = await look(page);
+  return !!f && f.b > 150 && f.r < 90;
+};
+
+test('the agency’s pictures are offered as the join answer names them, only those with a file', async ({ page }) => {
+  const { dock, errors } = await joined(page, 'pupil', { backgrounds: ['library', 'garden', 'classroom'] });
+  const choice = dock.getByRole('combobox', { name: 'Background' });
+  await expect(choice).toBeVisible();
+  // the tenant's own names for its pictures (its i18n), in the answer's order; garden has no file in the theme
+  await expect(choice.locator('option'), 'THE CALL OFFERS A PICTURE WITHOUT A FILE').toHaveText(['As it is', 'Blurred', 'Library', 'Classroom']);
+  await expect(choice).toHaveValue('none');
+  expect(errors).toEqual([]);
+});
+
+test('a picture goes behind the person under the server’s policy, from the app’s own files; then a blur, then as it is', async ({ page }) => {
+  const away: string[] = [];
+  page.on('request', (r) => void (new URL(r.url()).origin !== new URL(WEB).origin && !r.url().startsWith('ws:') && away.push(r.url())));
+  const { dock, errors } = await joined(page, 'pupil', { backgrounds: ['classroom', 'library'], policy: SERVER_POLICY });
+  await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
+  // the segmentation's files are next to the app: the wasm as wasm (the browser compiles it as it streams)
+  const served = await page.evaluate(async () =>
+    Promise.all(['mediapipe/wasm/vision_wasm_internal.wasm', 'mediapipe/wasm/vision_wasm_internal.js', 'mediapipe/selfie_segmentation.tflite'].map(async (f) => {
+      const r = await fetch(f);
+      return [r.status, r.headers.get('content-type')?.split(';')[0]];
+    })),
+  );
+  // (the model's type is the server's: octet-stream, crates/server/src/ui.rs; the test server names none)
+  expect(served.map(([status, type], i) => (i < 2 ? [status, type] : [status])), 'THE SEGMENTATION FILES ARE NOT SERVED WITH THE APP').toEqual([[200, 'application/wasm'], [200, 'text/javascript'], [200]]);
+  const raw = (await look(page))!;
+  expect(raw, 'THE CAMERA SENDS NOTHING').not.toBeNull();
+  const choice = dock.getByRole('combobox', { name: 'Background' });
+  await choice.selectOption({ label: 'Classroom' });
+  await expect.poll(async () => (await own(page, 'camera'))?.processor, { message: 'NO BACKGROUND PROCESSOR ON THE CAMERA' }).toBe('call-background');
+  await expect.poll(() => red(page), { message: 'THE PICTURE IS NOT BEHIND THE PERSON', timeout: 20_000 }).toBe(true);
+  // another picture: the same processor, switched
+  await choice.selectOption({ label: 'Library' });
+  await expect.poll(() => blue(page), { message: 'THE OTHER PICTURE IS NOT PUT', timeout: 10_000 }).toBe(true);
+  // a blur: the whole frame softer than the camera's own
+  await choice.selectOption({ label: 'Blurred' });
+  await expect.poll(async () => ((await look(page))?.edge ?? Infinity) < raw.edge * 0.6, { message: 'THE BACKGROUND IS NOT BLURRED', timeout: 10_000 }).toBe(true);
+  // as it is: no processor, the camera's own frame again
+  await choice.selectOption({ label: 'As it is' });
+  await expect.poll(async () => (await own(page, 'camera'))?.processor, { message: 'THE BACKGROUND STAYS AFTER "AS IT IS"' }).toBe(null);
+  expect(away, 'THE SEGMENTATION IS FETCHED FROM ELSEWHERE').toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('the picture stays through a camera change, the camera off and on, and a rejoin; one chosen while off comes with the camera', async ({ page }) => {
+  const { dock, errors } = await joined(page, 'tutor', { animator: true, backgrounds: ['classroom'] });
+  await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
+  const camOff = dock.getByRole('button', { name: 'Turn the camera off' });
+  // chosen while the camera is off: noted, and on with the camera
+  await camOff.click();
+  await dock.getByRole('combobox', { name: 'Background' }).selectOption({ label: 'Classroom' });
+  await page.waitForTimeout(300);
+  expect((await own(page, 'camera'))?.live, 'A BACKGROUND CHOSEN WHILE OFF TURNS THE CAMERA ON').toBe(false);
+  await dock.getByRole('button', { name: 'Turn the camera on' }).click();
+  await expect.poll(() => red(page), { message: 'A BACKGROUND CHOSEN WHILE OFF DOES NOT COME WITH THE CAMERA', timeout: 20_000 }).toBe(true);
+  // another camera
+  const cams = await fakes(page, 'videoinput');
+  await dock.getByRole('combobox', { name: 'Camera', exact: true }).selectOption(cams[cams.length - 1][0]);
+  await expect.poll(async () => (await own(page, 'camera'))?.deviceId).toBe(cams[cams.length - 1][0]);
+  await expect.poll(() => red(page), { message: 'THE PICTURE IS LOST WITH A CAMERA CHANGE', timeout: 10_000 }).toBe(true);
+  // off and on again
+  await camOff.click();
+  await dock.getByRole('button', { name: 'Turn the camera on' }).click();
+  await expect.poll(() => red(page), { message: 'THE PICTURE IS LOST WITH THE CAMERA OFF AND ON', timeout: 10_000 }).toBe(true);
+  // the line lost: the new connection's camera is a new track
+  await page.evaluate(() => (window as any).__lk.drop());
+  await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'joined', { timeout: 10_000 });
+  await expect.poll(() => page.evaluate(() => (window as any).__lk.rooms.length)).toBe(2);
+  await expect.poll(() => red(page), { message: 'THE PICTURE IS LOST WITH THE LINE', timeout: 20_000 }).toBe(true);
+  await expect(dock.getByRole('combobox', { name: 'Background' })).toHaveValue('picture:classroom');
+  // "as it is" chosen while the camera is off: the picture is gone when it comes back (review rev5 #128)
+  await camOff.click();
+  await dock.getByRole('combobox', { name: 'Background' }).selectOption({ label: 'As it is' });
+  await dock.getByRole('button', { name: 'Turn the camera on' }).click();
+  await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
+  await expect.poll(async () => (await own(page, 'camera'))?.processor, { message: 'THE PICTURE STAYS AFTER "AS IT IS" CHOSEN WHILE OFF' }).toBe(null);
+  await expect.poll(() => red(page), { timeout: 10_000 }).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('where the background cannot be made, the page says so and the camera stays as it was', async ({ page }) => {
+  // the pages' policy without a video service: no WebAssembly may be compiled
+  const closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+  const { dock, errors } = await joined(page, 'pupil', { backgrounds: ['classroom'], policy: closed });
+  await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
+  const choice = dock.getByRole('combobox', { name: 'Background' });
+  await choice.selectOption({ label: 'Classroom' });
+  await expect(dock.getByRole('alert'), 'A BACKGROUND THAT COULD NOT BE PUT SAYS NOTHING').toContainText('The background could not be changed.', { timeout: 20_000 });
+  await expect(choice, 'A BACKGROUND THAT COULD NOT BE PUT IS SHOWN AS PUT').toHaveValue('none');
+  expect((await own(page, 'camera'))?.processor).toBe(null);
+  expect((await own(page, 'camera'))?.live, 'THE CAMERA IS LOST WITH THE BACKGROUND').toBe(true);
+  expect(errors).toEqual([]);
+});
+
+
+test('a background chosen while the camera is off that cannot be made is said when the camera comes on', async ({ page }) => {
+  // the pages' policy without a video service: no WebAssembly may be compiled (review rev5 #128)
+  const closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+  const { dock, errors } = await joined(page, 'pupil', { backgrounds: ['classroom'], policy: closed });
+  await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
+  await dock.getByRole('button', { name: 'Turn the camera off' }).click();
+  const choice = dock.getByRole('combobox', { name: 'Background' });
+  await choice.selectOption({ label: 'Classroom' });
+  await dock.getByRole('button', { name: 'Turn the camera on' }).click();
+  await expect(dock.getByRole('alert'), 'A BACKGROUND CHOSEN WHILE OFF THAT COULD NOT BE PUT SAYS NOTHING').toContainText('The background could not be changed.', { timeout: 20_000 });
+  await expect(choice, 'A BACKGROUND CHOSEN WHILE OFF THAT COULD NOT BE PUT IS SHOWN AS PUT').toHaveValue('none');
+  expect((await own(page, 'camera'))?.processor).toBe(null);
+  expect((await own(page, 'camera'))?.live, 'THE CAMERA IS LOST WITH THE BACKGROUND').toBe(true);
   expect(errors).toEqual([]);
 });

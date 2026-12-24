@@ -1,5 +1,5 @@
 // The brand's files (G-THEME-6-7-3): the logo per slot and scheme, the favicon and the web fonts a theme overlay
-// names under `assets`. The build copies each file next to the theme files and writes `theme/<tenant>/brand.json`, which
+// names under `assets`, and the call's background pictures (row k-call-controls). The build copies each file next to the theme files and writes `theme/<tenant>/brand.json`, which
 // the web shell reads: the logo at the head of the side panel, the favicon. The fonts' @font-face rules go in
 // `theme/<tenant>/brand-fonts.css`, which the shell links: the CSP (`default-src 'self'`) refuses inline CSS (G-THEME-32). Every path is an
 // AssetRef (relative, no `..`), and the copy refuses a file that resolves outside the tenant directory.
@@ -11,6 +11,8 @@ export type BrandAssets = {
   logo?: { full?: SchemeAsset; mark?: SchemeAsset; icon?: SchemeAsset };
   favicon?: string;
   fonts?: { family: string; src: string; weight?: number; style?: 'normal' | 'italic' }[];
+  /** Row k-call-controls: the pictures a person may put behind them in a call, by name. */
+  backgrounds?: Record<string, string>;
 };
 /** What the shell reads for one scheme: URLs relative to the app, and the font faces. */
 export type Brand = {
@@ -19,6 +21,8 @@ export type Brand = {
   fonts: { family: string; src: string; weight?: number; style?: string }[];
   /** The stylesheet of the fonts' @font-face rules (G-THEME-32): a linked file, which the CSP allows, not inline CSS. */
   fontsCss?: string;
+  /** The call's background pictures by name (row k-call-controls), only when the brand has some. */
+  backgrounds?: Record<string, string>;
 };
 
 /** The stylesheet the build writes next to `brand.json` when the brand has fonts. */
@@ -54,6 +58,7 @@ export function brandFiles(assets: BrandAssets | undefined): string[] {
   }
   if (assets?.favicon) out.add(assets.favicon);
   for (const f of assets?.fonts ?? []) out.add(f.src);
+  for (const b of Object.values(assets?.backgrounds ?? {})) out.add(b);
   return [...out];
 }
 
@@ -73,6 +78,7 @@ export function brandFor(assets: BrandAssets | undefined, scheme: string, base: 
     ...(assets?.favicon ? { favicon: url(assets.favicon) } : {}),
     fonts: (assets?.fonts ?? []).map((f) => ({ family: f.family, src: url(f.src)!, ...(f.weight ? { weight: f.weight } : {}), ...(f.style ? { style: f.style } : {}) })),
     ...(assets?.fonts?.length && fontsCss ? { fontsCss } : {}),
+    ...(assets?.backgrounds && Object.keys(assets.backgrounds).length ? { backgrounds: Object.fromEntries(Object.entries(assets.backgrounds).map(([n, p]) => [n, url(p)!])) } : {}),
   };
 }
 

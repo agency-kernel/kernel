@@ -28,6 +28,14 @@ export const BrandAssets = z
       )
       .max(8)
       .optional(),
+    /**
+     * Row k-call-controls: the pictures a person may put behind them in a call, by name. `video.backgrounds` names
+     * which of them the agency offers; a name without a file here is not offered.
+     */
+    backgrounds: z
+      .record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), AssetRef.refine((p) => /\.(png|jpe?g|webp)$/.test(p), 'a picture (.png, .jpg, .jpeg, .webp)'))
+      .refine((r) => Object.keys(r).length <= 12, 'at most 12 pictures')
+      .optional(),
   })
   .strict();
 

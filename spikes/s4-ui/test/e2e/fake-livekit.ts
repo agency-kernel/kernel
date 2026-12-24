@@ -3,24 +3,31 @@
 // (`createLocalAudioTrack`, `createLocalVideoTrack`, their `restartTrack`, `setDeviceId`, `mute`, processors), loaded
 // from the real chunk (the same URL with `?real`, which the test lets through), on the browser's own fake devices
 // (Chromium's). Test hooks on `window.__lk` bring other people in, mute them, send the server's messages, cut the
-// line, read what the own tracks are, and make a device fail. Only what the call page uses is here.
+// line, read what the own tracks are and what the camera sends, and make a device fail. Only what the call page
+// uses is here.
 export const FAKE_LIVEKIT = String.raw`
 const real = await import(new URL(import.meta.url).pathname + '?real');
 const lk = (window.__lk ??= { calls: [], rooms: [], failing: new Set() });
 const log = (...a) => lk.calls.push(JSON.parse(JSON.stringify(a ?? null)));
-// a device the test made fail: asking for it (the exact id) is refused as a browser refuses a busy device
+// a device the test made fail: asking for it (the exact id) is refused as a browser refuses a busy device, after
+// \`lk.failAfterMs\` (a refusal that comes late)
 const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
 navigator.mediaDevices.getUserMedia = async (c) => {
   for (const k of ['audio', 'video']) {
     const id = c?.[k]?.deviceId;
     const want = typeof id === 'object' ? id?.exact ?? id?.ideal : id;
-    if (want && lk.failing.has(want)) throw new DOMException('Could not start the device', 'NotReadableError');
+    if (want && lk.failing.has(want)) {
+      if (lk.failAfterMs) await new Promise((done) => setTimeout(done, lk.failAfterMs));
+      throw new DOMException('Could not start the device', 'NotReadableError');
+    }
   }
   return gum(c);
 };
 export const RoomEvent = real.RoomEvent;
 export const DisconnectReason = real.DisconnectReason;
 export const Track = real.Track;
+// what LiveKit's background processor takes from the client (row k-call-controls)
+export const getLogger = real.getLogger;
 class Emitter {
   constructor() { this.h = new Map(); }
   on(e, f) { if (!this.h.has(e)) this.h.set(e, []); this.h.get(e).push(f); return this; }
@@ -85,5 +92,33 @@ lk.own = (src) => {
   // the source track's settings: with a processor, the track sent is the processed one
   const from = t?.getSourceTrackSettings();
   return t ? { deviceId: from.deviceId, live: m.readyState === 'live', muted: t.isMuted, settings: from, processor: t.getProcessor()?.name ?? null } : null;
+};
+// what the own camera sends now (the processed track when there is a processor), as one frame: its mean colour and
+// how sharp it is (the mean difference between a pixel and the one to its right), or null when it sends nothing
+lk.look = async (src) => {
+  const t = room().localParticipant?.pubs.get(src)?.track;
+  const m = t?.getProcessor()?.processedTrack ?? t?.mediaStreamTrack;
+  if (!m || m.readyState !== 'live' || t.isMuted) return null;
+  const v = document.createElement('video');
+  v.muted = true;
+  v.srcObject = new MediaStream([m]);
+  await v.play();
+  await new Promise((done) => v.requestVideoFrameCallback(() => done()));
+  const w = 160, h = 90;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(v, 0, 0, w, h);
+  v.pause();
+  v.srcObject = null;
+  const d = x.getImageData(0, 0, w, h).data;
+  let r = 0, g = 0, b = 0, edge = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    r += d[i]; g += d[i + 1]; b += d[i + 2];
+    if ((i / 4) % w < w - 1) edge += Math.abs(d[i] - d[i + 4]) + Math.abs(d[i + 1] - d[i + 5]) + Math.abs(d[i + 2] - d[i + 6]);
+  }
+  const n = w * h;
+  return { r: r / n, g: g / n, b: b / n, edge: edge / n };
 };
 `;

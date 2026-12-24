@@ -431,3 +431,153 @@ mutations:
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "cannot come on at all"
     fails_with: "A CAMERA THAT CANNOT COME ON SAYS NOTHING"
+
+  # Row k-call-controls, the background (gap G-TRI-VBG-1): blur and the agency's pictures on the camera, from the
+  # app's own segmentation files (lesson kvb-2).
+  - id: kvb-page-processor-on
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/background.ts
+    search: "  await track.setProcessor(BackgroundProcessor({ ...mode, assetPaths: assetPaths(base) }, NAME));"
+    replace: "  void BackgroundProcessor;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "server’s policy"
+    fails_with: "NO BACKGROUND PROCESSOR ON THE CAMERA"
+  - id: kvb-page-picture-switched
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/background.ts
+    search: "  if (ours) return void (await ours.switchTo(mode));"
+    replace: "  if (ours) return;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "server’s policy"
+    fails_with: "THE OTHER PICTURE IS NOT PUT"
+  - id: kvb-page-none-stops
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/background.ts
+    search: "    if (ours) await track.stopProcessor();"
+    replace: "    if (ours) void 0;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "server’s policy"
+    fails_with: "THE BACKGROUND STAYS AFTER \"AS IT IS\""
+  - id: kvb-page-blur-asked
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/background.ts
+    search: "  if (b.kind === 'blur') return { mode: 'background-blur' as const, blurRadius: BLUR_RADIUS };"
+    replace: "  if (b.kind === 'blur') return { mode: 'background-blur' as const, blurRadius: 0 };"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "server’s policy"
+    fails_with: "THE BACKGROUND IS NOT BLURRED"
+  - id: kvb-page-files-served
+    rule: kvb-2
+    file: spikes/s4-ui/web/vite.config.ts
+    search: "      copyFileSync(file, join(outDir, path));"
+    replace: "      void file;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "server’s policy"
+    fails_with: "THE SEGMENTATION FILES ARE NOT SERVED WITH THE APP"
+  - id: kvb-page-own-files
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/background.ts
+    search: "    tasksVisionFileSet: new URL('mediapipe/wasm', base).href,"
+    replace: "    tasksVisionFileSet: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-background.test.ts
+    fails_with: "THE SEGMENTATION IS NOT THE APP'S OWN"
+  - id: kvb-page-offered-with-file
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/background.ts
+    search: "  return names.filter((n, i) => names.indexOf(n) === i && typeof files?.[n] === 'string');"
+    replace: "  return names.filter((n, i) => names.indexOf(n) === i);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-background.test.ts
+    fails_with: "A PICTURE WITHOUT A FILE IS OFFERED"
+  - id: kvb-page-offered-agency-only
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "          backdrops={backdrops ? offered(room.backgrounds, pictures) : null}"
+    replace: "          backdrops={backdrops ? Object.keys(pictures ?? {}) : null}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "offered as the join answer"
+    fails_with: "THE CALL OFFERS A PICTURE WITHOUT A FILE"
+  - id: kvb-page-with-the-camera
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "    const done = () => (kind === 'videoinput' && on ? backdropOn(r) : undefined);"
+    replace: "    const done = () => undefined;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "the picture stays"
+    fails_with: "A BACKGROUND CHOSEN WHILE OFF DOES NOT COME WITH THE CAMERA"
+  # review rev5 #128: "as it is" comes with the camera too, and a background that cannot start when the camera comes
+  # on is said and shown as it is
+  - id: kvb-page-none-with-the-camera
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "    if (!t || t.isMuted) return;\n    return applyBackdrop(t, b, picturesRef.current).catch(async () => {"
+    replace: "    if (!t || t.isMuted || b.kind === 'none') return;\n    return applyBackdrop(t, b, picturesRef.current).catch(async () => {"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "the picture stays"
+    fails_with: "THE PICTURE STAYS AFTER \"AS IT IS\" CHOSEN WHILE OFF"
+  - id: kvb-page-failure-with-the-camera-said
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      setNotice('video.background.failed');"
+    replace: "      void 0;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "chosen while the camera is off that cannot"
+    fails_with: "A BACKGROUND CHOSEN WHILE OFF THAT COULD NOT BE PUT SAYS NOTHING"
+  - id: kvb-page-failure-with-the-camera-shown
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      setBackdropShown(NO_BACKDROP);\n      setNotice('video.background.failed');"
+    replace: "      setNotice('video.background.failed');"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "chosen while the camera is off that cannot"
+    fails_with: "A BACKGROUND CHOSEN WHILE OFF THAT COULD NOT BE PUT IS SHOWN AS PUT"
+  - id: kvb-page-failure-told
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/controls.tsx
+    search: "    void media?.setBackdrop(b).then((ok) => setRefused(ok ? null : s('video.background.failed', 'The background could not be changed.')));"
+    replace: "    void media?.setBackdrop(b).then(() => setRefused(null));"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "cannot be made"
+    fails_with: "A BACKGROUND THAT COULD NOT BE PUT SAYS NOTHING"
+  - id: kvb-page-failure-shown-back
+    rule: kvb-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        want.current.backdrop = before;\n        setBackdropShown(before);"
+    replace: "        want.current.backdrop = before;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "cannot be made"
+    fails_with: "A BACKGROUND THAT COULD NOT BE PUT IS SHOWN AS PUT"
+  - id: kvb-page-picture-copied
+    rule: kvb-2
+    file: spikes/s4-ui/compiler/src/brand.ts
+    search: "  for (const b of Object.values(assets?.backgrounds ?? {})) out.add(b);\n"
+    replace: " "
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-brand.test.ts
+    fails_with: "A BACKGROUND PICTURE IS NOT COPIED"
+  # review rev8 #123: a message holds until the person tries again; a lost connection's late refusal changes nothing.
+  - id: kcc-page-notice-cleared
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "  const toggleCam = () => {\n    setNotice(null);"
+    replace: "  const toggleCam = () => {"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "cannot come on at all"
+    fails_with: "A MESSAGE STAYS AFTER IT IS NO LONGER TRUE"
+  - id: kcc-page-late-refusal-not-said
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      if (!on || ended.has(r)) throw e;"
+    replace: "      if (!on) throw e;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "after the line was lost"
+    fails_with: "A LOST CONNECTION’S REFUSAL IS SAID"
+  - id: kcc-page-late-refusal-ended
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      r.on(lk.RoomEvent.Disconnected, (reason: unknown) => {\n        ended.add(r);"
+    replace: "      r.on(lk.RoomEvent.Disconnected, (reason: unknown) => {"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "after the line was lost"
+    fails_with: "A LOST CONNECTION’S REFUSAL SHOWS THE CAMERA OFF"

@@ -9,7 +9,10 @@
 // cannot), are passed to it, and each other person's camera is named "Person N", the name the animator chooses by.
 // Row k-call-controls: the controls the join answer names (`controls.tsx`); raised hands come from the hand route's
 // answers and the server's `hands` messages, and the microphone is asked again for noise reduction or a louder voice.
+// What is behind the person (`background.ts`): a blur or one of the agency's pictures, on the camera track, kept
+// through a camera change, the camera off and on, and a rejoin.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { applyBackdrop, canBackdrop, NO_BACKDROP, offered, type Backdrop } from './background.ts';
 import { CallBoard, type BoardApi } from './board-view.tsx';
 import { CallControls, captureOf, louder, NO_DEVICES, VOICE, type CallMedia, type CallPerson, type Devices, type HandApi, type Voice } from './controls.tsx';
 import { handsOf, newerHands, type HandList, type LiveRoom } from './logic.ts';
@@ -23,6 +26,7 @@ export function LiveCall({
   renew,
   board,
   hand,
+  pictures,
   s,
   onLeft,
 }: {
@@ -33,6 +37,8 @@ export function LiveCall({
   board?: BoardApi;
   /** The session's hand route, when the call page has one. */
   hand?: HandApi;
+  /** The agency's background pictures by name (the brand's files), when it has some. */
+  pictures?: Readonly<Record<string, string>>;
   s: (key: string, fallback?: string) => string;
   onLeft: () => void;
 }) {
@@ -45,7 +51,19 @@ export function LiveCall({
   const [sharing, setSharing] = useState(false);
   // what a new connection starts with: the person's last choice, not the defaults (the chosen camera and microphone
   // included: '' is the browser's usual one)
-  const want = useRef({ mic: true, cam: true, voice: VOICE, devices: NO_DEVICES as Devices });
+  const want = useRef({ mic: true, cam: true, voice: VOICE, devices: NO_DEVICES as Devices, backdrop: NO_BACKDROP as Backdrop });
+  const [backdrop, setBackdropShown] = useState<Backdrop>(NO_BACKDROP);
+  // whether this browser can put a background behind the person: asked only when the person gets the control
+  const [backdrops, setBackdrops] = useState(false);
+  const wantsBackdrop = room.controls.includes('background');
+  useEffect(() => {
+    if (!wantsBackdrop) return;
+    let on = true;
+    void canBackdrop().then((ok) => on && setBackdrops(ok));
+    return () => void (on = false);
+  }, [wantsBackdrop]);
+  const picturesRef = useRef(pictures);
+  picturesRef.current = pictures;
   const [devices, setDevices] = useState<Devices>(NO_DEVICES);
   // a message about the camera or microphone (a string key), shown by the controls
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,6 +84,8 @@ export function LiveCall({
     return () => void boardListeners.current.delete(fn);
   }, []);
   const numbers = useRef(new Map<string, number>());
+  // the connections that are over (lost, left, failed): a late failure of one of them changes nothing shown
+  const [ended] = useState(() => new WeakSet<object>());
   const [people, setPeople] = useState<CallPerson[]>([]);
   useEffect(() => {
     let live = true;
@@ -125,6 +145,7 @@ export function LiveCall({
       r.on(lk.RoomEvent.LocalTrackUnpublished, (pub: any) => pub.track?.detach().forEach((el: Element) => el.remove()));
       // the same person joined from another device: LiveKit says so; anything else is a lost line
       r.on(lk.RoomEvent.Disconnected, (reason: unknown) => {
+        ended.add(r);
         if (closing) return;
         grid.current?.replaceChildren();
         gone(goneOf(reason, lk.DisconnectReason.DUPLICATE_IDENTITY));
@@ -137,6 +158,7 @@ export function LiveCall({
         if (live) takeHands(rm.hands);
       } catch (e) {
         closing = true;
+        ended.add(r);
         void r.disconnect();
         throw e;
       }
@@ -150,6 +172,7 @@ export function LiveCall({
         onGone: (fn) => void (gone = fn),
         hangUp: () => {
           closing = true;
+          ended.add(r);
           void r.disconnect();
           grid.current?.replaceChildren();
         },
@@ -188,11 +211,15 @@ export function LiveCall({
   const enable = async (r: any, kind: keyof Devices, on: boolean) => {
     const turn = () =>
       kind === 'audioinput' ? r.localParticipant.setMicrophoneEnabled(on, micOptions()) : r.localParticipant.setCameraEnabled(on, camOptions());
+    // a camera that came on is a new track, or the old one again: what is behind the person goes on it
+    const done = () => (kind === 'videoinput' && on ? backdropOn(r) : undefined);
     try {
       await turn();
-      return;
+      return done();
     } catch (e) {
-      if (!on) throw e;
+      // a connection already gone (the line lost, a rejoin since) says nothing about the camera of the new one
+      // (review rev8 #123)
+      if (!on || ended.has(r)) throw e;
       setNotice('video.devices.usual');
       if (want.current.devices[kind]) {
         want.current.devices = { ...want.current.devices, [kind]: '' };
@@ -201,17 +228,33 @@ export function LiveCall({
           // a muted track keeps the device it was asked for: the usual one, so that turning it on asks for that
           await trackOf(r, kind)?.setDeviceId('default');
           await turn();
-          return;
+          return done();
         } catch {
           // the usual one fails too: below
         }
       }
-      // nothing to turn on: the page says off, as it is
+      // nothing to turn on: the page says off, as it is (unless a rejoin came meanwhile)
+      if (ended.has(r)) throw e;
       setNotice('video.devices.none');
       if (kind === 'audioinput') (setMic(false), (want.current.mic = false));
       else (setCam(false), (want.current.cam = false));
       throw e;
     }
+  };
+  /** What the person chose to be behind them, on the camera track that is on: "as it is" too, which stops a picture
+   * the track still carries from before the camera went off (review rev5 #128). One that cannot start is said, and
+   * the camera goes as it is, which the control then shows (never a background claimed but not sent). */
+  const backdropOn = (r: any) => {
+    const b = want.current.backdrop;
+    const t = trackOf(r, 'videoinput');
+    if (!t || t.isMuted) return;
+    return applyBackdrop(t, b, picturesRef.current).catch(async () => {
+      if (want.current.backdrop !== b || ended.has(r)) return;
+      want.current.backdrop = NO_BACKDROP;
+      setBackdropShown(NO_BACKDROP);
+      setNotice('video.background.failed');
+      await applyBackdrop(t, NO_BACKDROP, picturesRef.current).catch(() => undefined);
+    });
   };
   /** The microphone or camera track of the connection, if there is one. */
   const trackOf = (r: any, kind: keyof Devices) =>
@@ -257,6 +300,25 @@ export function LiveCall({
       // on the chosen microphone: a restart naming no device would take the usual one
       if (track && v.noiseReduction !== was.noiseReduction) await track.restartTrack(micOptions()).catch(() => undefined);
     },
+    setBackdrop: async (b) => {
+      const before = want.current.backdrop;
+      want.current.backdrop = b;
+      setBackdropShown(b);
+      const r = conn();
+      const track = r && lkRef.current ? trackOf(r, 'videoinput') : null;
+      // no camera on (off, not made yet, the line lost): it goes on when the camera does
+      if (!track || track.isMuted) return true;
+      try {
+        await applyBackdrop(track, b, picturesRef.current);
+        return true;
+      } catch {
+        // the processor could not start: the camera as it was
+        want.current.backdrop = before;
+        setBackdropShown(before);
+        await applyBackdrop(track, before, picturesRef.current).catch(() => undefined);
+        return false;
+      }
+    },
   };
   /** The louder microphone on (a gain stage on the microphone track, in the page's audio context) or off. */
   async function applyLouder(r: any, lk: any, on: boolean) {
@@ -276,7 +338,9 @@ export function LiveCall({
     line.current?.leave();
     onLeft();
   };
+  // a message about the camera or microphone holds until the person tries again (review rev8 #123)
   const toggleMic = () => {
+    setNotice(null);
     const next = !mic;
     setMic(next);
     want.current.mic = next;
@@ -291,6 +355,7 @@ export function LiveCall({
       .catch(() => undefined);
   };
   const toggleCam = () => {
+    setNotice(null);
     const next = !cam;
     setCam(next);
     want.current.cam = next;
@@ -320,6 +385,8 @@ export function LiveCall({
           voice={voice}
           onVoice={setVoice}
           devices={devices}
+          backdrop={backdrop}
+          backdrops={backdrops ? offered(room.backgrounds, pictures) : null}
           notice={notice && s(notice, NOTICES[notice])}
           s={s}
         />
@@ -374,4 +441,5 @@ export function LiveCall({
 const NOTICES: Record<string, string> = {
   'video.devices.usual': 'That camera or microphone could not be used; the usual one is on.',
   'video.devices.none': 'The camera or microphone could not be turned on.',
+  'video.background.failed': 'The background could not be changed.',
 };

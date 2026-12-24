@@ -203,6 +203,12 @@ binaries), BlueOak-1.0.0 9, BSD-3-Clause 8, BSD-2-Clause 4, MIT OR CC0-1.0 2 (ty
 MIT OR Apache-2.0 1, BSD-3-Clause OR GPL-2.0 1 (node-forge: we elect BSD-3-Clause), Python-2.0 1, CC-BY-4.0 1, 0BSD 1.
 No GPL-only, AGPL, BSL, SSPL, FSL or unknown licence.
 
+Added since (row k-call-controls, 24 Dec 2026), to `spikes/s4-ui`: `@livekit/track-processors` 0.9.1 and
+`@mediapipe/tasks-vision` 0.10.14 (Apache-2.0; neither ships a NOTICE file), and the type packages
+`@types/dom-mediacapture-transform` 0.1.12 and `@types/dom-webcodecs` 0.1.19 (MIT, build only). The first two run in
+the call page, and the build copies MediaPipe's wasm (`vision_wasm_*`) next to the app: shipped to users' devices,
+so their notices go in the client's notices file (rule 5).
+
 ### npm exceptions
 
 Licences outside the allow-list, accepted in `tools/licences/gate.toml` (matched on package and exact licence
@@ -239,6 +245,15 @@ Only icons we ship are copied (the registry's names), and only from MIT or ISC s
 |---|---|---|---|---|
 | `default` | Lucide, `lucide-static` 0.460.0 | ISC | `spikes/s4-ui/runtime/src/registry/icons.ts` | keep the notice |
 | `outline` | Ionicons 7.4.0, `*-outline` icons | MIT | `spikes/s4-ui/runtime/src/registry/icon-outline.ts` | keep the notice |
+
+## Vendored model (call background)
+
+The call's background (row k-call-controls) cuts the person out of their camera picture with a segmentation model the
+app serves itself. It is a file in the tree, not a package, so no lockfile row covers it; it is listed here.
+
+| What | Source | Licence | Where | Obligations |
+|---|---|---|---|---|
+| `selfie_segmentation.tflite`, **modified** (metadata added, weights unchanged) | npm `@mediapipe/selfie_segmentation` 0.1.1675465747 (Google) | Apache-2.0 | `spikes/s4-ui/web/vendor/selfie-segmentation/` (licence text in `LICENSE`, source, hashes, change and rebuild script in `README.md`) | keep the licence; mark the change (section 4(b): the README says what was changed); ship the notice with the client |
 
 ## How the gate works
 

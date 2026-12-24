@@ -3,3 +3,7 @@ extends: core/tokens.core
 # The tutoring pack's theme as is (packs/tutoring/ui/theme.yaml); the scheme follows the device.
 set: {}
 defaults: { scheme: auto, density: compact }
+# Row k-call-controls: the pictures a person may put behind them in a call (flat colours, so the browser tests can
+# tell the picture from the fake camera)
+assets:
+  backgrounds: { classroom: assets/backgrounds/classroom.png, library: assets/backgrounds/library.png }
