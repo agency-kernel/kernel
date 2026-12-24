@@ -1,0 +1,22 @@
+# G-PCC-PW18 and G-PCC-PW19 (spikes/s4-ui/web/src/styles.css): a phone's long title beside the bell; the rail's group
+# names whole. Each fix removed must fail its own test in test/e2e/topbar-rail-fit.spec.ts.
+format: mutations/1
+mutations:
+  # The title gives way on a phone too: without it the bell drops under a long title.
+  - id: kresp-pw18-title-gives-way-on-phone
+    rule: kresp-g-pcc-pw18-19-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".app[data-size='compact'] .top > h1 { flex: 1 1 0; min-width: min(4rem, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off topbar-rail-fit -g "PW18 web 375"'
+    fails_with: "G-PCC-PW18: THE BELL STAYS ON THE TITLE ROW"
+  # A rail's group name breaks inside a long word: without it the name is cut.
+  - id: kresp-pw19-group-name-breaks
+    rule: kresp-g-pcc-pw18-19-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".nav-rail .nav-group-name > span { min-width: 0; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; }"
+    replace: ".nav-rail .nav-group-name > span { min-width: 0; max-width: 100%; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off topbar-rail-fit -g "en: the rail"'
+    fails_with: "G-PCC-PW19: THE GROUP NAME IS NOT CUT"
