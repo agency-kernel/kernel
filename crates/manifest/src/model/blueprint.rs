@@ -300,6 +300,9 @@ pub struct CommandDecl {
     /// (`command.input_unknown`); the values are kept in the trail entry of the command.
     #[serde(default)]
     pub inputs: Vec<InputDecl>,
+    /// When an input is asked and must be given (ADR 033, [`crate::form_rules_inputs`]).
+    #[serde(default)]
+    pub form_rules: Vec<crate::form_rules::FormRule>,
     /// Fields that must hold a value when the command runs (not null, not an empty text, not an empty list), on the
     /// record with the caller's fields: one `command.field_required` (409) per missing field, in one answer, before
     /// the guards.

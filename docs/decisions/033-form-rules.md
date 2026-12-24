@@ -29,7 +29,10 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
    ```
    `visible`, `required` and `read_only` are CEL (ADR 015) giving a boolean; each is optional (shown, not required,
    editable). A command's `inputs` take the same list under the command (`commands.<c>.form_rules`), with `inputs`
-   besides `record`. A field the entity always requires stays declared as today (not nullable).
+   besides `record`: the record before the command, with the caller's fields, since the command's own `set` may read
+   the inputs. An input's rule has no `read_only` and no `keep` (nothing is stored under an input), and an input with
+   `required` or `required_when` takes none: those are checked before the record is read. A field the entity always
+   requires stays declared as today (not nullable).
 2. **What a condition reads.** Only what the server knows by itself, never a value the client asserts about itself:
    - `record.<field>`: the record as the write leaves it (stored values, then the caller's, then the command's `set`
      and its new state). Status, mode and any programme field of the record are read here;
@@ -55,6 +58,7 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
    - `keep`: the stored value stays; a write that changes it is refused (`form.field_hidden`, 422);
    - `refuse`: a write that would leave the field hidden with a value is refused (`form.field_hidden`): the person
      empties it first.
+   A hidden input is dropped before the guards, the `set`, the history and the automations read it, or refused.
    Other rules read a hidden field as the write leaves it: empty after `clear`, the stored value after `keep`. Rules are
    therefore evaluated in dependency order (a field after the fields its `visible` reads); a cycle, a field reading
    itself included, is refused at load. A hidden field is neither required nor checked for read-only.

@@ -379,6 +379,8 @@ fn command_rules(
                 .map_err(|e| err(f, format!("{what}: required_when: {e}")))?;
         }
     }
+    crate::form_rules_inputs::check(m, b, c)
+        .map_err(|e| err(f, format!("command {name}: form_rules: {e}")))?;
     let env = crate::cel::guard_env(m, b, c);
     for g in &c.guards {
         let what = format!("command {name}: guard `{}`", g.require);

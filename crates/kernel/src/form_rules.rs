@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use cel_interpreter::Value as Cel;
 use kernel_api::{Cause, Reason, Record, RequestCtx, Value};
 use manifest::form_rules::{FieldForm, FormRules, WhenHidden};
-use manifest::{Blueprint, FieldType};
+use manifest::form_rules_inputs::resolve_inputs;
+use manifest::{Blueprint, CommandDecl, FieldType};
 
 use crate::access::Residual;
 use crate::catalog::Table;
@@ -32,6 +33,8 @@ pub struct Form {
 #[derive(Debug, Clone, Default)]
 pub struct EntityForms {
     pub fields: BTreeMap<String, FieldForm>,
+    /// By command, then input.
+    pub inputs: BTreeMap<String, BTreeMap<String, FieldForm>>,
     /// The default of each field with a rule or read by one (`"now"`: the time of the write).
     pub defaults: BTreeMap<String, serde_json::Value>,
     /// The tenant's time zone, which decides `today`. None without rules.
@@ -136,13 +139,27 @@ impl Reads<'_> {
 
     /// Does the condition hold on `row`? An error counts as true (decision 11).
     async fn holds(&mut self, src: &str, row: &Record) -> Result<bool, KernelError> {
+        self.holds_with(src, row, None).await
+    }
+
+    /// `inputs`: a command's, as CEL reads them.
+    async fn holds_with(
+        &mut self,
+        src: &str,
+        row: &Record,
+        inputs: Option<Cel>,
+    ) -> Result<bool, KernelError> {
         let mut related = std::collections::HashMap::new();
         for name in manifest::cel::selected(src, "related") {
             let v = self.related(&name, row).await?;
             related.insert(name, v);
         }
         let today = self.cal.now.with_timezone(&self.cal.zone).date_naive();
-        Ok(Env::default()
+        let env = match inputs {
+            Some(i) => Env::default().with("inputs", i),
+            None => Env::default(),
+        };
+        Ok(env
             .with("record", command::record_cel(self.t, row))
             .with("related", related.into())
             .with("now", Cel::Timestamp(self.cal.now.fixed_offset()))
@@ -160,12 +177,13 @@ impl Kernel {
         table: &str,
     ) -> kernel_api::PortResult<EntityForms> {
         let t = self.exposed(table)?;
-        if t.form.rules.is_empty() {
+        let asks = |c: &CommandDecl| !c.form_rules.is_empty();
+        if t.form.rules.is_empty() && !t.commands.values().any(asks) {
             return Ok(EntityForms::default());
         }
         let s = self.open(ctx, false).await?;
         let r = async {
-            let roles = s.principal.roles.iter().cloned().collect();
+            let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
             let mut fields = t.form.rules.resolve(&roles).map_err(KernelError::Config)?;
             if !t.internal.is_empty()
                 && self.residual(&s, ctx, t, "view_internal")? == Residual::Never
@@ -179,6 +197,11 @@ impl Kernel {
                         .chain(form.exprs().flat_map(|e| t.form.rules.reads(e)))
                 })
                 .collect();
+            let mut inputs = BTreeMap::new();
+            for (name, c) in t.commands.iter().filter(|(_, c)| asks(c)) {
+                let forms = resolve_inputs(c, &roles).map_err(KernelError::Config)?;
+                inputs.insert(name.clone(), forms.into_iter().collect());
+            }
             let given = t.form.defaults.iter().map(|(f, (_, v))| (f, v.clone()));
             let now = t.form.now.iter().map(|f| (f, "now".into()));
             Ok(EntityForms {
@@ -195,6 +218,7 @@ impl Kernel {
                         .to_string(),
                 ),
                 fields,
+                inputs,
             })
         }
         .await;
@@ -324,6 +348,65 @@ impl Kernel {
         Ok(Reason::gather(invalid)
             .map(KernelError::Invalid)
             .or_else(|| Reason::gather(refused).map(KernelError::Refused)))
+    }
+}
+
+impl Kernel {
+    /// Applies the form rules of command `cmd` to its typed `inputs`, `row` being the record before the command with
+    /// the caller's fields. A hidden input is dropped, so nothing after this reads it, or refused; one asked and
+    /// not given is refused to a person. Every refusal at once.
+    pub(crate) async fn input_rules(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cmd: &CommandDecl,
+        row: &Record,
+        mut inputs: Record,
+    ) -> Result<Record, KernelError> {
+        if cmd.form_rules.is_empty() {
+            return Ok(inputs);
+        }
+        let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
+        let forms = resolve_inputs(cmd, &roles).map_err(KernelError::Config)?;
+        let mut reads = Reads {
+            k: self,
+            s,
+            ctx,
+            t,
+            cal: self.calendar(&s.tx, ctx.tenant).await?,
+            related: BTreeMap::new(),
+        };
+        let mut invalid = vec![];
+        let mut hidden = BTreeSet::new();
+        for (i, form) in &forms {
+            let Some(visible) = &form.visible else {
+                continue;
+            };
+            let now = Some(command::inputs_cel(cmd, &inputs));
+            if reads.holds_with(visible, row, now).await? {
+                continue;
+            }
+            hidden.insert(i);
+            if inputs.remove(i).is_some() && form.when_hidden == WhenHidden::Refuse {
+                invalid.push(Reason::new(HIDDEN).with("field", i.as_str()));
+            }
+        }
+        if ctx.cause == Cause::User {
+            for (i, form) in forms.iter().filter(|(i, _)| !hidden.contains(i)) {
+                let Some(required) = &form.required else {
+                    continue;
+                };
+                let now = Some(command::inputs_cel(cmd, &inputs));
+                if !command::present(inputs.get(i)) && reads.holds_with(required, row, now).await? {
+                    invalid.push(Reason::new(REQUIRED).with("field", i.as_str()));
+                }
+            }
+        }
+        match Reason::gather(invalid) {
+            Some(r) => Err(KernelError::Invalid(r)),
+            None => Ok(inputs),
+        }
     }
 }
 

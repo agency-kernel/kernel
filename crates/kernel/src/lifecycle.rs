@@ -530,6 +530,10 @@ impl Kernel {
         }
         invalid_all(bad)?;
         let cur = self.current(s, ctx, t, id.0, expected).await?;
+        // The command's form rules on its inputs (ADR 033): what a rule hides is gone before anything reads it.
+        let mut asked = cur.clone();
+        asked.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let inputs = self.input_rules(s, ctx, t, cmd, &asked, inputs).await?;
         // The record's own list of an input with `choices` (G66): a value from another list is refused.
         command::check_choices(
             &command::choices_for(self, &s.tx, ctx.tenant, cmd, &cur).await?,

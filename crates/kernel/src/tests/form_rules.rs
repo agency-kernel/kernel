@@ -768,3 +768,85 @@ async fn a_condition_reads_the_file_a_port_writes() {
         "FORM PORT VALUE: judged on the old file"
     );
 }
+
+/// A command's inputs (ADR 033 decisions 1 and 5): what a rule hides is dropped before anything reads or keeps it, with
+/// the input that follows it, or refused; what it asks a person for must be given, on the record as it is now.
+#[tokio::test]
+async fn a_commands_inputs_follow_its_form_rules() {
+    const FROM: &str = "        required_when: \"inputs.reason == 'other'\"
+        label: input.occurrence.cancel.detail
+";
+    const TO: &str = "        label: input.occurrence.cancel.detail
+      - { name: next_step, type: text, label: input.occurrence.cancel.detail }
+      - { name: call, type: text, label: input.occurrence.cancel.detail }
+    form_rules:
+      - { id: detail, fields: [detail], visible: \"inputs.reason == 'other'\", required: \"record.title == 'Maths'\" }
+      - { id: next, fields: [next_step], visible: \"inputs.detail != null\" }
+      - { id: call, fields: [call], visible: \"inputs.reason != 'site_closed'\", when_hidden: refuse }
+";
+    let Some(w) = world().await else {
+        return;
+    };
+    let k = w.kernel(pack_with(&[(OCC, FROM, TO)]), NOW);
+    let run = async |title: &str, i: &[(&str, &str)]| {
+        let id = w.occ(title).await;
+        let c = &w.coord;
+        let r = k.command(c, "occurrences", id, "cancel", inputs(i), Record::new());
+        let r = answer(&r.await);
+        let kept: Option<String> = w
+            .admin
+            .query_opt(
+                "SELECT inputs::text FROM trail WHERE record_id = $1 AND action = 'cancel'",
+                &[&id.0],
+            )
+            .await
+            .unwrap()
+            .and_then(|r| r.get(0));
+        (r.0, r.1, kept.unwrap_or_default())
+    };
+    let ok = |kept: &str| (0, String::new(), kept.to_string());
+    let no = |why: &str| (422, why.to_string(), String::new());
+    assert_eq!(
+        run(
+            "Maths",
+            &[
+                ("reason", "site_closed"),
+                ("detail", "x"),
+                ("next_step", "y")
+            ]
+        )
+        .await,
+        ok("{\"reason\": \"site_closed\"}"),
+        "FORM INPUT CLEAR: a hidden input was kept, or one that follows it"
+    );
+    assert_eq!(
+        run("Maths", &[("reason", "other")]).await,
+        no("form.field_required detail"),
+        "FORM INPUT REQUIRED: a shown input was not asked for"
+    );
+    assert_eq!(
+        run("French", &[("reason", "other")]).await,
+        ok("{\"reason\": \"other\"}"),
+        "FORM INPUT RECORD: the condition reads the record"
+    );
+    let full = [
+        ("reason", "other"),
+        ("detail", "x"),
+        ("next_step", "y"),
+        ("call", "z"),
+    ];
+    let (st, _, kept) = run("Maths", &full).await;
+    assert_eq!(st, 0);
+    for v in [
+        "\"detail\": \"x\"",
+        "\"next_step\": \"y\"",
+        "\"call\": \"z\"",
+    ] {
+        assert!(kept.contains(v), "a shown input is kept: {kept}");
+    }
+    assert_eq!(
+        run("Maths", &[("reason", "site_closed"), ("call", "z")]).await,
+        no("form.field_hidden call"),
+        "FORM INPUT REFUSE: a hidden input was taken"
+    );
+}

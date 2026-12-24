@@ -8230,3 +8230,98 @@ fn a_command_without_a_state_is_a_modules_on_a_blueprint_without_a_lifecycle() {
         "command stamp: on a blueprint with a lifecycle, a command gives `from` and `to`",
     );
 }
+
+/// Form rules on a command's inputs (ADR 033): what a load refuses, besides what it refuses on a field.
+#[test]
+fn form_rules_of_a_command_are_checked_at_load() {
+    const OCCURRENCE: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const LABEL: &str = "        label: input.occurrence.cancel.detail\n";
+    let load = |rule: &str, detail: &str| {
+        let from = format!("        required_when: \"inputs.reason == 'other'\"\n{LABEL}");
+        let to = format!("{detail}{LABEL}    form_rules:\n      - {{ id: a, {rule} }}\n");
+        tutoring_with(OCCURRENCE, &from, &to)
+    };
+    let on = |cel: &str| format!("fields: [detail], visible: \"{cel}\"");
+    load(
+        &on("inputs.reason == 'other' && record.status == 'planned'"),
+        "",
+    )
+    .expect("a good rule loads");
+    for (rule, detail, needle) in [
+        (on("inputs.nothing == 'x'"), "", "nothing"),
+        (on("inputs == null"), "", "reads inputs whole"),
+        (
+            on("inputs.reason == 'weather'"),
+            "",
+            "weather is not a value of reason",
+        ),
+        (on("inputs.detail == 'x'"), "", "depends on itself"),
+        (on("record.status == 'x'"), "", "x is not a value of status"),
+        (
+            "fields: [other], required: \"true\"".into(),
+            "",
+            "no input of the command",
+        ),
+        (
+            "fields: [detail], read_only: \"true\"".into(),
+            "",
+            "one of visible, required",
+        ),
+        (on("true") + ", read_only: \"true\"", "", "never read-only"),
+        (on("true") + ", when_hidden: keep", "", "nothing is stored"),
+        (on("true"), "        required: true\n", "say it in a rule"),
+        (
+            on("true") + ", applies_when: { platform: mobile }",
+            "",
+            "the client's word",
+        ),
+    ] {
+        let e = load(&rule, detail).expect_err(&format!("FORM INPUT LOAD: no refusal: {needle}"));
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+    // An internal field decides no input: the form would tell what it holds.
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
+    // A rule stands instead of the input's own condition.
+    const SAID: &str = ", required_when: \"inputs.reason == 'other'\"";
+    let person = "\nrelations:\n  person: { entity: individual, on: provider_id }\n";
+    for (path, at, cel, ok, needle) in [
+        (
+            SECTION,
+            "  send_back:\n",
+            "record.summary == null",
+            "record.occurrence_id != null",
+            "reads internal field summary",
+        ),
+        (
+            PAIR,
+            "  end_pair:\n",
+            "related.person.notes == null",
+            "related.person.status == 'active'",
+            "reads internal field person.notes",
+        ),
+    ] {
+        let load = |cel: &str| {
+            let rule = format!("{at}    form_rules:\n      - {{ id: a, {} }}\n", on(cel));
+            tutoring_with_all(&[
+                (SECTION, SAID, ""),
+                (
+                    PAIR,
+                    "        required_when: \"inputs.end_kind == 'other'\"\n",
+                    "",
+                ),
+                (path, at, &rule),
+                (PAIR, "\nrelations:\n", person),
+            ])
+        };
+        load(ok).expect("no internal field");
+        let e = load(cel).expect_err(&format!("FORM INPUT LOAD: no refusal: {needle}"));
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
