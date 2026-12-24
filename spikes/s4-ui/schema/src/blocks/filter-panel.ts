@@ -23,7 +23,7 @@ export const FILTER_PANEL_TEXT_OPS = ['contains', 'eq'] as const;
 export const FILTER_PANEL_MAX_FIELDS = 20;
 
 /** A relative span as a preset button: a fixed span, or a counted one (`last_days` / `next_days` with `n`). */
-const Preset = z.union([z.enum(['today', 'this_week', 'this_month']), z.object({ span: z.enum(['last_days', 'next_days']), n: z.number().int().min(1).max(366) }).strict()]);
+const Preset = z.union([z.enum(['today', 'this_week', 'this_month', 'this_term', 'this_school_year']), z.object({ span: z.enum(['last_days', 'next_days']), n: z.number().int().min(1).max(366) }).strict()]);
 
 const FilterPanelField = z
   .object({

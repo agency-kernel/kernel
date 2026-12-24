@@ -133,6 +133,8 @@ filter.op.contains: contains
 filter.span.today: Today
 filter.span.this_week: This week
 filter.span.this_month: This month
+filter.span.this_term: This term
+filter.span.this_school_year: This school year
 filter.span.last_days: Last days
 filter.span.next_days: Next days
 view.title: Saved views

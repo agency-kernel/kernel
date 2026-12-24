@@ -110,6 +110,10 @@ impl Kernel {
             targets: m.targets.clone(),
             messaging: messaging::Declarations::from_manifest(m),
             modules: modules::Modules::from_manifest(m),
+            calendar: m
+                .blueprints
+                .iter()
+                .find_map(|b| Some((b.table.clone(), b.calendar.clone()?))),
             automations: automations::Declarations::from_manifest(m),
             metrics: m
                 .metrics

@@ -803,7 +803,7 @@ async fn meta(
         "list": {
             "search": b.list.search, "filter": b.list.filter, "sort": b.list.sort, "default_sort": b.list.default_sort,
             // The kernel's own operator table (docs/filters.md), so clients never re-derive it.
-            "operators": s.kernel.filter_operators(&b.table)?, "spans": kernel::filter::SPANS,
+            "operators": s.kernel.filter_operators(&b.table)?, "spans": s.kernel.filter_spans(),
             // What a measure may sum, average or take the median of (ADR 025).
             "measure": b.list.measure.iter().map(|m| match m {
                 manifest::MeasureField::Field(n) => json!({ "name": n, "label": b.field(n).map(|f| label(&f.label)) }),

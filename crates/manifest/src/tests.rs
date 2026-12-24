@@ -2093,6 +2093,28 @@ fn a_fields_roles_are_checked_at_load() {
     }
 }
 
+/// The agency's calendar names date fields, a unit and known spans, in one blueprint of the pack.
+#[test]
+fn a_calendar_is_checked_at_load() {
+    const PERIOD: &str = "packs/tutoring/blueprints/period.yaml";
+    const CAL: &str = "calendar:\n  from: starts_on\n";
+    let misfit = "calendar: a span or a field does not fit";
+    for (from, to) in [
+        (CAL, "calendar:\n  from: name\n"),
+        ("  unit: org_unit_id\n", "  unit: name\n"),
+        ("spans: { this_term:", "spans: { this_moon:"),
+        ("this_term: { kind: term }", "this_term: { target: term }"),
+    ] {
+        refused(PERIOD, from, to, misfit);
+    }
+    refused(
+        "packs/tutoring/blueprints/availability.yaml",
+        "\nfields:\n",
+        "\ncalendar: { from: valid_from, to: valid_until, unit: site_id, spans: {} }\nfields:\n",
+        "calendar: another blueprint has one",
+    );
+}
+
 /// A create cascade reads a span set, fits both records and names no internal field: the made records would show it.
 #[test]
 fn a_create_cascade_is_checked_at_load() {

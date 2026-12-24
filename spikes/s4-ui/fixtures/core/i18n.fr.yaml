@@ -132,6 +132,8 @@ filter.op.contains: contient
 filter.span.today: Aujourd'hui
 filter.span.this_week: Cette semaine
 filter.span.this_month: Ce mois-ci
+filter.span.this_term: Ce trimestre
+filter.span.this_school_year: Cette année scolaire
 filter.span.last_days: Derniers jours
 filter.span.next_days: Prochains jours
 view.title: Vues enregistrées

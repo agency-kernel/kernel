@@ -1356,6 +1356,15 @@ fn blueprint(
         }
     }
 
+    if let Some(c) = &b.calendar {
+        c.check(b).map_err(|e| err(f, e))?;
+        if m.blueprints
+            .iter()
+            .any(|x| x.calendar.is_some() && x.entity != b.entity)
+        {
+            return Err(err(f, "calendar: another blueprint has one".to_string()));
+        }
+    }
     for (n, key) in b.access.iter().flat_map(|a| &a.set_by) {
         let command = |c: &CommandDecl| c.fields.contains(n) || c.set.contains_key(n);
         if b.field(n).is_none()

@@ -3,6 +3,39 @@
 use super::*;
 use chrono::{Datelike, NaiveDate};
 
+/// The spans of a relative filter that an agency's own calendar gives.
+pub const CALENDAR_SPANS: [&str; 2] = ["this_term", "this_school_year"];
+
+/// `calendar:` of the one blueprint whose records are the agency's calendar (its school years and terms). Each span
+/// is the record that holds today among those matching its conditions: a relative filter covers that record's days.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarDecl {
+    /// Date fields: the first and the last day of a record.
+    pub from: String,
+    pub to: String,
+    /// The org unit a record is for: the one highest in the tree speaks for the agency.
+    pub unit: String,
+    /// Span ([`CALENDAR_SPANS`]) to the text fields and values its records have.
+    pub spans: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl CalendarDecl {
+    pub fn check(&self, b: &Blueprint) -> Result<(), String> {
+        let is = |f: &str, ty| b.field(f).is_some_and(|f| f.ty == ty);
+        let text = |f: &String| is(f, FieldType::Text);
+        let ok = is(&self.from, FieldType::Date)
+            && is(&self.to, FieldType::Date)
+            && is(&self.unit, FieldType::Uuid)
+            && self
+                .spans
+                .iter()
+                .all(|(s, w)| CALENDAR_SPANS.contains(&s.as_str()) && w.keys().all(text));
+        ok.then_some(())
+            .ok_or_else(|| "calendar: a span or a field does not fit".to_string())
+    }
+}
+
 /// One part of the year, from the month and day `starts` to `ends` (both included, `MM-DD`), possibly over new year.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -42,6 +42,7 @@ fn calendar(zone: &str, now: chrono::DateTime<Utc>) -> Calendar {
         now,
         zone: zone.parse().unwrap(),
         week_start: Weekday::Mon,
+        spans: Default::default(),
     }
 }
 

@@ -1494,3 +1494,91 @@ async fn only_the_named_roles_set_a_target() {
     y["target"] = json!(7);
     w.create("coord_a", y).await;
 }
+
+/// "This term" and "this school year" are the agency's own: the period of its calendar that holds today, the one of
+/// the highest unit first, both its days included; with none, nothing matches.
+#[tokio::test]
+async fn a_relative_span_follows_the_agencys_calendar() {
+    let Some(w) = world().await else { return };
+    // the agencies keep the default `tenant.time_zone`, UTC
+    let today = SystemClock.now(w.tenant).date_naive();
+    let day = |n: i64| (today + chrono::TimeDelta::days(n)).to_string();
+    let (_, units) = w.call("GET", "/v1/records/org_unit", "other", None).await;
+    let theirs: Uuid = units["items"][0]["id"].as_str().unwrap().parse().unwrap();
+    for (who, unit) in [("manager", w.net), ("other", theirs)] {
+        for (name, n) in [("before", -11), ("first", -10), ("last", 10), ("after", 11)] {
+            let h = w.holiday(unit, name, "A", &day(n), &day(n));
+            w.create(who, h).await;
+        }
+    }
+    let within = async |who: &str, span: &str| -> Vec<String> {
+        let f = json!({ "and": [
+            { "field": "kind", "op": "eq", "value": "holiday" },
+            { "field": "starts_on", "op": "relative", "span": span },
+        ]});
+        let path = format!("/v1/records/period?sort=starts_on&filter={}", enc(f));
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let items = j["items"].as_array().unwrap();
+        items
+            .iter()
+            .map(|r| r["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let term = |unit: Uuid, code: &str, a: i64, z: i64| {
+        let mut t = w.year(unit, code, &day(a), &day(z));
+        t["kind"] = json!("term");
+        t
+    };
+    // no term holds today
+    assert!(within("manager", "this_term").await.is_empty());
+    w.create("manager", term(w.net, "past", -40, -1)).await;
+    assert!(within("manager", "this_term").await.is_empty());
+    // a site's own term, then the network's: the network speaks for the agency
+    w.create("manager", term(w.site_a, "site", -11, 11)).await;
+    assert_eq!(within("tutor", "this_term").await.len(), 4);
+    let net = w.create("manager", term(w.net, "net", -10, 10)).await;
+    assert_eq!(
+        within("tutor", "this_term").await,
+        ["first", "last"],
+        "the highest unit's term is not the agency's"
+    );
+    // another agency has its own, and none of ours
+    assert!(
+        within("other", "this_term").await.is_empty(),
+        "another agency's term is read"
+    );
+    w.create("other", term(theirs, "net", -11, 0)).await;
+    assert_eq!(within("other", "this_term").await, ["before", "first"]);
+    // a term is no school year
+    assert!(within("manager", "this_school_year").await.is_empty());
+    // an archived term is out of the calendar
+    let path = format!("/v1/records/period/{net}/archive");
+    let (_, cur) = w
+        .call("GET", &format!("/v1/records/period/{net}"), "manager", None)
+        .await;
+    let body = json!({ "version": cur["version"] });
+    let (st, j) = w.call("POST", &path, "manager", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        within("tutor", "this_term").await.len(),
+        4,
+        "an archived term is still the agency's"
+    );
+    let (_, meta) = w.call("GET", "/v1/meta/period", "tutor", None).await;
+    let spans = meta["list"]["spans"].as_array().unwrap();
+    assert!(spans.contains(&json!("this_term")) && spans.contains(&json!("this_school_year")));
+}
+
+/// A typed filter, percent-encoded for the query string.
+fn enc(j: J) -> String {
+    let mut out = String::new();
+    for b in j.to_string().bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}

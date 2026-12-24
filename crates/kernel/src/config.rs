@@ -29,6 +29,8 @@ pub(crate) struct ConfigSource {
     pub(crate) messaging: messaging::Declarations,
     /// The pack's modules (gap 4): which are on is the `modules.enabled` value.
     pub(crate) modules: modules::Modules,
+    /// The agency's calendar: the table of its records, and how its spans read them.
+    pub(crate) calendar: Option<(String, manifest::CalendarDecl)>,
     pub(crate) automations: automations::Declarations,
     /// The pack's measures (`metrics.yaml`), each with its entity's table.
     pub(crate) metrics: Vec<(String, manifest::MetricDecl)>,
