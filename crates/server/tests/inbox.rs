@@ -326,6 +326,11 @@ async fn a_person_reads_and_marks_their_own_messages_only() {
     assert_eq!(mine[0]["template"], CANCELLED);
     assert_eq!(mine[0]["entity"], "occurrence");
     assert_eq!(mine[0]["record_id"], json!(s1));
+    // k-timezone-badge part C: the session's start reads the agency's wall time and zone, as the channels send it
+    assert_eq!(
+        mine[0]["params"]["starts_at"], "2026-12-08 16:00 (UTC)",
+        "an inbox message's instant reads the agency's wall time"
+    );
     assert_eq!(mine[0]["read"], json!(false));
     let theirs = w.inbox(child, false).await;
     assert_eq!(theirs.len(), 1, "{theirs:?}");

@@ -1,7 +1,11 @@
-//! Pure rules of the dispatcher: quiet hours (retry backoff is in `crate::lease`). Their parameters come from declared config keys
-//! (`messaging.quiet_hours_*`), never from literals here.
+//! Pure rules of the dispatcher: quiet hours (retry backoff is in `crate::lease`) and the wall times of a message's
+//! instants. Their parameters come from declared config keys (`messaging.quiet_hours_*`, `tenant.time_zone`), never
+//! from literals here.
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, NaiveTime, TimeDelta, TimeZone, Utc};
 use chrono_tz::Tz;
+use manifest::FieldType;
 
 /// `HH:MM`.
 pub(crate) fn parse_hhmm(s: &str) -> Option<NaiveTime> {
@@ -44,9 +48,74 @@ pub(crate) fn quiet_until(
     None
 }
 
+/// A message's params with each instant the step declares (`timestamp`) as the agency's wall time and its zone's
+/// name (`2026-12-01 17:00 (Europe/Paris)`, k-timezone-badge part C), never the stored UTC value: a person reads the
+/// agency's time and knows which it is. A value that is not an instant, and every other param, is left as it is.
+pub(crate) fn local_times(
+    params: serde_json::Value,
+    payload: &BTreeMap<String, FieldType>,
+    tz: Tz,
+) -> serde_json::Value {
+    let serde_json::Value::Object(mut m) = params else {
+        return params;
+    };
+    for (name, ty) in payload {
+        if *ty != FieldType::Timestamp {
+            continue;
+        }
+        let Some(at) = m
+            .get(name)
+            .and_then(|v| v.as_str())
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        else {
+            continue;
+        };
+        let wall = at.with_timezone(&tz).format("%Y-%m-%d %H:%M");
+        m.insert(
+            name.clone(),
+            serde_json::Value::String(format!("{wall} ({})", tz.name())),
+        );
+    }
+    serde_json::Value::Object(m)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_instant_reads_the_agency_wall_time_and_its_zone() {
+        let paris: Tz = "Europe/Paris".parse().unwrap();
+        let payload = BTreeMap::from([
+            ("starts_at".to_string(), FieldType::Timestamp),
+            ("title".to_string(), FieldType::Text),
+        ]);
+        let p = serde_json::json!({ "starts_at": "2027-01-12T15:00:00Z", "title": "2027-01-12T15:00:00Z", "extra": 1 });
+        assert_eq!(
+            local_times(p, &payload, paris),
+            serde_json::json!({ "starts_at": "2027-01-12 16:00 (Europe/Paris)", "title": "2027-01-12T15:00:00Z", "extra": 1 }),
+            "only the declared instants are rewritten"
+        );
+        // the summer-time change: 29 March 2027 is on summer time in Paris, two hours ahead of UTC
+        let p = serde_json::json!({ "starts_at": "2027-03-29T15:00:00Z" });
+        assert_eq!(
+            local_times(p, &payload, paris)["starts_at"],
+            "2027-03-29 17:00 (Europe/Paris)"
+        );
+        // another day in the agency's zone
+        let p = serde_json::json!({ "starts_at": "2027-01-12T23:30:00Z" });
+        assert_eq!(
+            local_times(p, &payload, paris)["starts_at"],
+            "2027-01-13 00:30 (Europe/Paris)"
+        );
+        // not an instant, or not there: left as it is
+        let p = serde_json::json!({ "starts_at": "soon" });
+        assert_eq!(local_times(p.clone(), &payload, paris), p);
+        assert_eq!(
+            local_times(serde_json::json!({}), &payload, paris),
+            serde_json::json!({})
+        );
+    }
 
     fn at(s: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)

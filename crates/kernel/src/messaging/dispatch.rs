@@ -32,7 +32,7 @@ use kernel_api::{
 };
 use uuid::Uuid;
 
-use super::policy::{parse_hhmm, quiet_until};
+use super::policy::{local_times, parse_hhmm, quiet_until};
 use super::recipients::{Request, Resolved};
 use super::{DELIVERIES, StepDecl};
 use crate::db::Param;
@@ -208,6 +208,8 @@ struct Round {
     /// `messaging.app_url` when it can carry a link.
     app_url: Option<String>,
     quiet: Option<(chrono::NaiveTime, chrono::NaiveTime, Tz)>,
+    /// The agency's zone (`tenant.time_zone`): a message's instants are written in it (local_times).
+    zone: Tz,
     quiet_channels: Vec<String>,
     rate: i64,
     max_attempts: i64,
@@ -371,6 +373,7 @@ impl Dispatcher {
             inbox: text_list(&k.k_setting(&ctx, INBOX_CHANNELS).await?),
             app_url: super::links::base(&settings::text(k, &ctx, super::links::APP_URL).await?),
             quiet: start.zip(end).map(|(s, e)| (s, e, tz)),
+            zone: tz,
             quiet_channels: text_list(&k.k_setting(&ctx, QUIET_CHANNELS).await?),
             rate: settings::int(k, &ctx, RATE_PER_HOUR).await?,
             max_attempts: settings::int(k, &ctx, MAX_ATTEMPTS).await?,
@@ -437,6 +440,7 @@ impl Dispatcher {
             viewers_only,
             link,
             names,
+            payload,
             ..
         }) = decl.steps.get(&(flow.clone(), step.clone()))
         else {
@@ -562,7 +566,7 @@ impl Dispatcher {
                 audience,
                 locale,
                 record: RecordId(c.uuid("record_id")),
-                params,
+                params: local_times(params, payload, r.zone),
                 idempotency_key: c.key(tenant),
                 environment: r.env,
             },
