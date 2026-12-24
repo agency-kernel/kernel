@@ -598,7 +598,7 @@ impl Kernel {
             fields.insert(f.to_string(), Value::Text(to.clone()));
         }
         // Form rules (ADR 033), on the record as the command leaves it.
-        self.form_rules(s, ctx, t, Some(&cur), &caller, &mut fields)
+        self.fill_and_rule(s, ctx, t, Some(&cur), &caller, &mut fields)
             .await?
             .map_or(Ok(()), Err)?;
         command::check_locks(

@@ -472,7 +472,7 @@ impl Kernel {
         // the row as inserted, so it tells nothing to a caller who may not see that field.
         let masked = !crate::masks::create_touches(t, &fields).is_empty();
         let mut form = self
-            .form_rules(s, ctx, t, None, &given, &mut fields)
+            .fill_and_rule(s, ctx, t, None, &given, &mut fields)
             .await?;
         if !masked {
             form.take().map_or(Ok(()), Err)?;
@@ -674,11 +674,15 @@ impl Kernel {
         // They read the port's values too (no rule covers a file field), and what they clear is one of the fields
         // every check below, the write and its event see.
         let given = fields.clone();
-        self.form_rules(s, ctx, t, Some(&cur), &given, &mut fields_all)
+        self.fill_and_rule(s, ctx, t, Some(&cur), &given, &mut fields_all)
             .await?
             .map_or(Ok(()), Err)?;
         fields = fields_all.clone();
         fields.retain(|k, _| !port.contains_key(k));
+        // The server's own copies do not decide whether the caller may write (`self_update`); one that lands in a field
+        // the caller could send does.
+        let mut sent = fields_all.clone();
+        sent.retain(|k, _| !t.sources.values().any(|x| x.locked.contains(k)));
         let mut change = (None, None);
         if let Some(lc) = &t.lifecycle
             && let Some(v) = fields.get(&lc.field)
@@ -712,7 +716,7 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
-        let edit = self.update_residual(s, ctx, t, &fields_all, edit)?;
+        let edit = self.update_residual(s, ctx, t, &sent, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         self.check_set_by(s, ctx, t, Some(&cur), &fields_all)
             .await?;

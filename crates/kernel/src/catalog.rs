@@ -1647,7 +1647,7 @@ impl Catalog {
                     .filter_map(|f| {
                         let entity = f.single_ref().or(f.ref_list())?;
                         let tb = m.blueprints.iter().find(|x| x.entity == entity)?;
-                        let s = crate::sources::Source::of(f, tb, table_of(entity)?)?;
+                        let s = crate::sources::Source::of(b, f, tb, table_of(entity)?)?;
                         Some((intern(&f.name), s))
                     })
                     .collect(),

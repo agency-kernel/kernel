@@ -89,6 +89,13 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
      `field.not_creatable` or `field.not_updatable`. A `to` field a client may write is editable: a value sent wins,
      and the server fills it only when the write changes the source and leaves it out. `/v1/meta` says which.
    - Clearing the source clears locked copies; an editable copy keeps its value unless the write sends one.
+   - A choice the form rules (ADR 033) clear counts as cleared from the start: none of what it would have brought is
+     written or meets a `required`. A choice copied from the parent (`create.copy`) brings its copies too, and is
+     refused where the writer may not see the chosen record.
+   - A copy that lands in a field the caller could send counts as sent by them (`self_update`); a locked one is the
+     server's.
+   - A choice's copies count as written when the kernel decides, from the names alone, which hidden fields a write
+     reads: a rule that runs for a copy answers `field.hidden` as it does for a field sent (ADR 004).
    - Filled values pass the same field rules as sent ones (length, options, format) before anything is written; a
      refusal names the `to` field.
    - Checked at load: types fit; a `to` field is a plain nullable value of the same blueprint (not a reference, the
