@@ -1049,6 +1049,9 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
+            "automation.session_missed_pupil/v1.tell",
+            "automation.session_missed_tutor/v1.tell",
+            "automation.session_missed_both/v1.tell",
             "automation.session_planned/v1.tell",
         ]
     );
@@ -2273,7 +2276,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 11);
+    assert_eq!(m.live_automations().len(), 14);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -4581,6 +4584,25 @@ fn names_in_a_step_are_checked_at_load() {
         let needle = format!("names title: {label} is no label of occurrence that names a person");
         refused(AUTO, GIVES, &with, &needle);
     }
+    for (line, needle) in [
+        (
+            "title: help.link",
+            "title is in settings and in payload or names",
+        ),
+        (
+            "who: help.link",
+            "settings who is no text variable of template",
+        ),
+    ] {
+        let with = format!("{GIVES}\n          settings: {{ {line} }}");
+        refused(AUTO, GIVES, &with, needle);
+    }
+    refused(
+        AUTO,
+        "settings: { help_link: help.link }",
+        "settings: { help_link: messaging.app_url }",
+        "messaging.app_url is no text setting with a format",
+    );
     let who = |with: &str, needle: &str| {
         refused("packs/tutoring/messaging.yaml", WHO, with, needle);
     };

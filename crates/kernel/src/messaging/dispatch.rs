@@ -442,6 +442,7 @@ impl Dispatcher {
             link,
             names,
             payload,
+            settings,
             ..
         }) = decl.steps.get(&(flow.clone(), step.clone()))
         else {
@@ -573,6 +574,17 @@ impl Dispatcher {
             let to = (tenant, reached);
             k.put_names_for(to, of, names, locale.as_deref(), &mut params)
                 .await?;
+        }
+        if !settings.is_empty() {
+            let tx = k.begin(tenant, false).await?;
+            let put = k.put_settings(&tx, tenant, settings, &mut params).await;
+            if let Some(key) = Kernel::end(tx, put).await? {
+                return Ok(Err(Hold::Dead(
+                    Reason::new("messaging.setting_empty")
+                        .with("key", key)
+                        .with("template", template),
+                )));
+            }
         }
         Ok(Ok(Prepared {
             msg: Message {

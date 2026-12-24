@@ -67,6 +67,8 @@ pub(crate) struct StepDecl {
     pub link: Option<manifest::AppLink>,
     /// The people its text names, by the label of its record that holds each.
     pub names: names::Names,
+    /// The agency's settings its text shows, by variable.
+    pub settings: BTreeMap<String, String>,
 }
 
 /// The pack's messaging declarations, compiled once per manifest.
@@ -115,6 +117,7 @@ impl Declarations {
                             .and_then(|r| recipient_sets::source(m, s.blueprint, r)),
                         link: s.notify.link.clone(),
                         names: s.notify.names.clone(),
+                        settings: s.notify.settings.clone(),
                         viewers_only: m.automations.automations.iter().any(|a| a.flow() == s.flow),
                     },
                 )

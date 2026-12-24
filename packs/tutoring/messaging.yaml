@@ -61,3 +61,15 @@ templates:
     variables: { pupil_name: text, tutor_name: text, starts_at: time, ends_at: time }
     variants:
       - { id: default, text: message.occurrence.scheduled }
+  - key: message.occurrence.missed_beneficiary
+    variables: { pupil_name: text, starts_at: time, help_link: text }
+    variants:
+      - { id: default, text: message.occurrence.missed_beneficiary }
+  - key: message.occurrence.missed_provider
+    variables: { pupil_name: text, starts_at: time, help_link: text }
+    variants:
+      - { id: default, text: message.occurrence.missed_provider }
+  - key: message.occurrence.missed_both
+    variables: { pupil_name: text, tutor_name: text, starts_at: time, help_link: text }
+    variants:
+      - { id: default, text: message.occurrence.missed_both }

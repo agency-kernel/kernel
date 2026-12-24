@@ -31,7 +31,7 @@ const REFRESH_SECONDS: ConfigKey = ConfigKey("messaging.inbox_refresh_seconds");
 const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 
 /// One message as its owner reads it: the template key and its parameters (the step's payload as the outbox stored
-/// it when the message was queued, not re-read for the reader, but for its link and people's names, made now; the client renders the template in the reader's
+/// it when the message was queued, not re-read for the reader, but for its link, people's names and the agency's settings, made now; the client renders the template in the reader's
 /// language), the record it is about, when it was sent and when its owner marked it read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboxItem {
@@ -160,9 +160,14 @@ impl Kernel {
         };
         let mut locale = None;
         for i in items {
-            let Some(step) = decl.steps.get(&i.step).filter(|d| !d.names.is_empty()) else {
+            let Some(step) = decl.steps.get(&i.step) else {
                 continue;
             };
+            self.put_settings(&s.tx, ctx.tenant, &step.settings, &mut i.params)
+                .await?;
+            if step.names.is_empty() {
+                continue;
+            }
             if locale.is_none() {
                 let src = decl.locale.as_ref();
                 let own = self.party_locale(&s.tx, ctx.tenant, src, ctx.actor.0);

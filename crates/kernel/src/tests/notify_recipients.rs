@@ -635,7 +635,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             let entity = auto.trigger.entity();
             let to = n.to.as_deref().unwrap_or_default();
             let (id, mut people) = match (entity, to) {
-                ("occurrence", "") if auto.id == "session_planned" => {
+                ("occurrence", "") if auto.id.starts_with("session_") => {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
                 ("occurrence", "beneficiary_id") => (s.id, vec![s.beneficiary]),

@@ -43,6 +43,7 @@ mod residual_render;
 mod role_children;
 mod role_scope;
 mod row_flags;
+mod session_messages;
 mod settings;
 mod shown_names;
 mod signup;

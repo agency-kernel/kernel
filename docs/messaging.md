@@ -124,6 +124,10 @@ record names; `read: kernel`: every reader). Otherwise, and for someone with no
 record, the text says the pack's `unknown` word in the reader's language. Names are read when the message is sent and
 again when the inbox shows it, never stored with the delivery, so a correction, an erasure or a lost right is followed.
 
+`settings: { help_link: help.link }` puts a setting of the agency in the text, read at the same two moments. The setting is
+a `text` key with a `format`. While it is empty the message is dead with `messaging.setting_empty`: it is
+never sent with a gap. `help.link` is the agency's help page, the one its apps show (ADR 030).
+
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
 

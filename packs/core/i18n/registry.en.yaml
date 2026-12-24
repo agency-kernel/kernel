@@ -115,7 +115,7 @@ registry.help.occurrence.overrun_grace_minutes: "How long after the end a sessio
 registry.help.occurrence.participations_read_max: "The most participations read for one session."
 registry.help.occurrence.related_read_max: "The most related records read for one rule of a session."
 registry.help.period.list_max: "The most periods one period list returns."
-registry.help.help.link: "The page people open from Help in the app. It must start with https://. Leave it empty to show no link."
+registry.help.help.link: "The page people open from Help in the app. It must start with https://. Leave it empty to show no link; messages that give it are then not sent."
 registry.help.help.phone: "The number people can call from Help in the app. Leave it empty to show no number."
 registry.help.legacy.source_name: "The name kept with each old id you enter from now on, such as the software the records came from. Old ids already entered keep theirs."
 registry.help.period.target_roles: "The roles that may set or change the target of a school year or a term."
