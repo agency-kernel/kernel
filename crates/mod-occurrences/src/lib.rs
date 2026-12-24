@@ -6,6 +6,7 @@
 //! occurrences, the `VideoRooms` capability. It never sees other tenants' data, SQL, or a connection; the kernel
 //! adds the tenant predicate and the caller's access filter to every call and checks every state change against
 //! the blueprint's lifecycle. State names, rules and offsets come from the blueprint and declared config.
+pub mod board;
 pub mod checks;
 pub mod derived;
 pub mod groups;

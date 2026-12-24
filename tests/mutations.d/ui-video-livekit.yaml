@@ -151,3 +151,80 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "MORE ATTEMPTS THAN THE REGISTRY ALLOWS"
+  # Row k-call-whiteboard, the page (rule kcw-3: docs/lessons.d/kvid-k-call-whiteboard-page.md): the page shows only
+  # the server's board, reads it when it opens and whenever a message from the call cannot be shown as it is.
+  - id: kcw-page-shows-strokes-the-server-takes
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "if (!points.every((p) => Number.isInteger(p) && p >= 0 && p <= SIDE)) return null;"
+    replace: "if (!points.every((p) => Number.isInteger(p))) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "A STROKE THE SERVER WOULD REFUSE IS SHOWN"
+  - id: kcw-page-missed-stroke-read-again
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "if (s && m.n === have + 1) return"
+    replace: "if (s && m.n > have) return"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "A PAGE THAT MISSED A STROKE STAYS BEHIND"
+  - id: kcw-page-never-guesses-the-drawer
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "    case 'drawer':\n      // who may draw changed: whether this person may is the server's answer, never the page's guess\n      return { kind: 'read' };"
+    replace: "    case 'drawer':\n      return { kind: 'show', board: { ...shown, drawer: m.drawer, mayDraw: true } };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "THE PAGE GUESSES WHO MAY DRAW"
+  - id: kcw-page-sends-points-on-the-board
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "const clamp = (v: number) => Math.max(0, Math.min(SIDE, Math.round(v)));"
+    replace: "const clamp = (v: number) => Math.round(v);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "A POINT OFF THE BOARD IS SENT"
+  - id: kcw-page-reads-the-board-when-it-opens
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    read();\n    const timer = setInterval(read, BOARD_POLL_MS);"
+    replace: "    const timer = setInterval(read, BOARD_POLL_MS);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "third joining late"
+    fails_with: "THE BOARD IS NOT READ WHEN THE CALL OPENS"
+  # Every board shown drops the reads asked before it: a late read never brings back a replaced board (rev8 #108).
+  - id: kcw-page-late-read-dropped
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    asked.current++;\n    shown.current = b;"
+    replace: "    shown.current = b;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "answered after it"
+    fails_with: "A LATE READ BRINGS BACK AN OLD BOARD"
+  # The line under way keeps every move, however fast they come (kcw-5).
+  - id: kcw-page-line-keeps-every-move
+    rule: kcw-5
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    line.current.push(point(e));\n    drew((n) => n + 1);\n  };\n  const up"
+    replace: "    line.current = [line.current[0], point(e)];\n    drew((n) => n + 1);\n  };\n  const up"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "slow computer"
+    fails_with: "THE LINE LOSES ITS POINTS"
+  # ... and ends where the pointer was let go.
+  - id: kcw-page-line-ends-where-let-go
+    rule: kcw-5
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    l.push(point(e));\n    line.current = null;"
+    replace: "    line.current = null;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "slow computer"
+    fails_with: "THE LINE LOSES ITS END"
+  - id: kcw-page-draws-only-when-let
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    if (!drawing) return;\n    stopNativeDrag(e);"
+    replace: "    stopNativeDrag(e);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "not let draw"
+    fails_with: "A PUPIL NOT LET DRAW SENDS A STROKE"

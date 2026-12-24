@@ -111,3 +111,127 @@ mutations:
     run: cargo test -p server --all-features --test video_livekit
     fails_with: "STAFF PASS OUTLIVES THE WINDOW"
     needs: [db]
+  # Row k-call-whiteboard (rules kcw-1, kcw-2: docs/lessons.d/kvid-k-call-whiteboard.md).
+  # Inside the window only those who may join read the board; anyone else answers as an unknown session.
+  - id: kcw-board-under-join-rules
+    rule: kcw-1
+    file: crates/mod-occurrences/src/board.rs
+    search: "Err(PortError::NotFound) => self.after_call(ctx, occurrence, drawers).await,"
+    replace: "Err(PortError::NotFound) => Ok(self.shown(self.stored(ctx, occurrence).await?.as_ref(), drawers, ctx.actor.0, false, false)),"
+    run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
+    fails_with: "A SESSION ONE MAY NOT JOIN HAS A BOARD"
+    needs: [db]
+  # A kept board, after the call, is read under the reader's own view of the session.
+  - id: kcw-kept-board-own-view
+    rule: kcw-1
+    file: crates/mod-occurrences/src/board.rs
+    search: "let o = self.records.get(&own, ENTITY, occurrence).await?;"
+    replace: "let o = self.records.get(&flow(ctx), ENTITY, occurrence).await?;"
+    run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
+    fails_with: "A KEPT BOARD IS READ BY SOMEONE WHO DOES NOT SEE THE SESSION"
+    needs: [db]
+  # A pupil draws only once the animator lets them.
+  - id: kcw-pupil-draws-when-let
+    rule: kcw-1
+    file: crates/mod-occurrences/src/board.rs
+    search: "Drawers::AnimatorAndOne => drawer == Some(me),"
+    replace: "Drawers::AnimatorAndOne => true,"
+    run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
+    fails_with: "A PUPIL MAY DRAW UNASKED"
+    needs: [db]
+  # Only the animator clears and chooses who draws.
+  - id: kcw-animator-runs-the-board
+    rule: kcw-1
+    file: crates/mod-occurrences/src/board.rs
+    search: "Change::Clear | Change::Allow(_) if !seat.animator => {"
+    replace: "Change::Clear | Change::Allow(_) if false => {"
+    run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
+    fails_with: "A PUPIL CLEARS THE BOARD"
+    needs: [db]
+  # The person let draw takes part in the session.
+  - id: kcw-let-a-participant-only
+    rule: kcw-1
+    file: crates/mod-occurrences/src/board.rs
+    search: "Change::Allow(Some(p)) if !seat.participants.contains(p) => {"
+    replace: "Change::Allow(Some(p)) if p.is_nil() => {"
+    run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
+    fails_with: "SOMEONE OUTSIDE THE SESSION IS LET DRAW"
+    needs: [db]
+  # Nobody is let draw when the agency has everyone draw (or only the animator).
+  - id: kcw-letting-only-with-one
+    rule: kcw-1
+    file: crates/mod-occurrences/src/board.rs
+    search: "Change::Allow(_) if drawers != Drawers::AnimatorAndOne => {"
+    replace: "Change::Allow(_) if false => {"
+    run: cargo test -p server --all-features --test planning_server board_for_everyone_not_kept_and_bounded
+    fails_with: "ONE IS LET DRAW WHEN EVERYONE DRAWS"
+    needs: [db]
+  # A stroke lies on the board's square.
+  - id: kcw-stroke-on-the-board
+    rule: kcw-2
+    file: crates/mod-occurrences/src/board.rs
+    search: "&& points.iter().all(|p| (0..=SIDE).contains(p))"
+    replace: "&& points.iter().all(|p| *p >= 0)"
+    run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
+    fails_with: "A STROKE OFF THE BOARD IS DRAWN"
+    needs: [db]
+  # A board holds at most `video.board.max_strokes` strokes.
+  - id: kcw-board-bounded
+    rule: kcw-2
+    file: crates/mod-occurrences/src/board.rs
+    search: "if all.len() as i64 >= max_strokes {"
+    replace: "if all.len() as i64 >= max_strokes * 100 {"
+    run: cargo test -p server --all-features --test planning_server board_for_everyone_not_kept_and_bounded
+    fails_with: "A FULL BOARD TAKES ANOTHER STROKE"
+    needs: [db]
+  # A board not kept is gone after the call.
+  - id: kcw-not-kept-emptied
+    rule: kcw-2
+    file: crates/mod-occurrences/src/board.rs
+    search: "if self.settings.setting(ctx, KEEP).await?.as_bool() != Some(true) {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test planning_server board_for_everyone_not_kept_and_bounded
+    fails_with: "A BOARD NOT KEPT IS READ AFTER THE CALL"
+    needs: [db]
+  # A board switched off is unknown.
+  - id: kcw-board-off
+    rule: kcw-2
+    file: crates/mod-occurrences/src/board.rs
+    search: "if self.settings.setting(ctx, ENABLED).await?.as_bool() != Some(true) {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test planning_server board_for_everyone_not_kept_and_bounded
+    fails_with: "A BOARD SWITCHED OFF IS READ"
+    needs: [db]
+  # The call's tokens cannot send to the room: only the server tells the call, after the checks.
+  - id: kcw-token-sends-no-data
+    rule: kcw-1
+    file: crates/adapter-video/src/livekit.rs
+    search: "can_publish_data: Some(false),"
+    replace: "can_publish_data: Some(true),"
+    run: cargo test -p server --all-features --test board_relay
+    fails_with: "A PAGE SENDS TO THE CALL PAST THE BOARD'S CHECKS"
+    needs: [db]
+  # A refused change tells the call nothing.
+  - id: kcw-refused-change-untold
+    rule: kcw-1
+    file: crates/server/src/board.rs
+    search: "        .change_board(c, o, no_room, &who, ch.clone())\n        .await?;"
+    replace: "        .change_board(c, o, no_room, &who, ch.clone())\n        .await;\n    let room = video::configured();\n    if let (Err(_), video::Video::LiveKit(lk)) = (&done, room) { let _ = lk.send_data(c, &format!(\"livekit:{}_{}\", c.tenant.0.simple(), o.0.simple()), TOPIC, b\"{}\").await; }\n    let done = done?;"
+    run: cargo test -p server --all-features --test board_relay
+    fails_with: "A REFUSED STROKE IS TOLD TO THE CALL"
+    needs: [db]
+  # Data goes to a room of the caller's tenant only, with a token for that room only.
+  - id: kcw-data-own-room
+    rule: kcw-1
+    file: crates/adapter-video/src/livekit.rs
+    search: "let room = Self::own_room(ctx, link.strip_prefix(LINK_PREFIX).unwrap_or_default())"
+    replace: "let room = Some(link.strip_prefix(LINK_PREFIX).unwrap_or_default())"
+    run: cargo test -p adapter-video --test livekit data_goes_to_one_room
+    fails_with: "DATA SENT TO ANOTHER TENANT'S ROOM"
+  - id: kcw-data-token-one-room
+    rule: kcw-1
+    file: crates/adapter-video/src/livekit.rs
+    search: "..VideoGrant::default()"
+    replace: "room_create: true, ..VideoGrant::default()"
+    run: cargo test -p adapter-video --test livekit data_goes_to_one_room
+    fails_with: "DATA TOKEN GRANTS MORE THAN ITS ROOM"

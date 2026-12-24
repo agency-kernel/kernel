@@ -14,6 +14,7 @@ import { CallRef, RouteRef } from '../refs.ts';
  * run (`127.0.0.1`, `localhost`: the demo machine's fake join page, plain http allowed there only). */
 export const VIDEO_HOST = /^(?:127\.0\.0\.1|localhost|(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+)$/;
 const FIELD = /^[a-z][a-z0-9_]*$/;
+const BoardCall = z.object({ call: CallRef }).strict();
 
 export const VideoCallProps = z
   .object({
@@ -39,6 +40,20 @@ export const VideoCallProps = z
       )
       .min(1)
       .max(10),
+    /** The session's shared whiteboard in the call (row k-call-whiteboard): the routes that read it and change it, with
+     * their path placeholders from `args`. Who draws, clears and chooses who draws is the server's check; a role that
+     * may not make one of these calls gets no board. Without it, the call has no board. Each route is named as `call`
+     * (the document carries the routes it names so). */
+    board: z
+      .object({
+        read: BoardCall,
+        stroke: BoardCall,
+        clear: BoardCall,
+        drawer: BoardCall,
+        args: Args.optional(),
+      })
+      .strict()
+      .optional(),
     /** Where the report prompt after hanging up leads (the session's report page). */
     after_call: z.object({ route: RouteRef, args: Args.optional(), label: Label }).strict().optional(),
   })

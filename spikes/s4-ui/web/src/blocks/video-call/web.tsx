@@ -11,6 +11,7 @@ import { evalArgs } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { deviceResult, HEARD_LEVEL, levelOf, liveRoom, roomLink, START, step, type DeviceResult, type LiveRoom } from './logic.ts';
 import { callShell } from './shell.ts';
+import type { BoardApi, CallAnswer } from './board-view.tsx';
 import './styles.css';
 
 export function VideoCall({ node, ctx }: NodeProps) {
@@ -34,7 +35,7 @@ function CallPage({ node, ctx }: NodeProps) {
     wasMine.current = mine;
   }, [mine]);
   useEffect(() => {
-    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, renew: room.renew, key, home: window.location.hash, s: ctx.s });
+    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, renew: room.renew, board: boardApi(p, ctx), key, home: window.location.hash, s: ctx.s });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.phase, room?.live?.token, key]);
   const link = room && room.link;
@@ -108,6 +109,23 @@ function CallPlace() {
     return () => callShell.setSlot(null);
   }, []);
   return <div className="vc-place" ref={ref} data-call-place />;
+}
+
+/** The session's board routes (the block's `board` calls, row k-call-whiteboard), or undefined: no board, or a call
+ * the document does not carry (the compiler drops a board whose calls the principal may not make). */
+function boardApi(p: any, ctx: RenderCtx): BoardApi | undefined {
+  const b = p.board;
+  const api = ctx.api as Partial<RecordsApi>;
+  const decls = ctx.doc.calls ?? {};
+  if (!b || typeof api.call !== 'function' || ![b.read, b.stroke, b.clear, b.drawer].every((c) => decls[c?.call])) return undefined;
+  const args = evalArgs(b.args, ctx.scope);
+  const call = (id: string, body: Record<string, unknown>) => api.call!(id, decls[id], args, body) as Promise<CallAnswer>;
+  return {
+    read: () => call(b.read.call, {}),
+    stroke: (st) => call(b.stroke.call, st),
+    clear: () => call(b.clear.call, {}),
+    drawer: (party) => call(b.drawer.call, { party_id: party }),
+  };
 }
 
 /** The room to join: a link to open or a LiveKit room to join in the page; undefined while the join route has not

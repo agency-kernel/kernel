@@ -62,6 +62,9 @@ entity Occurrence {
 entity OccurrenceRoom {
   tenant: Tenant,
 };
+entity OccurrenceBoard {
+  tenant: Tenant,
+};
 entity Participation {
   party: User,
   provider?: User,
@@ -244,6 +247,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Membership,
     NotificationSetting,
     Occurrence,
+    OccurrenceBoard,
     OccurrenceRoom,
     OptionList,
     OptionValue,

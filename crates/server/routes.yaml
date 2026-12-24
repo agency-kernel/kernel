@@ -58,6 +58,28 @@ routes:
   - { method: GET, path: "/v1/occurrences/{id}", action: view, entity: occurrence, kind: detail }
   # G11: the room link of one session, for a participant inside its join window only (anything else: not found)
   - { method: GET, path: "/v1/occurrences/{id}/join", action: view, entity: occurrence, kind: detail }
+  # Row k-call-whiteboard: a session's shared whiteboard (crates/server/src/board.rs). Read and drawn on under the join
+  # rules inside the window (anything else: not found); who draws, clears and chooses who draws is the module's check.
+  - { method: GET, path: "/v1/occurrences/{id}/board", action: view, entity: occurrence, kind: detail }
+  - method: POST
+    path: "/v1/occurrences/{id}/board/strokes"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { color: 0, width: 0, points: [0, 0, 10, 10] }
+    input:
+      - { name: color, type: int, required: true }
+      - { name: width, type: int, required: true }
+      - { name: points, type: list, items: int, required: true }
+  - { method: POST, path: "/v1/occurrences/{id}/board/clear", action: view, entity: occurrence, kind: write, probe_body: {} }
+  - method: POST
+    path: "/v1/occurrences/{id}/board/drawer"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { party_id: "00000000-0000-7000-8000-000000000001" }
+    input:
+      - { name: party_id, type: ref }
   - method: POST
     path: "/v1/occurrences/{id}/edit"
     action: edit
