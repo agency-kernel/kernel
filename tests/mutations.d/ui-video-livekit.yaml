@@ -151,3 +151,283 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "MORE ATTEMPTS THAN THE REGISTRY ALLOWS"
+  # Row k-call-whiteboard, the page (rule kcw-3: docs/lessons.d/kvid-k-call-whiteboard-page.md): the page shows only
+  # the server's board, reads it when it opens and whenever a message from the call cannot be shown as it is.
+  - id: kcw-page-shows-strokes-the-server-takes
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "if (!points.every((p) => Number.isInteger(p) && p >= 0 && p <= SIDE)) return null;"
+    replace: "if (!points.every((p) => Number.isInteger(p))) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "A STROKE THE SERVER WOULD REFUSE IS SHOWN"
+  - id: kcw-page-missed-stroke-read-again
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "if (s && m.n === have + 1) return"
+    replace: "if (s && m.n > have) return"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "A PAGE THAT MISSED A STROKE STAYS BEHIND"
+  - id: kcw-page-never-guesses-the-drawer
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "    case 'drawer':\n      // who may draw changed: whether this person may is the server's answer, never the page's guess\n      return { kind: 'read' };"
+    replace: "    case 'drawer':\n      return { kind: 'show', board: { ...shown, drawer: m.drawer, mayDraw: true } };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "THE PAGE GUESSES WHO MAY DRAW"
+  - id: kcw-page-sends-points-on-the-board
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board.ts
+    search: "const clamp = (v: number) => Math.max(0, Math.min(SIDE, Math.round(v)));"
+    replace: "const clamp = (v: number) => Math.round(v);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-board.test.ts
+    fails_with: "A POINT OFF THE BOARD IS SENT"
+  - id: kcw-page-reads-the-board-when-it-opens
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    read();\n    const timer = setInterval(read, BOARD_POLL_MS);"
+    replace: "    const timer = setInterval(read, BOARD_POLL_MS);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "third joining late"
+    fails_with: "THE BOARD IS NOT READ WHEN THE CALL OPENS"
+  # Every board shown drops the reads asked before it: a late read never brings back a replaced board (rev8 #108).
+  - id: kcw-page-late-read-dropped
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    asked.current++;\n    shown.current = b;"
+    replace: "    shown.current = b;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "answered after it"
+    fails_with: "A LATE READ BRINGS BACK AN OLD BOARD"
+  # The line under way keeps every move, however fast they come (kcw-5).
+  - id: kcw-page-line-keeps-every-move
+    rule: kcw-5
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    line.current.push(point(e));\n    drew((n) => n + 1);\n  };\n  const up"
+    replace: "    line.current = [line.current[0], point(e)];\n    drew((n) => n + 1);\n  };\n  const up"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "slow computer"
+    fails_with: "THE LINE LOSES ITS POINTS"
+  # ... and ends where the pointer was let go.
+  - id: kcw-page-line-ends-where-let-go
+    rule: kcw-5
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    l.push(point(e));\n    line.current = null;"
+    replace: "    line.current = null;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "slow computer"
+    fails_with: "THE LINE LOSES ITS END"
+  - id: kcw-page-draws-only-when-let
+    rule: kcw-3
+    file: spikes/s4-ui/web/src/blocks/video-call/board-view.tsx
+    search: "    if (!drawing) return;\n    stopNativeDrag(e);"
+    replace: "    stopNativeDrag(e);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-board -g "not let draw"
+    fails_with: "A PUPIL NOT LET DRAW SENDS A STROKE"
+  # Row k-call-controls, page side (rule kcc-2: docs/lessons.d/kvid-k-call-controls-page.md).
+  - id: kcc-page-only-named-controls
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/controls.tsx
+    search: "  const has = (c: Control) => controls.includes(c);"
+    replace: "  const has = (_c: Control) => true;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "only those"
+    fails_with: "A CAMERA CHOICE NOT GIVEN IS SHOWN"
+  - id: kcc-page-hands-from-server-only
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        if (from) return;\n        if (topic === 'board')"
+    replace: "        if (topic === 'board')"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "raised hand goes"
+    fails_with: "A PERSON CHANGES THE HANDS PAST THE SERVER"
+  - id: kcc-page-late-arrival-sees-hands
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    hands: handList(hands_version, hands) ?? { hands: [], version: 0 },"
+    replace: "    hands: { hands: [], version: 0 },"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "raised hand goes"
+    fails_with: "A LATE ARRIVAL DOES NOT SEE THE RAISED HAND"
+  - id: kcc-page-animator-lowers-only
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/controls.tsx
+    search: "{animator && hand && hands.includes(p.id) && ("
+    replace: "{hand && hands.includes(p.id) && ("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "lowers no one"
+    fails_with: "A PUPIL MAY LOWER ANOTHER’S HAND"
+  - id: kcc-page-device-switched
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "const ok = deviceId ? await r.switchActiveDevice(kind, deviceId)"
+    replace: "const ok = deviceId ? true"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "fake devices"
+    fails_with: "THE MICROPHONE IS NOT CHANGED"
+  - id: kcc-page-noise-asked-again
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "if (track && v.noiseReduction !== was.noiseReduction) await"
+    replace: "if (track && false) await"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "fake devices"
+    fails_with: "NOISE REDUCTION OFF DOES NOT ASK THE MICROPHONE AGAIN"
+  - id: kcc-page-louder-gain
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        await track.setProcessor(louder());"
+    replace: "        void louder;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "fake devices"
+    fails_with: "THE MICROPHONE IS NOT MADE LOUDER"
+  - id: kcc-page-known-controls-only
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    controls: strings(controls, isControl),"
+    replace: "    controls: strings(controls) as Control[],"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "A CONTROL THE ANSWER DID NOT GIVE IS SHOWN"
+  - id: kcc-page-late-hands-dropped
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "  return next.version >= shown.version ? next : shown;"
+    replace: "  return next;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "A LATE LIST OF HANDS REPLACES A NEWER ONE"
+  - id: kcc-page-late-hands-dropped-in-call
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "setHandList((shown) => newerHands(shown, next))"
+    replace: "setHandList(() => next)"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "arrives after a newer list"
+    fails_with: "A LATE LIST OF HANDS BRINGS BACK AN OLDER ONE"
+  - id: kcc-page-contended-hand-asked-again
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/controls.tsx
+    search: "r.errors[0]?.code === 'write.contended' && tries < HAND_TRIES"
+    replace: "r.errors[0]?.code === 'write.contended' && tries < 1"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "asked again"
+    fails_with: "A HAND REFUSED AT A BUSY MOMENT IS NOT ASKED AGAIN"
+  # Review rev8 #116: the device kept through voice changes and rejoins, the usual one again, a failed change.
+  - id: kcc-page-noise-keeps-device
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "const micOptions = () => ({ ...captureOf(want.current.voice), ...exactly(want.current.devices.audioinput) });"
+    replace: "const micOptions = () => ({ ...captureOf(want.current.voice) });"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "voice settings"
+    fails_with: "NOISE REDUCTION UNDOES THE MICROPHONE CHOICE"
+  - id: kcc-page-usual-device-kept-on
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "const ok = deviceId ? await r.switchActiveDevice(kind, deviceId) : (await usual(), true);"
+    replace: "const ok = await r.switchActiveDevice(kind, deviceId);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "usual device again"
+    fails_with: "THE USUAL ONE CUTS THE MICROPHONE OFF"
+  - id: kcc-page-failed-device-back
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        await Promise.resolve(restartOn(r, kind)).catch(() => undefined);\n"
+    replace: "        void restartOn;\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "usual device again"
+    fails_with: "A FAILED DEVICE CHANGE LEAVES NO MICROPHONE"
+  - id: kcc-page-failed-device-told
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/controls.tsx
+    search: "setRefused(ok ? null : s('video.devices.failed'"
+    replace: "setRefused(ok || true ? null : s('video.devices.failed'"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "usual device again"
+    fails_with: "A FAILED DEVICE CHANGE SAYS NOTHING"
+  - id: kcc-page-rejoin-hands
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        if (live) takeHands(rm.hands);"
+    replace: "        void rm.hands;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "after a lost line"
+    fails_with: "A REJOIN SHOWS THE HANDS FROM BEFORE THE LOST LINE"
+  - id: kcc-page-rejoin-louder
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "return t && !t.getProcessor?.() ? applyLouder(r, lkRef.current, true) : undefined;"
+    replace: "return t ? undefined : undefined;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "after a lost line"
+    fails_with: "THE LOUDER MICROPHONE IS LOST WITH THE LINE"
+  - id: kcc-page-rejoin-device
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "    void enable(r, 'audioinput', next)\n"
+    replace: "    void r.localParticipant.setMicrophoneEnabled(next, captureOf(want.current.voice))\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "after a lost line"
+    fails_with: "A REJOIN GOES BACK TO THE USUAL MICROPHONE"
+  - id: kcc-page-rejoin-device-listed
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "          devices={devices}"
+    replace: "          devices={NO_DEVICES}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "after a lost line"
+    fails_with: "A REJOIN SHOWS THE USUAL MICROPHONE IN THE LIST"
+  - id: kcc-page-hands-without-panel
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/controls.tsx
+    search: "{!has('people') && hands.length > 0 && ("
+    replace: "{false && hands.length > 0 && ("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "people panel, raised hands"
+    fails_with: "HANDS ARE NOT SHOWN WITHOUT THE PEOPLE PANEL"
+  # Review rev8 #120: a device changed while the camera or microphone is off.
+  - id: kcc-page-off-device-falls-back
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "          await trackOf(r, kind)?.setDeviceId('default');\n"
+    replace: "          void 'default';\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "busy device chosen while off"
+    fails_with: "A BUSY CAMERA CHOSEN WHILE OFF CANNOT BE TURNED ON"
+  - id: kcc-page-off-device-told
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      setNotice('video.devices.usual');"
+    replace: "      setNotice(null);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "busy device chosen while off"
+    fails_with: "A BUSY CAMERA CHOSEN WHILE OFF SAYS NOTHING"
+  - id: kcc-page-off-usual-stays-off
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "(track.isMuted ? track.setDeviceId('default') : restartOn(r, kind))"
+    replace: "restartOn(r, kind)"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "usual device chosen while the camera is off"
+    fails_with: "THE USUAL CAMERA CHOSEN WHILE OFF STARTS THE CAMERA"
+  - id: kcc-page-off-shown-off
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      else (setCam(false), (want.current.cam = false));"
+    replace: "      else void setCam;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "cannot come on at all"
+    fails_with: "A CAMERA THAT CANNOT COME ON IS SHOWN AS ON"
+  - id: kcc-page-off-none-told
+    rule: kcc-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      setNotice('video.devices.none');"
+    replace: "      void 0;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "cannot come on at all"
+    fails_with: "A CAMERA THAT CANNOT COME ON SAYS NOTHING"

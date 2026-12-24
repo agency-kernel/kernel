@@ -86,7 +86,57 @@ export function roomLink(ok: boolean, body: unknown, field: string, hosts: reado
  * their screen (the session's animator: the token's grants decide, this only shows the button). Row k-call-reconnect:
  * how many times a lost line is joined again by itself (`attempts`, 0 to 10, 0 when the answer says nothing) and
  * when the token ends (`expiresAt`, ms since the epoch; renewed before then). */
-export type LiveRoom = { url: string; token: string; screenShare: boolean; attempts: number; expiresAt?: number };
+/** The call controls a join answer may give (row k-call-controls); the page shows only those it names. */
+export const CONTROLS = ['raise_hand', 'people', 'noise_reduction', 'devices', 'background', 'mic_boost'] as const;
+export type Control = (typeof CONTROLS)[number];
+
+export type LiveRoom = {
+  url: string;
+  token: string;
+  screenShare: boolean;
+  attempts: number;
+  expiresAt?: number;
+  /** The controls this person gets, the agency's background pictures (names) and the hands raised when they joined. */
+  controls: readonly Control[];
+  backgrounds: readonly string[];
+  hands: HandList;
+};
+
+/** The hands raised on a call, in raising order, with the version of the server's record they were read at. */
+export type HandList = { hands: readonly string[]; version: number };
+
+/** The list to show: `next` when it is at least as new as `shown`, else `shown` (an answer or message that arrives
+ * late carries an older version, and would bring back hands lowered since, or drop hands raised since). */
+export function newerHands(shown: HandList, next: HandList): HandList {
+  return next.version >= shown.version ? next : shown;
+}
+
+/** A list of hands with its version (`{hands, version}`, the version a whole number, 0 when absent), or null. */
+export function handList(v: unknown, list: unknown): HandList | null {
+  if (!Array.isArray(list)) return null;
+  return { hands: strings(list), version: typeof v === 'number' && Number.isInteger(v) ? v : 0 };
+}
+
+/** A list of strings in an answer, keeping only those `keep` accepts (anything else: none). */
+function strings<T extends string>(v: unknown, keep: (s: string) => s is T): T[];
+function strings(v: unknown): string[];
+function strings(v: unknown, keep: (s: string) => boolean = () => true): string[] {
+  return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x !== '' && keep(x)))] : [];
+}
+const isControl = (s: string): s is Control => (CONTROLS as readonly string[]).includes(s);
+
+/** The hands raised now, from the call's `hands` message (`{"t":"hands","hands":[...],"version":n}`), or null for
+ * anything else. */
+export function handsOf(bytes: Uint8Array | string): HandList | null {
+  let m: unknown;
+  try {
+    m = JSON.parse(typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+  if (!m || typeof m !== 'object' || (m as Record<string, unknown>).t !== 'hands') return null;
+  return handList((m as Record<string, unknown>).version, (m as Record<string, unknown>).hands);
+}
 
 /** The most attempts a page makes, whatever the answer says (the registry's max). */
 export const MAX_ATTEMPTS = 10;
@@ -98,7 +148,7 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
   if (!ok || !body || typeof body !== 'object') return null;
   const room = (body as Record<string, unknown>).room;
   if (!room || typeof room !== 'object') return null;
-  const { service, url, token, screen_share, reconnect, expires_at } = room as Record<string, unknown>;
+  const { service, url, token, screen_share, reconnect, expires_at, controls, backgrounds, hands, hands_version } = room as Record<string, unknown>;
   if (service !== 'livekit' || typeof url !== 'string' || typeof token !== 'string' || token === '') return null;
   let u: URL;
   try {
@@ -118,6 +168,9 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
     screenShare: screen_share === true,
     attempts,
     ...(Number.isFinite(end) ? { expiresAt: end } : {}),
+    controls: strings(controls, isControl),
+    backgrounds: strings(backgrounds),
+    hands: handList(hands_version, hands) ?? { hands: [], version: 0 },
   };
 }
 

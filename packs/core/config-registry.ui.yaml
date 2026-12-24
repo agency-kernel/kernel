@@ -34,6 +34,18 @@ keys:
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes }
   video.reconnect_attempts: { group: sessions, order: 35, risk: low, help: registry.help.video.reconnect_attempts }
   video.staff_pass_minutes: { group: sessions, order: 36, risk: low, help: registry.help.video.staff_pass_minutes }
+  video.controls.raise_hand: { group: sessions, order: 44, risk: low, help: registry.help.video.controls.raise_hand }
+  video.controls.people: { group: sessions, order: 45, risk: low, help: registry.help.video.controls.people }
+  video.controls.noise_reduction: { group: sessions, order: 46, risk: low, help: registry.help.video.controls.noise_reduction }
+  video.controls.devices: { group: sessions, order: 47, risk: low, help: registry.help.video.controls.devices }
+  video.controls.background: { group: sessions, order: 48, risk: low, help: registry.help.video.controls.background }
+  video.controls.mic_boost: { group: sessions, order: 49, risk: low, help: registry.help.video.controls.mic_boost }
+  video.backgrounds: { group: sessions, order: 51, risk: low, help: registry.help.video.backgrounds }
+  video.board.enabled: { group: sessions, order: 37, risk: low, help: registry.help.video.board.enabled }
+  video.board.drawers: { group: sessions, order: 38, risk: medium, help: registry.help.video.board.drawers }
+  video.board.keep: { group: sessions, order: 39, risk: medium, help: registry.help.video.board.keep }
+  video.board.max_strokes: { group: sessions, order: 42, risk: low, help: registry.help.video.board.max_strokes }
+  video.board.max_points: { group: sessions, order: 43, risk: low, help: registry.help.video.board.max_points }
   series.max_occurrences: { group: sessions, order: 40, risk: medium, help: registry.help.series.max_occurrences }
   series.monthly_short_month: { group: sessions, order: 50, risk: low, help: registry.help.series.monthly_short_month }
   series.closed_day_policy: { group: sessions, order: 60, risk: medium, help: registry.help.series.closed_day_policy }

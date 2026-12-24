@@ -51,7 +51,7 @@ function fakeRoom(answers: boolean[] = []) {
   return { connect, tokens, conns, last: () => conns[conns.length - 1] };
 }
 
-const ROOM: LiveRoom = { url: 'wss://lk.example.test', token: 't0', screenShare: false, attempts: 3 };
+const ROOM: LiveRoom = { url: 'wss://lk.example.test', token: 't0', screenShare: false, attempts: 3, controls: [], backgrounds: [], hands: { hands: [], version: 0 } };
 
 /** `extend`: each renewal's token ends this much later than the one before (0: the same end, the window's close). */
 function line(room: LiveRoom, answers?: boolean[], renewOk = true, extend = 0) {

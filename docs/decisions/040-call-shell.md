@@ -34,10 +34,17 @@ going on where the device allows, before anything more is built on the call page
 5. **Sound in the background where the device allows.** The room's media stay in the tab; a desktop browser keeps
    playing them in a background tab. A phone browser may pause a background tab: no service worker, no other window
    and no trick to keep it alive. The native apps are their own row.
+6. **The board goes with the call** (row k-call-whiteboard). When the call page's block names the session's board
+   routes, the shell carries them and the dock shows the board under the call at full size (hidden in the small
+   window), so a page change keeps it too. The board is read from the server when it opens (a late arrival sees the
+   whole board) and again when the room's `board` message cannot be shown as it is, and every few seconds in case one
+   was lost. Only the server sends to the room (the call's tokens cannot); the page shows only the server's answers.
+   Another person's camera is named "Person N", the name the animator lets someone draw by (the provider gets no names).
 
 ## Consequences
 
-- Nothing on the server changes: the join route, the token and its grants (ADR on video, kvl-1 to kvl-8) are as before.
+- Nothing on the server changes for the shell: the join route, the token and its grants (ADR on video, kvl-1 to kvl-8)
+  are as before, except that the call's tokens no longer send data to the room (row k-call-whiteboard, server side).
 - A page that is not the call page never joins a call; it only shows the one under way.
 - One call per tab: two calls at once would need two rooms and two sets of devices, and nobody asked for it.
 - Tested in the browser: three page changes keep the same mounted room and its one connection; back to the call (a

@@ -6572,3 +6572,577 @@ async fn whoever_takes_part_in_a_session_sees_it() {
     }
     w.done().await;
 }
+
+/// Row k-call-whiteboard: a session's board (`/v1/occurrences/{id}/board`) is read under the join rules inside the
+/// window and answers as an unknown session to anyone else (a guardian of another child, staff of another site), and
+/// before the window. The animator (the provider) draws, clears and chooses who else draws; the pupil draws only once
+/// let, and the person let must take part in the session; a stroke off the square, of an odd length or of an unknown
+/// colour is refused. With the pack's defaults the board is kept after the call for whoever sees the session; the
+/// second agency (`board_for_everyone_not_kept_and_bounded`) sets other values.
+#[tokio::test]
+async fn board_drawn_by_the_animator_and_the_one_they_let() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, _) = w.people(w.site_a).await;
+    let family = |site: Uuid| {
+        let w = &w;
+        async move {
+            let f = w
+                .ok(
+                    "POST",
+                    "/test/scenarios/family_with_child",
+                    Some(json!({ "site": site })),
+                )
+                .await;
+            (uuid(&f["parent"]), uuid(&f["child"]))
+        }
+    };
+    let (parent, child) = family(w.site_a).await;
+    let (other_parent, other_child) = family(w.site_a).await;
+    let coord_b = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(coord_b),
+        w.site_b,
+        "coordinator",
+        &[w.site_b],
+    )
+    .await;
+    let body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-01T16:00:00Z",
+        "2027-03-01T17:00:00Z",
+    );
+    let tutorial = uuid(&w.occ_ok(body).await["id"]);
+    board_room(&w, tutorial).await;
+    let get = |who: Uuid| {
+        let w = &w;
+        let t = tok(who);
+        let p = format!("/v1/occurrences/{tutorial}/board");
+        async move { w.req("GET", &p, &t, None).await }
+    };
+    let post = |who: Uuid, what: &str, body: J| {
+        let w = &w;
+        let t = tok(who);
+        let p = format!("/v1/occurrences/{tutorial}/board/{what}");
+        async move { w.req("POST", &p, &t, Some(body)).await }
+    };
+    let line = json!({ "color": 1, "width": 2, "points": [0, 0, 5000, 5000, 10000, 10000] });
+    let at = |t: &'static str| {
+        let w = &w;
+        async move { w.ok("POST", "/test/clock", Some(json!({ "set": t }))).await }
+    };
+    let unknown = w
+        .req(
+            "GET",
+            &format!("/v1/occurrences/{}/board", Uuid::now_v7()),
+            &tok(ta),
+            None,
+        )
+        .await;
+    assert_eq!(
+        unknown.0,
+        StatusCode::NOT_FOUND,
+        "A SESSION ONE MAY NOT JOIN HAS A BOARD: {unknown:?}"
+    );
+
+    at("2027-03-01T15:49:00Z").await;
+    assert_eq!(
+        get(ta).await,
+        unknown,
+        "THE BOARD IS READ BEFORE THE WINDOW"
+    );
+    assert_eq!(
+        post(ta, "strokes", line.clone()).await,
+        unknown,
+        "THE BOARD IS DRAWN ON BEFORE THE WINDOW"
+    );
+
+    at("2027-03-01T15:50:00Z").await;
+    let (st, j) = get(ta).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (&j["strokes"], &j["animator"], &j["may_draw"], &j["drawers"]),
+        (
+            &json!([]),
+            &json!(true),
+            &json!(true),
+            &json!("animator_and_one")
+        ),
+        "THE ANIMATOR DOES NOT RUN THE BOARD: {j}"
+    );
+    let (st, j) = get(child).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (&j["animator"], &j["may_draw"]),
+        (&json!(false), &json!(false)),
+        "A PUPIL MAY DRAW UNASKED: {j}"
+    );
+    for (who, what) in [
+        (other_parent, "A GUARDIAN OF ANOTHER CHILD"),
+        (coord_b, "STAFF OF ANOTHER SITE"),
+    ] {
+        assert_eq!(get(who).await, unknown, "{what} READS THE BOARD");
+        assert_eq!(
+            post(who, "strokes", line.clone()).await,
+            unknown,
+            "{what} DRAWS ON THE BOARD"
+        );
+    }
+    let refused = |r: (StatusCode, J)| (r.0, r.1["code"].as_str().map(str::to_string));
+    let not_allowed = (StatusCode::FORBIDDEN, Some("board.not_allowed".to_string()));
+    assert_eq!(
+        refused(post(child, "strokes", line.clone()).await),
+        not_allowed,
+        "A PUPIL DRAWS UNASKED"
+    );
+    assert_eq!(
+        refused(post(child, "clear", json!({})).await),
+        not_allowed,
+        "A PUPIL CLEARS THE BOARD"
+    );
+    assert_eq!(
+        refused(post(child, "drawer", json!({ "party_id": child })).await),
+        not_allowed,
+        "A PUPIL LETS THEMSELF DRAW"
+    );
+    assert_eq!(
+        refused(post(ta, "drawer", json!({ "party_id": other_child })).await),
+        (
+            StatusCode::CONFLICT,
+            Some("presence.not_a_participant".to_string())
+        ),
+        "SOMEONE OUTSIDE THE SESSION IS LET DRAW"
+    );
+    let (st, j) = post(ta, "strokes", line.clone()).await;
+    assert_eq!(st, StatusCode::OK, "THE ANIMATOR DOES NOT DRAW: {j}");
+    let (st, j) = post(ta, "drawer", json!({ "party_id": child })).await;
+    assert_eq!((st, &j["drawer"]), (StatusCode::OK, &json!(child)), "{j}");
+    let (st, j) = post(child, "strokes", line.clone()).await;
+    assert_eq!(st, StatusCode::OK, "THE PUPIL LET DRAW DOES NOT: {j}");
+    assert_eq!(
+        j["strokes"]
+            .as_array()
+            .map(|a| a.iter().map(|s| s["by"].clone()).collect::<Vec<_>>()),
+        Some(vec![json!(ta), json!(child)]),
+        "{j}"
+    );
+    assert_eq!(
+        refused(post(parent, "strokes", line.clone()).await),
+        not_allowed,
+        "SOMEONE NOT LET DRAWS BESIDE THE ONE LET"
+    );
+    for (bad, what) in [
+        (
+            json!({ "color": 1, "width": 2, "points": [0, 0, 10] }),
+            "AN ODD STROKE",
+        ),
+        (
+            json!({ "color": 1, "width": 2, "points": [0, 0, 10001, 0] }),
+            "A STROKE OFF THE BOARD",
+        ),
+        (
+            json!({ "color": 8, "width": 2, "points": [0, 0, 10, 10] }),
+            "AN UNKNOWN COLOUR",
+        ),
+    ] {
+        assert_eq!(
+            refused(post(child, "strokes", bad).await),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("board.stroke_invalid".to_string())
+            ),
+            "{what} IS DRAWN"
+        );
+    }
+    let (st, _) = post(ta, "drawer", json!({ "party_id": null })).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        refused(post(child, "strokes", line.clone()).await),
+        not_allowed,
+        "A PUPIL NO LONGER LET STILL DRAWS"
+    );
+    let (st, j) = get(parent).await;
+    assert_eq!(
+        (st, j["strokes"].as_array().map(Vec::len)),
+        (StatusCode::OK, Some(2)),
+        "A GUARDIAN WHO JOINS DOES NOT SEE THE BOARD: {j}"
+    );
+    let (st, j) = post(ta, "clear", json!({})).await;
+    assert_eq!((st, &j["strokes"]), (StatusCode::OK, &json!([])), "{j}");
+    let (st, _) = post(ta, "strokes", line.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+
+    // After the window: kept (the pack's default), for whoever sees the session; nobody draws any more.
+    at("2027-03-01T17:16:00Z").await;
+    let (st, j) = get(ta).await;
+    assert_eq!(
+        (
+            st,
+            &j["after_call"],
+            &j["may_draw"],
+            j["strokes"].as_array().map(Vec::len)
+        ),
+        (StatusCode::OK, &json!(true), &json!(false), Some(1)),
+        "A KEPT BOARD IS NOT KEPT: {j}"
+    );
+    assert_eq!(
+        post(ta, "strokes", line.clone()).await,
+        unknown,
+        "THE BOARD IS DRAWN ON AFTER THE CALL"
+    );
+    assert_eq!(
+        get(other_parent).await,
+        unknown,
+        "A KEPT BOARD IS READ BY SOMEONE WHO DOES NOT SEE THE SESSION"
+    );
+    w.done().await;
+}
+
+/// Row k-call-controls: a hand is raised in the session's call (`/v1/occurrences/{id}/hand`) under the join rules inside
+/// the window (anyone else: an unknown session). A person raises and lowers their own hand only; the animator lowers
+/// anyone's. An agency that gives `raise_hand` to the tutor only (`video.controls.raise_hand`) refuses the pupil's.
+#[tokio::test]
+async fn hands_raised_by_the_people_the_agency_lets() {
+    for (m, pupil_raises) in [
+        (None, true),
+        (
+            Some(pack_with(&[(
+                "packs/tutoring/config.yaml",
+                "video.controls.raise_hand: [provider, beneficiary, organiser, guardian, staff]",
+                "video.controls.raise_hand: [provider]",
+            )])),
+            false,
+        ),
+    ] {
+        let w = match m {
+            None => world().await,
+            Some(m) => world_on(m).await,
+        };
+        let Some(w) = w else { return };
+        let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+        let (ta, _) = w.people(w.site_a).await;
+        let family = |site: Uuid| {
+            let w = &w;
+            async move {
+                let f = w
+                    .ok(
+                        "POST",
+                        "/test/scenarios/family_with_child",
+                        Some(json!({ "site": site })),
+                    )
+                    .await;
+                (uuid(&f["parent"]), uuid(&f["child"]))
+            }
+        };
+        let (_, child) = family(w.site_a).await;
+        let (other_parent, _) = family(w.site_a).await;
+        let body = W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            "2027-03-01T16:00:00Z",
+            "2027-03-01T17:00:00Z",
+        );
+        let tutorial = uuid(&w.occ_ok(body).await["id"]);
+        board_room(&w, tutorial).await;
+        let hand = |who: Uuid, body: J| {
+            let w = &w;
+            let t = tok(who);
+            let p = format!("/v1/occurrences/{tutorial}/hand");
+            async move { w.req("POST", &p, &t, Some(body)).await }
+        };
+        let refused = |r: (StatusCode, J)| (r.0, r.1["code"].as_str().map(str::to_string));
+        let off = (StatusCode::FORBIDDEN, Some("call.control_off".to_string()));
+        w.ok(
+            "POST",
+            "/test/clock",
+            Some(json!({ "set": "2027-03-01T15:00:00Z" })),
+        )
+        .await;
+        assert_eq!(
+            hand(ta, json!({ "up": true })).await.0,
+            StatusCode::NOT_FOUND,
+            "A HAND IS RAISED BEFORE THE WINDOW"
+        );
+        w.ok(
+            "POST",
+            "/test/clock",
+            Some(json!({ "set": "2027-03-01T16:00:00Z" })),
+        )
+        .await;
+        assert_eq!(
+            hand(other_parent, json!({ "up": true })).await.0,
+            StatusCode::NOT_FOUND,
+            "SOMEONE WHO MAY NOT JOIN RAISES A HAND"
+        );
+        let (st, j) = hand(ta, json!({ "up": true })).await;
+        assert_eq!((st, &j["hands"]), (StatusCode::OK, &json!([ta])), "{j}");
+        let first = j["version"].as_i64().expect("a version with the hands");
+        if !pupil_raises {
+            assert_eq!(
+                refused(hand(child, json!({ "up": true })).await),
+                off,
+                "A PUPIL RAISES A HAND THE AGENCY TURNED OFF FOR THEM"
+            );
+            w.done().await;
+            continue;
+        }
+        let (st, j) = hand(child, json!({ "up": true })).await;
+        assert_eq!(
+            (st, &j["hands"]),
+            (StatusCode::OK, &json!([ta, child])),
+            "A PUPIL DOES NOT RAISE A HAND: {j}"
+        );
+        // each list comes with the version it was written at, so a page drops a list older than one it has shown
+        let second = j["version"].as_i64().unwrap();
+        assert!(
+            second > first,
+            "A NEWER LIST OF HANDS HAS NO NEWER VERSION: {first} then {second}"
+        );
+        // a hand raised again (an answer lost, the page asks again) keeps its place, and nothing is written
+        let (st, j) = hand(ta, json!({ "up": true })).await;
+        assert_eq!(
+            (st, &j["hands"], j["version"].as_i64()),
+            (StatusCode::OK, &json!([ta, child]), Some(second)),
+            "A HAND RAISED AGAIN MOVES TO THE END: {j}"
+        );
+        assert_eq!(
+            refused(hand(child, json!({ "up": false, "party_id": ta })).await),
+            off,
+            "A PUPIL LOWERS ANOTHER'S HAND"
+        );
+        assert_eq!(
+            refused(hand(ta, json!({ "up": true, "party_id": child })).await),
+            off,
+            "SOMEONE RAISES ANOTHER'S HAND"
+        );
+        let (st, j) = hand(ta, json!({ "up": false, "party_id": child })).await;
+        assert_eq!(
+            (st, &j["hands"]),
+            (StatusCode::OK, &json!([ta])),
+            "THE ANIMATOR DOES NOT LOWER A PUPIL'S HAND: {j}"
+        );
+        let (st, j) = hand(ta, json!({ "up": false })).await;
+        assert_eq!((st, &j["hands"]), (StatusCode::OK, &json!([])), "{j}");
+        w.done().await;
+    }
+}
+
+/// A room for `id` with a link that is no LiveKit room (nothing is relayed): the board routes take a session with a
+/// room, like the join route.
+async fn board_room(w: &W, id: Uuid) {
+    let r: kernel_api::Record = [
+        ("id".to_string(), Value::Uuid(Uuid::now_v7())),
+        ("occurrence_id".to_string(), Value::Uuid(id)),
+        ("room_id".to_string(), Value::Text("room-board".into())),
+        (
+            "join_url".to_string(),
+            Value::Text("https://video.example.test/room-board".into()),
+        ),
+    ]
+    .into_iter()
+    .collect();
+    let flow = kernel_api::RequestCtx::system(w.tenant, kernel_api::Cause::Flow);
+    kernel_api::Records::create(w.s.kernel.as_ref(), &flow, "occurrence_rooms", r)
+        .await
+        .expect("a room opened by a video adapter");
+}
+
+/// Row k-call-whiteboard, a second agency with other settings: everyone in the call draws (so nobody is let), at most
+/// 10 strokes, and the board is not kept: after the window it answers as unknown and its strokes are gone. A third,
+/// with the board off, has none.
+#[tokio::test]
+async fn board_for_everyone_not_kept_and_bounded() {
+    let m = pack_with_config(
+        "video.board.drawers: everyone\n  video.board.keep: false\n  video.board.max_strokes: 10",
+    );
+    let Some(w) = world_on(m).await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, _) = w.people(w.site_a).await;
+    let f = w
+        .ok(
+            "POST",
+            "/test/scenarios/family_with_child",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await;
+    let child = uuid(&f["child"]);
+    let body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-01T16:00:00Z",
+        "2027-03-01T17:00:00Z",
+    );
+    let tutorial = uuid(&w.occ_ok(body).await["id"]);
+    board_room(&w, tutorial).await;
+    // an earlier session where only a hand was raised: its board has no strokes, and loses the hand after the call
+    let body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-01T14:00:00Z",
+        "2027-03-01T15:00:00Z",
+    );
+    let quiet = uuid(&w.occ_ok(body).await["id"]);
+    board_room(&w, quiet).await;
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2027-03-01T14:00:00Z" })),
+    )
+    .await;
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{quiet}/hand"),
+            &tok(child),
+            Some(json!({ "up": true })),
+        )
+        .await;
+    assert_eq!((st, &j["hands"]), (StatusCode::OK, &json!([child])), "{j}");
+    let post = |who: Uuid, what: &str, body: J| {
+        let w = &w;
+        let t = tok(who);
+        let p = format!("/v1/occurrences/{tutorial}/board/{what}");
+        async move { w.req("POST", &p, &t, Some(body)).await }
+    };
+    let line = json!({ "color": 0, "width": 0, "points": [0, 0, 10, 10] });
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2027-03-01T16:00:00Z" })),
+    )
+    .await;
+    for n in 0..10 {
+        let who = if n % 2 == 0 { ta } else { child };
+        let (st, j) = post(who, "strokes", line.clone()).await;
+        assert_eq!(st, StatusCode::OK, "EVERYONE DOES NOT DRAW ({n}): {j}");
+    }
+    let (st, j) = post(child, "strokes", line.clone()).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("board.full")),
+        "A FULL BOARD TAKES ANOTHER STROKE: {j}"
+    );
+    let (st, j) = post(ta, "drawer", json!({ "party_id": child })).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("board.not_allowed")),
+        "ONE IS LET DRAW WHEN EVERYONE DRAWS: {j}"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{tutorial}/hand"),
+            &tok(child),
+            Some(json!({ "up": true })),
+        )
+        .await;
+    assert_eq!((st, &j["hands"]), (StatusCode::OK, &json!([child])), "{j}");
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2027-03-01T17:16:00Z" })),
+    )
+    .await;
+    let (st, j) = w
+        .req(
+            "GET",
+            &format!("/v1/occurrences/{tutorial}/board"),
+            &tok(ta),
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "A BOARD NOT KEPT IS READ AFTER THE CALL: {j}"
+    );
+    let (st, _) = w
+        .req(
+            "GET",
+            &format!("/v1/occurrences/{quiet}/board"),
+            &tok(ta),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let flow = kernel_api::RequestCtx::system(w.tenant, kernel_api::Cause::Flow);
+    let kept = kernel_api::Records::list(
+        w.s.kernel.as_ref(),
+        &flow,
+        "occurrence_boards",
+        kernel_api::ListQuery::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        kept.iter()
+            .map(|b| b.get("strokes").cloned())
+            .collect::<Vec<_>>(),
+        vec![Some(Value::Json(json!([]))); 2],
+        "A BOARD NOT KEPT KEEPS ITS STROKES AFTER THE CALL"
+    );
+    let hands_on = |o: Uuid| {
+        kept.iter()
+            .find(|b| b.get("occurrence_id") == Some(&Value::Uuid(o)))
+            .and_then(|b| b.get("hands").cloned())
+    };
+    assert_eq!(
+        hands_on(tutorial),
+        Some(Value::Json(json!([]))),
+        "A BOARD NOT KEPT KEEPS WHO HAD A HAND UP AFTER THE CALL"
+    );
+    assert_eq!(
+        hands_on(quiet),
+        Some(Value::Json(json!([]))),
+        "A BOARD WITH ONLY A HAND UP KEEPS IT AFTER THE CALL"
+    );
+    w.done().await;
+
+    let off = pack_with_config("video.board.enabled: false");
+    let Some(w) = world_on(off).await else { return };
+    let (ta, _) = w.people(w.site_a).await;
+    let child = uuid(
+        &w.ok(
+            "POST",
+            "/test/scenarios/family_with_child",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await["child"],
+    );
+    let body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-01T16:00:00Z",
+        "2027-03-01T17:00:00Z",
+    );
+    let tutorial = uuid(&w.occ_ok(body).await["id"]);
+    board_room(&w, tutorial).await;
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2027-03-01T16:00:00Z" })),
+    )
+    .await;
+    let t = w.s.auth.issue(w.tenant, ActorId(ta), 3600).unwrap();
+    let (st, j) = w
+        .req(
+            "GET",
+            &format!("/v1/occurrences/{tutorial}/board"),
+            &t,
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "A BOARD SWITCHED OFF IS READ: {j}"
+    );
+    w.done().await;
+}

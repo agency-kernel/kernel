@@ -305,18 +305,14 @@ const RECONNECT_ATTEMPTS: kernel_api::ConfigKey = kernel_api::ConfigKey("video.r
 /// How long a staff member's token to a meeting they take no part in lasts (row k-video-join-who).
 const STAFF_PASS_MINUTES: kernel_api::ConfigKey = kernel_api::ConfigKey("video.staff_pass_minutes");
 
-/// G11: the room link of one session (the scheduling module's `join`): only to a person who may join it (a participant,
-/// an organiser, a guardian of its pupil, staff in scope on a meeting: row k-video-join-who), only inside its join
-/// window, always as the signed-in person themself; before the window, only its opening time. The detail never carries
-/// the link, so this is the one way to it. Anything else answers as an unknown session.
-async fn join_occurrence(
-    State(s): State<Shared>,
-    h: HeaderMap,
-    signed: Option<axum::Extension<crate::auth::SignedIn>>,
-    Path(i): Path<String>,
-) -> Result<axum::response::Response, Problem> {
-    let c = ctx(&s, &h, signed.as_deref()).await?;
-    let occurrence = id(&i)?;
+/// What the join rules take at the edge: a link of the demo join page for a test tenant's session without a room,
+/// and who the signed-in person is (their own memberships, never the person they act for). The board's routes take
+/// the same (row k-call-whiteboard).
+pub(crate) async fn joiner(
+    s: &Shared,
+    c: &kernel_api::RequestCtx,
+    occurrence: RecordId,
+) -> Result<(Option<String>, mod_occurrences::join::Joiner), Problem> {
     let no_room = match demo_join_page() {
         Some(base)
             if s.kernel
@@ -332,11 +328,27 @@ async fn join_occurrence(
         _ => None,
     };
     // who the signed-in person is (their own memberships, never the person they act for)
-    let signer = s.kernel.signer(&c).await?;
+    let signer = s.kernel.signer(c).await?;
     let who = mod_occurrences::join::Joiner {
         roles: signer.roles,
         children: signer.children,
     };
+    Ok((no_room, who))
+}
+
+/// G11: the room link of one session (the scheduling module's `join`): only to a person who may join it (a participant,
+/// an organiser, a guardian of its pupil, staff in scope on a meeting: row k-video-join-who), only inside its join
+/// window, always as the signed-in person themself; before the window, only its opening time. The detail never carries
+/// the link, so this is the one way to it. Anything else answers as an unknown session.
+async fn join_occurrence(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+) -> Result<axum::response::Response, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let occurrence = id(&i)?;
+    let (no_room, who) = joiner(&s, &c, occurrence).await?;
     let l = match s
         .derivation()?
         .join_link(&c, occurrence, no_room, &who)
@@ -374,10 +386,13 @@ async fn join_occurrence(
         // A line lost mid-call is joined again by the page, at most this many times (row k-call-reconnect); it asks
         // this route again for a new token before `expires_at`.
         let attempts = kernel_api::settings::int(s.kernel.as_ref(), &c, RECONNECT_ATTEMPTS).await?;
+        // The call controls this person gets, the agency's background pictures and the hands raised now (row
+        // k-call-controls): the page shows only these.
         json!({
             "room": {
                 "service": "livekit", "url": g.url, "token": g.token, "screen_share": l.screen_share,
                 "expires_at": rfc(g.expires_at), "reconnect": { "attempts": attempts },
+                "controls": l.controls, "backgrounds": l.backgrounds, "hands": l.hands.list, "hands_version": l.hands.version,
             },
             "closes_at": rfc(l.closes_at),
         })

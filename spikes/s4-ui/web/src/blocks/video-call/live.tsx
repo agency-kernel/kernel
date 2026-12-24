@@ -4,9 +4,15 @@
 // muted, their own microphone is never played back. A lost line is joined again by itself, the token is renewed before
 // it ends, and the same person joining from another device takes the call over (`reconnect.ts`, row k-call-reconnect). Only the animator gets "Share screen" (the join answer says so,
 // and the token alone lets them publish a screen). It is mounted by the app frame's call dock (`dock.tsx`), so a page
-// change keeps the call; only leaving and another call end it.
-import { useEffect, useRef, useState } from 'react';
-import type { LiveRoom } from './logic.ts';
+// change keeps the call; only leaving and another call end it. Row k-call-whiteboard: the session's board lies under
+// the call (`board-view.tsx`); the room's messages on the board's topic, which only the server sends (the call's tokens
+// cannot), are passed to it, and each other person's camera is named "Person N", the name the animator chooses by.
+// Row k-call-controls: the controls the join answer names (`controls.tsx`); raised hands come from the hand route's
+// answers and the server's `hands` messages, and the microphone is asked again for noise reduction or a louder voice.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CallBoard, type BoardApi } from './board-view.tsx';
+import { CallControls, captureOf, louder, NO_DEVICES, VOICE, type CallMedia, type CallPerson, type Devices, type HandApi, type Voice } from './controls.tsx';
+import { handsOf, newerHands, type HandList, type LiveRoom } from './logic.ts';
 import { createLine, goneOf, type Connection, type Gone, type Line, type LineControl } from './reconnect.ts';
 
 /** A LiveKit connection: the room, to mute and share on. */
@@ -15,12 +21,18 @@ type LkConnection = Connection & { room: any };
 export function LiveCall({
   room,
   renew,
+  board,
+  hand,
   s,
   onLeft,
 }: {
   room: LiveRoom;
   /** Asks the join route again: a new token (row k-call-reconnect). */
   renew: () => Promise<LiveRoom | null>;
+  /** The session's board routes, when the call has a board. */
+  board?: BoardApi;
+  /** The session's hand route, when the call page has one. */
+  hand?: HandApi;
   s: (key: string, fallback?: string) => string;
   onLeft: () => void;
 }) {
@@ -31,15 +43,36 @@ export function LiveCall({
   const [mic, setMic] = useState(true);
   const [cam, setCam] = useState(true);
   const [sharing, setSharing] = useState(false);
-  // what a new connection starts with: the person's last choice, not the defaults
-  const want = useRef({ mic: true, cam: true });
+  // what a new connection starts with: the person's last choice, not the defaults (the chosen camera and microphone
+  // included: '' is the browser's usual one)
+  const want = useRef({ mic: true, cam: true, voice: VOICE, devices: NO_DEVICES as Devices });
+  const [devices, setDevices] = useState<Devices>(NO_DEVICES);
+  // a message about the camera or microphone (a string key), shown by the controls
+  const [notice, setNotice] = useState<string | null>(null);
+  // the page's own audio context for the louder microphone, made on the person's click
+  const audio = useRef<AudioContext | null>(null);
+  const [voice, setVoice] = useState<Voice>(VOICE);
+  // the newest list of hands shown: an answer or message carrying an older version is dropped
+  const [hands, setHandList] = useState<HandList>(room.hands);
+  const takeHands = useCallback((next: HandList) => setHandList((shown) => newerHands(shown, next)), []);
+  const [me, setMe] = useState<string | null>(null);
+  const lkRef = useRef<any>(null);
   // one id per mounted call: a page change that remounted the room would show a new one (tests read it)
   const [mount] = useState(() => Math.random().toString(36).slice(2));
+  // the board's messages from the call, and the people in it by the number the call shows them under
+  const boardListeners = useRef(new Set<(bytes: Uint8Array) => void>());
+  const onBoardData = useCallback((fn: (bytes: Uint8Array) => void) => {
+    boardListeners.current.add(fn);
+    return () => void boardListeners.current.delete(fn);
+  }, []);
+  const numbers = useRef(new Map<string, number>());
+  const [people, setPeople] = useState<CallPerson[]>([]);
   useEffect(() => {
     let live = true;
     // one LiveKit room per connection: a rejoin starts a new one, the old one's cameras go
     const connect = async (rm: LiveRoom): Promise<LkConnection> => {
       const lk = await import('livekit-client');
+      lkRef.current = lk;
       const r = new lk.Room({ adaptiveStream: true, dynacast: true });
       let gone: (why: Gone) => void = () => undefined;
       let closing = false;
@@ -48,10 +81,45 @@ export function LiveCall({
         el.dataset.participant = who;
         el.dataset.kind = track.kind;
         if (own) el.dataset.own = 'true';
-        grid.current?.append(el);
+        if (own || track.kind !== 'video') return void grid.current?.append(el);
+        // another person's camera, under the name the board's "let draw" uses (the call has no names: only ids)
+        const tile = document.createElement('figure');
+        tile.className = 'vc-tile';
+        tile.dataset.participant = who;
+        const name = document.createElement('figcaption');
+        name.textContent = personLabel(who);
+        tile.append(el, name);
+        grid.current?.append(tile);
       };
+      const personLabel = (who: string) => {
+        if (!numbers.current.has(who)) numbers.current.set(who, numbers.current.size + 1);
+        return s('video.person', 'Person {n}').replace('{n}', String(numbers.current.get(who)));
+      };
+      const listPeople = () =>
+        setPeople(
+          [...r.remoteParticipants.values()].map((p: any) => ({
+            id: String(p.identity),
+            label: personLabel(String(p.identity)),
+            muted: p.isMicrophoneEnabled === false,
+          })),
+        );
       r.on(lk.RoomEvent.TrackSubscribed, (t: any, _p: any, who: any) => show(t, who.identity, false));
-      r.on(lk.RoomEvent.TrackUnsubscribed, (t: any) => t.detach().forEach((el: Element) => el.remove()));
+      r.on(lk.RoomEvent.TrackUnsubscribed, (t: any) =>
+        t.detach().forEach((el: Element) => (el.parentElement?.classList.contains('vc-tile') ? el.parentElement.remove() : el.remove())),
+      );
+      r.on(lk.RoomEvent.ParticipantConnected, listPeople);
+      r.on(lk.RoomEvent.ParticipantDisconnected, listPeople);
+      // a microphone turned off or on, a track come or gone: the panel shows who is muted
+      for (const ev of [lk.RoomEvent.TrackMuted, lk.RoomEvent.TrackUnmuted, lk.RoomEvent.TrackPublished, lk.RoomEvent.TrackUnpublished]) r.on(ev, listPeople);
+      // only the server's messages (no participant: the call's own tokens cannot send), on the board's topic
+      r.on(lk.RoomEvent.DataReceived, (bytes: Uint8Array, from: unknown, _kind: unknown, topic?: string) => {
+        if (from) return;
+        if (topic === 'board') boardListeners.current.forEach((fn) => fn(bytes));
+        if (topic === 'hands') {
+          const h = handsOf(bytes);
+          if (h && live) takeHands(h);
+        }
+      });
       // only the own camera: the own microphone played back would echo
       r.on(lk.RoomEvent.LocalTrackPublished, (pub: any, who: any) => pub.track?.kind === 'video' && show(pub.track, who.identity, true));
       r.on(lk.RoomEvent.LocalTrackUnpublished, (pub: any) => pub.track?.detach().forEach((el: Element) => el.remove()));
@@ -63,13 +131,20 @@ export function LiveCall({
       });
       try {
         await r.connect(rm.url, rm.token);
+        listPeople();
+        if (live) setMe(String(r.localParticipant.identity));
+        // a rejoin's join answer has the hands raised now (those raised or lowered while the line was lost included)
+        if (live) takeHands(rm.hands);
       } catch (e) {
         closing = true;
         void r.disconnect();
         throw e;
       }
-      void r.localParticipant.setMicrophoneEnabled(want.current.mic).catch(() => undefined);
-      void r.localParticipant.setCameraEnabled(want.current.cam).catch(() => undefined);
+      void enable(r, 'audioinput', want.current.mic)
+        // a new connection's microphone is a new track: louder again if it was
+        .then(() => (want.current.voice.louder ? applyLouder(r, lk, true) : undefined))
+        .catch(() => undefined);
+      void enable(r, 'videoinput', want.current.cam).catch(() => undefined);
       return {
         room: r,
         onGone: (fn) => void (gone = fn),
@@ -96,11 +171,107 @@ export function LiveCall({
       live = false;
       line.current = null;
       l.leave();
+      void audio.current?.close().catch(() => undefined);
+      audio.current = null;
     };
     // the room of one call: a new token for it (a renewal) is the line's business, never a new mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const conn = () => (line.current?.current() as LkConnection | null)?.room;
+  /** The microphone's capture settings: the voice and the chosen microphone, exactly (a preferred one is not kept by
+   * the browser when other settings change); none: the browser's usual one. */
+  const exactly = (id: string) => (id ? { deviceId: { exact: id } } : {});
+  const micOptions = () => ({ ...captureOf(want.current.voice), ...exactly(want.current.devices.audioinput) });
+  const camOptions = () => exactly(want.current.devices.videoinput);
+  /** The microphone or camera turned on or off: on the chosen device, else the usual one (said: the chosen one could
+   * not be used), else it stays off and the page says so (review rev8 #120: a busy device chosen while off). */
+  const enable = async (r: any, kind: keyof Devices, on: boolean) => {
+    const turn = () =>
+      kind === 'audioinput' ? r.localParticipant.setMicrophoneEnabled(on, micOptions()) : r.localParticipant.setCameraEnabled(on, camOptions());
+    try {
+      await turn();
+      return;
+    } catch (e) {
+      if (!on) throw e;
+      setNotice('video.devices.usual');
+      if (want.current.devices[kind]) {
+        want.current.devices = { ...want.current.devices, [kind]: '' };
+        setDevices(want.current.devices);
+        try {
+          // a muted track keeps the device it was asked for: the usual one, so that turning it on asks for that
+          await trackOf(r, kind)?.setDeviceId('default');
+          await turn();
+          return;
+        } catch {
+          // the usual one fails too: below
+        }
+      }
+      // nothing to turn on: the page says off, as it is
+      setNotice('video.devices.none');
+      if (kind === 'audioinput') (setMic(false), (want.current.mic = false));
+      else (setCam(false), (want.current.cam = false));
+      throw e;
+    }
+  };
+  /** The microphone or camera track of the connection, if there is one. */
+  const trackOf = (r: any, kind: keyof Devices) =>
+    r.localParticipant.getTrackPublication(kind === 'audioinput' ? lkRef.current.Track.Source.Microphone : lkRef.current.Track.Source.Camera)?.track;
+  /** The track asked again on the device `want` names ('' : the usual one), with the microphone's voice settings. */
+  const restartOn = (r: any, kind: keyof Devices) => trackOf(r, kind)?.restartTrack(kind === 'audioinput' ? micOptions() : camOptions());
+  const media: CallMedia = {
+    switchDevice: async (kind, deviceId) => {
+      const before = want.current.devices;
+      want.current.devices = { ...before, [kind]: deviceId };
+      const r = conn();
+      // no track yet (the camera is off, the line is lost): the next one is made on this device
+      if (!r || !lkRef.current || !trackOf(r, kind)) {
+        setDevices(want.current.devices);
+        return true;
+      }
+      setNotice(null);
+      const track = trackOf(r, kind);
+      try {
+        // the usual one again: the track asked without a device (LiveKit's switch asks for the exact id given); while
+        // off (muted), only noted for the next "on", so the camera and its light stay off (review rev8 #120)
+        const usual = () => (track.isMuted ? track.setDeviceId('default') : restartOn(r, kind));
+        const ok = deviceId ? await r.switchActiveDevice(kind, deviceId) : (await usual(), true);
+        if (ok === false) throw new Error('device not taken');
+        setDevices(want.current.devices);
+        return true;
+      } catch {
+        // busy, gone or refused: back to the device before (LiveKit stopped the old track already)
+        want.current.devices = before;
+        await Promise.resolve(restartOn(r, kind)).catch(() => undefined);
+        setDevices(before);
+        return false;
+      }
+    },
+    setVoice: async (v) => {
+      const was = want.current.voice;
+      want.current.voice = v;
+      const r = conn();
+      if (!r || !lkRef.current) return;
+      if (v.louder !== was.louder) await applyLouder(r, lkRef.current, v.louder);
+      // the microphone asked again with the new settings (a muted one gets them when it is turned on)
+      const track = r.localParticipant.getTrackPublication(lkRef.current.Track.Source.Microphone)?.track;
+      // on the chosen microphone: a restart naming no device would take the usual one
+      if (track && v.noiseReduction !== was.noiseReduction) await track.restartTrack(micOptions()).catch(() => undefined);
+    },
+  };
+  /** The louder microphone on (a gain stage on the microphone track, in the page's audio context) or off. */
+  async function applyLouder(r: any, lk: any, on: boolean) {
+    const track = r.localParticipant.getTrackPublication(lk.Track.Source.Microphone)?.track;
+    if (!track) return;
+    try {
+      if (on) {
+        audio.current ??= new AudioContext();
+        await track.setAudioContext(audio.current);
+        await track.setProcessor(louder());
+      } else await track.stopProcessor();
+    } catch {
+      // a browser without Web Audio keeps the microphone as it is
+    }
+  }
   const leave = () => {
     line.current?.leave();
     onLeft();
@@ -109,13 +280,22 @@ export function LiveCall({
     const next = !mic;
     setMic(next);
     want.current.mic = next;
-    void conn()?.localParticipant.setMicrophoneEnabled(next);
+    const r = conn();
+    if (!r) return;
+    void enable(r, 'audioinput', next)
+      // a microphone made while the line was lost and muted is a new track: the louder stage goes on it too
+      .then(() => {
+        const t = next && want.current.voice.louder && lkRef.current && trackOf(r, 'audioinput');
+        return t && !t.getProcessor?.() ? applyLouder(r, lkRef.current, true) : undefined;
+      })
+      .catch(() => undefined);
   };
   const toggleCam = () => {
     const next = !cam;
     setCam(next);
     want.current.cam = next;
-    void conn()?.localParticipant.setCameraEnabled(next);
+    const r = conn();
+    if (r) void enable(r, 'videoinput', next).catch(() => undefined);
   };
   const toggleShare = () => {
     const next = !sharing;
@@ -127,6 +307,24 @@ export function LiveCall({
   return (
     <div className="vc-live" data-call-live={link} data-call-mount={mount} data-call-attempt={state.state === 'reconnecting' ? state.attempt : undefined}>
       <div className="vc-grid" ref={grid} aria-label={s('video.people', 'People in the call')} />
+      {link === 'joined' && (
+        <CallControls
+          controls={room.controls}
+          animator={room.screenShare}
+          me={me}
+          hands={hands.hands}
+          onHands={takeHands}
+          people={people}
+          hand={hand}
+          media={media}
+          voice={voice}
+          onVoice={setVoice}
+          devices={devices}
+          notice={notice && s(notice, NOTICES[notice])}
+          s={s}
+        />
+      )}
+      {board && <CallBoard api={board} s={s} people={people} onData={onBoardData} />}
       <p role="status">
         {link === 'joining' && s('video.joining', 'Joining the call...')}
         {link === 'failed' && s('video.join_failed', 'The call could not be joined.')}
@@ -170,3 +368,10 @@ export function LiveCall({
     </div>
   );
 }
+
+
+/** The camera and microphone messages, by string key, with their English text. */
+const NOTICES: Record<string, string> = {
+  'video.devices.usual': 'That camera or microphone could not be used; the usual one is on.',
+  'video.devices.none': 'The camera or microphone could not be turned on.',
+};

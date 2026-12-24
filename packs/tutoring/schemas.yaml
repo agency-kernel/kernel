@@ -19,6 +19,11 @@ schemas:
     optional: [cancel_requested]
   # The video room of an online occurrence (its `room` field, internal: never in a generic read).
   video_room: { type: object, properties: { room_id: text, join_url: text } }
+  # The strokes of a session's whiteboard (occurrence_board): who drew each, its colour and width (indexes into the
+  # page's fixed palette and sizes) and its points, flattened x, y pairs on a 0..10000 square.
+  board_strokes: { type: list, items: board_stroke }
+  board_stroke: { type: object, properties: { by: uuid, color: int, width: int, points: int_list } }
+  int_list: { type: list, items: int }
   # A report's answers by template field id.
   report_body: { type: object, additional: text }
   # A label in other languages: language tag to text (an option list and its values).

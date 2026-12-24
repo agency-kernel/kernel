@@ -85,8 +85,9 @@ test('every icon a block draws goes through the registry (no SVG or shape outsid
   };
   walk(join(ROOT, 'web/src'));
   walk(join(ROOT, 'native/src'));
-  // a chart draws data, not icons: it may own an <svg>, never an icon shape
-  const DATA_GRAPHICS = ['/web/src/blocks/chart/'];
+  // a chart draws data, not icons, and the call's whiteboard draws people's strokes (row k-call-whiteboard): each may
+  // own an <svg>, never an icon shape
+  const DATA_GRAPHICS = ['/web/src/blocks/chart/', '/web/src/blocks/video-call/board-view.tsx'];
   const outside = files.filter((f) => {
     if (f.includes('/web/src/icons/')) return false;
     const src = readFileSync(f, 'utf8');
