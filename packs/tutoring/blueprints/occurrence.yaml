@@ -199,7 +199,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [done, beneficiary_absent], effect: report.draft }
+          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
     # Remote tutorial: presence from the video room's join webhooks; under way once the room opens (join window).
     - applies_when: { kind: tutorial, mode: remote }
       transitions:
@@ -227,7 +227,7 @@ variants:
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
-          - { states: [done, beneficiary_absent], effect: report.draft }
+          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
     # In-person meeting: held if anyone is recorded present (or joined, with no attendance recorded), settled after the
     # overrun grace and again when the attendance is recorded later; one held opens its report.
     - applies_when: { kind: meeting, mode: in_person }
@@ -251,7 +251,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [done], effect: report.draft }
+          - { states: [done], states_key: report.opens_in, effect: report.draft }
     # Remote meeting: under way once the join window opens, held if anyone joined, no report.
     - applies_when: { kind: meeting }
       transitions:
@@ -606,7 +606,7 @@ derived:
     - state: in_progress
       when: "now >= starts_at"
   on_enter:
-    - { states: [done, beneficiary_absent], effect: report.draft }
+    - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
 # Alerts at known instants. `offset_key` is a declared config key (minutes after `field`). `when` sees the same
 # variables as the derived rules plus `deadline` (the timer's instant); a participant counts as on time if they
 # joined at or before it.

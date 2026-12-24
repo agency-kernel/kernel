@@ -121,6 +121,7 @@ registry.help.records.filter_max_value_length: "La plus longue valeur texte d'un
 registry.help.records.filter_max_values: "Le nombre maximal de valeurs qu'une condition de filtre peut lister."
 registry.help.records.membership_children_max: "Le nombre maximal d'enfants qu'une adhésion peut lister."
 registry.help.report.digest_read_max: "Le nombre maximal de parties de rapport que le rapport quotidien de l'équipe lit par liste."
+registry.help.report.opens_in: "Les états d'une séance qui ouvrent son compte rendu : terminée, élève absent ou tuteur absent. Le premier atteint l'ouvre, une seule fois. Une séance annulée n'en ouvre aucun."
 registry.help.report.period_batch_max: "Le nombre maximal de personnes pour lesquelles un lot de rapports périodiques ouvre des rapports sur un site."
 registry.help.report.scored_roles: "Rôles de participation qui reçoivent une note dans chaque partie du rapport."
 registry.help.report.section_due_days: "Jours après la fin d'une séance avant que les parties du rapport soient dues et que les rappels commencent."

@@ -35,6 +35,7 @@ provides:
     - occurrence.join_window_minutes
     - occurrence.overrun_grace_minutes
     - occurrence.related_read_max
+    - report.opens_in
     - series.max_occurrences
     - series.monthly_short_month
     - series.read_max_occurrences

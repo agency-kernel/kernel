@@ -3812,6 +3812,27 @@ fn instants_are_a_timestamp_plus_a_declared_offset() {
     );
 }
 
+/// What entering a state does may follow settings: each names a declared list that may hold what it is asked for.
+#[test]
+fn an_effect_follows_only_a_list_that_may_ask_for_it() {
+    for (from, to) in [
+        (
+            "states_key: report.opens_in",
+            "states_key: report.no_such_key",
+        ),
+        (
+            "states_key: report.opens_in",
+            "states_key: report.section_due_days",
+        ),
+        (
+            "states_key: report.opens_in",
+            "states_key: report.scored_roles",
+        ),
+    ] {
+        refused(OCC, from, to, "is no text_list key that may list");
+    }
+}
+
 /// A relation read with the kernel's rights (`read: kernel`) must be a fixed link to one parent; anything a caller
 /// can point elsewhere is refused at load, so no rule reads a record its writer chose (lesson rv-2).
 #[test]

@@ -30,3 +30,52 @@ mutations:
     run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_only_for_a_report_that_opened
     fails_with: "ASKED ONLY FOR A REPORT THAT OPENED: in_person tutorial"
     needs: [db]
+
+  # A state the agency left out opens no report.
+  - id: report-opens-in-listed-states
+    rule: rpr-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "let Some(key) = &e.states_key else {"
+    replace: "let Some(key) = e.states_key.as_ref().filter(|_| false) else {"
+    run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
+    fails_with: "OPENS IN the listed states"
+    needs: [db]
+
+  # Each kind of session follows the list: a tutorial on site, one by video, a meeting on site.
+  - id: report-opens-in-on-site
+    rule: rpr-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "status == 'in_progress')\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in"
+    replace: "status == 'in_progress')\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent]"
+    run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
+    fails_with: "OPENS IN the listed states: in_person tutorial"
+    needs: [db]
+
+  # The same, by video.
+  - id: report-opens-in-remote
+    rule: rpr-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in"
+    replace: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent]"
+    run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
+    fails_with: "OPENS IN the listed states: remote tutorial"
+    needs: [db]
+
+  # The same, a meeting on site.
+  - id: report-opens-in-meeting
+    rule: rpr-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "- { states: [done], states_key: report.opens_in"
+    replace: "- { states: [done]"
+    run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
+    fails_with: "OPENS IN the listed states: in_person meeting"
+    needs: [db]
+
+  # A setting that cannot ask for the state or the kind is refused when the pack loads.
+  - id: report-effect-key-checked
+    rule: rpr-3
+    file: crates/manifest/src/variants.rs
+    search: "k.ty == KeyType::TextList && k.allowed.contains(value)"
+    replace: "k.ty == KeyType::TextList || k.allowed.contains(value)"
+    run: cargo test -p manifest an_effect_follows_only_a_list_that_may_ask_for_it
+    fails_with: "is no text_list key that may list"

@@ -1208,6 +1208,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-reports]
     label: config.report.section_due_days
+  # When a session's report opens: the states it is opened on entering, the first one reached (never a cancelled one).
+  - key: report.opens_in
+    owner: mod-occurrences
+    type: text_list
+    default: [done, beneficiary_absent]
+    allowed: [done, beneficiary_absent, provider_absent]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.report.opens_in
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

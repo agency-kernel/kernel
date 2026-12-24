@@ -16,7 +16,7 @@ use kernel_api::{
     Cause, Clock, ConfigKey, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId,
     Records, RequestCtx, Settings, TimerHandler, TimerJob, Uuid, Value, Write, read, settings,
 };
-use manifest::{Blueprint, Derived, Manifest, TimerDecl};
+use manifest::{Blueprint, Derived, Manifest, OnEnter, TimerDecl};
 
 use crate::ENTITY;
 
@@ -373,6 +373,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         state: &String,
     ) -> PortResult<()> {
         for e in d.on_enter.iter().filter(|e| e.states.contains(state)) {
+            if !self.asked(ctx, e, state).await? {
+                continue;
+            }
             match e.effect.as_str() {
                 REPORT_DRAFT => {
                     crate::reports::draft(&self.records, ctx, r).await?;
@@ -384,6 +387,18 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             }
         }
         Ok(())
+    }
+
+    /// Do the agency's settings ask for this effect in `state` (`states_key`)?
+    async fn asked(&self, ctx: &RequestCtx, e: &OnEnter, state: &str) -> PortResult<bool> {
+        let Some(key) = &e.states_key else {
+            return Ok(true);
+        };
+        let v = self
+            .settings
+            .setting(ctx, declared(self.manifest, key)?)
+            .await?;
+        Ok(v.as_array().is_some_and(|a| a.iter().any(|x| x == state)))
     }
 
     /// Schedules the next derivation of an open record: the earliest of its derivation instants after `now`,

@@ -144,6 +144,21 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|b| b.access.as_ref())
         .flat_map(|a| a.set_by.values().map(String::as_str))
         .collect();
+    // Named by an effect of a derived state, read by the consumer through `states_key`.
+    let effect_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| {
+            b.derived.iter().chain(
+                b.variants
+                    .iter()
+                    .flat_map(|v| &v.list)
+                    .filter_map(|v| v.derived.as_ref()),
+            )
+        })
+        .flat_map(|d| &d.on_enter)
+        .filter_map(|e| e.states_key.as_deref())
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -163,6 +178,7 @@ fn config_keys_are_declared_and_consumed() {
             let via_shorten = shorten_keys.contains(k.key.as_str()) && src.contains("&sh.values");
             let via_spans = span_keys.contains(k.key.as_str()) && src.contains("&x.setting");
             let via_roles = role_keys.contains(k.key.as_str()) && src.contains("&t.set_by");
+            let via_effect = effect_keys.contains(k.key.as_str()) && src.contains("states_key");
             assert!(
                 literal
                     || via_timer
@@ -172,7 +188,8 @@ fn config_keys_are_declared_and_consumed() {
                     || via_shorten
                     || via_stamp
                     || via_spans
-                    || via_roles,
+                    || via_roles
+                    || via_effect,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );
