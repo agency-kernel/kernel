@@ -36,9 +36,6 @@ export function itemTone(colorBy: ColorBy | undefined, value: unknown, fallback:
 }
 /** A layer's reader choice (`choose`): the field, and whether a pick also keeps items with no value. */
 export type Choose = { field: string; or_empty?: boolean };
-/** The read parameters of one layer: its start range as the `filter` (the list contract's typed filter), and the
- *  reader's pick. A pick is `f.<field>=<value>`; with `or_empty` it joins the filter as `value or empty` instead, so
- *  a zone's holidays come with those of no zone (G-PCB-7). No pick: every value. */
 /** Whether a layer's end field can be filtered on (G-PCC-PW16, rev8 #104): the kernel refuses a field its blueprint's
  *  `list.filter` does not name (list.not_filterable), which would empty the whole layer. Unknown contract: yes. */
 export function endFilterable(meta: { list?: { filter?: readonly string[] } } | null | undefined, end: string): boolean {
@@ -46,6 +43,9 @@ export function endFilterable(meta: { list?: { filter?: readonly string[] } } | 
 }
 /** A layer's read window; `end` when the layer declares an end field (G-PCC-PW16), its bound typed as that field takes it. */
 export type LayerWindow = { from: string; to: string; end?: { field: string; from: string } };
+/** The read parameters of one layer: its start range as the `filter` (the list contract's typed filter), and the
+ *  reader's pick. A pick is `f.<field>=<value>`; with `or_empty` it joins the filter as `value or empty` instead, so
+ *  a zone's holidays come with those of no zone (G-PCB-7). No pick: every value. */
 export function layerParams(start: string, range: LayerWindow, choose: Choose | undefined, pick: string | undefined): Record<string, string> {
   // G-PCC-PW16: a layer with an end reads what overlaps the window: begun before its end, and ended on or after its
   // start. An item with no end value, or a layer with no end field, is read by its start in the window, as before.

@@ -156,8 +156,10 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 
 /* table → cards by the block's own width (container query), not by the viewport */
 .table-block { container-type: inline-size; }
-/* the table's own frame: none by default; drawn as an inset shadow so setting it never shifts the layout */
-.tbl-wrap { overflow-x: auto; box-shadow: inset 0 0 0 var(--border-width-thin) var(--table-frame-border); border-radius: var(--table-frame-radius); }
+/* The table's own frame: transparent by default. A border, drawn outside the cells, so it takes its width on every
+   table, also unset; an inset shadow painted under the cells and the pinned actions cell's opaque surface hid its
+   edges (G-PCC-PW14). */
+.tbl-wrap { overflow-x: auto; border: var(--border-width-thin) solid var(--table-frame-border); border-radius: var(--table-frame-radius); }
 .tbl { width: 100%; border-collapse: collapse; }
 .tbl th, .tbl td { text-align: left; padding: var(--table-cell-paddingY) var(--table-cell-paddingX); border-bottom: 1px solid var(--table-row-divider); vertical-align: top; }
 /* G-PCC-PW7: a cell whose value holds a long unbroken run (a URL; `breaksAnywhere`) wraps inside it instead of widening

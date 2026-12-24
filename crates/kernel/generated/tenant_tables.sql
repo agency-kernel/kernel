@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0060_platform_tenants.sql
+-- Newest migration when written: 0061_school_year_terms.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -455,12 +455,15 @@ CREATE TABLE IF NOT EXISTS periods (
   zone text,
   scope text CHECK (scope IN ('national', 'regional', 'local')),
   recurring boolean NOT NULL DEFAULT false,
+  school_year_id uuid,
   status text NOT NULL,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT periods_status_values CHECK (status IN ('planned', 'open', 'closing', 'closed', 'archived')),
   PRIMARY KEY (tenant_id, id)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS periods_code ON periods (tenant_id, code);
+CREATE INDEX IF NOT EXISTS periods_school_year ON periods (tenant_id, school_year_id);
 CREATE INDEX IF NOT EXISTS periods_tenant_ends ON periods (tenant_id, ends_on);
 CREATE INDEX IF NOT EXISTS periods_unit_kind ON periods (tenant_id, org_unit_id, kind);
 CREATE UNIQUE INDEX IF NOT EXISTS periods_one_current ON periods (tenant_id, org_unit_id) WHERE is_current = true AND kind = 'school_year';
@@ -1477,6 +1480,8 @@ BEGIN
     EXECUTE format('ALTER TABLE %I.periods ADD PRIMARY KEY (tenant_id, id)', s);
     PERFORM kernel_protect(format('%I.periods', s)::regclass);
   END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS periods_code ON %I.periods (tenant_id, code)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS periods_school_year ON %I.periods (tenant_id, school_year_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS periods_tenant_ends ON %I.periods (tenant_id, ends_on)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS periods_unit_kind ON %I.periods (tenant_id, org_unit_id, kind)', s);
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS periods_one_current ON %I.periods (tenant_id, org_unit_id) WHERE is_current = true AND kind = ''school_year''', s);

@@ -635,6 +635,11 @@ pub struct AccessDecl {
     /// fields.
     #[serde(default)]
     pub summary: Vec<String>,
+    /// Fields only some roles set: field to the `text_list` key listing them. A create that gives one a value, or an
+    /// update that changes it, by a caller who holds none of the roles is refused (`field.role_only`, 403), whatever
+    /// else they may edit. Plain-update fields only: no command sets one (checked at load).
+    #[serde(default)]
+    pub set_by: BTreeMap<String, String>,
 }
 
 /// See [`AccessDecl::pairs`].

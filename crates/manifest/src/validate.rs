@@ -387,7 +387,10 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         if k.ty == KeyType::Int && (k.min.is_none() || k.max.is_none() || k.min > k.max) {
             return Err(err(f, format!("{}: an int key declares min <= max", k.key)));
         }
-        let counted = matches!(k.ty, KeyType::DateList | KeyType::MetricSet);
+        let counted = matches!(
+            k.ty,
+            KeyType::DateList | KeyType::MetricSet | KeyType::SpanSet
+        );
         if counted && (k.min.is_some() || k.max.is_none_or(|m| m < 1)) {
             return Err(err(
                 f,
@@ -1276,6 +1279,19 @@ fn blueprint(
         }
     }
 
+    for (n, key) in b.access.iter().flat_map(|a| &a.set_by) {
+        let command = |c: &CommandDecl| c.fields.contains(n) || c.set.contains_key(n);
+        if b.field(n).is_none()
+            || b.lifecycle.as_ref().is_some_and(|l| l.field == *n)
+            || b.commands.values().any(command)
+            || m.key(key).map(|k| k.ty) != Some(KeyType::TextList)
+        {
+            return Err(err(
+                f,
+                format!("access.set_by {n}: a field no command sets, and a text_list key of roles"),
+            ));
+        }
+    }
     if b.update.as_ref().is_some_and(|u| !u.as_caller.is_empty()) {
         return Err(err(
             f,
@@ -1409,6 +1425,10 @@ fn blueprint(
             .is_some_and(|a| a.internal.iter().any(|x| x == field));
         let source = parent.and_then(|t| t.field(field)).filter(|_| !internal);
         let target = b.field(to).filter(|x| !x.kernel_owned() && x.name != "id");
+        // The copy is the kernel's own write, made after the caller's fields are checked.
+        if b.access.as_ref().is_some_and(|a| a.set_by.contains_key(to)) {
+            return Err(bad("only some roles set it"));
+        }
         match (source, target) {
             (Some(s), Some(t)) if s.ty == t.ty && (t.nullable || !s.nullable) => {}
             _ => return Err(bad("is not a field of the linked record's type")),
@@ -3117,6 +3137,21 @@ fn hidden_cascade(
         }
     }
     let internal = internal_of(b);
+    if let Some(x) = &c.create {
+        let theirs = b
+            .relations
+            .get(&c.relation)
+            .and_then(|r| m.blueprint(&r.entity))
+            .map(internal_of)
+            .unwrap_or_default();
+        let named = [&x.name, &x.from, &x.to];
+        if let Some(n) = (x.copy.iter().chain(x.set.keys()).chain(x.when.keys()))
+            .chain(named)
+            .find(|n| internal.contains(n) || theirs.contains(n))
+        {
+            return Err(format!("{what}: {n} is internal"));
+        }
+    }
     if internal.is_empty() {
         return Ok(());
     }

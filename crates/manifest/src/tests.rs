@@ -1932,6 +1932,114 @@ fn measures_are_checked_at_load() {
     }
 }
 
+/// The roles that set a field come from a declared key, a command's field has none, and no kernel copy goes past them.
+#[test]
+fn a_fields_roles_are_checked_at_load() {
+    const PERIOD: &str = "packs/tutoring/blueprints/period.yaml";
+    const FEEDBACK: &str = "packs/tutoring/blueprints/session_feedback.yaml";
+    const SET: &str = "set_by: { target: period.target_roles }";
+    for (path, from, to, needle) in [
+        (
+            PERIOD,
+            SET,
+            "set_by: { target: period.no_such_key }",
+            "access.set_by target",
+        ),
+        (
+            PERIOD,
+            SET,
+            "set_by: { status: period.target_roles }",
+            "access.set_by status",
+        ),
+        (
+            FEEDBACK,
+            "  entity_type: SessionFeedback\n",
+            "  entity_type: SessionFeedback\n  set_by: { completed_at: period.target_roles }\n",
+            "access.set_by completed_at",
+        ),
+        (
+            FEEDBACK,
+            "  entity_type: SessionFeedback\n",
+            "  entity_type: SessionFeedback\n  set_by: { site_id: period.target_roles }\n",
+            "create.copy site_id: only some roles set it",
+        ),
+    ] {
+        refused(path, from, to, needle);
+    }
+}
+
+/// A create cascade reads a span set, fits both records and names no internal field: the made records would show it.
+#[test]
+fn a_create_cascade_is_checked_at_load() {
+    const PERIOD: &str = "packs/tutoring/blueprints/period.yaml";
+    for (from, to, needle) in [
+        (
+            "      setting: period.terms\n",
+            "      setting: period.target_roles\n",
+            "period.target_roles is not a span_set key",
+        ),
+        (
+            "      name: name\n",
+            "      name: target\n",
+            "create: target does not fit",
+        ),
+        (
+            "      from: starts_on\n",
+            "      from: name\n",
+            "create: name does not fit",
+        ),
+        (
+            "      copy: [org_unit_id, time_zone]\n",
+            "      copy: [org_unit_id, nothing]\n",
+            "create: nothing does not fit",
+        ),
+    ] {
+        refused(PERIOD, from, to, needle);
+    }
+    let copy = "      copy: [org_unit_id, time_zone]\n";
+    let e = tutoring_with_all(&[
+        (
+            PERIOD,
+            copy,
+            "      copy: [org_unit_id, time_zone, description]\n",
+        ),
+        (
+            PERIOD,
+            "  entity_type: Period\n",
+            "  entity_type: Period\n  internal: [description]\n",
+        ),
+    ])
+    .expect_err("a create cascade copies an internal field");
+    assert!(
+        e.to_string()
+            .contains("cascade over terms: description is internal"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_span_set_holds_at_most_its_declared_entries() {
+    let m = tutoring();
+    let k = m.key("period.terms").unwrap();
+    let n = |n: usize| -> Vec<serde_json::Value> {
+        (1..=n)
+            .map(|i| {
+                let d = format!(
+                    "{:02}-{:02}",
+                    (i - 1) / 2 + 1,
+                    if i % 2 == 1 { 1 } else { 15 }
+                );
+                serde_json::json!({ "name": "T", "starts": d, "ends": d })
+            })
+            .collect()
+    };
+    assert!(k.accepts(&serde_json::json!(n(12))));
+    assert!(
+        !k.accepts(&serde_json::json!(n(13))),
+        "a span set takes more than its declared entries"
+    );
+}
+
 /// G79: a list of references (`refs`) is a json list of uuids naming an entity with access, optionally narrowed by a
 /// text field of the target to one of its values (`ref_where`); it can be a list filter (`contains_any`). Anything
 /// else is refused at load.

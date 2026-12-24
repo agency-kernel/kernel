@@ -20,6 +20,7 @@ mod messaging;
 mod metrics;
 mod onboarding;
 mod shorten;
+mod spans;
 mod variants;
 
 pub use automations::*;
@@ -33,4 +34,5 @@ pub use messaging::*;
 pub use metrics::*;
 pub use onboarding::*;
 pub use shorten::*;
+pub use spans::*;
 pub use variants::*;

@@ -30,8 +30,13 @@ fields:
   - { name: zone, type: text, nullable: true, label: field.period.zone, rules: { max_len: 40 } }
   - { name: scope, type: text, nullable: true, label: field.period.scope, rules: { options: [national, regional, local] } }
   - { name: recurring, type: bool, default: false, label: field.period.recurring }
+  # The school year a term belongs to (its terms are made with it), of the same org unit; fixed at creation.
+  - { name: school_year_id, type: uuid, nullable: true, label: field.period.school_year, ref: period, ref_where: { kind: school_year } }
   - { name: status, type: text, label: field.common.status }
 indexes:
+  # A code names one period of the agency (imports and exports match on it).
+  - { name: periods_code, columns: [tenant_id, code], unique: true }
+  - { name: periods_school_year, columns: [tenant_id, school_year_id] }
   - { name: periods_tenant_ends, columns: [tenant_id, ends_on] }
   - { name: periods_unit_kind, columns: [tenant_id, org_unit_id, kind] }
   # One current school year per org unit, held by the database (a rule reading the other rows cannot: two creates
@@ -63,6 +68,22 @@ commands:
 relations:
   # The series generated in the period (read with the caller's rights: whoever keeps a period sees its series).
   series: { entity: series, on: id, to: period_id, many: true }
+  terms: { entity: period, on: id, to: school_year_id, many: true }
+  school_year: { entity: period, on: school_year_id }
+# A school year is created with its terms: one for each of the agency's `period.terms`, cut to the year's own dates.
+# Only then: a term changed or archived later is not made again.
+cascades:
+  # An archived year takes its terms with it; a term archived before is left alone.
+  - { relation: terms, command: archive, run: archive }
+  - relation: terms
+    create:
+      setting: period.terms
+      when: { kind: school_year }
+      set: { kind: term }
+      copy: [org_unit_id, time_zone]
+      name: name
+      from: starts_on
+      to: ends_on
 # Once a series runs in the period, its start and zone are fixed (its occurrences were generated from them) and its
 # end may only move later: widening adds room, shortening would strand generated occurrences.
 locks:
@@ -71,21 +92,26 @@ locks:
 # `ends_on` is the last day included: a one-day period ends on its start (dates compare as ISO text).
 rules:
   - { require: "record.ends_on >= record.starts_on", refused: period.ends_before_start }
+  - { require: "record.school_year_id == null || record.kind == 'term'", refused: period.year_of_term, on_set: [school_year_id] }
+  # Whoever keeps the year keeps its terms: archiving it archives them, so none may hang on another unit's year.
+  - { require: "record.school_year_id == null || related.school_year.org_unit_id == record.org_unit_id", refused: period.year_of_unit, on_set: [school_year_id] }
   - { require: "!record.is_current || record.kind == 'school_year'", refused: period.current_kind, on_set: [is_current] }
   # A current year is unset before it is archived (the agency always knows which year is current, or that none is).
   - { require: "record.status != 'archived' || !record.is_current", refused: period.current_archived }
 # The org unit and the kind are fixed at creation (series and holidays rely on what and where a period is).
 create:
-  fields: [org_unit_id, kind, name, code, description, starts_on, ends_on, time_zone, closed_days, is_current, target, zone, scope, recurring]
+  fields: [org_unit_id, kind, school_year_id, name, code, description, starts_on, ends_on, time_zone, closed_days, is_current, target, zone, scope, recurring]
 update:
   fields: [name, code, description, starts_on, ends_on, time_zone, closed_days, is_current, target, zone, scope, recurring]
 list:
   search: [name, code]
-  filter: [kind, status, org_unit_id, is_current, zone, scope, recurring, starts_on, ends_on]
+  filter: [kind, status, org_unit_id, school_year_id, is_current, zone, scope, recurring, starts_on, ends_on]
   sort: [starts_on, ends_on, name, code, kind]
   default_sort: starts_on
 access:
   entity_type: Period
+  # Whoever keeps the periods sets the rest; the target is set by the roles the agency names (managers).
+  set_by: { target: period.target_roles }
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }

@@ -17,5 +17,10 @@ values:
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]
   # Reporting (planning step 13): providers write a section each, beneficiaries are scored in each section.
   report.section_roles: [provider]
+  # The terms of a new school year; each agency sets its own.
+  period.terms:
+    - { name: T1, starts: "09-01", ends: "12-31" }
+    - { name: T2, starts: "01-01", ends: "03-31" }
+    - { name: T3, starts: "04-01", ends: "08-31" }
   report.scored_roles: [beneficiary]
   test_api.roles: [test_admin]

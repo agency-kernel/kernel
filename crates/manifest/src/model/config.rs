@@ -21,6 +21,9 @@ pub enum KeyType {
     /// value together with the tenant's, so a tenant can add a flow, never remove one the platform listed (a
     /// platform pause holds every tenant's work). Every id must be declared when the value is set.
     FlowSet,
+    /// Named parts of a year, `{ name, starts: MM-DD, ends: MM-DD }`, at most `max` of them, in order and never
+    /// overlapping (an agency's school terms).
+    SpanSet,
     /// A list of local dates (`YYYY-MM-DD`), at most `max` of them (a calendar's closed days).
     DateList,
     /// An agency's own measures (ADR 025), at most `max` of them, written like a pack's `metrics.yaml` entries with
@@ -41,6 +44,7 @@ impl KeyType {
             KeyType::HttpsUrl => "https_url",
             KeyType::ModuleSet => "module_set",
             KeyType::FlowSet => "flow_set",
+            KeyType::SpanSet => "span_set",
             KeyType::DateList => "date_list",
             KeyType::MetricSet => "metric_set",
         }
@@ -100,7 +104,7 @@ pub struct KeyDecl {
     #[serde(default)]
     pub secret: bool,
     /// Bounds of an `int` key (H11, lesson C47): every int key declares both; a value outside them is refused
-    /// at load (default, pack value) and at write (platform, tenant value). A `date_list` or `metric_set` key
+    /// at load (default, pack value) and at write (platform, tenant value). A `date_list`, `metric_set` or `span_set` key
     /// declares `max`, the most entries a value may hold.
     pub min: Option<i64>,
     pub max: Option<i64>,
@@ -153,6 +157,10 @@ impl KeyDecl {
                 .as_str()
                 .is_some_and(|s| chrono::NaiveTime::parse_from_str(s, "%H:%M").is_ok()),
             KeyType::HttpsUrl => v.as_str().is_some_and(|s| s.is_empty() || https_url(s)),
+            KeyType::SpanSet => YearSpan::set_of(v).is_some_and(|a| {
+                self.max
+                    .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
+            }),
             KeyType::DateList => v.as_array().is_some_and(|a| {
                 self.max
                     .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))

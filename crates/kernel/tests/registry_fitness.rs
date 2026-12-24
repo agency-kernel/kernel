@@ -130,6 +130,20 @@ fn config_keys_are_declared_and_consumed() {
         .flatten()
         .map(String::as_str)
         .collect();
+    // Named by a `create` cascade: the spans it makes one record of each for.
+    let span_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| &b.cascades)
+        .filter_map(|c| c.create.as_ref().map(|x| x.setting.as_str()))
+        .collect();
+    // Named by `access.set_by`: the roles that set a field.
+    let role_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| b.access.as_ref())
+        .flat_map(|a| a.set_by.values().map(String::as_str))
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -147,6 +161,8 @@ fn config_keys_are_declared_and_consumed() {
             let via_stamp =
                 stamp_keys.contains(k.key.as_str()) && src.contains("&t.create_from_settings");
             let via_shorten = shorten_keys.contains(k.key.as_str()) && src.contains("&sh.values");
+            let via_spans = span_keys.contains(k.key.as_str()) && src.contains("&x.setting");
+            let via_roles = role_keys.contains(k.key.as_str()) && src.contains("&t.set_by");
             assert!(
                 literal
                     || via_timer
@@ -154,7 +170,9 @@ fn config_keys_are_declared_and_consumed() {
                     || via_choices
                     || via_rule
                     || via_shorten
-                    || via_stamp,
+                    || via_stamp
+                    || via_spans
+                    || via_roles,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

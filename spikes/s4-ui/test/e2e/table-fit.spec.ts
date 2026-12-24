@@ -3,6 +3,8 @@
 // row-actions column stays pinned at the end. A `collapse: cards` list with `collapse_at: medium` shows cards on a
 // tablet too. Checked at 375, 768 and 1440 px: no sideways scroll on the page or inside the list's frame. The learners
 // page is compiled here with twelve columns; the records API is mocked.
+// @ts-expect-error pngjs ships no types
+import { PNG } from 'pngjs';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
@@ -174,5 +176,61 @@ test('G-PCC-PW14 web: the pinned actions column takes the surface of the block i
     });
     expect(seen.headerPinned, `G-PCC-PW14: THE PINNED HEADER CELL MATCHES THE HEADER (${width} px)`).toBe(seen.header);
     expect(seen.rowPinned, `G-PCC-PW14: THE PINNED CELL MATCHES ITS ROW (${width} px)`).toBe(seen.row);
+  }
+});
+
+// G-PCC-PW14 (K-RESP): the header rule and the row lines run on under the pinned actions cell. A sticky cell in a
+// collapsed-border table paints its background over the table's borders, so the lines stopped where it starts. Read
+// from the pixels drawn: the line's colour under a plain cell and under the pinned one.
+for (const wide of [false, true])
+test(`G-PCC-PW14 web: the header rule and the row lines run on under the pinned actions cell${wide ? ' (a list wider than its frame)' : ''}`, async ({ page }) => {
+  for (const width of [1440, 768, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await setUp(page, wide ? { columns: COLUMNS.map(({ priority, ...c }: any) => c) } : {});
+    await open(page);
+    const rows = list(page).locator('tbody tr');
+    await expect(list(page).locator('tbody tr, li.card').first()).toBeVisible();
+    if (!(await list(page).locator('thead th.col-actions').isVisible())) continue; // cards at 375
+    const png = PNG.sync.read(await page.screenshot());
+    const at = (x: number, y: number) => {
+      const i = (Math.round(y) * png.width + Math.round(x)) * 4;
+      return [png.data[i], png.data[i + 1], png.data[i + 2]].join(',');
+    };
+    for (const [name, plain, pinned] of [
+      ['header rule', list(page).locator('thead th').first(), list(page).locator('thead th.col-actions')],
+      ['row line', rows.first().locator('td').first(), rows.first().locator('td.col-actions')],
+    ] as const) {
+      const a = (await plain.boundingBox())!;
+      const b = (await pinned.boundingBox())!;
+      const y = a.y + a.height - 0.5;
+      expect(at(b.x + b.width / 2, y), `G-PCC-PW14: THE ${name.toUpperCase()} RUNS ON UNDER THE PINNED CELL (${width} px)`).toBe(at(a.x + a.width / 2, y));
+    }
+  }
+});
+
+// G-PCC-PW14 (pcc, orchestrator #91): the table's frame runs on above, beside and below the pinned actions cell. The
+// frame was an inset shadow of the scrolling box, painted under its cells, so the pinned cell's opaque surface hid its
+// top edge (x 1548 to 1647 at about 1650 px). Read from the pixels: the frame's top line above "Actions" and above a
+// plain header cell, and its end edge beside the pinned cell.
+test('G-PCC-PW14 web: the table frame runs on above and beside the pinned actions cell', async ({ page }) => {
+  for (const width of [1650, 1440, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await setUp(page, {});
+    await open(page);
+    await expect(list(page).locator('tbody tr').first()).toBeVisible();
+    // a frame colour that shows against any surface: the check is what is drawn over what, not the theme's colour
+    await page.addStyleTag({ content: '.tbl-wrap { --table-frame-border: rgb(200, 0, 0); }' });
+    const frame = (await list(page).locator('.tbl-wrap').boundingBox())!;
+    const plain = (await list(page).locator('thead th').first().boundingBox())!;
+    const pinned = (await list(page).locator('thead th.col-actions').boundingBox())!;
+    const png = PNG.sync.read(await page.screenshot());
+    const at = (x: number, y: number) => {
+      const i = (Math.floor(y) * png.width + Math.floor(x)) * 4;
+      return [png.data[i], png.data[i + 1], png.data[i + 2]].join(',');
+    };
+    const top = frame.y + 0.5;
+    expect(at(pinned.x + pinned.width / 2, top), `G-PCC-PW14: THE FRAME'S TOP RUNS ON ABOVE THE PINNED CELL (${width} px)`).toBe(at(plain.x + plain.width / 2, top));
+    const end = frame.x + frame.width - 0.5;
+    expect(at(end, pinned.y + pinned.height / 2), `G-PCC-PW14: THE FRAME'S END EDGE RUNS ON BESIDE THE PINNED CELL (${width} px)`).toBe(at(frame.x + 0.5, plain.y + plain.height / 2));
   }
 });

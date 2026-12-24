@@ -1115,6 +1115,72 @@ async fn the_placement_upgrade_adds_a_new_column_before_its_check_and_index() {
     assert_eq!(found, ["column", "check", "index"]);
 }
 
+/// Two periods of one agency under one code stop the migration that makes the code unique, naming the code, wherever
+/// the agency's rows live; the same code at two agencies does not.
+#[tokio::test]
+async fn a_period_code_used_twice_stops_the_migration_that_makes_it_unique() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let a = db.admin().await;
+    a.batch_execute(PROBE_SQL).await.unwrap();
+    a.batch_execute(
+        "INSERT INTO tenants (id, name) VALUES ('00000000-0000-0000-0000-0000000000a2', 'shared');",
+    )
+    .await
+    .unwrap();
+    let (_, sql) = MIGRATIONS
+        .iter()
+        .find(|(name, _)| name.ends_with("_school_year_terms.sql"))
+        .unwrap();
+    let period = |schema: &str, tenant: &str, id: &str| {
+        format!(
+            "INSERT INTO {schema}.periods (tenant_id, id, org_unit_id, kind, name, code, starts_on, ends_on, time_zone,
+              status)
+             VALUES ('00000000-0000-0000-0000-0000000000{tenant}', '00000000-0000-0000-0000-0000000000{id}',
+                     gen_random_uuid(), 'term', 'T', 'Y1', '2026-09-01', '2026-12-31', 'UTC', 'planned');"
+        )
+    };
+    let mut seen = vec![];
+    for (schema, tenant, first, second) in
+        [("t_probe", "a1", "b1", "b2"), ("public", "a2", "b3", "b4")]
+    {
+        a.batch_execute(
+            "DROP INDEX IF EXISTS public.periods_code; DROP INDEX IF EXISTS t_probe.periods_code;",
+        )
+        .await
+        .unwrap();
+        a.batch_execute(&period(schema, tenant, first))
+            .await
+            .unwrap();
+        a.batch_execute(&period(schema, tenant, second))
+            .await
+            .unwrap();
+        let r = a.batch_execute(sql).await;
+        seen.push((
+            schema,
+            r.err()
+                .and_then(|e| Some(e.as_db_error()?.message().to_string())),
+        ));
+        a.batch_execute(&format!(
+            "DELETE FROM {schema}.periods WHERE id = '00000000-0000-0000-0000-0000000000{second}';"
+        ))
+        .await
+        .unwrap();
+    }
+    let clean = a.batch_execute(sql).await;
+    db.drop_all(&[]).await;
+    for (schema, message) in seen {
+        assert!(
+            message
+                .as_deref()
+                .is_some_and(|m| m.contains("several periods with the code \"Y1\"")),
+            "a period code used twice in {schema} is not named by the migration: {message:?}"
+        );
+    }
+    clean.expect("one code at two agencies is no duplicate");
+}
+
 /// A function of the same name in a schema the caller's search_path puts first (the `"$user"` schema) never runs:
 /// 9999 calls `public.kernel_create_tenant_schema` and reads `public.tenants`, and the tenant context is
 /// `public.tenant_ctx`.

@@ -152,6 +152,13 @@
     "recurring": [
       "eq"
     ],
+    "school_year_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "status": [
       "eq",
       "in",

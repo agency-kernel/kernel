@@ -175,6 +175,7 @@ impl Kernel {
             return Ok(Some(Reason::new(code).with("key", key)));
         }
         let deep = match d.ty {
+            KeyType::SpanSet => self.check_span_names(key, v),
             KeyType::ModuleSet => self.check_module_set(v),
             KeyType::FlowSet => self.check_flow_set(key, v),
             KeyType::MetricSet => self.check_own_metrics(v),
@@ -185,6 +186,37 @@ impl Kernel {
             Err(KernelError::Invalid(r) | KernelError::Refused(r)) => Ok(Some(r)),
             Err(e) => Err(e),
         }
+    }
+
+    /// The names of a `span_set` value are no longer than a screen's label (`screens.label_max_length`), nor than the
+    /// field of each record a create cascade names after one: a longer one would refuse every such create.
+    pub(crate) fn check_span_names(
+        &self,
+        key: &str,
+        v: &serde_json::Value,
+    ) -> Result<(), KernelError> {
+        let mut longest = self.limits.overlay.label_chars;
+        for t in self.catalog.tables() {
+            for c in &t.cascades {
+                let Some(x) = c.create.as_ref().filter(|x| x.setting == key) else {
+                    continue;
+                };
+                let made = t.relations.get(&c.relation).map(|r| r.table);
+                let rules = made
+                    .and_then(|n| self.catalog.table(n))
+                    .and_then(|t| t.rules.get(x.name.as_str()));
+                if let Some(max) = rules.and_then(|r| r.max_len) {
+                    longest = longest.min(max as usize);
+                }
+            }
+        }
+        let fits = |s: &manifest::YearSpan| s.name.chars().count() <= longest;
+        if !manifest::YearSpan::set_of(v).is_some_and(|set| set.iter().all(fits)) {
+            return Err(KernelError::Invalid(
+                Reason::new("config.bad_value").with("key", key),
+            ));
+        }
+        Ok(())
     }
 
     /// The tenant's settings version, `(row id, version)`; no row yet is version 0. `lock`: the row is locked
