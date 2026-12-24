@@ -430,6 +430,12 @@ pub struct ShownCol {
     pub column: &'static str,
     pub role: String,
     pub guardian: bool,
+    /// Only while this setting lists this value.
+    pub setting: Option<(String, String)>,
+    /// Only from the setting's hours before this time of the record.
+    pub from: Option<(&'static str, String)>,
+    /// Only until the setting's days after this time of the record.
+    pub until: Option<(&'static str, String)>,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -1824,12 +1830,18 @@ impl Catalog {
                             shown_to: (c.shown_to.iter())
                                 .filter_map(|s| {
                                     let guardian = s.guardians_of.is_some();
+                                    let edge =
+                                        |e: &manifest::TimeEdge| (intern(&e.field), e.key.clone());
                                     Some(ShownCol {
                                         column: intern(
                                             s.field.as_ref().or(s.guardians_of.as_ref())?,
                                         ),
                                         role: s.role.clone(),
                                         guardian,
+                                        setting: (s.setting.as_ref())
+                                            .map(|l| (l.key.clone(), l.value.clone())),
+                                        from: s.from.as_ref().map(edge),
+                                        until: s.until.as_ref().map(edge),
                                     })
                                 })
                                 .collect(),

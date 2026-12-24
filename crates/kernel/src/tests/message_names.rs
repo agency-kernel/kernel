@@ -45,8 +45,8 @@ fn naming(tutor_shown: bool) -> &'static Manifest {
     let text = "message.report.write_now:";
     let words =
         format!("message.test.pairing: \"{{title}} {{pupil_name}} {{tutor_name}}\"\n{text}");
-    let label = "on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }],";
-    let own_view = "on: provider_id,";
+    let label = "{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }, ";
+    let own_view = "";
     pack_with(&[
         ("packs/tutoring/automations.yaml", "automations:\n", &auto),
         ("packs/tutoring/messaging.yaml", "templates:\n", template),

@@ -29,6 +29,10 @@ keys:
   person.surname_short_modes: { group: organisation, order: 50, risk: medium, help: registry.help.person.surname_short_modes }
   person.surname_letters: { group: organisation, order: 60, risk: medium, help: registry.help.person.surname_letters }
   person.surname_mixed: { group: organisation, order: 70, risk: medium, help: registry.help.person.surname_mixed }
+  names.provider_past_days: { group: organisation, order: 90, risk: medium, help: registry.help.names.provider_past_days }
+  names.supervisor_sees: { group: organisation, order: 100, risk: medium, help: registry.help.names.supervisor_sees }
+  names.substitute_sees: { group: organisation, order: 110, risk: medium, help: registry.help.names.substitute_sees }
+  names.substitute_window_hours: { group: organisation, order: 120, risk: medium, help: registry.help.names.substitute_window_hours }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes }
   occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes }
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes }
