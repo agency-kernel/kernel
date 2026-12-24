@@ -9,7 +9,7 @@ import type { DocUserMenu } from '@s4/schema';
 import type { BadgeApi } from './nav-badge.ts';
 import { initials, useUserName } from './user-name.ts';
 
-export type MenuItem = { id: string; label: string; icon: string; checked?: boolean; run: () => void };
+export type MenuItem = { id: string; label: string; icon: string; checked?: boolean; radio?: boolean; lang?: string; run: () => void };
 
 /** G-PCC-PW10: with `nameFrom`, the button shows the person's initials and name (the name hidden at the compact size). */
 export function UserMenu({ label, items, nameFrom, api, tick }: { label: string; items: MenuItem[]; nameFrom?: DocUserMenu['name_from']; api?: BadgeApi; tick?: unknown }) {
@@ -68,8 +68,9 @@ export function UserMenu({ label, items, nameFrom, api, tick }: { label: string;
             <li key={it.id} role="none">
               <button
                 type="button"
-                role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                role={it.checked === undefined ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'}
                 aria-checked={it.checked}
+                lang={it.lang}
                 tabIndex={-1}
                 onClick={() => close(true, it.run)}
               >

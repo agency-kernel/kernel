@@ -2,6 +2,7 @@
 // (S2), field stripping and command checks. Here: decisions come from a JSON fixture of mock Cedar answers.
 // The API never reads the UI config: its only inputs are the principal, the action and the resource.
 import type { ReasonCode } from '@s4/schema';
+import type { AppLanguages } from './languages.ts';
 
 export type CedarFixture = {
   roles: Record<string, { queries: string[]; commands: string[]; plugins?: string[]; calls?: string[]; attributes: { capabilities: string[]; org_units?: string[] } }>;
@@ -11,6 +12,8 @@ export type TenantData = {
   commands: string[];
   cedar: CedarFixture;
   rows: Record<string, Record<string, unknown>[]>;
+  /** f-app-language: the agency's languages as `GET /v1/languages` serves them; none: no choice. */
+  languages?: AppLanguages;
 };
 export type Row = Record<string, any> & { can: Record<string, boolean> };
 /** `groups`: a count query's grouped counts as served (`by[field][value]`), for blocks that read every value. */
@@ -73,6 +76,10 @@ export function createMockApi(data: TenantData, roles: string[]) {
         }),
         can: pageCan,
       };
+    },
+    /** The agency's app languages (f-app-language), from the tenant data; none declared: no choice. */
+    async languages(): Promise<AppLanguages | { error: ReasonCode }> {
+      return data.languages ?? { offered: [], default: 'en' };
     },
     /** The signed-in person's messages from the mock rows of an inbox query (newest first as listed); marks stay in
      * memory for this API's life, as the kernel's read model keeps them. */

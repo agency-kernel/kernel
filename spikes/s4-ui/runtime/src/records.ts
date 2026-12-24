@@ -3,6 +3,7 @@
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
+import type { AppLanguages } from './languages.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
@@ -384,6 +385,14 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}/v1/settings${lang}`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       return { settings: settingsOf(await r.json()) };
+    },
+    /** The agency's app languages (`GET /v1/languages`, f-app-language): whoever the pack permits reads them. */
+    async languages(): Promise<AppLanguages | { error: ReasonCode }> {
+      const r = await fetch(`${base}/v1/languages`, { headers: headers() });
+      if (!r.ok) return { error: await problem(r) };
+      const j = await r.json().catch(() => null);
+      const offered = Array.isArray(j?.offered) ? j.offered.filter((l: unknown): l is string => typeof l === 'string') : [];
+      return { offered, default: typeof j?.default === 'string' ? j.default : 'en' };
     },
     /**
      * The signed-in person's own messages, newest first, through a query of kind `inbox` (Cedar decides it like any

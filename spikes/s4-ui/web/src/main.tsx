@@ -4,12 +4,13 @@ import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { hashLocation, readSelection, signOut, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
-import { openingHeader, shellText } from '@s4/runtime';
+import { languageName, openingHeader, shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
 import { UserMenu, type MenuItem } from './shell/user-menu.tsx';
+import { canReload, chooseIn, settleLanguage, useAppLanguages } from './shell/language.ts';
 import { Bell } from './shell/bell.tsx';
 import { badgeAtEnd, badgeName, useNavBadge, type BadgeApi } from './shell/nav-badge.ts';
 import { useBrand } from './shell/brand-host.tsx';
@@ -28,8 +29,12 @@ import './styles.css';
 // (f-phone-app, install.ts).
 let sel: ReturnType<typeof readSelection> & { token?: string };
 let location_: ReturnType<typeof hashLocation>;
+// f-app-language: the language the address (or the kept selection) asks for, if any
+let asked: string | undefined;
 function readStart(links: boolean) {
-  sel = { ...readSelection(selectionSearch(location.search, deviceStore)), token: takeToken(window, { links }) };
+  const search = selectionSearch(location.search, deviceStore);
+  asked = new URLSearchParams(search).get('locale') ?? undefined;
+  sel = { ...readSelection(search), token: takeToken(window, { links }) };
   location_ = hashLocation('page.home');
 }
 
@@ -99,6 +104,11 @@ function App({ manifest }: { manifest: ClientManifest }) {
   // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
   const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
+  // f-app-language: the agency's languages, the one shown settled among them once read
+  const langs = useAppLanguages(st.status === 'ready' ? (st.ctx.api as any) : undefined);
+  useEffect(() => {
+    if (langs) settleLanguage(window, langs, asked, sel.locale);
+  }, [langs]);
   // G-PCM2-MENU: the user menu's search item opens the search dialog through this
   const searchOpener = useRef<(() => void) | null>(null);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
@@ -170,6 +180,10 @@ function App({ manifest }: { manifest: ClientManifest }) {
     ...(um?.items ?? []).map((i, n) => ({ id: `page-${n}`, label: i.label, icon: i.icon ?? 'user', run: () => void (window.location.hash = toHash(i.route, unquote(i.args))) })),
     ...(doc.nav.search && compact ? [{ id: 'search', label: doc.strings['shell.search.open'] ?? 'shell.search.open', icon: 'search', run: () => searchOpener.current?.() }] : []),
     ...(doc.nav.scheme_switch ? [{ id: 'scheme', label: doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark', icon: 'moon', checked: isDark(theme['mode.scheme']), run: flip }] : []),
+    // f-app-language: with a user menu and two languages or more, each one by its own name, the shown one checked
+    ...(um && langs && langs.offered.length > 1 && canReload(window)
+      ? langs.offered.map((l) => ({ id: `lang-${l}`, label: languageName(l), icon: 'chat', lang: l, radio: true, checked: l === sel.locale, run: () => chooseIn(window, l, sel.locale) }))
+      : []),
     ...(doc.nav.sign_out ? [{ id: 'sign-out', label: doc.strings['shell.sign_out'] ?? 'shell.sign_out', icon: 'log-out', run: signOutNow }] : []),
   ];
   const fold = doc.key.size_class === 'compact' && menu.length > 0;
