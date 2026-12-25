@@ -751,3 +751,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 11:02 | `approved/bo-operator-requests-18/236792439174` | 1 | landed | in a batch of 6; main is now 68398fa575c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51771599665 |
 | 2026-12-25 11:02 | `approved/boui/console-agency-support/32e124050dc3` | 1 | landed | in a batch of 6; main is now 68398fa575c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51771599665 |
 | 2026-12-25 11:02 | `approved/bok/ux-publish-reason/b5eef4a7f6de` | 1 | landed | in a batch of 6; main is now 68398fa575c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51771599665 |
+| 2026-12-25 11:02 | `approved/kmsg/message-texts/7a4c02d520e7` | 1 | landed | in a batch of 6; main is now 68398fa575c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51771599665 |
