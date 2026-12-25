@@ -27,6 +27,13 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
    two audiences must differ (a startup check refuses equal values). Operator routes live under `/v1/platform/*`,
    declared in `routes.yaml` like every route, with their own Cedar policy set (operator roles are platform data,
    not tenant roles). A person who is both an operator and a tenant member holds two separate sessions.
+   - **As built (22 Dec 2026), who becomes an operator.** One platform admin asks and a second one confirms: always for
+     an invitation, and for the removal of a platform admin; any other removal takes effect at once, since it only takes
+     away. An invited person joins with an operator token and the provider-verified address that was invited, once,
+     within `operators.request_hours`. At least two platform admins remain. An admin cannot end a request to remove them. The app role may write the table now, held by
+     a trigger that asks for the same confirmed request, so code that forgets a rule cannot add an operator. It is no
+     defence against someone who runs their own SQL as the app role: they could write both names of a request. Nothing
+     is emailed yet: the admin hands over the link.
 2. **Config and metadata, never records.** An operator reads and changes tenant metadata (name, status, placement,
    pack and version, domains) and tenant config (values, overlay, versions). An operator never reads tenant records.
    **There is no RLS bypass**: no role with `BYPASSRLS`, no `SET row_security = off`, no query outside the tenant-bound

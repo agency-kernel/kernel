@@ -568,31 +568,64 @@ impl SignIn {
         &self,
         h: &'h HeaderMap,
     ) -> Result<(kernel_api::TenantId, &'h str, IdpIdentity), PortError> {
-        let now = std::time::Instant::now();
+        self.take_address(h)?;
+        let tenant = tenant_of(h)?;
+        let (token, id) = self.take_subject(h, &self.verifier).await?;
+        Ok((tenant, token, id))
+    }
+
+    /// The identity and the verified email of someone who joins the operators by an invitation: an operator token
+    /// only, within the same attempt windows as a redeem, and the provider is asked last.
+    pub(crate) async fn joining_operator(
+        &self,
+        h: &HeaderMap,
+    ) -> Result<(IdpIdentity, Option<String>), PortError> {
+        let door = self
+            .operators
+            .as_ref()
+            .ok_or_else(|| PortError::Refused(Reason::new("route.not_found")))?;
+        self.take_address(h)?;
+        let (token, id) = self.take_subject(h, door).await?;
+        let bearer = format!("Bearer {token}");
+        let email = self.verified_email(&bearer, &id).await?;
+        Ok((id, email))
+    }
+
+    /// One attempt of the client's address.
+    fn take_address(&self, h: &HeaderMap) -> Result<(), PortError> {
         if let Some(name) = &self.address_header {
             let Some(address) = client_address(h, name) else {
                 // The edge always sets it: a request without it did not come the way the deployment says (logged by
                 // `redeem` as `edge.client_address_missing`, without the header's value).
                 return Err(address_missing());
             };
+            let now = std::time::Instant::now();
             self.addresses
                 .take(address, self.limits.per_address, self.limits.keys_max, now)
                 .map_err(|wait| redeem_limited("address", wait))?;
         }
-        let tenant = tenant_of(h)?;
+        Ok(())
+    }
+
+    /// The token `door` accepts and its identity, after one attempt of that subject.
+    async fn take_subject<'h>(
+        &self,
+        h: &'h HeaderMap,
+        door: &OidcVerifier,
+    ) -> Result<(&'h str, IdpIdentity), PortError> {
         // Parsed once: the token verified here is the one the provider's userinfo gets.
         let token = crate::oidc::bearer(header(h, "authorization"))
             .ok_or_else(crate::oidc::missing_token)?;
-        let id = self.verifier.verify_token(token).await?;
+        let id = door.verify_token(token).await?;
         self.subjects
             .take(
                 format!("{}\u{0}{}", id.issuer, id.subject),
                 self.limits.per_subject,
                 self.limits.keys_max,
-                now,
+                std::time::Instant::now(),
             )
             .map_err(|wait| redeem_limited("subject", wait))?;
-        Ok((tenant, token, id))
+        Ok((token, id))
     }
 }
 

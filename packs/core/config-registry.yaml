@@ -285,6 +285,16 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.support.grant_max_minutes
+  # How long a request to add or remove an operator waits, and then an invitation for its person.
+  - key: operators.request_hours
+    owner: kernel
+    type: int
+    default: 72
+    min: 1
+    max: 336
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.operators.request_hours
   # A longer support grant needs a second operator; 0: every one does.
   - key: support.single_approval_max_minutes
     owner: kernel

@@ -34,6 +34,7 @@ mod pack_upgrade;
 mod placement_routing;
 mod platform_audit;
 mod platform_create;
+mod platform_operators;
 mod platform_support;
 mod platform_tenants;
 mod platform_values;

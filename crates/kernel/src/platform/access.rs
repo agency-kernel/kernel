@@ -96,6 +96,11 @@ impl Engine {
 static ENGINE: LazyLock<Result<Engine, KernelError>> =
     LazyLock::new(|| Engine::new(SCHEMA, POLICIES));
 
+/// Whether `role` is an operator role: one the schema lists.
+pub(crate) fn is_role(role: &str) -> bool {
+    allowed("role", role, VIEW, OPERATORS)
+}
+
 /// May the operator `id`, holding `role`, do `action` on `area`?
 pub(crate) fn allowed(id: &str, role: &str, action: &str, area: Area) -> bool {
     ENGINE
@@ -126,7 +131,12 @@ mod tests {
         assert!(ENGINE.is_ok(), "{:?}", ENGINE.as_ref().err());
         for role in ["platform_admin", "support", "read_only"] {
             assert!(allowed("o", role, VIEW, OPERATORS), "{role} views");
-            assert_eq!(permits("o", role)["Operators"], ["view"], "{role}");
+            let admin = role == "platform_admin";
+            let want: &[&str] = match admin {
+                true => &["countersign", "end", "request", "view"],
+                false => &["view"],
+            };
+            assert_eq!(permits("o", role)["Operators"], want, "{role}");
         }
     }
 

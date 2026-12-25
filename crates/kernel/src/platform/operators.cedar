@@ -8,6 +8,11 @@ when {
   principal.role == OperatorRole::"read_only"
 };
 
+// Who runs the platform: the platform admins' decision alone, and two of them for a new operator or an admin's removal.
+@id("operators-change")
+permit (principal, action in [Action::"request", Action::"countersign", Action::"end"], resource is Operators)
+when { principal.role == OperatorRole::"platform_admin" };
+
 // Every operator reads the log: it is how the platform's own people are held to account.
 @id("audit-view")
 permit (principal, action == Action::"view", resource is Audit)

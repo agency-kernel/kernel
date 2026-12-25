@@ -183,7 +183,8 @@ allow:
 platform_tables:
   - { table: tenants, reason: "control plane: where each tenant lives (placement); read-only to the app role (ADR 003)" }
   - { table: accounts, reason: "one global sign-in per identity-provider subject (ADR 006, 018); where it is a member lives in each tenant's account_links, under RLS. The app role reads and inserts, never updates or deletes" }
-  - { table: platform_operators, reason: "who runs the platform (ADR 029): accounts of the operator identity project, never a member of a tenant. The app role only reads it" }
+  - { table: platform_operators, reason: "who runs the platform (ADR 029): accounts of the operator identity project, never a member of a tenant. The app role adds and removes one only through a confirmed request (the table's trigger)" }
+  - { table: operator_requests, reason: "requests to add or remove a platform operator (ADR 029 item 1): about the platform's own people, never a tenant's. The app role never deletes one" }
   - { table: platform_values, reason: "the platform's values of the declared config keys (ADR 029 item 5), one versioned document for every tenant. The app role appends and reads, never updates or deletes" }
   - { table: audit_log, reason: "the audit log (ADR 029): tenant_id is empty on the platform's own rows, so it is not a tenant table by its key; forced RLS and the exact tenant policy hold (kernel platform::tests). The app role appends and reads, never updates or deletes" }
   - { table: kernel_migrations, reason: "migration record of the migrate role (ADR 027): written by the owner, read-only to the app role for /readyz" }
