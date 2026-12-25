@@ -1,0 +1,22 @@
+{
+  "tenants": [
+    {
+      "key": "closed-access",
+      "org": [["net", null, "Network"], ["north", "net", "North site"]],
+      "members": [
+        { "key": "planner", "role": "manager", "unit": "net", "scope": ["net"] },
+        { "key": "child", "role": "learner", "unit": "north" },
+        { "key": "guardian", "role": "parent", "unit": "north", "children": ["child"] },
+        { "key": "tutor", "role": "tutor", "unit": "north" },
+        { "key": "open_tutor", "role": "tutor", "unit": "north" }
+      ],
+      "records": {
+        "individual": [
+          { "key": "i_guardian", "site_id": "@north", "first_name": "Ana", "last_name": "Martin", "kind": "guardian", "actor_id": "@guardian", "status": "suspended" },
+          { "key": "i_tutor", "site_id": "@north", "first_name": "Tom", "last_name": "Reed", "kind": "tutor", "actor_id": "@tutor", "status": "archived" },
+          { "key": "i_open", "site_id": "@north", "first_name": "Ivy", "last_name": "Lane", "kind": "tutor", "actor_id": "@open_tutor", "status": "active" }
+        ]
+      }
+    }
+  ]
+}

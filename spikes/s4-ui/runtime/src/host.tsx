@@ -196,7 +196,9 @@ export function useScreenHost(opts: {
   if (docPage === null || docPage === loc.page) held.current = loc;
   const shown = held.current;
   const [error, setError] = useState<string | null>(null);
-  // p-access-closed-page: once a call is refused for a closed access, the app shows only the closed page
+  // p-access-closed-page: once a call is refused for a closed access, the app shows only the closed page. It never
+  // resets while the page lives, even if the token changes (rev1 kmob #275 NIT): the only way out is its Sign out, which
+  // leaves the page; a reopened access is seen at the next opening.
   const [closed, setClosed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   // one per command result: the same text twice is still two results (the shell's toast stack keys on this)
