@@ -394,12 +394,14 @@ async fn join_occurrence(
         // this route again for a new token before `expires_at`.
         let attempts = kernel_api::settings::int(s.kernel.as_ref(), &c, RECONNECT_ATTEMPTS).await?;
         // The call controls this person gets, the agency's background pictures and the hands raised now (row
-        // k-call-controls): the page shows only these.
+        // k-call-controls): the page shows only these. Whether it asks, after hanging up, how the call went (row
+        // k-call-rating).
         json!({
             "room": {
                 "service": "livekit", "url": g.url, "token": g.token, "screen_share": l.screen_share,
                 "expires_at": rfc(g.expires_at), "reconnect": { "attempts": attempts },
                 "controls": l.controls, "backgrounds": l.backgrounds, "hands": l.hands.list, "hands_version": l.hands.version,
+                "rating": l.rating,
             },
             "closes_at": rfc(l.closes_at),
         })

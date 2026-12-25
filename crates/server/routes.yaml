@@ -96,6 +96,17 @@ routes:
     input:
       - { name: up, type: bool, required: true }
       - { name: party_id, type: ref }
+  # Row k-call-rating: how the call went, once per person per session, after hanging up (crates/server/src/rating.rs):
+  # 1 to 5, or none for "not now". Who is asked is the module's check (`video.rating.ways`), until `video.rating.hours`
+  # after the window closes.
+  - method: POST
+    path: "/v1/occurrences/{id}/rating"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { stars: 4 }
+    input:
+      - { name: stars, type: int }
   - method: POST
     path: "/v1/occurrences/{id}/edit"
     action: edit

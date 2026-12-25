@@ -403,6 +403,27 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.board.max_points
+  # Row k-call-rating: after hanging up, the page asks the people these settings name, once per session, how the call
+  # went (1 to 5, or "not now"): by the way they joined, as for the controls (a participation role, `organiser`,
+  # `guardian`, `staff`). None by default; the pack turns it on for the pupil and the parent. A rating is taken until
+  # this many hours after the join window closes.
+  - key: video.rating.ways
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.rating.ways
+  - key: video.rating.hours
+    owner: mod-occurrences
+    type: int
+    default: 24
+    min: 1
+    max: 168
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.rating.hours
   - key: api.page_size_max
     owner: server
     type: int

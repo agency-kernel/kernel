@@ -23,6 +23,7 @@ mod pairs;
 pub mod platform;
 pub mod popups;
 pub mod prefs;
+pub mod rating;
 pub mod records;
 pub mod reports;
 pub mod role;
@@ -297,6 +298,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(records::routes())
         .merge(board::routes())
         .merge(watch::routes())
+        .merge(rating::routes())
         .merge(bulk::routes())
         .merge(pairs::routes())
         .merge(history::routes())

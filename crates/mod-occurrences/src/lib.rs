@@ -14,6 +14,7 @@ pub mod join;
 pub mod pairs;
 pub mod participants;
 pub mod periods;
+pub mod rating;
 pub mod recurrence;
 pub mod reports;
 mod seats;

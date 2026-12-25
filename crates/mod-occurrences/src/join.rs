@@ -58,6 +58,9 @@ pub struct JoinLink {
     pub backgrounds: Vec<String>,
     /// The people whose hand is raised in the call now, with the version they were read at.
     pub hands: crate::board::Hands,
+    /// Whether the page asks this person, after hanging up, how the call went (row k-call-rating): `video.rating.ways`
+    /// names one of their ways in, and they were not asked for this session yet.
+    pub rating: bool,
 }
 
 /// The call controls, each with the setting that lists who gets it.
@@ -84,16 +87,48 @@ pub enum JoinAnswer {
     Opens(chrono::DateTime<chrono::Utc>),
 }
 
+/// How the person signed in is in one session's call, as the module doc's join rules find them: the session as read,
+/// their participation roles in it, and whether they are one of its organisers, a guardian of its pupil, or staff
+/// on it. Someone who is none of these gets `NotFound` from [`Derivation::seated`].
+pub(crate) struct Seated {
+    pub o: kernel_api::Record,
+    pub roles: Vec<String>,
+    pub organiser: bool,
+    pub guardian: bool,
+    pub staff: bool,
+}
+
+impl Seated {
+    /// The ways this person is in the call, as the `video.controls.*` and `video.rating.ways` lists name them.
+    pub fn ways(&self) -> Vec<&str> {
+        let mut ways: Vec<&str> = self.roles.iter().map(|r| r.as_str()).collect();
+        if self.organiser {
+            ways.push(ORGANISER);
+        }
+        if self.guardian {
+            ways.push(AS_GUARDIAN);
+        }
+        if self.staff {
+            ways.push(AS_STAFF);
+        }
+        ways
+    }
+
+    /// Whether `listed` (a list of ways) names one of this person's.
+    pub fn granted(&self, listed: &serde_json::Value) -> bool {
+        granted(listed, &self.ways())
+    }
+}
+
 impl<R: Records, S: Settings> Derivation<R, S> {
-    /// The join answer of `occurrence` for the person signed in behind `ctx` (`ctx.actor`, `who` as the kernel knows
-    /// them): see the module doc. Anything else is `NotFound`.
-    pub async fn join_link(
+    /// Who the person signed in behind `ctx` is in the call of `occurrence`, always as themself (`ctx.actor`, `who` as
+    /// the kernel knows them), whatever the time: see the module doc. Nobody in it, a timer or a webhook: `NotFound`.
+    pub(crate) async fn seated(
         &self,
         ctx: &RequestCtx,
         occurrence: RecordId,
-        no_room: Option<String>,
         who: &Joiner,
-    ) -> PortResult<JoinAnswer> {
+    ) -> PortResult<Seated> {
         // only a person joins: a timer, a webhook or an import never asks for a link
         if ctx.cause != Cause::User {
             return Err(PortError::NotFound);
@@ -118,12 +153,12 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             Err(e) => return Err(e),
         };
         let holds = |fields: &[String]| fields.iter().any(|f| o.get(f) == Some(&me));
-        let roles: Vec<&String> = self
+        let roles: Vec<String> = self
             .blueprint
             .participants
             .iter()
             .filter(|(_, fields)| holds(fields))
-            .map(|(role, _)| role)
+            .map(|(role, _)| role.clone())
             .collect();
         let video = self.blueprint.video.as_ref();
         let guardian = video.is_some_and(|v| {
@@ -143,14 +178,43 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         if roles.is_empty() && !organiser && !guardian && !staff {
             return Err(PortError::NotFound);
         }
+        Ok(Seated {
+            o,
+            roles,
+            organiser,
+            guardian,
+            staff,
+        })
+    }
+
+    /// Whether `occurrence` is live (not in a state the blueprint's conflicts ignore: cancelled, archived).
+    pub(crate) fn live(&self, o: &kernel_api::Record) -> PortResult<bool> {
+        if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
+            let state = read::opt_text(o, &l.field)?;
+            if state.is_some_and(|st| c.ignore_states.contains(&st)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The join answer of `occurrence` for the person signed in behind `ctx` (`ctx.actor`, `who` as the kernel knows
+    /// them): see the module doc. Anything else is `NotFound`.
+    pub async fn join_link(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        no_room: Option<String>,
+        who: &Joiner,
+    ) -> PortResult<JoinAnswer> {
+        let seat = self.seated(ctx, occurrence, who).await?;
+        let (o, roles, organiser, guardian) = (&seat.o, &seat.roles, seat.organiser, seat.guardian);
+        let video = self.blueprint.video.as_ref();
         let screen_share = video.is_some_and(|v| roles.iter().any(|r| v.screen_share.contains(r)));
         let staff_pass = roles.is_empty() && !organiser && !guardian;
-        // a session that is not live (the states the blueprint's conflicts ignore: cancelled, archived) has no room
-        if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
-            let state = read::opt_text(&o, &l.field)?;
-            if state.is_some_and(|st| c.ignore_states.contains(&st)) {
-                return Err(PortError::NotFound);
-            }
+        // a session that is not live (cancelled, archived) has no room
+        if !self.live(o)? {
+            return Err(PortError::NotFound);
         }
         let now = self.clock.now(ctx.tenant);
         let opens = instant_at(
@@ -159,7 +223,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             ctx,
             &self.blueprint,
             OPENS_AT,
-            &o,
+            o,
         )
         .await?;
         let closes = instant_at(
@@ -168,7 +232,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             ctx,
             &self.blueprint,
             CLOSES_AT,
-            &o,
+            o,
         )
         .await?;
         if now > closes {
@@ -185,19 +249,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             .or(no_room)
             .ok_or(PortError::NotFound)?;
         // who this person is in the call, as the control settings name them
-        let mut ways: Vec<&str> = roles.iter().map(|r| r.as_str()).collect();
-        if organiser {
-            ways.push(ORGANISER);
-        }
-        if guardian {
-            ways.push(AS_GUARDIAN);
-        }
-        if staff {
-            ways.push(AS_STAFF);
-        }
         let mut controls = Vec::new();
         for (name, key) in CONTROLS {
-            if granted(&self.settings.setting(ctx, key).await?, &ways) {
+            if seat.granted(&self.settings.setting(ctx, key).await?) {
                 controls.push(name.to_string());
             }
         }
@@ -215,6 +269,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             Vec::new()
         };
         let hands = self.hands(ctx, occurrence).await?;
+        let rating = self.to_ask(ctx, occurrence, &seat).await?;
         Ok(JoinAnswer::Link(JoinLink {
             join_url,
             closes_at: closes,
@@ -223,6 +278,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             controls,
             backgrounds,
             hands,
+            rating,
         }))
     }
 }

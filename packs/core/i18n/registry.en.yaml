@@ -34,6 +34,8 @@ registry.help.video.board.drawers: "The animator always draws. With 'the animato
 registry.help.video.board.keep: "On: after the call, the board stays with the session for whoever sees it, pupils' drawings included: keeping them is a data choice the agency makes. Off: it is emptied when the join window closes."
 registry.help.video.board.max_strokes: "A board with this many strokes takes no more until it is cleared. An agency may only lower it."
 registry.help.video.board.max_points: "A longer stroke is refused. An agency may only lower it."
+registry.help.video.rating.ways: "Roles asked once per session, after hanging up, how the call went (1 to 5, or not now). Empty: nobody is asked."
+registry.help.video.rating.hours: "After this many hours past the end of a call, a rating is no longer taken. An agency can only lower it."
 registry.help.video.reconnect_attempts: "When the line of a video call is lost, the page joins the room again by itself up to this many times before it offers Try again. 0 turns this off."
 registry.help.automations.batch: "Jobs claimed per organisation in one worker round."
 registry.help.automations.fanout_max: "The most records one schedule firing may plan jobs for."

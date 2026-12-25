@@ -34,6 +34,8 @@ registry.help.video.board.drawers: "L'animateur dessine toujours. Avec « l'anim
 registry.help.video.board.keep: "Activé : après l'appel, le tableau reste avec la séance pour ceux qui la voient, dessins des élèves compris : les garder est un choix de données que fait la structure. Désactivé : il est vidé à la fermeture de la fenêtre."
 registry.help.video.board.max_strokes: "Un tableau qui a ce nombre de traits n'en prend plus tant qu'il n'est pas effacé. Une structure peut seulement le baisser."
 registry.help.video.board.max_points: "Un trait plus long est refusé. Une structure peut seulement le baisser."
+registry.help.video.rating.ways: "Rôles à qui l'on demande une fois par séance, après avoir raccroché, comment s'est passé l'appel (de 1 à 5, ou plus tard). Vide : personne."
+registry.help.video.rating.hours: "Passé ce nombre d'heures après la fin d'un appel, une note n'est plus acceptée. Une structure peut seulement le baisser."
 registry.help.video.reconnect_attempts: "Quand la ligne d'un appel vidéo est perdue, la page rejoint la salle d'elle-même jusqu'à ce nombre de fois avant de proposer Réessayer. 0 désactive cela."
 registry.help.automations.batch: "Tâches réservées par organisation à chaque tour de traitement."
 registry.help.automations.fanout_max: "Le nombre maximal d'enregistrements pour lesquels un déclenchement planifié peut prévoir des tâches."

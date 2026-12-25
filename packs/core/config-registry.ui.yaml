@@ -57,6 +57,8 @@ keys:
   video.board.keep: { group: sessions, order: 39, risk: medium, help: registry.help.video.board.keep }
   video.board.max_strokes: { group: sessions, order: 42, risk: low, help: registry.help.video.board.max_strokes }
   video.board.max_points: { group: sessions, order: 43, risk: low, help: registry.help.video.board.max_points }
+  video.rating.ways: { group: sessions, order: 54, risk: low, help: registry.help.video.rating.ways }
+  video.rating.hours: { group: sessions, order: 55, risk: low, help: registry.help.video.rating.hours }
   series.max_occurrences: { group: sessions, order: 40, risk: medium, help: registry.help.series.max_occurrences }
   series.monthly_short_month: { group: sessions, order: 50, risk: low, help: registry.help.series.monthly_short_month }
   series.closed_day_policy: { group: sessions, order: 60, risk: medium, help: registry.help.series.closed_day_policy }
