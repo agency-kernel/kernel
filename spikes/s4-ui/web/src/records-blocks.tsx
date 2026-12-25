@@ -32,6 +32,7 @@ import { edited, filledBy, newEdit, optionText, pickerArgs, sourceOf } from './b
 import { useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
+import { useSelection } from './blocks/bulk-bar/hooks.ts';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
 
@@ -357,7 +358,12 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   // G-UIK-2: rows whose details are open under them
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const toggleRow = (id: string) => setOpenRows((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
-  const detailSpan = shown.length + (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0) + 1;
+  // G-PCW-5: the rows a bulk bar on the page acts on, picked here
+  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)));
+  const pick = (row: Row) => (
+    <input type="checkbox" data-select={String(row.id)} checked={sel.has(String(row.id))} aria-label={interpolate(ctx.s('table.select_row', 'Select {name}'), { name: rowName(row) || String(row.id) })} onChange={(e) => sel.set(String(row.id), e.target.checked)} />
+  );
+  const detailSpan = shown.length + (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0) + (sel.on ? 1 : 0) + 1;
   const [exportError, setExportError] = useState('');
   const doExport = async () => {
     setExportError('');
@@ -470,6 +476,11 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
           <table className="tbl">
             <thead>
               <tr>
+                {sel.on && (
+                  <th scope="col" className="col-select">
+                    <input type="checkbox" data-select-page checked={sel.all === 'all'} ref={(el) => { if (el) el.indeterminate = sel.all === 'some'; }} aria-label={ctx.s('table.select_page', 'Select the rows on this page')} onChange={(e) => sel.setAll(e.target.checked)} />
+                  </th>
+                )}
                 {p.row_detail && <th scope="col"><span className="row-detail-sr">{p.row_detail.label ?? ctx.s('table.details', 'Details')}</span></th>}
                 {rankOf && <th scope="col">{p.rank.label ?? ctx.s('table.rank', 'Rank')}</th>}
                 {shown.map((c) => {
@@ -494,7 +505,8 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
             <tbody>
               {res.rows.map((row) => (
                 <Fragment key={String(row.id)}>
-                <tr data-row={String(row.id)}>
+                <tr data-row={String(row.id)} aria-selected={sel.on ? sel.has(String(row.id)) : undefined}>
+                  {sel.on && <td className="col-select">{pick(row)}</td>}
                   {p.row_detail && (
                     <td>
                       <RowDetailToggle expanded={openRows.has(String(row.id))} controls={`${node.id}-detail-${row.id}`} label={`${p.row_detail.label ?? ctx.s('table.details', 'Details')}: ${rowName(row) || row.id}`} onToggle={() => toggleRow(String(row.id))} />
@@ -530,6 +542,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
             return (
               <li key={String(row.id)} className="card" data-row={String(row.id)} data-tone={accent.tone} style={accent.style}>
                 <p className="card-title">
+                  {sel.on && pick(row)}
                   {rankCell(row)}
                   {href ? <a href={href}>{title}</a> : title}
                 </p>

@@ -405,6 +405,8 @@ table.next: Suivant
 table.pages: Pages
 table.prev: Précédent
 table.range: '{from}–{to} sur {total}'
+table.select_page: Sélectionner les lignes de cette page
+table.select_row: 'Sélectionner {name}'
 table.showing: 'Affichage {from}–{to} sur {total}'
 table.go_to: Aller à la page
 table.filters: Filtres

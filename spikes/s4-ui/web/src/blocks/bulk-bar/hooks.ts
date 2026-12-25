@@ -5,7 +5,7 @@ import { interpolate, type BulkJob, type EntityMeta, type RecordsApi } from '@s4
 import type { RenderCtx } from '@s4/runtime/host';
 import { selectionKey } from '@s4/schema';
 import { runJob } from './client.ts';
-import { itemsOf, selectionOf, summary } from './logic.ts';
+import { bulkTargeted, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll } from './logic.ts';
 
 function targetQuery(root: unknown, id: string): string | undefined {
   let q: string | undefined;
@@ -51,4 +51,19 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
     ctx.refresh?.();
   };
   return { entity, ids, busy, result, run, labelOf, reason, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
+}
+
+/** A table's selection column (G-PCW-5): drawn only when a bulk bar on the page targets it; the selected ids live in
+ * page state (`selection:<table>`), kept across pages of the list, so the bar reads them and clears them after a job. */
+export function useSelection(ctx: RenderCtx, table: string, page: readonly string[]) {
+  const on = !!ctx.setState && bulkTargeted(ctx.doc.root, table);
+  const ids = selectionOf(ctx.state, table);
+  const put = (next: string[]) => ctx.setState?.(selectionKey(table), selectionValue(next));
+  return {
+    on,
+    has: (id: string) => ids.includes(id),
+    all: pageState(ids, page),
+    set: (id: string, v: boolean) => put(toggle(ids, id, v)),
+    setAll: (v: boolean) => put(toggleAll(ids, page, v)),
+  };
 }

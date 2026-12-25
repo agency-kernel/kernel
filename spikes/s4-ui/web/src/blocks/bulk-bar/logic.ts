@@ -24,6 +24,24 @@ export function toggleAll(ids: readonly string[], page: readonly string[], on: b
   return on ? [...new Set([...ids, ...page])] : ids.filter((x) => !page.includes(x));
 }
 
+/** Whether a `bulk-bar@1` on the page targets this table: the table then draws its selection column (G-PCW-5). */
+export function bulkTargeted(root: unknown, table: string): boolean {
+  let hit = false;
+  const visit = (n: any) => {
+    if (!n || typeof n !== 'object' || hit) return;
+    if (n.type === 'block' && n.block === 'bulk-bar@1' && n.props?.targets?.includes(table)) hit = true;
+    for (const v of Object.values(n)) (Array.isArray(v) ? v : [v]).forEach(visit);
+  };
+  visit(root);
+  return hit;
+}
+
+/** The header checkbox of a page of rows: all of them selected, some, or none. */
+export function pageState(ids: readonly string[], page: readonly string[]): 'all' | 'some' | 'none' {
+  const n = page.filter((x) => ids.includes(x)).length;
+  return n === 0 ? 'none' : n === page.length ? 'all' : 'some';
+}
+
 /** The items of one action, or null when there are more than one job may carry. */
 export const itemsOf = (ids: readonly string[]) => (ids.length > BULK_MAX_ITEMS ? null : ids.map((id) => ({ id })));
 

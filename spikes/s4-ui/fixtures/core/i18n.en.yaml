@@ -401,6 +401,8 @@ table.next: Next
 table.pages: Pages
 table.prev: Previous
 table.range: '{from}–{to} of {total}'
+table.select_page: Select the rows on this page
+table.select_row: 'Select {name}'
 table.showing: 'Showing {from}–{to} of {total}'
 table.go_to: Go to page
 table.filters: Filters
