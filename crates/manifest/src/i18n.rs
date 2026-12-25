@@ -79,6 +79,20 @@ pub(crate) fn check(m: &Manifest) -> Result<(), ManifestError> {
             }
         }
     }
+    let tables = std::iter::once((ENGLISH, &m.labels))
+        .chain(m.translations.iter().map(|(l, t)| (l.as_str(), t)));
+    for (lang, table) in tables {
+        if let Some(p) = table.get(MESSAGE_DATE)
+            && message_date_format(p).is_none()
+        {
+            return Err(err(
+                &format!("i18n/{lang}.yaml"),
+                format!(
+                    "{MESSAGE_DATE} {p:?} is not YYYY, MM and DD, each once, joined by -, ., / or spaces"
+                ),
+            ));
+        }
+    }
     for (lang, table) in &m.translations {
         let file = format!("i18n/{lang}.yaml");
         for (k, v) in table {
@@ -115,6 +129,39 @@ pub fn canonical_tag(locale: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join("-");
     is_language_tag(&tag).then_some(tag)
+}
+
+/// The i18n key of a message's date pattern (k-reader-time-zone part 3): `YYYY`, `MM` and `DD`, each once, joined by
+/// `-`, `.`, `/` or spaces (`DD/MM/YYYY`). A language without it writes `YYYY-MM-DD`.
+pub const MESSAGE_DATE: &str = "format.message_date";
+
+/// A message date pattern as a chrono format (`DD/MM/YYYY` -> `%d/%m/%Y`); `None` unless it holds each of `YYYY`,
+/// `MM` and `DD` once and nothing but separators besides.
+pub fn message_date_format(pattern: &str) -> Option<String> {
+    let mut rest = pattern;
+    let mut out = String::new();
+    let mut seen = [false; 3];
+    while !rest.is_empty() {
+        if let Some((i, (tok, f))) = [("YYYY", "%Y"), ("MM", "%m"), ("DD", "%d")]
+            .iter()
+            .enumerate()
+            .find(|(_, (tok, _))| rest.starts_with(tok))
+        {
+            if std::mem::replace(&mut seen[i], true) {
+                return None;
+            }
+            out.push_str(f);
+            rest = &rest[tok.len()..];
+        } else {
+            let c = rest.chars().next()?;
+            if !matches!(c, '-' | '.' | '/' | ' ') {
+                return None;
+            }
+            out.push(c);
+            rest = &rest[1..];
+        }
+    }
+    (seen == [true; 3]).then_some(out)
 }
 
 /// The forms of a declared term, each an i18n key `term.<id>.<form>` (ADR 030 decision 10).

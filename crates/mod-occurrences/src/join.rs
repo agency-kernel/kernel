@@ -27,6 +27,7 @@ use kernel_api::{
 };
 
 use crate::derived::{Derivation, PARTICIPATIONS, instant_at};
+use crate::participants::ACTIVE;
 use crate::{ENTITY, ORGANISER, flow};
 
 /// The opening and closing instants of the join window (the blueprint's declared instants).
@@ -104,6 +105,8 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
             .filter("party_id", Op::Eq, me.clone())
             .filter("role", Op::Eq, Value::Text(ORGANISER.into()))
+            // staff read the row of someone taken off, their own included
+            .filter("status", Op::Eq, Value::Text(ACTIVE.into()))
             .limit(1);
         let organiser = !self.records.list(&own, PARTICIPATIONS, q).await?.is_empty();
         let (o, seen) = match self.records.get(&own, ENTITY, occurrence).await {

@@ -77,6 +77,10 @@ pub(crate) const VOID_ONE: Slot = Slot("void_one");
 /// (a joint session), so its blueprint's command cascade moves each child with its own guards, trail and messages.
 pub(crate) const MOVE_ONE: Slot = Slot("move_one");
 
+/// The commands that take a person off a session and put them back.
+pub(crate) const ROSTER_OFF: Slot = Slot("roster_off");
+pub(crate) const ROSTER_BACK: Slot = Slot("roster_back");
+
 /// What a slot is bound to: the table of the bound entity and the command name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bound {
@@ -357,6 +361,8 @@ pub struct Occurrences<R, V, S> {
     blueprint: Arc<Blueprint>,
     /// A preview (`?dry_run=true`): the same unit of work with every check, rolled back (`Records::dry_run`).
     run: Run,
+    /// The roster's commands ([`participants::Roster`]); a host that changes no roster leaves them out.
+    roster: Option<participants::Roster>,
     /// The pairs' table ([`pair_table`]): where a new occurrence's delivery mode comes from (G60).
     pairs: Option<String>,
 }
@@ -400,7 +406,14 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             blueprint,
             run: Run::Commit,
             pairs: None,
+            roster: None,
         }
+    }
+
+    /// The commands that change who is on a session.
+    pub fn with_roster(mut self, manifest: &Manifest) -> PortResult<Self> {
+        self.roster = Some(participants::Roster::of(manifest)?);
+        Ok(self)
     }
 
     /// The same module reading pairs from `pairs` ([`pair_table`]).

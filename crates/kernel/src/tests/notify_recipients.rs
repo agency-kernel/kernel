@@ -638,6 +638,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("occurrence", "") if auto.id.starts_with("session_") => {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
+                ("engagement", "") => (pair, vec![s.beneficiary, guardian, s.provider]),
                 ("occurrence", "beneficiary_id") => (s.id, vec![s.beneficiary]),
                 ("occurrence", "provider_id") => (s.id, vec![s.provider]),
                 ("engagement", "beneficiary_id") => (pair, vec![s.beneficiary]),

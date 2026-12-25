@@ -264,6 +264,8 @@ impl Kernel {
             self.settings_version(&s.tx, ctx.tenant, true).await?;
             // The same write as the settings document's (trail entry, dependents brought up to the value), and
             // the tenant's settings version moves, so a settings form opened before is stale.
+            let change = std::collections::BTreeMap::from([(key.to_string(), Some(value.clone()))]);
+            self.member_check(&s.tx, ctx.tenant, &change).await?;
             if self
                 .put_tenant_value(&s, ctx, key, Some(value), &Why::generated(&[key]))
                 .await?

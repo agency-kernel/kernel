@@ -25,3 +25,120 @@ mutations:
     replace: "                let _ = (check_text, t);\n"
     run: cargo test -p manifest --lib popups_are_checked_at_load
     fails_with: "POPUP TEXT"
+  # A popup is answered to a role it does not name.
+  - id: kform-popup-audience
+    rule: ADR-036-3
+    file: crates/kernel/src/popups.rs
+    search: "        w.matches(&t)\n"
+    replace: "        w.matches(&t) || true\n"
+    run: cargo test -p server --all-features --test popups a_popup_is_for_its_roles
+    fails_with: "POPUP AUDIENCE"
+    needs: [db]
+  # A count takes in records the reader may not view.
+  - id: kform-popup-count-view
+    rule: ADR-036-4
+    file: crates/kernel/src/popups.rs
+    search: "                compiled.as_ref(),\n                &view,"
+    replace: "                compiled.as_ref(),\n                &Residual::Always,"
+    run: cargo test -p server --all-features --test popups a_popup_tells_nothing
+    fails_with: "POPUP COUNT: under the reader's own view"
+    needs: [db]
+  # An entity the reader may not view counts as zero: the popup tells it exists.
+  - id: kform-popup-count-never
+    rule: ADR-036-4
+    file: crates/kernel/src/popups.rs
+    search: "        if view == Residual::Never {\n            return Ok(None);"
+    replace: "        if view == Residual::Never {\n            return Ok(Some(0));"
+    run: cargo test -p server --all-features --test popups a_popup_tells_nothing
+    fails_with: "POPUP COUNT VIEW"
+    needs: [db]
+  # A condition reads a field hidden from the person.
+  - id: kform-popup-mask
+    rule: ADR-036-4
+    file: crates/kernel/src/popups.rs
+    search: "            r.retain(|k, _| !t.internal.contains(&k.as_str()) || own.contains(&k.as_str()));"
+    replace: "            let _ = (&mut r, own);"
+    run: cargo test -p server --all-features --test popups a_popup_tells_nothing
+    fails_with: "POPUP MASK"
+    needs: [db]
+  # Someone acting for another person is shown popups.
+  - id: kform-popup-acting-for
+    rule: ADR-036-6
+    file: crates/kernel/src/popups.rs
+    search: "            && ctx.subject == ctx.actor\n"
+    replace: "            // anyone\n"
+    run: cargo test -p server --all-features --test popups nobody_has_popups
+    fails_with: "POPUP ACTING FOR"
+    needs: [db]
+  # The kill switch does nothing.
+  - id: kform-popup-switch
+    rule: ADR-036-9
+    file: crates/kernel/src/popups.rs
+    search: "ENABLED).await? == J::Bool(true))"
+    replace: "ENABLED).await? != J::Null)"
+    run: cargo test -p server --all-features --test popups nobody_has_popups
+    fails_with: "POPUP SWITCH"
+    needs: [db]
+  # A blocking popup waits behind any popup of a higher priority.
+  - id: kform-popup-blocking-first
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "(Reverse(p.blocking), Reverse(p.priority), p.id.clone())"
+    replace: "(Reverse(p.priority), p.id.clone())"
+    run: cargo test -p server --all-features --test popups what_comes_first
+    fails_with: "POPUP BLOCKING FIRST"
+    needs: [db]
+  # The client skips a blocking popup by saying it saw it.
+  - id: kform-popup-blocking-seen
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "            .filter(|p| p.blocking || !ask.seen.contains(&p.id))"
+    replace: "            .filter(|p| !ask.seen.contains(&p.id))"
+    run: cargo test -p server --all-features --test popups what_comes_first
+    fails_with: "POPUP BLOCKING SEEN"
+    needs: [db]
+  # A blocking popup covers the page that resolves it.
+  - id: kform-popup-blocking-page
+    rule: ADR-036-7
+    file: crates/kernel/src/popups.rs
+    search: "p.blocking && page.is_some_and("
+    replace: "false && page.is_some_and("
+    run: cargo test -p server --all-features --test popups what_comes_first
+    fails_with: "POPUP BLOCKING PAGE"
+    needs: [db]
+  # A popup shown every time comes straight back when it is closed.
+  - id: kform-popup-seen
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "            .filter(|p| p.blocking || !ask.seen.contains(&p.id))"
+    replace: "            .filter(|_| true)"
+    run: cargo test -p server --all-features --test popups what_comes_first
+    fails_with: "POPUP SEEN"
+    needs: [db]
+  # A popup is shown before and after its dates.
+  - id: kform-popup-dates
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "                in_dates(p, today) && meant_for(p, &s.principal.roles, ask.platform.as_deref())"
+    replace: "                (in_dates(p, today) || true) && meant_for(p, &s.principal.roles, ask.platform.as_deref())"
+    run: cargo test -p server --all-features --test popups what_comes_first
+    fails_with: "POPUP DATES"
+    needs: [db]
+  # Every banner is shown at once.
+  - id: kform-popup-banners
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "(banner && out.banners.len() >= banners)"
+    replace: "(banner && out.banners.len() > 99 + banners)"
+    run: cargo test -p server --all-features --test popups what_comes_first
+    fails_with: "POPUP BANNERS"
+    needs: [db]
+  # A popup for the web is shown in the mobile app.
+  - id: kform-popup-platform
+    rule: ADR-036-3
+    file: crates/kernel/src/popups.rs
+    search: "platform.or(w.get(Dimension::Platform))"
+    replace: "w.get(Dimension::Platform).or(platform)"
+    run: cargo test -p server --all-features --test popups what_comes_first
+    fails_with: "POPUP PLATFORM"
+    needs: [db]

@@ -99,10 +99,19 @@ test('the access walk treats a people picker query like any picker: a role that 
   assert.ok(allowed.includes(LINKED), 'a reader of the linked learners gets the people picker');
   assert.ok(!denied.includes('person_id') && denied.includes('new_form'), 'the walk drops the field with its denied picker (essential), as for a reference picker; the form stays');
   assert.ok(!denied.includes(LINKED), 'a role denied the linked learners query never sees it');
-  // pickers search on interaction: each counts against the lazy query budget, people pickers included
+  // pickers search on interaction: each query counts against the lazy query budget, people pickers included; one
+  // query several pickers name counts once (G-PCC-LAZY-PICKERS)
   const p = (f: any) => personField(f);
-  const errs = errorsOf((f) => formOf(f).props.layout.push({ fields: Array.from({ length: 7 }, () => ({ ...p(f) })) }));
-  assert.ok(errs.some((e) => e.code === 'ui.limit.lazy_queries'), 'seven more people pickers exceed the lazy query budget');
+  const errs = errorsOf((f) => {
+    const field = p(f);
+    const q = field.picker.query;
+    const names = Array.from({ length: 7 }, (_, i) => `${q}_${i}`);
+    for (const n of names) f.tenant.queries[n] = structuredClone(f.tenant.queries[q]);
+    formOf(f).props.layout.push({ fields: names.map((n) => ({ ...field, picker: { ...field.picker, query: n } })) });
+  });
+  assert.ok(errs.some((e) => e.code === 'ui.limit.lazy_queries'), 'seven more people pickers on seven queries exceed the lazy query budget');
+  const same = errorsOf((f) => formOf(f).props.layout.push({ fields: Array.from({ length: 7 }, () => ({ ...p(f) })) }));
+  assert.ok(!same.some((e) => e.code === 'ui.limit.lazy_queries'), 'seven people pickers on one query count once');
 });
 
 test('the directory read asks the kernel for linked people only and returns their link field', async () => {

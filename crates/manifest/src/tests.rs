@@ -1204,6 +1204,7 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
+            "automation.pair_matched/v1.tell",
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
@@ -1839,6 +1840,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/session-roster.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -2431,7 +2437,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 14);
+    assert_eq!(m.live_automations().len(), 15);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -4154,6 +4160,11 @@ fn a_conflict_roster_is_checked_at_load() {
             "with: [provider_id, title]",
             "conflicts: roster with title is not a visible uuid field",
         ),
+        (
+            "ignore_states: [removed] }",
+            "ignore_states: [gone] }",
+            "conflicts: roster ignores unknown state gone",
+        ),
     ] {
         refused(OCC, from, to, needle);
     }
@@ -4243,13 +4254,27 @@ fn edge_fields_are_an_update_the_edge_offers() {
     }
     // With no `fields`, the edge's own list alone declares the update; its fields are checked the same way.
     let fields = "  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]\n";
-    // (The overlap rule's roster asks for a closed list, so it is taken out here.)
-    let roster = "  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }\n";
-    let edge_only = tutoring_with_all(&[(PART, fields, ""), (OCC, roster, "")]);
+    // (The overlap rule's roster and the cascade onto score rows ask for a closed list, so they are taken out here,
+    // with the relation only that cascade reads.)
+    let scores = "  - { relation: scores, fields: [removed_at], run_as: session_roster }\n";
+    let to_scores =
+        "  scores: { entity: report_score, on: id, to: participation_id, many: true }\n";
+    let roster = "  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id], ignore_states: [removed] }\n";
+    let edge_only = tutoring_with_all(&[
+        (PART, fields, ""),
+        (PART, scores, ""),
+        (PART, to_scores, ""),
+        (OCC, roster, ""),
+    ]);
     assert!(edge_only.is_ok(), "{:?}", edge_only.err());
     let whole = format!("{fields}{from}");
-    let e = tutoring_with_all(&[(PART, &whole, "  edge_fields: [id]\n"), (OCC, roster, "")])
-        .expect_err("no refusal: an edge list naming the id");
+    let e = tutoring_with_all(&[
+        (PART, &whole, "  edge_fields: [id]\n"),
+        (PART, scores, ""),
+        (PART, to_scores, ""),
+        (OCC, roster, ""),
+    ])
+    .expect_err("no refusal: an edge list naming the id");
     assert!(
         e.to_string().contains("update: id is unknown, the id, the lifecycle field, kernel-owned or a command's subject"),
         "{e}"
@@ -4897,6 +4922,10 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
         (REPORT, "\nrelations:\n", sections),
         (REPORT, "\ncommands:\n", cascade),
     ];
+    const PART: &str = "packs/tutoring/blueprints/participation.yaml";
+    let roster = ["take_off", "put_back"].map(|c| {
+        format!("  - {{ relation: sections, command: {c}, run: reopen_for_roster, run_as: session_roster }}\n")
+    });
     for (edits, trigger, rule, needle) in [
         (
             &[][..],
@@ -4934,6 +4963,11 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
         ),
     ] {
         let mut all = edits.to_vec();
+        // The pack's own cascade onto sections may not meet the patched rule.
+        for line in &roster {
+            all.push((PART, line, ""));
+        }
+        all.push((PART, "  sections: { entity: report_section, on: occurrence_id, to: occurrence_id, many: true }\n", ""));
         all.push((AUTO, run, trigger));
         if !rule.is_empty() {
             all.push((SECTION, "\nrelations:\n", &rule));
@@ -4983,7 +5017,7 @@ fn record_changed_follows_no_hidden_update() {
 #[test]
 fn a_rederive_follows_only_visible_fields() {
     const PART: &str = "packs/tutoring/blueprints/participation.yaml";
-    let line = "  - { relation: occurrence, rederive: true, on_set: [attendance] }";
+    let line = "  - { relation: occurrence, rederive: true, on_set: [attendance, status] }";
     refused(
         PART,
         line,
@@ -5003,7 +5037,8 @@ fn a_rederive_follows_only_visible_fields() {
         "on_set attendance_note is internal",
     );
     let e = tutoring_with_all(&[
-        (PART, line, "  []"),
+        // The other cascades stay, so the line goes whole.
+        (PART, &format!("{line}\n"), ""),
         (
             PART,
             "internal: [attendance_note]",
@@ -5110,7 +5145,7 @@ fn a_handed_over_cascade_is_checked_at_load() {
         (
             person,
             "{ relation: provider_person, clear: [managed_by],",
-            "when and run_as go with command",
+            "when goes with command",
         ),
     ] {
         refused(PAIR, from, to, needle);
@@ -7253,8 +7288,7 @@ fn report_labels_read_french() {
 #[test]
 fn a_through_attribute_is_checked() {
     const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
-    const T: &str =
-        "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id } }";
+    const T: &str = "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id, ignore_states: [removed] } }";
     tutoring_with(OCC, T, T).expect("the pack's participants load");
     let needs = "access attr participants: through needs";
     let shape = "through is on `id`, with no ref, kind or closure";
@@ -7283,6 +7317,11 @@ fn a_through_attribute_is_checked() {
             "{ field: id, ref: User, through: { entity: participation, on: occurrence_id, to: party_id } }",
             "a reference type beside it loads",
             shape,
+        ),
+        (
+            "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id, ignore_states: [gone] } }",
+            "an unknown state loads",
+            "through ignores unknown state gone",
         ),
     ] {
         let e = tutoring_with(OCC, T, to).expect_err(msg);
@@ -7653,6 +7692,22 @@ fn recipient_locale_is_checked_at_load() {
     // Without the declaration, nothing is read: every message reads the pack's default language.
     let m = tutoring_with(MSG, decl, "").unwrap();
     assert_eq!(m.messaging.recipient_locale, None);
+}
+
+/// rev1 kmob #114 NIT 2: a language's message date pattern is checked at load.
+#[test]
+fn a_message_date_pattern_is_checked_at_load() {
+    let fr = "packs/tutoring/i18n/fr.yaml";
+    let ok = "format.message_date: \"DD/MM/YYYY\"";
+    tutoring_with(fr, ok, ok).expect("the pack's date patterns load");
+    for bad in ["DD/MM", "%d/%m/%Y", "DD/MM/YYYY h"] {
+        let e = tutoring_with(fr, ok, &format!("format.message_date: {bad:?}"))
+            .expect_err(&format!("{bad} loaded"));
+        assert!(
+            e.to_string().contains("format.message_date") && e.to_string().contains("i18n/fr.yaml"),
+            "A MALFORMED DATE PATTERN IS REFUSED: {e}"
+        );
+    }
 }
 
 /// k-reader-time-zone: the pack says where a Party's own time zone is kept, checked at load like their language.
@@ -8692,6 +8747,37 @@ fn a_command_without_a_state_is_a_modules_on_a_blueprint_without_a_lifecycle() {
         "from: [active], to: archived, by: [user] }",
         "from: [active], to: archived, by: [user] }\n  stamp: { label: command.availability.archive, by: [user], module_only: true, fields: [kind] }",
         "command stamp: on a blueprint with a lifecycle, a command gives `from` and `to`",
+    );
+}
+
+/// f-app-language: `member_of` names a `text_list` key, on a `text` key, and the declared default is one of the
+/// list while the list is set.
+#[test]
+fn member_of_names_a_text_list_and_the_default_is_a_member() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    refused(
+        REG,
+        "    member_of: tenant.languages\n",
+        "    member_of: tenant.default_language\n",
+        "member_of names a text_list key, on a text key",
+    );
+    refused(
+        REG,
+        "    member_of: tenant.languages\n",
+        "    member_of: tenant.no_such_key\n",
+        "member_of names a text_list key, on a text key",
+    );
+    refused(
+        REG,
+        "  - key: tenant.languages\n    owner: kernel\n    type: text_list\n    default: []\n",
+        "  - key: tenant.languages\n    owner: kernel\n    type: text_list\n    default: [fr]\n",
+        "tenant.default_language: \"en\" is not one of tenant.languages",
+    );
+    refused(
+        REG,
+        "    member_of: tenant.languages\n    scopes: [platform, pack, tenant]\n",
+        "    member_of: tenant.languages\n    scopes: [platform, pack, tenant, org_unit]\n",
+        "tenant.default_language: member_of is for keys an org unit does not set",
     );
 }
 

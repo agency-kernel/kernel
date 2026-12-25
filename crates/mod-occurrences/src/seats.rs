@@ -14,6 +14,7 @@ use manifest::Blueprint;
 
 use crate::ENTITY;
 use crate::derived::PARTICIPATIONS;
+use crate::participants::ACTIVE;
 
 const POLICY: ConfigKey = ConfigKey("occurrence.room_seats_policy");
 const READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
@@ -153,6 +154,7 @@ async fn learners<R: Records, S: Settings>(
         let cap = settings::int(settings, ctx, READ_MAX).await?;
         let q = ListQuery::default()
             .filter("occurrence_id", Op::Eq, Value::Uuid(id))
+            .filter("status", Op::Eq, Value::Text(ACTIVE.into()))
             .limit(u32::try_from(cap).unwrap_or(u32::MAX));
         for p in records.list(ctx, PARTICIPATIONS, q).await? {
             if roles.contains(&read::text(&p, "role")?) {

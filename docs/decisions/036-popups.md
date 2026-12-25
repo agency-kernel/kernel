@@ -55,7 +55,8 @@ count or a name the reader may not see.
    ones first, then priority, then id) and at most `popups.banner_max` banners. After it is closed the client asks
    again, naming in `seen` what it closed at this moment, or an `every_time` popup would come straight back. `seen`
    only drops popups from the caller's own answer, and never a blocking one.
-   The read writes nothing. Checks run cheapest first (dates, audience, marks, then `person`, then counts), and a
+   Its texts are in the reader's language (`locale`, as `/v1/meta`), their placeholders beside them in `params`. The
+   read writes nothing. Checks run cheapest first (dates, audience, marks, then `person`, then counts), and a
    popup has at most `popups.counts_max` counts (3).
 6. **Closing is stored on the server, per person** (`popup_marks`: tenant, account, popup id, revision, shown, closed,
    snoozed until and how often, done), one row per revision:
@@ -101,7 +102,7 @@ count or a name the reader may not see.
 
 ## Consequences
 
-- Two kernel tenant tables (`popups`, `popup_marks`) under forced RLS, one migration (`NEXT_popups.sql`), new routes and
+- Two kernel tenant tables (`popups`, `popup_marks`) under forced RLS, one migration (`0075_popups.sql`), new routes and
   a contract change. `popup_marks` is personal data and follows the person's export and erasure.
 - A tenant's popup may name `people` (account ids): when erasure is designed, the draft, the live document and the
   trail of its publishes need it too.

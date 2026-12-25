@@ -59,7 +59,13 @@ fn naming(tutor_shown: bool) -> &'static Manifest {
     ])
 }
 
-async fn person(w: &W, a: &Agency, who: (Uuid, &str), (first, last): (&str, &str), locale: &str) {
+pub(super) async fn person(
+    w: &W,
+    a: &Agency,
+    who: (Uuid, &str),
+    (first, last): (&str, &str),
+    locale: &str,
+) {
     let (actor, kind) = who;
     w.db.exec(&format!(
         "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, locale) \

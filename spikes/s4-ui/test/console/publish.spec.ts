@@ -143,7 +143,8 @@ for (const width of WIDTHS)
   test(`publish at ${width} px: no sideways scroll`, async ({ page }) => {
     await seed(page, { 'occurrence.join_window_minutes': 20, 'message:message.occurrence.moved:sms:en': 'Moved: {title}' });
     await open(page, FIXTURES, at('publish'), width);
-    await expect(page.getByRole('table')).toBeVisible();
+    // the draft's diff; the agency's activity below is a table too
+    await expect(page.getByRole('table').first()).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
 

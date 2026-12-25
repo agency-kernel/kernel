@@ -201,10 +201,17 @@ fn ev(c: &Cond, b: &mut dyn Sink) -> Result<(String, Option<String>), KernelErro
                 return Err(shape("`in` on a non-entity attribute"));
             }
             let arr = b.bind(Param::UuidArray(ids(set)?))?;
+            let live = match &closure.ignored {
+                Some((f, states)) => states
+                    .iter()
+                    .map(|s| Ok(format!(" AND {f} <> {}", b.bind(Param::Text(s.clone()))?)))
+                    .collect::<Result<String, KernelError>>()?,
+                None => String::new(),
+            };
             // The closure table is a tenant table too: the sub-select carries the same bound tenant.
             (
                 format!(
-                    "({} IN (SELECT {} FROM {} WHERE tenant_id = {} AND {} = ANY({arr}::uuid[])))",
+                    "({} IN (SELECT {} FROM {} WHERE tenant_id = {}{live} AND {} = ANY({arr}::uuid[])))",
                     b.column(attr)?.0,
                     closure.below,
                     b.closure(closure.table)?,

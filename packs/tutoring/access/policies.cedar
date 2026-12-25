@@ -733,6 +733,23 @@ permit (principal, action == Action::"create", resource is Diagnostics)
 when { resource.tenant == principal.tenant };
 // ---- end: client diagnostics ----
 
+// ---- begin: popups (ADR 036) ----
+// The signed-in person's popups (kernel entity `Popup`): everyone is shown theirs and marks their own, nobody
+// another person's. System principals have none.
+@id("own-popups")
+permit (principal, action in [Action::"view", Action::"edit"], resource is Popup)
+when { resource.tenant == principal.tenant && resource.owner == principal };
+@id("popups-owner-only")
+forbid (principal, action, resource is Popup)
+unless { resource.owner == principal };
+@id("no-system-popups")
+forbid (principal, action, resource is Popup)
+when {
+  principal in Role::"system_timer" || principal in Role::"system_flow" || principal in Role::"system_reminders" ||
+  principal in Role::"system_planning" || principal in Role::"system_webhook"
+};
+// ---- end: popups ----
+
 // ---- begin: sites (back office lane KD5, D10 org_unit create, site_profile, site_contact) ----
 // Managers create units under the units their manager membership manages (`scope`), never a root (a unit without
 // a parent has no `parent`) and never under a unit outside it; they rename the units inside it. The parent is fixed

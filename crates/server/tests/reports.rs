@@ -112,13 +112,19 @@ const PEOPLE: [&str; 11] = [
     "admin", "other",
 ];
 
+const PARTICIPATION: &str = "packs/tutoring/blueprints/participation.yaml";
+/// The pack's cascades from a roster onto a report, for the packs patched so that the target holds hidden fields they
+/// would meet (refused at load, as `cascades_follow_no_hidden_write` shows).
+const TO_SECTIONS: &str = "  - { relation: sections, command: take_off, run: reopen_for_roster, run_as: session_roster }\n  - { relation: sections, command: put_back, run: reopen_for_roster, run_as: session_roster }\n";
+const TO_SCORES: &str = "  - { relation: scores, fields: [removed_at], run_as: session_roster }\n";
+
 /// The tutoring pack without the occurrence's overlap rule (step 4): these tests are about reports, and their
 /// sessions book one tutor and child several times at once. The rule is tested in `conflicts.rs`.
 /// `extra` patches more files: (path, text, replacement), each text present exactly where named.
 fn without_conflicts(extra: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
     let src = manifest::tutoring_sources();
     let occ = "packs/tutoring/blueprints/occurrence.yaml";
-    let block = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n  group_shares: [classroom_id]\n  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }\n";
+    let block = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n  group_shares: [classroom_id]\n  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id], ignore_states: [removed] }\n";
     let mut patches = vec![(occ, block, "")];
     patches.extend_from_slice(extra);
     let patched: Vec<(&str, String)> = src
@@ -540,36 +546,124 @@ impl W {
     }
 }
 
-/// Nobody is added to a session once a section of its report is validated, or its report signed.
+/// Taking someone off a session (k-session-roster-edit) reopens the sections handed in on its report, which then no
+/// longer wait for that person's score; once a section is validated, or the report signed, nobody is added or taken off.
 #[tokio::test]
-async fn a_validated_report_closes_the_roster() {
+async fn a_roster_change_reopens_a_report_until_it_is_validated() {
     let Some(w) = world().await else { return };
     w.clock(at("2026-11-03T17:00:00Z")).await;
-    let parts = [("tutor", "provider"), ("child", "beneficiary")];
-    for (end, sql, why) in [
-        (
-            "2026-11-03T16:00:00Z",
-            "UPDATE report_sections SET status = 'validated' WHERE report_id",
-            "a validated report gains someone",
-        ),
-        (
-            "2026-11-03T14:00:00Z",
-            "UPDATE reports SET status = 'signed' WHERE id",
-            "a signed report gains someone",
-        ),
+    let parts = [
+        ("tutor", "provider"),
+        ("child", "beneficiary"),
+        ("child2", "beneficiary"),
+    ];
+    let end = "2026-11-03T16:00:00Z";
+    let (occ, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
+    let change = |path: &'static str, who: &'static str| {
+        let w = &w;
+        async move {
+            let mut b = json!({ "party_id": w.id[who] });
+            if path == "participants" {
+                b["role"] = json!("beneficiary");
+            }
+            let path = format!("/v1/occurrences/{occ}/{path}");
+            w.call("POST", &path, "coord_a", Some(b)).await
+        }
+    };
+    w.open(rep, "tutor").await;
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    let state = || async { w.sections(rep, "tutor").await["tutor"]["status"].clone() };
+    w.complete(&sec, "tutor").await;
+    let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = change("participants/remove", "child2").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "taking someone off a report handed in: {j}"
+    );
+    assert_eq!(
+        state().await,
+        json!("draft"),
+        "a report handed in keeps someone taken off"
+    );
+    // Put back with no score yet: the section waits for it; taken off again, it does not.
+    let score = w.scores(&sec, "tutor").await;
+    let row = score
+        .iter()
+        .find(|s| s["beneficiary_id"] == json!(w.id["child2"]))
+        .unwrap();
+    assert!(row["removed_at"].is_string(), "{row}");
+    let (st, _) = change("participants", "child2").await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, j) = w
+        .patch(
+            "report_score",
+            &row["id"],
+            "tutor",
+            json!({ "score": null }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, "report_section.incomplete")
+    );
+    assert_eq!(
+        change("participants/remove", "child2").await.0,
+        StatusCode::OK
+    );
+    let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a report waits for someone taken off: {j}"
+    );
+    let (st, j) = w.command(&sec["id"], "approve", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let refused = (
+        StatusCode::CONFLICT,
+        "occurrence.report_validated".to_string(),
+    );
+    for (path, who) in [
+        ("participants", "child2"),
+        ("participants/remove", "child2"),
     ] {
-        let (occ, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
-        w.open(rep, "tutor").await;
-        w.db.exec(&format!("{sql} = '{rep}'")).await;
-        let path = format!("/v1/occurrences/{occ}/participants");
-        let b = json!({ "party_id": w.id["child2"], "role": "beneficiary" });
-        let (st, j) = w.call("POST", &path, "coord_a", Some(b)).await;
-        assert_eq!(
-            (st, code(&j)),
-            (StatusCode::CONFLICT, "occurrence.report_validated"),
-            "{why}"
-        );
+        let (st, j) = change(path, who).await;
+        if path == "participants" {
+            assert_eq!(
+                (st, code(&j).to_string()),
+                refused,
+                "a validated report gains someone"
+            );
+        } else {
+            assert_eq!(st, StatusCode::NOT_FOUND, "{j}");
+        }
     }
+    assert_eq!(state().await, json!("validated"));
+    // Someone on a session with a validated section stays on it.
+    let (occ, rep) = w
+        .session(
+            w.site_a,
+            "tutor2",
+            "child",
+            &parts[1..],
+            "2026-11-03T14:00:00Z",
+        )
+        .await;
+    w.db.exec(&format!(
+        "UPDATE reports SET status = 'signed' WHERE id = '{rep}'"
+    ))
+    .await;
+    let path = format!("/v1/occurrences/{occ}/participants/remove");
+    let b = json!({ "party_id": w.id["child2"] });
+    let (st, j) = w.call("POST", &path, "coord_a", Some(b)).await;
+    assert_eq!(
+        (st, code(&j).to_string()),
+        refused,
+        "a signed report loses someone"
+    );
     w.done().await;
 }
 
@@ -3283,6 +3377,12 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
 #[tokio::test]
 async fn flags_and_writes_agree_where_checks_read_a_hidden_field() {
     let man = without_conflicts(&[
+        (PARTICIPATION, TO_SECTIONS, ""),
+        (
+            PARTICIPATION,
+            "  sections: { entity: report_section, on: occurrence_id, to: occurrence_id, many: true }\n",
+            "",
+        ),
         (
             "packs/tutoring/access/policies.cedar",
             "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"view_internal\"], resource is ReportSection)",
@@ -3464,6 +3564,12 @@ async fn related_hidden_probe(require: &str) -> Option<(W, J)> {
         "      - {{ name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }}\n    guards:\n      - {{ require: \"{require}\", refused: report_section.incomplete }}\n"
     );
     let man = without_conflicts(&[
+        (PARTICIPATION, TO_SCORES, ""),
+        (
+            PARTICIPATION,
+            "  scores: { entity: report_score, on: id, to: participation_id, many: true }\n",
+            "",
+        ),
         (
             "packs/tutoring/access/policies.cedar",
             "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is ReportScore)",
@@ -3889,8 +3995,8 @@ async fn a_relation_to_an_invisible_record_answers_like_a_missing_one() {
         ),
         (
             "packs/tutoring/blueprints/report_score.yaml",
-            "update:\n  fields: [score, attitude, comment]",
-            "update:\n  fields: [score, attitude, comment, section_id]",
+            "update:\n  fields: [score, attitude, comment, removed_at]\n  edge_fields: [score, attitude, comment]",
+            "update:\n  fields: [score, attitude, comment, removed_at, section_id]",
         ),
     ]);
     let Some(w) = world_on(man).await else { return };

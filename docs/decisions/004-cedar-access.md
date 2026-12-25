@@ -50,7 +50,8 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   the people another entity's rows put on the record (a session's participants). Its Cedar type is `People`, whose
   members are users, and a policy asks `resource.participants in principal`: one of them is the caller. It is a
   sub-select on that entity's table, in the caller's tenant, both in lists and on one record, so taking the row away
-  takes the access away on the next request. It binds a record to the caller (`bound_leaf`) and is no org-unit
+  takes the access away on the next request. `ignore_states` names the states of that entity in which a row no longer
+  counts (someone taken off a session keeps their row). It binds a record to the caller (`bound_leaf`) and is no org-unit
   hierarchy: a writer's reach does not read it.
 - Acting for someone (`check_acting_for`) stays role-independent by design: the subject must be listed as a child on
   any of the caller's non-system memberships, or hold a delegation to the caller. It decides only *whether* the

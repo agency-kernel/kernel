@@ -212,8 +212,8 @@ read_model:
     # Minutes given (G-PCA2-1): the summed lengths of the sessions done, shown as hours.
     - { name: minutes_given, entity: occurrence, by: provider_id, on: actor_id, where: { status: [done] }, sum: { minutes_between: [starts_at, ends_at] }, label: field.individual.minutes_given }
     # Presence: attendances recorded present or late, out of every recorded attendance.
-    - { name: attendance_present, entity: participation, by: party_id, on: actor_id, where: { attendance: [present, late] }, label: field.individual.attendance_present }
-    - { name: attendance_recorded, entity: participation, by: party_id, on: actor_id, where: { attendance: [present, late, absent_excused, absent_unexcused] }, label: field.individual.attendance_recorded }
+    - { name: attendance_present, entity: participation, by: party_id, on: actor_id, where: { status: [active], attendance: [present, late] }, label: field.individual.attendance_present }
+    - { name: attendance_recorded, entity: participation, by: party_id, on: actor_id, where: { status: [active], attendance: [present, late, absent_excused, absent_unexcused] }, label: field.individual.attendance_recorded }
     # A guardian's children (G24): the people whose user id is listed in `children` on the guardian's memberships,
     # each counted once. Both reads are under the reader's own view: a membership the reader cannot see (a family's,
     # for a remote coordinator) counts nothing, nor does a child the reader cannot see.

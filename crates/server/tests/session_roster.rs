@@ -1,6 +1,6 @@
-//! Who is on a session (k-session-roster-edit): people are added while it is planned, under way or over; its tutor adds
-//! them only where their agency lets them; "this and following" reaches the planned sessions after it. Real database,
-//! real HTTP router, controlled clock.
+//! Who is on a session (k-session-roster-edit): people are added and taken off while it is planned, under way or over;
+//! its tutor may do either only where their agency lets them; "this and following" only adds. Real database, real
+//! HTTP router, controlled clock.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
@@ -170,21 +170,37 @@ impl W {
         send(&self.s, "POST", "/v1/occurrences", &a.staff, Some(b)).await
     }
 
-    /// Adds someone as `tok`, with the whole body given.
-    async fn roster(&self, tok: &str, session: &J, body: J) -> (u16, J) {
-        let path = format!("/v1/occurrences/{}/participants", session.as_str().unwrap());
+    /// Adds or takes off (`path` is `participants` or `participants/remove`) as `tok`.
+    async fn roster(&self, tok: &str, session: &J, path: &str, body: J) -> (u16, J) {
+        let path = format!("/v1/occurrences/{}/{path}", session.as_str().unwrap());
         send(&self.s, "POST", &path, tok, Some(body)).await
     }
 
     async fn add(&self, tok: &str, session: &J, who: Uuid, role: &str) -> (u16, J) {
         let b = json!({ "party_id": who, "role": role });
-        self.roster(tok, session, b).await
+        self.roster(tok, session, "participants", b).await
+    }
+
+    async fn remove(&self, tok: &str, session: &J, who: Uuid) -> (u16, J) {
+        let b = json!({ "party_id": who });
+        self.roster(tok, session, "participants/remove", b).await
     }
 
     /// `add`, sent acting for `subject`.
     async fn add_for(&self, tok: &str, subject: Uuid, o: &J, who: Uuid, role: &str) -> u16 {
         let path = format!("/v1/occurrences/{}/participants", o.as_str().unwrap());
         let b = json!({ "party_id": who, "role": role });
+        let sent = send_for(&self.s, "POST", &path, tok, Some(subject), Some(b));
+        sent.await.0
+    }
+
+    /// `remove`, sent acting for `subject`.
+    async fn remove_for(&self, tok: &str, subject: Uuid, o: &J, who: Uuid) -> u16 {
+        let path = format!(
+            "/v1/occurrences/{}/participants/remove",
+            o.as_str().unwrap()
+        );
+        let b = json!({ "party_id": who });
         let sent = send_for(&self.s, "POST", &path, tok, Some(subject), Some(b));
         sent.await.0
     }
@@ -201,7 +217,7 @@ impl W {
     /// The people on the session's roster, as staff list it.
     async fn on(&self, a: &Agency, session: &J) -> Vec<Uuid> {
         let path = format!(
-            "/v1/records/participation?f.occurrence_id={}&limit=100",
+            "/v1/records/participation?f.occurrence_id={}&f.status=active&limit=100",
             session.as_str().unwrap()
         );
         let j = self.ok(a, "GET", &path, None).await;
@@ -256,15 +272,17 @@ fn code(r: &(u16, J)) -> (u16, &str) {
     (r.0, r.1["code"].as_str().unwrap_or_default())
 }
 
-/// Staff add people while a session is planned, under way and over, never once it is cancelled.
+/// Staff change a roster while the session is planned, under way and over, never once it is cancelled. Someone taken
+/// off keeps their row, no longer counts, reads it no more, and is put back on the same row.
 #[tokio::test]
 async fn staff_change_a_roster_until_the_session_is_cancelled() {
     let Some(w) = world().await else { return };
     let staff = w.a.staff.clone();
     let b = w.body(&w.a, "2027-01-04T16:00:00Z", json!({})).await;
+    let (tutor, child) = (id(&b["provider_id"]), id(&b["beneficiary_id"]));
     let (_, o) = w.create(&w.a, b).await;
     let o = o["id"].clone();
-    let mut on = 0;
+    let (_, pupil) = w.people(&w.a).await;
     for (clock, state) in [
         ("2027-01-04T10:00:00Z", "planned"),
         ("2027-01-04T16:10:00Z", "in_progress"),
@@ -272,66 +290,151 @@ async fn staff_change_a_roster_until_the_session_is_cancelled() {
     ] {
         w.clock(&w.a, clock).await;
         assert_eq!(w.state(&w.a, &o).await["status"], json!(state));
-        let (_, pupil) = w.people(&w.a).await;
         let (st, j) = w.add(&staff, &o, pupil, "beneficiary").await;
-        assert_eq!(st, 201, "a session {state} takes nobody: {j}");
-        on += 1;
+        assert_eq!((st, &j["status"]), (201, &json!("active")), "{state}: {j}");
         let again = w.add(&staff, &o, pupil, "beneficiary").await;
         assert_eq!(code(&again), (409, "record.duplicate"), "added twice");
-        let there = w.on(&w.a, &o).await;
-        assert!(there.contains(&pupil) && there.len() == on, "{there:?}");
-        assert_eq!(w.state(&w.a, &o).await["expected_count"], json!(2 + on));
+        assert_eq!(w.on(&w.a, &o).await, [pupil]);
+        assert_eq!(w.state(&w.a, &o).await["expected_count"], json!(3));
+        // A preview takes nobody off.
+        let who = json!({ "party_id": pupil });
+        let (st, p) = w
+            .roster(&staff, &o, "participants/remove?dry_run=true", who)
+            .await;
+        assert_eq!((st, &p["dry_run"]), (200, &json!(true)), "{p}");
+        assert_eq!(w.on(&w.a, &o).await, [pupil], "a preview took someone off");
+        // Neither command runs on the generic route, each tried in the state it starts from.
+        let outside = |run: &str| {
+            let path = format!(
+                "/v1/commands/participations/{}/{run}",
+                j["id"].as_str().unwrap()
+            );
+            let (w, staff) = (&w, &staff);
+            async move {
+                let (st, _) = send(&w.s, "POST", &path, staff, Some(json!({}))).await;
+                (400..500).contains(&st)
+            }
+        };
+        assert!(outside("take_off").await, "remove runs outside its module");
+        let (st, r) = w.remove(&staff, &o, pupil).await;
+        assert_eq!((st, &r["status"]), (200, &json!("removed")), "{state}: {r}");
+        assert_eq!(r["id"], j["id"], "one row per person and session");
+        assert_eq!(w.on(&w.a, &o).await, [] as [Uuid; 0]);
+        assert_eq!(
+            w.state(&w.a, &o).await["expected_count"],
+            json!(2),
+            "someone taken off is still expected"
+        );
+        assert_eq!(w.remove(&staff, &o, pupil).await.0, 404, "taken off twice");
+        let path = format!("/v1/records/participation/{}", j["id"].as_str().unwrap());
+        assert!(
+            outside("put_back").await,
+            "put_back runs outside its module"
+        );
+        let (st, _) = send(&w.s, "GET", &path, &w.token(&w.a, pupil), None).await;
+        assert_eq!(st, 404, "someone taken off still reads their row");
     }
-    let (_, pupil) = w.people(&w.a).await;
-    // Another agency: the session does not exist.
-    assert_eq!(w.add(&w.b.staff, &o, pupil, "beneficiary").await.0, 404);
+    // The two people it is planned for stay.
+    for who in [tutor, child] {
+        let _ = w.add(&staff, &o, who, "beneficiary").await;
+        assert_eq!(
+            code(&w.remove(&staff, &o, who).await),
+            (409, "occurrence.participant_fixed"),
+            "a session lost the people it is for"
+        );
+    }
+    // Nor its substitute, once one is named.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET substitute_id = '{pupil}' WHERE id = '{}'",
+        o.as_str().unwrap()
+    ))
+    .await;
+    assert_eq!(w.add(&staff, &o, pupil, "beneficiary").await.0, 201);
+    assert_eq!(
+        code(&w.remove(&staff, &o, pupil).await),
+        (409, "occurrence.participant_fixed"),
+        "a session lost its substitute"
+    );
+    // Another school's staff and another agency: the session does not exist.
+    assert_eq!(w.remove(&w.b.staff, &o, pupil).await.0, 404);
+    // Cancelled: the roster is what it was.
     let b = w.body(&w.a, "2027-01-08T16:00:00Z", json!({})).await;
     let (_, c) = w.create(&w.a, b).await;
     let c = c["id"].clone();
+    assert_eq!(w.add(&staff, &c, pupil, "beneficiary").await.0, 201);
     let cancel = format!("/v1/commands/occurrences/{}/cancel", c.as_str().unwrap());
     let why = json!({ "inputs": { "reason": "site_closed" } });
     w.ok(&w.a, "POST", &cancel, Some(why)).await;
-    assert_eq!(
-        code(&w.add(&staff, &c, pupil, "beneficiary").await),
-        (409, "occurrence.not_open"),
-        "a cancelled session changed its people"
-    );
+    let (_, other) = w.people(&w.a).await;
+    for r in [
+        w.add(&staff, &c, other, "beneficiary").await,
+        w.remove(&staff, &c, pupil).await,
+    ] {
+        assert_eq!(
+            code(&r),
+            (409, "occurrence.not_open"),
+            "a cancelled session changed its people"
+        );
+    }
     w.done().await;
 }
 
-/// The tutor of an in-person session adds people only where their agency lets them, off by default: the pupils of their
-/// pairs, on their own sessions.
+/// The tutor of an in-person session adds people and takes them off only as far as their agency allows, each right on
+/// its own and both off by default: the pupils of their pairs, on their own sessions.
 #[tokio::test]
 async fn a_tutor_changes_a_roster_only_with_each_right() {
     let Some(w) = world().await else { return };
-    // One agency lets its tutors add, the other does not.
-    w.set(&w.a, "occurrence.provider_adds_people", json!(true))
-        .await;
-    for a in [&w.b, &w.a] {
+    let (adds, removes) = (
+        "occurrence.provider_adds_people",
+        "occurrence.provider_removes_people",
+    );
+    for a in [&w.a, &w.b] {
         let b = w.body(a, "2027-01-04T16:00:00Z", json!({})).await;
         let tutor = id(&b["provider_id"]);
         let tok = w.token(a, tutor);
         let (_, o) = w.create(a, b.clone()).await;
         let o = o["id"].clone();
-        let pupil = w.pupil_of(a, tutor).await;
-        // The tutor is a parent of the school as well: acting for their child, they are held to the same limits.
+        let (pupil, second) = (w.pupil_of(a, tutor).await, w.pupil_of(a, tutor).await);
+        assert_eq!(w.add(&a.staff, &o, second, "beneficiary").await.0, 201);
+        // Both off. The tutor is a parent of the school as well: acting for their child, they are held to the same limits.
         let own_child = w.child_of(a, tutor).await;
-        let added = w.add(&tok, &o, pupil, "beneficiary").await.0;
-        if a.tenant == w.b.tenant {
-            assert_eq!(added, 403, "a tutor adds people with the right off");
-            assert_eq!(
-                w.add_for(&tok, own_child, &o, pupil, "beneficiary").await,
-                403,
-                "a tutor acting for their own child adds people with the right off"
-            );
-            continue;
-        }
-        assert_eq!(added, 201);
-        // Only pupils, and only those the tutor knows.
-        let (_, stranger) = w.people(a).await;
-        let second = w.pupil_of(a, tutor).await;
         assert_eq!(
-            w.add(&tok, &o, second, "organiser").await.0,
+            w.add(&tok, &o, pupil, "beneficiary").await.0,
+            403,
+            "a tutor adds people with the right off"
+        );
+        assert_eq!(
+            w.remove(&tok, &o, second).await.0,
+            403,
+            "a tutor takes people off with the right off"
+        );
+        assert_eq!(
+            w.add_for(&tok, own_child, &o, pupil, "beneficiary").await,
+            403,
+            "a tutor acting for their own child adds people with the right off"
+        );
+        assert_eq!(
+            w.remove_for(&tok, own_child, &o, second).await,
+            403,
+            "a tutor acting for their own child takes people off with the right off"
+        );
+        // One agency lets its tutors add, the other lets them take off.
+        let may_add = a.tenant == w.a.tenant;
+        w.set(a, if may_add { adds } else { removes }, json!(true))
+            .await;
+        let added = w.add(&tok, &o, pupil, "beneficiary").await.0;
+        let removed = w.remove(&tok, &o, second).await.0;
+        assert_eq!(
+            (added, removed),
+            if may_add { (201, 403) } else { (403, 200) },
+            "one right gives the other"
+        );
+        w.set(a, if may_add { removes } else { adds }, json!(true))
+            .await;
+        // Only pupils, and only those the tutor knows.
+        let (colleague, stranger) = w.people(a).await;
+        assert_eq!(
+            w.add(&tok, &o, pupil, "organiser").await.0,
             403,
             "a tutor names an organiser"
         );
@@ -344,6 +447,17 @@ async fn a_tutor_changes_a_roster_only_with_each_right() {
             code(&w.add(&tok, &o, stranger, "beneficiary").await),
             (422, "occurrence.participant_not_a_member")
         );
+        assert_eq!(w.add(&a.staff, &o, colleague, "organiser").await.0, 201);
+        assert_eq!(
+            w.remove(&tok, &o, colleague).await.0,
+            403,
+            "a tutor takes staff off"
+        );
+        assert_eq!(
+            w.remove_for(&tok, own_child, &o, colleague).await,
+            403,
+            "a tutor acting for their own child takes staff off"
+        );
         // Another tutor's session, and a remote one of their own.
         let theirs = w.body(a, "2027-01-05T16:00:00Z", json!({})).await;
         let (_, theirs) = w.create(a, theirs).await;
@@ -351,6 +465,7 @@ async fn a_tutor_changes_a_roster_only_with_each_right() {
             w.add(&tok, &theirs["id"], pupil, "beneficiary").await.0,
             404
         );
+        assert_eq!(w.remove(&tok, &theirs["id"], pupil).await.0, 404);
         let mut b = b;
         b["starts_at"] = json!("2027-01-06T16:00:00Z");
         b["ends_at"] = json!("2027-01-06T17:00:00Z");
@@ -371,7 +486,8 @@ async fn a_tutor_changes_a_roster_only_with_each_right() {
     w.done().await;
 }
 
-/// "This and following" adds someone to this session and the planned ones after it, never to those before.
+/// "This and following" adds someone to this session and the planned ones after it, never to those before; taking
+/// someone off is for one session, whatever is asked.
 #[tokio::test]
 async fn this_and_following_only_adds() {
     let Some(w) = world().await else { return };
@@ -400,10 +516,12 @@ async fn this_and_following_only_adds() {
         }
         out
     };
+    let following = json!({ "party_id": pupil, "role": "beneficiary", "scope": "following" });
     // Already on the last one: left as they are there.
     assert_eq!(w.add(&staff, &ids[3], pupil, "beneficiary").await.0, 201);
-    let following = json!({ "party_id": pupil, "role": "beneficiary", "scope": "following" });
-    let (st, j) = w.roster(&staff, &ids[1], following).await;
+    let (st, j) = w
+        .roster(&staff, &ids[1], "participants", following.clone())
+        .await;
     assert_eq!(st, 201, "{j}");
     assert_eq!(
         on().await,
@@ -411,5 +529,121 @@ async fn this_and_following_only_adds() {
         "someone added from the second session on is on the wrong ones"
     );
     assert_eq!(j["sessions"], json!(2), "{j}");
+    let all_of_them = json!({ "party_id": pupil, "scope": "following" });
+    let (st, _) = w
+        .roster(&staff, &ids[1], "participants/remove", all_of_them)
+        .await;
+    assert!((400..500).contains(&st), "a removal takes a scope");
+    assert_eq!(w.remove(&staff, &ids[1], pupil).await.0, 200);
+    assert_eq!(
+        on().await,
+        [false, false, true, true],
+        "a removal reaches later sessions"
+    );
+    // Put back from there on.
+    let (st, j) = w.roster(&staff, &ids[1], "participants", following).await;
+    assert_eq!((st, &j["sessions"]), (201, &json!(1)), "{j}");
+    assert_eq!(on().await, [false, true, true, true]);
+    w.done().await;
+}
+
+/// Someone taken off is free for another session at that time, and is put back only if they still are; what their
+/// attendance said of the session goes with them.
+#[tokio::test]
+async fn someone_taken_off_is_free_and_no_longer_counts() {
+    let Some(w) = world().await else { return };
+    let staff = w.a.staff.clone();
+    let slot = "2027-01-04T16:00:00Z";
+    let b = w.body(&w.a, slot, json!({})).await;
+    let child = id(&b["beneficiary_id"]);
+    let (_, o) = w.create(&w.a, b).await;
+    let o = o["id"].clone();
+    let b = w.body(&w.a, slot, json!({})).await;
+    let (_, other) = w.create(&w.a, b).await;
+    let (organiser, pupil) = w.people(&w.a).await;
+    assert_eq!(w.add(&staff, &o, organiser, "organiser").await.0, 201);
+    let busy = w.add(&staff, &other["id"], organiser, "organiser").await;
+    assert_eq!(code(&busy), (409, "occurrence.conflict"));
+    assert_eq!(w.remove(&staff, &o, organiser).await.0, 200);
+    let free = w.add(&staff, &other["id"], organiser, "organiser").await;
+    assert_eq!(free.0, 201, "someone taken off is still busy: {}", free.1);
+    let back = w.add(&staff, &o, organiser, "organiser").await;
+    assert_eq!(
+        code(&back),
+        (409, "occurrence.conflict"),
+        "someone is put back while busy elsewhere"
+    );
+    // The pupil it was for is absent, another was present: held, until that one is taken off.
+    for (who, attendance) in [(child, "absent_excused"), (pupil, "present")] {
+        let (st, row) = w.add(&staff, &o, who, "beneficiary").await;
+        assert_eq!(st, 201, "{row}");
+        let path = format!("/v1/records/participation/{}", row["id"].as_str().unwrap());
+        let version = w.ok(&w.a, "GET", &path, None).await["version"].clone();
+        let mut set = json!({ "attendance": attendance, "version": version });
+        if who == child {
+            set["absence_reason"] = json!("illness");
+        }
+        w.ok(&w.a, "PATCH", &path, Some(set)).await;
+    }
+    w.clock(&w.a, "2027-01-05T10:00:00Z").await;
+    assert_eq!(w.state(&w.a, &o).await["status"], json!("done"));
+    assert_eq!(w.remove(&staff, &o, pupil).await.0, 200);
+    w.clock(&w.a, "2027-01-05T10:01:00Z").await;
+    assert_ne!(
+        w.state(&w.a, &o).await["status"],
+        json!("done"),
+        "a session is held by someone taken off it"
+    );
+    w.done().await;
+}
+
+/// Being on a session lets a pupil see it and an organiser join it; taken off, neither holds, and both come back with
+/// the person. The organiser is a coordinator, who still reads the session and the row of whoever was taken off.
+#[tokio::test]
+async fn someone_taken_off_neither_sees_nor_joins_the_session() {
+    let Some(w) = world().await else { return };
+    let staff = w.a.staff.clone();
+    let b = w
+        .body(
+            &w.a,
+            "2027-01-04T16:00:00Z",
+            json!({ "delivery_mode": "remote" }),
+        )
+        .await;
+    let (_, o) = w.create(&w.a, b).await;
+    let o = o["id"].clone();
+    w.clock(&w.a, "2027-01-04T10:00:00Z").await;
+    let (_, pupil) = w.people(&w.a).await;
+    let lead = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.a.tenant,
+        ActorId(lead),
+        w.a.site,
+        "coordinator",
+        &[w.a.site],
+    )
+    .await;
+    let path = format!("/v1/occurrences/{}", o.as_str().unwrap());
+    let join = format!("{path}/join");
+    // What the pupil's view, the coordinator's view and the coordinator's join answer.
+    let get = async || {
+        let mut got = vec![];
+        for (who, path) in [(pupil, &path), (lead, &path), (lead, &join)] {
+            got.push(send(&w.s, "GET", path, &w.token(&w.a, who), None).await.0);
+        }
+        got
+    };
+    assert_eq!(get().await, [404, 200, 404], "nobody is on it yet");
+    for round in ["added", "put back"] {
+        assert_eq!(w.add(&staff, &o, pupil, "beneficiary").await.0, 201);
+        assert_eq!(w.add(&staff, &o, lead, "organiser").await.0, 201);
+        assert_eq!(get().await, [200, 200, 200], "{round}");
+        assert_eq!(w.remove(&staff, &o, pupil).await.0, 200);
+        assert_eq!(w.remove(&staff, &o, lead).await.0, 200);
+        let left = get().await;
+        assert_eq!(left[0], 404, "someone taken off still sees the session");
+        assert_eq!(left[2], 404, "someone taken off still joins the session");
+        assert_eq!(left[1], 200, "the coordinator lost their own view");
+    }
     w.done().await;
 }

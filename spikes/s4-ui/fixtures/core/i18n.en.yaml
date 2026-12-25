@@ -191,6 +191,7 @@ settings.conflict: The settings were changed by someone else. They are shown as 
 reason.config.out_of_range: "{key} must be between {min} and {max}."
 reason.config.not_tenant_scoped: "{key} cannot be set by the agency."
 reason.config.bad_value: "{key}: this value is not accepted."
+reason.config.not_member: "{value} is not one of the values of {list}."
 reason.config.unknown_time_zone: "{key}: not a known time zone."
 settings.moved: "Changed by someone else: now {value}"
 settings.option.series.closed_day_policy.skip: Skip the day

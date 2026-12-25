@@ -72,6 +72,7 @@ entity Participation {
   party: User,
   provider?: User,
   site: OrgUnit,
+  status: String,
   tenant: Tenant,
 };
 entity Report {
@@ -222,6 +223,10 @@ entity Inbox {
   tenant: Tenant,
   owner: User,
 };
+entity Popup {
+  tenant: Tenant,
+  owner: User,
+};
 entity Languages {
   tenant: Tenant,
 };
@@ -267,6 +272,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Participation,
     Partner,
     Period,
+    Popup,
     Prefs,
     Programme,
     Proposal,

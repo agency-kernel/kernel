@@ -94,7 +94,7 @@ commands:
       - { when: { occurrence_mode: [remote, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities] }
       - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, feeling, comment] }
     guards:
-      - { require: "related.scores.all(s, s.score != null)", refused: report_section.incomplete }
+      - { require: "related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
     set:
       submitted_at: now
   approve:
@@ -133,6 +133,12 @@ commands:
     set:
       returned_reason: inputs.reason
       returned_at: now
+  # Someone was taken off the session or put back (participation.yaml `cascades`): the section is written again.
+  reopen_for_roster:
+    label: command.report_section.reopen_for_roster
+    from: [submitted]
+    to: draft
+    by: [flow]
   # A correction after validation: the section goes back to its author, with a detail of what to correct.
   reopen:
     label: command.report_section.reopen

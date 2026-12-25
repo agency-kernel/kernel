@@ -334,6 +334,11 @@
       "not_in",
       "is_empty",
       "is_not_empty"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
     ]
   },
   "report": {

@@ -147,9 +147,13 @@ test('reference fields of records forms use the generic ref-picker, checked agai
     has((f) => findForm(f).props.layout[0].fields.push('group_id'), 'ui.form.field_not_writable', 'group_id');
     // Pickers search on interaction: they do not count against the page-load query budget, but against their own.
     assert.ok(!errs(() => {}).some((e) => e.code === 'ui.limit.queries'), t);
+    // G-PCC-LAZY-PICKERS: seven pickers on seven different queries exceed it (one query several pickers name counts once)
     has((f) => {
       const p = pickerOf(f);
-      findForm(f).props.layout.push({ fields: Array.from({ length: 7 }, () => ({ ...p })) });
+      const q = p.picker.query;
+      const names = Array.from({ length: 7 }, (_, i) => `${q}_${i}`);
+      for (const n of names) f.tenant.queries[n] = structuredClone(f.tenant.queries[q]);
+      findForm(f).props.layout.push({ fields: names.map((n) => ({ ...p, picker: { ...p.picker, query: n } })) });
     }, 'ui.limit.lazy_queries');
     // Drift: the target stops being searchable → the tenant turns red.
     const targetEntity: string = bundleFor(t).bundle.files.tenant.queries[pq].entity;

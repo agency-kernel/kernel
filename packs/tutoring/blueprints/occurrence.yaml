@@ -85,10 +85,10 @@ read_model:
     - { name: justification, expr: "kind != 'tutorial' || delivery_mode != 'remote' ? null : (rejustify_allowed ? 'to_justify' : (justified_at != null ? 'justified' : (status == 'beneficiary_absent' || status == 'provider_absent' || status == 'missed' ? 'to_justify' : null)))", label: field.occurrence.justification }
   counts:
     # Who takes part (its participations): a field event's head count.
-    - { name: head_count, entity: participation, by: occurrence_id, label: field.occurrence.head_count }
+    - { name: head_count, entity: participation, by: occurrence_id, where: { status: [active] }, label: field.occurrence.head_count }
     # Who it expects (G-PCB-19): its provider and beneficiary and every party of its participations (organisers are
     # written at planning, others as they join), each person once. A planned one-to-one session reads 2, not 0.
-    - { name: expected_count, entity: participation, by: occurrence_id, distinct: { of: party_id, with: [provider_id, beneficiary_id] }, label: field.occurrence.expected_count }
+    - { name: expected_count, entity: participation, by: occurrence_id, where: { status: [active] }, distinct: { of: party_id, with: [provider_id, beneficiary_id] }, label: field.occurrence.expected_count }
   # The names of the teaching context's levels, subjects and specialties (G-PCB-4): `[{id, label}]` in the list's
   # order, each under the reader's own view of reference items, read with the list rows, nothing stored.
   # The teaching context's programme name (G-PCB-4), read under the reader's own view of programmes.
@@ -577,7 +577,7 @@ conflicts:
   refused: occurrence.conflict
   group: parent_id
   group_shares: [classroom_id]
-  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }
+  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id], ignore_states: [removed] }
 # Who takes which participation role (a substitute delivers in the provider role).
 participants:
   provider: [provider_id, substitute_id]
@@ -653,7 +653,7 @@ access:
     status: { field: status, kind: string }
     starts_at: { field: starts_at, kind: epoch }
     ends_at: { field: ends_at, kind: epoch }
-    # Everyone its participations name (access/policies.d/participants.cedar).
-    participants: { field: id, through: { entity: participation, on: occurrence_id, to: party_id } }
+    # Everyone its participations name and who was not taken off (access/policies.d/participants.cedar).
+    participants: { field: id, through: { entity: participation, on: occurrence_id, to: party_id, ignore_states: [removed] } }
     kind: { field: kind, kind: string }
     mode: { field: delivery_mode, kind: string }

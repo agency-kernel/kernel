@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import type { T } from '../i18n';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
@@ -136,11 +136,12 @@ export function zonedTime(locale: string, zone: string) {
   return (iso: string) => `${date.format(new Date(iso))} ${zone}`;
 }
 
-export function PublishPage({ v, sources, t, tenant, locale, edit }: { v: Loaded<Versions>; sources: Sources; t: T; tenant: string; locale: string; edit: Edit }) {
-  return <Resourced v={v} t={t}>{(d) => <Publish d={d} s={sources} t={t} tenant={tenant} locale={locale} edit={edit} />}</Resourced>;
+/** `children`: shown below the history, in the page (the agency's activity). */
+export function PublishPage({ v, sources, t, tenant, locale, edit, children }: { v: Loaded<Versions>; sources: Sources; t: T; tenant: string; locale: string; edit: Edit; children?: ReactNode }) {
+  return <Resourced v={v} t={t}>{(d) => <Publish d={d} s={sources} t={t} tenant={tenant} locale={locale} edit={edit}>{children}</Publish>}</Resourced>;
 }
 
-function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t: T; tenant: string; locale: string; edit: Edit }) {
+function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: Sources; t: T; tenant: string; locale: string; edit: Edit; children?: ReactNode }) {
   // the product build publishes and restores on the server and reads the versions again; the fixtures build keeps
   // them in the page
   const [local, setHistory] = useState(d);
@@ -351,6 +352,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
           ))}
         </ul>
       </section>
+      {children}
     </div>
   );
 }

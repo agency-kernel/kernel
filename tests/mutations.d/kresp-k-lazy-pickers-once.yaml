@@ -1,0 +1,22 @@
+# G-PCC-LAZY-PICKERS (spikes/s4-ui/compiler/src/validate.ts pageQueries): a query several pickers or inputs name counts
+# once against a page's lazy query budget. Each removal must fail its own test in test/unit/lazy-pickers-once.test.ts.
+format: mutations/1
+mutations:
+  # Without the set, every picker counts again: two pickers on one query are two.
+  - id: kresp-lazy-picker-query-once
+    rule: kresp-k-lazy-pickers-once-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "picker ? pickerQueries.add(y) : folded ? lazyRefs++ : queryRefs++;"
+    replace: "folded ? lazyRefs++ : queryRefs++;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/lazy-pickers-once.test.ts
+    fails_with: "not ok 1 - G-PCC-LAZY-PICKERS: two pickers on one query count once"
+  # The set is counted in the lazy budget: left out, pickers would not count at all.
+  - id: kresp-lazy-picker-queries-counted
+    rule: kresp-k-lazy-pickers-once-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "lazyRefs += lazySources.size + pickerQueries.size;"
+    replace: "lazyRefs += lazySources.size;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/lazy-pickers-once.test.ts
+    fails_with: "not ok 2 - G-PCC-LAZY-PICKERS: two pickers on two queries count two"

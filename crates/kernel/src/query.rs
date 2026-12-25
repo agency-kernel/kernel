@@ -1252,6 +1252,34 @@ pub(crate) fn set_read_at(
     Ok(b.finish(format!("UPDATE {} SET read_at = {v} {w}", t.name)))
 }
 
+/// A person's own marks on `popups` (ADR 036); one of them, locked, when `revision` is given. The unique index bounds
+/// the rows: one per popup and revision.
+pub(crate) fn select_popup_marks(
+    t: &Table,
+    tenant: TenantId,
+    actor: Uuid,
+    popups: &[String],
+    revision: Option<u32>,
+) -> Result<Built, KernelError> {
+    kernel_table(t)?;
+    let mut b = Binder::new(tenant);
+    let mut extra = vec![
+        format!("actor_id = {}", b.bind(Param::Uuid(actor))),
+        format!("popup = ANY({})", b.bind(Param::TextArray(popups.to_vec()))),
+    ];
+    if let Some(r) = revision {
+        extra.push(format!("revision = {}", b.bind(Param::Int8(r.into()))));
+    }
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let cols = projection(t, &[], &mut b)?;
+    let lock = if revision.is_some() {
+        " FOR UPDATE"
+    } else {
+        ""
+    };
+    Ok(b.finish(format!("SELECT {cols} FROM {} {w}{lock}", t.name)))
+}
+
 /// Trail rows of one record of `entity`, newest first, at most `limit` (the kernel checked that the caller sees the
 /// record first: `history`).
 pub(crate) fn select_trail(

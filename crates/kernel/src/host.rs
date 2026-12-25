@@ -130,6 +130,9 @@ impl Kernel {
                 .collect(),
             ai_features: m.ai_features.clone(),
         });
+        // As a limit that is no number: a pack the kernel cannot run stops the host.
+        self.check_popups(m)
+            .unwrap_or_else(|e| panic!("popups.yaml: {e}"));
         self
     }
 

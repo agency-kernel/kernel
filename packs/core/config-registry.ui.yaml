@@ -60,6 +60,7 @@ keys:
   occurrence.entry_back_days: { group: sessions, order: 72, risk: medium, help: registry.help.occurrence.entry_back_days }
   occurrence.room_seats_policy: { group: sessions, order: 73, risk: medium, help: registry.help.occurrence.room_seats_policy }
   occurrence.provider_adds_people: { group: sessions, order: 74, risk: medium, help: registry.help.occurrence.provider_adds_people }
+  occurrence.provider_removes_people: { group: sessions, order: 76, risk: medium, help: registry.help.occurrence.provider_removes_people }
   series.extend_max_pairs: { group: sessions, order: 75, risk: low, help: registry.help.series.extend_max_pairs }
   occurrence.justify_window_minutes: { group: sessions, order: 78, risk: medium, help: registry.help.occurrence.justify_window_minutes }
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds }
@@ -157,6 +158,8 @@ keys:
   popups.condition_max_length: { group: lists, order: 230, risk: low, help: registry.help.popups.condition_max_length }
   popups.counts_max: { group: lists, order: 240, risk: low, help: registry.help.popups.counts_max }
   popups.declared_max: { group: lists, order: 250, risk: low, help: registry.help.popups.declared_max }
+  popups.banner_max: { group: lists, order: 260, risk: low, help: registry.help.popups.banner_max }
+  popups.enabled: { group: lists, order: 270, risk: medium, help: registry.help.popups.enabled }
   edge.read_per_minute: { group: edge, order: 10, risk: medium, help: registry.help.edge.read_per_minute }
   edge.read_burst: { group: edge, order: 20, risk: medium, help: registry.help.edge.read_burst }
   edge.write_per_minute: { group: edge, order: 30, risk: medium, help: registry.help.edge.write_per_minute }

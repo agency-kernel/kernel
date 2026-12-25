@@ -48,7 +48,8 @@ test('the log reads in words, for no agency: who, where, what, and the reason', 
   await expect(second).toContainText('Someone of the agency (p-7)');
   await expect(second).toContainText('The platform');
   await expect(second).toContainText('some.new_action');
-  await expect(second).toContainText('(written by the platform: none was given)');
+  await expect(second).toContainText('None given: the platform wrote one.');
+  await expect(second.locator('details.support').last()).toContainText('Changed x');
   expect(asks[0]).toEqual({ query: '', auth: 'Bearer test-token', tenant: undefined });
 });
 

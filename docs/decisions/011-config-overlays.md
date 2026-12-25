@@ -69,3 +69,17 @@ Config tests per tenant (forms render, flows simulate, every role can act, no de
 - Not yet: the user level; unit values for keys that also vary by target (a key read with `setting_at` resolves
   its tenant level with no caller targets); a scoped right for site managers to set their own units.
 
+**Added 23 Dec 2026 (f-app-language part 2, branch app-language-2, lesson kgap-app-language-2):** `member_of`.
+- A `text` key may name a `text_list` key: `member_of: <key>`. While that list's value is not empty, the key's value
+  is one of its values (an agency's default language among the languages it offers). An empty list allows any value
+  of the key's own type.
+- Checked at load (the declared defaults and the pack's values) and on every tenant write: the settings document,
+  a draft's save and its publish (again, as bounds are), a restore of an old version, and `set_tenant_setting`. The check reads the values the
+  write leaves (the changed one, else the tenant's, else the pack's and platform's) and refuses with
+  `config.not_member {key, list, value}`, every refusal at once.
+  On the settings document it runs after the version check, so a stale form is told it is stale.
+- Only for keys no org unit sets, the key and its list both: the kernel checks tenant writes, so a unit's value would
+  never be checked. Refused at load.
+- A reader of such a pair still copes with a value outside the list, for values stored before the check: the
+  languages read falls back to the first offered.
+

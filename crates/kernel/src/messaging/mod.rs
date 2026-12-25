@@ -85,6 +85,8 @@ pub(crate) struct Declarations {
     pub zone: Option<LocaleSource>,
     /// What a message says for a person it may not name.
     pub unnamed: names::Unnamed,
+    /// Each language's date pattern for a message's instants (`format.message_date`).
+    pub dates: policy::DateFormats,
 }
 
 /// The pack's `recipient_locale`, resolved to its table.
@@ -135,6 +137,7 @@ impl Declarations {
                 .collect(),
             targets: m.targets.clone(),
             unnamed: names::Unnamed::from_manifest(m),
+            dates: policy::DateFormats::from_manifest(m),
             locale: source(m, m.messaging.recipient_locale.as_ref()),
             zone: source(m, m.messaging.recipient_time_zone.as_ref()),
         }
