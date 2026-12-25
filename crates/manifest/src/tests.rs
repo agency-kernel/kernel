@@ -396,6 +396,161 @@ fn a_fill_is_checked_at_load() {
     assert!(e.contains("needs a single reference"), "{e}");
 }
 
+/// k-value-usage: a use is found on the record, across a relation, in a matcher and in another field's source; asked
+/// for one value, only what holds that value.
+#[test]
+fn the_uses_of_a_field_and_of_a_value_are_found() {
+    use crate::usage::{UsedBy, uses};
+    let m = Manifest::from_sources(&crate::tutoring_sources()).unwrap();
+    let of = |entity: &str, field: &str, value: Option<&str>, by: UsedBy| -> Vec<String> {
+        let all = uses(&m, entity, field, value).into_iter();
+        all.filter(|u| u.by == by).map(|u| u.name).collect()
+    };
+    let rule = "engagement: rule engagement.site_required".to_string();
+    let mode = |v| of("engagement", "delivery_mode", v, UsedBy::Condition);
+    assert!(mode(None).contains(&rule), "a rule: {:?}", mode(None));
+    assert!(mode(Some("remote")).contains(&rule), "the value it holds");
+    assert!(!mode(Some("in_person")).contains(&rule), "another value");
+
+    let manager = "individual: rule individual.manager_not_staff".to_string();
+    let kind = |v| of("individual", "kind", v, UsedBy::Condition);
+    assert!(kind(Some("staff")).contains(&manager), "over a relation");
+    assert!(!kind(Some("tutor")).contains(&manager));
+
+    let matched = |v| of("availability", "kind", v, UsedBy::Matching);
+    assert_eq!(matched(Some("available")).len(), 1, "a matcher");
+    assert!(matched(Some("unavailable")).is_empty());
+
+    let gender = |v| of("individual", "gender", v, UsedBy::Matching);
+    assert_eq!(gender(Some("male")).len(), 1, "a compatibility rule");
+    assert!(gender(Some("female")).is_empty());
+
+    // A cascade: what it asks of the related records, the fields it copies, and the records it makes.
+    let by = |entity: &str, field: &str, value: Option<&str>, name: &str| {
+        of(entity, field, value, UsedBy::Automation).contains(&name.to_string())
+    };
+    let ended = "engagement: cascade sessions";
+    assert!(by("occurrence", "kind", Some("joint"), ended), "its when");
+    assert!(
+        !by("engagement", "kind", None, ended),
+        "of the other record"
+    );
+    let kept = "occurrence: cascade children";
+    assert!(by("occurrence", "classroom_id", None, kept), "a field kept");
+    let marked = "participation: cascade occurrence";
+    assert!(by("participation", "attendance", None, marked), "on_set");
+    assert!(!by("occurrence", "attendance", None, marked));
+    let terms = "period: cascade terms";
+    for kind in ["school_year", "term"] {
+        assert!(by("period", "kind", Some(kind), terms), "{kind}");
+    }
+    assert!(!by("period", "kind", Some("other"), terms));
+    assert!(by("period", "time_zone", None, terms), "a copied field");
+
+    let sourced = of("ref_item", "kind", Some("level"), UsedBy::Source);
+    assert!(
+        sourced.contains(&"individual: level_id".into()),
+        "{sourced:?}"
+    );
+    assert_eq!(
+        of("learner", "first_name", None, UsedBy::Screen),
+        ["page.learners"]
+    );
+    assert!(uses(&m, "ref_item", "nope", None).is_empty());
+
+    // A form rule uses the fields it covers, and the fields and values its conditions read.
+    let rule = "form_rules:\n  - { id: a, fields: [support_kind], visible: \"record.kind == 'learner'\" }\nrelations:\n";
+    let path = "packs/tutoring/blueprints/individual.yaml";
+    let ruled = tutoring_with(path, "relations:\n", rule).unwrap();
+    let by_rule = |field: &str, value: Option<&str>| {
+        let all = uses(&ruled, "individual", field, value);
+        all.iter().any(|u| u.name == "individual: form rule a")
+    };
+    assert!(by_rule("support_kind", None), "a field a form rule covers");
+    assert!(
+        by_rule("kind", None) && by_rule("kind", Some("learner")),
+        "a field it reads"
+    );
+    assert!(!by_rule("kind", Some("tutor")) && !by_rule("city", None));
+    // ... and a rule on a command's inputs, what it reads of the record.
+    let mut asks = Manifest::from_sources(&crate::tutoring_sources()).unwrap();
+    let b = asks
+        .blueprints
+        .iter_mut()
+        .find(|b| b.entity == "occurrence");
+    let cancel = b.unwrap().commands.get_mut("cancel").unwrap();
+    cancel.form_rules = serde_yaml_ng::from_str(
+        "[{ id: a, fields: [detail], visible: \"record.kind == 'joint' && inputs.reason != 'x'\" }]",
+    )
+    .unwrap();
+    let by_input = |field: &str, value: Option<&str>| {
+        let all = uses(&asks, "occurrence", field, value);
+        (all.iter()).any(|u| u.name == "occurrence: command cancel form rule a")
+    };
+    assert!(by_input("kind", Some("joint")), "a rule on an input");
+    assert!(!by_input("kind", Some("single")) && !by_input("reason", None));
+
+    // The records that hold the agency's calendar are told by a value.
+    let calendar = |v| of("period", "kind", v, UsedBy::Condition);
+    let this = "period: calendar".to_string();
+    assert!(calendar(Some("term")).contains(&this), "the calendar");
+    assert!(!calendar(Some("holiday")).contains(&this));
+
+    // Who a message goes to counts in each form: one Party, a set, the guardians of one.
+    use crate::model::{Action, RecipientSet};
+    let told = |sets: Option<RecipientSet>| {
+        let mut m = Manifest::from_sources(&crate::tutoring_sources()).unwrap();
+        let all = &mut m.automations.automations;
+        let versions = all.iter_mut().filter(|a| a.id == "session_reminder");
+        for x in versions.flat_map(|a| &mut a.actions) {
+            if let (Action::Notify(n), Some(set)) = (x, &sets) {
+                (n.to, n.recipients) = (None, vec![set.clone()]);
+            }
+        }
+        move |entity: &str, field: &str, value: Option<&str>| {
+            let mut found = uses(&m, entity, field, value).into_iter();
+            found.any(|u| u.by == UsedBy::Automation && u.name == "session_reminder")
+        }
+    };
+    let one = |sets| told(sets)("occurrence", "beneficiary_id", None);
+    assert!(one(None), "to");
+    let at = || "beneficiary_id".to_string();
+    assert!(one(Some(RecipientSet::Field(at()))), "a set's field");
+    assert!(
+        one(Some(RecipientSet::GuardiansOf(at()))),
+        "whose guardians"
+    );
+    assert!(!one(Some(RecipientSet::Field("provider_id".into()))));
+    let mut m = Manifest::from_sources(&crate::tutoring_sources()).unwrap();
+    for a in &mut m.automations.automations {
+        for x in &mut a.actions {
+            if let (Action::Notify(n), "session_reminder") = (x, a.id.as_str()) {
+                (n.to, n.recipients) = (None, vec![]);
+                n.reply_to = Some(RecipientSet::Field(at()));
+            }
+        }
+    }
+    let mut replies = uses(&m, "occurrence", "beneficiary_id", None).into_iter();
+    assert!(replies.any(|u| u.name == "session_reminder"), "reply_to");
+    // Sets that name fields of another record: its own there, and only there.
+    let from = |yaml: &str| told(Some(serde_yaml_ng::from_str(yaml).unwrap()));
+    let related = from(
+        "!related { entity: participation, by: occurrence_id, party: party_id, where: { role: [learner] } }",
+    );
+    for field in ["occurrence_id", "party_id", "role"] {
+        assert!(related("participation", field, None), "{field} of the rows");
+        assert!(!related("occurrence", field, None), "{field} is not here");
+    }
+    assert!(related("participation", "role", Some("learner")), "a role");
+    assert!(!related("participation", "role", Some("tutor")), "not it");
+    let through = from("!through { on: engagement_id, field: provider_id }");
+    assert!(through("occurrence", "engagement_id", None), "the way");
+    assert!(through("engagement", "provider_id", None), "the other's");
+    assert!(!through("occurrence", "provider_id", None), "not its own");
+    let staff = from("!staff { roles: [coordinator], at: site_id }");
+    assert!(staff("occurrence", "site_id", None), "whose staff");
+}
+
 #[test]
 fn who_else_joins_names_roles_and_options_of_the_record() {
     let occ = tutoring()

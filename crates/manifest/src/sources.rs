@@ -87,7 +87,7 @@ pub(crate) fn internal(b: &Blueprint, f: &str) -> bool {
 }
 
 /// Does no update and no command write `f`?
-fn fixed(b: &Blueprint, f: &str) -> bool {
+pub(crate) fn fixed(b: &Blueprint, f: &str) -> bool {
     let closed = b
         .update
         .as_ref()
