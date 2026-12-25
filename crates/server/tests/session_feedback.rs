@@ -904,6 +904,138 @@ async fn a_feedback_names_its_session() {
     );
 }
 
+/// G-PCC-OPTION-FIELDS: the pupil answers from the agency's own lists. What helped most takes three values at most and
+/// stands for the closed answer at completion; each field takes its own list, and the tutor reads none of it.
+#[tokio::test]
+async fn a_pupil_answers_from_the_agencys_lists() {
+    let Some(w) = world().await else { return };
+    let mut value = BTreeMap::new();
+    for (list, codes) in [
+        ("feedback_feeling", vec!["proud", "old_feeling"]),
+        ("feedback_impact", vec!["confident", "old_impact"]),
+        (
+            "feedback_most_useful",
+            vec!["maps", "games", "notes", "quiz", "old_help"],
+        ),
+    ] {
+        let make = |entity: &str, body: J| {
+            let (w, path) = (&w, format!("/v1/records/{entity}"));
+            async move { w.call("POST", &path, "manager", Some(body)).await.1["id"].clone() }
+        };
+        let on = make("option_list", json!({ "code": list, "label": list })).await;
+        for code in codes {
+            let body = json!({ "list_id": on, "code": code, "label": code });
+            value.insert(code, make("option_value", body).await);
+        }
+    }
+    for old in ["old_feeling", "old_impact", "old_help"] {
+        let path = format!(
+            "/v1/commands/option_values/{}/archive",
+            value[old].as_str().unwrap()
+        );
+        let (st, j) = w
+            .call("POST", &path, "manager", Some(json!({ "inputs": {} })))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{old}: {j}");
+    }
+    let of = |codes: &[&str]| J::from(codes.iter().map(|c| value[c].clone()).collect::<Vec<_>>());
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let rated = json!({ "rating_overall": 5, "rating_manner": 4, "rating_clarity": 4, "rating_exercises": 3,
+        "most_useful_other": "The drawings" });
+    let (st, row) = w
+        .create("child", w.body(occ, "tutor", "child", rated))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
+    let (_, j) = w.complete("child", &id).await;
+    assert_eq!(
+        j["code"], "command.field_required",
+        "nothing helped most: {j}"
+    );
+    for (what, body, code) in [
+        (
+            "a retired feeling",
+            json!({ "feeling_id": value["old_feeling"] }),
+            "field.ref_not_found",
+        ),
+        (
+            "a retired impact",
+            json!({ "impact_id": value["old_impact"] }),
+            "field.ref_not_found",
+        ),
+        (
+            "a retired help",
+            json!({ "most_useful_ids": of(&["old_help"]) }),
+            "field.ref_not_found",
+        ),
+        (
+            "a feeling of another list",
+            json!({ "feeling_id": value["confident"] }),
+            "field.ref_not_found",
+        ),
+        (
+            "an impact of another list",
+            json!({ "impact_id": value["proud"] }),
+            "field.ref_not_found",
+        ),
+        (
+            "a help of another list",
+            json!({ "most_useful_ids": of(&["proud"]) }),
+            "field.ref_not_found",
+        ),
+        (
+            "four helps",
+            json!({ "most_useful_ids": of(&["maps", "games", "notes", "quiz"]) }),
+            "session_feedback.too_many_useful",
+        ),
+    ] {
+        let (_, j) = w.patch("child", &id, &row["version"], body).await;
+        assert_eq!(j["code"], code, "{what}: {j}");
+    }
+    let answers = json!({ "feeling_id": value["proud"], "impact_id": value["confident"],
+        "most_useful_ids": of(&["maps", "games", "notes"]) });
+    let (st, row) = w
+        .patch("child", &id, &row["version"], answers.clone())
+        .await;
+    assert_eq!(st, StatusCode::OK, "{row}");
+    let (st, j) = w.complete("child", &id).await;
+    assert_eq!(st, StatusCode::OK, "the list's answer completes: {j}");
+    let (_, seen) = w.get("manager", &id).await;
+    let (_, tutor) = w.get("tutor", &id).await;
+    for f in ["feeling_id", "impact_id", "most_useful_ids"] {
+        assert_eq!(seen[f], answers[f], "{f}: {seen}");
+        assert_eq!(tutor[f], J::Null, "the tutor reads {f}: {tutor}");
+    }
+    assert_eq!(
+        tutor["most_useful_other"],
+        J::Null,
+        "the tutor reads most_useful_other: {tutor}"
+    );
+
+    // The short form (`feedback.form`) asks for none of them, and holds none.
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    let k = &w.s.kernel;
+    k.set_tenant_setting(&admin, "feedback.form", json!("short"))
+        .await
+        .unwrap();
+    let occ = w.session("tutor", "child", "2026-03-03T10:00:00Z").await;
+    let remote = format!("UPDATE occurrences SET delivery_mode = 'remote' WHERE id = '{occ}'");
+    w.db.exec(&remote).await;
+    for (f, v) in [
+        ("feeling_id", value["proud"].clone()),
+        ("impact_id", value["confident"].clone()),
+        ("most_useful_ids", of(&["maps"])),
+        ("most_useful_other", json!("The drawings")),
+    ] {
+        let body = w.body(occ, "tutor", "child", json!({ f: v }));
+        let (_, j) = w.create("child", body).await;
+        assert_eq!(
+            j["code"], "session_feedback.not_on_form",
+            "the short form holds {f}: {j}"
+        );
+    }
+}
+
 /// The agency's form (`feedback.form`, G-PCW-15) is the one of the feedback started after it is set: one already
 /// started keeps its own. The short form is offered on a lesson by video, asks nothing, holds no answer of the full
 /// one and takes a shorter message; the pupil cannot choose their form.

@@ -245,7 +245,7 @@ async fn occurrence_generic_edge_reads_and_commands_but_never_writes() {
         .iter()
         .map(|i| i["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["reason", "detail"], "{meta}");
+    assert_eq!(names, ["reason", "reason_id", "detail"], "{meta}");
     // The other site's coordinator sees nothing.
     let (st, j) = w
         .req("GET", "/v1/records/occurrence", &w.other.clone(), None)

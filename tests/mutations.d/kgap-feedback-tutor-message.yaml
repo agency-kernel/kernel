@@ -7,8 +7,8 @@ mutations:
   - id: kgap-feedback-tutor-internal
     rule: kgap-feedback-tutor-message-only-1
     file: packs/tutoring/blueprints/session_feedback.yaml
-    search: "  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]\n"
-    replace: "  # internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]\n"
+    search: "  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]\n"
+    replace: "  # internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]\n"
     run: cargo test -p server --all-features --test session_feedback the_tutor_reads_only_the_message_to_them
     fails_with: "TUTOR READS THE MESSAGE ONLY"
     needs: [db]

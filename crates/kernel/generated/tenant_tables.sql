@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0091_tutor_wishes.sql
+-- Newest migration when written: 0092_option_cancel.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -789,6 +789,8 @@ CREATE TABLE IF NOT EXISTS occurrences (
   absent_party text CHECK (absent_party IN ('beneficiary', 'provider', 'both')),
   absence_reason text CHECK (absence_reason IN ('illness', 'family', 'technical', 'forgot', 'other')),
   absence_reason_id uuid,
+  cancel_reason_id uuid,
+  cancel_explained boolean,
   justified_at timestamptz,
   rejustify_allowed boolean NOT NULL DEFAULT false,
   has_report boolean,
@@ -797,6 +799,8 @@ CREATE TABLE IF NOT EXISTS occurrences (
   activity_label text,
   absence_reason_label text,
   absence_reason_code text,
+  cancel_reason_label text,
+  cancel_reason_code text,
   budget_total int8 GENERATED ALWAYS AS ((CASE WHEN (((budget_other IS NULL) AND (staff_fte IS NULL)) AND (staff_unit_cost IS NULL)) THEN NULL ELSE ((CASE WHEN (budget_other IS NULL) THEN 0 ELSE budget_other END) + (CASE WHEN ((staff_fte IS NULL) OR (staff_unit_cost IS NULL)) THEN 0 ELSE ((staff_fte * staff_unit_cost) / 100) END)) END)) STORED,
   justification text GENERATED ALWAYS AS ((CASE WHEN ((kind <> 'tutorial') OR (delivery_mode <> 'remote')) THEN NULL ELSE (CASE WHEN rejustify_allowed THEN 'to_justify' ELSE (CASE WHEN (justified_at IS NOT NULL) THEN 'justified' ELSE (CASE WHEN (((status = 'beneficiary_absent') OR (status = 'provider_absent')) OR (status = 'missed')) THEN 'to_justify' ELSE NULL END) END) END) END)) STORED,
   version int8 NOT NULL DEFAULT 1,
@@ -1304,6 +1308,10 @@ CREATE TABLE IF NOT EXISTS session_feedback (
   rating_clarity int8 CHECK (rating_clarity BETWEEN 1 AND 5),
   rating_exercises int8 CHECK (rating_exercises BETWEEN 1 AND 5),
   appreciation text CHECK (appreciation IN ('exercises', 'reading', 'discussion', 'presentation', 'other')),
+  feeling_id uuid,
+  impact_id uuid,
+  most_useful_ids jsonb,
+  most_useful_other text,
   message_to_provider text,
   created_at timestamptz NOT NULL DEFAULT now(),
   completed_at timestamptz,

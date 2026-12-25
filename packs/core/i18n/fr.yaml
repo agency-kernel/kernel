@@ -284,6 +284,8 @@ reason.individual.engagement_months_not_offered: "Un engagement dure 3, 6 ou 12 
 reason.individual.exit_before_entry: "La date de sortie ne peut pas être avant la date d'entrée"
 reason.individual.other_with_choice: "Choisissez dans la liste ou saisissez une autre valeur, pas les deux"
 reason.individual.too_many_wishes: "Trois établissements souhaités au maximum"
+reason.occurrence.cancel_detail_required: "Précisez pourquoi la séance est annulée"
+reason.session_feedback.too_many_useful: "Trois réponses au maximum"
 reason.individual.tutor_too_young: "Cette personne n'a pas l'âge minimum pour être tuteur"
 reason.individual.engagement_start_past: "L'engagement ne peut pas commencer dans le passé"
 reason.individual.engagement_too_short: "La fin convenue est trop proche du début de l'engagement"

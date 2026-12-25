@@ -33,6 +33,12 @@ fields:
   - { name: rating_exercises, type: int, nullable: true, label: field.session_feedback.rating_exercises, rules: { min: 1, max: 5 } }
   # What the pupil liked best (a single choice).
   - { name: appreciation, type: text, nullable: true, label: field.session_feedback.appreciation, rules: { options: [exercises, reading, discussion, presentation, other] } }
+  # From the agency's own lists, all optional: how it felt, what it changed, and what helped most (three at most, in
+  # place of the closed answer above) with, for "other", the pupil's own words: a field of its own, never a value.
+  - { name: feeling_id, type: uuid, nullable: true, label: field.session_feedback.feeling_id, ref: option_value, ref_where: { list_code: feedback_feeling }, source: { live: [active], search: { labels: labels } } }
+  - { name: impact_id, type: uuid, nullable: true, label: field.session_feedback.impact_id, ref: option_value, ref_where: { list_code: feedback_impact }, source: { live: [active], search: { labels: labels } } }
+  - { name: most_useful_ids, type: json, nullable: true, label: field.session_feedback.most_useful_ids, ref: option_value, ref_where: { list_code: feedback_most_useful }, rules: { multiple: true }, source: { live: [active], search: { labels: labels } } }
+  - { name: most_useful_other, type: text, nullable: true, label: field.session_feedback.most_useful_other, rules: { max_len: 200 } }
   - { name: message_to_provider, type: text, nullable: true, label: field.session_feedback.message_to_provider, rules: { max_len: 2000 } }
   - { name: created_at, type: timestamp, default: now, label: field.session_feedback.created_at }
   - { name: completed_at, type: timestamp, nullable: true, label: field.session_feedback.completed_at }
@@ -50,8 +56,8 @@ lifecycle:
     - { id: complete, label: state.session_feedback.complete }
   transitions: []
 commands:
-  # The pupil completes their feedback: on the full form every answer but the message must be in (one
-  # `command.field_required` per empty one); on the short one an empty feedback is complete.
+  # The pupil completes their feedback: on the full form every rating and what helped (the closed answer or the list's)
+  # must be in (one `command.field_required` per empty one); on the short one an empty feedback is complete.
   complete:
     label: command.session_feedback.complete
     from: [draft]
@@ -60,7 +66,8 @@ commands:
     subject_only: true
     subject_field: beneficiary_id
     requires_when:
-      - { when: { form: [full, null] }, fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation] }
+      - { when: { form: [full, null] }, fields: [rating_overall, rating_manner, rating_clarity, rating_exercises] }
+      - { when: { form: [full, null], most_useful_ids: [null] }, fields: [appreciation] }
     # Still a session that took place (it is checked again here: a draft outlives a later change of the session).
     guards:
       - { require: "related.occurrence.status == 'done'", refused: session_feedback.session_not_done }
@@ -80,6 +87,9 @@ rules:
   - require: "related.occurrence.status == 'done'"
     refused: session_feedback.session_not_done
     on_set: [occurrence_id]
+  - require: "record.most_useful_ids == null || size(record.most_useful_ids) <= 3"
+    refused: session_feedback.too_many_useful
+    on_set: [most_useful_ids]
   # The short form is offered on a lesson by video, holds none of the full form's answers, and takes a shorter message.
   - require: "record.form != 'short' || (related.occurrence.kind == 'tutorial' && related.occurrence.delivery_mode == 'remote')"
     refused: session_feedback.not_offered
@@ -87,6 +97,9 @@ rules:
   - require: "record.form != 'short' || (record.rating_overall == null && record.rating_manner == null && record.rating_clarity == null && record.rating_exercises == null && record.appreciation == null)"
     refused: session_feedback.not_on_form
     on_set: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]
+  - require: "record.form != 'short' || (record.feeling_id == null && record.impact_id == null && record.most_useful_ids == null && record.most_useful_other == null)"
+    refused: session_feedback.not_on_form
+    on_set: [feeling_id, impact_id, most_useful_ids, most_useful_other]
   - require: "record.form != 'short' || record.message_to_provider == null || size(record.message_to_provider) <= 500"
     refused: session_feedback.message_too_long
     on_set: [message_to_provider]
@@ -94,14 +107,14 @@ rules:
 locks:
   - { when: "record.status == 'complete'" }
 create:
-  fields: [occurrence_id, site_id, provider_id, beneficiary_id, rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
+  fields: [occurrence_id, site_id, provider_id, beneficiary_id, rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other, message_to_provider]
   # G30: a feedback started from its session sends the session only; the kernel copies its site, provider and
   # beneficiary (read as the kernel, after the session ref check). Copies a writer sends are held to the session
   # by session_feedback.occurrence_mismatch.
   copy: { site_id: occurrence.site_id, provider_id: occurrence.provider_id, beneficiary_id: occurrence.beneficiary_id }
   from_settings: { form: feedback.form }
 update:
-  fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
+  fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other, message_to_provider]
 list:
   filter: [occurrence_id, site_id, provider_id, beneficiary_id, status, form, appreciation, created_at]
   sort: [created_at, completed_at, rating_overall, occurrence_starts_at]
@@ -120,8 +133,8 @@ access:
     provider: { field: provider_id, ref: User }
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
-  # The ratings and what the pupil liked best (k-feedback-tutor-message-only): read by the pupil, staff in scope and
+  # The ratings and every other answer but the message (k-feedback-tutor-message-only): read by the pupil, staff in scope and
   # the guardian (`view_internal`), never by the session's tutor, who reads only the message addressed to them, as
   # the product shows a tutor (on remote tutoring, the only mode with pupil feedback). Read as null without
   # `view_internal`, and a filter or sort on them sees nulls (ADR 004 field masks).
-  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]
+  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]

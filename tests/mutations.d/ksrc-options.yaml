@@ -226,3 +226,200 @@ mutations:
     run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
     fails_with: "activity_ids changes once handed in"
     needs: [db]
+
+  - id: option-cancel-list-of-mode
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "map: { remote: [cancel_remote], in_person:"
+    replace: "map: { remote: [cancel_remote, cancel_in_person], in_person:"
+    run: cargo test -p server --all-features --test option_fields a_session_is_cancelled
+    fails_with: "remote takes room of the other mode"
+    needs: [db]
+
+  - id: option-cancel-other-explained
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.cancel_reason_code != 'other' || record.cancel_explained == true\""
+    replace: "record.cancel_reason_code != 'other' || true\""
+    run: cargo test -p server --all-features --test option_fields a_session_is_cancelled
+    fails_with: "other without a detail"
+    needs: [db]
+
+  - id: option-feedback-hidden-from-tutor
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]\n"
+    replace: "appreciation, impact_id, most_useful_ids, most_useful_other]\n"
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "the tutor reads feeling_id"
+    needs: [db]
+
+  - id: option-feedback-three
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "size(record.most_useful_ids) <= 3"
+    replace: "size(record.most_useful_ids) <= 9"
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "session_feedback.too_many_useful"
+    needs: [db]
+
+  # An automation or a cascade that gives neither of two answers is refused at load.
+  - id: option-one-of-two-given
+    rule: S64
+    file: crates/manifest/src/action_inputs.rs
+    search: "(i.required || other.is_some_and(|o| !given(o))) && !given(&i.name)"
+    replace: "(i.required || other.is_some_and(|_| false)) && !given(&i.name)"
+    run: cargo test -p manifest --lib command_actions_give_declared_inputs
+    fails_with: "input reason is required"
+
+  - id: option-cancel-list-in-person
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "in_person: [cancel_in_person] }"
+    replace: "in_person: [cancel_in_person, cancel_remote] }"
+    run: cargo test -p server --all-features --test option_fields a_session_is_cancelled
+    fails_with: "in_person takes connection of the other mode"
+    needs: [db]
+
+  - id: option-retired-cancel
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "      live: [active]\n      depends:\n        - { on: delivery_mode, match: list_code"
+    replace: "      depends:\n        - { on: delivery_mode, match: list_code"
+    run: cargo test -p server --all-features --test option_fields a_session_is_cancelled
+    fails_with: "a cancellation takes a retired reason"
+    needs: [db]
+
+  - id: option-retired-feedback-feeling
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "{ list_code: feedback_feeling }, source: { live: [active], "
+    replace: "{ list_code: feedback_feeling }, source: { "
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "a retired feeling"
+    needs: [db]
+
+  - id: option-retired-feedback-impact
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "{ list_code: feedback_impact }, source: { live: [active], "
+    replace: "{ list_code: feedback_impact }, source: { "
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "a retired impact"
+    needs: [db]
+
+  - id: option-retired-feedback-help
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "{ list_code: feedback_most_useful }, rules: { multiple: true }, source: { live: [active], "
+    replace: "{ list_code: feedback_most_useful }, rules: { multiple: true }, source: { "
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "a retired help"
+    needs: [db]
+
+  - id: option-list-feedback-feeling
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "ref: option_value, ref_where: { list_code: feedback_feeling }, "
+    replace: "ref: option_value, "
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "a feeling of another list"
+    needs: [db]
+
+  - id: option-list-feedback-impact
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "ref: option_value, ref_where: { list_code: feedback_impact }, "
+    replace: "ref: option_value, "
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "an impact of another list"
+    needs: [db]
+
+  - id: option-list-feedback-help
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "ref: option_value, ref_where: { list_code: feedback_most_useful }, "
+    replace: "ref: option_value, "
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "a help of another list"
+    needs: [db]
+
+  - id: option-tutor-impact
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]\n"
+    replace: "appreciation, feeling_id, most_useful_ids, most_useful_other]\n"
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "the tutor reads impact_id"
+    needs: [db]
+
+  - id: option-tutor-help
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]\n"
+    replace: "appreciation, feeling_id, impact_id, most_useful_other]\n"
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "the tutor reads most_useful_ids"
+    needs: [db]
+
+  - id: option-tutor-help-other
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]\n"
+    replace: "appreciation, feeling_id, impact_id, most_useful_ids]\n"
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "the tutor reads most_useful_other"
+    needs: [db]
+
+  - id: option-feedback-help-needed
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "      - { when: { form: [full, null], most_useful_ids: [null] }, fields: [appreciation] }\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers
+    fails_with: "nothing helped most"
+    needs: [db]
+
+  - id: option-cancel-blank-detail
+    rule: S64
+    file: crates/kernel/src/command.rs
+    search: 'typed.get(d).filter(|v| !blank(Some(*v)))'
+    replace: 'typed.get(d)'
+    run: cargo test -p server --all-features --test option_fields a_session_is_cancelled
+    fails_with: "a blank detail passes"
+    needs: [db]
+
+  - id: option-group-reason-handed
+    rule: S64
+    file: crates/kernel/src/cascade.rs
+    search: '*h = crate::sources::choices(t, w.rec);'
+    replace: 'h.clear();'
+    run: cargo test -p server --all-features --test option_fields a_group_hands
+    fails_with: "a remote group with|a in_person group with"
+    needs: [db]
+
+  - id: option-group-reason-checked
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: '.partition(|id| given.contains(&(src.target, *id)));'
+    replace: '.partition(|_| true);'
+    run: cargo test -p server --all-features --test option_fields a_group_hands
+    fails_with: "takes a reason of its child"
+    needs: [db]
+
+  - id: option-rule-reads-no-label
+    rule: S64
+    file: crates/manifest/src/cel.rs
+    search: 'fields.extend(sources.filter_map(|s| Some((s.code.clone()?, Ty::String))));'
+    replace: 'fields.extend(sources.filter_map(|s| Some((s.code.clone()?, Ty::String)))); fields.insert("cancel_reason_label".into(), Ty::String);'
+    run: cargo test -p manifest --all-features record_rules_are_type_checked
+    fails_with: "cancel_reason_label"
+
+  - id: option-short-feedback
+    rule: S64
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "(record.feeling_id == null && record.impact_id == null && record.most_useful_ids == null && record.most_useful_other == null)\""
+    replace: "true\""
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from
+    fails_with: "the short form holds feeling_id"
+    needs: [db]

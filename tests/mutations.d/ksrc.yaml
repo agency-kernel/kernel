@@ -32,8 +32,8 @@ mutations:
   - id: source-live
     rule: S64
     file: crates/kernel/src/sources.rs
-    search: "            conds.extend(src.live(before, rec));\n"
-    replace: "\n"
+    search: "let mut rest = Vec::from_iter(src.live(before, rec));"
+    replace: "let mut rest: Vec<Cond> = vec![];"
     run: cargo test -p server --all-features --test field_sources a_retired_choice
     fails_with: "a retired choice on a new record"
     needs: [db]
@@ -41,7 +41,7 @@ mutations:
   - id: source-roles
     rule: S64
     file: crates/kernel/src/sources.rs
-    search: "            conds.extend(src.by_roles(&s.principal.roles));\n"
+    search: "            rest.extend(src.by_roles(&s.principal.roles));\n"
     replace: "\n"
     run: cargo test -p server --all-features --test field_sources the_kind_and_the_callers_role
     fails_with: "a mode of the coordinator, by the manager must be refused"

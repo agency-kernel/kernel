@@ -274,6 +274,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "cancel_reason_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "justification": [
       "eq",
       "in",

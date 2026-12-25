@@ -140,10 +140,16 @@ pub fn lock_env(m: &Manifest, b: &Blueprint) -> Env {
 
 /// Variables of a record rule: the record as written, its relations, the clock and the principals, and `before`:
 /// the record before this write (G78: a transition, such as a reactivation, is `before.status` to `record.status`),
-/// the record as written on a create.
+/// the record as written on a create. Both hold the code of a chosen record too (`source.code`, ADR 035), stored with
+/// the choice; no other copied label, which a rename would change.
 pub fn rule_env(m: &Manifest, b: &Blueprint) -> Env {
     let mut e = base_env(m, b);
-    e.insert("before".into(), record_ty("before", b));
+    for name in ["record", "before"] {
+        let mut fields = record_fields(b);
+        let sources = b.fields.iter().filter_map(|f| f.source.as_ref());
+        fields.extend(sources.filter_map(|s| Some((s.code.clone()?, Ty::String))));
+        e.insert(name.into(), Ty::Object(name.into(), fields));
+    }
     e
 }
 
