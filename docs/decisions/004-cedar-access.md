@@ -327,6 +327,7 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     record's own person acting as themself (`field.own_person_only`, 403), however much of the record they may edit.
     The tutoring pack uses it for a tutor's phone and email address, each on its own, read by the pupil and their
     guardians on an active pair; a paused or ended pair shows neither. Those readers also read the referent's name.
+    `where` says which of a person's records counts: a tutor who is also a guardian shares by their tutor record.
   - *How far a role reads people (amendment, 25 Dec 2026, k-read-scopes).* The tenant's setting `people.read_scopes`
     lists `role:scope` entries. The kernel only hands them to the policies, as `Role::"<role>".reads`; the pack's
     policies say what each word opens, so lists, counts, exports, lookups, history, the record and the access page

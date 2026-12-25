@@ -7222,7 +7222,7 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     // `shared_by`: a field its person alone shares, with people the record names, in states the record has.
     const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
     const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SHARED: &str = "field: phone, shared_by: share_phone, states: [active], shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }],";
+    const SHARED: &str = "field: phone, shared_by: share_phone, states: [active], shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }], where: { kind: [tutor] },";
     for (what, with, needle) in [
         (
             "a shared field shown to nobody named",
@@ -7253,6 +7253,16 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "states without a share",
             "field: first_name, states: [active],",
             "states goes with shared_by",
+        ),
+        (
+            "rows chosen without a share",
+            "field: first_name, where: { kind: [tutor] },",
+            "where goes with shared_by",
+        ),
+        (
+            "rows chosen by a field without options",
+            "field: phone, shared_by: share_phone, states: [active], shown_to: [{ field: beneficiary_id, role: learner }], where: { last_name: [Doe] },",
+            "where last_name: one option or more of a visible field of individual",
         ),
     ] {
         refused_as(what, PAIR, SHARED, with, needle);

@@ -53,3 +53,12 @@ mutations:
     replace: " || b.commands.values().any(command)"
     run: cargo test -p manifest a_lookup_matches_and_shows_no_internal_field
     fails_with: "a choice staff may make at create"
+
+  - id: kppl-share-record-meant
+    rule: ADR-004
+    file: crates/kernel/src/query.rs
+    search: 'sql.push_str(&format!(" AND _lk.{col} = ANY({values})"));'
+    replace: 'sql.push_str(&format!(" AND (_lk.{col} = ANY({values}) OR true)"));'
+    run: cargo test -p kernel --lib --all-features a_tutor_shares_through_their_record_as_a_tutor
+    fails_with: "THE OTHER RECORD's contact"
+    needs: [db]

@@ -499,6 +499,8 @@ pub struct SharedCol {
     pub by: &'static str,
     pub state: &'static str,
     pub states: Vec<String>,
+    /// The looked-up rows it is read from: each column holds one of its values.
+    pub where_in: Vec<(&'static str, Vec<String>)>,
 }
 
 /// A reader a record names (`shown_to`): `column` holds them, or with `guardian` a child their `role` lists.
@@ -2229,6 +2231,9 @@ impl Catalog {
                                     by: intern(by),
                                     state: intern(&b.lifecycle.as_ref()?.field),
                                     states: c.states.clone(),
+                                    where_in: (c.where_in.iter())
+                                        .map(|(f, v)| (intern(f), v.clone()))
+                                        .collect(),
                                 }),
                             },
                         })
