@@ -736,3 +736,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 09:12 | `approved/kmsg/message-texts/b77f21c644eb` | 1 | conflict | kmsg/message-texts does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
 | 2026-12-25 09:41 | `approved/boui/console-support-access/143926789ea7` | 1 | landed | in a batch of 3; main is now 422f83e8f5db; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51761003263 |
 | 2026-12-25 09:41 | `approved/ksrc/option-fields/194e5313f969` | 1 | landed | in a batch of 3; main is now 422f83e8f5db; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51761003263 |
+| 2026-12-25 09:41 | `approved/kconn/gate-flake/feca2218daf8` | 1 | landed | in a batch of 3; main is now 422f83e8f5db; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51761003263 |
