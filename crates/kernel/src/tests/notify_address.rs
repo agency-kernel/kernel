@@ -7,7 +7,7 @@ use kernel_api::{Record, RecordId, Records, RequestCtx, Value};
 use manifest::Manifest;
 use uuid::Uuid;
 
-use super::notify_recipients::{Agency, W, pack_with, world_on};
+use super::notify_recipients::{APP, Agency, W, pack_with, world_on};
 use crate::Dispatcher;
 use crate::testkit::ContactPoint;
 
@@ -19,12 +19,12 @@ fn inviting(channel: &str) -> &'static Manifest {
         "automations:\n  - id: invited\n    version: 1\n    label: automation.report_nudge\n    run_as: reminders\n    \
          trigger: {{ state_entered: {{ entity: invitation, states: [open] }} }}\n    actions:\n      - notify:\n          \
          id: tell\n          to: actor_id\n          address: email\n          channel: {channel}\n          \
-         template: message.test.invited\n          purpose: session_updates\n          payload: {{ person: actor_id }}\n"
+         link: {{ page: page.invitation, agency: agency }}\n          template: message.test.invited\n          purpose: session_updates\n          payload: {{ person: actor_id }}\n"
     );
-    let template = "templates:\n  - key: message.test.invited\n    variables: { person: uuid }\n    variants:\n      \
+    let template = "templates:\n  - key: message.test.invited\n    variables: { person: uuid, open: link }\n    variants:\n      \
                     - { id: default, text: message.test.invited }\n";
     let text = "message.report.write_now:";
-    let words = format!("message.test.invited: \"{{person}}\"\n{text}");
+    let words = format!("message.test.invited: \"{{person}} {{open}}\"\n{text}");
     let door = "@id(\"automation-reminders\")";
     let sees = format!(
         "@id(\"test-reads-invitations\")\npermit (principal in Role::\"system_reminders\", action == Action::\"view\", \
@@ -97,6 +97,8 @@ async fn an_invited_person_is_written_to_at_the_invitations_address() {
     );
     assert_eq!((got[0].to, got[0].record.0), (who, id));
     assert_eq!(got[0].address.as_deref(), Some("corrected@example.test"));
+    let link = format!("{APP}#/page.invitation?id={id}&agency={}", a.id.0);
+    assert_eq!(got[0].params["open"], link, "the link names the agency");
 
     let quiet = w.member(&a, "tutor", a.here, &[]).await;
     let point = ContactPoint {

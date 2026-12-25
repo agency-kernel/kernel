@@ -92,6 +92,18 @@ impl Kernel {
                 if n != 1 {
                     return Err(KernelError::Contended(format!("{id} changed meanwhile")));
                 }
+                // Their last live membership ended: their push devices go with it (ADR 045).
+                if let Some(Value::Uuid(actor)) = row.get("actor_id") {
+                    let live = crate::messaging::recipients::LIVE_MEMBER;
+                    let still = vec![Param::Uuid(*actor), Param::Time(now)];
+                    if s.tx
+                        .query(&fixed(ctx.tenant, live, still))
+                        .await?
+                        .is_empty()
+                    {
+                        crate::push_devices::delete_all(&s.tx, ctx.tenant, *actor).await?;
+                    }
+                }
                 let mut ended = row.clone();
                 ended.insert(ENDS_AT.to_string(), Value::Time(now));
                 self.trail(&s.tx, ctx, t, id, "end", None, None, None)

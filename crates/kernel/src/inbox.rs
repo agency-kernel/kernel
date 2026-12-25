@@ -270,7 +270,14 @@ impl Kernel {
                 _ => J::Null,
             };
             if let (Some(l), Some(t)) = (&step.link, decl.templates.get(&template)) {
-                links::put(&mut params, t, l, app.as_deref(), record_id);
+                links::put(
+                    &mut params,
+                    t,
+                    l,
+                    app.as_deref(),
+                    (ctx.tenant, record_id),
+                    None,
+                );
             }
             // the agency's wall time and zone of each instant (k-timezone-badge part C), over what the reader gets
             if let (Some(tz), false) = (zone, params.is_null()) {

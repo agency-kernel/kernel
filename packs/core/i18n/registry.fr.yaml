@@ -147,6 +147,8 @@ registry.help.messaging.failed_max: "Le nombre maximal de messages non envoyés 
 registry.help.messaging.inbox_channels: "Canaux adressés à la boîte de réception de la personne plutôt qu'à un moyen de contact."
 registry.help.messaging.inbox_keep_days: "Le nombre de jours pendant lesquels un message reste dans la boîte de réception. Les plus anciens ne sont plus montrés ; la trace de leur envoi reste."
 registry.help.messaging.inbox_max: "Le nombre maximal de messages qu'une lecture de la boîte de réception montre, les plus récents d'abord."
+registry.help.messaging.push_max_devices: "Un appareil s'inscrit pour la personne connectée dessus. Un de plus que ce nombre retire l'appareil qu'elle a utilisé le moins récemment."
+registry.help.messaging.push_token_max_bytes: "Un jeton plus long est refusé. Ceux de Firebase font moins de 200 octets ; l'abonnement push d'un navigateur est plus long."
 registry.help.messaging.inbox_refresh_seconds: "La fréquence à laquelle une boîte de réception ouverte et son nombre de non lus cherchent de nouveaux messages. Une valeur plus basse les montre plus tôt et lit plus souvent."
 registry.help.messaging.inbox_scan_max: "Le nombre maximal de messages qu'une lecture de la boîte de réception parcourt pour remplir la liste."
 registry.help.messaging.lease_seconds: "Combien de temps un expéditeur garde une livraison réservée avant qu'un autre puisse la reprendre."

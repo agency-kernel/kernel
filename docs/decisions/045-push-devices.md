@@ -16,10 +16,26 @@ address. This is tier 1 (messaging, identity): a token on the wrong person sends
 
 1. **A device registers itself, for the person signed in on it.** `PUT /v1/me/devices/{device}` with the token and the
    platform (`ios`, `android`, `web`); `DELETE /v1/me/devices/{device}`; `GET /v1/me/devices` lists the caller's own
-   devices (platform, registered and last seen), never a token. `{device}` is a random id the app makes once per install.
+   devices (platform and when last seen), never a token. `{device}` is a random UUID (version 4, 122 random
+   bits) the app makes once per install: nobody guesses another person's, and `GET` lists the caller's own only.
    - The person is the session's party, never a field of the request: nobody registers a device for someone else.
-     A profile session (a child opened on a parent's device, ADR 004) cannot register (`push.profile_session`): the
-     device is the parent's, and a child's messages already reach the guardian.
+     Only a person signed in for themself uses these routes; every other session is refused (`forbidden`):
+     - a session acting for a subject (a delegation): the device would be registered under the wrong name;
+     - a support session (ADR 029) never reaches these routes: it reads a tenant only through the support list and
+       get, never through `/v1/me`;
+     - a timer, a webhook or a flow: no device is theirs.
+     ADR 004's profile session (a child opened on a parent's device) and guest do not exist in the code yet. When they
+     do, they are refused the same way: the device is the parent's, and a child's messages already reach the guardian.
+   - A request that names a person, or any field beyond the token and the platform, is refused (422
+     `field.wrong_type`), not ignored.
+   - The order of answers: the session first (a caller not signed in hears 401 whatever the path and the body carry),
+     then who may ask (`forbidden`), then push off, then the request itself (a malformed device id or body is 422).
+   - **Push off.** Push is off when the pack declares no `push` channel: all three routes answer `push.not_enabled`
+     and nothing is kept. Whether a message goes out is the tenant's push connection (ADR 037), not this switch: a
+     device registers before its agency connects a provider, and is sent to once one is connected.
+   - The device id is the contact point's id. An id already held on another channel (an email or a phone point) is
+     refused (`push.device_taken`), the same for one's own and anyone's, and that point is never rewritten. The app
+     makes a new id.
    - The device is a contact point of channel `push` (`contact_points`, forced RLS). `verified` is true: the session
      proves that the device belongs to the person. Its purposes are every purpose the pack's messaging declares: what a
      person no longer wants is an opt-out, as on any other contact point.
@@ -27,6 +43,11 @@ address. This is tier 1 (messaging, identity): a token on the wrong person sends
      the other person's row is deleted in the same transaction. On a shared phone, the last person signed in gets the
      messages, never the one before. Signing out in the app deletes the device. The app sends its token again at each
      start, so a token the phone has changed replaces the old one.
+   - **This holds within one tenant.** Row-level security keeps tenants apart, so a registration in tenant B does not
+     see or move the same token held in tenant A. The app therefore deletes its device before it signs in to another
+     agency, as at sign-out; it holds one agency's session at a time. A phone that crashed between the two keeps its
+     registration in A, for the person who last signed in there: A's messages for that person still reach the phone,
+     never another person's. A platform index of tokens across tenants is the fix if agencies share phones, a later row.
    - At most `messaging.push_max_devices` devices per person (default 10, min 1, max 50). A registration beyond it
      removes the device seen least recently.
 2. **A message goes to the most recently seen device.** The dispatcher already picks one address per message, preferred
@@ -41,14 +62,16 @@ address. This is tier 1 (messaging, identity): a token on the wrong person sends
    It is built and tested against a local stand-in for those two hosts. No real Firebase project is used until the owner
    creates one.
 4. **A token the provider rejects is removed.** When the provider says the token is no longer registered, the delivery
-   settles `refused` with `push.device_gone` and that device's contact point is deleted. It is a fault of the device,
-   not of the connection: the connection does not become `failing`.
+   settles `refused` with `push.device_gone` and that device's contact point is deleted. The delivery is not tried on
+   the person's next device: it is one outbox row, and it settles there. The next message goes to the next device. It
+   is a fault of the device, not of the connection: the connection does not become `failing`.
 5. **What leaves.** The push carries the message's title and text from the template's `push` variant, and the
    delivery id. It carries no record data. The lock screen shows the text, so packs keep push texts short and free of
    pupil details. The tenant chooses to turn the connection on, knowing the text passes through the provider.
-6. **A device does not outlive the membership.** A person's devices are deleted in the transaction that ends their last
-   membership of the tenant. No code writes or deletes contact points today (only seeds do), so this row adds that
-   deletion for devices. The erase row will delete every contact point of a person, devices included.
+6. **A device does not outlive the membership.** A device is used only while its person holds a live membership of the
+   tenant: the dispatcher skips a `push` point whose party has none. A membership can end at a set time with no
+   command, so this check at send is the wall. Ending the last membership now also deletes the person's devices.
+   The erase row will delete every contact point of a person, devices included.
 
 ## Alternatives
 
@@ -70,11 +93,14 @@ address. This is tier 1 (messaging, identity): a token on the wrong person sends
 ## Enforcement
 
 Tier 1. Each wall has a test and a mutation entry:
-- a registration is always for the session's party: a person id in the request is ignored;
+- a registration is always for the session's party: a person id in the request is refused;
+- the session is judged before the path and the body (401 first);
+- with no push channel declared, every route answers `push.not_enabled`;
+- a device id held on another channel is refused, and that point is not rewritten;
+- a session acting for someone and a system cause are refused;
 - a token or a device id held by another person is moved, never shared;
 - no route returns a token;
 - the device limit removes the least recently seen device;
-- a profile session cannot register;
-- a person's devices are gone once their last membership has ended;
+- a device whose person has no live membership is not sent to;
 - a rejected token removes its device and does not make the connection `failing`;
 - the Firebase adapter calls only its two declared hosts and passes the conformance suite of ADR 037 with its stand-in.

@@ -170,8 +170,8 @@ mutations:
   - id: kmsg-link-own-page
     rule: kmsg-notify-recipients-8
     file: crates/kernel/src/messaging/links.rs
-    search: "l.page, l.arg)"
-    replace: "l.page, \"id\")"
+    search: "format!(\"{}={record}\", l.arg)"
+    replace: "format!(\"{}={record}\", \"id\")"
     run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_staff_copy_has_its_own_link_and_replies_go_to_the_tutor
     fails_with: "the staff copy opens the session"
     needs: [db]

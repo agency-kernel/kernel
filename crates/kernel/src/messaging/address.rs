@@ -43,6 +43,7 @@ impl Kernel {
             reached: req.party,
             address: Some(address),
             audience: Audience::Recipient,
+            record: rec,
         }))
     }
 }

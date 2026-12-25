@@ -43,7 +43,7 @@ pub(super) fn telling(recipients: &str) -> &'static Manifest {
 }
 
 /// The same on a channel, with more lines of the step.
-fn telling_on(recipients: &str, channel: &str, more: &str) -> &'static Manifest {
+pub(super) fn telling_on(recipients: &str, channel: &str, more: &str) -> &'static Manifest {
     let auto = format!(
         "automations:\n  - id: told\n    version: 1\n    label: automation.report_nudge\n    run_as: reminders\n    \
          trigger: {{ record_created: {{ entity: occurrence }} }}\n    actions:\n      - notify:\n          id: tell\n          \
@@ -739,7 +739,7 @@ async fn a_message_to_a_guardian_whose_access_is_closed_is_refused_at_once() {
     w.db.drop_db().await;
 }
 
-const APP: &str = "https://app.example.test/app/";
+pub(super) const APP: &str = "https://app.example.test/app/";
 
 /// The family's message names the tutor for replies; the staff copy is its own step, with its own text and link.
 fn with_a_staff_copy() -> &'static Manifest {

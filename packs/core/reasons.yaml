@@ -171,6 +171,8 @@ reasons:
   - { code: video.provider_refused, status: 503 }
   - { code: video.provider_unreachable, status: 503 }
   - { code: channels.not_enabled, status: 409 }
+  - { code: push.not_enabled, status: 409 }
+  - { code: push.device_taken, status: 409 }
   - { code: occurrence.unknown_status, status: 422, params: [status] }
   - { code: occurrence.ends_before_start, status: 422 }
   - { code: occurrence.already_ended, status: 409, params: [command] }

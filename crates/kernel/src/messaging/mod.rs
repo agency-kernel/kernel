@@ -20,7 +20,7 @@ pub(crate) mod links;
 mod names;
 pub(crate) mod policy;
 mod recipient_sets;
-mod recipients;
+pub(crate) mod recipients;
 mod switch;
 pub(crate) mod texts;
 
@@ -97,6 +97,9 @@ pub(crate) struct Declarations {
     pub unnamed: names::Unnamed,
     /// Each language's date pattern for a message's instants (`format.message_date`).
     pub dates: policy::DateFormats,
+    /// The purposes a push device carries: every purpose of the pack, when it declares the channel `push`; `None`:
+    /// no device registers (ADR 045).
+    pub push: Option<Vec<String>>,
 }
 
 /// The pack's `recipient_locale`, resolved to its table.
@@ -154,6 +157,12 @@ impl Declarations {
             wording: texts::Wording::from_manifest(m),
             locale: source(m, m.messaging.recipient_locale.as_ref()),
             zone: source(m, m.messaging.recipient_time_zone.as_ref()),
+            push: m
+                .messaging
+                .channels
+                .iter()
+                .any(|c| c == crate::push_devices::PUSH)
+                .then(|| m.messaging.purposes.clone()),
         }
     }
 }

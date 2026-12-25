@@ -870,3 +870,73 @@ mutations:
     dir: spikes/s4-ui
     run: "node --import tsx --test test/unit/diagnostics.test.ts"
     fails_with: "DIAGNOSTICS: A REPORT LEAVES AFTER THE SIGN-OUT"
+  - id: kmob-push-acting-for
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "        if ctx.cause != Cause::User || ctx.subject != ctx.actor {\n"
+    replace: "        if ctx.cause != Cause::User {\n"
+    run: cargo test -p kernel --all-features --lib only_a_person_for_themself_registers
+    fails_with: "PUSH: NOT FOR THEMSELF"
+  - id: kmob-push-move-token
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "AND ((value = $2 AND id <> $3) OR (id = $3 AND party_id <> $4))"
+    replace: "AND ((value = $2 AND id <> id) OR (id = $3 AND party_id <> $4))"
+    run: cargo test -p kernel --all-features --lib a_token_belongs_to_the_person_signed_in_last
+    fails_with: "PUSH: A TOKEN ON TWO PEOPLE"
+  - id: kmob-push-move-id
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "OR (id = $3 AND party_id <> $4))"
+    replace: "OR (id = $3 AND party_id <> $4 AND false))"
+    run: cargo test -p kernel --all-features --lib a_token_belongs_to_the_person_signed_in_last
+    fails_with: "PUSH: ANOTHER PERSON KEEPS THE DEVICE ID"
+  - id: kmob-push-no-token
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "SELECT id, platform, seen_at FROM contact_points"
+    replace: "SELECT id, value, seen_at FROM contact_points"
+    run: cargo test -p kernel --all-features --lib a_token_belongs_to_the_person_signed_in_last
+    fails_with: "PUSH: A TOKEN IN THE ANSWER"
+  - id: kmob-push-limit
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "Param::Int8(self.limits.push_devices)"
+    replace: "Param::Int8(self.limits.push_devices + 1)"
+    run: cargo test -p kernel --all-features --lib the_device_seen_last_is_used_and_the_oldest_goes
+    fails_with: "PUSH: ONE PAST THE LIMIT STAYS"
+  - id: kmob-push-off
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "let Some(purposes) = self.config.as_ref().and_then(|c| c.messaging.push.clone()) else {"
+    replace: "let Some(purposes) = Some(self.config.as_ref().and_then(|c| c.messaging.push.clone()).unwrap_or_default()) else {"
+    run: cargo test -p kernel --all-features --lib without_a_push_channel_every_route_says_so
+    fails_with: "PUSH: PUT WITH PUSH OFF"
+  - id: kmob-push-channel-guard
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "WHERE contact_points.party_id = EXCLUDED.party_id AND contact_points.channel = 'push' RETURNING id"
+    replace: "WHERE contact_points.party_id = EXCLUDED.party_id RETURNING id"
+    run: cargo test -p kernel --all-features --lib an_id_on_another_channel_is_never_rewritten
+    fails_with: "PUSH: AN ID ON ANOTHER CHANNEL"
+  - id: kmob-push-prefer-latest
+    rule: kmob-21
+    file: crates/kernel/src/push_devices.rs
+    search: "ORDER BY l.seen_at DESC NULLS LAST, l.id LIMIT 1))"
+    replace: "ORDER BY l.seen_at ASC NULLS LAST, l.id LIMIT 1))"
+    run: cargo test -p kernel --all-features --lib the_device_seen_last_is_used_and_the_oldest_goes
+    fails_with: "PUSH: THE DEVICE SEEN LAST IS NOT PREFERRED"
+  - id: kmob-push-live-member
+    rule: kmob-21
+    file: crates/kernel/src/messaging/recipients.rs
+    search: "        if channel == crate::push_devices::PUSH && !self.live_member(tx, tenant, party).await? {\n"
+    replace: "        if channel == crate::push_devices::PUSH && !self.live_member(tx, tenant, party).await? && false {\n"
+    run: cargo test -p kernel --all-features --lib a_device_serves_only_a_live_member
+    fails_with: "PUSH: A DEVICE OF A PERSON WHOSE ROLE ENDED"
+  - id: kmob-push-end-deletes
+    rule: kmob-21
+    file: crates/kernel/src/identity/ends.rs
+    search: "                        crate::push_devices::delete_all(&s.tx, ctx.tenant, *actor).await?;\n"
+    replace: "                        let _ = actor;\n"
+    run: cargo test -p kernel --all-features --lib ending_the_last_role_deletes_the_devices
+    fails_with: "PUSH: DEVICES OUTLIVE THE LAST ROLE"

@@ -967,6 +967,26 @@ keys:
     min: 1
     max: 500
     label: config.messaging.inbox_max
+  # Most push devices one person holds (ADR 045): one more removes the device seen least recently.
+  - key: messaging.push_max_devices
+    owner: kernel
+    type: int
+    default: 10
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 50
+    label: config.messaging.push_max_devices
+  # The longest push token a device registers, in bytes (ADR 045): Firebase's are under 200, a browser's larger.
+  - key: messaging.push_token_max_bytes
+    owner: kernel
+    type: int
+    default: 4096
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 256
+    max: 8192
+    label: config.messaging.push_token_max_bytes
   # Most of the reader's own rows one inbox read scans, page by page, to fill the list under their view (D19): a
   # reader with many messages about records they no longer see costs at most this many rows; past it the read
   # answers `more: true`. Its minimum is above inbox_max's maximum, so a full page always fits.

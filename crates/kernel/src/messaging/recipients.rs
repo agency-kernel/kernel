@@ -4,7 +4,7 @@
 //! legal authority when the step says so, or not at all, with a reason code. Login identifiers are never read here
 //! (fitness test `messaging_reads_no_login_identifiers`).
 use kernel_api::messaging::Audience;
-use kernel_api::{Dir, ListQuery, Op, Reason, TenantId, Value};
+use kernel_api::{Dir, ListQuery, Op, Reason, Record, TenantId, Value};
 use manifest::Fallback;
 use uuid::Uuid;
 
@@ -24,13 +24,15 @@ pub(crate) const GUARDIANS: &str = concat!(
     " GROUP BY m.actor_id ORDER BY m.actor_id LIMIT $3"
 );
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Resolved {
     /// The Party reached: the recipient, or their guardian.
     pub reached: Uuid,
     /// Contact point value; `None` on inbox channels.
     pub address: Option<String>,
     pub audience: Audience,
+    /// The step's record as it is now, when the address was read from it.
+    pub record: Option<Record>,
 }
 
 /// What one Party offers on a channel for a purpose.
@@ -58,6 +60,11 @@ impl Kernel {
         channel: &str,
         purpose: &str,
     ) -> Result<Own, KernelError> {
+        // A push device serves its person only while they hold a live membership of the tenant (ADR 045): a role
+        // can end at a set time, with no command to delete the device then.
+        if channel == crate::push_devices::PUSH && !self.live_member(tx, tenant, party).await? {
+            return Ok(Own::Nothing);
+        }
         let t = self.internal(CONTACT_POINTS)?;
         let q = ListQuery::default()
             .filter("party_id", Op::Eq, Value::Uuid(party))
@@ -101,6 +108,25 @@ impl Kernel {
             Some((_, v)) => Own::Usable(v),
             None => Own::Nothing,
         })
+    }
+
+    /// Whether `party` holds a live membership of the tenant now.
+    async fn live_member(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        party: Uuid,
+    ) -> Result<bool, KernelError> {
+        if self.catalog.table(crate::MEMBERSHIPS).is_none() {
+            return Ok(false);
+        }
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Uuid(party));
+        b.bind(Param::Time(self.clock.now(tenant)));
+        Ok(!tx
+            .query(&b.finish(LIVE_MEMBER.to_string()))
+            .await?
+            .is_empty())
     }
 
     async fn guardians(
@@ -202,6 +228,7 @@ impl Kernel {
                 reached: req.party,
                 address: None,
                 audience: Audience::Recipient,
+                record: None,
             }));
         }
         let mut opted_out = false;
@@ -214,6 +241,7 @@ impl Kernel {
                     reached: req.party,
                     address: Some(v),
                     audience: Audience::Recipient,
+                    record: None,
                 }));
             }
             Own::OptedOut => opted_out = true,
@@ -230,6 +258,7 @@ impl Kernel {
                         reached: g,
                         address: Some(v),
                         audience: Audience::Guardian,
+                        record: None,
                     }));
                 }
             }
@@ -256,6 +285,13 @@ pub(super) fn no_contact(req: &Request) -> Reason {
 }
 
 /// For the lint test: the statement text as the kernel sends it.
+/// A live membership of the party `$2` at `$3`.
+pub(crate) const LIVE_MEMBER: &str = concat!(
+    "SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = $2 AND ",
+    crate::principal::live!("m", "$3"),
+    " LIMIT 1"
+);
+
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![GUARDIANS]
+    vec![GUARDIANS, LIVE_MEMBER]
 }

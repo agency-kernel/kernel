@@ -5039,6 +5039,10 @@ fn message_recipients_resolve_in_the_pack() {
             "is not a page or argument name",
         );
     }
+    more(
+        "          link: { page: page.sessions, fields: { n: title } }\n",
+        "link shows fields: the step needs an address",
+    );
     // A step with an address of its own: one email address the record shows, for one person of the record.
     more(
         "          address: title\n",
@@ -10039,6 +10043,62 @@ fn a_records_own_address_reaches_its_one_person() {
         assert!(
             e.contains("address: reaches the one person of a field"),
             "somebody else gets the message: {many} {e}"
+        );
+    }
+    // The link's extra arguments: distinct names, each a number the record always shows.
+    for (link, why) in [
+        ("{ page: page.x, agency: id }", "gives one argument twice"),
+        (
+            "{ page: page.x, fields: { \"n&x\": expires_at } }",
+            "is not a page or argument name",
+        ),
+        (
+            "{ page: page.x, fields: { n: email } }",
+            "email of invitation is Text",
+        ),
+    ] {
+        let e = load(
+            "invitation",
+            &format!("          to: actor_id\n          link: {link}\n"),
+        );
+        assert!(e.contains(why), "a wrong link loads: {link} {e}");
+    }
+    // A number is not enough: an internal one leaves in no mail, and one that may be empty shows nothing.
+    let inv = "packs/tutoring/blueprints/invitation.yaml";
+    let field = "fields:\n  - { name: id, type: uuid, label: field.common.id }\n";
+    let int = |more: &str| {
+        format!("{field}  - {{ name: seen, type: int, {more}label: field.common.id }}\n")
+    };
+    let access = "access:\n  entity_type: Invitation\n";
+    let hidden = format!("{access}  internal: [seen]\n");
+    let auto = step(
+        "invitation",
+        "          to: actor_id\n          link: { page: page.x, fields: { n: seen } }\n",
+    );
+    for (seen, rights, why) in [
+        (
+            int("default: 0, "),
+            hidden.as_str(),
+            "link: seen of invitation is internal",
+        ),
+        (
+            int("nullable: true, "),
+            access,
+            "link: seen of invitation may be empty",
+        ),
+        // Neither: only the template is missing its link.
+        (int("default: 0, "), access, "has no link variable"),
+    ] {
+        let edits = [
+            (AUTO, "automations:\n", auto.as_str()),
+            (inv, field, &seen),
+            (inv, access, rights),
+        ];
+        let e = tutoring_with_all(&edits).err().map(|e| e.to_string());
+        let e = e.unwrap_or_default();
+        assert!(
+            e.contains(why),
+            "a link shows it all the same, not {why:?}: {e}"
         );
     }
     let e = load("individual", "          to: actor_id\n");

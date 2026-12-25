@@ -2,6 +2,8 @@
 //! names exists and holds what the set reads from it. A set reads no internal field (ADR 004: being messaged would tell
 //! a person what the field says), but for the Party the step names itself (`to`, `field`): it tells that person of
 //! their own part, as a report's reminder to its author.
+use std::collections::BTreeSet;
+
 use crate::Manifest;
 use crate::model::{
     Blueprint, Fallback, FieldType, KeyDecl, KeyType, Notify, PersonNames, RecipientSet,
@@ -248,15 +250,32 @@ pub(crate) fn settings(m: &Manifest, t: &TemplateDecl, n: &Notify) -> Result<(),
 }
 
 /// The step's `link` and its template's `link` variable come together, and the page and argument are plain names.
-pub(crate) fn link(t: &TemplateDecl, n: &Notify) -> Result<(), String> {
+pub(crate) fn link(b: &Blueprint, t: &TemplateDecl, n: &Notify) -> Result<(), String> {
     let plain = |s: &str| {
         s.starts_with(|c: char| c.is_ascii_lowercase())
             && s.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
     };
-    let names = n.link.iter().flat_map(|l| [&l.page, &l.arg]);
-    if let Some(bad) = names.into_iter().find(|s| !plain(s)) {
-        return Err(format!("link {bad:?} is not a page or argument name"));
+    if let Some(l) = &n.link {
+        let mut args: Vec<&String> = vec![&l.arg];
+        args.extend(l.agency.iter().chain(l.fields.keys()));
+        let names = args.iter().copied().chain([&l.page]);
+        if let Some(bad) = names.into_iter().find(|s| !plain(s)) {
+            return Err(format!("link {bad:?} is not a page or argument name"));
+        }
+        if args.iter().collect::<BTreeSet<_>>().len() != args.len() {
+            return Err("link gives one argument twice".into());
+        }
+        // Only a step with an address reads its record when it sends, and no inbox shows its message.
+        if !l.fields.is_empty() && n.address.is_none() {
+            return Err("link shows fields: the step needs an address".into());
+        }
+        for f in l.fields.values() {
+            readable(b, f, FieldType::Int).map_err(|e| format!("link: {e}"))?;
+            if b.field(f).is_some_and(|d| d.nullable) {
+                return Err(format!("link: {f} of {} may be empty", b.entity));
+            }
+        }
     }
     let vars = t.variables.values().filter(|v| **v == VarType::Link);
     match (vars.count(), &n.link) {

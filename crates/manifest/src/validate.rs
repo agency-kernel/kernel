@@ -3747,7 +3747,7 @@ fn notify_step(m: &Manifest, b: &Blueprint, step: &str, n: &Notify) -> Result<()
             Some(_) => {}
         }
     }
-    crate::recipients::link(t, n).map_err(|e| err(f, format!("step {step}: {e}")))?;
+    crate::recipients::link(b, t, n).map_err(|e| err(f, format!("step {step}: {e}")))?;
     crate::recipients::names(m, b, t, n).map_err(|e| err(f, format!("step {step}: {e}")))?;
     crate::recipients::settings(m, t, n).map_err(|e| err(f, format!("step {step}: {e}")))?;
     for (var, ty) in &t.variables {
