@@ -327,6 +327,55 @@ async fn a_code_goes_out_once_by_the_environment_rule_and_never_through_the_outb
     );
 }
 
+/// The channel's connection holds for a code too (ADR 037 decision 1): `testing` reaches a test recipient only, `off`
+/// nobody, `on` everyone.
+#[tokio::test]
+async fn a_code_leaves_over_a_proven_connection_only() {
+    use adapter_channels::{CaptureChannels, ProviderStub};
+    use kernel_api::messaging::ChannelMode;
+    const TESTER: &str = "+33639980011";
+    const OTHER: &str = "+33639980044";
+    let Some(w) = world().await else { return };
+    w.set(
+        w.a.id,
+        "messaging.test_recipients",
+        &format!("[\"{TESTER}\"]"),
+    )
+    .await;
+    let live = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let d = crate::Dispatcher::new(w.k.clone(), Arc::new(CaptureChannels::new()))
+        .unwrap()
+        .with_adapter("sms", live.clone());
+    let not_on = || Err("connection.not_on".to_string());
+    for (state, tester, other) in [
+        ("testing", Ok(()), not_on()),
+        ("off", not_on(), not_on()),
+        ("on", Ok(()), Ok(())),
+        ("failing", Ok(()), Ok(())),
+    ] {
+        w.admin
+            .execute(
+                "INSERT INTO tenant_connections (tenant_id, id, kind, provider, state, settings, version, proven, changed_by) \
+                 VALUES ($1, $2, 'sms', 'sms-one', $3, '{}', 1, false, $2) \
+                 ON CONFLICT (tenant_id, kind) DO UPDATE SET state = $3",
+                &[&w.a.id.0, &Uuid::new_v4(), &state],
+            )
+            .await
+            .unwrap();
+        for (to, want) in [(TESTER, tester), (OTHER, other)] {
+            let before = live.delivered().len();
+            let got = d.send_signup_code(w.a.id, ADA, "sms", to).await;
+            assert_eq!(
+                got.map_err(|e| e.reason().code),
+                want,
+                "A CODE PASSED A CONNECTION THAT DOES NOT SEND YET: {state} {to}"
+            );
+            let left = live.delivered().len() - before;
+            assert_eq!(left, usize::from(want.is_ok()), "{state} {to}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn parallel_requests_for_one_address_get_no_more_codes_than_the_limit() {
     let Some(w) = world().await else { return };

@@ -30,7 +30,7 @@ macro_rules! hidden {
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 7] = [
+pub const FORMATS: [(&str, &str); 9] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
@@ -60,6 +60,10 @@ pub const FORMATS: [(&str, &str); 7] = [
     // A phone number a person dials: an optional `+`, then 4 to 24 digits, spaces, dots or dashes, starting and
     // ending with a digit.
     ("phone", r"^\+?[0-9][0-9 .-]{2,22}[0-9]$"),
+    // A country's calling code, without the `+`.
+    ("calling_code", r"^[1-9][0-9]{0,2}$"),
+    // How international numbers start: a `+`, then digits without spaces.
+    ("phone_prefix", r"^\+[1-9][0-9]{0,14}$"),
     // One line people read in a message or its header (a sender name): 1 to 60 characters, no space at either end, no
     // line break, control character, or character that is invisible or turns the text around.
     (
@@ -523,7 +527,10 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
             ));
         }
         if let Some(x) = &k.format
-            && (k.ty != KeyType::Text || !k.allowed.is_empty() || format_pattern(x).is_none())
+            && (!matches!(k.ty, KeyType::Text | KeyType::TextList)
+                || !k.allowed.is_empty()
+                || k.pairs
+                || format_pattern(x).is_none())
         {
             return Err(err(
                 f,

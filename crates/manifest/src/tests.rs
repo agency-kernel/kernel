@@ -9954,6 +9954,30 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
     );
     tutoring_with_all(&[]).expect("the pack, with its module field, loads");
 }
+
+/// A calling code or a prefix written another way would refuse every SMS, later and to everyone: refused when set.
+#[test]
+fn a_number_setting_has_its_format() {
+    let m = tutoring();
+    let takes = |key: &str, v: serde_json::Value| {
+        let d = m.registry.iter().find(|d| d.key == key).expect(key);
+        d.accepts(&v)
+    };
+    for (v, ok) in [("33", true), ("", true), ("+33", false), ("0033", false)] {
+        assert_eq!(takes("sms.country_code", v.into()), ok, "{v}");
+    }
+    assert!(takes(
+        "sms.allowed_prefixes",
+        serde_json::json!(["+336", "+44"])
+    ));
+    for bad in ["336", "+", "", "+33 6", "06"] {
+        assert!(
+            !takes("sms.allowed_prefixes", serde_json::json!(["+336", bad])),
+            "A PREFIX THAT MATCHES NO NUMBER WAS TAKEN: {bad:?}"
+        );
+    }
+}
+
 /// A field stamped from a setting (`create.from_settings`) may hold a closed list: exactly the values the setting allows.
 #[test]
 fn a_stamped_field_holds_what_its_setting_allows() {

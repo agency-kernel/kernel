@@ -100,6 +100,28 @@ pub type AppDerivation = Derivation<Arc<Kernel>, Arc<Kernel>>;
 /// The durable job runner as wired here: automations, and the occurrence module's timer jobs.
 pub type AppRunner = kernel::Automations<OccurrenceTimers<Arc<Kernel>>>;
 
+/// The pack's templates (`messaging.yaml`) with their texts (`i18n`), for the channels' adapters.
+pub struct PackTexts(pub &'static Manifest);
+
+impl adapter_channels::wording::Texts for PackTexts {
+    fn template(&self, m: &kernel_api::Message) -> Option<adapter_channels::wording::Template> {
+        let label = |key: &str| {
+            let text = self.0.label_in(key, m.locale.as_deref());
+            text.map(String::from)
+        };
+        let t = self.0.template(&m.template)?;
+        let v = t.variants.iter().find(|v| v.id == m.variant)?;
+        let dates = t.variables.iter().filter_map(|(name, ty)| {
+            let date = matches!(ty, manifest::VarType::Date);
+            Some((name.clone(), label("message.format.date").filter(|_| date)?))
+        });
+        Some(adapter_channels::wording::Template {
+            text: label(&v.text)?,
+            dates: dates.collect(),
+        })
+    }
+}
+
 /// Who the scheduling module reads the holidays as.
 pub(crate) fn calendar(t: kernel_api::TenantId) -> kernel_api::RequestCtx {
     kernel::automations::principal_ctx(t, mod_occurrences::holidays::PRINCIPAL)
@@ -123,11 +145,18 @@ impl AppState {
             self.manifest,
         )
     }
-    /// The outbox dispatcher: capture for every channel until provider adapters are registered here with
-    /// `with_adapter` (the tenant's environment then decides whether they are reached).
+    /// The outbox dispatcher: SMS over the tenant's connection, capture for every other channel until its adapter is
+    /// registered here with `with_adapter`. The tenant's environment decides whether an adapter is reached.
     pub fn dispatcher(&self) -> Result<Dispatcher, PortError> {
         let capture: Arc<dyn kernel_api::Channels> = self.channels.clone();
-        Ok(Dispatcher::new(self.kernel.clone(), capture)?)
+        let sms = adapter_channels::sms::Gate::new(
+            self.kernel.clone(),
+            Box::new(PackTexts(self.manifest)),
+            vec![Box::new(
+                adapter_channels::sms::simulator::Simulator::shared(),
+            )],
+        );
+        Ok(Dispatcher::new(self.kernel.clone(), capture)?.with_adapter("sms", Arc::new(sms)))
     }
     /// Sends what is due in every tenant's outbox. Returns the failures per tenant.
     pub async fn dispatch_due(&self) -> Vec<(kernel_api::TenantId, PortError)> {

@@ -40,6 +40,8 @@ values:
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]
   # An outside CRM gets names only, until the agency picks more (ADR 041).
   crm.fields: [first_name, last_name]
+  sms.country_code: "33"
+  sms.allowed_prefixes: ["+336", "+337"]
   # Reporting (planning step 13): providers write a section each, beneficiaries are scored in each section.
   report.section_roles: [provider]
   # The terms of a new school year; each agency sets its own.

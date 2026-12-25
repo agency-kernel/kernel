@@ -109,6 +109,14 @@ reasons:
   - { code: crm.same_name, status: 409, params: [name] }
   - { code: crm.refused, status: 409 }
   - { code: crm.unavailable, status: 503 }
+  - { code: sms.not_connected, status: 409 }
+  - { code: sms.connection_changed, status: 503 }
+  - { code: sms.number_invalid, status: 422 }
+  - { code: sms.number_not_allowed, status: 409 }
+  - { code: sms.no_text, status: 422 }
+  - { code: sms.text_too_long, status: 409 }
+  - { code: sms.refused, status: 409 }
+  - { code: sms.unavailable, status: 503 }
   # Enrolment on a training platform (ADR 044).
   - { code: training.not_connected, status: 409 }
   - { code: training.switched_off, status: 409 }
