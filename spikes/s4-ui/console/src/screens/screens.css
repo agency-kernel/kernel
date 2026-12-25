@@ -73,4 +73,6 @@
 .values-table th { text-align: left; font-size: 12px; color: var(--muted); padding: 8px; border-bottom: 1px solid var(--line); }
 .values-table td { padding: 6px 8px; border-bottom: 1px solid #eef0f3; vertical-align: middle; }
 .values-table tr.off { background: #fafbfc; }
+.values-table input { width: 100%; box-sizing: border-box; height: 36px; padding: 0 10px; border: 1px solid #d5dae2; border-radius: 7px; font: inherit; font-size: 13px; }
+.values-table input[readonly] { background: transparent; border-color: transparent; }
 .values-table td .chip { margin-right: 8px; }

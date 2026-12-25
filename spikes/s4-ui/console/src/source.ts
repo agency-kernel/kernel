@@ -17,6 +17,7 @@ export const RESOURCES = {
   audit: { path: '/v1/platform/audit', live: true, fixture: 'platform-audit' },
   values: { path: '/v1/platform/values', live: true, fixture: 'platform-values' },
   support: { path: '/v1/platform/support', live: true, fixture: 'platform-support' },
+  grants: { path: '/v1/support-grants', live: true, fixture: 'support-grants' },
   settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },
   theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },
   modules: { path: '/v1/config/modules', live: false, fixture: 'config-modules' },

@@ -361,6 +361,29 @@ async fn parallel_requests_for_one_address_get_no_more_codes_than_the_limit() {
     );
 }
 
+/// A code reads the agency's own words, on the channel it wrote them for.
+#[tokio::test]
+async fn a_code_is_sent_in_the_agencys_own_words() {
+    let Some(w) = world().await else { return };
+    let own = r#"{ "message.identity.code": { "default": { "sms": { "en": "Northwind code: {code}" } } } }"#;
+    w.set(w.a.id, "messaging.texts", own).await;
+    let cap = Arc::new(adapter_channels::CaptureChannels::new());
+    let d = crate::Dispatcher::new(w.k.clone(), cap.clone()).unwrap();
+    for (channel, address) in [("sms", "+33612345678"), ("email", "ada@example.test")] {
+        d.send_signup_code(w.a.id, ADA, channel, address)
+            .await
+            .unwrap();
+    }
+    let sent = cap.captured(w.a.id);
+    let code = sent[0].params["code"].as_str().unwrap();
+    let texts: Vec<_> = sent.iter().map(|m| m.text.clone()).collect();
+    assert_eq!(
+        texts,
+        [Some(format!("Northwind code: {code}")), None],
+        "the agency's words of a code, on its channel only"
+    );
+}
+
 /// A code is never printed: an issued code's `Debug` form names its address and hides the code.
 #[test]
 fn an_issued_codes_debug_hides_the_code() {

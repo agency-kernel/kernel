@@ -29,6 +29,7 @@ templates:
   # A sign-up code (kernel `identity::codes`): sent once, never stored; the kernel checks this shape at load.
   - key: message.identity.code
     variables: { code: text }
+    shows: [code]
     variants:
       - { id: default, text: message.identity.code }
   - key: message.report.write_now

@@ -1234,6 +1234,12 @@ fn flow_steps_and_template_variants() {
 #[test]
 fn untyped_or_mismatched_template_variables_are_refused() {
     refused(
+        "packs/tutoring/messaging.yaml",
+        "shows: [code]",
+        "shows: [link]",
+        "template message.identity.code variant default: it does not show {link}",
+    );
+    refused(
         EN,
         "Your session started at {starts_at}",
         "Your session in {room} started at {starts_at}",

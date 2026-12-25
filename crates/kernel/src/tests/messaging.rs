@@ -724,6 +724,9 @@ async fn timer_replay_sends_nothing_new() {
         w.net
     ))
     .await;
+    let own = serde_json::json!({ "message.occurrence.you_are_late":
+        { "default": { "sms": { "en": "Your session began at {starts_at}" } } } });
+    w.setting("messaging.texts", own).await;
     let clock: Arc<dyn Clock> = w.clock.clone();
     let deriv = Derivation::new(w.k.clone(), w.k.clone(), clock, manifest::tutoring()).unwrap();
     let job = TimerJob {
@@ -774,6 +777,11 @@ async fn timer_replay_sends_nothing_new() {
     assert_eq!(
         sms.params["starts_at"], "2026-12-01 17:00 (Europe/Paris)",
         "a recipient with no zone of their own reads the agency's time only"
+    );
+    assert_eq!(
+        sms.text.as_deref(),
+        Some("Your session began at 2026-12-01 17:00 (Europe/Paris)"),
+        "an agency's own text shows the agency's wall time"
     );
     assert_eq!(in_app.to, child);
     w.done().await;

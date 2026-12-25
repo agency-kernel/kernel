@@ -159,6 +159,10 @@ pub struct TemplateDecl {
     pub key: String,
     #[serde(default)]
     pub variables: BTreeMap<String, VarType>,
+    /// The variables without which the message is of no use, such as a code to type in: an agency's own text shows
+    /// each of them.
+    #[serde(default)]
+    pub shows: Vec<String>,
     /// The most specific variant whose `applies_when` holds wins (`crate::targets`); exactly one has no condition
     /// (the default); equally specific variants that could both hold are refused at load.
     pub variants: Vec<Variant>,

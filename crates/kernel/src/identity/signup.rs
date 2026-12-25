@@ -111,10 +111,12 @@ impl Kernel {
             .as_ref()
             .and_then(|c| c.messaging.templates.get(super::CODE_TEMPLATE));
         if !template.is_some_and(|tp| {
-            tp.variables.len() == 1 && tp.variables.get("code") == Some(&manifest::VarType::Text)
+            tp.variables.len() == 1
+                && tp.variables.get("code") == Some(&manifest::VarType::Text)
+                && tp.shows == ["code"]
         }) {
             return Err(bad(&format!(
-                "the template {} must declare one variable, `code: text`",
+                "the template {} must declare one variable, `code: text`, and show it (`shows: [code]`)",
                 super::CODE_TEMPLATE
             )));
         }

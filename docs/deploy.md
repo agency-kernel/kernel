@@ -153,12 +153,17 @@ empty or not a header name, and refuses a redeem that arrives without the header
 the operator project at the identity provider: a project of its own, with its own application, that only operators are
 granted, whose sign-in policy requires a second factor (an access token does not say whether one was used, so the
 provider enforces it). It must differ from `AP_OIDC_AUDIENCE`, or the `api` does not start. The app role cannot add
-an operator, so the database owner adds the first one, with the subject id the provider shows for that account:
+an operator by itself, so the database owner adds the first **two** platform admins (one alone can confirm nothing),
+with the subject ids the provider shows for their accounts:
 
 ```sql
 INSERT INTO platform_operators (id, issuer, subject, email, role)
 VALUES (gen_random_uuid(), '<AP_OIDC_ISSUER>', '<subject id>', '<email>', 'platform_admin');
 ```
+
+Everyone after them is invited in the console by one platform admin and confirmed by another, and needs an account in the
+operator project whose verified email is the invited one. Two platform admins always remain; if both are lost, the
+database owner adds one as above.
 
 **Suspending a tenant with its own database.** The tenant is closed in its own database first, then in the shared one the
 operators' list reads. If the run stops between the two, the tenant is closed but the list still says open: ask for the

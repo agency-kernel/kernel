@@ -215,6 +215,8 @@ struct Round {
     inbox: Vec<String>,
     /// `messaging.app_url` when it can carry a link.
     app_url: Option<String>,
+    /// The agency's own texts (`messaging.texts`).
+    texts: super::texts::OwnTexts,
     quiet: Option<(chrono::NaiveTime, chrono::NaiveTime, Tz)>,
     /// The agency's zone (`tenant.time_zone`): a message's instants are written in it (local_times).
     zone: Tz,
@@ -395,6 +397,7 @@ impl Dispatcher {
             allow: text_list(&k.k_setting(&ctx, TEST_RECIPIENTS).await?),
             inbox: text_list(&k.k_setting(&ctx, INBOX_CHANNELS).await?),
             app_url: super::links::base(&settings::text(k, &ctx, super::links::APP_URL).await?),
+            texts: k.own_texts(&ctx).await?,
             quiet: start.zip(end).map(|(s, e)| (s, e, tz)),
             zone: tz,
             quiet_channels: text_list(&k.k_setting(&ctx, QUIET_CHANNELS).await?),
@@ -638,8 +641,15 @@ impl Dispatcher {
         }
         // the reader's language's date pattern (rev1 kmob #114 NIT 2)
         let date = decl.dates.for_reader(locale.as_deref());
+        // before the agency's own text is filled: it shows the same wall times as the pack's
+        let params = local_times(params, payload, r.zone, own_zone, date);
+        let text = decl
+            .wording
+            .own(&r.texts, (&template, &variant), &channel, locale.as_deref())
+            .and_then(|t| super::texts::fill(adapter.format(), t, &params));
         Ok(Ok(Prepared {
             msg: Message {
+                text,
                 delivery: c.id,
                 to: reached,
                 address,
@@ -650,7 +660,7 @@ impl Dispatcher {
                 audience,
                 locale,
                 record: RecordId(c.uuid("record_id")),
-                params: local_times(params, payload, r.zone, own_zone, date),
+                params,
                 idempotency_key: c.key(tenant),
                 environment: r.env,
             },
@@ -1073,11 +1083,9 @@ impl Dispatcher {
         template: &str,
         params: serde_json::Value,
     ) -> PortResult<()> {
-        let variant = self
-            .kernel
-            .config
-            .as_ref()
-            .and_then(|c| c.messaging.templates.get(template))
+        let decl = self.kernel.config.as_ref().map(|c| &c.messaging);
+        let variant = decl
+            .and_then(|m| m.templates.get(template))
             .and_then(|t| {
                 t.variant(&kernel_api::targets::Targets::default())
                     .ok()
@@ -1097,7 +1105,15 @@ impl Dispatcher {
             (Route::Adapter, Some(a)) => a.clone(),
             _ => self.capture.clone(),
         };
+        // The agency's own words. The person has no record yet, so no language: English, as for the pack's text.
+        let text = decl
+            .and_then(|m| {
+                m.wording
+                    .own(&r.texts, (template, &variant), &channel, None)
+            })
+            .and_then(|t| super::texts::fill(sender.format(), t, &params));
         let msg = Message {
+            text,
             delivery: id,
             to: Uuid::nil(),
             address: Some(address),

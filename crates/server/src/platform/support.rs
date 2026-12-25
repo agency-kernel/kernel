@@ -31,7 +31,7 @@ fn all(l: &[SupportGrant]) -> Json<J> {
     Json(json!({ "items": l.iter().map(shown).collect::<Vec<_>>() }))
 }
 
-fn refused(code: &str) -> Problem {
+pub(super) fn refused(code: &str) -> Problem {
     Problem(PortError::Refused(Reason::new(code)))
 }
 
@@ -45,7 +45,10 @@ fn grant(id: &str) -> Result<Uuid, Problem> {
 }
 
 /// The body's fields, `known` ones only.
-fn fields<'a>(body: &'a J, known: &[&str]) -> Result<&'a serde_json::Map<String, J>, Problem> {
+pub(super) fn fields<'a>(
+    body: &'a J,
+    known: &[&str],
+) -> Result<&'a serde_json::Map<String, J>, Problem> {
     let m = body
         .as_object()
         .ok_or_else(|| no("field.wrong_type", "body"))?;
@@ -55,7 +58,7 @@ fn fields<'a>(body: &'a J, known: &[&str]) -> Result<&'a serde_json::Map<String,
     }
 }
 
-fn reason(m: &serde_json::Map<String, J>) -> Result<&str, Problem> {
+pub(super) fn reason(m: &serde_json::Map<String, J>) -> Result<&str, Problem> {
     m.get("reason")
         .ok_or_else(|| no("field.missing", "reason"))?
         .as_str()

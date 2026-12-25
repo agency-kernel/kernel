@@ -67,7 +67,7 @@ pub(super) struct W {
     pub(super) k: Arc<Kernel>,
 }
 
-async fn world(recipients: &str) -> Option<W> {
+pub(super) async fn world(recipients: &str) -> Option<W> {
     world_on(telling(recipients)).await
 }
 

@@ -201,3 +201,66 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "page after page"'
     fails_with: "lists: every page is read"
+  # Shared lists (bo-option-lists): someone the server does not let edit a value is offered no input to change it.
+  - id: bos-lists-reader-read-only
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "  const edit = !!v._can?.edit && v.status === 'active';"
+    replace: "  const edit = v.status === 'active';"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "does not let write"'
+    fails_with: "lists reader: the values are read-only"
+  # A change goes at the version the page read, so a change made meanwhile is refused (record.stale), never overwritten.
+  - id: bos-lists-patch-version
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists-api.ts
+    search: "  return call(token, tenant, 'PATCH', `${VALUES}/${encodeURIComponent(v.id)}`, { ...change, version: v.version });"
+    replace: "  return call(token, tenant, 'PATCH', `${VALUES}/${encodeURIComponent(v.id)}`, { ...change });"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "sends a rename"'
+    fails_with: "lists rename: PATCH at the version read"
+  # Writes go one after the other: a change made while another is saved is sent at the version that one left.
+  - id: bos-lists-write-queue
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    queue.current = queue.current.then(async () => {"
+    replace: "    queue.current = Promise.resolve().then(async () => {"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "being saved"'
+    fails_with: "lists: one write after the other, each at the version the last one left"
+  # A new read replaces an input only while it holds what was last read or sent: text being typed is kept whole.
+  - id: bos-lists-typing-kept
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    setEn((x) => (x === was ? v.label : x));"
+    replace: "    setEn(v.label);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "kept whole"'
+    fails_with: "lists: text being typed is never overwritten"
+  # A commit compares with what was last sent, not with the wording shown: putting the old name back is sent.
+  - id: bos-lists-undo-sent
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    if (x === held.current.en) return;"
+    replace: "    if (x === v.label) return;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "kept whole"'
+    fails_with: "lists: an undo is sent"
+  # A refusal stays said until a new round of writes starts: a later success in the same round does not clear it.
+  - id: bos-lists-refusal-kept
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "        setGen((g) => g + 1);"
+    replace: "        setGen((g) => g + 1); } else if (r) { setError('');"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "stays said"'
+    fails_with: "lists: a refusal stays said"
+  # A new read follows into an untouched input, both names at once: the updater compares with the wording held before.
+  - id: bos-lists-colleague-kept
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    setOther((x) => (x === was ? fr : x));"
+    replace: "    setOther((x) => (x === held.current.other ? fr : x));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "colleague"'
+    fails_with: "lists: a colleague's rename is never undone"

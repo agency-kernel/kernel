@@ -1,0 +1,100 @@
+# Mutation checks of lane K-MSG: an agency's own message texts (`messaging/texts.rs`). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-texts-variable
+    rule: kmsg-texts-1
+    file: crates/kernel/src/messaging/texts.rs
+    search: ".find(|p| !t.variables.contains_key(*p))\n"
+    replace: ".find(|p| !t.variables.contains_key(*p) && false)\n"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::a_text_that_could_not_be_sent_is_refused
+    fails_with: "a text set directly: .*Hi .name"
+    needs: [db]
+
+  - id: kmsg-texts-brace
+    rule: kmsg-texts-1
+    file: crates/kernel/src/messaging/texts.rs
+    search: "                            .or_else(|| stray_brace(text));\n"
+    replace: "                            .or_else(|| stray_brace(text).filter(|_| false));\n"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::a_text_that_could_not_be_sent_is_refused
+    fails_with: "a text set directly: .*Hi .title"
+    needs: [db]
+
+  - id: kmsg-texts-blank
+    rule: kmsg-texts-1
+    file: crates/kernel/src/messaging/texts.rs
+    search: "} else if text.trim().is_empty() {"
+    replace: "} else if false {"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::a_text_that_could_not_be_sent_is_refused
+    fails_with: "a text set directly: .*\"en\":\"  \""
+    needs: [db]
+
+  - id: kmsg-texts-length
+    rule: kmsg-texts-1
+    file: crates/kernel/src/messaging/texts.rs
+    search: "text.chars().count() as u64 > max"
+    replace: "text.chars().count() as u64 > max + 1"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::a_text_that_could_not_be_sent_is_refused
+    fails_with: "a text set directly: .*xxxxx"
+    needs: [db]
+
+  - id: kmsg-texts-declared
+    rule: kmsg-texts-1
+    file: crates/kernel/src/messaging/texts.rs
+    search: "if !w.channels.contains(&channel)"
+    replace: "if false && !w.channels.contains(&channel)"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::a_text_that_could_not_be_sent_is_refused
+    fails_with: "a text set directly: .*pigeon"
+    needs: [db]
+
+  - id: kmsg-texts-settings
+    rule: kmsg-texts-1
+    file: crates/kernel/src/settings.rs
+    search: "KeyType::MessageTexts => self.check_message_texts(v),"
+    replace: "KeyType::MessageTexts => Ok(()),"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::a_text_that_could_not_be_sent_is_refused
+    fails_with: "a text in a draft"
+    needs: [db]
+
+  - id: kmsg-texts-language
+    rule: kmsg-texts-2
+    file: crates/kernel/src/messaging/texts.rs
+    search: "            if pack.contains(&t) {"
+    replace: "            if pack.contains(&t) && false {"
+    run: cargo test -p kernel --all-features --lib messaging::texts::tests::the_reader_keeps_their_language
+    fails_with: "an English text replaced the pack's French one"
+
+  - id: kmsg-texts-markup
+    rule: kmsg-texts-3
+    file: crates/kernel/src/messaging/texts.rs
+    search: "render(&escape_text(text, format), params, format)"
+    replace: "render(text, params, format)"
+    run: cargo test -p kernel --all-features --lib messaging::texts::tests::an_agencys_text_is_words_never_markup
+    fails_with: "markup in an agency's text was sent as markup"
+
+  - id: kmsg-texts-wall-time
+    rule: kmsg-texts-9
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: ".and_then(|t| super::texts::fill(adapter.format(), t, &params));"
+    replace: ".and_then(|t| super::texts::fill(adapter.format(), t, &c.json(\"params\")));"
+    run: cargo test -p kernel --all-features --lib tests::messaging::timer_replay_sends_nothing_new
+    fails_with: "an agency's own text shows the agency's wall time"
+    needs: [db]
+
+  - id: kmsg-texts-code-shown
+    rule: kmsg-texts-10
+    file: crates/kernel/src/messaging/texts.rs
+    search: "t.shows.iter().find(|v| !shown.contains(*v))"
+    replace: "t.shows.iter().find(|v| false && !shown.contains(*v))"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::a_text_that_could_not_be_sent_is_refused
+    fails_with: "a text set directly: .*Welcome"
+    needs: [db]
+
+  - id: kmsg-texts-code-own
+    rule: kmsg-texts-10
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: ".own(&r.texts, (template, &variant), &channel, None)"
+    replace: ".own(&r.texts, (template, &variant), &channel, None).filter(|_| false)"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_is_sent_in_the_agencys_own_words
+    fails_with: "the agency's words of a code, on its channel only"
+    needs: [db]

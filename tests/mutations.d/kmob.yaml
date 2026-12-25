@@ -357,8 +357,8 @@ mutations:
   - id: kmob-message-local-times
     rule: kmob-9
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "                params: local_times(params, payload, r.zone, own_zone, date),"
-    replace: "                params: { let _ = (payload, local_times, own_zone, date); params },"
+    search: "        let params = local_times(params, payload, r.zone, own_zone, date);"
+    replace: "        let _ = (payload, local_times, own_zone, date);"
     run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
     fails_with: "a message's instant is a wall time, not the stored value"
   - id: kmob-message-agency-zone
@@ -408,8 +408,8 @@ mutations:
   - id: kmob-reader-zone-sent
     rule: kmob-14
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "                params: local_times(params, payload, r.zone, own_zone, date),"
-    replace: "                params: local_times(params, payload, r.zone, { let _ = own_zone; None }, date),"
+    search: "        let params = local_times(params, payload, r.zone, own_zone, date);"
+    replace: "        let params = local_times(params, payload, r.zone, { let _ = own_zone; None }, date);"
     run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
     fails_with: "a message's instant reads the recipient's own time too"
   - id: kmob-reader-zone-inbox
@@ -701,3 +701,60 @@ mutations:
     replace: "\n"
     run: cargo test -p server --all-features --test platform a_worker_round_purges_the_reports_past_their_retention
     fails_with: "DIAGNOSTICS: THE WORKER'S ROUND PURGES"
+  # p-access-closed-page (kmob-20): a person whose access is closed sees one page, sign-out only, web and phone.
+  - id: kmob-closed-watch
+    rule: kmob-20
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      if (closed) void isAccessClosed(r).then((yes) => yes && closed());\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/access-closed.test.ts
+    fails_with: "identity.access_closed: THE APP IS TOLD"
+  - id: kmob-closed-code
+    rule: kmob-20
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "(body as { code?: unknown }).code === ACCESS_CLOSED;"
+    replace: "true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/access-closed.test.ts
+    fails_with: "ANOTHER REFUSAL IS NOT A CLOSED ACCESS"
+  - id: kmob-closed-code-e2e
+    rule: kmob-20
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "(body as { code?: unknown }).code === ACCESS_CLOSED;"
+    replace: "true;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off access-closed -g "web: another refusal"'
+    fails_with: "ONLY identity.access_closed CLOSES THE APP"
+  - id: kmob-closed-host
+    rule: kmob-20
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  if (closed) return { status: 'access_closed',"
+    replace: "  if (false) return { status: 'access_closed',"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off access-closed -g "web: a closed access"'
+    fails_with: "web: THE CLOSED PAGE SHOWS"
+  - id: kmob-closed-web-signout
+    rule: kmob-20
+    file: spikes/s4-ui/web/src/shell/signed-out.tsx
+    search: "data-sign-out onClick={leave}>"
+    replace: "data-sign-out>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off access-closed -g "web: a closed access"'
+    fails_with: "web: SIGN OUT LEAVES"
+  - id: kmob-closed-native
+    rule: kmob-20
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "  if (st.status === 'access_closed')\n"
+    replace: "  if (st.status === 'access_closed' && Math.random() > 2)\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off access-closed -g "native: a closed access"'
+    fails_with: "native: THE CLOSED PAGE SHOWS"
+  - id: kmob-closed-native-signout
+    rule: kmob-20
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "onPress={() => onSignOut(st.endSession)}"
+    replace: "onPress={() => {}}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off access-closed -g "native: a closed access"'
+    fails_with: "waitForURL"

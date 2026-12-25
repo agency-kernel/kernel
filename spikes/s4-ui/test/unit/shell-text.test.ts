@@ -10,7 +10,7 @@ test('G-UX-1 the shell text of each locale equals the core strings', () => {
     assert.ok(s, `core strings for ${loc}`);
     assert.deepEqual(
       t,
-      { loading: s['state.loading'], error: s['state.error'], retry: s['state.retry'], signedOut: s['state.signed_out'], signInAgain: s['state.sign_in_again'], noApp: s['state.no_app'], byLink: s['state.sign_in_by_link'] },
+      { loading: s['state.loading'], error: s['state.error'], retry: s['state.retry'], signedOut: s['state.signed_out'], signInAgain: s['state.sign_in_again'], noApp: s['state.no_app'], byLink: s['state.sign_in_by_link'], accessClosed: s['state.access_closed'], signOut: s['shell.sign_out'] },
       `G-UX-1: SHELL TEXT IS THE CORE STRINGS, ${loc}`,
     );
   }

@@ -33,6 +33,9 @@ pub(crate) struct ConfigSource {
     /// The agency's calendar: the table of its records, and how its spans read them.
     pub(crate) calendar: Option<(String, manifest::CalendarDecl)>,
     pub(crate) automations: automations::Declarations,
+    /// The declared risk of changing each key (`packs/core/config-registry.ui.yaml`, ADR 029 item 7): whether a
+    /// tenant publish needs a typed reason (amendment of 23 Dec). A key with no entry is not here.
+    pub(crate) risks: BTreeMap<String, manifest::registry_ui::Risk>,
     /// The closed list of connection kinds (`packs/core/connections.yaml`, ADR 037).
     pub(crate) connection_kinds: Vec<manifest::ConnectionKind>,
     /// The pack's measures (`metrics.yaml`), each with its entity's table.
@@ -251,6 +254,9 @@ impl Kernel {
         }
         if d.ty == manifest::KeyType::MetricSet {
             self.check_own_metrics(&value)?;
+        }
+        if d.ty == manifest::KeyType::MessageTexts {
+            self.check_message_texts(&value)?;
         }
         let s = self.open(ctx, true).await?;
         let r = async {

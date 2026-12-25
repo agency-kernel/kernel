@@ -1,6 +1,8 @@
 # How the console shows each key of config-registry.yaml (ADR 029 item 7): group, help text key, risk of a change
 # (low, medium, high) and order inside its group. One entry per registry key and only those (checked at load).
-# Help texts: i18n/registry.<lang>.yaml. Presentation only: the kernel carries it through and never decides on it.
+# Help texts: i18n/registry.<lang>.yaml. Presentation, plus one decision (ADR 029 amendment of 23 Dec): a tenant
+# publish needs a typed reason when any change is to a high-risk key (or a key with no entry here); a publish of low
+# and medium changes only gets a generated one. Rate a key high if its change needs a reason in the audit.
 format: config-registry-ui/1
 groups:
   - { id: organisation, label: registry.group.organisation }
@@ -111,6 +113,8 @@ keys:
   messaging.quiet_hours_channels: { group: messaging, order: 30, risk: medium, help: registry.help.messaging.quiet_hours_channels }
   messaging.rate_limit_per_hour: { group: messaging, order: 40, risk: medium, help: registry.help.messaging.rate_limit_per_hour }
   messaging.recipients_max: { group: messaging, order: 45, risk: medium, help: registry.help.messaging.recipients_max }
+  messaging.texts: { group: messaging, order: 46, risk: medium, help: registry.help.messaging.texts }
+  messaging.text_max_length: { group: messaging, order: 49, risk: low, help: registry.help.messaging.text_max_length }
   messaging.app_url: { group: messaging, order: 47, risk: high, help: registry.help.messaging.app_url }
   messaging.test_recipients: { group: messaging, order: 50, risk: high, help: registry.help.messaging.test_recipients }
   messaging.inbox_channels: { group: messaging, order: 60, risk: medium, help: registry.help.messaging.inbox_channels }
@@ -141,6 +145,7 @@ keys:
   access.children_roles: { group: access, order: 30, risk: high, help: registry.help.access.children_roles }
   support.role: { group: access, order: 60, risk: high, help: registry.help.support.role }
   support.grant_max_minutes: { group: access, order: 70, risk: high, help: registry.help.support.grant_max_minutes }
+  operators.request_hours: { group: access, order: 90, risk: high, help: registry.help.operators.request_hours }
   support.single_approval_max_minutes: { group: access, order: 80, risk: high, help: registry.help.support.single_approval_max_minutes }
   test_api.roles: { group: access, order: 40, risk: high, help: registry.help.test_api.roles }
   ai.features: { group: ai, order: 10, risk: high, help: registry.help.ai.features }

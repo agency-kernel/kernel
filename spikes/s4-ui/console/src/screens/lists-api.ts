@@ -6,7 +6,7 @@ import type { Got } from './api';
  * records on the generic records edge, so a change is saved at once, never through the screen draft. Every member
  * reads them; only a manager writes them (`can.create`, `_can.edit`), and the server refuses anyone else.
  *
- * The fixtures build answers from `fixtures/option-lists.json` (the tab's sessionStorage holds a store once one is kept).
+ * The fixtures build answers from `fixtures/option-lists.json` and keeps changes in the tab's sessionStorage.
  */
 export type Labels = Record<string, string>;
 export type OptionList = { id: string; code: string; label: string; labels?: Labels | null; description?: string | null; status: string; version: number; _can?: Record<string, boolean> };
@@ -59,6 +59,7 @@ async function store(tenant: string): Promise<Store> {
   const f = files['./fixtures/option-lists.json'];
   return f ? ((await f()) as Store) : { lists: [], values: [], manager: true };
 }
+const keep = (tenant: string, s: Store) => sessionStorage.setItem(storeKey(tenant), JSON.stringify(s));
 const can = (s: Store) => ({ edit: s.manager, archive: s.manager, reactivate: s.manager });
 const ok = <D>(data: D): Got<D> => ({ state: 'ok', data });
 
@@ -79,4 +80,32 @@ export async function loadValues(token: string, tenant: string, list: string): P
     return ok({ items: items.map((v) => ({ ...v, _can: can(s) })), total: items.length, can: { create: s.manager } });
   }
   return readAll(token, tenant, `${VALUES}?f.list_id=${encodeURIComponent(list)}&sort=sort_order`);
+}
+
+/** Changes a value's wording at the version the page read (a stale version is refused: `record.stale`). */
+export async function patchValue(token: string, tenant: string, v: OptionValue, change: Partial<Pick<OptionValue, 'label' | 'labels'>>): Promise<Got<OptionValue>> {
+  if (FIXTURES) {
+    const s = await store(tenant);
+    const cur = s.values.find((x) => x.id === v.id);
+    if (!cur) return { state: 'error', message: 'record.not_found' };
+    if (cur.version !== v.version) return { state: 'error', message: 'record.stale' };
+    const next = { ...cur, ...change, version: cur.version + 1 };
+    keep(tenant, { ...s, values: s.values.map((x) => (x.id === v.id ? next : x)) });
+    return ok(next);
+  }
+  return call(token, tenant, 'PATCH', `${VALUES}/${encodeURIComponent(v.id)}`, { ...change, version: v.version });
+}
+
+/** `archive` hides a value from new answers and keeps it where it was chosen; `reactivate` offers it again. */
+export async function valueCommand(token: string, tenant: string, v: OptionValue, command: 'archive' | 'reactivate'): Promise<Got<OptionValue>> {
+  if (FIXTURES) {
+    const s = await store(tenant);
+    const status = command === 'archive' ? 'archived' : 'active';
+    const cur = s.values.find((x) => x.id === v.id);
+    if (!cur) return { state: 'error', message: 'record.not_found' };
+    const next = { ...cur, status, version: cur.version + 1 };
+    keep(tenant, { ...s, values: s.values.map((x) => (x.id === v.id ? next : x)) });
+    return ok(next);
+  }
+  return call(token, tenant, 'POST', `/v1/commands/option_values/${encodeURIComponent(v.id)}/${command}`, {});
 }

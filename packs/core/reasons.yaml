@@ -277,6 +277,11 @@ reasons:
   - { code: platform.no_grant, status: 403 }
   - { code: platform.own_request, status: 403 }
   - { code: platform.grant_not_waiting, status: 409 }
+  - { code: platform.operator_exists, status: 409 }
+  - { code: platform.unknown_operator, status: 404 }
+  - { code: platform.last_admins, status: 409 }
+  - { code: platform.no_request, status: 404 }
+  - { code: platform.no_invitation, status: 403 }
   - { code: platform.value_read_at_start, status: 422, params: [key] }
   - { code: platform.value_secret, status: 422, params: [key] }
   - { code: platform.tenant_exists, status: 409 }
@@ -294,6 +299,11 @@ reasons:
   - { code: messaging.opted_out, status: 409, params: [party, channel] }
   - { code: messaging.too_many_recipients, status: 409, params: [max] }
   - { code: messaging.recipient_not_allowed, status: 409, params: [party, channel] }
+  - { code: messaging.text_unknown, status: 422, params: [at] }
+  - { code: messaging.text_empty, status: 422, params: [at] }
+  - { code: messaging.text_too_long, status: 422, params: [at, max] }
+  - { code: messaging.text_unknown_variable, status: 422, params: [at, variable] }
+  - { code: messaging.text_lacks_variable, status: 422, params: [at, variable] }
   - { code: messaging.already_reached, status: 409, params: [party, channel] }
   - { code: messaging.unknown_step, status: 422, params: [flow, step] }
   - { code: messaging.payload_invalid, status: 422, params: [variable] }

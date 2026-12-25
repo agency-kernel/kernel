@@ -116,6 +116,11 @@ impl Kernel {
                 .iter()
                 .find_map(|b| Some((b.table.clone(), b.calendar.clone()?))),
             automations: automations::Declarations::from_manifest(m),
+            risks: m
+                .registry_ui
+                .iter()
+                .flat_map(|ui| ui.keys.iter().map(|(k, u)| (k.clone(), u.risk)))
+                .collect(),
             connection_kinds: m.connection_kinds.clone(),
             metrics: m
                 .metrics

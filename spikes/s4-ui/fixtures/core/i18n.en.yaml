@@ -156,6 +156,7 @@ state.signed_out: You are signed out.
 state.sign_in_again: Sign in again
 state.no_app: This address does not open an app. Use the link you were given to sign in.
 state.sign_in_by_link: Use the link you were given to sign in again.
+state.access_closed: Your access is closed. If this is a mistake, contact the people who gave you access.
 onboarding.title: Onboarding
 onboarding.progress: "{count} of {of} steps completed"
 onboarding.done_on: "Completed on {date}"

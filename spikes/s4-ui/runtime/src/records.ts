@@ -182,8 +182,19 @@ const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'fi
 
 /** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture).
  *  `locale`: the reader's language, asked of the metadata so labels, options and states come in it (the server
- *  answers in English where the pack has no text in that language). */
-export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string; liveWaitMs?: number };
+ *  answers in English where the pack has no text in that language).
+ *  `onAccessClosed` (p-access-closed-page): called when the server answers a call 403 `identity.access_closed` (the
+ *  person's access ended: every call of theirs answers so, whatever the token), so the app shows its closed page. */
+export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string; liveWaitMs?: number; onAccessClosed?: () => void };
+
+/** The kernel's refusal of every call of a person whose access is closed (ADR 004, k-access-end). */
+export const ACCESS_CLOSED = 'identity.access_closed';
+/** Whether `r` is that refusal (its body is read from a clone: the caller still reads its own). */
+export async function isAccessClosed(r: Response): Promise<boolean> {
+  if (r.status !== 403) return false;
+  const body = await r.clone().json().catch(() => null);
+  return !!body && typeof body === 'object' && (body as { code?: unknown }).code === ACCESS_CLOSED;
+}
 
 /** How long the apps wait for the live screen changes before they show the page as compiled (ADR 030 d11). */
 export const LIVE_WAIT_MS = 5000;
@@ -196,6 +207,14 @@ function within<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
+  // p-access-closed-page: every call of this api, watched for the refusal of a closed access (the answer goes on to
+  // its caller unchanged)
+  const closed = opts.onAccessClosed;
+  const fetch: typeof globalThis.fetch = (input, init) =>
+    globalThis.fetch(input, init).then((r) => {
+      if (closed) void isAccessClosed(r).then((yes) => yes && closed());
+      return r;
+    });
   // the reader's language, for the settings routes, whose own `opts` hide this one (`?locale=`)
   const locale = opts.locale;
   // without mock answers the server is the only one to decide (the documents it compiled hold only what the roles

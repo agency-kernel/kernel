@@ -167,6 +167,9 @@ type State =
   | { status: 'loading' }
   | { status: 'error'; message: string; retry: () => void }
   | { status: 'update'; doc: UpdateRequiredDoc }
+  // p-access-closed-page: the server refused the person (their access is closed): one page that says so, with sign-out
+  // only (`endSession`: the document's end-session address, when one was read)
+  | { status: 'access_closed'; endSession?: string }
   | { status: 'ready'; doc: ScreenDoc; theme: Record<string, string>; ctx: RenderCtx };
 
 export function useScreenHost(opts: {
@@ -192,6 +195,8 @@ export function useScreenHost(opts: {
   if (docPage === null || docPage === loc.page) held.current = loc;
   const shown = held.current;
   const [error, setError] = useState<string | null>(null);
+  // p-access-closed-page: once a call is refused for a closed access, the app shows only the closed page
+  const [closed, setClosed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   // one per command result: the same text twice is still two results (the shell's toast stack keys on this)
   const [toastId, setToastId] = useState(0);
@@ -229,7 +234,7 @@ export function useScreenHost(opts: {
       !tenantData
         ? null
         : (tenantData as any).api === 'records'
-          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '', { locale: sel.locale })
+          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '', { locale: sel.locale, onAccessClosed: () => setClosed(true) })
           : createMockApi(tenantData, sel.roles),
     [tenantData, sel.roles.join('+'), sel.token, sel.locale],
   );
@@ -329,6 +334,7 @@ export function useScreenHost(opts: {
     };
   }, [api, doc, shown, tick]);
 
+  if (closed) return { status: 'access_closed', endSession: rawdoc && rawdoc.kind === 'screen' ? rawdoc.nav.sign_out?.end_session : undefined, toast: null, toastId, loc };
   if (error) return { status: 'error', message: error, retry: () => (setError(null), setAttempt((a) => a + 1)), toast, toastId, loc };
   if (doc && doc.kind === 'update_required') return { status: 'update', doc, toast, toastId, loc };
   if (!ctx || !doc || doc.kind !== 'screen' || !theme) return { status: 'loading', toast, toastId, loc };

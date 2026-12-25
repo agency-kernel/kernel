@@ -916,6 +916,12 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 col("version", Int8, false),
                 col("overlay", Jsonb, false),
                 col("reason", Text, false),
+                // The kernel wrote the reason: a low-risk publish without one (ADR 029 amendment of 23 Dec). The
+                // default stays: the previous image does not name the column during a rolling deploy.
+                Column {
+                    default: Some("false"),
+                    ..col("reason_generated", Bool, false)
+                },
                 col("published_by", Uuid, false),
                 col("published_at", Timestamptz, false),
                 col("restored_from", Int8, true),

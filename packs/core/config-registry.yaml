@@ -285,6 +285,16 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.support.grant_max_minutes
+  # How long a request to add or remove an operator waits, and then an invitation for its person.
+  - key: operators.request_hours
+    owner: kernel
+    type: int
+    default: 72
+    min: 1
+    max: 336
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.operators.request_hours
   # A longer support grant needs a second operator; 0: every one does.
   - key: support.single_approval_max_minutes
     owner: kernel
@@ -879,6 +889,25 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.messaging.app_url
+  # The agency's own words for its messages, by template, variant, channel and language; what is not here reads the
+  # pack's text.
+  - key: messaging.texts
+    owner: kernel
+    type: message_texts
+    default: {}
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.messaging.texts
+  # Most characters one of those texts may hold.
+  - key: messaging.text_max_length
+    owner: kernel
+    type: int
+    default: 1000
+    min: 100
+    max: 10000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.messaging.text_max_length
   # Send attempts before a delivery is dead.
   - key: messaging.max_attempts
     owner: kernel

@@ -19,6 +19,7 @@ pub fn sample(environment: Environment, key: &str) -> Message {
         locale: None,
         record: RecordId(Uuid::new_v4()),
         params: kernel_api::Json::Object(Default::default()),
+        text: None,
         idempotency_key: key.into(),
         environment,
     }
