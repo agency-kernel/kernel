@@ -1117,6 +1117,13 @@
       "in",
       "not_in"
     ],
+    "form": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "appreciation": [
       "eq",
       "in",

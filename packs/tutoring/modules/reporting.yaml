@@ -18,6 +18,7 @@ provides:
     - report.sections_read_max
     - report.digest_read_max
     - report.period_batch_max
+    - feedback.form
   reasons:
     - report_section.incomplete
     - report_section.own_section
@@ -31,6 +32,9 @@ provides:
     - report_period.too_many
     - session_feedback.occurrence_mismatch
     - session_feedback.session_not_done
+    - session_feedback.not_offered
+    - session_feedback.not_on_form
+    - session_feedback.message_too_long
 needs:
   modules:
     scheduling: "^1.0"

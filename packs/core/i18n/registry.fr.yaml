@@ -168,6 +168,7 @@ registry.help.report.digest_read_max: "Le nombre maximal de parties de rapport q
 registry.help.report.opens_for: "Les types de séance qui ont un compte rendu : une séance de tutorat, une réunion sur place, une réunion en visio. Les états qui ouvrent un compte rendu sont un autre réglage : les deux doivent s'accorder."
 registry.help.report.opens_in: "Les états d'une séance qui ouvrent son compte rendu : en cours, réalisée, élève absent ou tuteur absent. Le premier atteint l'ouvre, une seule fois. Une séance annulée n'en ouvre aucun. Une réunion finit seulement réalisée ou manquée : sans en cours ni réalisée dans la liste, aucune réunion n'a de compte rendu."
 registry.help.report.period_batch_max: "Le nombre maximal de personnes pour lesquelles un lot de rapports périodiques ouvre des rapports sur un site."
+registry.help.feedback.form: "Le formulaire des nouveaux avis d'élève : complet, dont toutes les évaluations sont demandées, ou court, sur les séances à distance seulement, où rien n'est obligatoire. Un avis déjà commencé garde le sien."
 registry.help.report.scored_roles: "Rôles de participation qui reçoivent une note dans chaque partie du rapport."
 registry.help.report.section_due_days: "Jours après la fin d'une séance avant que les parties du rapport soient dues et que les rappels commencent."
 registry.help.report.section_roles: "Rôles de participation qui rédigent leur propre partie d'un rapport de séance."

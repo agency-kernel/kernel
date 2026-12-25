@@ -9394,3 +9394,34 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
     );
     tutoring_with_all(&[]).expect("the pack, with its module field, loads");
 }
+/// A field stamped from a setting (`create.from_settings`) may hold a closed list: exactly the values the setting allows.
+#[test]
+fn a_stamped_field_holds_what_its_setting_allows() {
+    const FEEDBACK: &str = "packs/tutoring/blueprints/session_feedback.yaml";
+    const OPTIONS: &str = "label: field.session_feedback.form, rules: { options: [full, short] }";
+    let form = tutoring().blueprint("session_feedback").unwrap();
+    let stamps = &form.create.as_ref().unwrap().from_settings;
+    assert_eq!(stamps["form"], "feedback.form");
+    for (from, to) in [
+        (
+            OPTIONS,
+            "label: field.session_feedback.form, rules: { options: [full] }",
+        ),
+        (
+            OPTIONS,
+            "label: field.session_feedback.form, rules: { max_len: 9 }",
+        ),
+        ("{ form: feedback.form }", "{ form: tenant.week_starts_on }"),
+        (
+            "{ form: feedback.form }",
+            "{ form: report.period_batch_max }",
+        ),
+    ] {
+        refused(
+            FEEDBACK,
+            from,
+            to,
+            "create.from_settings form: a nullable text field",
+        );
+    }
+}

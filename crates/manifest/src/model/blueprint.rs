@@ -892,7 +892,7 @@ pub struct UpdateDecl {
     #[serde(default)]
     pub as_caller: Vec<String>,
     /// Create only: nullable text fields the kernel fills with the tenant's value of a declared text setting
-    /// (`source: legacy.source_name`), null when that is empty. Never in `fields`, so no client sends or changes one:
+    /// (`source: legacy.source_name`), null when that is empty; a field with options takes a setting that allows them. Never in `fields`, so no client sends or changes one:
     /// the row keeps the value of the day it was made.
     #[serde(default)]
     pub from_settings: BTreeMap<String, String>,

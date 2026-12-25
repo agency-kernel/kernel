@@ -101,8 +101,8 @@ mutations:
   - id: feedback-complete-requires
     rule: sf-3
     file: packs/tutoring/blueprints/session_feedback.yaml
-    search: "    requires: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]"
-    replace: "    requires: [rating_overall]"
+    search: "fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation] }"
+    replace: "fields: [rating_overall] }"
     run: cargo test -p server --all-features --test session_feedback complete_feedback_is_frozen
     fails_with: "an incomplete feedback was completed"
     needs: [db]

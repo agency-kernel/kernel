@@ -1217,6 +1217,7 @@ CREATE TABLE IF NOT EXISTS session_feedback (
   provider_id uuid NOT NULL,
   beneficiary_id uuid NOT NULL,
   status text NOT NULL,
+  form text CHECK (form IN ('full', 'short')),
   rating_overall int8 CHECK (rating_overall BETWEEN 1 AND 5),
   rating_manner int8 CHECK (rating_manner BETWEEN 1 AND 5),
   rating_clarity int8 CHECK (rating_clarity BETWEEN 1 AND 5),

@@ -903,3 +903,93 @@ async fn a_feedback_names_its_session() {
         "the pupil's feedback sorts by its session's start, each naming its own session"
     );
 }
+
+/// The agency's form (`feedback.form`, G-PCW-15) is the one of the feedback started after it is set: one already
+/// started keeps its own. The short form is offered on a lesson by video, asks nothing, holds no answer of the full
+/// one and takes a shorter message; the pupil cannot choose their form.
+#[tokio::test]
+async fn new_feedback_takes_the_agencys_form_and_keeps_it() {
+    let Some(w) = world().await else { return };
+    let mode = async |occ: Uuid, m: &str| {
+        w.db.exec(&format!(
+            "UPDATE occurrences SET delivery_mode = '{m}' WHERE id = '{occ}'"
+        ))
+        .await;
+    };
+    let mut occ = vec![];
+    for (day, m) in [(2, "remote"), (3, "remote"), (4, "in_person")] {
+        let o = w
+            .session("tutor", "child", &format!("2026-03-0{day}T10:00:00Z"))
+            .await;
+        mode(o, m).await;
+        occ.push(o);
+    }
+    let start = async |o: Uuid, answers: J| {
+        w.create("child", w.body(o, "tutor", "child", answers))
+            .await
+    };
+    let refused = |(st, j): (StatusCode, J), code: &str, what: &str| {
+        assert!(!st.is_success(), "{what}: {j}");
+        assert_eq!(j["code"].as_str(), Some(code), "{what}: {j}");
+    };
+
+    let (st, before) = start(occ[0], json!({ "rating_overall": 4 })).await;
+    assert_eq!(st, StatusCode::CREATED, "{before}");
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    let k = &w.s.kernel;
+    k.set_tenant_setting(&admin, "feedback.form", json!("short"))
+        .await
+        .unwrap();
+    let id = before["id"].as_str().unwrap();
+    assert_eq!(
+        w.get("child", id).await.1["form"],
+        json!("full"),
+        "A STARTED FEEDBACK KEEPS ITS FORM"
+    );
+    refused(
+        w.complete("child", id).await,
+        "command.field_required",
+        "THE FULL FORM ASKS",
+    );
+
+    refused(
+        start(occ[2], json!({})).await,
+        "session_feedback.not_offered",
+        "NOT BY VIDEO",
+    );
+    refused(
+        start(occ[1], json!({ "rating_overall": 4 })).await,
+        "session_feedback.not_on_form",
+        "OFF THE FORM",
+    );
+    let long = json!({ "message_to_provider": "a".repeat(501) });
+    refused(
+        start(occ[1], long).await,
+        "session_feedback.message_too_long",
+        "TOO LONG",
+    );
+    let (st, j) = start(occ[1], json!({ "form": "full" })).await;
+    assert!(!st.is_success(), "THE PUPIL CHOSE THE FORM: {j}");
+    let (st, row) = start(occ[1], json!({})).await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    assert_eq!(row["form"], json!("short"), "THE AGENCY'S FORM");
+    let id = row["id"].as_str().unwrap();
+    let at_most = json!({ "message_to_provider": "a".repeat(500) });
+    let (st, row) = w.patch("child", id, &row["version"], at_most).await;
+    assert_eq!(st, StatusCode::OK, "{row}");
+    let empty = json!({ "message_to_provider": null });
+    let (st, row) = w.patch("child", id, &row["version"], empty).await;
+    assert_eq!(st, StatusCode::OK, "{row}");
+    refused(
+        w.patch("child", id, &row["version"], json!({ "rating_clarity": 2 }))
+            .await,
+        "session_feedback.not_on_form",
+        "OFF THE FORM, LATER",
+    );
+    let (st, j) = w.complete("child", id).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "AN EMPTY SHORT FEEDBACK IS COMPLETE: {j}"
+    );
+}
