@@ -816,3 +816,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 19:09 | `approved/kresp/k-tile-icon-size-token/ef0ae7591de1` | 1 | landed | in a batch of 6; main is now 21dc63c0d083; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51831100735 |
 | 2026-12-25 19:09 | `approved/ksrc/reason-detail/2c291e706c05` | 1 | landed | in a batch of 6; main is now 21dc63c0d083; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51831100735 |
 | 2026-12-25 19:09 | `approved/kppl/share-ui-tests/8fa350ad0d15` | 1 | landed | in a batch of 6; main is now 21dc63c0d083; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51831100735 |
+| 2026-12-25 19:11 | `approved/kppl/share-record/1cb33a5d43c4` | 1 | conflict | kppl/share-record does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51831100735 |
