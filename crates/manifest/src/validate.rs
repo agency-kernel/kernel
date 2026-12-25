@@ -20,10 +20,17 @@ macro_rules! https_address {
     };
 }
 
+/// The characters a line shown to people never holds, as a set of a pattern (`short_line`).
+macro_rules! hidden {
+    () => {
+        r"\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2066-\u2069"
+    };
+}
+
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 6] = [
+pub const FORMATS: [(&str, &str); 7] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
@@ -53,6 +60,20 @@ pub const FORMATS: [(&str, &str); 6] = [
     // A phone number a person dials: an optional `+`, then 4 to 24 digits, spaces, dots or dashes, starting and
     // ending with a digit.
     ("phone", r"^\+?[0-9][0-9 .-]{2,22}[0-9]$"),
+    // One line people read in a message or its header (a sender name): 1 to 60 characters, no space at either end, no
+    // line break, control character, or character that is invisible or turns the text around.
+    (
+        "short_line",
+        concat!(
+            "^[^\\s",
+            hidden!(),
+            "]([^",
+            hidden!(),
+            "]{0,58}[^\\s",
+            hidden!(),
+            "])?$"
+        ),
+    ),
 ];
 
 /// The pattern of a declared format.
@@ -4392,14 +4413,21 @@ fn module_fields(f: &str, b: &Blueprint) -> Result<(), ManifestError> {
                 format!("self_update: module field {x} is also set through the edge"),
             ));
         }
-        // Nor does an ordinary command: the generic command route would set it past the module's checks.
-        if b.commands
-            .values()
-            .any(|c| !c.module_only && c.fields.contains(x))
-        {
+        // Nor does an ordinary command, from the caller's input or its own `set`: the generic command route would
+        // set it past the module's checks.
+        let ordinary = |by: fn(&CommandDecl, &String) -> bool| {
+            b.commands.values().any(|c| !c.module_only && by(c, x))
+        };
+        if ordinary(|c, x| c.fields.contains(x)) {
             return Err(err(
                 f,
                 format!("self_update: module field {x} is also set by an ordinary command"),
+            ));
+        }
+        if ordinary(|c, x| c.set.contains_key(x)) {
+            return Err(err(
+                f,
+                format!("self_update: module field {x} is also set by an ordinary command's `set`"),
             ));
         }
     }

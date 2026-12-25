@@ -66,8 +66,8 @@ mutations:
   - id: self-step-module-field-by-an-ordinary-command
     rule: kmod-onboarding-self-step-2
     file: crates/manifest/src/validate.rs
-    search: "            .any(|c| !c.module_only && c.fields.contains(x))\n"
-    replace: "            .any(|c| false && c.fields.contains(x))\n"
+    search: "        if ordinary(|c, x| c.fields.contains(x)) {\n"
+    replace: "        if false {\n"
     run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
     fails_with: "module field group_id is also set by an ordinary command loads"
 
@@ -78,3 +78,21 @@ mutations:
     replace: "            .any(|c| c.fields.contains(x));\n"
     run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
     fails_with: "does not mention self_update: module field group_id is not a field a module-only command sets"
+
+  - id: self-step-module-field-set-by-an-ordinary-command
+    rule: kmod-onboarding-self-step-2
+    file: crates/manifest/src/validate.rs
+    search: "        if ordinary(|c, x| c.set.contains_key(x)) {\n"
+    replace: "        if false {\n"
+    run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "module field group_id is also set by an ordinary command's `set` loads"
+
+  # Review #124: the kernel, not only the pack's policies, binds the self edit to the row's own person.
+  - id: self-edit-by-binding-in-the-kernel
+    rule: kmod-onboarding-self-step-1
+    file: crates/kernel/src/access/mod.rs
+    search: "        Residual::Conditional(v) => Cond::And(Box::new(v), Box::new(own)),\n"
+    replace: "        Residual::Conditional(v) => v,\n"
+    run: cargo test -p server --all-features --test people the_self_edit_stays_on_the_persons_own_row_under_a_wider_policy
+    fails_with: "a tutor renamed another tutor through the widened self edit"
+    needs: [db]

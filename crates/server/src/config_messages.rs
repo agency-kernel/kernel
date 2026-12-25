@@ -29,7 +29,16 @@ fn texts(m: &Manifest, text: &str, own: &J) -> J {
     json!(channels.map(|c| (c, of(c))).collect::<BTreeMap<_, _>>())
 }
 
-fn templates(m: &Manifest, own: &J, locale: Option<&str>) -> Vec<J> {
+/// The channels the pack's steps send `template` on, each with the one the agency uses.
+fn sent_on(m: &Manifest, template: &str, own: &J) -> BTreeMap<String, String> {
+    let steps = m.flow_steps();
+    let channels = steps.iter().filter(|s| s.notify.template == template);
+    let used = |c: &String| own[template][c].as_str().unwrap_or(c).to_string();
+    let pair = |c: &String| (c.clone(), used(c));
+    channels.map(|s| pair(&s.notify.channel)).collect()
+}
+
+fn templates(m: &Manifest, own: &J, channels: &J, locale: Option<&str>) -> Vec<J> {
     let one = |t: &manifest::TemplateDecl| {
         let label = t.label.as_deref().and_then(|l| m.label_in(l, locale));
         let variant = |v: &manifest::Variant| texts(m, &v.text, &own[&t.key][&v.id]);
@@ -39,6 +48,7 @@ fn templates(m: &Manifest, own: &J, locale: Option<&str>) -> Vec<J> {
             others.iter().map(|v| (v.id.as_str(), variant(v))).collect();
         json!({
             "key": t.key, "label": label.unwrap_or(&t.key), "variables": t.variables,
+            "sent_on": sent_on(m, &t.key, channels),
             // The texts of the variant without a condition, and its id; the others under `variants`.
             "default_variant": default.first().map(|v| &v.id),
             "texts": default.first().map(|v| variant(v)), "variants": variants,
@@ -73,11 +83,12 @@ async fn read(
         "channels": m.messaging.channels,
         "locales": m.languages(),
         "test_recipients": recipients.as_array().map_or(0, Vec::len),
+        "sender_name": value("messaging.sender_name"),
         "quiet_hours": {
             "start": value("messaging.quiet_hours_start"),
             "end": value("messaging.quiet_hours_end"),
             "channels": value("messaging.quiet_hours_channels"),
         },
-        "templates": templates(m, &value("messaging.texts"), locale),
+        "templates": templates(m, &value("messaging.texts"), &value("messaging.channels"), locale),
     })))
 }

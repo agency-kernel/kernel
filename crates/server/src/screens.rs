@@ -10,7 +10,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use kernel::ui_overlays::{
     HELP_TEXT_PREFIX, NodeOverlay, OverlayDoc, PUBLIC_PAGES, SCREENS_ENTITY, ScreenOverlays,
-    Surface, Texts, menu, narrow, replace_words, required_fields,
+    Surface, Texts, kept_fields, menu, narrow, replace_words,
 };
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{PortError, Reason};
@@ -262,11 +262,12 @@ fn node_json(
     })
 }
 
-/// The pack's node tree of a page, before any target or overlay: each field with its label key and whether a create
-/// requires it, each node with the draft's entry for it (the console's element list).
+/// The pack's node tree of a page, before any target or overlay: each field with its label key and whether a form
+/// keeps it (`kept_fields`: a create or a command requires it), each node with the draft's entry for it (the
+/// console's element list).
 fn element_json(m: &Manifest, page: &str, entity: &str, n: &Node, draft: &[NodeOverlay]) -> J {
     let b = m.blueprint(entity);
-    let required = b.map(required_fields).unwrap_or_default();
+    let required = b.map(kept_fields).unwrap_or_default();
     let fields: Vec<J> = n
         .fields
         .iter()
@@ -528,7 +529,7 @@ async fn screen(
         .map_err(|e| Problem(PortError::Internal(e)))?;
     let required = m
         .blueprint(&preview.entity)
-        .map(required_fields)
+        .map(kept_fields)
         .unwrap_or_default();
     narrow(&mut preview.root, &preview.page, &o.draft.nodes, &required);
     let locale = p.get("locale").map(String::as_str);

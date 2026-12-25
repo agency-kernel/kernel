@@ -28,8 +28,11 @@ of the pack.
   - `form`: the listed subject fields, checked by the blueprint's own rules; never a step's date, of any journey
     on the subject (a form would otherwise complete a review or record a consent for someone else);
   - `accept`: nothing but the date (rules, charter);
-  - `meeting`: a booking on an existing session of a declared kind (a participation through the scheduling
-    module's own create, so seats and access stay the kernel's); the date is the session's day;
+  - `meeting`: a booking on an existing session of a declared kind (a participation written by the scheduling
+    module's `booking.rs` as the declared principal `booking`: nobody gains a right on a meeting, and a booker never
+    reads who else is booked); the date is the session's day, set when staff confirm that the booker came, with
+    their own rights, never by the booking itself. Taken back, the date falls to the booker's latest other meeting,
+    and one this meeting did not give stays;
   - `review`: a staff check of the dossier, nothing but the date (`by: staff` only);
   - `wishes`: up to `max` ranked references (school wishes of an in-person tutor), stored on the subject;
   - `contact_check`: done by the identity lane's code check (f-self-signup); declared now, run when it lands.

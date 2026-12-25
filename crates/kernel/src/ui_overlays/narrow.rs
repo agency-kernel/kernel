@@ -62,6 +62,22 @@ pub fn required_fields(b: &Blueprint) -> BTreeSet<String> {
         .collect()
 }
 
+/// The fields a form of `b` keeps whatever an overlay says (ADR 030 decision 5): those a create requires, and those a
+/// command requires, under `requires` or any `requires_when` entry (a command refuses a record without them, so a
+/// form that drops one could leave its records unable to move on).
+pub fn kept_fields(b: &Blueprint) -> BTreeSet<String> {
+    let mut out = required_fields(b);
+    for c in b.commands.values() {
+        out.extend(c.requires.iter().cloned());
+        out.extend(
+            c.requires_when
+                .iter()
+                .flat_map(|w| w.fields.iter().cloned()),
+        );
+    }
+    out
+}
+
 /// `items` with those `order` lists first, in its order; the others after, in their own order.
 pub fn partial_order(items: &mut [String], order: &[String]) {
     items.sort_by_key(|x| order.iter().position(|o| o == x).unwrap_or(usize::MAX));
@@ -116,6 +132,26 @@ mod tests {
             fields: fields.iter().map(|f| f.to_string()).collect(),
             children,
         }
+    }
+
+    /// A form keeps what a command requires, under `requires` (vsc_report's hand-in needs hours and activities, both
+    /// nullable) and under a `requires_when` entry (report_section's ratings), besides what a create requires.
+    #[test]
+    fn a_command_s_required_fields_are_kept() {
+        let m = manifest::tutoring();
+        let kept = |e: &str| kept_fields(m.blueprint(e).unwrap());
+        let vsc = kept("vsc_report");
+        assert!(
+            vsc.contains("hours") && vsc.contains("activities"),
+            "a command's requires is kept: {vsc:?}"
+        );
+        assert!(!vsc.contains("difficulties"), "{vsc:?}");
+        let report = kept("report_section");
+        assert!(
+            report.contains("rating_overall") && report.contains("summary"),
+            "{report:?}"
+        );
+        assert!(!report.contains("homework"), "{report:?}");
     }
 
     fn entry(node: &str, hide: &[&str], order: &[&str]) -> NodeOverlay {

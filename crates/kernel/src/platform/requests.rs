@@ -149,6 +149,9 @@ const OPEN: &str = "SELECT r.email, r.role, r.reason FROM public.operator_reques
      AND r.operator_id IS NULL AND r.approved_at IS NOT NULL AND r.ended_at IS NULL AND r.used_at IS NULL \
      AND r.lapses_at > now() AND (SELECT count(*) FROM public.platform_operators o \
      WHERE o.id IN (r.requested_by, r.approved_by) AND o.removed_at IS NULL AND o.role = 'platform_admin') = 2";
+/// How many requests wait for a second admin: the state `waiting` of `columns!`, counted.
+const WAITING: &str = "SELECT count(*) FROM public.operator_requests WHERE ended_at IS NULL AND used_at IS NULL \
+     AND lapses_at > now() AND approved_at IS NULL";
 const LIVE_OPERATOR: &str =
     "SELECT email, role FROM public.platform_operators WHERE id = $1 AND removed_at IS NULL";
 const TAKEN: &str = "SELECT 1 FROM public.platform_operators WHERE removed_at IS NULL \
@@ -161,9 +164,10 @@ const ADD: &str = "INSERT INTO public.platform_operators (id, issuer, subject, e
 const REMOVE: &str =
     "UPDATE public.platform_operators SET removed_at = now() WHERE id = $1 AND removed_at IS NULL";
 
-pub(super) fn static_sql() -> [&'static str; 13] {
+pub(super) fn static_sql() -> [&'static str; 14] {
     [
         LOCK,
+        WAITING,
         ASK,
         ONE,
         LIST,
@@ -392,6 +396,14 @@ impl Kernel {
         let rows = tx.query(LIST, &[&max]).await?;
         tx.commit().await?;
         Ok(rows.iter().map(request).collect::<Result<_, _>>()?)
+    }
+
+    /// How many requests wait for a second admin.
+    pub(super) async fn operator_requests_waiting(&self) -> Result<i64, KernelError> {
+        let tx = PlatformTx::read(self.router.shared()).await?;
+        let rows = tx.query(WAITING, &[]).await?;
+        tx.commit().await?;
+        rows.first().map_or(Ok(0), |r| r.try_get(0)).db()
     }
 
     /// The invited person's first sign-in: a verified subject of the operator project whose provider-verified address is

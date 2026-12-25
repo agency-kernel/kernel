@@ -1,4 +1,5 @@
-//! A person books their own place on a meeting (k-meeting-booking): the slots open to them, booking one, giving it back.
+//! A person books their own place on a meeting (k-meeting-booking): the slots open to them, booking one, giving it
+//! back, and the attendance that records the onboarding step (ADR 032, a step of kind `meeting`).
 //!
 //! The caller sees no meeting and no other booker: the module reads as the declared principal `booking` and answers
 //! the slot, its places left and whether the person is on it. The person is the request's subject, so a guardian books
@@ -6,19 +7,20 @@
 //! is not offered to the person (another audience or site, past, cancelled, unknown) is not found, whatever the cause.
 //!
 //! Every booking of a meeting writes the meeting at the version its places were counted on, so of two people racing
-//! for the last one the second starts again and finds it taken.
+//! for the last one the second starts again and finds it taken. Attendance is recorded with the caller's own rights.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use kernel_api::{
-    Clock, ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Record, RecordId, Records,
+    Clock, ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
     RequestCtx, Settings, Uuid, Value, Write, read, settings,
 };
-use manifest::{Blueprint, Manifest};
+use manifest::{Blueprint, Manifest, StepKind};
 
 use crate::derived::PARTICIPATIONS;
 use crate::participants::{Roster, bound_command, removed};
-use crate::{ENTITY, Run, participation, seats};
+use crate::{Bound, ENTITY, Run, TENANT_ZONE, participation, recurrence, seats};
 
 /// The declared principal the module reads slots and writes bookings as.
 pub const PRINCIPAL: &str = "booking";
@@ -28,6 +30,8 @@ const SINGLE: ConfigKey = ConfigKey("booking.single_types");
 const PLACES: ConfigKey = ConfigKey("booking.default_places");
 const SLOTS: ConfigKey = ConfigKey("booking.slots_max");
 const READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
+/// The attendances of someone who came; the first is the one recorded here.
+const COMING: [&str; 2] = ["present", "late"];
 /// Rounds of counting the places before the last refusal is answered (someone else booked meanwhile).
 const ROUNDS: usize = 10;
 const MEMBERSHIPS: &str = "memberships";
@@ -133,8 +137,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
         let default = settings::int(&self.settings, ctx, PLACES).await?;
         let now = self.clock.now(ctx.tenant);
         let max = settings::int(&self.settings, ctx, SLOTS).await?;
-        let page_size = settings::int(&self.settings, &self.reader, READ_MAX).await?;
-        let page_size = u32::try_from(page_size).unwrap_or(u32::MAX).max(1);
+        let page_size = self.page().await?;
         let mut out = vec![];
         for kind in self.texts(ctx, TYPES).await? {
             let mut q = ListQuery::default()
@@ -316,6 +319,188 @@ impl<R: Records, S: Settings> Booking<R, S> {
                 .await?;
         }
         Ok(())
+    }
+
+    /// Records that `party` attended `meeting` and, on the booker's own record, the day of their onboarding step: this
+    /// year's, and never one to come. `held` false takes the attendance back, unless the pack holds it (`locks`); the
+    /// day then falls back to the booker's latest other meeting, and stays when this meeting did not give it.
+    pub async fn attendance(
+        &self,
+        ctx: &RequestCtx,
+        meeting: RecordId,
+        party: Uuid,
+        held: bool,
+    ) -> PortResult<Option<NaiveDate>> {
+        let m = self.records.get(ctx, ENTITY, meeting).await?;
+        let kind = read::opt_text(&m, "meeting_type")?.unwrap_or_default();
+        if !self.texts(ctx, TYPES).await?.contains(&kind) {
+            return Err(PortError::refused("booking.not_bookable"));
+        }
+        self.check_live(&m)?;
+        let q = ListQuery::default()
+            .filter("occurrence_id", Op::Eq, Value::Uuid(meeting.0))
+            .filter("party_id", Op::Eq, Value::Uuid(party))
+            .limit(1);
+        let rows = self.records.list(ctx, PARTICIPATIONS, q).await?;
+        let p = rows.first().ok_or(PortError::NotFound)?;
+        if removed(p)? {
+            return Err(PortError::NotFound);
+        }
+        let came = COMING.contains(
+            &read::opt_text(p, "attendance")?
+                .unwrap_or_default()
+                .as_str(),
+        );
+        // Nobody confirmed them here: the date, if any, comes from elsewhere and stays.
+        if !held && !came {
+            return Ok(None);
+        }
+        let (now, start) = (self.clock.now(ctx.tenant), read::time(&m, "starts_at")?);
+        let day = self.day(&m, start).await?;
+        if start > now || day.year() != self.day(&m, now).await?.year() {
+            return Err(PortError::refused("booking.attendance_day"));
+        }
+        let (step, actor, done) = self.step()?;
+        let who = read::opt_uuid(p, "booked_by")?.unwrap_or(party);
+        let q = ListQuery::default()
+            .filter(&actor, Op::Eq, Value::Uuid(who))
+            .limit(self.page().await?);
+        let people = self.records.list(ctx, &step.table, q).await?;
+        let person = match people.as_slice() {
+            [one] => one,
+            [] => return Err(PortError::refused("booking.no_person_record")),
+            _ => return Err(PortError::refused("booking.several_person_records")),
+        };
+        let on = match crate::checks::opt_date(person, &done)? {
+            _ if held => Some(day),
+            Some(d) if d == day => self.last_came(who, read::uuid(p, "id")?).await?,
+            other => other,
+        };
+        // The attendance first: whoever may not record it is told so, not what their own record refuses.
+        let mut writes = vec![];
+        if held != came {
+            let seen = if held {
+                Value::Text(COMING[0].into())
+            } else {
+                Value::Null
+            };
+            // The reason of an absence noted before goes with it.
+            let mut fields = Record::from([("attendance".to_string(), seen)]);
+            for f in ["absence_reason", "absence_reason_id"] {
+                fields.insert(f.into(), Value::Null);
+            }
+            let (id, version) = (read::uuid(p, "id")?, read::int(p, manifest::VERSION)?);
+            writes.push(crate::series::update(
+                PARTICIPATIONS,
+                RecordId(id),
+                version,
+                fields,
+            ));
+        }
+        // Written even when it stays: of two attendances taken back at once, the second starts from the first's day.
+        let done_on = on.map_or(Value::Null, Value::Date);
+        let fields = Record::from([(done, done_on)]);
+        writes.push(bound_command(person, &step, fields)?);
+        self.run.writes(&self.records, ctx, writes).await?;
+        Ok(on)
+    }
+
+    /// The day of the latest bookable meeting `who` came to, for themselves or for a child they booked for, leaving
+    /// the row `but` out. Read as the module's principal: the staff taking one back may not see another school's.
+    async fn last_came(&self, who: Uuid, but: Uuid) -> PortResult<Option<NaiveDate>> {
+        let types = self.texts(&self.reader, TYPES).await?;
+        let size = self.page().await?;
+        let mut meetings = BTreeSet::new();
+        // Someone staff put on a meeting booked nothing: they are found by their own row.
+        for by in ["booked_by", "party_id"] {
+            for came in COMING {
+                let mut q = ListQuery::default()
+                    .filter(by, Op::Eq, Value::Uuid(who))
+                    .filter("attendance", Op::Eq, Value::Text(came.into()))
+                    .order("id", Dir::Asc)
+                    .limit(size);
+                for page in 0.. {
+                    q.offset = Some(page * size);
+                    let rows = self
+                        .records
+                        .list(&self.reader, PARTICIPATIONS, q.clone())
+                        .await?;
+                    for p in &rows {
+                        let holder = read::opt_uuid(p, "booked_by")?.unwrap_or(who);
+                        if holder == who && read::uuid(p, "id")? != but && !removed(p)? {
+                            meetings.insert(read::uuid(p, "occurrence_id")?);
+                        }
+                    }
+                    if rows.len() < size as usize {
+                        break;
+                    }
+                }
+            }
+        }
+        let mut last = None;
+        for m in meetings {
+            let m = self.records.get(&self.reader, ENTITY, RecordId(m)).await?;
+            let kind = read::opt_text(&m, "meeting_type")?.unwrap_or_default();
+            if types.contains(&kind) && self.check_live(&m).is_ok() {
+                last = last.max(Some(self.day(&m, read::time(&m, "starts_at")?).await?));
+            }
+        }
+        Ok(last)
+    }
+
+    /// The rows one read takes.
+    async fn page(&self) -> PortResult<u32> {
+        let n = settings::int(&self.settings, &self.reader, READ_MAX).await?;
+        Ok(u32::try_from(n).unwrap_or(u32::MAX).max(1))
+    }
+
+    /// The day `t` is on where `m` takes place.
+    async fn day(&self, m: &Record, t: DateTime<Utc>) -> PortResult<NaiveDate> {
+        let zone = match read::opt_text(m, "time_zone")? {
+            Some(z) => z,
+            None => settings::text(&self.settings, &self.reader, TENANT_ZONE).await?,
+        };
+        Ok(recurrence::local(t, recurrence::zone(&zone)?).date())
+    }
+
+    /// A cancelled meeting was attended by nobody.
+    fn check_live(&self, m: &Record) -> PortResult<()> {
+        if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
+            let state = read::text(m, &l.field)?;
+            if c.ignore_states.contains(&state) {
+                return Err(PortError::Refused(
+                    Reason::new("occurrence.not_open").with("status", state),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Where the pack's journeys record a meeting: the person's command that dates it (the only writer of a step's
+    /// date, ADR 032), their user field and the date field.
+    fn step(&self) -> PortResult<(Bound, String, String)> {
+        let mut found = BTreeSet::new();
+        for j in &self.manifest.onboarding.journeys {
+            let Some(b) = self.manifest.blueprint(&j.subject) else {
+                continue;
+            };
+            for s in j.steps.iter().filter(|s| s.kind == StepKind::Meeting) {
+                let mut writers = b.commands.iter();
+                if let Some((c, _)) =
+                    writers.find(|(_, c)| c.module_only && c.fields.contains(&s.done))
+                {
+                    found.insert((b.table.clone(), c.clone(), j.actor.clone(), s.done.clone()));
+                }
+            }
+        }
+        match (found.pop_first(), found.is_empty()) {
+            (Some((table, command, actor, done)), true) => {
+                Ok((Bound { table, command }, actor, done))
+            }
+            _ => Err(PortError::Internal(
+                "the journeys date the booked step by no command, or by several".into(),
+            )),
+        }
     }
 }
 

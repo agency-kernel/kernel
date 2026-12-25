@@ -30,10 +30,24 @@ struct W {
 
 impl W {
     async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
-        let b = Request::builder()
+        self.call_for(method, path, who, None, body).await
+    }
+    /// `call`, sent acting for `subject` (X-Acting-For) when one is given.
+    async fn call_for(
+        &self,
+        method: &str,
+        path: &str,
+        who: &str,
+        subject: Option<&str>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
+        let mut b = Request::builder()
             .method(method)
             .uri(path)
             .header("authorization", format!("Bearer {}", self.tok[who]));
+        if let Some(sub) = subject {
+            b = b.header("x-acting-for", self.id[sub].to_string());
+        }
         let req = match body {
             Some(j) => b
                 .header("content-type", "application/json")
@@ -130,13 +144,18 @@ async fn world() -> Option<W> {
     )
     .await;
     let mut id = BTreeMap::new();
-    for k in ["manager", "coord_a", "other", "gina", "gus"] {
+    for k in ["manager", "coord_a", "other", "gina", "gus", "kid"] {
         id.insert(k, Uuid::new_v4());
     }
     for k in ["gina", "gus"] {
         db.bootstrap_member(tenant, ActorId(id[k]), site_a, "parent", &[])
             .await;
     }
+    // gina is also the legal guardian of kid, so she may act for kid (X-Acting-For).
+    db.bootstrap_member(tenant, ActorId(id["kid"]), site_a, "learner", &[])
+        .await;
+    db.add_guardian(tenant, ActorId(id["gina"]), site_a, &[id["kid"]])
+        .await;
     db.bootstrap_member(tenant, ActorId(id["manager"]), net, "manager", &[])
         .await;
     db.bootstrap_member(
@@ -419,6 +438,30 @@ async fn a_step_is_done_in_order_by_whom_it_is_for() {
 }
 
 /// A step on a person the caller may not see answers exactly like one on an unknown id.
+/// Acting for her child is not acting as herself: a guardian's own acceptance is not hers to tick while she acts for
+/// the child, and the step stays to do.
+#[tokio::test]
+async fn a_guardian_acting_for_her_child_does_not_accept_her_own_rules() {
+    let Some(w) = world().await else { return };
+    let gina = w
+        .person(w.site_a, "guardian", json!({ "actor_id": w.id["gina"] }))
+        .await;
+    w.set(&gina, &[("info_meeting_on", "2026-10-01")]).await;
+    let code = |r: (StatusCode, J)| (r.0, r.1["code"].clone());
+    let refused = |c: &str| (StatusCode::CONFLICT, json!(c));
+    let path = format!("/v1/onboarding/{gina}/steps/rules");
+    assert_eq!(
+        code(w.call_for("POST", &path, "gina", Some("kid"), None).await),
+        refused("onboarding.subject_only"),
+        "gina accepts her own rules while acting for her child"
+    );
+    assert_eq!(
+        states(&w.dossier("manager", &gina).await.1)[1],
+        "rules:available",
+        "the step stays to do"
+    );
+}
+
 #[tokio::test]
 async fn a_hidden_person_takes_no_step() {
     let Some(w) = world().await else { return };

@@ -261,6 +261,7 @@ mod tests {
             to: Uuid::nil(),
             address: None,
             reply_to: None,
+            sender_name: None,
             channel: "in_app".into(),
             template: template.into(),
             variant: variant.into(),

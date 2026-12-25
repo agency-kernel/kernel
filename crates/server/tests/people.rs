@@ -3888,3 +3888,60 @@ async fn the_step_command_takes_the_persons_own_acceptance_alone() {
     let (_, after) = w.get(&w.manager, &mine).await;
     assert_eq!(after["rules_accepted_on"], json!("2026-10-02"), "{after}");
 }
+
+/// Review of kmod/onboarding-self-step (#124): the kernel binds the self edit to the row's own person (`by`, in
+/// `update_residual`), not only the pack's policies. A pack variant held in memory widens the tutors' self edit and
+/// self profile to every tutor of their site; a tutor still changes their own first name alone.
+#[tokio::test]
+async fn the_self_edit_stays_on_the_persons_own_row_under_a_wider_policy() {
+    use kernel_api::{PortError, Record, RecordId, Records, RequestCtx, Value};
+    let Some(w) = world().await else { return };
+    let (me, oli) = (Uuid::new_v4(), Uuid::new_v4());
+    for who in [me, oli] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, "tutor", &[])
+            .await;
+    }
+    let mine = w.linked(w.site_a, "Mia", "Self", "tutor", me).await;
+    let other = w.linked(w.site_a, "Oli", "Else", "tutor", oli).await;
+    let mut variant = manifest::tutoring().clone();
+    let bound = "resource has actor && resource.actor == principal && ";
+    for id in ["self-profile-tutor", "self-edit-tutor"] {
+        let at = variant.policies.find(&format!("@id(\"{id}\")")).unwrap();
+        let end = at + variant.policies[at..].find("};").unwrap();
+        let widened = variant.policies[at..end].replacen(bound, "", 1);
+        assert_ne!(
+            widened,
+            variant.policies[at..end],
+            "{id} binds the row's person"
+        );
+        variant.policies.replace_range(at..end, &widened);
+    }
+    let variant: &'static manifest::Manifest = Box::leak(Box::new(variant));
+    let k = w.db.kernel_on(w.s.clock.clone(), variant);
+    let as_me = RequestCtx::user(w.tenant, ActorId(me));
+    let rename = |id: &str| {
+        let (k, id, ctx) = (&k, RecordId(Uuid::parse_str(id).unwrap()), as_me);
+        let admin = &w.admin;
+        async move {
+            let cur = Records::get(k, admin, "individuals", id).await.unwrap();
+            let fields = Record::from([
+                ("version".to_string(), cur["version"].clone()),
+                ("first_name".to_string(), Value::Text("Renamed".into())),
+            ]);
+            Records::update(k, &ctx, "individuals", id, fields).await
+        }
+    };
+    let r = rename(&other).await;
+    assert!(
+        matches!(r, Err(PortError::Forbidden | PortError::NotFound)),
+        "a tutor renamed another tutor through the widened self edit: {r:?}"
+    );
+    let r = rename(&mine).await;
+    assert!(r.is_ok(), "the tutor's own rename under the variant: {r:?}");
+    let (_, j) = w.get(&w.manager, &other).await;
+    assert_eq!(
+        j["first_name"],
+        json!("Oli"),
+        "the other tutor's name stays"
+    );
+}

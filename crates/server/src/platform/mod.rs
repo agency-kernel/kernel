@@ -7,6 +7,7 @@
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
 mod audit;
 mod connections;
+mod overview;
 mod requests;
 mod support;
 mod tenants;
@@ -80,6 +81,7 @@ pub fn routes(state: Shared) -> Router<Shared> {
         )
         .route("/v1/platform/audit", get(audit::of_platform))
         .route("/v1/platform/connections", get(connections::list))
+        .route("/v1/platform/overview", get(overview::read))
         .route(
             "/v1/platform/values",
             get(values::list).patch(values::change),

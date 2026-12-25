@@ -93,6 +93,15 @@ mutations:
     fails_with: "a coordinator reviews a record that is not their own person's"
     needs: [db]
 
+  - id: onboarding-own-is-acting-as-themself
+    rule: kmod-onboarding-step-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        let own = ctx.actor == ctx.subject\n"
+    replace: "        let own = true\n"
+    run: cargo test -p server --all-features --test onboarding a_guardian_acting_for_her_child_does_not_accept_her_own_rules
+    fails_with: "gina accepts her own rules while acting for her child"
+    needs: [db]
+
   - id: onboarding-review-by-the-person
     rule: kmod-onboarding-step-1
     file: crates/mod-onboarding/src/lib.rs
@@ -136,3 +145,12 @@ mutations:
     replace: "        let _ = step_command(b, &s.done);\n"
     run: cargo test -p manifest --lib onboarding_refusals_at_load
     fails_with: "step validation: record_validated_on is written by no module-only command of individual"
+
+  # Review #121: a module claims no route on another module's entity.
+  - id: onboarding-route-claim-is-the-owners
+    rule: kmod-onboarding-dossier-2
+    file: crates/fitness/tests/modules.rs
+    search: "            && n != o\n"
+    replace: "            && false\n"
+    run: cargo test -p fitness --test modules a_route_claimed_for_another_modules_entity_is_reported
+    fails_with: "names module"

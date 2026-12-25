@@ -225,6 +225,17 @@ routes:
   - { method: GET, path: "/v1/bookings/open", action: view, entity: occurrence, kind: list }
   - { method: POST, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: write, preview: true }
   - { method: POST, path: "/v1/bookings/{id}/cancel", action: view, entity: occurrence, kind: write, preview: true }
+  # Staff confirm that someone came (or take it back): their attendance and the day of their onboarding step.
+  - method: POST
+    path: "/v1/bookings/{id}/attendance"
+    action: edit
+    entity: occurrence
+    kind: write
+    preview: true
+    probe_body: { party_id: "00000000-0000-7000-8000-000000000001", attended: true }
+    input:
+      - { name: party_id, type: ref, required: true }
+      - { name: attended, type: bool, required: true }
   - { method: GET, path: "/v1/periods", action: view, entity: period, kind: list }
   - method: POST
     path: "/v1/periods"
@@ -540,6 +551,7 @@ platform:
   - { method: POST, path: "/v1/platform/operator-requests/{id}/join", action: join, resource: Operators, kind: write }
   - { method: GET, path: "/v1/platform/audit", action: view, resource: Audit, kind: list }
   - { method: GET, path: "/v1/platform/connections", action: view, resource: Health, kind: list }
+  - { method: GET, path: "/v1/platform/overview", action: view, resource: Tenants, kind: detail }
   - { method: GET, path: "/v1/platform/values", action: view, resource: Values, kind: list }
   - { method: PATCH, path: "/v1/platform/values", action: edit, resource: Values, kind: write }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }

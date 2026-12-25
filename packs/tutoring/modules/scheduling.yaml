@@ -38,6 +38,7 @@ provides:
     - { method: GET, path: "/v1/bookings/open" }
     - { method: POST, path: "/v1/bookings/{id}" }
     - { method: POST, path: "/v1/bookings/{id}/cancel" }
+    - { method: POST, path: "/v1/bookings/{id}/attendance" }
     - { method: GET, path: "/v1/periods" }
     - { method: POST, path: "/v1/periods" }
     - { method: POST, path: "/v1/reports/{id}/sign" }
@@ -112,6 +113,10 @@ provides:
     - occurrence.participant_fixed
     - booking.already_booked
     - booking.full
+    - booking.not_bookable
+    - booking.attendance_day
+    - booking.no_person_record
+    - booking.several_person_records
     - occurrence.delivery_mode_mismatch
     - occurrence.meeting_type_not_meeting
     - report.already_signed

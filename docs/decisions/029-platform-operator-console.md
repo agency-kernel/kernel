@@ -114,6 +114,10 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      each connection's kind, provider, state, last coded failure and time of change, for the three operator roles. No
      setting, secret, author, message or recipient. A tenant whose database does not answer is listed as not reachable,
      after 2 s; a database silent twice in a row is not asked again for its other tenants.
+   - **Overview (25 Dec 2026).** `GET /v1/platform/overview` answers counts only: tenants active and suspended, support
+     grants live and waiting, operator requests waiting for a second admin. Each number needs the view action of its own
+     area, all of them or no answer. It names no tenant and no person. A tenant whose database does not answer still
+     counts as a tenant, and `unreachable` says how many the support numbers leave out.
 6. **Tenant config versions.** Each tenant has at most one draft of its config overlay. Publishing a draft writes one
    new version in one transaction, with a reason (typed, or generated when every change is low or medium risk:
    amendment of 23 Dec below), after the publish checks (range, ceiling, theme contrast, template

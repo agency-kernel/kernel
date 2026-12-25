@@ -114,8 +114,13 @@ const LIST: &str = concat!(
 const LIVE: &str = "SELECT reason FROM public.support_grants WHERE tenant_id = $1 AND id = $2 AND requested_by = $3 \
      AND starts_at <= now() AND ends_at > now() AND ended_at IS NULL";
 
-pub(super) fn static_sql() -> [&'static str; 6] {
-    [REQUEST, APPROVE, END, ONE, LIST, LIVE]
+/// How many of a tenant's grants run, and how many wait for a second operator: the states of `columns!`, counted.
+const COUNTS: &str = "SELECT count(*) FILTER (WHERE starts_at IS NOT NULL AND ends_at > now()), \
+     count(*) FILTER (WHERE starts_at IS NULL AND lapses_at > now()) \
+     FROM public.support_grants WHERE tenant_id = $1 AND ended_at IS NULL";
+
+pub(super) fn static_sql() -> [&'static str; 7] {
+    [REQUEST, APPROVE, END, ONE, LIST, LIVE, COUNTS]
 }
 
 /// A support grant, as the operators and the tenant's admins see it.
@@ -432,6 +437,16 @@ impl Kernel {
         out.sort_by_key(|g| std::cmp::Reverse((g.requested_at, g.id)));
         out.truncate(self.limits.list.max as usize);
         Ok(out)
+    }
+
+    /// How many of a tenant's grants are live, and how many wait.
+    pub(super) async fn support_counts(&self, tenant: TenantId) -> Result<(i64, i64), KernelError> {
+        let tx = self.begin_as_operator(tenant, false).await?;
+        let rows = tx.query(&built(COUNTS, tenant, vec![])).await?;
+        tx.commit().await?;
+        let none = || KernelError::Db("support grant counts".into());
+        let r = rows.first().ok_or_else(none)?;
+        Ok((r.try_get(0).db()?, r.try_get(1).db()?))
     }
 
     /// The grants of the caller's own tenant, for its tenant-wide admins.

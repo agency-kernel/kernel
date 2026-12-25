@@ -1389,3 +1389,174 @@ mutations:
     replace: "if false {"
     run: cargo test -p manifest --lib a_field_source_is_checked_at_load
     fails_with: "generated_by: group_id"
+
+  - id: booking-not-to-come
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if start > now || day.year()"
+    replace: "if day.year()"
+    run: cargo test -p server --all-features --test booking attendance_opens_the_next_step
+    fails_with: "a meeting to come is attended"
+    needs: [db]
+
+  - id: booking-this-year
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "day.year() != self.day(&m, now).await?.year()"
+    replace: "day.year() > self.day(&m, now).await?.year()"
+    run: cargo test -p server --all-features --test booking attendance_opens_the_next_step
+    fails_with: "last year's meeting is attended"
+    needs: [db]
+
+  - id: booking-undo-own-date
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !held && !came {"
+    replace: "if !held && !came && held {"
+    run: cargo test -p server --all-features --test booking attendance_opens_the_next_step
+    fails_with: "a date noted elsewhere is erased"
+    needs: [db]
+
+  - id: booking-gone-did-not-come
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "        if removed(p)? {\n            return Err(PortError::NotFound);"
+    replace: "        if removed(p)? && party.is_nil() {\n            return Err(PortError::NotFound);"
+    run: cargo test -p server --all-features --test booking attendance_opens_the_next_step
+    fails_with: "someone who gave their place back came"
+    needs: [db]
+
+  - id: booking-welcome-final
+    rule: book-5
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "related.occurrence.meeting_type == 'welcome'"
+    replace: "related.occurrence.meeting_type == 'none'"
+    run: cargo test -p server --all-features --test booking attendance_opens_the_next_step
+    fails_with: "a welcome meeting is undone"
+    needs: [db]
+
+  - id: booking-undo-other-day
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if d == day =>"
+    replace: "if d <= day =>"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "a date this meeting did not give is erased"
+    needs: [db]
+
+  - id: booking-undo-falls-back
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "self.last_came(who, read::uuid(p, \"id\")?).await?,"
+    replace: "None,"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "a brother's attendance is lost"
+    needs: [db]
+
+  - id: booking-undo-staff-added
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "for by in [\"booked_by\", \"party_id\"] {"
+    replace: "for by in [\"booked_by\"] {"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "a meeting staff put them on is lost"
+    needs: [db]
+
+  - id: booking-late-came
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "[&str; 2] = [\"present\", \"late\"]"
+    replace: "[&str; 2] = [\"present\", \"present\"]"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "someone late did not come"
+    needs: [db]
+
+  - id: booking-counted-only
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if types.contains(&kind) && self.check_live(&m).is_ok() {"
+    replace: "if !kind.is_empty() {"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "a meeting that does not count gives its day"
+    needs: [db]
+
+  - id: booking-cancelled-not-attended
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "        self.check_live(&m)?;\n"
+    replace: "        let _ = self.check_live(&m);\n"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "a cancelled meeting is attended"
+    needs: [db]
+
+  - id: booking-attendance-bookable
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !self.texts(ctx, TYPES).await?.contains(&kind) {"
+    replace: "if kind.is_empty() {"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "a class opens the next step"
+    needs: [db]
+
+  - id: booking-dates-who-booked
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "read::opt_uuid(p, \"booked_by\")?.unwrap_or(party)"
+    replace: "party"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "the day goes to the child, not to who booked"
+    needs: [db]
+
+  - id: booking-absence-corrected
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "[\"absence_reason\", \"absence_reason_id\"]"
+    replace: "[\"absence_reason_id\"]"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "an absence noted first cannot be corrected"
+    needs: [db]
+
+  - id: booking-one-record
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: ".limit(self.page().await?);"
+    replace: ".limit(1);"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "one of two records is dated"
+    needs: [db]
+
+  - id: booking-two-at-once
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "writes.push(bound_command(person, &step, fields)?);"
+    replace: "if on != crate::checks::opt_date(person, \"info_meeting_on\")? { writes.push(bound_command(person, &step, fields)?); }"
+    run: cargo test -p server --all-features --test booking an_attendance_taken_back_leaves_what_the_booker_came_to
+    fails_with: "two attendances taken back at once leave a day nobody gave"
+    needs: [db]
+
+  - id: booking-read-everywhere
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "Some(d) if d == day => self.last_came(who, read::uuid(p, \"id\")?).await?,"
+    replace: "Some(d) if d == day => Booking { reader: *ctx, records: &self.records, settings: &self.settings, clock: self.clock.clone(), manifest: self.manifest, blueprint: self.blueprint.clone(), run: self.run }.last_came(who, read::uuid(p, \"id\")?).await?,"
+    run: cargo test -p server --all-features --test booking an_attendance_taken_back_leaves_what_the_booker_came_to
+    fails_with: "a meeting at a school the staff do not see is lost"
+    needs: [db]
+
+  - id: booking-taken-off-not-counted
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "read::uuid(p, \"id\")? != but && !removed(p)? {"
+    replace: "read::uuid(p, \"id\")? != but {"
+    run: cargo test -p server --all-features --test booking an_attendance_taken_back_leaves_what_the_booker_came_to
+    fails_with: "a meeting they were taken off gives its day"
+    needs: [db]
+
+  - id: booking-not-their-booking
+    rule: book-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if holder == who && read::uuid(p"
+    replace: "if (holder == who || true) && read::uuid(p"
+    run: cargo test -p server --all-features --test booking an_attendance_taken_back_leaves_what_the_booker_came_to
+    fails_with: "a pupil is given the day of a meeting their parent booked"
+    needs: [db]

@@ -1,5 +1,5 @@
-//! A person books their own meeting (k-meeting-booking): the slots open to them, the last place and giving it back.
-//! Real database, real HTTP router, controlled clock.
+//! A person books their own meeting (k-meeting-booking): the slots open to them, the last place, giving it back, and the
+//! attendance that opens the next onboarding step. Real database, real HTTP router, controlled clock.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
@@ -721,6 +721,409 @@ async fn someone_taken_off_does_not_book_their_way_back() {
         w.open(&tok, None).await,
         [],
         "a place given back once undoes a later removal"
+    );
+    w.done().await;
+}
+
+/// Confirmed attendance dates the person's onboarding step, which opens the next one: this year's day, never one to
+/// come; for a welcome meeting it is final, by any route.
+#[tokio::test]
+async fn attendance_opens_the_next_step() {
+    let Some(w) = world().await else { return };
+    let staff = w.a.staff.clone();
+    let manager = w.member(&w.a, "manager").await.1;
+    for (kind, audience, role, person) in [
+        ("information", "tutors", "tutor", "tutor"),
+        ("welcome", "guardians", "parent", "guardian"),
+    ] {
+        w.clock(&w.a, "2027-01-04T10:00:00Z").await;
+        let (who, tok) = w.member(&w.a, role).await;
+        let m = w
+            .meeting(&w.a, kind, audience, "2027-01-08T16:00:00Z", json!({}))
+            .await;
+        assert_eq!(w.book(&tok, m).await.0, 200);
+        let confirm = |tok: String, attended: bool| {
+            let (w, path) = (&w, format!("{m}/attendance"));
+            async move {
+                let b = json!({ "party_id": who, "attended": attended });
+                w.call(&tok, None, "POST", &path, Some(b)).await
+            }
+        };
+        let early = confirm(staff.clone(), true).await;
+        assert_eq!(
+            code(&early),
+            (409, "booking.attendance_day"),
+            "a meeting to come is attended"
+        );
+        w.clock(&w.a, "2027-01-08T17:30:00Z").await;
+        let none = confirm(staff.clone(), true).await;
+        assert_eq!(code(&none), (409, "booking.no_person_record"));
+        let b = json!({ "site_id": w.a.site, "first_name": "Ada", "last_name": "Low", "kind": person, "actor_id": who });
+        let (st, p) = send(&w.s, "POST", "/v1/records/individual", &manager, Some(b)).await;
+        assert_eq!(st, 201, "{p}");
+        let path = format!("/v1/records/individual/{}", p["id"].as_str().unwrap());
+        let step = || async {
+            let r = w.ok(&w.a, "GET", &path, None).await;
+            (
+                r["info_meeting_on"].clone(),
+                r["onboarding_done"]["info_meeting"].clone(),
+            )
+        };
+        assert_eq!(step().await, (J::Null, json!(false)));
+        let own = confirm(tok.clone(), true).await;
+        assert!(
+            [403, 404].contains(&own.0),
+            "a booker confirms themselves: {own:?}"
+        );
+        let (st, j) = confirm(staff.clone(), true).await;
+        assert_eq!((st, &j["done_on"]), (200, &json!("2027-01-08")), "{j}");
+        assert_eq!(
+            step().await,
+            (json!("2027-01-08"), json!(true)),
+            "attendance leaves the next step locked"
+        );
+        let undo = confirm(staff.clone(), false).await;
+        if kind == "information" {
+            assert_eq!(
+                (undo.0, step().await),
+                (200, (J::Null, json!(false))),
+                "{undo:?}"
+            );
+            // Undone again, nothing is taken back: a date noted elsewhere stays, the same day included.
+            w.db.exec(&format!(
+                "UPDATE individuals SET info_meeting_on = '2027-01-08' WHERE actor_id = '{who}'"
+            ))
+            .await;
+            assert_eq!(confirm(staff.clone(), false).await.0, 200);
+            assert_eq!(
+                step().await.0,
+                json!("2027-01-08"),
+                "a date noted elsewhere is erased"
+            );
+            // Someone who gave their place back did not come.
+            let set = |s: &str| {
+                format!("UPDATE participations SET status = '{s}' WHERE occurrence_id = '{m}'")
+            };
+            w.db.exec(&set("removed")).await;
+            let gone = confirm(staff.clone(), true).await;
+            assert_eq!(
+                code(&gone),
+                (404, "record.not_found"),
+                "someone who gave their place back came"
+            );
+            w.db.exec(&set("active")).await;
+            // The year after, it is too late.
+            w.clock(&w.a, "2028-01-03T10:00:00Z").await;
+            let late = confirm(staff.clone(), true).await;
+            assert_eq!(
+                code(&late),
+                (409, "booking.attendance_day"),
+                "last year's meeting is attended"
+            );
+        } else {
+            assert_eq!(
+                code(&undo),
+                (409, "field.locked"),
+                "a welcome meeting is undone"
+            );
+            let path = format!("/v1/records/participation?f.occurrence_id={m}");
+            let row = w.ok(&w.a, "GET", &path, None).await["items"][0].clone();
+            let path = format!("/v1/records/participation/{}", row["id"].as_str().unwrap());
+            let set = json!({ "attendance": "absent_excused", "absence_reason": "illness", "version": row["version"] });
+            let r = send(&w.s, "PATCH", &path, &staff, Some(set)).await;
+            assert_eq!(
+                code(&r),
+                (409, "field.locked"),
+                "a welcome meeting is undone by a plain update"
+            );
+            assert_eq!(step().await.0, json!("2027-01-08"));
+        }
+    }
+    w.done().await;
+}
+
+/// Taking an attendance back takes its own day back only: the booker's other meetings, whoever they booked for and
+/// whether they booked them, keep giving theirs, and so does a date staff noted from elsewhere.
+#[tokio::test]
+async fn taking_one_attendance_back_keeps_the_other_days() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.clock(a, "2027-01-04T10:00:00Z").await;
+    let (who, tok) = w.member(a, "parent").await;
+    let mut children = vec![];
+    for _ in 0..2 {
+        children.push(w.member(a, "learner").await.0);
+    }
+    w.db.exec(&format!(
+        "UPDATE memberships SET children = '{}' WHERE actor_id = '{who}'",
+        json!(children)
+    ))
+    .await;
+    let of = async |kind: &str, day: &str| {
+        let start = format!("2027-01-{day}T16:00:00Z");
+        w.meeting(a, kind, "guardians", &start, json!({})).await
+    };
+    let welcome = of("welcome", "07").await;
+    let info = of("information", "08").await;
+    let added = of("information", "09").await;
+    let off = of("information", "10").await;
+    let host = w.people(a).await.0;
+    let class = w
+        .meeting(
+            a,
+            "collective",
+            "guardians",
+            "2027-01-08T16:00:00Z",
+            json!({ "organisers": [host] }),
+        )
+        .await;
+    assert_eq!(w.book(&tok, welcome).await.0, 200);
+    for c in &children {
+        let r = w
+            .call(&tok, Some(*c), "POST", &info.to_string(), None)
+            .await;
+        assert_eq!(r.0, 200, "{}", r.1);
+    }
+    // Staff put them on these themselves: nobody booked.
+    for m in [added, off, class] {
+        let b = json!({ "party_id": who, "role": "beneficiary" });
+        let path = format!("/v1/occurrences/{m}/participants");
+        w.ok(a, "POST", &path, Some(b)).await;
+    }
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    let path = format!("/v1/commands/occurrences/{off}/cancel");
+    w.ok(a, "POST", &path, Some(why)).await;
+    w.clock(a, "2027-01-11T10:00:00Z").await;
+    let manager = w.member(a, "manager").await.1;
+    let person = async || {
+        let b = json!({ "site_id": a.site, "first_name": "Ada", "last_name": "Low", "kind": "guardian",
+            "actor_id": who });
+        let (st, p) = send(&w.s, "POST", "/v1/records/individual", &manager, Some(b)).await;
+        assert_eq!(st, 201, "{p}");
+        id(&p["id"])
+    };
+    let mark = async |m: Uuid, party: Uuid, attended: bool| {
+        let b = json!({ "party_id": party, "attended": attended });
+        let path = format!("{m}/attendance");
+        let r = w.call(&a.staff, None, "POST", &path, Some(b)).await;
+        (r.0, r.1["done_on"].clone(), r.1["code"].clone())
+    };
+    let row = async |m: Uuid, party: Uuid, set: &str| {
+        w.db.exec(&format!(
+            "UPDATE participations SET {set} WHERE occurrence_id = '{m}' AND party_id = '{party}'"
+        ))
+        .await;
+    };
+    let day = |d: &str| (200, json!(d), J::Null);
+    let first = person().await;
+    assert_eq!(
+        mark(info, children[0], true).await,
+        day("2027-01-08"),
+        "the day goes to the child, not to who booked"
+    );
+    assert_eq!(mark(welcome, who, true).await, day("2027-01-07"));
+    // Someone first marked absent came after all: the reason goes.
+    row(
+        info,
+        children[1],
+        "attendance = 'absent_excused', absence_reason = 'illness'",
+    )
+    .await;
+    assert_eq!(
+        mark(info, children[1], true).await,
+        day("2027-01-08"),
+        "an absence noted first cannot be corrected"
+    );
+    // The other child came to the same meeting; then the welcome meeting is what is left.
+    assert_eq!(
+        mark(info, children[1], false).await,
+        day("2027-01-08"),
+        "a brother's attendance is lost"
+    );
+    assert_eq!(
+        mark(info, children[0], false).await,
+        day("2027-01-07"),
+        "an earlier meeting's day is lost"
+    );
+    // One staff put them on counts too, and coming late is coming.
+    for (how, lost) in [
+        ("present", "a meeting staff put them on is lost"),
+        ("late", "someone late did not come"),
+    ] {
+        row(added, who, &format!("attendance = '{how}'")).await;
+        assert_eq!(mark(info, children[0], true).await, day("2027-01-08"));
+        assert_eq!(
+            mark(info, children[0], false).await,
+            day("2027-01-09"),
+            "{lost}"
+        );
+    }
+    // Neither a cancelled meeting nor one people do not book dates anything, now or as what is left.
+    for m in [off, class] {
+        row(m, who, "attendance = 'present'").await;
+    }
+    assert_eq!(
+        mark(added, who, false).await,
+        day("2027-01-07"),
+        "a meeting that does not count gives its day"
+    );
+    assert_eq!(
+        mark(off, who, true).await,
+        (409, J::Null, json!("occurrence.not_open")),
+        "a cancelled meeting is attended"
+    );
+    assert_eq!(
+        mark(class, who, true).await,
+        (409, J::Null, json!("booking.not_bookable")),
+        "a class opens the next step"
+    );
+    // A date from elsewhere stays, whatever a plain update marked here.
+    w.db.exec(&format!(
+        "UPDATE individuals SET info_meeting_on = '2026-12-01' WHERE id = '{first}'"
+    ))
+    .await;
+    row(info, children[0], "attendance = 'present'").await;
+    assert_eq!(
+        mark(info, children[0], false).await,
+        day("2026-12-01"),
+        "a date this meeting did not give is erased"
+    );
+    // Two records of one person: nothing says which one to date.
+    person().await;
+    assert_eq!(
+        mark(info, children[0], true).await,
+        (409, J::Null, json!("booking.several_person_records")),
+        "one of two records is dated"
+    );
+    w.done().await;
+}
+
+/// What is left once an attendance is taken back: every meeting the booker came to, another school's included, but no
+/// one they were taken off and no one somebody else booked. Two taken back at once leave no day behind.
+#[tokio::test]
+async fn an_attendance_taken_back_leaves_what_the_booker_came_to() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (site, both) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(a.tenant, &[(site, Some(a.net))]).await;
+    for role in ["coordinator", "test_admin"] {
+        w.db.bootstrap_member(a.tenant, ActorId(both), a.net, role, &[a.site, site])
+            .await;
+    }
+    let there = Agency {
+        tenant: a.tenant,
+        net: a.net,
+        site,
+        staff: w.token(a, both),
+    };
+    let year = json!({ "org_unit_id": there.site, "kind": "school_year", "name": "2026-2027",
+        "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [] });
+    w.ok(&there, "POST", "/v1/periods", Some(year)).await;
+    let (who, tok) = w.member(a, "parent").await;
+    w.db.bootstrap_member(a.tenant, ActorId(who), there.site, "parent", &[])
+        .await;
+    let children = [
+        w.member(a, "learner").await.0,
+        w.member(a, "learner").await.0,
+    ];
+    w.db.exec(&format!(
+        "UPDATE memberships SET children = '{}' WHERE actor_id = '{who}'",
+        json!(children)
+    ))
+    .await;
+    // Staff of the first school alone.
+    let near = Uuid::new_v4();
+    w.db.bootstrap_member(a.tenant, ActorId(near), a.site, "coordinator", &[a.site])
+        .await;
+    let near = w.token(a, near);
+    let of = async |at: &Agency, day: &str| {
+        let start = format!("2027-01-{day}T16:00:00Z");
+        w.meeting(at, "information", "guardians", &start, json!({}))
+            .await
+    };
+    let info = of(a, "08").await;
+    let (elsewhere, off, extra) = (of(&there, "06").await, of(a, "09").await, of(a, "10").await);
+    for c in children {
+        let r = w.call(&tok, Some(c), "POST", &info.to_string(), None).await;
+        assert_eq!(r.0, 200, "{}", r.1);
+    }
+    for (m, party) in [(elsewhere, who), (off, who), (extra, children[0])] {
+        let b = json!({ "party_id": party, "role": "beneficiary" });
+        let path = format!("/v1/occurrences/{m}/participants");
+        w.ok(&there, "POST", &path, Some(b)).await;
+    }
+    w.clock(a, "2027-01-11T10:00:00Z").await;
+    let manager = Uuid::new_v4();
+    for role in ["coordinator", "manager"] {
+        w.db.bootstrap_member(a.tenant, ActorId(manager), a.net, role, &[a.net])
+            .await;
+    }
+    let manager = w.token(a, manager);
+    let person = async |kind: &str, of: Uuid| {
+        let b = json!({ "site_id": a.site, "first_name": "Ada", "last_name": "Low", "kind": kind, "actor_id": of });
+        let (st, p) = send(&w.s, "POST", "/v1/records/individual", &manager, Some(b)).await;
+        assert_eq!(st, 201, "{p}");
+    };
+    let mark = async |m: Uuid, party: Uuid, attended: bool| {
+        let b = json!({ "party_id": party, "attended": attended });
+        let path = format!("{m}/attendance");
+        let r = w.call(&near, None, "POST", &path, Some(b)).await;
+        (r.0, r.1["done_on"].clone())
+    };
+    let row = async |m: Uuid, party: Uuid, set: &str| {
+        w.db.exec(&format!(
+            "UPDATE participations SET {set} WHERE occurrence_id = '{m}' AND party_id = '{party}'"
+        ))
+        .await;
+    };
+    person("guardian", who).await;
+    let day = |d: &str| (200, json!(d));
+    row(off, who, "attendance = 'present', status = 'removed'").await;
+    assert_eq!(mark(info, children[0], true).await, day("2027-01-08"));
+    assert_eq!(
+        mark(info, children[0], false).await,
+        (200, J::Null),
+        "a meeting they were taken off gives its day"
+    );
+    row(elsewhere, who, "attendance = 'present'").await;
+    assert_eq!(mark(info, children[0], true).await, day("2027-01-08"));
+    assert_eq!(
+        mark(info, children[0], false).await,
+        day("2027-01-06"),
+        "a meeting at a school the staff do not see is lost"
+    );
+    row(elsewhere, who, "attendance = NULL").await;
+    for _ in 0..4 {
+        for c in children {
+            assert_eq!(mark(info, c, true).await, day("2027-01-08"));
+        }
+        let two = tokio::join!(
+            mark(info, children[0], false),
+            mark(info, children[1], false)
+        );
+        let came = w.db.scalar(&format!(
+            "SELECT count(*) FROM participations WHERE occurrence_id = '{info}' AND attendance IS NOT NULL"
+        ))
+        .await;
+        let dated =
+            w.db.scalar(&format!(
+                "SELECT count(info_meeting_on) FROM individuals WHERE actor_id = '{who}'"
+            ))
+            .await;
+        assert_eq!(
+            came.min(1),
+            dated,
+            "two attendances taken back at once leave a day nobody gave: {two:?}"
+        );
+    }
+    // A pupil with a record of their own: what their parent booked dates the parent.
+    person("learner", children[0]).await;
+    row(info, children[0], "attendance = 'present'").await;
+    assert_eq!(mark(extra, children[0], true).await, day("2027-01-10"));
+    assert_eq!(
+        mark(extra, children[0], false).await,
+        (200, J::Null),
+        "a pupil is given the day of a meeting their parent booked"
     );
     w.done().await;
 }

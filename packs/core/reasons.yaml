@@ -235,6 +235,10 @@ reasons:
   - { code: series.too_long, status: 409, params: [max] }
   - { code: booking.already_booked, status: 409 }
   - { code: booking.full, status: 409 }
+  - { code: booking.not_bookable, status: 409 }
+  - { code: booking.attendance_day, status: 409 }
+  - { code: booking.no_person_record, status: 409 }
+  - { code: booking.several_person_records, status: 409 }
   - { code: series.edit_past, status: 409, params: [earliest] }
   - { code: series.no_occurrence, status: 422 }
   - { code: series.frequency_unsupported, status: 422, params: [freq] }
@@ -306,6 +310,7 @@ reasons:
   - { code: messaging.opted_out, status: 409, params: [party, channel] }
   - { code: messaging.too_many_recipients, status: 409, params: [max] }
   - { code: messaging.recipient_not_allowed, status: 409, params: [party, channel] }
+  - { code: messaging.channel_unknown, status: 422, params: [at] }
   - { code: messaging.text_unknown, status: 422, params: [at] }
   - { code: messaging.text_empty, status: 422, params: [at] }
   - { code: messaging.text_too_long, status: 422, params: [at, max] }

@@ -258,6 +258,9 @@ impl Kernel {
         if d.ty == manifest::KeyType::MessageTexts {
             self.check_message_texts(&value)?;
         }
+        if d.ty == manifest::KeyType::MessageChannels {
+            self.check_message_channels(&value)?;
+        }
         let s = self.open(ctx, true).await?;
         let r = async {
             // The same access as the settings document's change: the Cedar `edit` decision, and a tenant value

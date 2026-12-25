@@ -52,6 +52,8 @@ indexes:
   # The sessions a person is on: asked on every read of sessions (`access` of occurrence, `participants`) and by the
   # overlap rule (`conflicts` of occurrence, its roster).
   - { name: part_party, columns: [tenant_id, party_id] }
+  # The other meetings of whoever booked: asked when an attendance is taken back.
+  - { name: part_booked_by, columns: [tenant_id, booked_by] }
 list:
   filter: [occurrence_id, party_id, role, attendance, site_id, status]
   sort: [role, attendance, party_label, occurrence_starts_at]
@@ -121,6 +123,9 @@ cascades:
   - { relation: sections, command: take_off, run: reopen_for_roster, run_as: session_roster }
   - { relation: sections, command: put_back, run: reopen_for_roster, run_as: session_roster }
   - { relation: scores, fields: [removed_at], run_as: session_roster }
+# Having come to a welcome meeting is final: it unlocked the person's next onboarding step (k-meeting-booking).
+locks:
+  - { fields: [attendance], when: "record.attendance in ['present', 'late'] && related.occurrence.meeting_type == 'welcome'" }
 # An absence carries its reason; a reason goes with an absence only (every writer).
 rules:
   - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null || record.absence_reason_id != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason, absence_reason_id] }

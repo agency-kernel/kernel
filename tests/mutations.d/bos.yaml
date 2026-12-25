@@ -19,6 +19,51 @@ mutations:
     replace: "            if false {"
     run: cargo test -p server --all-features --test screens every_screens_route_is_refused
     fails_with: "a role without the route's action is refused"
+  # A form keeps a field a command requires (requires_when): without it an agency hides a remote report's ratings and
+  # summary, and the tutor can no longer hand the section in.
+  - id: bos-overlay-command-fields-kept
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: "                .flat_map(|w| w.fields.iter().cloned()),"
+    replace: "                .flat_map(|w| w.fields.iter().cloned().take(0)),"
+    run: cargo test -p server --all-features --test screen_overlays a_field_a_command_requires_stays_in_its_form
+    fails_with: "a command's required field reads as required"
+    needs: [db]
+  # A form keeps a field a command requires under `requires` (vsc_report's hand-in needs hours and activities).
+  - id: bos-overlay-command-requires-kept
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: "        out.extend(c.requires.iter().cloned());"
+    replace: "        // requires not kept"
+    run: cargo test -p kernel --lib ui_overlays::narrow::tests::a_command_s_required_fields_are_kept
+    fails_with: "a command's requires is kept"
+  # The reader's built screen keeps a kept field in its form under a hide stored before the pack made it kept.
+  - id: bos-overlay-built-screen-keeps
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "                .map(kept_fields)"
+    replace: "                .map(required_fields)"
+    run: cargo test -p server --all-features --test screen_overlays a_stored_hide_of_a_kept_field_is_ignored_by_every_reader
+    fails_with: "built screen"
+    needs: [db]
+  # /live, which the apps apply, never hides a kept field from a form, so the apps keep it as the built screen does.
+  - id: bos-overlay-live-keeps
+    rule: ADR-030-11
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: ".retain(|f| !hidden.contains(&f.as_str()) && !(form && kept.contains(f)));"
+    replace: ".retain(|f| !hidden.contains(&f.as_str()));"
+    run: cargo test -p server --all-features --test screen_overlays a_stored_hide_of_a_kept_field_is_ignored_by_every_reader
+    fails_with: "live: a kept field is never hidden from a form"
+    needs: [db]
+  # The admin preview keeps a kept field in its form too.
+  - id: bos-overlay-preview-keeps
+    rule: ADR-030-5
+    file: crates/server/src/screens.rs
+    search: "        .map(kept_fields)"
+    replace: "        .map(kernel::ui_overlays::required_fields)"
+    run: cargo test -p server --all-features --test screen_overlays a_stored_hide_of_a_kept_field_is_ignored_by_every_reader
+    fails_with: "preview keeps it"
+    needs: [db]
   # The UI never widens access: an overlay's field order applied as the node's field list would show a field the
   # reader's page does not hold (an internal field Cedar hides from a tutor).
   - id: bos-narrow-never-adds-fields
@@ -173,6 +218,51 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/shell-help.test.ts
     fails_with: "records help: GET /v1/help"
+  # Forms (board F1): "Must they answer?" never says No, since a step of the pack may need the field.
+  - id: bos-forms-no-false-no
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "{f.required ? t('forms.must_yes') : t('forms.must_maybe')}"
+    replace: "{f.required ? t('forms.must_yes') : 'No'}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "never a false No"'
+    fails_with: "forms: no false No for a field a step may need"
+  # Forms: the question panel lives across saves, so words typed after a language press stay in that language.
+  - id: bos-forms-language-kept
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "          key={cur.name}"
+    replace: "          key={`${cur.name}.${o.version}`}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "each language"'
+    fails_with: "forms: words stay in the language they were typed in"
+  # Forms: each change is planned on the newest document answered, so a change made during a save is not refused.
+  - id: bos-forms-planned-in-turn
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "      const r = await saveDraft(token, tenant, latest.current, plan(latest.current.draft));"
+    replace: "      const r = await saveDraft(token, tenant, o, plan(o.draft));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "move pressed"'
+    fails_with: "forms: each change is planned on the newest answer"
+  # Forms: the field shows what was typed, else the saved words as last answered; Tab through it never deletes them.
+  - id: bos-forms-field-follows
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "  const text = typed[lang] ?? own ?? '';"
+    replace: "  const text = typed[lang] ?? '';"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "Tab through it"'
+    fails_with: "forms: the field shows the saved words"
+  # Forms: a refusal stays said while the changes behind it in the same round are saved.
+  - id: bos-forms-refusal-kept
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "      if (r.state === 'ok') (latest.current = r.data), setO(r.data);"
+    replace: "      if (r.state === 'ok') (latest.current = r.data), setError(''), setO(r.data);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "stays said"'
+    fails_with: "forms: a refusal stays said in its round"
   # Shared lists (bo-option-lists): every read names the agency the console shows (X-Tenant), so an operator who opened
   # an agency reads that agency's lists, never the lists of the agency their sign-in names.
   - id: bos-lists-tenant-header
