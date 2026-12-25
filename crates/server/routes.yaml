@@ -401,6 +401,9 @@ generic_api:
   # Measures (ADR 025): figures over the entity's records, computed under the caller's own view of them.
   - { method: GET, path: "/v1/metrics/{entity}", action: view, entity: "{entity}" }
   - { method: GET, path: "/v1/metrics/{entity}/{id}", action: view, entity: "{entity}" }
+  # Where a record is used as a value, or a field of an entity (k-value-usage): for who may edit it.
+  - { method: GET, path: "/v1/usage/{entity}", action: edit, entity: "{entity}" }
+  - { method: GET, path: "/v1/usage/{entity}/{id}", action: edit, entity: "{entity}" }
   # Saved views of an entity's list: the caller must see the entity's records; sharing needs an admin role.
   - { method: GET, path: "/v1/views/{entity}", action: view, entity: "{entity}" }
   - { method: POST, path: "/v1/views/{entity}", action: view, entity: "{entity}" }

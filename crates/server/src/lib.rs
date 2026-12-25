@@ -39,6 +39,7 @@ pub mod signup;
 #[cfg(feature = "testkit")]
 pub mod testapi;
 pub mod ui;
+pub mod usage;
 pub mod watch;
 pub mod web_signin;
 pub mod worker;
@@ -322,6 +323,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(signup::routes())
         .merge(memberships::routes())
         .merge(ui::routes())
+        .merge(usage::routes())
         .merge(ui::native_routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());

@@ -1113,6 +1113,57 @@ pub(crate) fn related_parties(
     )))
 }
 
+/// What [`count_holding`] looks for in a column.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Holds {
+    /// This reference, as the value or in a list of references.
+    Ref(Uuid),
+    /// Any value.
+    Any,
+}
+
+/// The rows of `t` under `access` whose column `field` holds something (k-value-usage).
+pub(crate) fn count_holding(
+    t: &Table,
+    tenant: TenantId,
+    field: &str,
+    what: Holds,
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    let col = t
+        .column(field)
+        .ok_or_else(|| KernelError::Config(format!("{}: no column {field}", t.name)))?;
+    let mut b = Binder::new(tenant);
+    let cond = match what {
+        Holds::Any => format!("{} IS NOT NULL", col.name),
+        Holds::Ref(id) if col.ty == crate::catalog::SqlType::Jsonb => {
+            let v = b.bind(Param::TextArray(vec![id.to_string()]));
+            format!("jsonb_exists_any({}, {v})", col.name)
+        }
+        Holds::Ref(id) => format!("{} = {}", col.name, b.bind(Param::Uuid(id))),
+    };
+    let w = where_clause(t, &mut b, vec![cond], access)?;
+    Ok(b.finish(format!("SELECT count(*) FROM {} {w}", t.name)))
+}
+
+/// The tenant's saved views (`views`: their table), of one entity's list or all, that name `what`: a field, or a
+/// record's id. Each name and value of a definition is one JSON string, so the quotes keep a part from matching.
+pub(crate) fn count_views_naming(
+    views: &Table,
+    tenant: TenantId,
+    entity: Option<&str>,
+    what: &str,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let named = b.bind(Param::Text(format!("\"{what}\"")));
+    let mut extra = vec![format!("strpos(definition::text, {named}) > 0")];
+    if let Some(e) = entity {
+        extra.push(format!("entity = {}", b.bind(Param::Text(e.into()))));
+    }
+    let w = where_clause(views, &mut b, extra, &Residual::Always)?;
+    Ok(b.finish(format!("SELECT count(*) FROM {} {w}", views.name)))
+}
+
 /// `ids_matching` narrowed to the rows whose columns fit every condition of a field's source (ADR 035): a scalar
 /// column holds one of the values, a json list at least one of them. No value: no row. An unknown column fails closed.
 pub(crate) fn ids_fitting(

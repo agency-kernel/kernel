@@ -226,6 +226,34 @@ mutations:
     run: cargo test -p server --all-features --test field_sources a_parent_changed_under_a_kept_choice
     fails_with: "names the parent that no longer fits"
     needs: [db]
+  # Anyone but the value's editor gets "not found", as for a value that does not exist.
+  - id: usage-editor-only
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: '            for action in ["view", "edit"] {'
+    replace: '            for action in ["view"] {'
+    run: cargo test -p server --all-features --test option_lists a_value_and_a_field
+    fails_with: "parent: .*fields"
+    needs: [db]
+
+  - id: usage-counts-visible
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: '        let view = self.residual(s, ctx, t, "view")?;'
+    replace: "        let view = Residual::Always;"
+    run: cargo test -p server --all-features --test option_lists a_count_tells_only
+    fails_with: "a person of another site"
+    needs: [db]
+
+  - id: usage-hidden-field
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: "        if t.internal.contains(&field) && !self.internal_everywhere(s, ctx, t)? {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test option_lists a_count_tells_only
+    fails_with: "a field hidden from the caller"
+    needs: [db]
+
   - id: usage-value-in-condition
     rule: S64
     file: crates/manifest/src/usage.rs
