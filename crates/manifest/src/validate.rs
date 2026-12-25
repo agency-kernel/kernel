@@ -2679,9 +2679,10 @@ fn lookups(
 /// states the record has.
 fn shared(b: &Blueprint, k: &crate::model::LookupDecl, x: &Blueprint) -> Result<(), String> {
     let Some(by) = &k.shared_by else {
-        return match k.states.is_empty() {
-            true => Ok(()),
-            false => Err("states goes with shared_by".into()),
+        return match (k.states.is_empty(), k.where_in.is_empty()) {
+            (true, true) => Ok(()),
+            (false, _) => Err("states goes with shared_by".into()),
+            _ => Err("where goes with shared_by".into()),
         };
     };
     if k.field.is_none() || k.shown_to.is_empty() {
@@ -2697,6 +2698,18 @@ fn shared(b: &Blueprint, k: &crate::model::LookupDecl, x: &Blueprint) -> Result<
     let has = |s: &String| b.lifecycle.as_ref().is_some_and(|l| l.has_state(s));
     if k.states.is_empty() || !k.states.iter().all(has) {
         return Err(format!("states: one state of {} or more", b.entity));
+    }
+    for (f, listed) in &k.where_in {
+        let one_of = x
+            .field(f)
+            .filter(|fd| !fd.rules.multiple && !crate::form_rules::internal(x, f));
+        let known = |v: &String| one_of.is_some_and(|fd| fd.rules.options.contains(v));
+        if listed.is_empty() || !listed.iter().all(known) {
+            return Err(format!(
+                "where {f}: one option or more of a visible field of {}",
+                x.entity
+            ));
+        }
     }
     Ok(())
 }

@@ -32,6 +32,7 @@ use crate::{Kernel, KernelError, db, query, text_of};
 pub(crate) mod codes;
 mod ends;
 pub(crate) use ends::ends_at_unchanged;
+mod children;
 mod signup;
 
 pub(crate) use codes::CODE_TEMPLATE;

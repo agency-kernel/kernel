@@ -203,6 +203,10 @@ pub struct LookupDecl {
     /// The lifecycle states of this record in which a shared field shows (with `shared_by` only).
     #[serde(default)]
     pub states: Vec<String>,
+    /// Which rows of the target may share it, by fields with declared options (with `shared_by` only): a person with
+    /// several records shares through the one meant.
+    #[serde(default, rename = "where")]
+    pub where_in: BTreeMap<String, Vec<String>>,
     pub label: String,
 }
 

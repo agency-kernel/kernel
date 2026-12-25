@@ -196,6 +196,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.booking.slots_max
+  # What a change of a tutor's commitment dates (`POST /v1/people/{id}/engagement`) does to their series: nothing, nothing
+  # until staff confirm what they are shown, or all of it at once.
+  - key: series.follow_engagement
+    owner: mod-occurrences
+    type: text
+    default: propose
+    allowed: ["off", propose, apply]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.series.follow_engagement
   # Occurrence kinds that are groups with children (a joint session): a series edit that changes the slot of one
   # moves it by the module's bound move command, so its children follow with their own guards and messages.
   - key: series.group_kinds
@@ -480,6 +490,44 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.rating.hours
+  - key: video.chat.enabled
+    owner: mod-occurrences
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.chat.enabled
+  - key: video.chat.max_chars
+    owner: mod-occurrences
+    type: int
+    default: 1000
+    min: 1
+    max: 4000
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.chat.max_chars
+  - key: video.chat.keep_days
+    owner: mod-occurrences
+    type: int
+    default: 30
+    min: 1
+    max: 365
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.chat.keep_days
+  # H11: the most messages one chat read returns (the newest, in sending order). At most the list cap
+  # (kernel.list_limit_max, 500), which bounds every read.
+  - key: video.chat.read_max
+    owner: mod-occurrences
+    type: int
+    default: 500
+    min: 1
+    max: 500
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.video.chat.read_max
   - key: api.page_size_max
     owner: server
     type: int
@@ -854,6 +902,18 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.identity.terms_url
+
+  # A guardian adds their own child (f-guardian-child, kernel `identity::children`): the role the child's membership
+  # gets, a role of access.role_order below every guardian role (checked at load). Empty: guardians add no children.
+  # Pack only: the check runs while the kernel is built, and the kernel writes that membership past the record
+  # rules, so no platform value may change it on a running server (as support.role).
+  - key: identity.child_role
+    owner: kernel
+    type: text
+    default: ""
+    scopes: [pack]
+    consumers: [kernel]
+    label: config.identity.child_role
   - key: identity.jwks_max_bytes
     owner: server
     type: int

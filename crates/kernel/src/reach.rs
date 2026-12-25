@@ -80,7 +80,7 @@ fn beyond() -> KernelError {
 
 impl Kernel {
     /// The rank of `role` in `access.role_order`, if the order lists it.
-    fn role_rank(&self, role: &str) -> Result<Option<usize>, KernelError> {
+    pub(crate) fn role_rank(&self, role: &str) -> Result<Option<usize>, KernelError> {
         let order = self.base_setting(ROLE_ORDER.0)?;
         Ok(order
             .as_array()

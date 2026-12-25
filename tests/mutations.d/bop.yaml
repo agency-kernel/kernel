@@ -631,8 +631,8 @@ mutations:
   - id: bop-support-role-is-the-packs
     rule: ADR-029-3
     file: packs/core/config-registry.yaml
-    search: "default: \"\"\n    scopes: [pack]"
-    replace: "default: \"\"\n    scopes: [platform, pack]"
+    search: "  - key: support.role\n    owner: kernel\n    type: text\n    default: \"\"\n    scopes: [pack]"
+    replace: "  - key: support.role\n    owner: kernel\n    type: text\n    default: \"\"\n    scopes: [platform, pack]"
     run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_role_that_does_more_than_read_stops_start_up
     fails_with: "THE PLATFORM NAMED the support role"
     needs: [db]

@@ -4,6 +4,7 @@ import { readSelection, signOut, takeToken } from '@s4/runtime/host';
 import { LangContext, pickLanguage, SAVED_LANGUAGE, strings, useLang } from './i18n';
 import { LanguageChoice, Nav, OperatorBanner, Tabs } from './nav';
 import { NotConnected } from './pages/state';
+import { PlatformHome, type Overview } from './pages/platform-home';
 import { SettingsPage, type Explain } from './pages/settings';
 import { MessagesPage, type MessagesConfig } from './pages/messages';
 import { PublishPage, type Versions } from './pages/publish';
@@ -163,8 +164,18 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'operators') return <Support list={list} />;
   if (page === 'values') return <Limits />;
   if (page === 'health') return <PlatformConnections />;
+  if (page === 'overview') return <PlatformOverview />;
   if (page === 'grants') return <AgencySupport tenant={tenant} />;
   return <NotConnected t={t} endpoint={endpoint} />;
+}
+
+function PlatformOverview() {
+  const { t, locale } = useLang();
+  // the platform team's own numbers and log: no agency, so no X-Tenant; Try again reads the numbers again
+  const [again, setAgain] = useState(0);
+  const v = useResource<Overview>('overview', token, '', locale, true, again);
+  const log = useResource<AuditPage>('audit', token, '', locale, true, again);
+  return <PlatformHome v={v} log={log} t={t} locale={locale} again={() => setAgain((n) => n + 1)} />;
 }
 
 function Limits() {

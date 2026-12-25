@@ -1,0 +1,22 @@
+# One message in a session's call chat (row k-call-chat-files, part 1: text only). Written by the scheduling module's
+# flow principal when a person in the call sends it, never changed. A record of its own, like the room: no person
+# reads it directly (policies.d/call_message.cedar); the module's chat route decides who reads.
+format: blueprint/1
+entity: call_message
+table: call_messages
+label: entity.call_message
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.call_message.occurrence, ref: occurrence }
+  - { name: author_id, type: uuid, label: field.call_message.author }
+  # The platform's most (video.chat.max_chars caps it lower).
+  - { name: body, type: text, label: field.call_message.body, rules: { max_len: 4000 } }
+  - { name: sent_at, type: timestamp, label: field.call_message.sent_at }
+indexes:
+  - { name: call_messages_by_session, columns: [tenant_id, occurrence_id, sent_at] }
+create:
+  fields: [occurrence_id, author_id, body, sent_at]
+access:
+  entity_type: CallMessage
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

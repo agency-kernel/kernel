@@ -615,6 +615,24 @@ mutations:
     run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
     fails_with: "a create reads nothing for an on_set rule whose fields it leaves empty"
 
+  - id: kid-child-role-declared
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "            return Err(bad(format!(\"{role} is no role of access.role_order\")));"
+    replace: "            return Ok(());"
+    run: cargo test -p kernel --all-features --lib tests::child_role::a_child_role_a_guardian_could_not_hand_out_does_not_load
+    fails_with: "a child role that is a role the order does not list loads"
+    needs: [db]
+
+  - id: kid-child-role-below-guardian
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "            if !self.role_rank(g)?.is_some_and(|gr| rank < gr) {"
+    replace: "            if !self.role_rank(g)?.is_some_and(|gr| rank <= gr + 9) {"
+    run: cargo test -p kernel --all-features --lib tests::child_role::a_child_role_a_guardian_could_not_hand_out_does_not_load
+    fails_with: "a child role that is the guardian role itself loads"
+    needs: [db]
+
   - id: kid-create-rule-reads-decide
     rule: kid-1
     file: crates/kernel/src/masks.rs
@@ -630,4 +648,13 @@ mutations:
     replace: "    t.record_rules.iter().filter(|r| r.on_set.is_empty()).map(|r| r.require.as_str()).collect()\n"
     run: cargo test -p kernel --all-features --lib a_create_checks_the_related_reads_of_every_rule
     fails_with: "a create checks the related reads of a rule whose on_set it leaves empty"
+    needs: [db]
+
+  - id: kid-child-role-pack-only
+    rule: kid-1
+    file: packs/core/config-registry.yaml
+    search: "  - key: identity.child_role\n    owner: kernel\n    type: text\n    default: \"\"\n    scopes: [pack]\n"
+    replace: "  - key: identity.child_role\n    owner: kernel\n    type: text\n    default: \"\"\n    scopes: [platform, pack]\n"
+    run: cargo test -p kernel --all-features --lib tests::child_role::the_platform_may_not_name_the_child_role
+    fails_with: "the platform named the child role"
     needs: [db]

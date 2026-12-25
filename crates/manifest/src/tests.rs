@@ -3705,6 +3705,137 @@ fn onboarding_journeys_load() {
     assert!(e.to_string().contains("format onboarding/9"), "{e}");
 }
 
+/// The hand-in checks (#120) load when they name journeys with an acceptance or a review, the subject's fields with
+/// their types, a slot entity of the window shape with an offered option and a current state, and (if any) two
+/// declared int settings; anything else is refused at load.
+#[test]
+fn onboarding_hand_in_checks_load() {
+    const O: &str = "packs/tutoring/onboarding.yaml";
+    const H: &str = "hand_in:\n  journeys: [remote_tutor, in_person_tutor]\n  wanted: pupils_wanted\n  programmes: programme_ids\n  modes: { field: modes, remote: remote, in_person: in_person }\n  slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }\n  in_person_hours: { start: occurrence.related_read_max, end: series.max_occurrences }\njourneys:\n";
+    let with = |from: &str, to: &str| {
+        assert!(H.contains(from), "{from} is not in the block");
+        tutoring_edited(&[(O, "journeys:\n", H.replace(from, to).as_str())], &[])
+    };
+    let m = with("", "").expect("the hand-in checks load");
+    let h = m.onboarding.hand_in.as_ref().expect("declared");
+    assert_eq!(h.journeys, ["remote_tutor", "in_person_tutor"]);
+    assert_eq!(
+        (
+            h.slots.entity.as_str(),
+            h.slots.offered.as_str(),
+            h.in_person_hours.as_ref().map(|x| x.end.as_str())
+        ),
+        ("availability", "available", Some("series.max_occurrences"))
+    );
+    let bare = with(
+        "  in_person_hours: { start: occurrence.related_read_max, end: series.max_occurrences }\n",
+        "",
+    )
+    .expect("the hours are optional");
+    assert_eq!(
+        bare.onboarding.hand_in.map(|h| h.in_person_hours),
+        Some(None)
+    );
+    let cases: &[((&str, &str), &str)] = &[
+        (
+            ("[remote_tutor, in_person_tutor]", "[remote_tutor, nope]"),
+            "the profile checks: journey nope is not declared",
+        ),
+        (
+            ("[remote_tutor, in_person_tutor]", "[]"),
+            "the profile checks: it names no journey",
+        ),
+        (
+            ("wanted: pupils_wanted", "wanted: first_name"),
+            "individual has no Int field first_name",
+        ),
+        (
+            ("programmes: programme_ids", "programmes: programme_id"),
+            "individual has no Json field programme_id",
+        ),
+        (
+            ("field: modes", "field: kind"),
+            "individual has no Json field kind",
+        ),
+        (
+            ("entity: availability", "entity: classroom"),
+            "classroom has no Uuid field party_id",
+        ),
+        (
+            ("remote: remote", "remote: remot"),
+            "remot is no option of individual.modes",
+        ),
+        (
+            ("in_person: in_person", "in_person: onsite"),
+            "onsite is no option of individual.modes",
+        ),
+        (
+            ("in_person: in_person", "in_person: remote"),
+            "both modes are remote",
+        ),
+        (
+            ("programme: programme_id", "programme: note"),
+            "availability has no Uuid field note",
+        ),
+        (
+            ("owner: party_id", "owner: weekday"),
+            "availability has no Uuid field weekday",
+        ),
+        (
+            (
+                "entity: availability, owner: party_id",
+                "entity: series, owner: provider_id",
+            ),
+            "series has no Text field kind",
+        ),
+        (
+            (
+                "start: occurrence.related_read_max",
+                "start: tenant.time_zone",
+            ),
+            "tenant.time_zone is no declared int setting",
+        ),
+        (
+            ("offered: available", "offered: busy"),
+            "busy is no option of availability.kind",
+        ),
+        (
+            ("current: active", "current: live"),
+            "live is no state of availability",
+        ),
+        (
+            ("end: series.max_occurrences", "end: nope.key"),
+            "nope.key is no declared int setting",
+        ),
+    ];
+    for (edit, want) in cases {
+        let e = with(edit.0, edit.1).expect_err(want);
+        assert!(e.to_string().contains(want), "{e} does not mention {want}");
+    }
+    // Refused by the journey's own checks first in YAML, so changed on the loaded manifest.
+    let h = m.onboarding.hand_in.clone().expect("declared");
+    let journey = |id: &str, m: &crate::Manifest| -> usize {
+        m.onboarding
+            .journeys
+            .iter()
+            .position(|j| j.id == id)
+            .expect(id)
+    };
+    let mut cut = m.clone();
+    let i = journey("remote_tutor", &cut);
+    cut.onboarding.journeys[i].steps.truncate(1);
+    let e = crate::onboarding::hand_in(&cut, &h).expect_err("a journey with only its meeting");
+    assert_eq!(
+        e, "journey remote_tutor has no acceptance or review to check at",
+        "a journey with only its meeting"
+    );
+    let mut two = m.clone();
+    let i = journey("in_person_tutor", &two);
+    two.onboarding.journeys[i].subject = "learner".into();
+    let e = crate::onboarding::hand_in(&two, &h).expect_err("two subjects");
+    assert_eq!(e, "its journeys have more than one subject", "two subjects");
+}
+
 /// Onboarding journeys (ADR 032): each declaration error is refused at load, naming what is wrong.
 #[test]
 fn onboarding_refusals_at_load() {
@@ -7231,7 +7362,7 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     // `shared_by`: a field its person alone shares, with people the record names, in states the record has.
     const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
     const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SHARED: &str = "field: phone, shared_by: share_phone, states: [active], shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }],";
+    const SHARED: &str = "field: phone, shared_by: share_phone, states: [active], shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }], where: { kind: [tutor] },";
     for (what, with, needle) in [
         (
             "a shared field shown to nobody named",
@@ -7262,6 +7393,16 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "states without a share",
             "field: first_name, states: [active],",
             "states goes with shared_by",
+        ),
+        (
+            "rows chosen without a share",
+            "field: first_name, where: { kind: [tutor] },",
+            "where goes with shared_by",
+        ),
+        (
+            "rows chosen by a field without options",
+            "field: phone, shared_by: share_phone, states: [active], shown_to: [{ field: beneficiary_id, role: learner }], where: { last_name: [Doe] },",
+            "where last_name: one option or more of a visible field of individual",
         ),
     ] {
         refused_as(what, PAIR, SHARED, with, needle);

@@ -2,6 +2,9 @@
 //! one pair on to a later last day; `POST /v1/pairs/extend` does it for several, each on its own, and answers one outcome
 //! per pair in the order sent. Both answer the sessions added and the dates left out because their slot is taken, and
 //! both preview (`?dry_run=true`).
+//!
+//! `POST /v1/people/{id}/engagement` sets a tutor's commitment dates, and their series follow (k-series-follow-engagement,
+//! `mod_occurrences::engagement`).
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
@@ -9,6 +12,7 @@ use axum::http::HeaderMap;
 use axum::routing::post;
 use axum::{Json, Router};
 use kernel_api::{NaiveDate, Reason, Uuid};
+use mod_occurrences::engagement::Dates;
 use mod_occurrences::pairs::Extended;
 use serde::Deserialize;
 use serde_json::{Value as J, json};
@@ -21,6 +25,7 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/pairs/{id}/extend", post(extend))
         .route("/v1/pairs/extend", post(extend_all))
+        .route("/v1/people/{id}/engagement", post(engagement))
 }
 
 #[derive(Deserialize)]
@@ -96,4 +101,48 @@ async fn extend_all(
         })
         .collect();
     Ok(Json(previewed(run, json!({ "results": results }))))
+}
+
+/// The dates are all sent, `null` for none: a missing one is refused, never read as "no date".
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Engagement {
+    #[serde(deserialize_with = "Option::deserialize")]
+    starts_on: Option<NaiveDate>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    months: Option<u32>,
+    /// An end agreed with the person: it wins over the months.
+    #[serde(deserialize_with = "Option::deserialize")]
+    agreed_end_on: Option<NaiveDate>,
+    /// Applies what an agency that wants a confirmation was shown.
+    #[serde(default)]
+    confirm: bool,
+    /// How many cancellations were shown; refused when that is no longer what would happen.
+    cancelled: Option<usize>,
+}
+
+async fn engagement(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<Engagement>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = run_of(&p)?;
+    let dates = Dates {
+        starts_on: b.starts_on,
+        months: b.months,
+        agreed_end_on: b.agreed_end_on,
+        confirm: b.confirm,
+        cancelled: b.cancelled,
+    };
+    let planner = s.planner()?.with_run(run);
+    let f = planner.set_engagement(&c, id(&i)?, dates).await?;
+    let mut j = extended(&f.extended);
+    j["ends_on"] = json!(f.ends_on);
+    j["applied"] = json!(f.applied);
+    j["cancelled"] = f.cancelled.iter().map(occ_json).collect();
+    Ok(Json(previewed(run, j)))
 }

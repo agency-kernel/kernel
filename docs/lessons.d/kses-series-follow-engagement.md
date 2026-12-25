@@ -1,0 +1,10 @@
+# Findings: kses/series-follow-engagement (k-series-follow-engagement: series follow a tutor's commitment)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| foll-1 | Running every series on to a tutor's new end would extend those that end earlier for their own reason | A series follows the commitment only while it ends with it; past the new end it stops, and only sessions still to come are cancelled | `series_follow_the_commitment_both_ways`, `a_series_with_its_own_end_keeps_it`, `ended_pairs_stay_and_open_series_stop`; mutations `follow-cuts`, `follow-keeps-past`, `follow-own-end`, `follow-ended-pair-left`, `follow-open-series-stops` | - | enforced |
+| foll-2 | A cancelled session keeps its date in the series, so a commitment cut then extended again left holes; counted in the series' maximum, it kept the dates from coming back at all | A session cancelled by the cut gives its date back first, and its place in the maximum | `series_follow_the_commitment_both_ways`, `a_cut_commitment_can_be_restored`; mutation `follow-gives-date-back`, `follow-cut-restored`, `follow-cut-restored-split`, `follow-cut-restored-series` | - | enforced |
+| foll-3 | Once the new dates are stored, which series had followed the old ones can no longer be told | A change that waits for staff stores nothing, not even the dates, until they confirm | `a_change_waits_for_staff_where_the_agency_says_so`, `a_change_is_refused_before_anything_is_told`; mutations `follow-proposal-writes-nothing`, `follow-off`, `follow-refused-first`, `follow-confirms-what-was-shown` | - | enforced |
+| foll-4 | The end was worked out again from the start and the months, so an end agreed with the person was ignored and sessions inside it cancelled | A value the record computes is read from the record, before and after the change, never worked out a second time | `an_agreed_end_wins_over_the_months`, `a_date_left_out_is_refused`; mutations `follow-agreed-end`, `follow-agreed-end-before`, `follow-dates-all-sent` | - | enforced |

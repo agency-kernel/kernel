@@ -605,7 +605,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
             let s = self.get(ctx, id).await?;
             let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
             let have = occ.iter().filter_map(|o| o.original_start).collect();
-            let used = self.lineage_count(ctx, &s).await? + occ.len();
+            let used = self.lineage_count(ctx, &s).await? + planned(&occ);
             let writes = with_roster(&s, self.fresh(ctx, &s, &have, used).await?);
             if writes.is_empty() {
                 return Ok(vec![]);
@@ -626,9 +626,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let mut next = s.split_from;
         while let Some(id) = next.filter(|id| seen.insert(*id)) {
             let a = self.get(ctx, RecordId(id)).await?;
-            n += of_series(&self.records, &self.settings, ctx, a.id.0)
-                .await?
-                .len();
+            n += planned(&of_series(&self.records, &self.settings, ctx, a.id.0).await?);
             next = a.split_from;
         }
         Ok(n)
@@ -816,7 +814,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
             let s = self.get(ctx, id).await?;
             let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
             let have = occ.iter().filter_map(|o| o.original_start).collect();
-            let used = self.lineage_count(ctx, &s).await? + occ.len();
+            let used = self.lineage_count(ctx, &s).await? + planned(&occ);
             let next = Series {
                 until_on: Some(until_on),
                 ..s.clone()
@@ -907,6 +905,21 @@ impl<R: Records, S: Settings> Planner<R, S> {
             id,
             command: self.move_one.command.clone(),
             inputs,
+            fields: Record::new(),
+        }
+    }
+
+    /// The bound cancel command on one session, its reason the tutor's commitment.
+    pub(crate) fn void(&self, id: RecordId) -> Write {
+        let text = |v: &str| Value::Text(v.to_string());
+        Write::Command {
+            entity: self.void_one.table.clone(),
+            id,
+            command: self.void_one.command.clone(),
+            inputs: Record::from([
+                ("reason".to_string(), text("other")),
+                ("detail".to_string(), text("commitment_ended")),
+            ]),
             fields: Record::new(),
         }
     }
@@ -1208,7 +1221,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 };
                 let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
                 let (moves, have) = rekey(&occ, None, s.id.0, &groups)?;
-                let used = self.lineage_count(ctx, &s).await? + occ.len();
+                let used = self.lineage_count(ctx, &s).await? + planned(&occ);
                 let mut r = Record::from([
                     ("starts_at".to_string(), Value::Time(new.starts_at)),
                     (
@@ -1405,6 +1418,12 @@ fn without_follow_ups(e: PortError, records: &BTreeMap<usize, Uuid>) -> PortErro
         Some(r) => PortError::Invalid(r),
         None => PortError::Internal("a refusal vanished".into()),
     }
+}
+
+/// How many of a series' sessions count against its maximum: those that hold a date of it. One cancelled because the
+/// commitment ended gave its date back, and is planned again when the commitment runs on.
+pub(crate) fn planned(occ: &[Occurrence]) -> usize {
+    occ.iter().filter(|o| o.original_start.is_some()).count()
 }
 
 /// An update computed from the row at `version` (the kernel refuses it as `record.stale` if the row moved on).

@@ -387,6 +387,18 @@ async fn a_refused_extension_changes_nothing() {
         "a pair without a series has nothing to extend: {j}"
     );
     assert_eq!(w.ends_on(&w.a, &bare).await, json!("2027-01-31"));
+    let tok =
+        w.s.auth
+            .issue(w.a.tenant, ActorId(bare.child), 3600)
+            .unwrap();
+    let path = format!("/v1/pairs/{}/extend", bare.id);
+    let b = json!({ "until_on": "2027-02-28" });
+    let (st, j) = send(&w.s, "POST", &path, &tok, Some(b)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (403, &json!("access.forbidden")),
+        "who may not change a pair learns that it has no series: {j}"
+    );
 
     let p = w.pair(&w.a, "active").await;
     let unknown = w.extend(&w.a, Uuid::now_v7(), "2027-02-28", "").await;
@@ -642,6 +654,376 @@ async fn several_pairs_extend_each_on_its_own() {
     assert_eq!(w.sessions(&theirs).await, 8);
     let (st, _) = send_all(&w.b, vec![]).await;
     assert_eq!(st, 422, "none is no request");
+    w.done().await;
+}
+
+impl W {
+    async fn follow_setting(&self, a: &Agency, mode: &str) {
+        self.db
+            .exec(&format!(
+                "INSERT INTO config_values (tenant_id, id, key, value)
+                 VALUES ('{}', '{}', 'series.follow_engagement', '\"{mode}\"')",
+                a.tenant.0,
+                Uuid::now_v7()
+            ))
+            .await;
+    }
+
+    /// The person record of the pair's tutor, committed for three months from 31 October: to the pair's own end.
+    async fn person(&self, a: &Agency, p: &Pair) -> Uuid {
+        let who = Uuid::now_v7();
+        self.db
+            .exec(&format!(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id,
+                   engagement_starts_on, engagement_months)
+                 VALUES ('{}', '{who}', '{}', 'Ada', 'Low', 'tutor', 'active', '{}', '2026-10-31', 3)",
+                a.tenant.0, a.site, p.tutor
+            ))
+            .await;
+        who
+    }
+
+    async fn commit_for(&self, tok: &str, person: Uuid, from: J, months: J, more: J) -> (u16, J) {
+        let mut b = json!({ "starts_on": from, "months": months, "agreed_end_on": null });
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        let path = format!("/v1/people/{person}/engagement");
+        send(&self.s, "POST", &path, tok, Some(b)).await
+    }
+
+    /// The days of the pair's sessions that are not cancelled.
+    async fn live(&self, p: &Pair) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT count(*) FROM occurrences WHERE series_id = '{}' AND status <> 'cancelled'",
+                p.series
+            ))
+            .await
+    }
+}
+
+/// A tutor's commitment ends earlier, then later: their series stop at the new end, then run on to it, the dates
+/// cancelled before planned again. What has started stays as it is.
+#[tokio::test]
+async fn series_follow_the_commitment_both_ways() {
+    let Some(w) = world().await else { return };
+    w.follow_setting(&w.a, "apply").await;
+    let p = w.pair(&w.a, "active").await;
+    let who = w.person(&w.a, &p).await;
+    let staff = &w.a.staff;
+    let at = json!({ "set": "2027-01-12T10:00:00Z" });
+    assert_eq!(
+        send(&w.s, "POST", "/test/clock", staff, Some(at)).await.0,
+        200
+    );
+    let set = |from: &'static str, months: i64| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .commit_for(&w.a.staff, who, json!(from), json!(months), json!({}))
+                .await;
+            assert_eq!((st, &j["applied"]), (200, &json!(true)), "{j}");
+            j
+        }
+    };
+    let j = set("2026-10-15", 3).await;
+    assert_eq!(j["ends_on"], json!("2027-01-15"));
+    assert_eq!(
+        days(&j["cancelled"]),
+        ["2027-01-18", "2027-01-25"],
+        "sessions past the commitment stay planned"
+    );
+    assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-01-15"));
+    // An end already past: the sessions that took place stay.
+    let r = w.commit_for(staff, who, json!("2026-10-05"), json!(3), json!({}));
+    let (st, j) = r.await;
+    assert_eq!(
+        (st, &j["cancelled"], w.live(&p).await),
+        (200, &json!([]), 2),
+        "a session that took place is cancelled: {j}"
+    );
+    // Later again: from now on, the cancelled dates included.
+    let j = set("2026-10-31", 3).await;
+    assert_eq!(
+        days(&j["items"]),
+        ["2027-01-18", "2027-01-25"],
+        "a date cut before is not planned again"
+    );
+    let j = set("2026-11-28", 3).await;
+    assert_eq!(days(&j["items"]), FEBRUARY, "the series does not run on");
+    assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-02-28"));
+    // The same dates again change nothing; no end asks for nothing.
+    let j = set("2026-11-28", 3).await;
+    assert_eq!((&j["items"], &j["cancelled"]), (&json!([]), &json!([])));
+    let (st, j) = w.commit_for(staff, who, J::Null, J::Null, json!({})).await;
+    assert_eq!((st, &j["ends_on"]), (200, &J::Null), "{j}");
+    assert_eq!(w.live(&p).await, 8);
+    w.done().await;
+}
+
+/// A series that ends before the commitment for its own reason keeps its end when the commitment runs on.
+#[tokio::test]
+async fn a_series_with_its_own_end_keeps_it() {
+    let Some(w) = world().await else { return };
+    w.follow_setting(&w.a, "apply").await;
+    let p = w.pair(&w.a, "active").await;
+    let who = w.person(&w.a, &p).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET engagement_starts_on = '2026-11-15' WHERE id = '{who}'"
+    ))
+    .await;
+    let r = w.commit_for(&w.a.staff, who, json!("2026-11-28"), json!(3), json!({}));
+    let (st, j) = r.await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(j["items"], json!([]), "a series with its own end runs on");
+    assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-01-31"));
+    w.done().await;
+}
+
+/// Each agency's setting: shown first and written once confirmed, or the dates alone. Whoever may not change the
+/// person's record changes nothing.
+#[tokio::test]
+async fn a_change_waits_for_staff_where_the_agency_says_so() {
+    let Some(w) = world().await else { return };
+    w.follow_setting(&w.b, "off").await;
+    let (p, q) = (w.pair(&w.a, "active").await, w.pair(&w.b, "active").await);
+    let (who, other) = (w.person(&w.a, &p).await, w.person(&w.b, &q).await);
+    let (from, months) = (json!("2026-10-15"), json!(3));
+    let started = || async {
+        let sql = "SELECT count(*) FROM individuals WHERE engagement_starts_on = '2026-10-31'";
+        w.db.scalar(sql).await
+    };
+    // By default the change is shown, and nothing is written.
+    let (st, j) = w
+        .commit_for(&w.a.staff, who, from.clone(), months.clone(), json!({}))
+        .await;
+    assert_eq!((st, &j["applied"]), (200, &json!(false)), "{j}");
+    assert_eq!(days(&j["cancelled"]), ["2027-01-18", "2027-01-25"]);
+    assert_eq!(
+        (w.live(&p).await, started().await),
+        (4, 2),
+        "a proposal is written"
+    );
+    for (tok, st) in [
+        (
+            w.s.auth.issue(w.a.tenant, ActorId(p.tutor), 3600).unwrap(),
+            403,
+        ),
+        (
+            w.s.auth.issue(w.a.tenant, ActorId(p.child), 3600).unwrap(),
+            404,
+        ),
+        (w.b.staff.clone(), 404),
+    ] {
+        let yes = json!({ "confirm": true });
+        let r = w
+            .commit_for(&tok, who, from.clone(), months.clone(), yes)
+            .await;
+        assert_eq!(r.0, st, "{}", r.1);
+    }
+    assert_eq!((w.live(&p).await, started().await), (4, 2));
+    let yes = json!({ "confirm": true });
+    let (st, j) = w
+        .commit_for(&w.a.staff, who, from.clone(), months.clone(), yes)
+        .await;
+    assert_eq!((st, &j["applied"]), (200, &json!(true)), "{j}");
+    assert_eq!((w.live(&p).await, started().await), (2, 1));
+    // The other agency's series do not follow.
+    let (st, j) = w
+        .commit_for(&w.b.staff, other, from, months, json!({}))
+        .await;
+    assert_eq!((st, &j["applied"]), (200, &json!(true)), "{j}");
+    assert_eq!(
+        (w.live(&q).await, started().await),
+        (4, 0),
+        "a series follows where the agency says off"
+    );
+    w.done().await;
+}
+
+/// An end agreed with the person is their end: the months count for nothing while it stands, before and after.
+#[tokio::test]
+async fn an_agreed_end_wins_over_the_months() {
+    let Some(w) = world().await else { return };
+    w.follow_setting(&w.a, "apply").await;
+    let p = w.pair(&w.a, "active").await;
+    let who = w.person(&w.a, &p).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET engagement_starts_on = '2026-10-15', engagement_custom_end_on = '2027-01-31'
+         WHERE id = '{who}'"
+    ))
+    .await;
+    let set = async |agreed: J| {
+        let more = json!({ "agreed_end_on": agreed });
+        let r = w.commit_for(&w.a.staff, who, json!("2026-10-15"), json!(3), more);
+        let (st, j) = r.await;
+        assert_eq!(st, 200, "{j}");
+        j
+    };
+    let j = set(json!("2027-01-31")).await;
+    assert_eq!(
+        (&j["ends_on"], &j["cancelled"]),
+        (&json!("2027-01-31"), &json!([])),
+        "sessions inside an agreed commitment are cancelled"
+    );
+    // Moved, the series that ended with it run on; withdrawn, the months count.
+    let j = set(json!("2027-02-28")).await;
+    assert_eq!(days(&j["items"]), FEBRUARY, "an agreed end moves no series");
+    let j = set(J::Null).await;
+    assert_eq!(j["ends_on"], json!("2027-01-15"));
+    assert_eq!(w.live(&p).await, 2);
+    w.done().await;
+}
+
+/// A commitment cut and restored comes back whole each time: a session cancelled by a cut leaves its place in the
+/// series' maximum. The same for the earlier part of a series that was split.
+#[tokio::test]
+async fn a_cut_commitment_can_be_restored() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.follow_setting(a, "apply").await;
+    let p = w.pair(a, "active").await;
+    let who = w.person(a, &p).await;
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{}', '{}', 'series.max_occurrences', '5')",
+        a.tenant.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    let set = async |from: &str| {
+        w.commit_for(&a.staff, who, json!(from), json!(3), json!({}))
+            .await
+    };
+    for _ in 0..3 {
+        assert_eq!(set("2026-10-15").await.0, 200);
+        assert_eq!(w.live(&p).await, 2);
+        let (st, j) = set("2026-10-31").await;
+        assert_eq!(st, 200, "a cut commitment cannot be restored: {j}");
+        assert_eq!(w.live(&p).await, 4);
+    }
+    // The series extended on its own, the same.
+    assert_eq!(set("2026-10-15").await.0, 200);
+    let path = format!("/v1/series/{}/extend", p.series);
+    let b = json!({ "until_on": "2027-01-31" });
+    let (st, j) = send(&w.s, "POST", &path, &a.staff, Some(b)).await;
+    assert_eq!(
+        (st, w.live(&p).await),
+        (200, 4),
+        "a series cut cannot be extended: {j}"
+    );
+    assert_eq!(set("2026-10-31").await.0, 200);
+    assert_eq!(w.live(&p).await, 4);
+    // Its two last sessions become a series of their own, from the first one's day.
+    let path = format!("/v1/records/occurrence?f.series_id={}", p.series);
+    let all = w.ok(a, "GET", &path, None).await;
+    let third = all["items"].as_array().unwrap().iter().find(|o| {
+        o["original_start"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("2027-01-18"))
+    });
+    let third = third.unwrap()["id"].as_str().unwrap();
+    let b = json!({ "scope": "following", "title": "Physics" });
+    let path = format!("/v1/occurrences/{third}/edit");
+    w.ok(a, "POST", &path, Some(b)).await;
+    let (st, j) = set("2026-11-05").await;
+    assert_eq!(st, 200, "the earlier part's cancelled sessions count: {j}");
+    w.done().await;
+}
+
+/// The three dates are sent each time: one left out is refused, never read as "none".
+#[tokio::test]
+async fn a_date_left_out_is_refused() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.follow_setting(a, "apply").await;
+    let p = w.pair(a, "active").await;
+    let who = w.person(a, &p).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET engagement_starts_on = '2026-10-15', engagement_custom_end_on = '2027-01-31'
+         WHERE id = '{who}'"
+    ))
+    .await;
+    for left_out in ["agreed_end_on", "months", "starts_on"] {
+        let mut b =
+            json!({ "starts_on": "2026-10-15", "months": 3, "agreed_end_on": "2027-01-31" });
+        b.as_object_mut().unwrap().remove(left_out);
+        let path = format!("/v1/people/{who}/engagement");
+        let (st, j) = send(&w.s, "POST", &path, &a.staff, Some(b)).await;
+        assert_eq!(
+            (st, w.live(&p).await),
+            (422, 4),
+            "{left_out} left out is read as none: {j}"
+        );
+    }
+    w.done().await;
+}
+
+/// An ended pair keeps its dates and holds nothing back; a series with no last day of its own stops with the
+/// commitment too.
+#[tokio::test]
+async fn ended_pairs_stay_and_open_series_stop() {
+    let Some(w) = world().await else { return };
+    w.follow_setting(&w.a, "apply").await;
+    let p = w.pair(&w.a, "ended").await;
+    let who = w.person(&w.a, &p).await;
+    w.db.exec(&format!(
+        "UPDATE series SET until_on = NULL WHERE id = '{}'",
+        p.series
+    ))
+    .await;
+    let r = w.commit_for(&w.a.staff, who, json!("2026-10-15"), json!(3), json!({}));
+    let (st, j) = r.await;
+    assert_eq!(st, 200, "an ended pair refuses the whole change: {j}");
+    assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-01-31"));
+    assert_eq!(
+        days(&j["cancelled"]),
+        ["2027-01-18", "2027-01-25"],
+        "a series with no last day runs past the commitment"
+    );
+    w.done().await;
+}
+
+/// Whoever may not change the person's record learns nothing of their sessions; staff who confirm confirm what they
+/// were shown.
+#[tokio::test]
+async fn a_change_is_refused_before_anything_is_told() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let p = w.pair(a, "active").await;
+    let who = w.person(a, &p).await;
+    let key = |n: i64| {
+        format!(
+            "INSERT INTO config_values (tenant_id, id, key, value)
+             VALUES ('{}', '{}', 'series.max_occurrences', '{n}')",
+            a.tenant.0,
+            Uuid::now_v7()
+        )
+    };
+    let shown = w
+        .commit_for(&a.staff, who, json!("2026-10-15"), json!(3), json!({}))
+        .await;
+    assert_eq!(shown.1["cancelled"].as_array().unwrap().len(), 2);
+    for (n, st) in [(1, 409), (2, 200)] {
+        let more = json!({ "confirm": true, "cancelled": n });
+        let r = w.commit_for(&a.staff, who, json!("2026-10-15"), json!(3), more);
+        let (got, j) = r.await;
+        assert_eq!(got, st, "more is cancelled than was shown: {j}");
+        if st == 409 {
+            assert_eq!(j["code"], json!("series.cancels_changed"));
+            assert_eq!(w.live(&p).await, 4);
+        }
+    }
+    w.db.exec(&key(1)).await;
+    let tutor = w.s.auth.issue(a.tenant, ActorId(p.tutor), 3600).unwrap();
+    let (st, j) = w
+        .commit_for(&tutor, who, json!("2026-10-31"), json!(3), json!({}))
+        .await;
+    assert_eq!(
+        st, 403,
+        "someone who may not change the record hears of its sessions: {j}"
+    );
     w.done().await;
 }
 

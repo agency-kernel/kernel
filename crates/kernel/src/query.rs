@@ -567,7 +567,13 @@ pub(crate) fn lookup_expr(
             let share = c.table.column(sh.by).ok_or_else(|| cfg(sh.by))?.name;
             let state = outer.column(sh.state).ok_or_else(|| cfg(sh.state))?.name;
             let live = b.bind(Param::TextArray(sh.states.clone()));
-            format!(" AND _lk.{share} AND {}.{state} = ANY({live})", outer.name)
+            let mut sql = format!(" AND _lk.{share} AND {}.{state} = ANY({live})", outer.name);
+            for (f, values) in &sh.where_in {
+                let col = c.table.column(f).ok_or_else(|| cfg(f))?.name;
+                let values = b.bind(Param::TextArray(values.clone()));
+                sql.push_str(&format!(" AND _lk.{col} = ANY({values})"));
+            }
+            sql
         }
     };
     let by = c.table.column(c.by).ok_or_else(|| cfg(c.by))?.name;

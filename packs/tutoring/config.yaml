@@ -20,6 +20,8 @@ values:
   support.role: support_reader
   # Who may hold guardian authority over children (a membership's `children`).
   access.children_roles: [parent]
+  # A parent adds their own child, who gets a learner membership (f-guardian-child).
+  identity.child_role: learner
   # Who adds people: managers, until an agency lists others (`people.create_*_roles`). A parent adds a pupil too
   # (f-guardian-child): the policies keep that to a learner already listed as their own child, at a site where they
   # are a parent (access/policies.d/individual.cedar `parent-creates-child`).

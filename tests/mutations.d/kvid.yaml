@@ -545,3 +545,123 @@ mutations:
     run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
     fails_with: "A PERSON READS THE RATINGS"
     needs: [db]
+  - id: kch-chat-off
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        if self.settings.setting(ctx, ENABLED).await?.as_bool() != Some(true) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "WRITTEN WITH THE CHAT OFF"
+    needs: [db]
+  - id: kch-only-a-live-session
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            && self.live(&seat.o)?\n"
+    replace: "            && true\n"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "WRITTEN IN A CANCELLED SESSION"
+    needs: [db]
+  - id: kch-only-inside-the-window
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            && self.in_window(ctx, &seat.o).await?\n"
+    replace: "            && true\n"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "WRITTEN BEFORE THE CALL"
+    needs: [db]
+  - id: kch-only-a-session-with-a-call
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            && crate::room_link(&self.records, ctx, occurrence)\n                .await?\n                .is_some()\n"
+    replace: "            && true\n"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "WRITTEN IN A SESSION WITHOUT A CALL"
+    needs: [db]
+  - id: kch-a-watcher-reads-only
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        self.watchable(ctx, occurrence, who).await?;\n        Ok(false)"
+    replace: "        self.watchable(ctx, occurrence, who).await?;\n        Ok(true)"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "A WATCHER MAY WRITE"
+    needs: [db]
+  - id: kch-only-staff-in-scope-read
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        self.watchable(ctx, occurrence, who).await?;\n"
+    replace: "        let _ = self.watchable(ctx, occurrence, who).await;\n"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "A PERSON OUTSIDE THE CALL READS THE CHAT|THE CHAT OF AN UNKNOWN SESSION READ"
+    needs: [db]
+  - id: kch-written-as-themself
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        f.insert(\"author_id\".into(), Value::Uuid(ctx.actor.0));"
+    replace: "        f.insert(\"author_id\".into(), Value::Uuid(ctx.subject.0));"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "WRITTEN AS THE PERSON ACTED FOR"
+    needs: [db]
+  - id: kch-an-empty-message-refused
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        if body.is_empty() {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "AN EMPTY MESSAGE TAKEN"
+    needs: [db]
+  - id: kch-the-agency-s-limit
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "unwrap_or(i64::MAX) > max {"
+    replace: "unwrap_or(i64::MAX) > 4000 {"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "A MESSAGE OVER THE AGENCY'S LIMIT TAKEN"
+    needs: [db]
+  - id: kch-kept-for-the-agency-s-days
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            .filter(\"sent_at\", Op::Ge, Value::Time(since))\n"
+    replace: "            .filter(\"sent_at\", Op::Ge, Value::Time(since - TimeDelta::days(3650)))\n"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "A MESSAGE SHOWN AFTER THE AGENCY'S DAYS"
+    needs: [db]
+  - id: kch-in-sending-order
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        messages.reverse();\n"
+    replace: "        let _ = &mut messages;\n"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "NOT THE MESSAGES IN SENDING ORDER"
+    needs: [db]
+  - id: kch-timer-reads-no-message
+    rule: kch-1
+    file: packs/tutoring/access/policies.d/call_message.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is CallMessage);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is CallMessage) when { false };"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "A SYSTEM PRINCIPAL BUT THE FLOW READS THE MESSAGES"
+    needs: [db]
+  - id: kch-no-person-reads-a-message
+    rule: kch-1
+    file: packs/tutoring/access/policies.d/call_message.cedar
+    search: "permit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"create\"], resource is CallMessage)"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is CallMessage);\npermit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"create\"], resource is CallMessage)"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "A PERSON READS THE MESSAGES"
+    needs: [db]
+  - id: kch-one-session-only
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence.0))\n"
+    replace: "            .filter(\"sent_at\", Op::Ge, Value::Time(since))\n"
+    run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
+    fails_with: "THE MESSAGES OF ANOTHER SESSION SHOWN"
+    needs: [db]
+  - id: kch-the-newest-up-to-the-cap
+    rule: kch-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            .order(\"id\", Dir::Desc)"
+    replace: "            .order(\"id\", Dir::Asc)"
+    run: cargo test -p server --all-features --test video_chat a_read_shows_the_newest_messages_up_to_the_cap
+    fails_with: "NOT THE NEWEST MESSAGES UP TO THE CAP"
+    needs: [db]

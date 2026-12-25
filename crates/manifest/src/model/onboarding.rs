@@ -10,6 +10,61 @@ pub struct OnboardingFile {
     pub format: String,
     #[serde(default)]
     pub journeys: Vec<JourneyDecl>,
+    /// The checks across records when a person hands in their profile (none: no such check).
+    #[serde(default)]
+    pub hand_in: Option<HandInDecl>,
+}
+
+/// Checks across records when a person hands in their profile (their `accept` step) and again when the staff approve
+/// it (a `review` step), as rows may have changed in between; never on each save. The person offers at least as many
+/// distinct weekly slots as they want pupils, and each slot lies inside one window of a programme they chose (when
+/// they teach remotely) or inside the in-person hours (when they teach in person). The module reads these names; it
+/// names no field, entity or setting of the pack itself.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandInDecl {
+    /// The journeys whose `accept` and `review` steps check it.
+    pub journeys: Vec<String>,
+    /// The subject's nullable int field: the pupils wanted, so the fewest distinct slots (null: no check).
+    pub wanted: String,
+    /// The subject's json list of the programmes chosen (ids of the slot entity's `programme` field).
+    pub programmes: String,
+    pub modes: HandInModes,
+    pub slots: HandInSlots,
+    /// The in-person hours, two int settings; none: an in-person slot has no hours to keep.
+    #[serde(default)]
+    pub in_person_hours: Option<HandInHours>,
+}
+
+/// The subject's json list of the ways the person teaches, and the two values the check reads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandInModes {
+    pub field: String,
+    pub remote: String,
+    pub in_person: String,
+}
+
+/// The weekly windows: one entity holds the person's slots (`owner` is the person's actor) and the programmes'
+/// windows (`programme` is set). It has the window shape: `kind`, `status`, `weekday` (null: every day),
+/// `start_minute`, `end_minute`, `valid_until` and `time_zone` (null: the tenant's). A row counts when its `kind` is
+/// `offered` (one of the field's options) and its `status` is `current` (a state of its lifecycle).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandInSlots {
+    pub entity: String,
+    pub owner: String,
+    pub programme: String,
+    pub offered: String,
+    pub current: String,
+}
+
+/// The two int settings bounding an in-person slot, in minutes after local midnight.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandInHours {
+    pub start: String,
+    pub end: String,
 }
 
 /// One audience's journey: the first journey whose `when` holds for a person is theirs.

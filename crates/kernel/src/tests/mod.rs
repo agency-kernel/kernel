@@ -6,6 +6,7 @@ mod app_role;
 mod automations;
 mod catalogue;
 mod cedar_property;
+mod child_role;
 mod codes;
 mod commands;
 mod connection_gate;

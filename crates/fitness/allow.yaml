@@ -73,6 +73,7 @@ allow:
   - { rule: H1, file: crates/kernel/src/catalog.rs, what: draft, reason: "the ui_overlays column `draft`: a tenant's unpublished screen overlay document (ADR 030), the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/ui_overlays/mod.rs, what: draft, max: 3, reason: "the ui_overlays column `draft` (ADR 030): the unpublished overlay document, the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/server/src/api.rs, what: learners, reason: "a provider adding a person names one of their own learners: read through the caller's own access (debt H4)" }
+  - { rule: H1, file: crates/server/src/pairs.rs, what: cancelled, reason: "the `cancelled` member of an answer (the sessions a shorter commitment cancels), the same word as an occurrence state but not the pack's" }
   - { rule: H1, file: crates/server/src/screens.rs, what: draft, max: 6, reason: "the screen overlay draft (ADR 030): its route /v1/screen-overlays/draft and the `draft` member of the admin's JSON, the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/messaging/recipients.rs, what: memberships, reason: "core contract: guardians are read from memberships.children (ADR 004) in the GUARDIANS query; the table check uses the kernel constant" }
   - { rule: H1, file: crates/kernel/src/messaging/recipient_sets.rs, what: memberships, reason: "core contract: a unit's staff are read from memberships (ADR 004) in the STAFF query; the table check uses the kernel constant" }
@@ -95,6 +96,7 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/lib.rs, what: occurrence_rooms, reason: "module binding: the occurrence_room table, the video rooms only its flow principal reads (G11, debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/board.rs, what: occurrence_boards, reason: "module binding: the occurrence_board table, the session whiteboards only its flow principal reads (row k-call-whiteboard, as the rooms; debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/watch.rs, what: occurrence_watches, reason: "module binding: the occurrence_watch table, the call watches only its flow principal reads (row k-call-guests, as the rooms; debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/chat.rs, what: call_messages, reason: "module binding: the call_message table, the call chat only its flow principal reads and writes" }
   - { rule: H1, file: crates/mod-occurrences/src/rating.rs, what: call_ratings, reason: "module binding: the call_rating table, the call ratings only its flow principal reads (row k-call-rating, as the rooms; debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: series, max: 2, reason: "module binding: series blueprint and table constants (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: occurrence, reason: "module binding: error when the pack has no occurrence blueprint (debt H4)" }

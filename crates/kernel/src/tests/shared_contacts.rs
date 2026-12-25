@@ -186,6 +186,35 @@ async fn a_family_reads_a_tutors_contact_only_once_the_tutor_shares_it() {
     w.db.drop_db().await;
 }
 
+/// Someone who is a tutor and a guardian has two records: the family of their pair reads what they share as a tutor.
+#[tokio::test]
+async fn a_tutor_shares_through_their_record_as_a_tutor() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let c = case(&w).await;
+    let home = person(&w, &c.a, c.tutor, "guardian", "Ann", "home@example.test").await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET share_phone = true, share_email = true WHERE id = '{home}'"
+    ))
+    .await;
+    for who in [c.pupil, c.guardian] {
+        let got = contacts(&w, &c, who).await;
+        assert_eq!(got, Some([None, None]), "THE OTHER RECORD's contact");
+    }
+    let me = RequestCtx::user(c.a.id, ActorId(c.tutor));
+    set(&w, &c, &me, "share_email", true).await.unwrap();
+    for who in [c.pupil, c.guardian] {
+        let got = contacts(&w, &c, who).await;
+        assert_eq!(
+            got,
+            Some([None, Some(EMAIL.into())]),
+            "their own as a tutor"
+        );
+    }
+    w.db.drop_db().await;
+}
+
 /// Staff who edit the whole record, someone acting for the tutor and an automation do not share a contact for them; the
 /// same staff still change the rest, and saving the record with the choice as it stands is no change of it.
 #[tokio::test]
