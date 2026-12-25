@@ -377,6 +377,9 @@ test('a camera refusal that comes after the line was lost and joined again chang
 /** The pages' policy as the server sends it with a video service (crates/server/src/ui.rs, lesson kvb-1). */
 const SERVER_POLICY = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws://127.0.0.1:7880 http://127.0.0.1:7880";
 const look = (page: Page) => page.evaluate(() => (window as any).__lk.look('camera')) as Promise<{ r: number; g: number; b: number; edge: number } | null>;
+/** How crisp the camera's edges are, on the frame's own size (see fake-livekit.ts: the measure a blur shows in). */
+const crisp = async (page: Page) =>
+  ((await page.evaluate(() => (window as any).__lk.look('camera', true))) as { crisp: number } | null)?.crisp ?? Infinity;
 /** The camera sends the classroom picture (flat red, fixtures/tenants/oakridge-tutoring/assets/backgrounds). */
 const red = async (page: Page) => {
   const f = await look(page);
@@ -413,6 +416,7 @@ test('a picture goes behind the person under the server’s policy, from the app
   expect(served.map(([status, type], i) => (i < 2 ? [status, type] : [status])), 'THE SEGMENTATION FILES ARE NOT SERVED WITH THE APP').toEqual([[200, 'application/wasm'], [200, 'text/javascript'], [200]]);
   const raw = (await look(page))!;
   expect(raw, 'THE CAMERA SENDS NOTHING').not.toBeNull();
+  const edges = await crisp(page);
   const choice = dock.getByRole('combobox', { name: 'Background' });
   await choice.selectOption({ label: 'Classroom' });
   await expect.poll(async () => (await own(page, 'camera'))?.processor, { message: 'NO BACKGROUND PROCESSOR ON THE CAMERA' }).toBe('call-background');
@@ -422,7 +426,7 @@ test('a picture goes behind the person under the server’s policy, from the app
   await expect.poll(() => blue(page), { message: 'THE OTHER PICTURE IS NOT PUT', timeout: 10_000 }).toBe(true);
   // a blur: the whole frame softer than the camera's own
   await choice.selectOption({ label: 'Blurred' });
-  await expect.poll(async () => ((await look(page))?.edge ?? Infinity) < raw.edge * 0.6, { message: 'THE BACKGROUND IS NOT BLURRED', timeout: 10_000 }).toBe(true);
+  await expect.poll(async () => (await crisp(page)) < edges / 4, { message: 'THE BACKGROUND IS NOT BLURRED', timeout: 10_000 }).toBe(true);
   // as it is: no processor, the camera's own frame again
   await choice.selectOption({ label: 'As it is' });
   await expect.poll(async () => (await own(page, 'camera'))?.processor, { message: 'THE BACKGROUND STAYS AFTER "AS IT IS"' }).toBe(null);

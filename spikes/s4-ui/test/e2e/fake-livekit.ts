@@ -93,9 +93,12 @@ lk.own = (src) => {
   const from = t?.getSourceTrackSettings();
   return t ? { deviceId: from.deviceId, live: m.readyState === 'live', muted: t.isMuted, settings: from, processor: t.getProcessor()?.name ?? null } : null;
 };
-// what the own camera sends now (the processed track when there is a processor), as one frame: its mean colour and
-// how sharp it is (the mean difference between a pixel and the one to its right), or null when it sends nothing
-lk.look = async (src) => {
+// what the own camera sends now (the processed track when there is a processor), as one frame: its mean colour, how
+// sharp it is (the mean difference between a pixel and the one to its right) and how crisp its edges are (the
+// thousandth largest such difference), or null when it sends nothing. Measured on 160x90, or on the frame's own size
+// when \`full\`. The mean says little about a blur: the fake camera's moving figure makes one frame up to twice as
+// sharp as the next, blurred or not (orch #108); its crisp lines are 216 on every frame, and below 20 once blurred
+lk.look = async (src, full) => {
   const t = room().localParticipant?.pubs.get(src)?.track;
   const m = t?.getProcessor()?.processedTrack ?? t?.mediaStreamTrack;
   if (!m || m.readyState !== 'live' || t.isMuted) return null;
@@ -104,7 +107,7 @@ lk.look = async (src) => {
   v.srcObject = new MediaStream([m]);
   await v.play();
   await new Promise((done) => v.requestVideoFrameCallback(() => done()));
-  const w = 160, h = 90;
+  const w = full ? v.videoWidth : 160, h = full ? v.videoHeight : 90;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -114,11 +117,17 @@ lk.look = async (src) => {
   v.srcObject = null;
   const d = x.getImageData(0, 0, w, h).data;
   let r = 0, g = 0, b = 0, edge = 0;
+  const steps = [];
   for (let i = 0; i < d.length; i += 4) {
     r += d[i]; g += d[i + 1]; b += d[i + 2];
-    if ((i / 4) % w < w - 1) edge += Math.abs(d[i] - d[i + 4]) + Math.abs(d[i + 1] - d[i + 5]) + Math.abs(d[i + 2] - d[i + 6]);
+    if ((i / 4) % w < w - 1) {
+      const q = Math.abs(d[i] - d[i + 4]) + Math.abs(d[i + 1] - d[i + 5]) + Math.abs(d[i + 2] - d[i + 6]);
+      edge += q;
+      steps.push(q);
+    }
   }
+  steps.sort((p, q) => q - p);
   const n = w * h;
-  return { r: r / n, g: g / n, b: b / n, edge: edge / n };
+  return { r: r / n, g: g / n, b: b / n, edge: edge / n, crisp: steps[Math.min(1000, steps.length - 1)] };
 };
 `;
