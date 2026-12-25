@@ -7,7 +7,7 @@ use manifest::Manifest;
 use manifest::i18n::{ENGLISH, canonical_tag};
 use serde::{Deserialize, Serialize};
 
-use super::narrow::{FORM_BLOCK, MenuOverlay, NodeOverlay, required_fields};
+use super::narrow::{FORM_BLOCK, MenuOverlay, NodeOverlay, kept_fields};
 use super::terms::{self, Terms, Texts};
 
 /// The document's format tag.
@@ -170,7 +170,7 @@ impl OverlayDoc {
             if n.block == FORM_BLOCK {
                 let required = m
                     .blueprint(&page.entity)
-                    .map(required_fields)
+                    .map(kept_fields)
                     .unwrap_or_default();
                 for f in e.hide_fields.iter().filter(|f| required.contains(*f)) {
                     out.push(

@@ -70,7 +70,9 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    `field_order` for a role without `view_internal` gets a screen without it, and the mutation that lets `narrow`
    take the overlay's list instead of filtering its input must fail that test.
 5. **Required fields stay.** A field the entity requires on create (not nullable, no default, not `id`, not the
-   lifecycle field: the same rule as `/v1/meta`'s `required`) cannot be hidden from a `form` node: publish refuses it
+   lifecycle field: the same rule as `/v1/meta`'s `required`), or one a command requires (`requires`, or the fields of
+   any `requires_when` entry, whatever the record holds: a command refuses a record without them), is required here:
+   a screen answer marks it `required` and it cannot be hidden from a `form` node: publish refuses it
    (`ui.overlay.required_hidden`), and `narrow` keeps such a field in a form even if a stored overlay hides it (a pack
    upgrade can make a field required after the overlay was published). Hiding a whole form node is allowed: it hides
    the action, it does not make its records invalid.
@@ -140,7 +142,9 @@ required field was hidden (every create is refused), and a pack upgrade that bre
      entity, the texts of those pages' keys the tenant changed (override, else glossary, surface `app`) in the
      locale, and the menu by page (each route's default page; order and hidden only: the pack names no text for a menu item).
      The body is what decision 4 builds for the caller: a field the caller can never read (`view_internal` is
-     `Never`) is taken out of every entry and none of its texts (label, option labels) is answered. A caller without
+     `Never`) is taken out of every entry and none of its texts (label, option labels) is answered. A field a form
+     keeps (decision 5) is taken out of a form node's `hide_fields`, so an app that applies the answer keeps it as the
+     built screen does, even under a hide stored before a pack upgrade made it kept. A caller without
      `view` on the entity gets the answer of an unknown entity. The menu is the tenant's, the same whichever entity
      is asked, and names only routes the caller may open (module on, `view` on the route page's entity); hiding a
      route stays presentation, the route and the API keep their own checks. Only `live` is answered, never the draft

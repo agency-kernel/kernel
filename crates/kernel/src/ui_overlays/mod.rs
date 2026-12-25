@@ -18,7 +18,7 @@ pub use help::{
     Help, LINK as HELP_LINK, PHONE as HELP_PHONE, TEXT_PREFIX as HELP_TEXT_PREFIX, audiences_of,
 };
 pub use narrow::{
-    FORM_BLOCK, MenuOverlay, NodeOverlay, menu, narrow, partial_order, required_fields,
+    FORM_BLOCK, MenuOverlay, NodeOverlay, kept_fields, menu, narrow, partial_order, required_fields,
 };
 pub use public::{PAGES as PUBLIC_PAGES, PREFIX as PUBLIC_PREFIX, PublicPage};
 pub use terms::{Surface, TermEntry, Terms, Texts, Words, replace_words};
@@ -305,7 +305,7 @@ impl Kernel {
             let live = self.overlay_row(&s, ctx, false).await?.1.live;
             let required = m
                 .blueprint(&page.entity)
-                .map(required_fields)
+                .map(kept_fields)
                 .unwrap_or_default();
             narrow(&mut page.root, &page.page, &live.nodes, &required);
             Ok(page)
@@ -317,8 +317,9 @@ impl Kernel {
     /// `GET /v1/screens/{entity}/live` (ADR 030 decision 11): the tenant's live changes an app applies over its own
     /// compiled pages of `entity`, for a caller who may `view` it: the overlay's version, the node entries of the
     /// pack's pages of that entity, the menu and the live texts. A field the caller can never read
-    /// (`view_internal` is `Never`) is named in no entry, so nothing about it reaches the app. An entity the caller
-    /// may not view at all, or of an off module, is refused like its list.
+    /// (`view_internal` is `Never`) is named in no entry, so nothing about it reaches the app. A field a form keeps
+    /// (`kept_fields`, decision 5) is never in a form node's `hide_fields`, so an app keeps it as the built screen does.
+    /// An entity the caller may not view at all, or of an off module, is refused like its list.
     pub async fn screen_live(
         &self,
         ctx: &RequestCtx,
@@ -365,6 +366,7 @@ impl Kernel {
                     routes.insert(id.clone());
                 }
             }
+            let kept = kept_fields(b);
             let row = self.overlay_row(&s, ctx, false).await?.1;
             let mut menu = row.live.menu.clone();
             menu.order.retain(|r| routes.contains(r));
@@ -376,7 +378,13 @@ impl Kernel {
                 .filter(|e| m.ui.pages.get(&e.page).is_some_and(|p| p.entity == entity))
                 .map(|e| {
                     let mut e = e.clone();
-                    e.hide_fields.retain(|f| !hidden.contains(&f.as_str()));
+                    let mut all = vec![];
+                    if let Some(p) = m.ui.pages.get(&e.page) {
+                        p.root.walk(&mut all);
+                    }
+                    let form = all.iter().any(|n| n.id == e.node && n.block == FORM_BLOCK);
+                    e.hide_fields
+                        .retain(|f| !hidden.contains(&f.as_str()) && !(form && kept.contains(f)));
                     e.field_order.retain(|f| !hidden.contains(&f.as_str()));
                     e
                 })

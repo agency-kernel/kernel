@@ -19,6 +19,51 @@ mutations:
     replace: "            if false {"
     run: cargo test -p server --all-features --test screens every_screens_route_is_refused
     fails_with: "a role without the route's action is refused"
+  # A form keeps a field a command requires (requires_when): without it an agency hides a remote report's ratings and
+  # summary, and the tutor can no longer hand the section in.
+  - id: bos-overlay-command-fields-kept
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: "                .flat_map(|w| w.fields.iter().cloned()),"
+    replace: "                .flat_map(|w| w.fields.iter().cloned().take(0)),"
+    run: cargo test -p server --all-features --test screen_overlays a_field_a_command_requires_stays_in_its_form
+    fails_with: "a command's required field reads as required"
+    needs: [db]
+  # A form keeps a field a command requires under `requires` (vsc_report's hand-in needs hours and activities).
+  - id: bos-overlay-command-requires-kept
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: "        out.extend(c.requires.iter().cloned());"
+    replace: "        // requires not kept"
+    run: cargo test -p kernel --lib ui_overlays::narrow::tests::a_command_s_required_fields_are_kept
+    fails_with: "a command's requires is kept"
+  # The reader's built screen keeps a kept field in its form under a hide stored before the pack made it kept.
+  - id: bos-overlay-built-screen-keeps
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "                .map(kept_fields)"
+    replace: "                .map(required_fields)"
+    run: cargo test -p server --all-features --test screen_overlays a_stored_hide_of_a_kept_field_is_ignored_by_every_reader
+    fails_with: "built screen"
+    needs: [db]
+  # /live, which the apps apply, never hides a kept field from a form, so the apps keep it as the built screen does.
+  - id: bos-overlay-live-keeps
+    rule: ADR-030-11
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: ".retain(|f| !hidden.contains(&f.as_str()) && !(form && kept.contains(f)));"
+    replace: ".retain(|f| !hidden.contains(&f.as_str()));"
+    run: cargo test -p server --all-features --test screen_overlays a_stored_hide_of_a_kept_field_is_ignored_by_every_reader
+    fails_with: "live: a kept field is never hidden from a form"
+    needs: [db]
+  # The admin preview keeps a kept field in its form too.
+  - id: bos-overlay-preview-keeps
+    rule: ADR-030-5
+    file: crates/server/src/screens.rs
+    search: "        .map(kept_fields)"
+    replace: "        .map(kernel::ui_overlays::required_fields)"
+    run: cargo test -p server --all-features --test screen_overlays a_stored_hide_of_a_kept_field_is_ignored_by_every_reader
+    fails_with: "preview keeps it"
+    needs: [db]
   # The UI never widens access: an overlay's field order applied as the node's field list would show a field the
   # reader's page does not hold (an internal field Cedar hides from a tutor).
   - id: bos-narrow-never-adds-fields

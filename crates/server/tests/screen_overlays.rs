@@ -281,6 +281,122 @@ async fn publish_refuses_unknown_ids_a_hidden_root_and_a_hidden_required_field()
     );
 }
 
+/// A field a command requires (here hand_in's `requires_when`: the ratings and the summary of a remote session) is
+/// kept like a create's required field: the element list marks it required and publish refuses to hide it from a form,
+/// else a section written there could never be handed in. An optional field of the same form can still be hidden.
+#[tokio::test]
+async fn a_field_a_command_requires_stays_in_its_form() {
+    let Some(w) = world().await else { return };
+    let (_, admin, _, _) = w.tenant().await;
+    let (st, d) = w
+        .call(
+            "GET",
+            &format!("{ADMIN}/route.reports?platform=web&locale=en"),
+            &admin,
+            None,
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let form = find(&d["elements"], "write_form").unwrap();
+    let required = |name: &str| {
+        form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name)
+            .unwrap()["required"]
+            .clone()
+    };
+    assert_eq!(
+        (
+            required("rating_overall"),
+            required("summary"),
+            required("homework")
+        ),
+        (json!(true), json!(true), json!(false)),
+        "a command's required field reads as required: {form}"
+    );
+    let nodes = json!([{ "page": "page.reports", "node": "write_form", "hide_fields": ["rating_overall", "summary"] }]);
+    let (st, d) = publish(&w, &admin, 0, nodes, json!({})).await;
+    assert_eq!(st, 422, "{d}");
+    assert_eq!(
+        codes(&d),
+        ["ui.overlay.required_hidden", "ui.overlay.required_hidden"],
+        "{d}"
+    );
+    let ok = json!([{ "page": "page.reports", "node": "write_form", "hide_fields": ["homework"] }]);
+    let (st, d) = publish(&w, &admin, 1, ok, json!({})).await;
+    assert_eq!(st, 200, "an optional field can still be hidden: {d}");
+}
+
+/// A hide of a kept field stored before the pack made it kept (written here straight into the row, as publish refuses
+/// it) is ignored wherever a form is built: the reader's built screen, `/live` the apps apply, and the admin preview.
+#[tokio::test]
+async fn a_stored_hide_of_a_kept_field_is_ignored_by_every_reader() {
+    let Some(w) = world().await else { return };
+    let (tenant, admin, tutor, _) = w.tenant().await;
+    let nodes = json!([{ "page": "page.reports", "node": "write_form", "hide_fields": ["rating_overall", "homework"] }]);
+    let draft = json!({ "format": "screen-overlays/1", "nodes": nodes });
+    let (st, d) = w
+        .call(
+            "PUT",
+            &format!("{ADMIN}/draft"),
+            &admin,
+            Some(json!({ "version": 0, "draft": draft })),
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    w.db.exec(&format!(
+        "UPDATE ui_overlays SET live = draft WHERE tenant_id = '{}'",
+        tenant.0
+    ))
+    .await;
+    let form = |root: &J| names(find(root, "write_form").unwrap());
+    let (st, d) = w
+        .call(
+            "GET",
+            "/v1/screens/report_section?route=route.reports",
+            &tutor,
+            None,
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let built = form(&d["root"]);
+    assert!(
+        built.contains(&"rating_overall".into()) && !built.contains(&"homework".into()),
+        "built screen: {built:?}"
+    );
+    let (st, d) = w
+        .call("GET", "/v1/screens/report_section/live", &tutor, None)
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let entry = d["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["node"] == "write_form")
+        .unwrap();
+    assert_eq!(
+        entry["hide_fields"],
+        json!(["homework"]),
+        "live: a kept field is never hidden from a form: {d}"
+    );
+    let (st, d) = w
+        .call(
+            "GET",
+            &format!("{ADMIN}/route.reports?roles=tutor&platform=web"),
+            &admin,
+            None,
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let preview = form(&d["preview"]);
+    assert!(
+        preview.contains(&"rating_overall".into()),
+        "preview keeps it: {preview:?}"
+    );
+}
+
 #[tokio::test]
 async fn the_admin_preview_applies_the_draft_for_a_chosen_role_and_platform() {
     let Some(w) = world().await else { return };
