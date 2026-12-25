@@ -3,13 +3,13 @@
 // their registries (and shell).
 export { useAppLanguages } from './use-languages.ts';
 import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
-import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
-import { agencyTimes, createRecordsApi, type AgencyTimes, type RecordsApi } from './records.ts';
+import { agencyTimes, createRecordsApi, relabelMeta, type AgencyTimes, type EntityMeta, type RecordsApi } from './records.ts';
 import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
 import { narrowArgs, withControls } from './filters.ts';
-import { idleEntries } from './drawers.ts';
+import { idleEntries, openerWording, type ValueWording } from './drawers.ts';
 import { useLiveDoc } from './overlay-live.ts';
 
 export { useFormRules } from './form-rules-hook.ts';
@@ -507,3 +507,29 @@ export function isSignedOut(search: string): boolean {
 }
 
 export const Frag = Fragment;
+
+/** G-PCL-16: the wording of the list that opened the drawer around a block (its entity and `option_labels`). */
+type Wording = { entity: string; labels: ValueWording };
+const WordingContext = createContext<Wording | null>(null);
+
+/** The opener's wording for a drawer region (`openerWording`), its query read as the entity it lists; null when none. */
+export function drawerWording(ctx: RenderCtx, openOn: string): Wording | null {
+  const w = openerWording(ctx.doc.root, openOn);
+  const queries = (ctx.api as { queries?: Record<string, { entity?: string }> }).queries;
+  // every opener lists the same entity, else the drawer keeps the entity's own labels
+  const entities = new Set((w?.queries ?? []).map((q) => queries?.[q]?.entity));
+  const entity = entities.size === 1 ? [...entities][0] : undefined;
+  return w && entity ? { entity, labels: w.labels } : null;
+}
+
+/** A drawer's body, worded as the list that opened it (G-PCL-16); the body alone when that list words nothing. */
+export function WordedBy({ wording, children }: { wording: Wording | null; children: ReactNode }) {
+  return wording ? createElement(WordingContext.Provider, { value: wording }, children) : createElement(Fragment, null, children);
+}
+
+/** An entity's metadata as the enclosing drawer's opener words its values: relabelled when the entity is the one the
+ *  opening list shows, unchanged otherwise (another entity, or no drawer). */
+export function useWordedMeta(meta: EntityMeta | null, entity: string | undefined): EntityMeta | null {
+  const w = useContext(WordingContext);
+  return useMemo(() => (w && entity && w.entity === entity ? relabelMeta(meta, w.labels) : meta), [meta, w, entity]);
+}

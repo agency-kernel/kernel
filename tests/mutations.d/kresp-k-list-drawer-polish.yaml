@@ -1,0 +1,76 @@
+# Mutation checks of K-RESP's k-list-drawer-polish (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-list-drawer-polish.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # G-PCL-14: an empty second field is drawn as a dash under the value.
+  - id: kresp-dp-blank-second-line
+    rule: kresp-k-list-drawer-polish-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "  if (blankValue(v)) return undefined;\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/two-line-cell.test.ts
+    fails_with: "not ok 1 - G-PCL-14: an empty second field gives no second line"
+  # G-PCL-14: a long address has no break point, so it pushes its cell wider on a phone.
+  - id: kresp-dp-address-breaks
+    rule: kresp-k-list-drawer-polish-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "  const parts = text.split(/(?<=@)|(?=[./])/);"
+    replace: "  const parts = [text];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/two-line-cell.test.ts
+    fails_with: "not ok 3 - G-PCL-14: an address may break after its @"
+  # G-PCL-15: a tile's long label runs under its top-end icon.
+  - id: kresp-dp-tile-label-clear
+    rule: kresp-k-list-drawer-polish-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".tile[data-icon-placement='top-end']:has(> svg.icon) :is(.tile-label, .tile-value, .tile-caption) { padding-inline-end: calc(var(--tile-icon-size) + 2 * var(--tile-icon-padding) + var(--space-2)); }"
+    replace: "/* G-PCL-15 off */"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off tile-tokens -g "G-PCL-15 1440"'
+    fails_with: "G-PCL-15 1440: LABEL CLEAR OF THE ICON"
+  # G-PCL-16: a drawer opened from inside another drawer (a record's edit) loses the list's wording.
+  - id: kresp-dp-wording-through-drawers
+    rule: kresp-k-list-drawer-polish-3
+    file: spikes/s4-ui/runtime/src/drawers.ts
+    search: "      if (inside && (n.actions ?? []).some(sets)) via.push(inside);"
+    replace: "      void sets;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/drawer-wording.test.ts
+    fails_with: "not ok 3 - G-PCL-16: a drawer opened from inside another drawer"
+  # G-PCL-16: the web drawer's blocks read the entity's own labels, not the list's.
+  - id: kresp-dp-web-drawer-worded
+    rule: kresp-k-list-drawer-polish-3
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  return useWordedMeta(m, ent);"
+    replace: "  return useWordedMeta(m, undefined);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-wording -g "G-PCL-16 web 1440"'
+    fails_with: "G-PCL-16 web: DRAWER WORDED AS ITS LIST"
+  # rev5 #197 MUST 1: the drawer takes the first wording found, whatever the other lists that open it say.
+  - id: kresp-dp-every-opener-agrees
+    rule: kresp-k-list-drawer-polish-3
+    file: spikes/s4-ui/runtime/src/drawers.ts
+    search: "  if (!first || openers.some((o) => key(o.labels) !== first)) return undefined;"
+    replace: "  if (!first) return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/drawer-wording.test.ts
+    fails_with: "not ok 6 - G-PCL-16: TWO LISTS OPEN THE DRAWER, ONE WORDS NOTHING"
+  # rev5 #197 should-fix 2: the native records-API table draws a dash for an empty second field.
+  - id: kresp-dp-native-records-blank
+    rule: kresp-k-list-drawer-polish-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "    if (typeof c === 'string' || !c.secondary || blankValue(row[c.secondary])) return main;"
+    replace: "    if (typeof c === 'string' || !c.secondary) return main;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off two-line-cell -g "native records 1440"'
+    fails_with: "G-PCL-14 native records: NO DASH FOR AN EMPTY SECOND LINE"
+  # rev5 #197 NIT: room kept for an icon a tile does not draw.
+  - id: kresp-dp-room-only-with-icon
+    rule: kresp-k-list-drawer-polish-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".tile[data-icon-placement='top-end']:has(> svg.icon) :is("
+    replace: ".tile[data-icon-placement='top-end'] :is("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off tile-tokens -g "NO ICON KEEPS"'
+    fails_with: "G-PCL-15: NO ICON, NO ROOM KEPT FOR ONE"

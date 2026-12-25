@@ -12,9 +12,11 @@ import { signIn } from '../sign-in';
 const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-async function openWith(page: Page, set: Record<string, string>) {
+async function openWith(page: Page, set: Record<string, string>, opts: { label?: string; width?: number; noIcon?: boolean } = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
-  files.pages['page.learners'].layout.children[0].children[0].props.icon = 'user';
+  if (opts.noIcon) delete files.pages['page.learners'].layout.children[0].children[0].props.icon;
+  else files.pages['page.learners'].layout.children[0].children[0].props.icon = 'user';
+  if (opts.label) files.pages['page.learners'].layout.children[0].children[0].props.label = opts.label;
   files.theme = { ...files.theme, set: { ...(files.theme?.set ?? {}), ...set } };
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
@@ -41,11 +43,11 @@ async function openWith(page: Page, set: Record<string, string>) {
     if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
     return json(route, 404, { code: 'record.not_found' });
   });
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize({ width: opts.width ?? 1400, height: 900 });
   await signIn(page, 't');
   await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en&scheme=light#/page.learners`);
   const tile = page.locator('[data-node="kpi_active"]');
-  await expect(tile.locator('svg.icon')).toHaveCount(1);
+  await expect(tile.locator('svg.icon')).toHaveCount(opts.noIcon ? 0 : 1);
   return tile;
 }
 const corner = async (tile: ReturnType<Page['locator']>) => {
@@ -66,6 +68,33 @@ test('tile.icon.placement top-end puts the icon in the top right corner', async 
   expect(end.right, 'right edge').toBeLessThan(40);
   expect(end.top, 'top edge').toBeLessThan(40);
 });
+
+// G-PCL-15: a long label (or value) never runs under the top-end icon: it wraps clear of it at every width, and the
+// icon keeps its corner.
+for (const width of [375, 768, 1440]) {
+  test(`G-PCL-15 ${width}: a long tile label keeps clear of the top-end icon`, async ({ page }) => {
+    const label = 'Learners with an active plan this term across every centre';
+    const tile = await openWith(page, { 'tile.icon.placement': 'top-end', 'tile.label.placement': 'before' }, { label, width });
+    const icon = await tile.locator('svg.icon').boundingBox();
+    const val = await tile.locator('.tile-value').boundingBox();
+    type Box = { x: number; y: number; width: number; height: number };
+    const overlaps = (a: Box | null, b: Box | null) => !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    // the label's own text lines, not its box: a line beside the icon ends before it
+    const lines: Box[] = await tile.locator('.tile-label').evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return [...r.getClientRects()].map((q) => ({ x: q.x, y: q.y, width: q.width, height: q.height }));
+    });
+    expect(lines.length, `G-PCL-15 ${width}: THE LABEL WRAPS`).toBeGreaterThan(1);
+    for (const l of lines) expect(overlaps(l, icon), `G-PCL-15 ${width}: LABEL CLEAR OF THE ICON`).toBe(false);
+    expect(overlaps(val, icon), `G-PCL-15 ${width}: VALUE CLEAR OF THE ICON`).toBe(false);
+    const end = await corner(tile);
+    expect(end.right, 'the icon keeps its corner: right edge').toBeLessThan(40);
+    expect(end.top, 'top edge').toBeLessThan(40);
+    const o = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+    expect(o.scroll, `G-PCL-15 ${width}: NO PAGE OVERFLOW`).toBeLessThanOrEqual(o.client);
+  });
+}
 
 test('the tile radius, padding and value size follow the tokens', async ({ page }) => {
   const set = { 'tile.radius': '{radius.lg}', 'tile.padding': '{space.6}', 'tile.value.size': '32px' };
@@ -123,4 +152,12 @@ test('G-PCL-9: the mock-API web tile draws its label above the value with before
 test('G-PCL-9: the mock-API web tile keeps its label under the value by default', async ({ page }) => {
   const tile = await brightpathWith(page, {});
   expect(await labelAbove(tile)).toBe(false);
+});
+
+// rev5 #197: a top-end tile with no icon keeps its text's full width (no room kept for an icon it does not draw).
+test('G-PCL-15: A TOP-END TILE WITH NO ICON KEEPS ITS FULL TEXT WIDTH', async ({ page }) => {
+  const tile = await openWith(page, { 'tile.icon.placement': 'top-end' }, { noIcon: true });
+  await expect(tile).toBeVisible();
+  const pad = await tile.locator('.tile-label').evaluate((el) => parseFloat(getComputedStyle(el).paddingInlineEnd));
+  expect(pad, 'G-PCL-15: NO ICON, NO ROOM KEPT FOR ONE').toBe(0);
 });

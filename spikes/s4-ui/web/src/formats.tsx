@@ -1,9 +1,9 @@
 // The web side of the formats registry (runtime/src/registry/formats.ts): one renderer per kind of format. The text
 // always comes from the registry (or from the caller, for option labels); this only adds the element around it.
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { avatarOf, bothTimes, counterOf, counterTone, elapsedOf, formatHref, formatOf, formatValue, iconFor, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
+import { avatarOf, blankValue, bothTimes, counterOf, counterTone, elapsedOf, formatHref, formatOf, formatValue, iconFor, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one), and
@@ -155,7 +155,23 @@ export function CellFrame({ icon, secondary, children }: { icon?: string; second
  * value drawn in that format (a pill under the value). One helper for both table renderers (records and mock).
  */
 export function secondLine(v: unknown, text: string, as: { format: string; tone_map?: unknown } | undefined, ctx: RenderCtx, zone?: string): ReactNode {
-  return as ? <Formatted v={v} format={as.format} ctx={ctx} tones={as.tone_map} zone={zone} text={text} /> : text;
+  // G-PCL-14: an empty second field draws no second line, never a dash under the value
+  if (blankValue(v)) return undefined;
+  return as ? <Formatted v={v} format={as.format} ctx={ctx} tones={as.tone_map} zone={zone} text={text} /> : breakable(text);
+}
+
+
+/**
+ * G-PCL-14: a long address (an email, a web or file name) may break after its `@` and before its dots and slashes
+ * on a narrow screen, not in the middle of a word. Other text is returned unchanged.
+ */
+export function breakable(text: string): ReactNode {
+  // only an address: an email, a URL, a host name of two dots or more, or a path to a file (not "3.5" or "N/A",
+  // rev5 #197)
+  if (/\s/.test(text.trim()) || !/@|:\/\/|^[a-z0-9-]+(\.[a-z0-9-]+){2,}$|\/.*\.[a-z0-9]+$/i.test(text)) return text;
+  const parts = text.split(/(?<=@)|(?=[./])/);
+  if (parts.length < 2) return text;
+  return parts.map((part, i) => (i === 0 ? part : <Fragment key={i}><wbr />{part}</Fragment>));
 }
 
 /** A tile's accent (Phase 1 tiles): a threshold's tone when one holds, else the tile's own tone, else none. */

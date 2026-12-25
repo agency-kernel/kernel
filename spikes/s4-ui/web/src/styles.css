@@ -245,9 +245,14 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
   text-transform: var(--font-label-transform); letter-spacing: var(--font-label-tracking);
 }
 /* the tile's icon: no tile by default; a theme may set it on a tinted, rounded square (content-box: padding grows it) */
-.tile svg.icon { box-sizing: content-box; color: var(--tile-icon-icon); background: var(--tile-icon-background); padding: var(--tile-icon-padding); border-radius: var(--tile-icon-radius); }
+.tile { --tile-icon-size: 24px; }
+.tile svg.icon { width: var(--tile-icon-size); height: var(--tile-icon-size); box-sizing: content-box; color: var(--tile-icon-icon); background: var(--tile-icon-background); padding: var(--tile-icon-padding); border-radius: var(--tile-icon-radius); }
 /* tile.icon.placement `top-end`: the icon sits in the tile's top end corner (top right, top left right to left), out of the text's flow */
 .tile[data-icon-placement='top-end'] svg.icon { position: absolute; top: var(--tile-padding); inset-inline-end: var(--tile-padding); }
+/* G-PCL-15: the text keeps clear of that corner icon, so a long label or value wraps before it instead of running under
+   it. The room is the icon's box: its size (--tile-icon-size, which draws it too), its padding both sides, and a gap;
+   a tile with no icon keeps its full width (rev5 #197). */
+.tile[data-icon-placement='top-end']:has(> svg.icon) :is(.tile-label, .tile-value, .tile-caption) { padding-inline-end: calc(var(--tile-icon-size) + 2 * var(--tile-icon-padding) + var(--space-2)); }
 .tile-caption { display: block; color: var(--color-text-muted); font-size: var(--font-size-small); }
 /* G47: a row's position in a ranked list; the first places (data-podium) drawn as a pill for the theme to tone */
 .rank { font-variant-numeric: tabular-nums; font-weight: 600; margin-inline-end: 6px; }

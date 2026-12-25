@@ -70,7 +70,9 @@ layer with untyped config.
   would write for real, so the flag is the manifest's, never the page's (lesson sc-1). Its reference inputs pick from
   declared queries (`sources`), pruned like any query ref and counted against the lazy query budget. That budget
   counts a query once however many pickers or inputs name it, as it does for drawer forms' sources
-  (G-PCC-LAZY-PICKERS); the limit is unchanged.
+  (G-PCC-LAZY-PICKERS); the limit is unchanged. It bounds the lists a page may name, not its reads: a picker with
+  `multiple` reads its list as the form is drawn, with its own source filter, so several on one query still send one
+  read each.
 - **Limits on the worst case over the expanded tree.** Every limit is computed after preset and overlay expansion,
   fallbacks included (the query budget counts page data plus every block query); document size is the worst case
   over role set (and their union) × size class × client build × locale.
