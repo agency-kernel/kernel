@@ -1205,6 +1205,7 @@ fn flow_steps_and_template_variants() {
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
             "automation.pair_matched/v1.tell",
+            "automation.series_planned/v1.tell",
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
@@ -2437,7 +2438,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 15);
+    assert_eq!(m.live_automations().len(), 16);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -6804,6 +6805,22 @@ fn a_lookup_matches_and_shows_no_internal_field() {
          shown_to: [{ field: author_id, role: tutor }], label: field.report.author }\n",
         "shown_to author_id is not a person of report_section (or it is internal)",
     );
+    // `over` adds the other ends of a series: a day, a zone and a state it has, and only to a limit.
+    const OVER: &str = "until: { field: horizon_end, key: names.provider_past_days }, over: { last_day: until_on, zone: time_zone, state: ended }";
+    for with in [
+        "over: { last_day: until_on, zone: time_zone, state: ended }",
+        "until: { field: horizon_end, key: names.provider_past_days }, over: { last_day: starts_at, zone: time_zone, state: ended }",
+        "until: { field: horizon_end, key: names.provider_past_days }, over: { last_day: until_on, zone: duration_minutes, state: ended }",
+        "until: { field: horizon_end, key: names.provider_past_days }, over: { last_day: until_on, zone: time_zone, state: closed }",
+    ] {
+        refused_as(
+            "another end that does not fit",
+            "packs/tutoring/blueprints/series.yaml",
+            OVER,
+            with,
+            "shown_to provider_id: over needs until, a visible date, a visible zone and a state of series",
+        );
+    }
     // Nor an edge at a masked time: the name coming or going would tell its reader when it was.
     refused_as(
         "a lookup shown until a masked time",

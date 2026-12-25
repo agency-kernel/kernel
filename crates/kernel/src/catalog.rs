@@ -455,6 +455,18 @@ pub struct ShownCol {
     pub from: Option<(&'static str, String)>,
     /// Only until the setting's days after this time of the record.
     pub until: Option<(&'static str, String)>,
+    /// With `until`: how else the record ends.
+    pub over: Option<OverCols>,
+}
+
+/// The record is also over after the local day in `last_day` (in the time zone `zone` holds), and while `status` is
+/// `state`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverCols {
+    pub last_day: &'static str,
+    pub zone: &'static str,
+    pub status: &'static str,
+    pub state: String,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -2004,6 +2016,14 @@ impl Catalog {
                                             .map(|l| (l.key.clone(), l.value.clone())),
                                         from: s.from.as_ref().map(edge),
                                         until: s.until.as_ref().map(edge),
+                                        over: s.over.as_ref().and_then(|o| {
+                                            Some(OverCols {
+                                                last_day: intern(&o.last_day),
+                                                zone: intern(&o.zone),
+                                                status: intern(&b.lifecycle.as_ref()?.field),
+                                                state: o.state.clone(),
+                                            })
+                                        }),
                                     })
                                 })
                                 .collect(),

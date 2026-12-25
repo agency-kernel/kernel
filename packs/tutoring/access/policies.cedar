@@ -279,7 +279,7 @@ when { resource.tenant == principal.tenant && resource has party && resource.par
 permit (principal in Role::"parent", action == Action::"view", resource is Engagement)
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
 
-// Learners (a beneficiary's own profile) see their own sessions and pairs, nothing else.
+// Learners (a beneficiary's own profile) see their own sessions, series (policies.d/session-messages.cedar) and pairs.
 @id("learner-own-occurrences")
 permit (principal in Role::"learner", action == Action::"view", resource is Occurrence)
 when { resource.tenant == principal.tenant && resource.beneficiary == principal };

@@ -405,6 +405,25 @@ automations:
             pupil_name: beneficiary_label
             tutor_name: provider_label
           settings: { help_link: help.link }
+  # A series is announced once, never session by session. The new half of a split ("this and following") is an edit of
+  # a series people already know, not a new one; nor is one that began over a week ago, as when an agency loads its own.
+  - id: series_planned
+    version: 1
+    label: automation.series_planned
+    run_as: reminders
+    trigger: { record_created: { entity: series } }
+    when: "record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }, { field: provider_id }]
+          channel: in_app
+          template: message.series.planned
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
   # A pupil who was not there: the pupil and their guardians are told, so they can say what is in the way.
   - id: session_missed_pupil
     version: 1

@@ -1,4 +1,4 @@
-//! The tutoring pack's messages about a session nobody, or only one side, came to (`session_missed_*`), on a real
+//! The tutoring pack's messages about a series, a pair and a session nobody, or only one side, came to (`session_missed_*`), on a real
 //! database: exactly who is told, and the agency's own help address in the text.
 use kernel_api::messaging::Message;
 use kernel_api::{ActorId, Cause, Record, RecordId, Records, RequestCtx, TenantId, Value};
@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::message_names::person;
 use super::notify_recipients::{Agency, Session, W, world_on};
+use crate::access::Residual;
 
 const HELP: &str = "help.link";
 
@@ -206,5 +207,124 @@ async fn a_new_pair_learns_who_it_is() {
             );
         }
     }
+    w.db.drop_db().await;
+}
+
+/// A weekly series for the people of `s` from `starts_at` on, made through the kernel; `split_from` for the new half
+/// of an edit.
+pub(super) async fn series(
+    w: &W,
+    a: &Agency,
+    s: &Session,
+    starts_at: &str,
+    split_from: Option<Uuid>,
+) -> Uuid {
+    let ctx = RequestCtx::user(a.id, a.admin);
+    let text = |v: &str| Value::Text(v.into());
+    let day = |v: &str| Value::Date(v.parse().unwrap());
+    let at = |v: &str| Value::Time(v.parse().unwrap());
+    let make = async |table: &str, fields: Vec<(&str, Value)>| {
+        let fields: Record = (fields.into_iter())
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        match w.k.create(&ctx, table, fields).await.unwrap()["id"] {
+            Value::Uuid(id) => id,
+            ref other => panic!("{other:?}"),
+        }
+    };
+    let name = Uuid::new_v4().to_string();
+    let year = vec![
+        ("org_unit_id", Value::Uuid(a.here)),
+        ("kind", text("school_year")),
+        ("name", text(&name)),
+        ("starts_on", day("2026-09-01")),
+        ("ends_on", day("2027-06-30")),
+        ("time_zone", text("Europe/Paris")),
+    ];
+    let period = make("periods", year).await;
+    let mut fields = vec![
+        ("site_id", Value::Uuid(a.here)),
+        ("provider_id", Value::Uuid(s.provider)),
+        ("beneficiary_id", Value::Uuid(s.beneficiary)),
+        ("period_id", Value::Uuid(period)),
+        ("title", text("Maths")),
+        ("starts_at", at(starts_at)),
+        ("time_zone", text("Europe/Paris")),
+        ("rrule", text("FREQ=WEEKLY")),
+        ("duration_minutes", Value::Int(60)),
+        ("horizon_end", at("2027-06-30T00:00:00Z")),
+    ];
+    fields.extend(split_from.map(|id| ("split_from", Value::Uuid(id))));
+    make("series", fields).await
+}
+
+/// A new series is announced once, with both names; the new half of a split is an edit, and one that began long ago, is
+/// over or was ended is not news. A pupil and a family see their own series only, and the reminders only see them.
+#[tokio::test]
+async fn a_series_is_announced_once_and_a_split_is_not() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let (s, guardian) = ends(&w, &a, "done").await;
+    let (stranger, _) = ends(&w, &a, "done").await;
+    person(&w, &a, (s.beneficiary, "learner"), ("Kit", "Bee"), "en").await;
+    person(&w, &a, (s.provider, "tutor"), ("Tam", "Oak"), "en").await;
+    let next = "2026-12-08T15:00:00Z";
+    for (what, starts_at, then) in [
+        ("that began long ago", "2026-10-06T15:00:00Z", ""),
+        (
+            "already over",
+            "2026-11-28T15:00:00Z",
+            "horizon_end = '2026-11-30T00:00Z'",
+        ),
+        ("ended since", next, "status = 'ended'"),
+    ] {
+        let id = series(&w, &a, &s, starts_at, None).await;
+        if !then.is_empty() {
+            w.db.exec(&format!("UPDATE series SET {then} WHERE id = '{id}'"))
+                .await;
+        }
+        w.told(&a).await;
+        let got = w.captured(&a).await;
+        let told = got.iter().any(|m| m.template == "message.series.planned");
+        assert!(!told, "a series {what} is announced");
+    }
+    let first = series(&w, &a, &s, next, None).await;
+    series(&w, &a, &s, next, Some(first)).await;
+    w.told(&a).await;
+    let got: Vec<Message> = (w.captured(&a).await.into_iter())
+        .filter(|m| m.template == "message.series.planned")
+        .collect();
+    let mut told: Vec<Uuid> = got.iter().map(|m| m.to).collect();
+    told.sort();
+    let mut want = vec![s.beneficiary, s.provider, guardian];
+    want.sort();
+    assert_eq!(told, want, "who hears of a series and its split");
+    for m in got {
+        let names = (&m.params["pupil_name"], &m.params["tutor_name"]);
+        assert_eq!(
+            names,
+            (&json!("Kit Bee"), &json!("Tam Oak")),
+            "names read by {}",
+            m.to
+        );
+    }
+    for (who, sees) in [(s.beneficiary, true), (stranger.beneficiary, false)] {
+        let ok = w.k.may_view(a.id, who, "series", first).await.unwrap();
+        assert_eq!(ok, sees, "a pupil's view of a series");
+    }
+    let ctx = crate::automations::principal_ctx(a.id, "reminders");
+    let open = w.k.open(&ctx, false).await.unwrap();
+    let t = w.k.exposed("series").unwrap();
+    for (action, may) in [("view", true), ("create", false), ("edit", false)] {
+        let got = w.k.residual(&open, &ctx, t, action).unwrap();
+        assert_eq!(
+            got != Residual::Never,
+            may,
+            "the reminders' {action} of a series"
+        );
+    }
+    drop(open);
     w.db.drop_db().await;
 }

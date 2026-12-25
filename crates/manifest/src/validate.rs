@@ -2496,6 +2496,22 @@ fn lookups(
                     return Err(bad(&format!("shown_to {who}: {} is no int setting", e.key)));
                 }
             }
+            if let Some(o) = &s.over {
+                let shown = |f: &str, ty: FieldType| {
+                    b.field(f).is_some_and(|fd| fd.ty == ty) && !internal(b, f)
+                };
+                let state = b.lifecycle.as_ref().map_or("", |l| l.field.as_str());
+                let fits = shown(&o.last_day, FieldType::Date)
+                    && shown(&o.zone, FieldType::Text)
+                    && shown(state, FieldType::Text)
+                    && lifecycle_state(b, state, &o.state);
+                if s.until.is_none() || !fits {
+                    return Err(bad(&format!(
+                        "shown_to {who}: over needs until, a visible date, a visible zone and a state of {}",
+                        b.entity
+                    )));
+                }
+            }
         }
         if let Some(how) = wide {
             let summary = x.access.as_ref().map(|a| &a.summary);

@@ -75,6 +75,12 @@ lifecycle:
     - { from: active, to: ended, by: [user, flow] }
 locks:
   - { fields: [engagement_id, delivery_mode], when: "true" }
+# Whom it is for and who teaches it, by name, as on its sessions (ADR 004, `shown_to`).
+# `horizon_end` is the period's end: a series also ends with its last day, or when it is ended.
+read_model:
+  lookups:
+    - { name: provider_label, entity: individual, by: actor_id, on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }], label: field.series.provider_label }
+    - { name: beneficiary_label, entity: individual, by: actor_id, on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, until: { field: horizon_end, key: names.provider_past_days }, over: { last_day: until_on, zone: time_zone, state: ended } }], label: field.series.beneficiary_label }
 access:
   entity_type: Series
   attrs:

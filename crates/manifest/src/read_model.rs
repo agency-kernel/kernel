@@ -214,6 +214,18 @@ pub struct ShownTo {
     pub from: Option<TimeEdge>,
     /// Only until so many days after a time of the record (an `int` key; negative: no limit). No time yet: shown.
     pub until: Option<TimeEdge>,
+    /// The other ways such a record ends before its time in `until`, whose limit then counts from the earliest.
+    pub over: Option<OverBefore>,
+}
+
+/// See [`ShownTo::over`]. In `state` the record is over whatever its times say: while a limit applies, the name is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OverBefore {
+    /// A date field: its last local day, in the time zone the text field `zone` holds. None yet: no such end.
+    pub last_day: String,
+    pub zone: String,
+    pub state: String,
 }
 
 /// See [`ShownTo::setting`].

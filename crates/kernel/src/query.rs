@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::KernelError;
 use crate::access::{Residual, render};
-use crate::catalog::{SqlType, Table};
+use crate::catalog::{OverCols, SqlType, Table};
 use crate::db::{Param, param_for};
 use crate::filter::Compiled;
 use crate::integrity::RecordWrite;
@@ -495,6 +495,7 @@ pub(crate) struct Named {
     pub ids: Vec<Uuid>,
     pub from: Option<(&'static str, DateTime<Utc>)>,
     pub until: Option<(&'static str, DateTime<Utc>)>,
+    pub over: Option<OverCols>,
 }
 
 impl Named {
@@ -511,6 +512,14 @@ impl Named {
         if let Some((c, at)) = &self.until {
             let (c, at) = (col(c)?, b.bind(Param::Time(*at)));
             all.push(format!("({c} IS NULL OR {c} > {at})"));
+            if let Some(o) = &self.over {
+                let (day, zone) = (col(o.last_day)?, col(o.zone)?);
+                all.push(format!(
+                    "({day} IS NULL OR (({day} + 1)::timestamp AT TIME ZONE {zone}) > {at})"
+                ));
+                let state = b.bind(Param::Text(o.state.clone()));
+                all.push(format!("{} <> {state}", col(o.status)?));
+            }
         }
         Ok(format!("({})", all.join(" AND ")))
     }

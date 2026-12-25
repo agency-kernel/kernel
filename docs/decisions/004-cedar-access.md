@@ -189,7 +189,9 @@ literal: the principal carries no list of its roles, so the baseline rule above 
     reads the pupil's. A coordinator whose scope the person is out of gains nothing. Messages follow the same labels.
     An entry may depend on the agency's settings: `setting: { key, value }` (only while the list holds the value),
     `from: { field, key }` (from so many hours before a time of the record) and `until: { field, key }` (until so many
-    days after one). The tutoring pack's four, each with the default of today's screens: `names.provider_past_days` (-1:
+    days after one), and with it `over: { last_day, zone, state }` for a record that may end before that time: the days
+    then count from the end of its last local day if that is earlier, and in that state the name is gone as soon as
+    there is a limit (a series, whose `horizon_end` is its period's end). The tutoring pack's four, each with the default of today's screens: `names.provider_past_days` (-1:
     past sessions and ended pairs keep the pupil's name), `names.supervisor_sees` (both names, on the pairs they are
     named on), `names.substitute_sees` (none) and `names.substitute_window_hours` (24). None opens a record: a referent
     reads no session, and a substitute has the session from 24 hours before it starts until it ends.

@@ -77,3 +77,7 @@ templates:
     variables: { pupil_name: text, tutor_name: text, starts_on: date, help_link: text }
     variants:
       - { id: default, text: message.pair.matched }
+  - key: message.series.planned
+    variables: { title: text, pupil_name: text, tutor_name: text, starts_at: time }
+    variants:
+      - { id: default, text: message.series.planned }
