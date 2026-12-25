@@ -13,72 +13,88 @@ recipient_time_zone: { entity: individual, party: actor_id, field: time_zone }
 person_names: { entity: individual, unknown: message_name.unknown_person }
 templates:
   - key: message.occurrence.provider_late
+    label: message_name.occurrence.provider_late
     variables: { title: text, starts_at: time }
     variants:
       # Sent to a guardian when the beneficiary (a child) has no contact point of their own.
       - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.provider_late_guardian_text }
       - { id: default, text: message.occurrence.provider_late }
   - key: message.occurrence.you_are_late
+    label: message_name.occurrence.you_are_late
     variables: { starts_at: time }
     variants:
       - { id: default, text: message.occurrence.you_are_late }
   - key: message.occurrence.reminder
+    label: message_name.occurrence.reminder
     variables: { title: text, starts_at: time }
     variants:
       - { id: default, text: message.occurrence.reminder }
   # A sign-up code (kernel `identity::codes`): sent once, never stored; the kernel checks this shape at load.
   - key: message.identity.code
+    label: message_name.identity.code
     variables: { code: text }
     shows: [code]
     variants:
       - { id: default, text: message.identity.code }
   - key: message.report.write_now
+    label: message_name.report.write_now
     variables: { title: text }
     variants:
       - { id: default, text: message.report.write_now }
   - key: message.occurrence.cancelled
+    label: message_name.occurrence.cancelled
     variables: { title: text, starts_at: time }
     variants:
       - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.cancelled_guardian_text }
       - { id: default, text: message.occurrence.cancelled }
   - key: message.occurrence.moved
+    label: message_name.occurrence.moved
     variables: { title: text, starts_at: time }
     variants:
       - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.moved_guardian_text }
       - { id: default, text: message.occurrence.moved }
   - key: message.engagement.ended
+    label: message_name.engagement.ended
     variables: { title: text }
     variants:
       - { id: default, text: message.engagement.ended }
   - key: message.report.section_overdue
+    label: message_name.report.section_overdue
     variables: { due_at: time }
     variants:
       - { id: default, text: message.report.section_overdue }
   - key: message.report.daily_digest
+    label: message_name.report.daily_digest
     variables: {}
     variants:
       - { id: default, text: message.report.daily_digest }
   - key: message.occurrence.scheduled
+    label: message_name.occurrence.scheduled
     variables: { pupil_name: text, tutor_name: text, starts_at: time, ends_at: time }
     variants:
       - { id: default, text: message.occurrence.scheduled }
   - key: message.occurrence.missed_beneficiary
+    label: message_name.occurrence.missed_beneficiary
     variables: { pupil_name: text, starts_at: time, help_link: text }
     variants:
       - { id: default, text: message.occurrence.missed_beneficiary }
   - key: message.occurrence.missed_provider
+    label: message_name.occurrence.missed_provider
     variables: { pupil_name: text, starts_at: time, help_link: text }
     variants:
       - { id: default, text: message.occurrence.missed_provider }
   - key: message.occurrence.missed_both
+    label: message_name.occurrence.missed_both
     variables: { pupil_name: text, tutor_name: text, starts_at: time, help_link: text }
     variants:
       - { id: default, text: message.occurrence.missed_both }
   - key: message.pair.matched
+    label: message_name.pair.matched
     variables: { pupil_name: text, tutor_name: text, starts_on: date, help_link: text }
     variants:
       - { id: default, text: message.pair.matched }
   - key: message.series.planned
+    label: message_name.series.planned
     variables: { title: text, pupil_name: text, tutor_name: text, starts_at: time }
     variants:
       - { id: default, text: message.series.planned }

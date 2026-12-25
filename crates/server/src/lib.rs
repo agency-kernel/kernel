@@ -6,6 +6,7 @@ pub mod auth;
 pub mod board;
 mod booking;
 pub mod bulk;
+pub mod config_messages;
 pub mod diagnostics;
 pub mod edge;
 pub mod failed_messages;
@@ -314,6 +315,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(diagnostics::routes())
         .merge(failed_messages::routes())
         .merge(prefs::routes())
+        .merge(config_messages::routes())
         .merge(matching::routes())
         .merge(platform::routes(state.clone()))
         .merge(onboarding::routes())

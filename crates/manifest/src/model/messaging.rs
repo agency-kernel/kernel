@@ -114,7 +114,7 @@ fn record_arg() -> String {
 }
 
 /// Type of a template variable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VarType {
     Text,
@@ -157,6 +157,9 @@ pub struct Variant {
 #[serde(deny_unknown_fields)]
 pub struct TemplateDecl {
     pub key: String,
+    /// Label key of its name, as staff read it in the list of messages (its `key` without one).
+    #[serde(default)]
+    pub label: Option<String>,
     #[serde(default)]
     pub variables: BTreeMap<String, VarType>,
     /// The variables without which the message is of no use, such as a code to type in: an agency's own text shows

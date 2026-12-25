@@ -98,3 +98,21 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::codes::a_code_is_sent_in_the_agencys_own_words
     fails_with: "the agency's words of a code, on its channel only"
     needs: [db]
+
+  - id: kmsg-page-own-text
+    rule: kmsg-texts-4
+    file: crates/server/src/config_messages.rs
+    search: "\"tenant\": own[channel][l] })"
+    replace: "\"tenant\": own[channel][\"en\"] })"
+    run: cargo test -p server --all-features --test config_messages
+    fails_with: "the agency's text beside the standard one"
+    needs: [db]
+
+  - id: kmsg-page-no-address
+    rule: kmsg-texts-4
+    file: crates/server/src/config_messages.rs
+    search: "\"test_recipients\": recipients.as_array().map_or(0, Vec::len),"
+    replace: "\"test_recipients\": recipients.as_array().map_or(0, Vec::len), \"to\": recipients,"
+    run: cargo test -p server --all-features --test config_messages
+    fails_with: "an address shows"
+    needs: [db]

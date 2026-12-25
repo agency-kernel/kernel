@@ -148,6 +148,10 @@ pack's text; taking an entry out is the return to standard.
 - `Message.text` is that text filled in and escaped for the channel, words and values alike: an adapter sends it as it
   is. `None`: the pack's text. A text that names a variable the message no longer carries is not used.
 
+`GET /v1/config/messages` (whoever may view the settings; `locale` for the names) lists every template with its
+variables and, per channel and language, the standard text and the agency's: `texts` for the variant without a
+condition, `variants` for the others. It gives the number of test recipients, never their addresses.
+
 ## Which were not sent (`kernel/src/messaging/failed.rs`)
 
 `GET /v1/messages/failed`: the `refused` and `dead` rows, newest first, at most `messaging.failed_max`, `more` when
