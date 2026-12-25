@@ -805,3 +805,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 17:46 | `approved/kmsg/sender-and-channel/5ac445b80219` | 1 | landed | in a batch of 6; main is now 64d4b59215cf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51820647641 |
 | 2026-12-25 17:49 | `approved/bo-unreachable-why-2/b880bc30adcd` | 1 | conflict | bo-unreachable-why-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51820647641 |
 | 2026-12-25 18:14 | `approved/boui/console-platform-connections/0a9c41c835a0` | 1 | landed | in a batch of 4; main is now b71c46c12d12; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51823790790 |
+| 2026-12-25 18:14 | `approved/ksrc/lookup-address/b23c69ae1f1a` | 1 | landed | in a batch of 4; main is now b71c46c12d12; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51823790790 |
