@@ -706,3 +706,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 05:43 | `approved/kmod/self-step-manifest/c5388f337c66` | 1 | landed | in a batch of 2; main is now dc5a8117d721; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51730858994 |
 | 2026-12-25 06:07 | `approved/boui/console-agency-activity-switch/4605fa914341` | 1 | landed | in a batch of 2; main is now 5b4a86fc811d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51733729993 |
 | 2026-12-25 06:07 | `approved/kgap/route-form-time/1db319f099e7` | 1 | landed | in a batch of 2; main is now 5b4a86fc811d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51733729993 |
+| 2026-12-25 06:08 | `approved/boui/console-connections/62684853605e` | 1 | conflict | boui/console-connections does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51733729993 |
