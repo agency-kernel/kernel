@@ -119,8 +119,10 @@ test('every fixture-only setting is still absent from the server, so the list ca
 // Data the seeded agency has none of, left out of the comparison: a screen draft and translated labels.
 const NO_SEED_DATA = ['+.draft.nodes', '+.draft.labels.fr', '+.live.labels.fr', '+.texts[].draft.fr', '+.texts[].live.fr'];
 // Fields a fixture of another lane's lacks, with the owner and what the server sends: the test below fails once
-// the fixture has the field, so the entry is dropped then. Empty since BO-S's screen-overlays got `platforms`.
-const KNOWN_GAPS: Record<string, Record<string, string>> = {};
+// the fixture has the field, so the entry is dropped then.
+const KNOWN_GAPS: Record<string, Record<string, string>> = {
+  'screen-overlays': { '-.public': "BO-S: the pages seen before sign-in, each part's pack and agency words (screens.rs public_json)" },
+};
 
 for (const [name, path] of [
   ['screen-overlays', '/v1/screen-overlays'],

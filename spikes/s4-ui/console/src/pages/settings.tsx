@@ -3,6 +3,7 @@ import type { Key, T } from '../i18n';
 import type { Loaded } from '../source';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { refused, Resourced, SupportName } from './state';
+import { show } from '../value';
 
 /** The chain, top to bottom: the declared default, then each level that sets its own value. */
 type Level = 'default' | 'platform' | 'pack' | 'tenant';
@@ -33,6 +34,9 @@ export type Explained = {
   options: string[];
   org_unit_overrides: number;
   secret: boolean;
+  /** A new value is confirmed by name when it is set (ADR 041); each value is `option=name`: not shown yet. */
+  confirm?: boolean;
+  pairs?: boolean;
   can_edit: boolean;
 };
 export type Explain = { version: number; items: Explained[] };
@@ -118,21 +122,6 @@ function when(w: Record<string, unknown>): string {
   return Object.entries(w)
     .map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(' or ') : String(v)}`)
     .join(', ');
-}
-
-function show(t: T, v: unknown): string {
-  if (!isSet(v)) return '—';
-  if (Array.isArray(v)) return v.length ? v.join(', ') : t('settings.empty_list');
-  if (typeof v === 'object') {
-    // a map, such as messaging.texts (template, variant, channel, language: text): how many it holds, never "[object Object]"
-    const n = leaves(v as object);
-    return n ? t('settings.map_count', { n }) : t('settings.map_none');
-  }
-  return String(v);
-}
-
-function leaves(v: object): number {
-  return Object.values(v).reduce<number>((n, x) => n + (x && typeof x === 'object' && !Array.isArray(x) ? leaves(x) : 1), 0);
 }
 
 function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Edit; tenantValue: unknown }) {

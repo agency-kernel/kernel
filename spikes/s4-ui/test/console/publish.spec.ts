@@ -159,6 +159,19 @@ test('the "now" column is the effective value: a stored value above a lowered ce
   await expect(page.locator('tr[data-key="series.max_occurrences"] td.val')).toHaveText(['120', '100']);
 });
 
+test('a map value reads as how many it holds, never "[object Object]": a reset of the agency\'s own texts', async ({ page }) => {
+  // messaging.texts (kmsg's message-texts): template, variant, channel, language, text; {} by default
+  const explain = JSON.parse(readFileSync(new URL('../../console/fixtures/settings-explain.json', import.meta.url), 'utf8'));
+  const own = { reminder: { standard: { email: { en: 'See you {when}', fr: 'À {when}' } } }, report: { standard: { sms: { en: 'Report ready' } } } };
+  const like = explain.items.find((x: { key: string }) => x.key === 'series.max_occurrences');
+  explain.items.push({ ...like, key: 'messaging.texts', type: 'message_texts', label: 'Own texts', value: own, default: {}, min: null, max: null, ceiling: null, levels: { platform: null, pack: null, targeted: [], tenant: own } });
+  await page.route('**/assets/settings-explain-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(explain)};` }));
+  await seed(page, { 'messaging.texts': null });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('tr[data-key="messaging.texts"] td.val')).toHaveText(['3 of its own', /none of its own/]);
+  await expect(page.locator('body')).not.toContainText('[object Object]');
+});
+
 /** A fixture chunk of the fixtures build refused, as a failed read would be. */
 const refuse = (page: Page, fixture: string) => page.route(`**/assets/${fixture}-*.js`, (r) => r.abort());
 const later = async (page: Page, reason: string) => {

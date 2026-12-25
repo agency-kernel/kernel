@@ -33,8 +33,17 @@ mutations:
   - id: kgap-route-form-time-fixed
     rule: kgap-route-form-time-1
     file: spikes/s4-ui/runtime/src/calls.ts
-    search: "  const sent = decl.input.filter((i) => isFixed(i.name)).map((i) => ({ ...i, widget: undefined }));"
-    replace: "  const sent = decl.input.filter((i) => isFixed(i.name));"
+    search: "i.widget === 'minutes' && whole(i.name) ? { ...i, widget: undefined } : i"
+    replace: "i.widget === 'minutes' && false ? { ...i, widget: undefined } : i"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/route-form.test.ts
     fails_with: "ROUTE TIME: A FIXED START IS NOT SENT AS ITS MINUTES"
+  # A fixed time written as a time of day loses the widget: 17:30 goes out as Number("17:30"), a null (rev5 #461).
+  - id: kgap-route-form-time-fixed-time
+    rule: kgap-route-form-time-1
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "  const whole = (n: string) => /^\\d+$/.test(String(fixed[n] ?? '').trim());"
+    replace: "  const whole = (n: string) => n !== '';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "ROUTE TIME: A FIXED 17:30 IS NOT SENT AS 1050"
