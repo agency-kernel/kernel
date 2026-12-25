@@ -8,6 +8,8 @@ for (const [status, words] of [
 ] as const)
   test(`product build: a ${status} reads in plain words, on the page and on home`, async ({ page }) => {
     await page.route('**/v1/settings/**', (r) => r.fulfill({ status, json: { reason: 'access.forbidden' } }));
+    // home also reads the messages not sent and the agency's log
+    for (const path of ['**/v1/messages/failed', '**/v1/audit']) await page.route(path, (r) => r.fulfill({ status, json: { reason: 'access.forbidden' } }));
     await open(page, LIVE, '#/agency/a-1/settings', 1280);
     await expect(page.locator('main').getByRole('alert')).toHaveText(words);
     await open(page, LIVE, '#/agency/a-1/home', 1280);

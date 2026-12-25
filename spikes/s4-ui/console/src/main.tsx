@@ -8,6 +8,8 @@ import { SettingsPage, type Explain } from './pages/settings';
 import { MessagesPage, type MessagesConfig } from './pages/messages';
 import { PublishPage, type Versions } from './pages/publish';
 import { OverviewPage } from './pages/overview';
+import type { FailedMessages } from './pages/home';
+import type { AuditPage } from './pages/activity';
 import { ModulesPage, type ModulesConfig } from './pages/modules';
 import { ThemePage } from './pages/theme';
 import type { ThemeConfig } from './theme-model';
@@ -228,7 +230,10 @@ function Overview({ tenants, tenant, draft }: { tenants: Loaded<TenantList> | un
   const modules = useResource<ModulesConfig>('modules', token, tenant, locale);
   const messages = useResource<MessagesConfig>('messages', token, tenant, locale);
   const versions = useResource<Versions>('versions', token, tenant, locale, true, draft.published);
-  const s = useMemo(() => ({ tenants, settings, modules, messages, versions }), [tenants, settings, modules, messages, versions]);
+  const failed = useResource<FailedMessages>('failed', token, tenant, locale);
+  // the last change follows a publish, as the versions do
+  const audit = useResource<AuditPage>('agencyAudit', token, tenant, locale, true, draft.published);
+  const s = useMemo(() => ({ tenants, settings, modules, messages, versions, failed, audit }), [tenants, settings, modules, messages, versions, failed, audit]);
   return <OverviewPage s={s} t={t} tenant={tenant} locale={locale} edit={draft} />;
 }
 

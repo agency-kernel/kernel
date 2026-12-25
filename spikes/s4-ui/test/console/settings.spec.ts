@@ -5,20 +5,27 @@ const T1 = '00000000-0000-4000-8000-00000000a001';
 const SETTINGS = `#/agency/${T1}/settings`;
 const card = (page: Page, key: string) => page.locator(`article[data-key="${key}"]`);
 const area = (page: Page, name: RegExp) => page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name }).click();
+const advanced = (page: Page) => page.getByRole('button', { name: /^Show advanced settings/ }).click();
+const details = (page: Page, key: string) => card(page, key).locator('details.more > summary').click();
 
 test('areas, one card per key with help, key name and the value chain', async ({ page }) => {
   await open(page, FIXTURES, SETTINGS, 1280);
   const areas = page.getByRole('navigation', { name: 'Areas' });
   // the registry's groups in the registry's order; a key it does not place goes last
   await expect(areas.getByRole('button')).toHaveText([/^Organisation3$/, /^Sessions and series5$/, /^Reports1$/, /^Matching2$/, /^Messages4$/, /^Automations and bulk work1$/, /^Other1$/]);
-  await expect(page.locator('article.setting h3')).toHaveText(['Time zoneHigh impact', 'Week starts on', 'Closed days']);
+  // a key with a sentence reads as that sentence: no heading
+  await expect(page.locator('article.setting .said > span:first-child')).toHaveText(['Times are read in the ', 'The week starts on ', 'The agency is closed on ']);
   await area(page, /^Sessions/);
+  // the advanced key waits, closed
+  await expect(page.locator('article.setting')).toHaveCount(4);
+  await advanced(page);
   await expect(page.locator('article.setting')).toHaveCount(5);
   const c = card(page, 'occurrence.join_window_minutes');
-  await expect(c.getByRole('heading')).toHaveText('Join window');
+  await expect(c.getByRole('heading')).toHaveCount(0);
   await expect(c).toContainText('How many minutes early');
   await expect(c.locator('code')).toHaveText('occurrence.join_window_minutes');
-  // default, then only the levels that set their own value, the tenant, and each targeted value under it
+  // default, then only the levels that set their own value, the tenant, and each targeted value under it (Details)
+  await details(page, 'occurrence.join_window_minutes');
   await expect(c.getByRole('list', { name: 'Where the value comes from' }).getByRole('listitem')).toHaveText(['Built in 10', 'Your agency 15', 'Targeted 20 when mode remote, audience coordinator']);
   await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Your agency 15');
   // inherited: the default is the active level when no level sets a value
@@ -27,6 +34,7 @@ test('areas, one card per key with help, key name and the value chain', async ({
   await expect(late.locator('.chain [aria-current="true"]')).toHaveText('Built in 5');
   await expect(card(page, 'series.retro_edit_days')).toContainText('2 org units set their own value');
   const series = card(page, 'series.max_occurrences');
+  // Advanced stays open while the page is
   await expect(series.locator('.chain li')).toHaveText(['Built in 200', 'Platform 200', 'Your agency 120']);
   await expect(series).toContainText('1 – 200 (the platform\'s limit)');
   // a pack's own value sits between the default and the tenant
@@ -42,8 +50,10 @@ test('search spans every area; "only changed from pack" keeps keys with a tenant
   await area(page, /^Sessions/);
   await page.getByRole('button', { name: 'Only what we changed' }).click();
   await expect(page.getByRole('button', { name: 'Only what we changed' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('article.setting')).toHaveCount(1);
+  await advanced(page);
   await expect(page.locator('article.setting')).toHaveCount(2);
-  await expect(page.locator('article.setting h3')).toHaveText(['Join window', 'Longest series']);
+  await expect(page.locator('article.setting h3')).toHaveText(['Longest series']);
   await page.getByRole('searchbox').fill('nothing like this');
   await expect(page.getByText('No setting matches.')).toBeVisible();
 });
@@ -57,6 +67,7 @@ test('controls by type: number with range, select of allowed values, time, list,
   await expect(card(page, 'series.closed_day_policy').getByRole('combobox').locator('option')).toHaveText(['skip', 'allow']);
   await area(page, /^Messages/);
   await expect(card(page, 'messaging.quiet_hours_start').locator('input[type="time"]')).toHaveValue('20:00');
+  await advanced(page);
   await expect(card(page, 'messaging.test_recipients').getByRole('list', { name: 'Test recipients' })).toContainText('admin@example.test');
   await area(page, /^Other/);
   const secret = card(page, 'integrations.video_api_key');
@@ -79,16 +90,19 @@ test('an edit goes to the draft: badge, counter, chain; out of range is refused;
   await expect(counter).toHaveText(/^1 change not live yet\s*Review and publish$/);
   await expect(counter.getByRole('link')).toHaveAttribute('href', `#/agency/${T1}/publish`);
   await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Your agency 12');
+  await details(page, 'occurrence.late_alert_minutes');
   await c.getByRole('button', { name: 'Back to the built-in value' }).click();
   await expect(counter).toHaveText('No changes waiting in settings, look, modules or messages');
   await expect(c.getByText('Not live yet', { exact: true })).toHaveCount(0);
   // a live tenant value reset: removing it is itself a draft change
   const j = card(page, 'occurrence.join_window_minutes');
+  await details(page, 'occurrence.join_window_minutes');
   await j.getByRole('button', { name: 'Back to the built-in value' }).click();
   await expect(j.locator('.chain [aria-current="true"]')).toHaveText('Built in 10');
   await expect(counter).toHaveText(/^1 change not live yet\s*Review and publish$/);
   // a pack value is what a reset falls back to when the pack sets one
   await area(page, /^Matching/);
+  await advanced(page);
   const m = card(page, 'matching.proposals_max');
   await m.getByRole('button', { name: 'Back to the standard setting' }).click();
   await expect(m.locator('.chain [aria-current="true"]')).toHaveText('Standard setting 4');
@@ -173,3 +187,142 @@ for (const width of WIDTHS)
     await area(page, /^Sessions/);
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('a sentence with its value in place, what it does under it, and Details: the standard setting, the range, the name for support', async ({ page }) => {
+  await open(page, FIXTURES, SETTINGS, 1280);
+  await area(page, /^Sessions/);
+  const c = card(page, 'occurrence.join_window_minutes');
+  await expect(c.locator('.said > span')).toHaveText(['People can join a session ', ' minutes before it starts.']);
+  // the control sits between the two halves, named by the key's label
+  await expect(c.locator('.said > span:first-child + input')).toHaveAccessibleName('Join window');
+  await expect(c.locator('.effect')).toHaveText('With 15, a session at 14:00 can be joined from 13:45.');
+  const more = c.locator('details.more');
+  await expect(more).not.toHaveAttribute('open', '');
+  await expect(more.locator('.chain')).toBeHidden();
+  await details(page, 'occurrence.join_window_minutes');
+  await expect(more).toContainText('Standard setting: 10.');
+  await expect(more).toContainText('0 – 120');
+  await expect(more.locator('code')).toHaveText('occurrence.join_window_minutes');
+  await expect(more.locator('.chain')).toBeVisible();
+});
+
+test('Undo takes one change out and keeps the others; a key without a sentence keeps its label and help', async ({ page }) => {
+  await open(page, FIXTURES, SETTINGS, 1280);
+  const counter = page.getByTestId('draft-counter');
+  await area(page, /^Sessions/);
+  await card(page, 'occurrence.late_alert_minutes').getByRole('spinbutton').fill('12');
+  await card(page, 'series.retro_edit_days').getByRole('spinbutton').fill('9');
+  await expect(counter).toHaveText(/^2 changes not live yet/);
+  const late = card(page, 'occurrence.late_alert_minutes');
+  await late.getByRole('button', { name: 'Undo' }).click();
+  await expect(counter).toHaveText(/^1 change not live yet/);
+  await expect(late.getByRole('spinbutton')).toHaveValue('5');
+  await expect(late.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  // a refused number goes with Undo: the field shows the live value again, no message
+  await late.getByRole('spinbutton').fill('1200');
+  await expect(late.getByRole('alert')).toBeVisible();
+  await late.getByRole('spinbutton').fill('11');
+  await late.getByRole('spinbutton').fill('1200');
+  await late.getByRole('button', { name: 'Undo' }).click();
+  await expect(late.getByRole('spinbutton')).toHaveValue('5');
+  await expect(late.getByRole('alert')).toHaveCount(0);
+  await expect(card(page, 'series.retro_edit_days').getByRole('button', { name: 'Undo' })).toBeVisible();
+  // and with a reset: a refused number typed before it goes too
+  await card(page, 'occurrence.join_window_minutes').getByRole('spinbutton').fill('1200');
+  // Undo of a live value's reset brings the live value back, nothing waits
+  await details(page, 'occurrence.join_window_minutes');
+  await card(page, 'occurrence.join_window_minutes').getByRole('button', { name: 'Back to the built-in value' }).click();
+  await expect(card(page, 'occurrence.join_window_minutes').getByRole('spinbutton')).toHaveValue('10');
+  await expect(card(page, 'occurrence.join_window_minutes').getByRole('alert')).toHaveCount(0);
+  await card(page, 'occurrence.join_window_minutes').getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'occurrence.join_window_minutes').getByRole('spinbutton')).toHaveValue('15');
+  await expect(counter).toHaveText(/^1 change not live yet/);
+  await advanced(page);
+  await expect(page.getByRole('button', { name: 'Hide advanced settings' })).toHaveAttribute('aria-expanded', 'true');
+  const longest = card(page, 'series.max_occurrences');
+  await expect(longest.getByRole('heading')).toHaveText('Longest series');
+  await expect(longest.locator('details.more')).toHaveCount(0);
+});
+
+test('search reads the sentences, the effects and the other words, advanced keys too', async ({ page }) => {
+  await open(page, FIXTURES, SETTINGS, 1280);
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  // "no show" is only one of the late alert's other words
+  await search.fill('no show');
+  await expect(page.locator('article.setting')).toHaveAttribute('data-key', 'occurrence.late_alert_minutes');
+  await search.fill('before it starts');
+  await expect(page.locator('article.setting')).toHaveAttribute('data-key', 'occurrence.join_window_minutes');
+  await search.fill('13:45');
+  await expect(page.locator('article.setting')).toHaveAttribute('data-key', 'occurrence.join_window_minutes');
+  // an advanced key is found without opening Advanced
+  await search.fill('Longest');
+  await expect(page.locator('article.setting')).toHaveAttribute('data-key', 'series.max_occurrences');
+  // and beside plain keys that match too: "series" is in two plain keys and the advanced one
+  await search.fill('series.');
+  await expect(card(page, 'series.retro_edit_days')).toBeVisible();
+  await expect(card(page, 'series.max_occurrences')).toBeVisible();
+  await expect(page.getByRole('button', { name: /advanced settings/ })).toHaveCount(0);
+});
+
+test("product build: a key at the platform level is the platform console's, never listed for the agency", async ({ page }) => {
+  const simple = { ...LIVE_ITEM, level: 'simple', sentence: 'Late after {value} minutes.', effect: null, words: null };
+  const platform = { ...LIVE_ITEM, key: 'workers.scan_batch', label: 'Scan batch', level: 'platform', sentence: null, effect: null, words: ['scan'], order: 20 };
+  await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: { version: 3, items: [simple, platform] } }));
+  await open(page, LIVE, SETTINGS, 1280);
+  await expect(card(page, 'occurrence.late_alert_minutes')).toBeVisible();
+  await expect(card(page, 'workers.scan_batch')).toHaveCount(0);
+  await page.getByRole('searchbox').fill('scan');
+  await expect(page.getByText('No setting matches.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /advanced/ })).toHaveCount(0);
+  await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', /\b1\b/);
+});
+
+test('a sentence holds only a control that shows the value; a feature set or a yes-no keeps its label card', async ({ page }) => {
+  const said = (key: string, type: string, extra: Record<string, unknown> = {}) => ({
+    ...LIVE_ITEM, key, type, label: `Label of ${key}`, level: 'simple', sentence: `Before {value} after.`, effect: 'What it does.', words: null,
+    min: null, max: null, value: null, default: null, levels: { platform: null, pack: null, targeted: [], tenant: null }, ...extra,
+  });
+  const items = [
+    said('a.int', 'int', { value: 3, default: 3, min: 0, max: 9 }),
+    said('a.text', 'text', { value: 'x', default: 'x' }),
+    said('a.pick', 'text', { value: 'one', default: 'one', options: ['one', 'two'] }),
+    said('a.time', 'time_of_day', { value: '08:00', default: '08:00' }),
+    said('a.list', 'text_list', { value: ['p'], default: ['p'] }),
+    said('a.dates', 'date_list', { value: ['2027-01-01'], default: ['2027-01-01'] }),
+    said('a.zone', 'time_zone', { value: 'Europe/Paris', default: 'Europe/Paris' }),
+    said('modules.enabled', 'module_set', { value: ['sessions'], default: ['sessions'] }),
+    said('identity.self_signup', 'bool', { value: false, default: false }),
+  ];
+  await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: { version: 3, items } }));
+  await open(page, LIVE, SETTINGS, 1280);
+  for (const key of ['a.int', 'a.text', 'a.pick', 'a.time', 'a.list', 'a.dates', 'a.zone']) {
+    await expect(card(page, key).locator('.said > span').first()).toHaveText('Before ');
+    await expect(card(page, key).getByRole('heading')).toHaveCount(0);
+  }
+  for (const key of ['modules.enabled', 'identity.self_signup']) {
+    await expect(card(page, key).getByRole('heading')).toHaveText(`Label of ${key}`);
+    await expect(card(page, key).locator('.said')).toHaveCount(0);
+    // the value stays in sight on the card
+    await expect(card(page, key).locator('.chain')).toBeVisible();
+  }
+});
+
+test('read only: a change waiting on a key the role cannot change has no Undo', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('console.draft.00000000-0000-4000-8000-00000000a001', JSON.stringify({ 'bulk.max_items': 5 })));
+  await open(page, FIXTURES, SETTINGS, 1280);
+  await area(page, /^Automations/);
+  const c = card(page, 'bulk.max_items');
+  await expect(c.getByText('Not live yet', { exact: true })).toBeVisible();
+  await expect(c.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+});
+
+test('product build: an area of platform keys only is not listed; a capped value says why beside the sentence', async ({ page }) => {
+  const capped = { ...CAPPED_ITEM, level: 'simple', sentence: 'At most {value} times.', effect: null, words: null };
+  const platform = { ...LIVE_ITEM, key: 'workers.scan_batch', level: 'platform', sentence: null, effect: null, words: null, group: { id: 'workers', label: 'Workers', order: 9 } };
+  await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: { version: 3, items: [capped, platform] } }));
+  await open(page, LIVE, SETTINGS, 1280);
+  await expect(page.getByRole('navigation', { name: 'Areas' }).getByRole('button')).toHaveText([/^Séances et séries|^Sessions/]);
+  const c = card(page, 'series.max_occurrences');
+  await expect(c.getByRole('spinbutton')).toHaveValue('120');
+  await expect(c.locator(':scope > .when')).toHaveText("capped to 120, the platform's limit");
+});

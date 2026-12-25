@@ -72,6 +72,7 @@ test('a change undone takes its left-out mark with it: a new change to the same 
   await page.evaluate((h) => (location.hash = h), at('settings'));
   await page.locator('nav.areas').getByRole('button', { name: /^Sessions/ }).click();
   const late = page.locator('article[data-key="occurrence.late_alert_minutes"]');
+  await late.locator('details.more > summary').click();
   await late.getByRole('button', { name: 'Back to the built-in value' }).click();
   await late.getByRole('spinbutton').fill('12');
   await bar(page).getByRole('link', { name: 'Review and publish' }).click();

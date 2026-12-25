@@ -17,6 +17,9 @@ export const RESOURCES = {
   health: { path: '/v1/platform/connections', live: true, fixture: 'platform-connections' },
   requests: { path: '/v1/platform/operator-requests', live: true, fixture: 'platform-operator-requests' },
   audit: { path: '/v1/platform/audit', live: true, fixture: 'platform-audit' },
+  // the agency's own log; the fixture is the platform's, every agency's rows
+  agencyAudit: { path: '/v1/audit', live: true, fixture: 'platform-audit' },
+  failed: { path: '/v1/messages/failed', live: true, fixture: 'messages-failed' },
   values: { path: '/v1/platform/values', live: true, fixture: 'platform-values' },
   support: { path: '/v1/platform/support', live: true, fixture: 'platform-support' },
   grants: { path: '/v1/support-grants', live: true, fixture: 'support-grants' },
