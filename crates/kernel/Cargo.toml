@@ -23,6 +23,7 @@ cel-interpreter.workspace = true
 cel-parser.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Database layer: private to this crate. Other crates must not depend on these (architecture test).
 tokio-postgres = { version = "0.7", features = ["with-uuid-1", "with-chrono-0_4", "with-serde_json-1"] }
 deadpool-postgres = "0.14"

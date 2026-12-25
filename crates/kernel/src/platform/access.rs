@@ -31,6 +31,7 @@ pub(crate) const VALUES: Area = Area("Values");
 pub(crate) const EDIT: &str = "edit";
 /// Support grants: asking, deciding, ending, and reading under one.
 pub(crate) const GRANTS: Area = Area("Grants");
+pub(crate) const HEALTH: Area = Area("Health");
 pub(crate) const REQUEST: &str = "request";
 pub(crate) const COUNTERSIGN: &str = "countersign";
 pub(crate) const END: &str = "end";
