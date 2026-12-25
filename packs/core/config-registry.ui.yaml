@@ -241,3 +241,14 @@ keys:
   diagnostics.reports_per_day: { group: workers, order: 615, risk: low, help: registry.help.diagnostics.reports_per_day, level: advanced }
   diagnostics.message_max_chars: { group: workers, order: 62, risk: low, help: registry.help.diagnostics.message_max_chars, level: platform }
   diagnostics.stack_max_chars: { group: workers, order: 63, risk: low, help: registry.help.diagnostics.stack_max_chars, level: platform }
+  lookup.address_enabled: { group: edge, order: 220, risk: medium, help: registry.help.lookup.address_enabled, level: advanced }
+  edge.lookup_per_minute: { group: edge, order: 230, risk: medium, help: registry.help.edge.lookup_per_minute, level: advanced }
+  edge.lookup_burst: { group: edge, order: 240, risk: medium, help: registry.help.edge.lookup_burst, level: advanced }
+  edge.tenant_lookup_per_minute: { group: edge, order: 250, risk: high, help: registry.help.edge.tenant_lookup_per_minute, level: advanced }
+  lookup.min_length: { group: edge, order: 260, risk: low, help: registry.help.lookup.min_length, level: advanced }
+  lookup.text_max_length: { group: edge, order: 270, risk: low, help: registry.help.lookup.text_max_length, level: advanced }
+  lookup.results_max: { group: edge, order: 280, risk: low, help: registry.help.lookup.results_max, level: advanced }
+  lookup.timeout_ms: { group: edge, order: 290, risk: medium, help: registry.help.lookup.timeout_ms, level: advanced }
+  lookup.answer_max_bytes: { group: edge, order: 300, risk: low, help: registry.help.lookup.answer_max_bytes, level: platform }
+  lookup.cache_seconds: { group: edge, order: 310, risk: low, help: registry.help.lookup.cache_seconds, level: advanced }
+  lookup.cache_entries_max: { group: edge, order: 320, risk: low, help: registry.help.lookup.cache_entries_max, level: platform }

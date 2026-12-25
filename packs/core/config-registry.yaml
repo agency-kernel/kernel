@@ -583,6 +583,111 @@ keys:
     scopes: [platform, tenant]
     consumers: [server]
     label: config.edge.tenant_preview_per_minute
+  # Outside lookups (ADR 035 decision 9): address suggestions through the server, off until the agency turns them on.
+  - key: lookup.address_enabled
+    owner: server
+    type: bool
+    default: false
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.lookup.address_enabled
+  - key: edge.lookup_per_minute
+    owner: server
+    type: int
+    default: 60
+    min: 1
+    max: 10000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.lookup_per_minute
+  - key: edge.lookup_burst
+    owner: server
+    type: int
+    default: 20
+    min: 1
+    max: 1000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.lookup_burst
+  - key: edge.tenant_lookup_per_minute
+    owner: server
+    type: int
+    default: 600
+    min: 1
+    max: 100000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.tenant_lookup_per_minute
+  - key: lookup.min_length
+    owner: server
+    type: int
+    default: 3
+    min: 1
+    max: 20
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.lookup.min_length
+  - key: lookup.text_max_length
+    owner: server
+    type: int
+    default: 120
+    min: 10
+    max: 500
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.lookup.text_max_length
+  - key: lookup.results_max
+    owner: server
+    type: int
+    default: 8
+    min: 1
+    max: 50
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.lookup.results_max
+  - key: lookup.timeout_ms
+    owner: server
+    type: int
+    default: 2000
+    min: 100
+    max: 10000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.lookup.timeout_ms
+  - key: lookup.answer_max_bytes
+    owner: server
+    type: int
+    default: 65536
+    min: 1024
+    max: 1048576
+    scopes: [platform]
+    consumers: [server]
+    label: config.lookup.answer_max_bytes
+  - key: lookup.cache_seconds
+    owner: server
+    type: int
+    default: 300
+    min: 0
+    max: 86400
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.lookup.cache_seconds
+  - key: lookup.cache_entries_max
+    owner: server
+    type: int
+    default: 5000
+    min: 0
+    max: 100000
+    scopes: [platform]
+    consumers: [server]
+    label: config.lookup.cache_entries_max
   # Largest request body; a request without a valid token is held to the platform value (`edge.body_too_large`, 413).
   - key: edge.body_max_bytes
     owner: server

@@ -10,6 +10,7 @@ mutations:
     run: cargo test -p adapter-lookup an_answer_is_kept
     fails_with: "another tenant"
 
+  # Where an outside call may go: public addresses only, no redirect, and no host until the owner allows one.
   - id: lookup-private-v4
     rule: S66
     file: crates/adapter-lookup/src/net.rs
@@ -49,6 +50,32 @@ mutations:
     replace: "        if false {"
     run: cargo test -p adapter-lookup no_host_is_allowed
     fails_with: "is not refused"
+
+  - id: lookup-off-by-default
+    rule: S66
+    file: crates/server/src/lookup.rs
+    search: "    if !on || service == Service::None {"
+    replace: "    if service == Service::None {"
+    run: cargo test -p server --all-features --test lookup an_address_is_suggested
+    fails_with: "off by default"
+    needs: [db]
+
+  - id: lookup-person-limit
+    rule: S66
+    file: crates/server/src/edge.rs
+    search: "            return Class::Lookup;"
+    replace: "            return Class::Write;"
+    run: cargo test -p server --all-features --test lookup questions_are_limited
+    fails_with: "a third question at once"
+    needs: [db]
+
+  - id: connector-locked-fill
+    rule: S64
+    file: crates/manifest/src/sources_fill.rs
+    search: "            if !writable(b, to) {"
+    replace: "            if false {"
+    run: cargo test -p manifest --lib a_connector_is_checked
+    fails_with: "pick: town, to: seen"
 
   - id: lookup-no-redirect
     rule: S66
@@ -97,3 +124,57 @@ mutations:
     replace: "\n"
     run: cargo test -p adapter-lookup the_guarded_client
     fails_with: "plain http"
+
+  # Who may ask: the policies' answer, for a person signed in.
+  - id: lookup-access-asked
+    rule: S66
+    file: crates/server/src/lookup.rs
+    search: "    s.kernel.check_lookup(&c).await?;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test lookup only_the_agencys_people_ask
+    fails_with: "signed in, no member of the agency"
+    needs: [db]
+
+  - id: lookup-access-policies
+    rule: S66
+    file: crates/kernel/src/sources.rs
+    search: "            .lookup_allowed(ctx.tenant, ctx.actor, &s.principal, now);"
+    replace: "            .lookup_allowed(ctx.tenant, ctx.actor, &s.principal, now)\n            || true;"
+    run: cargo test -p server --all-features --test lookup only_the_agencys_people_ask
+    fails_with: "a role without the permit"
+    needs: [db]
+
+  - id: lookup-access-system-role
+    rule: S66
+    file: packs/tutoring/access/policies.cedar
+    search: "forbid (principal, action, resource is Lookup)"
+    replace: 'forbid (principal, action == Action::"edit", resource is Lookup)'
+    run: cargo test -p kernel --all-features --lib no_system_principal_asks
+    fails_with: "system_timer asks a lookup"
+
+  - id: lookup-access-person
+    rule: S66
+    file: crates/kernel/src/sources.rs
+    search: "        if ctx.cause != Cause::User {\n            return Err(KernelError::Forbidden.into());\n        }\n        let s = self.open(ctx, false).await?;\n        let now"
+    replace: "        let s = self.open(ctx, false).await?;\n        let now"
+    run: cargo test -p server --all-features --test lookup only_the_agencys_people_ask
+    fails_with: "Flow asks"
+    needs: [db]
+
+  # The answer comes in time whatever the adapter does.
+  - id: lookup-server-deadline
+    rule: S64
+    file: crates/server/src/lookup.rs
+    search: "    match tokio::time::timeout(q.timeout, service.suggest(&q)).await {"
+    replace: "    match Ok::<_, tokio::time::error::Elapsed>(service.suggest(&q).await) {"
+    run: cargo test -p server --all-features --test lookup_stuck a_service_that_never_answers
+    fails_with: "an answer in time"
+    needs: [db]
+
+  - id: lookup-only-simulator
+    rule: S66
+    file: crates/server/src/lookup.rs
+    search: '        Some(_) => Err("lookup: AP_LOOKUP is `simulator` or empty".into()),'
+    replace: "        Some(_) => Ok(Service::None),"
+    run: cargo test -p server --all-features --lib only_the_simulator
+    fails_with: "Simulator is taken"

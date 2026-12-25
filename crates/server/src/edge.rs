@@ -35,6 +35,9 @@ const PREVIEW_BURST: ConfigKey = ConfigKey("edge.preview_burst");
 const TENANT_READ_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_read_per_minute");
 const TENANT_WRITE_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_write_per_minute");
 const TENANT_PREVIEW_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_preview_per_minute");
+const LOOKUP_PER_MINUTE: ConfigKey = ConfigKey("edge.lookup_per_minute");
+const LOOKUP_BURST: ConfigKey = ConfigKey("edge.lookup_burst");
+const TENANT_LOOKUP_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_lookup_per_minute");
 const BODY_MAX_BYTES: ConfigKey = ConfigKey("edge.body_max_bytes");
 /// The largest file one upload may hold (ADR 031): the body limit of the upload route.
 const FILES_MAX_BYTES: ConfigKey = ConfigKey("files.max_bytes");
@@ -43,12 +46,14 @@ const REFRESH_SECONDS: ConfigKey = ConfigKey("edge.limits_refresh_seconds");
 const SECONDS_PER_MINUTE: f64 = 60.0;
 
 /// What a request costs, by kind of work: reads, writes (records and commands), and previews (`?dry_run=true`,
-/// live form validation: the write's unit of work, rolled back, so it takes the same row locks).
+/// live form validation: the write's unit of work, rolled back, so it takes the same row locks), and lookups (a question
+/// passed on to an outside service, which has limits of its own).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
     Read,
     Write,
     Preview,
+    Lookup,
 }
 
 impl Class {
@@ -57,6 +62,7 @@ impl Class {
             Class::Read => "read",
             Class::Write => "write",
             Class::Preview => "preview",
+            Class::Lookup => "lookup",
         }
     }
 
@@ -65,6 +71,7 @@ impl Class {
             Class::Read => 0,
             Class::Write => 1,
             Class::Preview => 2,
+            Class::Lookup => 3,
         }
     }
 
@@ -76,6 +83,9 @@ impl Class {
     pub fn of(method: &Method, route: Option<&str>, uri: &Uri) -> Class {
         if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
             return Class::Read;
+        }
+        if route == Some(crate::lookup::PATH) {
+            return Class::Lookup;
         }
         let declared =
             route.is_some_and(|r| PREVIEW_ROUTES.contains(&(method.to_string(), r.to_string())));
@@ -95,11 +105,12 @@ impl Class {
             Class::Read => [READ_PER_MINUTE, READ_BURST, TENANT_READ_PER_MINUTE],
             Class::Write => [WRITE_PER_MINUTE, WRITE_BURST, TENANT_WRITE_PER_MINUTE],
             Class::Preview => [PREVIEW_PER_MINUTE, PREVIEW_BURST, TENANT_PREVIEW_PER_MINUTE],
+            Class::Lookup => [LOOKUP_PER_MINUTE, LOOKUP_BURST, TENANT_LOOKUP_PER_MINUTE],
         }
     }
 }
 
-const CLASSES: [Class; 3] = [Class::Read, Class::Write, Class::Preview];
+const CLASSES: [Class; 4] = [Class::Read, Class::Write, Class::Preview, Class::Lookup];
 
 /// For tests whose subject is concurrency, not the edge: every class's rate keys at their declared maximum, as
 /// platform values to set (`Kernel::with_platform_setting`). The limiter still runs on every request with the widest
@@ -157,9 +168,9 @@ pub struct Rate {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Limits {
     /// Per actor, by class.
-    pub actor: [Rate; 3],
+    pub actor: [Rate; CLASSES.len()],
     /// For the whole tenant, by class (one minute's worth at once).
-    pub tenant: [Rate; 3],
+    pub tenant: [Rate; CLASSES.len()],
     pub body_max: usize,
     /// How long these values are used before they are read again.
     pub refresh: Duration,
@@ -179,7 +190,7 @@ impl Limits {
         let mut actor = [Rate {
             per_minute: 1,
             burst: 1,
-        }; 3];
+        }; CLASSES.len()];
         let mut tenant = actor;
         for class in CLASSES {
             let [rate, burst, tenant_rate] = class.keys();
@@ -225,10 +236,15 @@ impl Limits {
                 },
             ))
         };
-        let [r, w, p] = [rates(CLASSES[0])?, rates(CLASSES[1])?, rates(CLASSES[2])?];
+        let [r, w, p, l] = [
+            rates(CLASSES[0])?,
+            rates(CLASSES[1])?,
+            rates(CLASSES[2])?,
+            rates(CLASSES[3])?,
+        ];
         Ok(Limits {
-            actor: [r.0, w.0, p.0],
-            tenant: [r.1, w.1, p.1],
+            actor: [r.0, w.0, p.0, l.0],
+            tenant: [r.1, w.1, p.1, l.1],
             body_max: usize::try_from(int(BODY_MAX_BYTES)?).unwrap_or(usize::MAX),
             refresh: Duration::ZERO,
         })
@@ -501,11 +517,11 @@ mod tests {
 
     fn limits(per_minute: u32, burst: u32, tenant: u32) -> Limits {
         Limits {
-            actor: [Rate { per_minute, burst }; 3],
+            actor: [Rate { per_minute, burst }; CLASSES.len()],
             tenant: [Rate {
                 per_minute: tenant,
                 burst: tenant,
-            }; 3],
+            }; CLASSES.len()],
             body_max: 1024,
             refresh: Duration::ZERO,
         }
@@ -618,11 +634,11 @@ mod tests {
             actor: [Rate {
                 per_minute: 1,
                 burst: 2,
-            }; 3],
+            }; CLASSES.len()],
             tenant: [Rate {
                 per_minute: 60,
                 burst: 2,
-            }; 3],
+            }; CLASSES.len()],
             body_max: 1024,
             refresh: Duration::ZERO,
         };

@@ -147,7 +147,8 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
    - The text is what is saved. No id of the outside service is stored, and typing freely is always allowed: a failed,
      slow or switched-off lookup never blocks a form.
    - The server cannot check an outside answer again without calling out inside a write, so a connector's `to` fields
-     are always editable (checked at load) and are ordinary user input to every rule.
+     are always editable (checked at load) and are ordinary user input to every rule. The field itself takes the
+     suggestion's label, or the part an entry of `fill` gives it.
    - The host belongs to the adapter: a constant of the deployment, never a tenant value, a parameter or a redirect.
      HTTPS only, no redirect followed, and the address is checked after DNS: private, loopback, link-local and other
      internal ranges are refused, and the connection goes to the checked address (no second resolution).

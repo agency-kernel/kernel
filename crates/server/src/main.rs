@@ -177,6 +177,7 @@ fn refuse(e: kernel::KernelError) -> ! {
 async fn api() {
     // A partial or invalid video setup stops start-up instead of failing every call later.
     server::api::video::from_env().unwrap_or_else(|e| exit(e));
+    server::lookup::from_env().unwrap_or_else(|e| exit(e));
     // Without the edge's origin secret configured, the api would serve requests that bypassed the edge.
     let origin = OriginCheck::from_env().unwrap_or_else(|e| exit(format!("origin: {e}")));
     // Without a valid client-address header, invitation redeems would share one limit window: stop before the

@@ -730,6 +730,20 @@ permit (principal in Role::"manager", action in [Action::"view", Action::"edit",
 when { resource.tenant == principal.tenant };
 // ---- end: media items (D11) ----
 
+// ---- begin: lookups (lane K-SRC, ADR 035 decision 9) ----
+// Address suggestions while a person fills a form (kernel entity `Lookup`, crates/server/src/lookup.rs): every member
+// of the agency, in their own agency; the agency turns the lookup on. System principals fill no form.
+@id("members-look-up")
+permit (principal, action == Action::"view", resource is Lookup)
+when { resource.tenant == principal.tenant };
+@id("no-system-lookup")
+forbid (principal, action, resource is Lookup)
+when {
+  principal in Role::"system_timer" || principal in Role::"system_flow" || principal in Role::"system_reminders" ||
+  principal in Role::"system_planning" || principal in Role::"system_webhook"
+};
+// ---- end: lookups ----
+
 // ---- begin: inbox (back office lane KD6, D19) ----
 // The signed-in person's inbox (kernel entity `Inbox`, crates/kernel/src/inbox.rs): every person lists and marks
 // their own messages, and only their own (the same owner-only walls as a post-it); the kernel lists only the messages

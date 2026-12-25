@@ -307,6 +307,75 @@ fn a_field_source_is_checked_at_load() {
     assert!(e.contains("source needs a reference"), "{e}");
 }
 
+/// ADR 035 decision 9: a connector suggests texts for a text field, and fills only fields a person may write.
+#[test]
+fn a_connector_is_checked_at_load() {
+    let path = "packs/tutoring/blueprints/learner.yaml";
+    let src = tutoring_sources();
+    let text = src.files.iter().find(|(p, _)| *p == path).unwrap().1;
+    let plain = "  - { name: notes,";
+    let load = |field: &str, source: &str| {
+        let label = "nullable: true, label: field.learner.notes";
+        let t = text
+            .replacen(
+                plain,
+                &format!(
+                    "  - {{ name: line, {field}, {label}, source: {{ {source} }} }}\n  - {{ name: town, type: text, {label} }}\n  - {{ name: seen, type: text, {label} }}\n{plain}"
+                ),
+                1,
+            )
+            .replacen("update:\n  fields: [", "update:\n  fields: [line, town, ", 1);
+        Manifest::from_sources(&Sources {
+            files: src
+                .files
+                .iter()
+                .map(|(p, x)| (*p, if *p == path { t.as_str() } else { *x }))
+                .collect(),
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+    let one = "type: text";
+    load(one, "connector: address").expect("alone");
+    load(
+        one,
+        "connector: address, fill: [{ pick: town, to: town }, { pick: street, to: line }]",
+    )
+    .expect("with a fill, its own field among them");
+    for (field, source, why) in [
+        (one, "connector: elsewhere", "unknown variant"),
+        (
+            one,
+            "connector: address, live: [active]",
+            "only fill goes with it",
+        ),
+        ("type: int", "connector: address", "needs a free text field"),
+        (
+            "type: uuid, ref: ref_item",
+            "connector: address",
+            "needs a free text field",
+        ),
+        (
+            one,
+            "connector: address, fill: [{ pick: country, to: town }]",
+            "country is not part of a suggestion",
+        ),
+        (
+            one,
+            "connector: address, fill: [{ pick: town, to: seen }]",
+            "seen is locked",
+        ),
+        (
+            one,
+            "connector: address, fill: [{ pick: town, to: town }, { pick: street, to: town }]",
+            "town is written twice",
+        ),
+    ] {
+        let e = load(field, source).expect_err(source);
+        assert!(e.contains(why), "{source}: {e}");
+    }
+}
+
 /// `fill` (ADR 035 decision 5): each entry reads plain visible fields of the target and writes a plain nullable field of
 /// the record that decides nothing, once, of the same type.
 #[test]
