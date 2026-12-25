@@ -84,16 +84,16 @@ this section's table (filled from the branch's NEW post). Self-test "changed-cra
 
 ## Tests in shards
 
-The queue's merge run builds the tests once and runs them in 4 shards (`nextest.sh`, cargo-nextest at a pinned
+The queue's merge run builds the tests once and runs them in 6 shards (`nextest.sh`, cargo-nextest at a pinned
 release, checked against its sha256):
 
 1. `ci.yml` `test` builds two nextest archives, default features (the only build without testkit, so production
    sign-in) and `--all-features`, and runs the doctests, which an archive cannot hold. It uploads the archives as
    `nextest-<merge sha>`, kept one day. Debug info is off in this job, so the `--all-features` archive is 579 MB, not
    3.6 GB. Panics keep their file and line.
-2. `test-shard`, a matrix of 4, checks out the same merge and runs `nextest.sh run <dir> <i> 4`: shard i of the
+2. `test-shard`, a matrix of 6, checks out the same merge and runs `nextest.sh run <dir> <i> 6`: shard i of the
    default archive without the database, then shard i of the `--all-features` archive with its own Postgres. Both
-   halves always run, and either one fails the shard. `--partition hash:i/4` gives each test to exactly one shard.
+   halves always run, and either one fails the shard. `--partition hash:i/6` gives each test to exactly one shard.
    Each archive is extracted into the checkout (`--extract-to . --extract-overwrite`), so `target/` is where the build
    job had it: tests that start a binary use `env!("CARGO_BIN_EXE_server")`, a path fixed at compile time. With
    nextest's default temporary extraction that path did not exist, and every `server::startup` and `server::roles`
@@ -101,6 +101,10 @@ release, checked against its sha256):
 3. Right after `archive`, `test` runs `nextest.sh smoke <dir>`: with its own `target/` moved aside, the
    `server::startup` tests run from the `--all-features` archive exactly as a shard runs them, then `target/` is put
    back. A broken extraction fails once there, before any shard starts.
+
+Why 6 (25 Dec): with 4, over six merge runs, a shard took 7.5 to 14.9 minutes against a limit of 15, shard 2 always
+10.9 or more; run 51797650572 lost its whole batch to that limit, with no failed test, and landed its approvals one
+by one. When the longest shard passes 12 minutes again, add shards; do not raise the limit.
 
 A pull request's run is unchanged: `cargo test --workspace` with default features and no database.
 

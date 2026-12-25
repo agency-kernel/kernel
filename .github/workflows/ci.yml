@@ -213,7 +213,7 @@ jobs:
 
   # The tests, in parallel with `check` (ADR 028: every pull-request job under 3 minutes warm, timeout 6). On the
   # queue's merge run this job only BUILDS the tests (two nextest archives, default and --all-features) and runs the
-  # doctests; `test-shard` runs the archives in 4 shards (tools/ci/README.md "Tests in shards").
+  # doctests; `test-shard` runs the archives in 6 shards (tools/ci/README.md "Tests in shards").
   test:
     if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}
     runs-on: ubuntu-latest
@@ -320,8 +320,8 @@ jobs:
         # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
         run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
 
-  # The queue's merge run: every test of both archives, in 4 shards of about 2 minutes each (one 8-minute run before;
-  # tools/ci/README.md "Tests in shards"). nextest deals each test to exactly one shard (--partition hash:i/4).
+  # The queue's merge run: every test of both archives, in 6 shards (4 took 8 to 15 minutes each on 25 Dec, at the limit;
+  # tools/ci/README.md "Tests in shards"). nextest deals each test to exactly one shard (--partition hash:i/6).
   test-shard:
     needs: test
     if: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && needs.test.outputs.rust == 'true' }}
@@ -330,7 +330,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     services:
       # Throwaway database for the guardrail tests; every test creates and drops its own database in it.
       postgres:
@@ -359,8 +359,8 @@ jobs:
           path: ${{ runner.temp }}/nextest
       - name: install cargo-nextest (pinned release, sha256 checked)
         run: tools/ci/nextest.sh install
-      - name: tests, shard ${{ matrix.shard }} of 4 (default features without the database, then --all-features with it)
+      - name: tests, shard ${{ matrix.shard }} of 6 (default features without the database, then --all-features with it)
         env:
           SHARD: ${{ matrix.shard }}
-        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 4
+        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 6
 
