@@ -14,6 +14,7 @@ export const FIXTURES: boolean = __CONSOLE_FIXTURES__;
 export const RESOURCES = {
   tenants: { path: '/v1/platform/tenants', live: true, fixture: 'platform-tenants' },
   operators: { path: '/v1/platform/operators', live: true, fixture: 'platform-operators' },
+  health: { path: '/v1/platform/connections', live: true, fixture: 'platform-connections' },
   requests: { path: '/v1/platform/operator-requests', live: true, fixture: 'platform-operator-requests' },
   audit: { path: '/v1/platform/audit', live: true, fixture: 'platform-audit' },
   values: { path: '/v1/platform/values', live: true, fixture: 'platform-values' },

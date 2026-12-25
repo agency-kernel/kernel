@@ -31,7 +31,7 @@ const PLACEMENT: Record<string, Key> = {
   moving: 'tenants.placement.moving',
 };
 /** A value the console has no words for yet shows as the server sent it, never as another value. */
-export const environmentOf = (r: TenantRow, t: T) => (ENVIRONMENT[r.environment] ? t(ENVIRONMENT[r.environment]) : r.environment);
+export const environmentOf = (r: Pick<TenantRow, 'environment'>, t: T) => (ENVIRONMENT[r.environment] ? t(ENVIRONMENT[r.environment]) : r.environment);
 export const placementOf = (r: TenantRow, t: T) => (PLACEMENT[r.placement] ? t(PLACEMENT[r.placement]) : r.placement);
 
 /** Open or suspended, as a chip; a suspended agency says since when. */
