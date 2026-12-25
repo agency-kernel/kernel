@@ -207,7 +207,8 @@ function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof u
   const sources = useMemo(() => ({ settings, theme, modules, messages }), [settings, theme, modules, messages]);
   return (
     <PublishPage v={v} sources={sources} t={t} tenant={tenant} locale={locale} edit={draft}>
-      <Activity t={t} locale={locale} token={token} agency={tenant} />
+      {/* a new log per agency: nothing asked for the last one can land in this one */}
+      <Activity key={tenant} t={t} locale={locale} token={token} agency={tenant} />
     </PublishPage>
   );
 }

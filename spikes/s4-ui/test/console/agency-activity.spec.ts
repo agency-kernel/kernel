@@ -64,3 +64,25 @@ test("the fixtures build shows this agency's rows of the fixture log only, and a
   await expect(box(page).locator('details.support').last()).toContainText('Changed: locale.time_zone');
   expect(asked).toEqual([]);
 });
+
+const T2 = '00000000-0000-4000-8000-00000000a002';
+for (const late of ['first page', 'older page'] as const)
+  test(`an agency switch: the last agency's ${late}, answered after it, shows nothing in the next one's log`, async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/v1/settings/versions*', (r) => r.fulfill({ json: { version: 0, items: [] } }));
+    await page.route('**/v1/audit*', async (r) => {
+      const q = new URL(r.request().url()).searchParams;
+      if (r.request().headers()['x-tenant'] === T2) return r.fulfill({ json: { items: [row('b1', { tenant: T2 })], next: null } });
+      if (late === 'older page' && !q.get('before')) return r.fulfill({ json: { items: [row('a1')], next: 'c1' } });
+      await held;
+      await r.fulfill({ json: { items: [row('a-late')], next: null } });
+    });
+    await open(page, LIVE, at, 1280);
+    if (late === 'older page') await box(page).getByRole('button', { name: 'Show older' }).click();
+    await page.evaluate((h) => (location.hash = h), at.replace(T1, T2));
+    await expect(box(page).locator('tr[data-audit="b1"]')).toBeVisible();
+    release();
+    await page.waitForTimeout(300);
+    await expect(box(page).locator('tr[data-audit]')).toHaveCount(1);
+  });
