@@ -141,6 +141,23 @@ test('product build: settings read the live endpoint with the token, the tenant 
   await expect(page.getByText('Join window')).toHaveCount(0);
 });
 
+/** A map value (messaging.texts: template, variant, channel, language, text; `{}` by default), as kmsg's registry declares it. */
+const TEXTS_ITEM = {
+  ...LIVE_ITEM, key: 'messaging.texts', type: 'message_texts', label: 'Own texts', min: null, max: null, default: {}, order: 46,
+  value: { reminder: { standard: { email: { en: 'See you {when}', fr: 'À {when}' } }, report: { standard: { sms: { en: 'Report ready' } } } } },
+  levels: { platform: null, pack: null, targeted: [], tenant: { reminder: { standard: { email: { en: 'See you {when}', fr: 'À {when}' } }, report: { standard: { sms: { en: 'Report ready' } } } } } },
+};
+
+test('a map value reads as how many it holds, never "[object Object]", and is changed on its own page', async ({ page }) => {
+  await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: { version: 3, items: [TEXTS_ITEM, { ...TEXTS_ITEM, key: 'x.empty_map', value: {}, source: 'default', levels: { platform: null, pack: null, targeted: [], tenant: null } }] } }));
+  await open(page, LIVE, SETTINGS, 1280);
+  const texts = card(page, 'messaging.texts');
+  await expect(texts.locator('.chain li')).toHaveText(['Built in none of its own', 'Your agency 3 of its own']);
+  await expect(texts).toContainText('Changed on Messages');
+  await expect(card(page, 'x.empty_map').locator('.chain li').first()).toHaveText('Built in none of its own');
+  await expect(page.locator('body')).not.toContainText('[object Object]');
+});
+
 test('product build: a refused read shows the error, never a fixture value', async ({ page }) => {
   await page.route('**/v1/settings/explain**', (r) => r.fulfill({ status: 403, json: { code: 'access.denied' } }));
   await open(page, LIVE, SETTINGS, 1280);

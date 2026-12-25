@@ -120,6 +120,18 @@ function Widget({ f, v, set, ctx, meta }: { f: PanelField; v: PanelValue; set: (
         </Group>
       );
     }
+    case 'ranges': {
+      // G-PCW-19: named ranges of a number, one pressed at a time (pressed again: none)
+      const rs = f.ranges ?? [];
+      if (!rs.length) return null;
+      return (
+        <Group name={name} field={f.field} kind="ranges">
+          {rs.map((r, i) => (
+            <Chip key={i} on={v.range === String(i)} label={r.label} onPress={() => set({ range: v.range === String(i) ? '' : String(i) })} />
+          ))}
+        </Group>
+      );
+    }
     case 'text':
       return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} style={input} ctx={ctx} />;
     default:

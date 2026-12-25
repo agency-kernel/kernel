@@ -5,13 +5,15 @@ import { FILTER_PANEL_KINDS, FILTER_PANEL_OP, type FilterPanelKind } from '@s4/s
 import type { EntityMeta, FieldMeta, FilterNode, Term } from '@s4/runtime';
 
 export type Preset = string | { span: string; n: number };
-export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string; options?: string[] };
+/** A named range of a number (G-PCW-19): `from` inclusive, `to` exclusive, as the records API's `range`. */
+export type NumberRange = { label: string; from?: number; to?: number };
+export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string; options?: string[]; ranges?: NumberRange[] };
 /** The panel's own props the renderers read besides `fields` (`more_after`: fields from this index on fold behind
  * "More filters"; absent: every field shows, as before). */
 export type PanelProps = { fields?: PanelField[]; more_after?: number };
 /** What a widget holds, as its inputs hold it (strings): chip values, a date range (inclusive days), a preset key, a
  * value; `present` is a yes/no over a reference ("has one"), kept apart so a picker on the same field does not read it. */
-export type PanelValue = { values?: string[]; from?: string; to?: string; preset?: string; value?: string; present?: string };
+export type PanelValue = { values?: string[]; from?: string; to?: string; preset?: string; value?: string; present?: string; range?: string };
 
 /** The key a yes/no widget keeps its answer under, by the field's shape. */
 export const yesNoKey = (t: string): 'present' | 'value' => (t === 'ref' ? 'present' : 'value');
@@ -47,6 +49,8 @@ const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
   yes_no: (t) => t === 'bool' || t === 'ref',
   // G-PCA-17: typed text over a plain field (the server serves `contains` on searchable text only)
   text: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp' && t !== 'ref',
+  // G-PCW-19: named ranges of a number (a stored int or decimal, a count)
+  ranges: (t) => t === 'int' || t === 'decimal',
 };
 
 /** The operators a kind emits over a field shape: the kind's one operator, except yes/no over a reference
@@ -143,12 +147,24 @@ export function termOf(f: PanelField, v: PanelValue | undefined, type: string): 
       const s = v.value?.trim();
       return s ? { field: f.field, op: textOp(f.op), value: conv(s) } : null;
     }
+    case 'ranges': {
+      const r = rangeOf(f, v.range);
+      if (!r) return null;
+      const num = (n: number): unknown => (type === 'decimal' && !Number.isInteger(n) ? String(n) : n);
+      return { field: f.field, op: 'range', ...(r.from !== undefined ? { from: num(r.from) } : {}), ...(r.to !== undefined ? { to: num(r.to) } : {}) };
+    }
     case 'presets': {
       if (!v.preset) return null;
       const [span, n] = v.preset.split(':');
       return n ? { field: f.field, op: 'relative', span, n: Number(n) } : { field: f.field, op: 'relative', span };
     }
   }
+}
+
+/** The named range a widget value points at (its index), if the field lists it. */
+export function rangeOf(f: PanelField, key: string | undefined): NumberRange | undefined {
+  if (!key || !/^\d+$/.test(key)) return undefined;
+  return f.ranges?.[Number(key)];
 }
 
 /** The panel's wire filter: an AND of its widgets' terms (null when nothing is set). */
@@ -166,6 +182,7 @@ const READS: Record<FilterPanelKind, string[]> = {
   ref: ['eq'],
   yes_no: ['eq', 'is_not_empty', 'is_empty'],
   text: ['contains', 'eq'],
+  ranges: ['range'],
 };
 
 /** A wire filter back into the panel's state when every term is one widget's (its field and operator, once each);
@@ -209,6 +226,14 @@ export function stateOf(fields: PanelField[], filter: unknown): PanelState | nul
         const to = t.to === undefined ? '' : dayOfBound(t.to, true);
         if (from === null || to === null) return null;
         out[f.field] = { ...out[f.field], from, to };
+        break;
+      }
+      case 'ranges': {
+        // the named range this term is, bound for bound; any other range was set elsewhere
+        const same = (a: unknown, b: number | undefined) => (a === undefined ? b === undefined : b !== undefined && Number(a) === b);
+        const i = (f.ranges ?? []).findIndex((r) => same(t.from, r.from) && same(t.to, r.to));
+        if (i < 0) return null;
+        out[f.field] = { ...out[f.field], range: String(i) };
         break;
       }
       case 'presets': {

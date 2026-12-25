@@ -105,6 +105,7 @@ registry.help.matching.weight.snug_window: "How much a slot that fills the reque
 registry.help.matching.rule.gender: "On, a male provider is never proposed to, nor paired with, a beneficiary who is not recorded as male (no recorded gender counts as not male)."
 registry.help.matching.rule.level: "On, a provider who lists levels is proposed only for a beneficiary whose level is one of them; a beneficiary with no level goes to providers who list none."
 registry.help.messaging.dispatch_batch: "Deliveries claimed per dispatcher round."
+registry.help.messaging.failed_max: "The most unsent messages one read shows, newest first."
 registry.help.messaging.inbox_channels: "Channels addressed to the person's own inbox rather than a contact point."
 registry.help.messaging.inbox_keep_days: "How many days a message stays in a person's inbox. Older messages are no longer shown; the record that they were sent stays."
 registry.help.messaging.inbox_max: "The most messages one inbox read shows, newest first."

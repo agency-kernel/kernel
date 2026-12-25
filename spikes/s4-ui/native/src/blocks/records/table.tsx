@@ -11,7 +11,7 @@ import { activeFilters, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFo
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
-import { useSelection } from '../../../../web/src/blocks/bulk-bar/hooks.ts';
+import { selectionScope, useSelection } from '../../../../web/src/blocks/bulk-bar/hooks.ts';
 
 function useDebounced<T>(v: T, ms: number): T {
   const [d, setD] = useState(v);
@@ -108,7 +108,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   };
   const cards = drawsCards(controls.view, width, LAYOUT.cardsBelow);
   // G-PCW-5: the rows a bulk bar on the page acts on, picked here (as on the web)
-  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)));
+  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)), selectionScope(controls.q, ctx.state?.[stateKey.filter(node.id)] ?? '', controls.filters));
   const box = (on: boolean | 'mixed', label: string, onPress: () => void) => (
     <Pressable role="checkbox" aria-checked={on} aria-label={label} onPress={onPress} style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
       <View aria-hidden style={{ width: 22, height: 22, borderWidth: 2, borderColor: th.c('text.muted'), borderRadius: 4, backgroundColor: on === true ? th.c('brand.primary') : 'transparent' }} />

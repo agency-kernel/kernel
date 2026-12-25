@@ -423,6 +423,7 @@ config.messaging.inbox_max: "Nombre maximal de messages qu'une lecture de boîte
 config.messaging.inbox_refresh_seconds: "Secondes avant qu'une boîte de réception ouverte cherche de nouveaux messages"
 config.messaging.inbox_scan_max: "Nombre maximal de messages qu'une lecture de boîte de réception parcourt pour remplir cette liste"
 config.metrics.own: "Mesures que l'organisation ajoute pour ses propres rapports"
+config.messaging.failed_max: "Nombre maximal de messages non envoyés qu'une lecture montre, les plus récents d'abord"
 config.messaging.quiet_hours_start: "Début des heures calmes, HH:MM dans le fuseau horaire de l'organisation"
 config.messaging.quiet_hours_end: "Fin des heures calmes, HH:MM dans le fuseau horaire de l'organisation"
 config.messaging.quiet_hours_channels: "Canaux retenus pendant les heures calmes"

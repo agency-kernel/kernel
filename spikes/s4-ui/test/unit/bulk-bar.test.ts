@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, BULK_MAX_ITEMS, selectionKey, type ScreenDoc } from '@s4/schema';
-import { bulkTargeted, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll } from '../../web/src/blocks/bulk-bar/logic.ts';
+import { bulkTargeted, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll } from '../../web/src/blocks/bulk-bar/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 test('the selection is page state: a list of ids, anything else none', () => {
@@ -79,4 +79,12 @@ test('each action goes with its command; the bar with its table and its last act
   assert.equal(bar(noList, ['manager']), undefined);
   assert.ok(!BLOCK_PROPS['bulk-bar@1'].safeParse({ targets: ['list'], actions: [] }).success);
   assert.ok(!BLOCK_PROPS['bulk-bar@1'].safeParse({ targets: ['a', 'b'], actions: [{ command: 'x.y' }] }).success);
+});
+
+test('a selection is picked under the search and filters, not the page or sort (rev8 #432 SHOULD 1)', () => {
+  const at = selectionScope('ann', '', { level: 'middle', status: '' });
+  assert.equal(selectionScope(' ann ', '', { status: '', level: 'middle' }), at, 'an unset filter or a blank does not rescope');
+  assert.notEqual(selectionScope('bob', '', { level: 'middle' }), at, 'BULK SELECT: A SEARCH KEEPS THE PICKS');
+  assert.notEqual(selectionScope('ann', '', { level: 'high' }), at, 'BULK SELECT: A FILTER KEEPS THE PICKS');
+  assert.notEqual(selectionScope('ann', '{"field":"status"}', { level: 'middle' }), at);
 });

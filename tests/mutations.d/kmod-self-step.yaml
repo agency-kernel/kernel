@@ -1,6 +1,35 @@
 # Mutation checks of area `kmod-self-step` (format and rules: tests/mutations.d/README.md).
 format: mutations/1
 mutations:
+  # A person's own onboarding acceptance (ADR 032, lessons kmod-onboarding-self-step-*): a module-only command that
+  # sets only the row's own person's fields runs under the self edit's grant; any other command needs `edit`.
+  - id: self-step-grant-dropped
+    rule: kmod-onboarding-self-step-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "            self.update_residual(s, ctx, t, &fields, edit, true)?\n"
+    replace: "            edit\n"
+    run: cargo test -p server --all-features --test people the_step_command_takes_the_persons_own_acceptance_alone
+    fails_with: "the person's own acceptance, through the module's command"
+    needs: [db]
+
+  - id: self-step-grant-on-any-command
+    rule: kmod-onboarding-self-step-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "        let edit = if cmd.module_only {\n"
+    replace: "        let edit = if true {\n"
+    run: cargo test -p server --all-features --test people the_step_command_takes_the_persons_own_acceptance_alone
+    fails_with: "a command that is not module-only took the self edit's grant"
+    needs: [db]
+
+  - id: self-step-grant-on-some-field
+    rule: kmod-onboarding-self-step-1
+    file: crates/kernel/src/self_edit.rs
+    search: "        let own_fields = !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()));\n"
+    replace: "        let own_fields = !fields.is_empty() && fields.keys().any(|f| allowed.contains(&f.as_str()));\n"
+    run: cargo test -p server --all-features --test people the_step_command_takes_the_persons_own_acceptance_alone
+    fails_with: "their acceptance with a staff date through the step command"
+    needs: [db]
+
   # Load refusals (ADR 032, lesson kmod-onboarding-self-step-2): a module field is a module-only command's alone.
   - id: self-step-module-field-in-no-command
     rule: kmod-onboarding-self-step-2

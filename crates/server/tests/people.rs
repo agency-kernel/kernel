@@ -3654,3 +3654,237 @@ async fn a_search_matches_each_word_in_any_order() {
         "SEARCH WORDS: more words than a filter's terms are not refused: {j}"
     );
 }
+/// `step` as the onboarding module runs it for a caller who may not read the version (a guardian reads a summary):
+/// the version as staff read it, the command as `who`.
+async fn step_on(
+    w: &W,
+    who: &kernel_api::RequestCtx,
+    id: &str,
+    dates: &[(&str, &str)],
+) -> Result<(), kernel_api::PortError> {
+    use kernel_api::{Record, RecordId, Records, Value};
+    let id = RecordId(Uuid::parse_str(id).unwrap());
+    let cur = Records::get(&*w.s.kernel, &w.admin, "individuals", id).await?;
+    let mut fields = Record::from([("version".to_string(), cur["version"].clone())]);
+    for (f, d) in dates {
+        fields.insert(f.to_string(), Value::Date(d.parse().unwrap()));
+    }
+    let none = Record::new();
+    w.s.kernel
+        .command(who, "individuals", id, "onboarding_step", none, fields)
+        .await
+        .map(|_| ())
+}
+
+/// `self_update.module_fields` (ADR 032): the module-only `onboarding_step` command writes the person's own
+/// acceptance as them, under the self edit's grant, judged on the fields this call sets: only their own row, acting as
+/// themself, the acceptance alone. A guardian, for their child or as themself, and a staff date need `edit`.
+#[tokio::test]
+async fn the_step_command_takes_the_persons_own_acceptance_alone() {
+    use kernel_api::{PortError, RequestCtx};
+    let Some(w) = world().await else { return };
+    let (me, oli, kid, parent) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    for (who, role) in [(me, "tutor"), (oli, "tutor"), (kid, "learner")] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, role, &[])
+            .await;
+    }
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid])
+        .await;
+    let mine = w.linked(w.site_a, "Mia", "Self", "tutor", me).await;
+    let other = w.linked(w.site_a, "Oli", "Else", "tutor", oli).await;
+    let child = w.person(w.site_a, "Lea", "Home", "learner").await;
+    let (st, j) = patch_as(&w, &w.coord_a, &child, json!({ "actor_id": kid })).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the site's coordinator links the child: {j}"
+    );
+    let as_me = RequestCtx::user(w.tenant, ActorId(me));
+    let guardian = RequestCtx::user(w.tenant, ActorId(parent));
+    let for_child = RequestCtx {
+        subject: ActorId(kid),
+        ..guardian
+    };
+    let accept = [("rules_accepted_on", "2026-10-02")];
+    let j = step(&w, &as_me, &mine, &accept)
+        .await
+        .expect("the person's own acceptance, through the module's command");
+    assert_eq!(j["rules_accepted_on"], json!("2026-10-02"), "{j}");
+    let staff = ("record_validated_on", "2026-10-02");
+    for (who, id, dates, what) in [
+        (&as_me, &other, &accept[..], "another person's acceptance"),
+        (
+            &for_child,
+            &child,
+            &accept[..],
+            "a guardian's, acting for the child",
+        ),
+        (&guardian, &child, &accept[..], "a guardian's, as themself"),
+        (
+            &as_me,
+            &mine,
+            &[staff][..],
+            "their own review, a staff step",
+        ),
+        (
+            &as_me,
+            &mine,
+            &[accept[0], staff][..],
+            "their acceptance with a staff date",
+        ),
+    ] {
+        let r = step_on(&w, who, id, dates).await;
+        assert!(
+            matches!(r, Err(PortError::Forbidden | PortError::NotFound)),
+            "ADR 032: {what} through the step command: {r:?}"
+        );
+    }
+    // Only a module-only command takes the grant: the same command, not module-only (a pack variant held in
+    // memory; at load a command without `to` is module-only), needs `edit` for the person's own acceptance too.
+    let mut variant = manifest::tutoring().clone();
+    let b = variant
+        .blueprints
+        .iter_mut()
+        .find(|b| b.entity == "individual")
+        .unwrap();
+    let mut open = b.commands["onboarding_step"].clone();
+    open.module_only = false;
+    b.commands.insert("open_step".into(), open);
+    let variant: &'static manifest::Manifest = Box::leak(Box::new(variant));
+    let k = w.db.kernel_on(w.s.clock.clone(), variant);
+    let id = kernel_api::RecordId(Uuid::parse_str(&other).unwrap());
+    let cur = kernel_api::Records::get(&k, &w.admin, "individuals", id)
+        .await
+        .unwrap();
+    let as_oli = RequestCtx::user(w.tenant, ActorId(oli));
+    let fields = kernel_api::Record::from([
+        ("version".to_string(), cur["version"].clone()),
+        (
+            "rules_accepted_on".to_string(),
+            kernel_api::Value::Date("2026-10-02".parse().unwrap()),
+        ),
+    ]);
+    let r = kernel_api::Records::command(
+        &k,
+        &as_oli,
+        "individuals",
+        id,
+        "open_step",
+        kernel_api::Record::new(),
+        fields,
+    )
+    .await;
+    assert!(
+        matches!(r, Err(PortError::Forbidden)),
+        "a command that is not module-only took the self edit's grant: {r:?}"
+    );
+
+    // The generic edge never takes the acceptance, from the person either: create, update (dry run included), the
+    // command routes, bulk, import and a command replayed offline (`Idempotency-Key`).
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let (_, cur) = w.get(&w.manager, &mine).await;
+    let v = cur["version"].clone();
+    let fields = json!({ "version": v, "rules_accepted_on": "2026-10-03" });
+    let unknown = json!("command.unknown");
+    let cases = [
+        (
+            "PATCH",
+            format!("/v1/records/individual/{mine}"),
+            fields.clone(),
+            json!("field.not_updatable"),
+        ),
+        (
+            "PATCH",
+            format!("/v1/records/individual/{mine}?dry_run=true"),
+            fields.clone(),
+            json!("field.not_updatable"),
+        ),
+        (
+            "POST",
+            format!("/v1/records/individual/{mine}/onboarding_step"),
+            json!({ "fields": fields }),
+            unknown.clone(),
+        ),
+        (
+            "POST",
+            format!("/v1/commands/individual/{mine}/onboarding_step"),
+            json!({}),
+            unknown.clone(),
+        ),
+        (
+            "POST",
+            "/v1/bulk/individual/onboarding_step".to_string(),
+            json!({ "items": [{ "id": mine, "fields": fields }] }),
+            unknown.clone(),
+        ),
+    ];
+    for (m, path, body, code) in cases {
+        let (st, j) = w.call(m, &path, &tok, Some(body)).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::UNPROCESSABLE_ENTITY, &code),
+            "ADR 032: the acceptance through {m} {path}: {j}"
+        );
+    }
+    let replay = Request::builder()
+        .method("POST")
+        .uri(format!("/v1/records/individual/{mine}/onboarding_step"))
+        .header("authorization", format!("Bearer {tok}"))
+        .header("idempotency-key", "offline-1")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "fields": fields }).to_string()))
+        .unwrap();
+    let resp = app(w.s.clone()).oneshot(replay).await.unwrap();
+    let st = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let j: J = serde_json::from_slice(&bytes).unwrap_or(J::Null);
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &unknown),
+        "ADR 032: the acceptance replayed offline: {j}"
+    );
+    let person = json!({ "site_id": w.site_a, "first_name": "Ana", "last_name": "New", "kind": "tutor",
+        "rules_accepted_on": "2026-10-03" });
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/individual",
+            &w.manager,
+            Some(person.clone()),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "ADR 032: a create with the acceptance: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/bulk/individual/create",
+            &w.manager,
+            Some(json!({ "items": [{ "fields": person }] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{j}");
+    let tester = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(tester), w.net, "test_admin", &[])
+        .await;
+    let tester = w.s.auth.issue(w.tenant, ActorId(tester), 3600).unwrap();
+    let (st, ran) = w.call("POST", "/test/timers/run", &tester, None).await;
+    assert!(st.is_success(), "{st} {ran}");
+    let job = format!("/v1/bulk/individual/jobs/{}", j["id"].as_str().unwrap());
+    let (_, j) = w.call("GET", &job, &w.manager, None).await;
+    assert_eq!(
+        (&j["state"], &j["results"][0]["code"]),
+        (&json!("done"), &json!("field.not_creatable")),
+        "ADR 032: an import with the acceptance: {j}"
+    );
+    let (_, after) = w.get(&w.manager, &mine).await;
+    assert_eq!(after["rules_accepted_on"], json!("2026-10-02"), "{after}");
+}

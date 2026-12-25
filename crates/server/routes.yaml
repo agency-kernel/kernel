@@ -509,6 +509,9 @@ kernel:
   - { method: POST, path: "/v1/inbox/read-all", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }
+# The messages that were not sent (`crates/server/src/failed_messages.rs`), for whoever sees the settings, each under
+# the reader's view of its record. `crates/server/tests/failed_messages.rs` probes the role and the other tenant.
+  - { method: GET, path: "/v1/messages/failed", action: view, resource: Settings, kind: list }
 # Popups (ADR 036, `kernel::popups`): what the caller is shown at a moment, and their own marks. The kernel checks the
 # action on the caller's `Popup`; `crates/server/tests/popups.rs` probes them for another person and another tenant.
   - { method: GET, path: "/v1/popups/now", action: view, resource: Popup, kind: read }

@@ -1,0 +1,49 @@
+# Mutation checks of K-RESP's k-filter-panel-computed, part G-PCW-19 (lane K-RESP; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/kresp-k-filter-panel-ranges.md.
+format: mutations/1
+mutations:
+  # Named ranges fit no field shape: a count never gets its widget.
+  - id: kresp-fp-ranges-fit-numbers
+    rule: kresp-k-filter-panel-ranges-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  ranges: (t) => t === 'int' || t === 'decimal',\n"
+    replace: "  ranges: (t) => t === 'number',\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-ranges.test.ts
+    fails_with: "not ok 1 - G-PCW-19: A NAMED RANGE SENDS ITS RANGE"
+  # A range the widget does not list, set elsewhere, reads as an empty widget instead of being reported.
+  - id: kresp-fp-ranges-unknown-reported
+    rule: kresp-k-filter-panel-ranges-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "        if (i < 0) return null;\n        out[f.field] = { ...out[f.field], range: String(i) };\n"
+    replace: "        if (i < 0) continue;\n        out[f.field] = { ...out[f.field], range: String(i) };\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-ranges.test.ts
+    fails_with: "not ok 2 - G-PCW-19: A FILTER READS BACK AS ITS NAMED RANGE"
+  # A decimal's fraction goes out as a float, not the decimal text the API compares exactly.
+  - id: kresp-fp-ranges-decimal-text
+    rule: kresp-k-filter-panel-ranges-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "type === 'decimal' && !Number.isInteger(n) ? String(n) : n"
+    replace: "n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-ranges.test.ts
+    fails_with: "not ok 3 - G-PCW-19: a decimal sends a fraction as decimal text"
+  # Named ranges over a date compile, and send numbers as days.
+  - id: kresp-fp-ranges-not-on-dates
+    rule: kresp-k-filter-panel-ranges-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (fl.kind === 'ranges' && ops.includes('relative')) out.push"
+    replace: "        if (fl.kind === 'ranges' && ops.includes('never')) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-ranges.test.ts
+    fails_with: "not ok 5 - G-PCW-19: THE COMPILER REFUSES NAMED RANGES OVER A DATE"
+  # Pressing the pressed range again keeps it: the reader cannot take the filter off from the widget.
+  - id: kresp-fp-ranges-press-again-clears
+    rule: kresp-k-filter-panel-ranges-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "onClick={() => set({ range: v.range === String(i) ? '' : String(i) })}"
+    replace: "onClick={() => set({ range: String(i) })}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "ONE AT A TIME at 1440"'
+    fails_with: "G-PCW-19 NAMED RANGES OF A COUNT SEND ITS RANGE, ONE AT A TIME at 1440 px"

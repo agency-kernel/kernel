@@ -1,11 +1,12 @@
 // `bulk-bar@1` state shared by both renderers: the target's entity (from its query), the selection, running an
 // action as a bulk job and its summary. After a job the selection is cleared and the page re-reads.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { interpolate, type BulkJob, type EntityMeta, type RecordsApi } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { selectionKey } from '@s4/schema';
 import { runJob } from './client.ts';
 import { bulkTargeted, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll } from './logic.ts';
+export { selectionScope } from './logic.ts';
 
 function targetQuery(root: unknown, id: string): string | undefined {
   let q: string | undefined;
@@ -54,11 +55,18 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
 }
 
 /** A table's selection column (G-PCW-5): drawn only when a bulk bar on the page targets it; the selected ids live in
- * page state (`selection:<table>`), kept across pages of the list, so the bar reads them and clears them after a job. */
-export function useSelection(ctx: RenderCtx, table: string, page: readonly string[]) {
+ * page state (`selection:<table>`), kept across pages of the list, so the bar reads them and clears them after a job.
+ * A change of `scope` (the search and filters, `selectionScope`) clears them: no action reaches a row out of sight. */
+export function useSelection(ctx: RenderCtx, table: string, page: readonly string[], scope: string) {
   const on = !!ctx.setState && bulkTargeted(ctx.doc.root, table);
   const ids = selectionOf(ctx.state, table);
   const put = (next: string[]) => ctx.setState?.(selectionKey(table), selectionValue(next));
+  const was = useRef(scope);
+  useEffect(() => {
+    if (was.current === scope) return;
+    was.current = scope;
+    if (on && ids.length > 0) put([]);
+  }, [scope]);
   return {
     on,
     has: (id: string) => ids.includes(id),

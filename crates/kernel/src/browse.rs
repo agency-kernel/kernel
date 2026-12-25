@@ -1033,7 +1033,7 @@ impl Kernel {
                     .iter()
                     .map(|f| (f.to_string(), Value::Null))
                     .collect();
-                match self.update_residual(s, ctx, t, &own, Residual::Never)? {
+                match self.update_residual(s, ctx, t, &own, Residual::Never, false)? {
                     Residual::Never => BTreeSet::new(),
                     Residual::Always => ids.iter().copied().collect(),
                     r => {

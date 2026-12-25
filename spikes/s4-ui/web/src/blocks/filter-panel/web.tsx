@@ -137,6 +137,21 @@ function Widget({ f, v, set, ctx, id, meta, live }: WidgetProps & { meta: any })
         </fieldset>
       );
     }
+    case 'ranges': {
+      // G-PCW-19: named ranges of a number, one pressed at a time (pressed again: none)
+      const rs = f.ranges ?? [];
+      if (!rs.length) return null;
+      return (
+        <fieldset className="fp-field" data-field={f.field} data-kind="ranges">
+          <legend>{name}</legend>
+          <div className="chips">
+            {rs.map((r, i) => (
+              <Toggle key={i} on={v.range === String(i)} label={r.label} onClick={() => set({ range: v.range === String(i) ? '' : String(i) })} />
+            ))}
+          </div>
+        </fieldset>
+      );
+    }
     case 'text':
       return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} id={id} ctx={ctx} live={live} />;
     default:

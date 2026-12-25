@@ -54,7 +54,8 @@ pub(crate) fn mine(t: &Table, ctx: &RequestCtx, view: Residual) -> Result<Residu
 
 impl Kernel {
     /// The residual an update of `fields` runs under: `edit`, or, when every field is a `self_update` field and the
-    /// caller acts as themself, `edit` OR (`self_update` AND the row's person is the caller).
+    /// caller acts as themself, `edit` OR (`self_update` AND the row's person is the caller). `module` is a
+    /// module-only command's write: its `module_fields` count as the person's own too (ADR 032), on no other path.
     pub(crate) fn update_residual(
         &self,
         s: &Session,
@@ -62,10 +63,13 @@ impl Kernel {
         t: &Table,
         fields: &Record,
         edit: Residual,
+        module: bool,
     ) -> Result<Residual, KernelError> {
-        let Some((by, allowed)) = &t.self_update else {
+        let Some((by, plain)) = &t.self_update else {
             return Ok(edit);
         };
+        let extra: &[&str] = if module { &t.self_update_module } else { &[] };
+        let allowed: Vec<&str> = plain.iter().chain(extra).copied().collect();
         let own_fields = !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()));
         if !own_fields || ctx.cause != Cause::User || ctx.subject != ctx.actor {
             return Ok(edit);

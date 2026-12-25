@@ -123,7 +123,16 @@ function when(w: Record<string, unknown>): string {
 function show(t: T, v: unknown): string {
   if (!isSet(v)) return '—';
   if (Array.isArray(v)) return v.length ? v.join(', ') : t('settings.empty_list');
+  if (typeof v === 'object') {
+    // a map, such as messaging.texts (template, variant, channel, language: text): how many it holds, never "[object Object]"
+    const n = leaves(v as object);
+    return n ? t('settings.map_count', { n }) : t('settings.map_none');
+  }
   return String(v);
+}
+
+function leaves(v: object): number {
+  return Object.values(v).reduce<number>((n, x) => n + (x && typeof x === 'object' && !Array.isArray(x) ? leaves(x) : 1), 0);
 }
 
 function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Edit; tenantValue: unknown }) {
@@ -236,8 +245,8 @@ function Control({ s, t, value, disabled, onChange }: { s: Explained; t: T; valu
     return <ListControl s={s} t={t} value={Array.isArray(value) ? (value as string[]) : []} disabled={disabled} onChange={onChange} />;
   if (s.type === 'text')
     return <input type="text" aria-label={label} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
-  // module and flow sets are edited on their own page
-  return <span className="muted">{t('settings.elsewhere')}</span>;
+  // message texts, module and flow sets are edited on their own page
+  return <span className="muted">{t(s.type === 'message_texts' ? 'settings.elsewhere_messages' : 'settings.elsewhere')}</span>;
 }
 
 function inRange(text: string, min: number | null, max: number | null): boolean {
