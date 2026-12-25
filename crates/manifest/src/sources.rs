@@ -16,6 +16,10 @@ pub struct SourceDecl {
     /// Empty: any state.
     #[serde(default)]
     pub live: Vec<String>,
+    /// The nullable uuid field of this record that names the record it is generated from: a row created with it set
+    /// takes that record's values, so `live` is not asked of them. A later change of the row is asked as any other.
+    /// Only on a blueprint whose rows its module alone creates: a caller who could set the field would skip `live`.
+    pub generated_by: Option<String>,
     /// Each narrows the targets by a value of the record as stored; all must hold.
     #[serde(default)]
     pub depends: Vec<DependsDecl>,
@@ -135,6 +139,18 @@ fn one<'a>(
     let Some(tb) = m.blueprints.iter().find(|x| x.entity == target) else {
         return Ok(()); // the ref check names an unknown target
     };
+    if let Some(g) = &s.generated_by {
+        let named = b.fields.iter().find(|x| x.name == *g);
+        if !named.is_some_and(|x| x.nullable && matches!(x.ty, FieldType::Uuid)) {
+            return Err(format!("generated_by: {g} is not a nullable uuid field"));
+        }
+        if s.live.is_empty() {
+            return Err("generated_by: nothing to lift without live".into());
+        }
+        if !b.create.as_ref().is_some_and(|c| c.module_only) {
+            return Err("generated_by: needs `create: { module_only: true }`".into());
+        }
+    }
     if !s.live.is_empty() {
         let lc = tb
             .lifecycle

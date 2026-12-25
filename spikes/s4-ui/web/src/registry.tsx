@@ -41,6 +41,9 @@ const gap = (n?: number): CSSProperties => ({ gap: GAPS[(n && n >= 1 && n <= 4 ?
 
 export function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
   const [asking, setAsking] = useState(false);
+  // G-PCL-25: every action's `show_if` holds before it shows (a route or a link too, not only a command); the
+  // server still decides what a command may do
+  if ('show_if' in a && a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;
   if (a.kind === 'link_from') return <LinkFrom a={a} ctx={ctx} row={row} />;
   if (a.kind === 'link') {
     return (
@@ -57,7 +60,6 @@ export function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; ro
     );
   }
   if (a.kind !== 'command') return null;
-  if (a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;
   const enabled = row ? row.can?.[a.command] === true : ctx.api.decide('command', a.command);
   const run = () => ctx.run(a, row ? { row } : undefined);
   return (

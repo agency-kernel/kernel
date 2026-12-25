@@ -2,7 +2,7 @@
 // section header. The header is a level-2 heading (icon, title, count) with the overline above it; the node's actions
 // are icon buttons named by their labels. The list is a real list (`ul`), each row a link when `link` is set.
 import type { DocAction } from '@s4/schema';
-import { evalArgs, formatValue, sectionCount } from '@s4/runtime';
+import { celBool, evalArgs, formatValue, sectionCount } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Icon } from '../../icons.tsx';
 import { ActionButton } from '../../registry.tsx';
@@ -15,6 +15,8 @@ type Row = Record<string, unknown>;
 
 /** A header action: an icon button named by its label when it has an icon, else the usual button. */
 function HeadAction({ a, ctx }: { a: DocAction; ctx: RenderCtx }) {
+  // G-PCL-25: the card draws an icon action itself, so it holds the action's `show_if` first (rev8 #210)
+  if ('show_if' in a && a.show_if && !celBool(a.show_if, ctx.scope)) return null;
   const icon = (a as { icon?: string }).icon;
   const label = (a as { label?: string }).label ?? '';
   if (icon && a.kind === 'route')

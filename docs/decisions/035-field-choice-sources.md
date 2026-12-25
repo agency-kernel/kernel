@@ -72,6 +72,10 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
      the ids the record already holds, seen by the writer or not, and only an id it adds is checked.
    - `live` applies only to an id the record did not hold before the write: a retired target stays readable and
      stays valid on the records that hold it, and is refused to new ones. `depends` applies to every id checked.
+   - `generated_by: <field>` names the uuid field that holds the record a row is generated from (a session's series, the
+     series a series was split from). A row **created** with it set takes that record's values, so `live` is not asked:
+     a running series keeps its retired items. Every later change of the row is asked. Only where the module alone
+     creates the rows (`create: { module_only: true }`), else a caller would skip `live` by setting the field.
    - `$roles` entries also apply only to an id the write adds: another person's later edit does not undo a choice.
 5. **`fill`: copies that stay as they were.** One choice writes other fields of the record through a **closed list of
    operations**. Nothing else exists: no expression, no template language, no code typed in a console.

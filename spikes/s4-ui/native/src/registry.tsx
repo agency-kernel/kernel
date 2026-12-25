@@ -132,10 +132,11 @@ export function scopeArgs(args: Record<string, string> | undefined, ctx: RenderC
   return out;
 }
 export function ActionBtn({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
+  // G-PCL-25: every action's `show_if` holds before it shows (a route or a link too, not only a command)
+  if ('show_if' in a && a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;
   if (a.kind === 'link') return <Link ctx={ctx} to={{ href: a.href }}>{a.label}</Link>;
   if (a.kind === 'route') return <Link ctx={ctx} to={{ route: a.route, args: scopeArgs(a.args, ctx, row) }}>{a.label ?? a.route}</Link>;
   if (a.kind !== 'command') return null;
-  if (a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;
   const enabled = row ? row.can?.[a.command] === true : ctx.api.decide('command', a.command);
   return <Btn label={a.label} disabled={!enabled} danger={a.confirm?.danger} onPress={() => ctx.run(a, row ? { row } : undefined)} />;
 }

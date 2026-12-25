@@ -217,6 +217,15 @@ fn a_field_source_is_checked_at_load() {
             "search: { labels: label }",
             "labels label is not a visible field",
         ),
+        (
+            "live: [active], generated_by: first_name",
+            "is not a nullable uuid field",
+        ),
+        ("generated_by: group_id", "nothing to lift without live"),
+        (
+            "live: [active], generated_by: group_id",
+            "generated_by: needs `create: { module_only: true }`",
+        ),
         ("filter: x", "unknown field"),
     ] {
         let e = with(source).expect_err(source);

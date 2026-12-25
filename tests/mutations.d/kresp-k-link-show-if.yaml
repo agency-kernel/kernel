@@ -1,0 +1,40 @@
+# Mutation checks of K-RESP's k-link-show-if (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-link-show-if.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # G-PCL-25: the web draws a route or a link whose show_if fails (only a command held it).
+  - id: kresp-ls-web-every-kind
+    rule: kresp-k-link-show-if-1
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "  if ('show_if' in a && a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;\n  if (a.kind === 'link_from')"
+    replace: "  if (a.kind === 'link_from')"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off page-header -g "web 1440: G-PCL-25"'
+    fails_with: "G-PCL-25 web: A ROUTE WHOSE SHOW_IF FAILS IS NOT DRAWN"
+  # The same on native.
+  - id: kresp-ls-native-every-kind
+    rule: kresp-k-link-show-if-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "  if ('show_if' in a && a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;\n  if (a.kind === 'link')"
+    replace: "  if (a.kind === 'link')"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off page-header -g "native 390: G-PCL-25"'
+    fails_with: "G-PCL-25 native: A ROUTE WHOSE SHOW_IF FAILS IS NOT DRAWN"
+  # The compiler drops a link's client-side show_if: the renderers never see it.
+  - id: kresp-ls-link-keeps-rule
+    rule: kresp-k-link-show-if-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "label: this.t(a.label), ...client_if };\n    if (a.plugin)"
+    replace: "label: this.t(a.label) };\n    if (a.plugin)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/link-show-if.test.ts
+    fails_with: "not ok 1 - G-PCL-25: A LINK KEEPS ITS CLIENT-SIDE SHOW_IF"
+  # rev8 #210: a widget card draws an icon action itself and no longer holds its show_if.
+  - id: kresp-ls-card-icon-action
+    rule: kresp-k-link-show-if-1
+    file: spikes/s4-ui/web/src/blocks/widget-card/web.tsx
+    search: "  if ('show_if' in a && a.show_if && !celBool(a.show_if, ctx.scope)) return null;\n"
+    replace: "  void celBool;\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "G-PCL-25 web 1440"'
+    fails_with: "G-PCL-25 web: AN ICON ROUTE WHOSE SHOW_IF FAILS IS NOT DRAWN"

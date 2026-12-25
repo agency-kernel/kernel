@@ -18,6 +18,7 @@ pub struct Source {
     /// The fixed values (`ref_where`) and the live states, as conditions on the target.
     fixed: Vec<Cond>,
     live: Option<Cond>,
+    generated_by: Option<String>,
     /// Each dependency with the target's column it compares.
     depends: Vec<(DependsDecl, &'static str)>,
     pub(crate) fill: Vec<manifest::FillDecl>,
@@ -58,6 +59,7 @@ impl Source {
                 (Some(lc), false) => Some(cond(&lc.field, s.live.clone())),
                 _ => None,
             },
+            generated_by: s.generated_by.clone(),
             depends: s
                 .depends
                 .iter()
@@ -88,6 +90,13 @@ impl Source {
             any,
             or_empty,
         })
+    }
+
+    /// The state a new choice must be in; none for a row created with the values of the record it is generated from.
+    fn live(&self, before: Option<&Record>, rec: &Record) -> Option<Cond> {
+        let by = self.generated_by.as_ref().and_then(|f| rec.get(f));
+        let generated = before.is_none() && matches!(by, Some(Value::Uuid(_)));
+        self.live.clone().filter(|_| !generated)
     }
 
     /// What the record's own fields ask of the target.
@@ -186,7 +195,7 @@ impl Kernel {
                         .with("on", d.on.as_str()),
                 ));
             }
-            conds.extend(src.live.clone());
+            conds.extend(src.live(before, rec));
             conds.extend(src.by_roles(&s.principal.roles));
             if !self.all_fit(s, ctx, src, &new, &conds).await? {
                 return Err(KernelError::Invalid(

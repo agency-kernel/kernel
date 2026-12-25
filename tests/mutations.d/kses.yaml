@@ -1353,3 +1353,39 @@ mutations:
     run: cargo test -p server --all-features --test booking a_guardian_books_for_their_child
     fails_with: "whoever acts for an adult takes their place"
     needs: [db]
+
+  # A retired item is chosen for nothing new, and a running series keeps its own.
+  - id: retired-refused
+    rule: reti-1
+    file: crates/kernel/src/sources.rs
+    search: "self.live.clone().filter(|_| !generated)"
+    replace: "self.live.clone().filter(|_| generated)"
+    run: cargo test -p server --all-features --test planning_server a_retired_item_is_refused_to_new_plans_and_kept_by_a_running_series
+    fails_with: "a retired item is planned with on"
+    needs: [db]
+
+  - id: retired-kept-by-series
+    rule: reti-1
+    file: crates/kernel/src/sources.rs
+    search: "self.live.clone().filter(|_| !generated)"
+    replace: "self.live.clone()"
+    run: cargo test -p server --all-features --test planning_server a_retired_item_is_refused_to_new_plans_and_kept_by_a_running_series
+    fails_with: "a retired item stops its series"
+    needs: [db]
+
+  - id: retired-later-change
+    rule: reti-1
+    file: crates/kernel/src/sources.rs
+    search: "let generated = before.is_none() && matches!"
+    replace: "let generated = matches!"
+    run: cargo test -p server --all-features --test planning_server a_retired_item_is_refused_to_new_plans_and_kept_by_a_running_series
+    fails_with: "a generated row takes a retired item later"
+    needs: [db]
+
+  - id: retired-module-only
+    rule: reti-1
+    file: crates/manifest/src/sources.rs
+    search: "if !b.create.as_ref().is_some_and(|c| c.module_only) {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_field_source_is_checked_at_load
+    fails_with: "generated_by: group_id"
