@@ -2301,7 +2301,7 @@ async fn a_person_reads_their_own_profile_only() {
     let gil_ind = w.person(w.site_a, "Gil", "Self", "guardian").await;
     let (st, j) = patch_as(&w, &w.coord_a, &gil_ind, json!({ "actor_id": gil })).await;
     assert_eq!(st, StatusCode::OK, "{j}");
-    // An archived or suspended person has no self view: the same answer as an unknown id.
+    // An archived or suspended person's access is closed (k-access-end): every call answers identity.access_closed.
     for status in ["archived", "suspended", "active"] {
         let (_, cur) = w.get(&w.coord_a, &mine).await;
         let (st, j) = w
@@ -2318,9 +2318,9 @@ async fn a_person_reads_their_own_profile_only() {
             assert_eq!(st, StatusCode::OK, "{body}");
         } else {
             assert_eq!(
-                (st, &body),
-                (StatusCode::NOT_FOUND, &unknown.2),
-                "status {status}: the person reads their profile"
+                (st, body.contains("identity.access_closed")),
+                (StatusCode::FORBIDDEN, true),
+                "status {status}: the person's access is closed: {body}"
             );
         }
     }
@@ -2870,7 +2870,7 @@ async fn a_person_edits_their_own_name_and_phone_only() {
         "{j}"
     );
     // Acting for someone: a_guardian_acting_for_their_child_never_self_edits.
-    // Suspended: their own record is out of their reach, as an unknown id.
+    // Suspended: their access is closed (k-access-end), their own record included.
     let (_, cur) = w.get(&w.manager, &mine).await;
     let (st, j) = w
         .call(
@@ -2883,9 +2883,9 @@ async fn a_person_edits_their_own_name_and_phone_only() {
     assert_eq!(st, StatusCode::OK, "{j}");
     let (st, j) = patch(&mine, json!({ "first_name": "Late" })).await;
     assert_eq!(
-        (st, &j),
-        (unknown.0, &unknown.1),
-        "a suspended person's self edit answers like an unknown id"
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("identity.access_closed")),
+        "a suspended person's self edit is refused: their access is closed"
     );
     // Staff edit as before, beyond the self fields.
     let (st, j) = patch_as(&w, &w.coord_a, &mine, json!({ "notes": "staff note" })).await;

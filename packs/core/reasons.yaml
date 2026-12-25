@@ -232,6 +232,7 @@ reasons:
   - { code: auth.idp_unavailable, status: 503, retryable: true }
   - { code: identity.unknown_account, status: 403 }
   - { code: identity.not_member, status: 403 }
+  - { code: identity.access_closed, status: 403 }
   - { code: identity.invitation_not_open, status: 409 }
   - { code: identity.invitation_expired, status: 409 }
   - { code: identity.invitation_email_mismatch, status: 403 }

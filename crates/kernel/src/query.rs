@@ -770,6 +770,28 @@ pub(crate) fn select_live(
     )
 }
 
+/// A person's records of `t` by kind (`access.person_status`, k-access-end): each kind they hold a record of, and how
+/// many of those hold no closed status. Read as the kernel, inside the tenant.
+pub(crate) fn person_status_counts(
+    t: &Table,
+    tenant: TenantId,
+    actor: Uuid,
+) -> Result<Built, KernelError> {
+    let Some(ps) = &t.person_status else {
+        return Err(KernelError::Config(format!("{}: no person_status", t.name)));
+    };
+    let (by, field, kind) = (ps.by, ps.field, ps.kind);
+    let mut b = Binder::new(tenant);
+    let who = b.bind(Param::Uuid(actor));
+    let shut = b.bind(Param::TextArray(ps.closed.clone()));
+    let w = where_clause(t, &mut b, vec![format!("{by} = {who}")], &Residual::Always)?;
+    Ok(b.finish(format!(
+        "SELECT {kind}, count(*) FILTER (WHERE {field} IS NULL OR NOT ({field} = ANY({shut}))) FROM {} {w} \
+         GROUP BY {kind}",
+        t.name
+    )))
+}
+
 /// A list page with a typed filter inside the access residual (browse uses `select_list_with`).
 #[cfg(test)]
 pub(crate) fn select_filtered(

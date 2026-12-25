@@ -1,4 +1,6 @@
 //! Who the caller is: system and automation principals, the host directory or `memberships`, acting for.
+use std::collections::BTreeSet;
+
 use kernel_api::{Cause, ListQuery, Op, RequestCtx, SYSTEM_ACTOR, TenantId, Value};
 use manifest::SYSTEM_ROLE_PREFIX;
 use uuid::Uuid;
@@ -17,6 +19,8 @@ pub(crate) const MEMBERSHIP_COLUMNS: [&str; 6] = [
     "children",
     ENDS_AT,
 ];
+/// The refusal of a person whose access is closed (`access.person_status`, k-access-end).
+pub(crate) const ACCESS_CLOSED: &str = "identity.access_closed";
 /// When a membership ends (k-access-end): null for none. From then on it gives no right and reaches nobody.
 pub(crate) const ENDS_AT: &str = "ends_at";
 
@@ -128,7 +132,7 @@ impl Kernel {
             p.roles.retain(|r| !r.starts_with(SYSTEM_ROLE_PREFIX));
             return Ok(p);
         }
-        let rows = self
+        let mut rows = self
             .live_memberships(
                 tx,
                 ctx.tenant,
@@ -140,6 +144,13 @@ impl Kernel {
         if rows.is_empty() {
             return Err(KernelError::Forbidden);
         }
+        // A closed record takes away its kind's roles, with their scopes, units, children and pairs; a person with
+        // no role left is nobody, on every kernel call (sign-in refuses them too, k-access-end).
+        let closed = self.closed_roles(tx, ctx.tenant, ctx.actor.0).await?;
+        if Self::none_left(&closed, &rows) {
+            return Err(KernelError::Refused(refused(ACCESS_CLOSED)));
+        }
+        rows.retain(|r| text_of(r, "role").is_none_or(|role| !closed.contains(&role)));
         // A scope belongs to its membership's role: a user who is coordinator at one site and holds a wider
         // membership of another role is a coordinator at that site only (no union across roles).
         let mut p = PrincipalInfo::default();
@@ -243,6 +254,11 @@ impl Kernel {
         if cut {
             return Err(not_allowed());
         }
+        // Nobody acts for a person whose access is closed (k-access-end): a suspended child's guardian included.
+        let closed = self.closed_roles(tx, ctx.tenant, ctx.subject.0).await?;
+        if Self::none_left(&closed, &rows) {
+            return Err(not_allowed());
+        }
         for m in rows {
             if self.tenant_wide_admin(tx, ctx.tenant, &m).await? {
                 return Err(not_allowed());
@@ -304,6 +320,46 @@ impl Kernel {
             roles: p.roles.iter().cloned().collect(),
             children: p.all_children(),
         })
+    }
+
+    /// The roles `actor` has lost (`access.person_status`, k-access-end): those of each kind whose records of
+    /// theirs all hold a closed status. A person with no record (staff without one, a new account) loses nothing; a
+    /// kind without a record of theirs, or with one live record, takes nothing away.
+    pub(crate) async fn closed_roles(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        actor: Uuid,
+    ) -> Result<BTreeSet<String>, KernelError> {
+        let mut shut = BTreeSet::new();
+        for t in self.catalog.tables() {
+            let Some(ps) = &t.person_status else { continue };
+            let rows = tx
+                .query(&query::person_status_counts(t, tenant, actor)?)
+                .await?;
+            for r in rows {
+                let kind: Option<String> = r.get(0);
+                let open: i64 = r.get(1);
+                let roles = ps
+                    .roles
+                    .iter()
+                    .find(|(k, _)| Some(k) == kind.as_ref())
+                    .map(|(_, roles)| roles.as_slice())
+                    .unwrap_or_default();
+                if open == 0 {
+                    shut.extend(roles.iter().cloned());
+                }
+            }
+        }
+        Ok(shut)
+    }
+
+    /// Whether `actor`'s access is closed: they lost roles, and none of their memberships `rows` holds another.
+    pub(crate) fn none_left(closed: &BTreeSet<String>, rows: &[kernel_api::Record]) -> bool {
+        !closed.is_empty()
+            && rows
+                .iter()
+                .all(|r| text_of(r, "role").is_some_and(|role| closed.contains(&role)))
     }
 
     /// A list of `t` for the kernel's own checks: `select_list`, and live rows only when `t` holds memberships

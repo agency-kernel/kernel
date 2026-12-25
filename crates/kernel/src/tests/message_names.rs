@@ -194,6 +194,43 @@ async fn names_are_read_when_sent_and_never_stored() {
     w.db.drop_db().await;
 }
 
+/// A reader whose access is closed (their own record suspended, k-access-end) reads no name, like one with no
+/// membership: the pack's word, never an error that sends the message back for another try.
+#[tokio::test]
+async fn a_reader_whose_access_is_closed_reads_no_name() {
+    let Some(w) = world_on(naming(false)).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let (s, guardian) = told(&w, &a).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET status = 'suspended' WHERE tenant_id = '{}' AND actor_id = '{guardian}'",
+        a.id.0
+    ))
+    .await;
+    let names = std::collections::BTreeMap::from([(
+        "pupil_name".to_string(),
+        "beneficiary_label".to_string(),
+    )]);
+    let mut params = json!({});
+    let r =
+        w.k.put_names_for(
+            (a.id, guardian),
+            ("occurrences", s.id),
+            &names,
+            Some("fr"),
+            &mut params,
+        )
+        .await
+        .map_err(|e| format!("{e:?}"));
+    assert_eq!(
+        (r, params["pupil_name"].as_str()),
+        (Ok(()), Some("quelqu'un")),
+        "a reader whose access is closed reads the pack's word"
+    );
+    w.db.drop_db().await;
+}
+
 /// `session_planned`: the pupil, each guardian of theirs and the tutor, once each, whatever else was planned; nobody
 /// for a session of a series, one that is over, a meeting, nor one of another agency.
 #[tokio::test]

@@ -483,3 +483,74 @@ mutations:
     replace: "        let _ = ps;\n"
     run: cargo test -p manifest --lib a_person_status_names_a_person_and_options_of_a_status_field
     fails_with: "a person status by a non-person attribute loads"
+
+  - id: kid-closed-load-kinds
+    rule: kid-1
+    file: crates/manifest/src/validate.rs
+    search: "    for k in kinds {"
+    replace: "    for k in kinds.iter().take(0) {"
+    run: cargo test -p manifest --lib a_person_status_names_a_person_and_options_of_a_status_field
+    fails_with: "does not mention person_status: the kind staff carries no role"
+
+  - id: kid-closed-may-view
+    rule: kid-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "            Err(KernelError::Refused(r)) if r.code == crate::principal::ACCESS_CLOSED => {"
+    replace: "            Err(KernelError::Refused(r)) if r.code == crate::principal::ACCESS_CLOSED && false => {"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_message_to_a_guardian_whose_access_is_closed_is_refused_at_once
+    fails_with: "a guardian whose access is closed is refused as not allowed"
+    needs: [db]
+
+  - id: kid-closed-principal
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: "        if Self::none_left(&closed, &rows) {\n            return Err(KernelError::Refused(refused(ACCESS_CLOSED)));"
+    replace: "        if false {\n            return Err(KernelError::Refused(refused(ACCESS_CLOSED)));"
+    run: cargo test -p server --all-features --test signin a_closed_person_signs_in_as_nobody_until_reactivated
+    fails_with: "a suspended person signs in as nobody"
+    needs: [db]
+
+  - id: kid-closed-acting-for
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: "        if Self::none_left(&closed, &rows) {\n            return Err(not_allowed());"
+    replace: "        if false {\n            return Err(not_allowed());"
+    run: cargo test -p server --all-features --test signin nobody_acts_for_a_closed_person_and_a_closed_guardian_reads_no_child
+    fails_with: "nobody acts for a person whose access is closed"
+    needs: [db]
+
+  - id: kid-closed-one-open
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: "                if open == 0 {"
+    replace: "                if open >= 0 {"
+    run: cargo test -p server --all-features --test signin a_closed_person_signs_in_as_nobody_until_reactivated
+    fails_with: "one open record keeps access"
+    needs: [db]
+
+  - id: kid-closed-own-kind
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: ".find(|(k, _)| Some(k) == kind.as_ref())"
+    replace: ".find(|_| kind.is_some())"
+    run: cargo test -p server --all-features --test access_closed a_closed_record_takes_its_own_kinds_roles_only
+    fails_with: "a suspended tutor who is a parent keeps the parent role"
+    needs: [db]
+
+  - id: kid-closed-roles-taken
+    rule: kid-1
+    file: crates/kernel/src/principal.rs
+    search: "        rows.retain(|r| text_of(r, \"role\").is_none_or(|role| !closed.contains(&role)));"
+    replace: "        let _ = &closed;"
+    run: cargo test -p server --all-features --test access_closed a_closed_record_takes_its_own_kinds_roles_only
+    fails_with: "a suspended tutor who is a parent loses the tutor role"
+    needs: [db]
+
+  - id: kid-closed-names
+    rule: kid-1
+    file: crates/kernel/src/messaging/names.rs
+    search: "            Err(KernelError::Refused(r)) if r.code == crate::principal::ACCESS_CLOSED => {"
+    replace: "            Err(KernelError::Refused(r)) if r.code == crate::principal::ACCESS_CLOSED && false => {"
+    run: cargo test -p kernel --all-features --lib tests::message_names::a_reader_whose_access_is_closed_reads_no_name
+    fails_with: "a reader whose access is closed reads the pack's word"
+    needs: [db]

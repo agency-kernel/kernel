@@ -202,8 +202,19 @@ literal: the principal carries no list of its roles, so the baseline rule above 
     judged at the kernel clock's time (`principal::live!`, `Kernel::live_memberships`). A read that limits a right
     (is the subject a tenant-wide admin, does a writer reach every membership of a person) keeps every row and fails
     closed. Only the kernel's `end` cuts a live role short (`POST /v1/memberships/{id}/end`, for a writer who could
-    grant the row, held to the same reach); no update or command changes `ends_at` (`field.not_updatable`). The agency's last live tenant-wide admin is kept (`membership.last_admin`,
+    grant the row, held to the same reach); no update or command changes `ends_at` (`field.not_updatable`). The agency's last lasting tenant-wide admin (no end set) is kept (`membership.last_admin`,
     ends of admin rows one at a time per tenant).
+  - *Access closes with a person's status (amendment, 23 Dec 2026, k-access-end).* A blueprint may declare
+    `access.person_status { by, field, closed, kind, roles }`: the person attribute, a text field with options and
+    the values that close access, a kind field, and the roles each kind carries. When every row a person has of one
+    kind holds a closed value, they lose that kind's roles (their memberships in them, with scopes, units and
+    children, and so anyone they acted for); their other roles stay. Pair eligibility (a relation's provider roles,
+    read from memberships) is not closed by a status: a suspended tutor stays eligible until their role ends. A tutor who is also a parent, suspended as a tutor, is still a parent.
+    With no role left, every kernel call they make answers 403 `identity.access_closed`, whatever token they hold,
+    and nobody acts for them (`auth.acting_for_not_allowed`). One open row of a kind keeps its roles; a person with
+    no such row (staff without one, a new account) loses nothing. Every option of the kind field must carry a role,
+    or the blueprint is refused at load, so no kind stays open by omission. Tutoring closes `suspended` and
+    `archived`, never `pre_registered`, so a person still finishes joining.
 
 ## How it is enforced or revisited
 
