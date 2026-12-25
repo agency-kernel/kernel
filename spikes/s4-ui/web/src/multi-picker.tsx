@@ -4,7 +4,7 @@
 // server checks each one again (visible to the writer, of the field's kind, not repeated). Generic: no entity, kind
 // or field is named here.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
+import { describedIds, fieldHelp, interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import { useBinding, type RenderCtx } from '@s4/runtime/host';
 import { pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
@@ -78,7 +78,7 @@ export function MultiPicker({ m, f, value, set, id, err, described, ctx, text, t
         aria-controls={list}
         aria-autocomplete="list"
         aria-invalid={err ? true : undefined}
-        aria-describedby={described ?? (err ? `${id}-err` : undefined)}
+        aria-describedby={described ?? describedIds(id, { help: fieldHelp(f), err })}
         aria-required={m?.required || undefined}
         placeholder={f.picker.placeholder ?? (name ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: name }) : ctx.s('picker.search_plain', 'Search…'))}
         disabled={hint?.waiting || undefined}

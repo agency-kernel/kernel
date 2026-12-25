@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { SEGMENTED_WIDGET } from '@s4/schema';
-import { decimalInput, decimalInputText, decimalOf, decimalScale, interpolate, isZoneField, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
+import { decimalInput, describedIds, fieldHelp, decimalInputText, decimalOf, decimalScale, interpolate, isZoneField, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
 import { filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
@@ -74,12 +74,15 @@ export function Check({ on, label, onPress, role = 'checkbox' }: { on: boolean; 
   );
 }
 
+/** What ties a field to its help (G-PCW-9): the text's id in a browser, the text itself to a device's screen reader. */
+const helped = (f: unknown, id: string): object => (fieldHelp(f) ? { 'aria-describedby': describedIds(id, { help: true }), accessibilityHint: fieldHelp(f) } : {});
+
 export function Input({ m, f, value, set, id, label, err, zone, locale, ctx }: InputProps) {
   const th = useT();
-  const a11y = { 'aria-label': label, 'aria-invalid': err ? true : undefined, 'aria-required': m?.required || undefined, nativeID: id };
+  const a11y = { 'aria-label': label, 'aria-invalid': err ? true : undefined, 'aria-required': m?.required || undefined, nativeID: id, ...helped(f, id) };
   if (m?.options.length && m.rules.multiple)
     return (
-      <View role="group" aria-label={label} testID="ff-multiple">
+      <View role="group" aria-label={label} {...helped(f, id)} testID="ff-multiple">
         {m.options.map((o) => (
           <Check key={o.value} label={o.label} on={Array.isArray(value) && value.map(String).includes(o.value)} onPress={() => set(toggled(m.options.map((x) => x.value), value, o.value, !(Array.isArray(value) && value.map(String).includes(o.value))))} />
         ))}
@@ -93,7 +96,7 @@ export function Input({ m, f, value, set, id, label, err, zone, locale, ctx }: I
     const scale = scaleOf(m.rules.min, m.rules.max);
     if (scale)
       return (
-        <View role="radiogroup" aria-label={label} testID="ff-scale" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
+        <View role="radiogroup" aria-label={label} {...helped(f, id)} testID="ff-scale" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
           {scale.map((n) => (
             <Btn key={n} role="radio" label={String(n)} pressed={value !== null && value !== '' && Number(value) === n} onPress={() => set(n)} />
           ))}
@@ -101,10 +104,10 @@ export function Input({ m, f, value, set, id, label, err, zone, locale, ctx }: I
       );
     return <Box th={th} err={err} {...a11y} inputMode="numeric" keyboardType="number-pad" value={value === null || value === undefined ? '' : String(value)} onChangeText={(t: string) => set(intOf(t))} />;
   }
-  if (f?.widget === SEGMENTED_WIDGET && segmentedFits(m?.options)) return <NativeSegmented label={label} options={m!.options} value={value} nullable={m!.nullable} onChange={set} />;
+  if (f?.widget === SEGMENTED_WIDGET && segmentedFits(m?.options)) return <NativeSegmented label={label} described={helped(f, id)} options={m!.options} value={value} nullable={m!.nullable} onChange={set} />;
   if (m?.options.length)
     return (
-      <View role="radiogroup" aria-label={label} testID="ff-options">
+      <View role="radiogroup" aria-label={label} {...helped(f, id)} testID="ff-options">
         {m.options.map((o) => (
           <Check key={o.value} role="radio" label={o.label} on={value === o.value} onPress={() => set(m.nullable && value === o.value ? '' : o.value)} />
         ))}
@@ -196,6 +199,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
         aria-expanded={open}
         aria-invalid={err ? true : undefined}
         aria-required={m?.required || undefined}
+        {...helped(f, id)}
         placeholder={placeholder}
         editable={!hint?.waiting}
         aria-disabled={hint?.waiting || undefined}

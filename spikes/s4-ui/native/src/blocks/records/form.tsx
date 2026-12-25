@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
@@ -198,6 +198,11 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
                       <Input m={m} f={f} id={id} label={label} value={drawn[n]} err={errors[n]} zone={zone} locale={ctx.locale} ctx={ctx} set={(v) => set(v)} />
                     )}
                   </View>
+                  {fieldHelp(f) ? (
+                    <View nativeID={`${id}-help`} testID={`ff-help-${n}`}>
+                      <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{fieldHelp(f)}</Txt>
+                    </View>
+                  ) : null}
                   {hint ? (
                     <View testID={`ff-hint-${n}`}>
                       <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{interpolate(ctx.s(hint.key, hint.text), hint.params)}</Txt>
