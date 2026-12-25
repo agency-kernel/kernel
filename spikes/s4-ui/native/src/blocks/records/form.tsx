@@ -11,6 +11,7 @@ import { useFormRules, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
+import { yesNoValues } from '../../../../web/src/inputs/yes-no-logic.ts';
 import { edited, newEdit, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 
 export function NativeRecordsForm(props: NodeProps) {
@@ -24,7 +25,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   const src = rec.res.rows[0];
   const given = formValues(p.values, { ...ctx.scope, row: src });
   const latest = useRef(newEdit(given));
-  const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));
+  const [typedValues, setValues] = useState<Record<string, any>>(() => ({ ...given }));
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -56,17 +57,21 @@ function RecordForm({ node, ctx }: NodeProps) {
     }
   }, [loadedFor, meta]);
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
+  // G-PCW-20: yes/no fields as booleans, for the rules, the boxes and the write alike.
+  const yesNo = (v: Record<string, any>, of = all) => yesNoValues(meta, p, of, v);
+  const values = yesNo(typedValues);
   const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
   // G89: a self-edit form (compiled `self_update`) is enabled on the row's `_can.self_update` and sends only those fields.
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
   const enabled = write !== null;
-  const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
+  const extra = Object.keys(given).filter((k) => !all.includes(k));
+  const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // A field whose `show_if` does not hold over the form's values is not drawn (FormView), and a create does not send it.
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
   const rules = useFormRules(meta, { ...values, ...fixed }, ctx.api as RecordsApi, p.mode === 'create' ? null : (src ?? {}));
   const bodyOf = (typed: Record<string, any>) => {
-    const states = rules.of({ ...typed, ...fixed });
-    const v = drawnValues(typed, states);
+    const states = rules.of({ ...yesNo(typed), ...fixed });
+    const v = drawnValues(yesNo(typed), states);
     const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
     return sentBody(body, states);
   };
@@ -182,7 +187,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
                     {typeof f === 'object' && f.picker ? (
                       <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
                     ) : (
-                      <Input m={m} f={f} id={id} label={label} value={drawn[n]} err={errors[n]} zone={zone} locale={ctx.locale} set={(v) => set(v)} />
+                      <Input m={m} f={f} id={id} label={label} value={drawn[n]} err={errors[n]} zone={zone} locale={ctx.locale} ctx={ctx} set={(v) => set(v)} />
                     )}
                   </View>
                   {hint ? (

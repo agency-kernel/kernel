@@ -11,12 +11,13 @@ import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
 import { filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 import { useOnlyOption } from '../../../../web/src/blocks/picker/hooks.ts';
+import { yesNoOf } from '../../../../web/src/inputs/yes-no-logic.ts';
 import { pickerHint } from '../../../../web/src/blocks/picker/hint.ts';
 import { NativeSegmented } from '../../../../web/src/blocks/segmented/native.tsx';
 import { Btn, useMeta, useRecords, useT } from '../kit.tsx';
 import { fromLocalInput, intOf, localInput, scaleOf, toggled } from './logic.ts';
 
-type InputProps = { m: FieldMeta | undefined; f: any; value: any; set: (v: any) => void; id: string; label: string; err?: string; zone?: string; locale?: string };
+type InputProps = { m: FieldMeta | undefined; f: any; value: any; set: (v: any) => void; id: string; label: string; err?: string; zone?: string; locale?: string; ctx?: Pick<RenderCtx, 's'> };
 
 /** A decimal box: the text as typed, the field set by `decimalInput`; a value set from outside replaces the text. */
 function NativeDecimal({ th, err, a11y, value, set, locale = 'en', scale }: { th: any; err?: string; a11y: any; value: unknown; set: (v: string | null) => void; locale?: string; scale: number }) {
@@ -52,10 +53,19 @@ export function Box({ th, err, ...rest }: any) {
   );
 }
 
+/** Space on a box or a choice in a browser: react-native-web presses only buttons and menu items with it. */
+const onSpace = (press: () => void): object => ({
+  onKeyDown: (e: any) => {
+    if (e.key !== ' ') return;
+    e.preventDefault();
+    if (!e.repeat) press();
+  },
+});
+
 export function Check({ on, label, onPress, role = 'checkbox' }: { on: boolean; label: string; onPress: () => void; role?: 'checkbox' | 'radio' }) {
   const th = useT();
   return (
-    <Pressable role={role} aria-checked={on} aria-label={label} onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2), minHeight: 44 }}>
+    <Pressable role={role} aria-checked={on} aria-label={label} onPress={onPress} {...onSpace(onPress)} style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2), minHeight: 44 }}>
       <View aria-hidden style={{ width: 22, height: 22, borderWidth: 2, borderColor: th.c('text.muted'), borderRadius: role === 'radio' ? 11 : 4, backgroundColor: on ? th.c('brand.primary') : 'transparent' }} />
       <Text aria-hidden style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>
         {label}
@@ -64,7 +74,7 @@ export function Check({ on, label, onPress, role = 'checkbox' }: { on: boolean; 
   );
 }
 
-export function Input({ m, f, value, set, id, label, err, zone, locale }: InputProps) {
+export function Input({ m, f, value, set, id, label, err, zone, locale, ctx }: InputProps) {
   const th = useT();
   const a11y = { 'aria-label': label, 'aria-invalid': err ? true : undefined, 'aria-required': m?.required || undefined, nativeID: id };
   if (m?.options.length && m.rules.multiple)
@@ -75,6 +85,7 @@ export function Input({ m, f, value, set, id, label, err, zone, locale }: InputP
         ))}
       </View>
     );
+  if (m?.type === 'bool') return <YesNo a11y={a11y} err={err} label={label} value={value} nullable={m.nullable} set={set} s={(k, d) => ctx?.s(k, d) ?? d} />;
   // a decimal (x-decimal-ui): typed in the reader's locale, held as `decimalInput` reads it (the canonical value, null
   // when cleared, else the text, which the server refuses for that field), marked invalid while it is not a value
   if (m?.type === 'decimal' && decimalScale(m.rules) !== null) return <NativeDecimal th={th} err={err} a11y={a11y} value={value} set={set} locale={locale} scale={decimalScale(m.rules)!} />;
@@ -111,6 +122,22 @@ export function Input({ m, f, value, set, id, label, err, zone, locale }: InputP
  *  with the device's zone (`withDeviceZone`). The server checks the name. */
 function NativeZone({ th, err, a11y, value, set }: { th: any; err?: string; a11y: object; value: unknown; set: (v: string | null) => void }) {
   return <Box th={th} err={err} {...a11y} autoCapitalize="none" autoCorrect={false} placeholder="Area/City" value={typeof value === 'string' ? value : ''} onChangeText={(t: string) => set(t.trim() === '' ? null : t.trim())} />;
+}
+
+/** A yes/no box (G-PCW-20), the web form's: `mixed` and said in words while nothing is chosen; an optional one is
+ *  emptied again with its own button. */
+function YesNo({ a11y, err, label, value, nullable, set, s }: { a11y: any; err?: string; label: string; value: unknown; nullable: boolean; set: (v: boolean | null) => void; s: (key: string, text: string) => string }) {
+  const th = useT();
+  const on = yesNoOf(value);
+  const toggle = () => set(on !== true);
+  return (
+    <View role="group" aria-label={label} style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2) }}>
+      <Pressable {...a11y} role="checkbox" aria-checked={on === null ? 'mixed' : on} testID="ff-yes-no" onPress={toggle} {...onSpace(toggle)} style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
+        <View aria-hidden style={{ width: 22, height: 22, borderWidth: 2, borderColor: err ? th.c('status.danger') : th.c('text.muted'), borderRadius: 4, backgroundColor: on ? th.c('brand.primary') : 'transparent' }} />
+      </Pressable>
+      {on === null ? <Text style={{ fontSize: th.small, fontFamily: th.family, color: th.c('text.muted') }}>{s('form.yes_no.unset', 'Not set')}</Text> : nullable ? <Btn label={s('form.yes_no.clear', 'Clear')} name={`${s('form.yes_no.clear', 'Clear')} ${label}`} onPress={() => set(null)} /> : null}
+    </View>
+  );
 }
 
 /** A wall time typed as `YYYY-MM-DDTHH:mm`: the text is kept while typed, the value sent once it is a whole time. */

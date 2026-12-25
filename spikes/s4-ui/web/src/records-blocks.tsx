@@ -22,6 +22,8 @@ import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint
 import { MinutesInput } from './inputs/minutes.tsx';
 import { ZoneInput } from './inputs/zone.tsx';
 import { ScaledInput } from './inputs/scaled.tsx';
+import { YesNoInput } from './inputs/yes-no.tsx';
+import { yesNoValues } from './inputs/yes-no-logic.ts';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { fileOf, fileText } from '@s4/runtime';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
@@ -834,7 +836,7 @@ function fromLocalInput(local: string, zone?: string): string {
 /** The largest integer range drawn as a scale of choices (a 1–5 rating); a wider one is a number box. */
 const SCALE_MAX_STEPS = 11;
 
-function Input({ m, value, set, id, err, hint, f, zone, locale }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; hint?: boolean; f: any; zone?: string; locale?: string }) {
+function Input({ m, value, set, id, err, hint, f, zone, locale, ctx }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; hint?: boolean; f: any; zone?: string; locale?: string; ctx: RenderCtx }) {
   const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': [hint && `${id}-hint`, err && `${id}-err`].filter(Boolean).join(' ') || undefined, 'aria-required': m?.required || undefined };
   const group = { ...common, role: 'group', 'aria-labelledby': `${id}-label` };
   // Several options (`multiple`, a json list): a box per option, and the chosen ones sent as a list, in the
@@ -853,6 +855,8 @@ function Input({ m, value, set, id, err, hint, f, zone, locale }: { m: FieldMeta
       </div>
     );
   }
+  // Yes or no (G-PCW-20): a checkbox, sent as a boolean.
+  if (m?.type === 'bool') return <YesNoInput common={common} value={value} nullable={m.nullable} set={set} ctx={ctx} />;
   // Minutes after midnight (G62): a time of day, sent as the integer.
   if (m?.type === 'int' && f?.widget === MINUTES_WIDGET) return <MinutesInput common={common} value={value} set={set} />;
   // Cents or hundredths (G63): a decimal in the reader's locale, sent as the exact integer.
@@ -926,7 +930,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // fixed, sent with every preview and write (a room created under its school, a contact under its organisation).
   // `row.<field>` reads the form's record (the compiler sends the form only to whom may read it).
   const given = formValues(p.values, { ...ctx.scope, row: src });
-  const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));
+  const [typedValues, setValues] = useState<Record<string, any>>(() => ({ ...given }));
   /** Labels of references chosen in this form (until saved, the record's stored label is the old one). */
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -964,6 +968,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     }
   }, [loadedFor, meta]);
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
+  // G-PCW-20: yes/no fields as booleans, for the rules, the boxes and the write alike.
+  const yesNo = (v: Record<string, any>, of = all) => yesNoValues(meta, p, of, v);
+  const values = yesNo(typedValues);
   // A command input with `choices` offers the list of the record's value (G66); a create reads the form's own.
   const fm = (n: string) => formFieldMeta(meta, p.command, n, { ...values, ...(src ?? {}) });
   /** The record's own zone for wall-time inputs (`zone_field`, e.g. a session's `time_zone`). */
@@ -974,15 +981,16 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // G89: a self-edit form (compiled `self_update`) is enabled on the row's `_can.self_update` and sends only those fields.
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
   const enabled = write !== null;
-  const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
+  const extra = Object.keys(given).filter((k) => !all.includes(k));
+  const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
   const rules = useFormRules(meta, { ...values, ...fixed }, api(ctx), p.mode === 'create' ? null : (src ?? {}));
   const drawn = drawnValues(values, rules.states);
   // A field whose `show_if` does not hold over the form's values is not drawn, and a create does not send it.
   const hidden = hiddenFields(p.layout, drawn);
   const bodyOf = (typed: Record<string, any>) => {
-    const states = rules.of({ ...typed, ...fixed });
-    const v = drawnValues(typed, states);
+    const states = rules.of({ ...yesNo(typed), ...fixed });
+    const v = drawnValues(yesNo(typed), states);
     const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
     return sentBody(body, states);
   };
@@ -1107,7 +1115,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                         set={(v, l, filled, auto) => change(n, v, l ?? '', filled, auto)}
                       />
                     ) : (
-                      <Input m={m} f={f} id={id} value={drawn[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
+                      <Input m={m} f={f} id={id} value={drawn[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} ctx={ctx} set={(v) => change(n, v)} />
                     )}
                   </fieldset>
                   {hint && (

@@ -17,6 +17,8 @@ split.detail: Détails
 split.map: Carte
 form.dismiss: Annuler
 form.submit: Enregistrer
+form.yes_no.unset: "Non renseigné"
+form.yes_no.clear: "Effacer"
 form.filters: Appliquer les filtres
 table.empty: Rien pour l'instant
 table.actions: Actions

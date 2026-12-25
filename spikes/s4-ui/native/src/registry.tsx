@@ -91,7 +91,7 @@ export function Link({ to, children, ctx }: { to: { route: string; args: Record<
   );
 }
 
-export function Btn({ label, onPress, disabled, primary, danger, pressed, expanded, role, tone }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; expanded?: boolean; role?: 'button' | 'radio' | 'tab'; tone?: string }) {
+export function Btn({ label, name, onPress, disabled, primary, danger, pressed, expanded, role, tone }: { label: string; /** The accessible name, when the label alone does not say which one. */ name?: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; expanded?: boolean; role?: 'button' | 'radio' | 'tab'; tone?: string }) {
   const th = useT();
   // a button that opens a fold says expanded, not pressed (as the web's aria-expanded): drawn on while open
   const on = primary || pressed || expanded;
@@ -101,6 +101,7 @@ export function Btn({ label, onPress, disabled, primary, danger, pressed, expand
   return (
     <Pressable
       role={role ?? 'button'}
+      aria-label={name}
       disabled={disabled}
       aria-disabled={disabled || undefined}
       aria-pressed={(role === undefined || role === 'button') && expanded === undefined ? pressed : undefined}
