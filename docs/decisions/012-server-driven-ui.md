@@ -68,7 +68,9 @@ layer with untyped config.
   A route form previews a write (what it would make, what it would clash with: the visible clashes and only a count
   of the others) only where the routes manifest marks the route `preview: true`: a route that ignored `?dry_run=true`
   would write for real, so the flag is the manifest's, never the page's (lesson sc-1). Its reference inputs pick from
-  declared queries (`sources`), pruned like any query ref and counted against the lazy query budget.
+  declared queries (`sources`), pruned like any query ref and counted against the lazy query budget. That budget
+  counts a query once however many pickers or inputs name it, as it does for drawer forms' sources
+  (G-PCC-LAZY-PICKERS); the limit is unchanged.
 - **Limits on the worst case over the expanded tree.** Every limit is computed after preset and overlay expansion,
   fallbacks included (the query budget counts page data plus every block query); document size is the worst case
   over role set (and their union) × size class × client build × locale.

@@ -695,18 +695,21 @@ export function validateBundle(b: Bundle): ReasonCode[] {
  * a route form's `sources` when the form sits in a drawer (its pickers' rows, read when the user opens the drawer),
  * counted once per query: the forms of one dialog (a session, a series) pick from the same lists. A form on the page
  * itself reads its sources with the page: they count there, once per query too. The queries of a region folded at
- * first (`collapsible.collapsed`, G27) are lazy as well: they run when the user opens it.
+ * first (`collapsible.collapsed`, G27) are lazy as well: they run when the user opens it. A query that several pickers
+ * or inputs name (a ref-picker's search, a command's input) counts once too (G-PCC-LAZY-PICKERS): it is one list the
+ * reader searches, whichever field asks; two different queries still count two.
  */
 export function pageQueries(page: any): { page: number; lazy: number } {
   let queryRefs = Object.keys(page.data ?? {}).length;
   let lazyRefs = 0;
   const lazySources = new Set<string>();
   const pageSources = new Set<string>();
+  const pickerQueries = new Set<string>();
   const LAZY = new Set(['picker', 'input']);
   // a budget, not access: counted by key (free-key maps skipped)
   const FREE = new Set<string>(REF_FREE_KEYS);
-  const countQueries = (x: any, lazy: boolean, drawer: boolean): void => {
-    if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer));
+  const countQueries = (x: any, lazy: boolean, drawer: boolean, picker = false): void => {
+    if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer, picker));
     if (!x || typeof x !== 'object') return;
     const inDrawer = drawer || (x.type === 'region' && !!x.drawer);
     // a region folded at first (G27) draws its children, and runs their queries, only once the user opens it
@@ -717,12 +720,12 @@ export function pageQueries(page: any): { page: number; lazy: number } {
     for (const [k, y] of Object.entries(x)) {
       if (FREE.has(k)) continue;
       if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer || folded ? lazySources : pageSources).add(src.query));
-      else if (k === 'query' && typeof y === 'string') folded ? lazyRefs++ : queryRefs++;
-      else countQueries(y, folded || LAZY.has(k), inDrawer);
+      else if (k === 'query' && typeof y === 'string') picker ? pickerQueries.add(y) : folded ? lazyRefs++ : queryRefs++;
+      else countQueries(y, folded || LAZY.has(k), inDrawer, picker || LAZY.has(k));
     }
   };
   countQueries(page.layout, false, false);
-  lazyRefs += lazySources.size;
+  lazyRefs += lazySources.size + pickerQueries.size;
   queryRefs += pageSources.size;
   return { page: queryRefs, lazy: lazyRefs };
 }
