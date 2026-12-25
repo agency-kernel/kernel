@@ -22,6 +22,7 @@ export const SECTIONS: readonly Section[] = [
   { id: 'support', console: 'platform', label: 'menu.platform.support' },
   { id: 'home', console: 'agency', label: 'menu.agency.home' },
   { id: 'look', console: 'agency', label: 'menu.agency.look' },
+  { id: 'forms', console: 'agency', label: 'menu.agency.forms' },
   { id: 'work', console: 'agency', label: 'menu.agency.work' },
   { id: 'messages', console: 'agency', label: 'menu.agency.messages' },
   { id: 'people', console: 'agency', label: 'menu.agency.people' },
@@ -39,6 +40,9 @@ export const PAGES: readonly Page[] = [
   { id: 'screens', console: 'agency', section: 'look', label: 'page.tenant.screens' },
   { id: 'terminology', console: 'agency', section: 'look', label: 'page.tenant.terminology' },
   { id: 'help', console: 'agency', section: 'look', label: 'page.tenant.help' },
+  // the form editor waits for the agency's own fields and rules (k-tenant-fields, k-form-rules-settings)
+  { id: 'forms', console: 'agency', section: 'forms', label: 'page.tenant.forms' },
+  { id: 'lists', console: 'agency', section: 'forms', label: 'page.tenant.lists' },
   { id: 'settings', console: 'agency', section: 'work', label: 'page.tenant.settings', resource: 'settings' },
   { id: 'modules', console: 'agency', section: 'work', label: 'page.tenant.modules', resource: 'modules' },
   { id: 'messages', console: 'agency', section: 'messages', label: 'menu.agency.messages', resource: 'messages' },

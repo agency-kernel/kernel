@@ -52,6 +52,10 @@ reasons:
   # rerun_cures: a durable job refused with the code is retried (it re-reads and recomputes), never dead-lettered.
   - { code: record.stale, status: 409, params: [entity, expected, current], rerun_cures: true }
   - { code: record.version_required, status: 422, params: [entity] }
+  # Popups (ADR 036): closed only by its own actions; not put off (again); it asks for no agreement.
+  - { code: popup.blocking, status: 409 }
+  - { code: popup.snooze_not_allowed, status: 409 }
+  - { code: popup.no_acknowledge, status: 409 }
   - { code: field.immutable, status: 422, params: [field] }
   - { code: report.already_signed, status: 409, params: [from] }
   - { code: report.occurrence_mismatch, status: 422 }

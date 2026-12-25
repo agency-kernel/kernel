@@ -166,6 +166,19 @@ impl W {
         self.now(who, q).await["popup"]["id"].clone()
     }
 
+    async fn mark(&self, who: Uuid, id: &str, verb: &str, revision: u32) -> (StatusCode, J) {
+        let (st, j) = self
+            .send(
+                "POST",
+                &format!("/v1/popups/{id}/{verb}"),
+                who,
+                None,
+                Some(json!({ "revision": revision })),
+            )
+            .await;
+        (st, j["code"].clone())
+    }
+
     async fn marks(&self) -> i64 {
         self.db.count(self.tenant, "popup_marks").await
     }
@@ -175,6 +188,12 @@ impl W {
         drop(s);
         db.drop_db().await;
     }
+}
+
+const OK: (StatusCode, J) = (StatusCode::OK, J::Null);
+
+fn no(st: u16, code: &str) -> (StatusCode, J) {
+    (StatusCode::from_u16(st).unwrap(), json!(code))
 }
 
 /// A popup is for the roles it names, at its moment, one at a time by priority; the read writes nothing.
@@ -213,6 +232,49 @@ async fn a_popup_is_for_its_roles_at_its_moment() {
             .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{q}");
     }
+    w.done().await;
+}
+
+/// Closing a popup is the caller's own mark, on the server, and nobody else's popup changes.
+#[tokio::test]
+async fn a_popup_closes_for_one_person() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let at = "page:route.sessions";
+    assert_eq!(w.id(a, at).await, json!("once"));
+    assert_eq!(w.mark(a, "once", "close", 1).await, OK);
+    assert_eq!(
+        w.id(a, at).await,
+        json!("low"),
+        "POPUP ONCE: closed, so the next one"
+    );
+    assert_eq!(
+        w.id(b, at).await,
+        json!("once"),
+        "POPUP OWN MARK: another person still gets it"
+    );
+    // Not for this caller, unknown, or outside its dates: one answer, and no row.
+    let rows = w.marks().await;
+    for (who, id) in [(w.admin, "once"), (a, "nothing")] {
+        for verb in ["shown", "close", "snooze", "done"] {
+            assert_eq!(
+                w.mark(who, id, verb, 1).await,
+                no(404, "record.not_found"),
+                "POPUP NOT YOURS: {id} {verb}"
+            );
+        }
+    }
+    w.clock("2026-12-04T10:00:00Z").await;
+    assert_eq!(
+        w.mark(a, "daily", "close", 1).await,
+        no(404, "record.not_found")
+    );
+    assert_eq!(
+        w.mark(a, "low", "burn", 1).await,
+        no(404, "record.not_found"),
+        "no such mark"
+    );
+    assert_eq!(w.marks().await, rows, "a refused mark leaves no row");
     w.done().await;
 }
 
@@ -329,6 +391,77 @@ async fn a_popup_tells_nothing_its_reader_may_not_read() {
     w.done().await;
 }
 
+/// A blocking popup has no close, and says once in the trail who was asked and who agreed, to the revision they saw.
+#[tokio::test]
+async fn a_blocking_popup_ends_only_by_its_action() {
+    let Some(w) = world().await else { return };
+    let a = w.tutor().await;
+    let at = "page:page.rules";
+    assert_eq!(
+        w.mark(a, "rules", "close", 2).await,
+        no(409, "popup.blocking"),
+        "POPUP BLOCKING: it has no close"
+    );
+    assert_eq!(
+        w.mark(a, "rules", "done", 1).await,
+        no(409, "record.stale"),
+        "POPUP REVISION: nobody agrees to a text they did not see"
+    );
+    for verb in ["shown", "shown", "done", "done"] {
+        assert_eq!(w.mark(a, "rules", verb, 2).await, OK);
+    }
+    assert_eq!(w.id(a, at).await, json!("over"), "agreed: the next one");
+    for action in ["popup.shown", "popup.done"] {
+        let n = w
+            .db
+            .scalar(&format!(
+                "SELECT count(*) FROM trail WHERE entity = 'popup_marks' AND action = '{action}' AND actor_id = '{a}' \
+                 AND inputs = '{{\"popup\": \"rules\", \"revision\": 2}}'"
+            ))
+            .await;
+        assert_eq!(n, 1, "POPUP TRAIL: {action} said once");
+    }
+    assert_eq!(
+        w.mark(a, "once", "done", 1).await,
+        no(409, "popup.no_acknowledge")
+    );
+    w.done().await;
+}
+
+/// `daily` and a snooze follow the tenant's clock, and a snooze is counted.
+#[tokio::test]
+async fn a_popup_comes_back_when_it_should() {
+    let Some(w) = world().await else { return };
+    let a = w.tutor().await;
+    let (daily, later) = ("page:page.daily", "page:page.later");
+    assert_eq!(w.id(a, daily).await, json!("daily"));
+    assert_eq!(w.mark(a, "daily", "close", 1).await, OK);
+    assert_eq!(w.id(a, daily).await, J::Null, "POPUP DAILY: closed today");
+    assert_eq!(w.now(a, later).await["popup"]["snooze"], json!(true));
+    assert_eq!(w.mark(a, "later", "snooze", 1).await, OK);
+    assert_eq!(w.id(a, later).await, J::Null, "POPUP SNOOZE: put off");
+    w.clock("2026-12-03T10:00:01Z").await;
+    assert_eq!(w.id(a, daily).await, json!("daily"), "the next day");
+    let j = w.now(a, later).await;
+    assert_eq!(
+        (&j["popup"]["id"], &j["popup"]["snooze"]),
+        (&json!("later"), &json!(false)),
+        "back after its hours, with no snooze left"
+    );
+    assert_eq!(
+        w.mark(a, "later", "snooze", 1).await,
+        no(409, "popup.snooze_not_allowed"),
+        "POPUP SNOOZE MAX"
+    );
+    assert_eq!(w.mark(a, "later", "close", 1).await, OK);
+    assert_eq!(w.id(a, later).await, json!("later"), "closed is not done");
+    assert_eq!(w.mark(a, "later", "done", 1).await, OK);
+    assert_eq!(w.id(a, later).await, J::Null, "POPUP UNTIL DONE: done");
+    w.done().await;
+}
+
+/// Someone acting for another person, and every cause but a person's own, gets no popup and sets no mark; the kill
+/// switch turns all of them off.
 #[tokio::test]
 async fn nobody_has_popups_for_someone_else() {
     let Some(w) = world().await else { return };
@@ -353,6 +486,16 @@ async fn nobody_has_popups_for_someone_else() {
         (StatusCode::OK, &J::Null),
         "POPUP ACTING FOR: {j}"
     );
+    let (st, _) = w
+        .send(
+            "POST",
+            "/v1/popups/once/close",
+            b,
+            Some(a),
+            Some(json!({ "revision": 1 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
     let ask = PopupAsk {
         at: Moment::Page("route.sessions".into()),
         platform: None,
