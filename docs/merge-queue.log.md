@@ -796,3 +796,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 16:33 | `approved/kmsg/sender-and-channel/45487faedd11` | 1 | conflict | kmsg/sender-and-channel does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
 | 2026-12-25 16:34 | `approved/kgap/person-site-region/ae6f52e514f3` | 1 | conflict | kgap/person-site-region does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51814486854 |
 | 2026-12-25 16:41 | `approved/ksrc/filter-adr/6a7ca91580cd` | 1 | landed | main is now 37d4b9e5c6cc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51815758487 |
+| 2026-12-25 17:19 | `approved/boui/console-messages-live/0741c3c4a474` | 1 | landed | main is now c2dba6de7241; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51817603588 |
