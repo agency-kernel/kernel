@@ -687,3 +687,17 @@ mutations:
     replace: "            && message_date_format(p).is_none() && false"
     run: cargo test -p manifest --all-features a_message_date_pattern_is_checked_at_load
     fails_with: "DD/MM loaded"
+  - id: kmob-diag-hourly
+    rule: kmob-18
+    file: crates/server/src/worker.rs
+    search: "    last.is_none_or(|t| now.duration_since(t) >= PURGE_EVERY)\n"
+    replace: "    last.is_none_or(|t| now >= t)\n"
+    run: cargo test -p server --all-features --lib the_diagnostics_are_purged_on_the_first_round_then_once_an_hour
+    fails_with: "DIAGNOSTICS: PURGED EVERY ROUND"
+  - id: kmob-diag-worker-round
+    rule: kmob-18
+    file: crates/server/src/worker.rs
+    search: "        out.extend(self.purge_diagnostics(Instant::now()).await);\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test platform a_worker_round_purges_the_reports_past_their_retention
+    fails_with: "DIAGNOSTICS: THE WORKER'S ROUND PURGES"

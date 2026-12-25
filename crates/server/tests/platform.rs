@@ -243,6 +243,46 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
     w.db.drop_db().await;
 }
 
+/// The worker's round deletes the reports past the tenant's retention and keeps the others (k-client-diagnostics).
+#[tokio::test]
+async fn a_worker_round_purges_the_reports_past_their_retention() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let staff = token("staff-1", json!([TENANTS]));
+    let report = |m: &str| json!({ "kind": "crash", "client": "web", "app_version": "1", "platform": "web", "message": m });
+    for m in ["old", "new"] {
+        let (st, b) = w
+            .send(&s, "POST", "/v1/diagnostics", Some(&staff), report(m))
+            .await;
+        assert_eq!((st, &b["kept"]), (200, &json!(true)), "{b}");
+    }
+    let count = |only: &str| {
+        format!(
+            "SELECT count(*) FROM client_diagnostics WHERE tenant_id = '{}'{only}",
+            w.tenant.0
+        )
+    };
+    w.db.exec(&format!(
+        "UPDATE client_diagnostics SET hour = hour - interval '400 days' WHERE tenant_id = '{}' AND message = 'old'",
+        w.tenant.0
+    ))
+    .await;
+    let jobs = server::worker::Jobs::new(&s).expect("jobs");
+    let failed = server::worker::Rounds::round(&jobs).await;
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(
+        w.db.scalar(&count(" AND message = 'old'")).await,
+        0,
+        "DIAGNOSTICS: THE WORKER'S ROUND PURGES"
+    );
+    assert_eq!(
+        w.db.scalar(&count("")).await,
+        1,
+        "the report within the retention stays"
+    );
+    w.db.drop_db().await;
+}
+
 /// The tenant's admin, on every platform route the registry declares: refused, with the tenant's token and with one
 /// that names both audiences.
 #[tokio::test]
