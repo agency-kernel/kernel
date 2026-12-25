@@ -21,6 +21,10 @@ pub enum Clause {
     Children { field: String },
     /// The field is the other party of one of the caller's live pairs in this role.
     Paired { field: String },
+    /// The field is one of the groups the caller's membership of the role names.
+    Groups { field: String },
+    /// The field is one of the areas it names.
+    Areas { field: String },
     /// The caller is one of the people other rows put on the record (its participants).
     TakesPart,
     /// The field is the caller.
@@ -53,6 +57,8 @@ pub struct StandIns {
     units: Uuid,
     children: Uuid,
     paired: Uuid,
+    groups: Uuid,
+    areas: Uuid,
 }
 
 impl StandIns {
@@ -64,6 +70,8 @@ impl StandIns {
             units: Uuid::new_v4(),
             children: Uuid::new_v4(),
             paired: Uuid::new_v4(),
+            groups: Uuid::new_v4(),
+            areas: Uuid::new_v4(),
         }
     }
 
@@ -71,6 +79,9 @@ impl StandIns {
         let mut p = PrincipalInfo::single(role, vec![self.scope], vec![self.children]);
         p.units.insert(role.to_string(), vec![self.units]);
         p.paired.insert(role.to_string(), vec![self.paired]);
+        p.groups.insert(role.to_string(), vec![self.groups]);
+        p.areas
+            .insert(role.to_string(), vec![self.areas.to_string()]);
         p
     }
 
@@ -83,6 +94,8 @@ impl StandIns {
             (self.units, "{units}"),
             (self.children, "{children}"),
             (self.paired, "{paired}"),
+            (self.groups, "{groups}"),
+            (self.areas, "{areas}"),
         ] {
             text = text.replace(&id.to_string(), name);
         }
@@ -199,12 +212,23 @@ fn clause(c: &Cond, tenant: TenantId, p: &StandIns) -> Option<Clause> {
         Cond::InTree { attr, ids, .. } if one(ids, p.units) => {
             Some(Clause::InUnits { field: field(attr) })
         }
-        Cond::InTree { ids, .. } if one(ids, p.actor) => Some(Clause::TakesPart),
+        // The record's own people, or the one person a field of it names.
+        Cond::InTree { attr, ids, .. } if one(ids, p.actor) => Some(if attr.column == "id" {
+            Clause::TakesPart
+        } else {
+            Clause::IsSelf { field: field(attr) }
+        }),
         Cond::AnyOf { attr, ids } if one(ids, p.children) => {
             Some(Clause::Children { field: field(attr) })
         }
         Cond::AnyOf { attr, ids } if one(ids, p.paired) => {
             Some(Clause::Paired { field: field(attr) })
+        }
+        Cond::AnyOf { attr, ids } if one(ids, p.groups) => {
+            Some(Clause::Groups { field: field(attr) })
+        }
+        Cond::AnyOf { attr, ids } if one(ids, p.areas) => {
+            Some(Clause::Areas { field: field(attr) })
         }
         Cond::AnyOf { attr, ids } if one(ids, p.actor) => {
             Some(Clause::IsSelf { field: field(attr) })
@@ -249,6 +273,8 @@ fn field_of(c: &Clause) -> Option<String> {
         | Clause::InUnits { field }
         | Clause::Children { field }
         | Clause::Paired { field }
+        | Clause::Groups { field }
+        | Clause::Areas { field }
         | Clause::IsSelf { field }
         | Clause::NotSelf { field }
         | Clause::Compare { field, .. }

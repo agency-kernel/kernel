@@ -118,7 +118,8 @@ impl Kernel {
         let p = StandIns::new(now);
         let mut items = Vec::new();
         for role in roles.iter().filter(|r| keep(&q.role, r)) {
-            let who = p.principal(role);
+            let mut who = p.principal(role);
+            who.reads = crate::readers::read_scopes(readers);
             for (t, map) in tables
                 .iter()
                 .filter(|(_, m)| keep(&q.entity, m.entity_type))

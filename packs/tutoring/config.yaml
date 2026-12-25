@@ -33,6 +33,8 @@ values:
   person.import_duplicates: [last_name, first_name, birth_date]
   health.readers: ["in_person:manager", "in_person:coordinator", "remote:manager", "remote:remote_coordinator", "remote:parent"]
   health.list_badge: [in_person]
+  # How far each role reads people: as before the setting existed, until the agency says otherwise.
+  people.read_scopes: ["coordinator:site", "remote_coordinator:agency"]
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]
   # An outside CRM gets names only, until the agency picks more (ADR 041).
   crm.fields: [first_name, last_name]

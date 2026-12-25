@@ -44,6 +44,10 @@ pub(crate) use live;
 /// Delegations (acting for someone without being their guardian), a core contract like `memberships`:
 /// `actor_id`, `subject_id` and a nullable `until`. A pack without the table allows guardians only.
 pub(crate) const DELEGATIONS: &str = "delegations";
+/// What a membership may name beside its units, in a pack that has them (k-read-scopes): the records of one kind its
+/// holder follows (ids) and the areas (words). The pack's policies say what each opens.
+pub(crate) const GROUPS: &str = "groups";
+pub(crate) const AREAS: &str = "areas";
 pub(crate) const MEMBERSHIPS: &str = "memberships";
 pub(crate) const DELEGATION_COLUMNS: [&str; 3] = ["actor_id", "subject_id", "until"];
 
@@ -54,6 +58,22 @@ pub(crate) fn uuids(v: Option<&Value>) -> Vec<Uuid> {
             .filter_map(|x| x.as_str().and_then(|s| Uuid::parse_str(s).ok()))
             .collect(),
         _ => vec![],
+    }
+}
+
+pub(crate) fn words(v: Option<&Value>) -> Vec<String> {
+    match v {
+        Some(Value::Json(v)) => crate::readers::words(v),
+        _ => vec![],
+    }
+}
+
+/// Adds to `to` what it does not hold yet.
+fn add<T: PartialEq>(to: &mut Vec<T>, more: Vec<T>) {
+    for x in more {
+        if !to.contains(&x) {
+            to.push(x);
+        }
     }
 }
 
@@ -162,11 +182,14 @@ impl Kernel {
                     p.roles.push(role.clone());
                 }
                 let scope = p.scopes.entry(role.clone()).or_default();
-                for s in uuids(r.get("scope")) {
-                    if !scope.contains(&s) {
-                        scope.push(s);
-                    }
-                }
+                add(scope, uuids(r.get("scope")));
+                // So do the groups and the areas it names.
+                let groups = p.groups.entry(role.clone()).or_default();
+                add(groups, uuids(r.get(GROUPS)));
+                add(
+                    p.areas.entry(role.clone()).or_default(),
+                    words(r.get(AREAS)),
+                );
                 // The unit of the membership itself: where the caller holds this role.
                 if let Some(Value::Uuid(u)) = r.get("org_unit_id") {
                     let units = p.units.entry(role.clone()).or_default();
@@ -177,11 +200,7 @@ impl Kernel {
                 // Children belong to their membership's role too: a staff membership that lists children makes
                 // nobody a parent of them. A system-role row gives neither.
                 let children = p.children.entry(role).or_default();
-                for c in uuids(r.get("children")) {
-                    if !children.contains(&c) {
-                        children.push(c);
-                    }
-                }
+                add(children, uuids(r.get("children")));
             }
         }
         self.add_paired(tx, ctx, &mut p).await?;

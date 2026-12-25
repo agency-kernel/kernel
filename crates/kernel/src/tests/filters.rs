@@ -444,6 +444,7 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
             children: Default::default(),
             units: Default::default(),
             paired: Default::default(),
+            ..Default::default()
         };
         let r = |t: &Table| {
             eng.residual(

@@ -36,6 +36,7 @@ fn narrow_coordinator_with(narrow: Uuid, role: &str, wide: Uuid) -> PrincipalInf
         children: Default::default(),
         units: Default::default(),
         paired: Default::default(),
+        ..Default::default()
     }
 }
 

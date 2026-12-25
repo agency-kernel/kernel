@@ -22,7 +22,7 @@ pub fn routes() -> Router<Shared> {
 }
 
 /// The wording keys this edge uses (a test checks that every language has each of them).
-pub const WORDING: [&str; 25] = [
+pub const WORDING: [&str; 27] = [
     "access.always",
     "access.never",
     "access.any",
@@ -35,6 +35,8 @@ pub const WORDING: [&str; 25] = [
     "access.clause.in_units",
     "access.clause.children",
     "access.clause.paired",
+    "access.clause.groups",
+    "access.clause.areas",
     "access.clause.is_self",
     "access.clause.not_self",
     "access.clause.eq",
@@ -92,6 +94,14 @@ impl Words<'_> {
             }
             Clause::Paired { field } => self.say(
                 "access.clause.paired",
+                &[("field", &f(field)), ("role", role)],
+            ),
+            Clause::Groups { field } => self.say(
+                "access.clause.groups",
+                &[("field", &f(field)), ("role", role)],
+            ),
+            Clause::Areas { field } => self.say(
+                "access.clause.areas",
                 &[("field", &f(field)), ("role", role)],
             ),
             Clause::TakesPart => self.say("access.clause.takes_part", &[]),

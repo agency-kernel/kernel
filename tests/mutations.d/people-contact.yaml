@@ -26,8 +26,8 @@ mutations:
   - id: people-contact-staff-column
     rule: pp-1
     file: packs/tutoring/access/policies.cedar
-    search: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
-    replace: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && false };"
+    search: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"site\") && resource.site in Role::\"coordinator\".scope };"
+    replace: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"site\") && resource.site in Role::\"coordinator\".scope && false };"
     run: cargo test -p server --all-features --test people staff_list_contacts_providers_and_guardians_do_not
     fails_with: "site coordinator lists the contact columns"
     needs: [db]

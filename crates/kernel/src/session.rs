@@ -105,10 +105,11 @@ impl Kernel {
         write: bool,
     ) -> Result<Session, KernelError> {
         let who = async {
-            let p = self.principal(&tx, ctx).await?;
+            let mut p = self.principal(&tx, ctx).await?;
             self.check_acting_for(&tx, ctx, &p).await?;
             let e = self.engine(&tx, ctx.tenant).await?;
             let l = self.reader_lists(&tx, ctx.tenant).await?;
+            p.reads = crate::readers::read_scopes(&l);
             Ok::<_, KernelError>((p, e, l))
         }
         .await;
@@ -164,7 +165,8 @@ impl Kernel {
 
     /// [`Kernel::residual`], and (`listed`) the same for the caller holding only those of their roles that it names: a
     /// role's reach is its own, so what an unlisted role reaches is left out with it. Both must allow a row: a policy
-    /// that forbids something to an unlisted role of the caller's still forbids it.
+    /// that forbids something to an unlisted role of the caller's still forbids it. And no further than the pack itself
+    /// lets a role read: who an agency adds through `people.read_scopes` does not bring what only listed roles read.
     pub(crate) fn residual_as(
         &self,
         s: &Session,
@@ -199,11 +201,18 @@ impl Kernel {
             Ok::<_, KernelError>(r)
         };
         let whole = ask(held)?;
-        let Some(l) = listed.filter(|l| !held.roles.iter().all(|r| l.contains(r))) else {
+        let Some(l) = listed else {
             return Ok(whole);
         };
         let mut p = held.clone();
         p.roles.retain(|r| l.contains(r));
+        let pack = self.pack_read_scopes()?;
+        for (role, scopes) in &mut p.reads {
+            scopes.retain(|x| pack.get(role).is_some_and(|own| own.contains(x)));
+        }
+        if p == *held {
+            return Ok(whole);
+        }
         let kept = ask(&p)?;
         Ok(crate::access::both(whole, kept))
     }

@@ -85,6 +85,11 @@ fn principal_in_roles<'a>(right: &Expr<'a>) -> Option<Vec<&'a str>> {
     }
 }
 
+/// What a role entity carries, read only by that role's own policies.
+const ROLE_ATTRS: [&str; 7] = [
+    "scope", "children", "units", "paired", "groups", "areas", "reads",
+];
+
 /// A role test: `principal in X` or `principal is User in X`, with its `X`.
 fn role_test<'b, 'a>(e: &'b Expr<'a>) -> Option<&'b Expr<'a>> {
     match e {
@@ -102,8 +107,7 @@ fn misused_role<'a>(e: &Expr<'a>, head: Option<&str>) -> Option<(&'a str, Option
     match e {
         Expr::Attr(l, attr) | Expr::Has(l, attr) => {
             if let Some(role) = role_literal(l) {
-                let own = Some(role) == head
-                    && matches!(*attr, "scope" | "children" | "units" | "paired");
+                let own = Some(role) == head && ROLE_ATTRS.contains(attr);
                 return (!own).then_some((role, Some(attr)));
             }
         }
@@ -184,9 +188,12 @@ pub(crate) fn bound_leaf(e: &Expr, role: Option<&str>) -> bool {
         Expr::Binary("in", l, r) if r.is_principal() => l.resource_attr().is_some(),
         // Inside the role's scope (what it manages, with the units below it).
         Expr::Binary("in", l, r) => l.resource_attr().is_some() && own(r, "scope"),
-        // One of the role's children, or one of its units (where the caller holds it, that unit exactly).
+        // One of the role's children, or one of its units (where the caller holds it, that unit exactly), or a group or
+        // an area one of its memberships names (`reach` holds what is granted inside the granter's own).
         Expr::Binary("contains", l, r) => {
-            (own(l, "children") || own(l, "units") || own(l, "paired"))
+            ["children", "units", "paired", "groups", "areas"]
+                .into_iter()
+                .any(|a| own(l, a))
                 && r.resource_attr().is_some()
         }
         Expr::Binary("==", l, r) => {

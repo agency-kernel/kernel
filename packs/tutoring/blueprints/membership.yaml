@@ -23,6 +23,11 @@ fields:
   - { name: scope, type: json, ref: org_unit, rules: { multiple: true }, default: "[]", label: field.membership.scope }
   # Parties this person has legal authority for (uuid strings).
   - { name: children, type: json, schema: uuid_list, default: "[]", label: field.membership.children }
+  # What its holder follows beside the units (k-read-scopes): programmes, and the departments people live in. They open
+  # nothing by themselves: the setting `people.read_scopes` says which roles read by them. Kernel `reach` holds both
+  # inside the granter's own, or to a granter of the whole agency.
+  - { name: groups, type: json, ref: programme, rules: { multiple: true }, default: "[]", label: field.membership.groups }
+  - { name: areas, type: json, schema: text_list, default: "[]", label: field.membership.areas }
   # When the role ends (k-access-end): set by the kernel's `end` only, never written on the edge. From then on the
   # membership gives no right and no address; the row stays, for the history.
   - { name: ends_at, type: timestamp, nullable: true, label: field.membership.ends_at }
@@ -30,7 +35,7 @@ indexes:
   - { name: memberships_actor, columns: [tenant_id, actor_id] }
 # What a grant sets (review S1): `children` only on a guardian role (kernel, `membership.children_role`).
 create:
-  fields: [actor_id, org_unit_id, role, scope, children]
+  fields: [actor_id, org_unit_id, role, scope, children, groups, areas]
 update:
   module_only: true
 # Admin lists show who and where (G73): the person's name (the individual linked to the user id, `actor_id`) and the

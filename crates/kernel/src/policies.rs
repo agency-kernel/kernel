@@ -96,11 +96,11 @@ impl Kernel {
             roles.sort_unstable();
             roles.dedup();
             for role in roles {
-                probes.push(PrincipalInfo::single(
-                    role,
-                    vec![Uuid::new_v4()],
-                    vec![Uuid::new_v4()],
-                ));
+                let mut p = PrincipalInfo::single(role, vec![Uuid::new_v4()], vec![Uuid::new_v4()]);
+                p.groups.insert(role.into(), vec![Uuid::new_v4()]);
+                p.areas.insert(role.into(), vec!["area".into()]);
+                p.reads = self.all_read_scopes()?;
+                probes.push(p);
             }
             eng.check_publishable(
                 &self.catalog,

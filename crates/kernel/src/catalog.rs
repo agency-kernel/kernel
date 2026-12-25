@@ -284,6 +284,8 @@ pub struct PersonStatusDecl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UniqueContacts {
     pub fields: Vec<(&'static str, manifest::ContactKind)>,
+    /// The timestamp of each contact's proof (`proven`), by contact field.
+    pub proven: BTreeMap<&'static str, &'static str>,
     pub setting: String,
     pub on: &'static str,
     pub links: &'static str,
@@ -1621,7 +1623,11 @@ impl Catalog {
                     nullable: f.nullable,
                     // A file is written only through the files port (ADR 031): a record write naming it is
                     // refused (`field.kernel_owned`), though its field may be listed as one a role may upload.
-                    kernel_owned: f.kernel_owned() || f.ty == FieldType::File,
+                    // So is the time a contact was proved (`unique_contacts.proven`, kernel `contact_codes`).
+                    kernel_owned: f.kernel_owned()
+                        || f.ty == FieldType::File
+                        || (b.unique_contacts.iter())
+                            .any(|u| u.proven.values().any(|p| *p == f.name)),
                     default: sql_default(f),
                     schema: f.schema.as_deref().map(intern),
                     generated: None,
@@ -1829,6 +1835,11 @@ impl Catalog {
                 import: b.import.clone(),
                 unique_contacts: b.unique_contacts.as_ref().map(|u| UniqueContacts {
                     fields: u.fields.iter().map(|(f, k)| (intern(f), *k)).collect(),
+                    proven: u
+                        .proven
+                        .iter()
+                        .map(|(f, p)| (intern(f), intern(p)))
+                        .collect(),
                     setting: u.setting.clone(),
                     on: intern(&u.shared_by.on),
                     links: table_of(&u.shared_by.entity).unwrap_or_default(),

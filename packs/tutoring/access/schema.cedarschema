@@ -6,7 +6,11 @@ entity Role {
   children: Set<User>,     // parties the caller has legal authority for in this role
   units: Set<OrgUnit>,     // org units where the caller holds this role
   paired: Set<User>,       // the other party of the caller's live pairs in this role (a blueprint's `pairs`)
+  groups: Set<Group>,      // the groups the caller was given with this role
+  areas: Set<String>,      // the areas the caller was given with it
+  reads: Set<String>,      // how far this role reads (setting `people.read_scopes`)
 };
+entity Group;               // what a role's `groups` name (the pack says what: an attribute with `ref: Group`)
 entity User in [Role] {
   tenant: Tenant,
 };
@@ -95,7 +99,10 @@ entity Learner {
 };
 entity Individual {
   actor?: User,
+  department?: String,
   kind: String,
+  manager?: People,
+  programme?: Group,
   site: OrgUnit,
   status: String,
   tenant: Tenant,

@@ -404,7 +404,8 @@ when { resource.tenant == principal.tenant && principal in resource.editors };
 // Managers see, change and add every individual of the agency; coordinators see and change the individuals of the
 // sites under the org units they manage, and add people there when the agency lists their role
 // (`people.create_*_roles`: managers only at first); remote coordinators see every individual
-// (they plan remote sessions across sites). Tutors and families see none (deny by default). An individual outside
+// (they plan remote sessions across sites). Both as long as the agency's `people.read_scopes` says so
+// (`coordinator:site`, `remote_coordinator:agency`); what else it may list is in policies.d/read_scopes.cedar. Tutors and families see none (deny by default). An individual outside
 // the caller's view is "not found", like an unknown id.
 @id("manager-people")
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Individual)
@@ -412,11 +413,11 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-people")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Individual)
-when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+when { resource.tenant == principal.tenant && Role::"coordinator".reads.contains("site") && resource.site in Role::"coordinator".scope };
 
 @id("remote-coordinator-sees-people")
 permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Individual)
-when { resource.tenant == principal.tenant };
+when { resource.tenant == principal.tenant && Role::"remote_coordinator".reads.contains("agency") };
 // ---- end of people directory ----
 
 // ---- begin: network managers see sessions (demo lane A1, U4) ----
@@ -621,7 +622,7 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-people-internal")
 permit (principal in Role::"coordinator", action == Action::"view_internal", resource is Individual)
-when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+when { resource.tenant == principal.tenant && Role::"coordinator".reads.contains("site") && resource.site in Role::"coordinator".scope };
 // ---- end: people profile ----
 // ---- begin: service-commitment reports (back office lane KD6, D15 vsc_report) ----
 // The person a report is about reads it and writes their answers while it is to enter, then submits it (their own

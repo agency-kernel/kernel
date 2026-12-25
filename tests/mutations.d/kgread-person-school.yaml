@@ -14,8 +14,8 @@ mutations:
   - id: kgread-profile-flags-internal
     rule: G88
     file: packs/tutoring/blueprints/individual.yaml
-    search: "birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone]"
-    replace: "birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone]"
+    search: "birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]"
+    replace: "birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]"
     run: cargo test -p server --all-features --test people profile_flags_are_internal_for_a_remote_coordinator
     fails_with: "a remote coordinator reads no profile flags"
     needs: [db]

@@ -713,6 +713,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.code_ttl_seconds
+  - key: identity.code_digits
+    owner: kernel
+    type: int
+    default: 6
+    min: 6
+    max: 8
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.code_digits
   - key: identity.code_attempts_max
     owner: kernel
     type: int
@@ -2046,6 +2055,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.health.list_badge
+  # How far each role reads people (kernel `readers`, k-read-scopes), as `role:scope` entries the access policies know. A
+  # role reads what any of its scopes reaches; one with none reads no further than its policies say without asking.
+  - key: people.read_scopes
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: ["coordinator:site", "coordinator:managed", "coordinator:programmes", "coordinator:departments", "remote_coordinator:agency", "remote_coordinator:site", "remote_coordinator:managed", "remote_coordinator:programmes", "remote_coordinator:departments", "referent:site", "referent:managed", "referent:programmes", "referent:departments"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.read_scopes
   # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
   # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
   # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.

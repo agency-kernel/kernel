@@ -230,6 +230,13 @@ fn ev(c: &Cond, b: &mut dyn Sink) -> Result<(String, Option<String>), KernelErro
                 is_null(attr, b)?,
             )
         }
+        Cond::AnyOf { attr, ids: set } if attr.kind == AttrKind::String => {
+            let arr = b.bind(Param::TextArray(set.clone()))?;
+            (
+                format!("({} = ANY({arr}::text[]))", b.column(attr)?.0),
+                is_null(attr, b)?,
+            )
+        }
         Cond::AnyOf { attr, ids: set } => {
             if attr.kind != AttrKind::EntityUuid {
                 return Err(shape("contains on a non-entity attribute"));
@@ -374,6 +381,7 @@ pub enum SqlParam {
     Text(String),
     Int8(i64),
     UuidArray(Vec<Uuid>),
+    TextArray(Vec<String>),
 }
 
 /// A residual rendered for an `SqlTarget`: a boolean SQL expression and the values of its placeholders, which
@@ -396,6 +404,7 @@ impl Sink for Mapped<'_, '_> {
             Param::Text(s) => SqlParam::Text(s),
             Param::Int8(n) => SqlParam::Int8(n),
             Param::UuidArray(v) => SqlParam::UuidArray(v),
+            Param::TextArray(v) => SqlParam::TextArray(v),
             other => return Err(shape(format!("residual binds {other:?}"))),
         });
         Ok(format!(

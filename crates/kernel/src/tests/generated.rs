@@ -84,7 +84,7 @@ fn cedar_resource_list_compiles_like_one_line_in_table_order() {
         .lines()
         .filter_map(|l| l.strip_prefix("entity "))
         .filter_map(|l| l.split([' ', ';']).next())
-        .filter(|t| !["Tenant", "OrgUnit", "Role", "User", "People"].contains(t))
+        .filter(|t| !["Tenant", "OrgUnit", "Role", "User", "People", "Group"].contains(t))
         .collect();
     let one_line = format!(
         "{}  resource: [{}],\n{}",

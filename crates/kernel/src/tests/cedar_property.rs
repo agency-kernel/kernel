@@ -220,6 +220,7 @@ fn principal(w: &World, c: &Case) -> (TenantId, ActorId, PrincipalInfo) {
             roles,
             units: Default::default(),
             paired: Default::default(),
+            ..Default::default()
         },
     )
 }
@@ -259,6 +260,7 @@ async fn via_sql(k: &Kernel, t: TenantId, r: &Residual) -> Result<BTreeSet<Uuid>
         SqlParam::Text(s) => Param::Text(s),
         SqlParam::Int8(n) => Param::Int8(n),
         SqlParam::UuidArray(v) => Param::UuidArray(v),
+        SqlParam::TextArray(v) => Param::TextArray(v),
     }));
     let mapped = Built {
         sql: format!(
@@ -376,7 +378,8 @@ fn sql_filter_equals_point_decisions() {
 /// not turn that error into a grant. Strict validation refuses these policies (see
 /// `access_shapes::unguarded_optional_attribute_is_refused_at_publish`); this checks the SQL rendering on its own,
 /// against Cedar's authorizer, one policy set at a time. `{u}` is a tutor of the first tenant.
-const NULLABLE_POLICIES: [&str; 7] = [
+const NULLABLE_POLICIES: [&str; 8] = [
+    r#"permit (principal, action, resource) when { ["planned", "archived"].contains(resource.status) && !(["field_event"].contains(resource.kind)) };"#,
     r#"permit (principal, action, resource) unless { resource.substitute == User::"{u}" };"#,
     r#"permit (principal, action, resource) when { resource.substitute == User::"{u}" || resource.status == "planned" };"#,
     r#"permit (principal, action, resource) when { resource.status == "done" || resource.substitute == User::"{u}" };"#,

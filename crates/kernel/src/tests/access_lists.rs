@@ -19,7 +19,9 @@ use crate::catalog::{AccessMap, Attr, AttrKind, Catalog};
 const SCHEMA: &str = r#"
 entity Tenant;
 entity OrgUnit in [OrgUnit];
-entity Role { scope: Set<OrgUnit>, children: Set<User>, units: Set<OrgUnit>, paired: Set<User>, };
+entity Role { scope: Set<OrgUnit>, children: Set<User>, units: Set<OrgUnit>, paired: Set<User>,
+              groups: Set<Group>, areas: Set<String>, reads: Set<String>, };
+entity Group;
 entity User in [Role] { tenant: Tenant, };
 entity Occurrence { tenant: Tenant, status: String, labels?: Set<String>, };
 action "view" appliesTo { principal: [User], resource: [Occurrence], context: { now: Long } };

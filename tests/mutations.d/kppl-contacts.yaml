@@ -55,8 +55,8 @@ mutations:
   - id: kppl-contact-setting
     rule: ADR-011
     file: crates/kernel/src/contacts.rs
-    search: ".filter(|(f, _, _)| on(f))"
-    replace: ".filter(|(f, _, _)| on(f) || true)"
+    search: ".is_some_and(|l| l.iter().any(|x| x.as_str() == Some(field))))"
+    replace: ".is_some())"
     run: cargo test -p server --all-features --test contacts the_agency_says_which
     fails_with: "CONTACT KEPT"
     needs: [db]

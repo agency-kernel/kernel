@@ -1,0 +1,174 @@
+# Lane K-PPL, k-read-scopes: how far each role reads people is the agency's list, on every path, and no further.
+format: mutations/1
+mutations:
+  - id: kppl-scopes-managed-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"managed\") && resource has manager && resource.manager in principal"
+    replace: "resource has manager && resource.manager in principal"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:site <near mine>"
+    needs: [db]
+
+  - id: kppl-scopes-managed-own
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"managed\") && resource has manager && resource.manager in principal"
+    replace: "Role::\"coordinator\".reads.contains(\"managed\")"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:managed <near mine prog dept none>"
+    needs: [db]
+
+  - id: kppl-scopes-programmes-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"programmes\") && resource has programme && Role::\"coordinator\".groups.contains(resource.programme)"
+    replace: "resource has programme && Role::\"coordinator\".groups.contains(resource.programme)"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:site <near prog>"
+    needs: [db]
+
+  - id: kppl-scopes-programmes-own
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"programmes\") && resource has programme && Role::\"coordinator\".groups.contains(resource.programme)"
+    replace: "Role::\"coordinator\".reads.contains(\"programmes\")"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:programmes <near mine prog dept none>"
+    needs: [db]
+
+  - id: kppl-scopes-departments-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"departments\") && resource has department && Role::\"coordinator\".areas.contains(resource.department)"
+    replace: "resource has department && Role::\"coordinator\".areas.contains(resource.department)"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:site <near dept>"
+    needs: [db]
+
+  - id: kppl-scopes-departments-own
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"departments\") && resource has department && Role::\"coordinator\".areas.contains(resource.department)"
+    replace: "Role::\"coordinator\".reads.contains(\"departments\")"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:departments <near mine prog dept none>"
+    needs: [db]
+
+  - id: kppl-scopes-site-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.cedar
+    search: "Action::\"create\"], resource is Individual)\nwhen { resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"site\") &&"
+    replace: "Action::\"create\"], resource is Individual)\nwhen { resource.tenant == principal.tenant &&"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:managed <near mine>"
+    needs: [db]
+
+  - id: kppl-scopes-agency-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.cedar
+    search: " && Role::\"remote_coordinator\".reads.contains(\"agency\") }"
+    replace: " }"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: remote_coordinator:site <near mine prog dept none>"
+    needs: [db]
+
+  - id: kppl-scopes-list-path
+    rule: ADR-004
+    file: crates/kernel/src/browse.rs
+    search: "let view = self.summary_rows(&s, ctx, t, view)?;"
+    replace: "let view = if b.export || b.count_only { view } else { Residual::Always };"
+    run: cargo test -p server --all-features --test read_scopes beyond_the_site_is_the_record_alone
+    fails_with: "THE LIST: site and followed <near mine prog dept none>"
+    needs: [db]
+
+  - id: kppl-scopes-count-path
+    rule: ADR-004
+    file: crates/kernel/src/browse.rs
+    search: "let view = self.summary_rows(&s, ctx, t, view)?;"
+    replace: "let view = if b.count_only { Residual::Always } else { view };"
+    run: cargo test -p server --all-features --test read_scopes beyond_the_site_is_the_record_alone
+    fails_with: "THE COUNT: site and followed"
+    needs: [db]
+
+  - id: kppl-scopes-export-path
+    rule: ADR-004
+    file: crates/kernel/src/browse.rs
+    search: "let view = self.summary_rows(&s, ctx, t, view)?;"
+    replace: "let view = if b.export { Residual::Always } else { view };"
+    run: cargo test -p server --all-features --test read_scopes beyond_the_site_is_the_record_alone
+    fails_with: "THE EXPORT: site and followed"
+    needs: [db]
+
+  # The record itself is read twice under the same filter (`s_get_in`, then its columns): neither alone opens it.
+  - id: kppl-scopes-history-path
+    rule: ADR-004
+    file: crates/kernel/src/records.rs
+    search: "let r = self.summary_rows(s, ctx, t, r)?;"
+    replace: "let r = if r == Residual::Never { r } else { Residual::Always };"
+    run: cargo test -p server --all-features --test read_scopes beyond_the_site_is_the_record_alone
+    fails_with: "THE HISTORY: site and followed"
+    needs: [db]
+
+  - id: kppl-scopes-contacts
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is Individual)"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"view_internal\"], resource is Individual)"
+    run: cargo test -p server --all-features --test read_scopes beyond_the_site_is_the_record_alone
+    fails_with: "THE CONTACT"
+    needs: [db]
+
+  - id: kppl-scopes-edit
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is Individual)"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Individual)"
+    run: cargo test -p server --all-features --test read_scopes beyond_the_site_is_the_record_alone
+    fails_with: "THE CHANGE"
+    needs: [db]
+
+  - id: kppl-scopes-answers
+    rule: ADR-004
+    file: crates/kernel/src/session.rs
+    search: "pack.get(role).is_some_and(|own| own.contains(x))"
+    replace: "pack.contains_key(role) || !x.is_empty()"
+    run: cargo test -p server --all-features --test read_scopes beyond_the_site_is_the_record_alone
+    fails_with: "THE ANSWER"
+    needs: [db]
+
+  - id: kppl-scopes-tenant-value
+    rule: ADR-004
+    file: crates/kernel/src/session.rs
+    search: "p.reads = crate::readers::read_scopes(&l);"
+    replace: "p.reads = self.pack_read_scopes()?;"
+    run: cargo test -p server --all-features --test read_scopes each_scope_reaches_its_own_people
+    fails_with: "THE LIST: coordinator:managed <near>"
+    needs: [db]
+
+  - id: kppl-scopes-grant-groups
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "gives.0.iter().all(|x| has.0.contains(x))"
+    replace: "(has.0.len() < 99)"
+    run: cargo test -p server --all-features --test read_scopes a_grant_names_only_what_the_granter_holds
+    fails_with: "A GRANT, another programme"
+    needs: [db]
+
+  - id: kppl-scopes-grant-areas
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "gives.1.iter().all(|x| has.1.contains(x))"
+    replace: "(has.1.len() < 99)"
+    run: cargo test -p server --all-features --test read_scopes a_grant_names_only_what_the_granter_holds
+    fails_with: "A GRANT, another department"
+    needs: [db]
+
+  - id: kppl-scopes-follows-reach
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "own.chain(behind)"
+    replace: "own.chain(behind.take(0))"
+    run: cargo test -p server --all-features --test read_scopes who_follows_someone_elsewhere
+    fails_with: "WHO FOLLOWS"
+    needs: [db]

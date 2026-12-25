@@ -1825,7 +1825,7 @@ pub(crate) fn insert(
 }
 
 /// A value the kernel itself sets (a read-model label, a `default: now` timestamp stamped with the request's
-/// clock, or a file's metadata the files port writes): a stored kernel-owned column, never a generated one.
+/// clock, a file's metadata the files port writes, or a contact's proof): a stored kernel-owned column, never a generated one.
 fn derived_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
     match t.column(f) {
         Some(c)
@@ -1833,6 +1833,7 @@ fn derived_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
                 && c.generated.is_none()
                 && (c.stamped_now()
                     || t.labels.iter().any(|l| l.column == c.name)
+                    || crate::contacts::is_proof(t, c.name)
                     || t.files.contains_key(c.name)) =>
         {
             Ok(c.name)
@@ -1956,8 +1957,9 @@ fn update_sql(
     access: &Residual,
     masks: &[LabelMask],
 ) -> Result<Built, KernelError> {
-    // A file's metadata (the files port's own write) is a change; a label or a stamp alone is not.
-    if fields.is_empty() && !derived.keys().any(|f| t.files.contains_key(f.as_str())) {
+    // A file's metadata (the files port's own write) or a contact's proof is a change; a label or a stamp alone is not.
+    let port = |f: &String| t.files.contains_key(f.as_str()) || crate::contacts::is_proof(t, f);
+    if fields.is_empty() && !derived.keys().any(port) {
         return Err(KernelError::Invalid(Reason::new(
             "record.nothing_to_change",
         )));

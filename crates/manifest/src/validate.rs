@@ -12,7 +12,7 @@ use crate::{ManifestError, err};
 /// Closure tables the kernel provides for `in` on hierarchies.
 pub const CLOSURES: [&str; 1] = ["org_closure"];
 /// Entity types principals and references may point to (core vocabulary).
-pub const REF_TYPES: [&str; 3] = ["Tenant", "OrgUnit", "User"];
+pub const REF_TYPES: [&str; 4] = ["Tenant", "OrgUnit", "User", "Group"];
 /// The `https://` address of `https_or_asset` and `https` (one text, so the two never drift apart).
 macro_rules! https_address {
     () => {
@@ -706,7 +706,8 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
 }
 
 /// `access.attrs.<name>.through`: rows of another entity that name this record (`on`, a reference to it) and a person
-/// (`to`, an access attribute of type User there, never a masked one: it decides who sees this record).
+/// (`to`, an access attribute of type User there, never a masked one: it decides who sees this record). Or the row a
+/// field of this record names (`on: id`): the account behind the person it points to.
 fn through_attrs(m: &Manifest, b: &Blueprint) -> Result<(), ManifestError> {
     for (name, at) in b.access.iter().flat_map(|a| &a.attrs) {
         let Some(t) = &at.through else { continue };
@@ -717,8 +718,14 @@ fn through_attrs(m: &Manifest, b: &Blueprint) -> Result<(), ManifestError> {
             return Err(err(&b.entity, detail));
         }
         let ok = m.blueprint(&t.entity).is_some_and(|o| {
-            o.field(&t.on)
-                .is_some_and(|f| f.ref_to.as_deref() == Some(b.entity.as_str()))
+            let linked = if at.field == "id" {
+                o.field(&t.on)
+                    .is_some_and(|f| f.ref_to.as_deref() == Some(b.entity.as_str()))
+            } else {
+                let from = b.field(&at.field).and_then(|f| f.single_ref());
+                t.on == "id" && from == Some(t.entity.as_str())
+            };
+            linked
                 && o.access.as_ref().is_some_and(|a| {
                     !a.internal.contains(&t.to)
                         && a.attrs
@@ -730,8 +737,8 @@ fn through_attrs(m: &Manifest, b: &Blueprint) -> Result<(), ManifestError> {
             return Err(err(
                 &b.entity,
                 format!(
-                    "access attr {name}: through needs {}.{} to name a {} and {}.{} to be an unmasked attribute of type User",
-                    t.entity, t.on, b.entity, t.entity, t.to
+                    "access attr {name}: through needs {}.{} to name a {}, or {} to name a {} by its id, and {}.{} to be an unmasked attribute of type User",
+                    t.entity, t.on, b.entity, at.field, t.entity, t.entity, t.to
                 ),
             ));
         }
@@ -2044,14 +2051,11 @@ fn blueprint(
                 ));
             }
             match (&at.ref_type, at.kind) {
-                (None, None)
-                    if at.through.is_some() && at.closure.is_none() && at.field == "id" => {}
+                (None, None) if at.through.is_some() && at.closure.is_none() => {}
                 _ if at.through.is_some() => {
                     return Err(err(
                         f,
-                        format!(
-                            "access attr {name}: through is on `id`, with no ref, kind or closure"
-                        ),
+                        format!("access attr {name}: through is with no ref, kind or closure"),
                     ));
                 }
                 (Some(r), None) if REF_TYPES.contains(&r.as_str()) => {}
