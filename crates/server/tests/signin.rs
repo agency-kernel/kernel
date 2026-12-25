@@ -1033,6 +1033,162 @@ async fn a_role_whose_end_has_passed_is_not_read() {
     );
 }
 
+impl W {
+    /// A person record of tenant A for `person` (an individual of the world's unit), in `status`.
+    async fn person_record(&self, person: Uuid, kind: &str, status: &str) -> Uuid {
+        let id = Uuid::new_v4();
+        self.db
+            .exec(&format!(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) \
+                 VALUES ('{}', '{id}', '{}', 'Sam', 'Moreau', '{kind}', '{person}', '{status}')",
+                self.a.0, self.net
+            ))
+            .await;
+        id
+    }
+
+    async fn set_status(&self, record: Uuid, status: &str) {
+        self.db
+            .exec(&format!(
+                "UPDATE individuals SET status = '{status}' WHERE tenant_id = '{}' AND id = '{record}'",
+                self.a.0
+            ))
+            .await;
+    }
+
+    /// The occurrence list as `tok`, acting for `subject`: the status and the refusal code.
+    async fn list_for(&self, tok: &str, subject: Uuid) -> (StatusCode, String) {
+        let req = Request::builder()
+            .uri("/v1/occurrences")
+            .header("authorization", format!("Bearer {tok}"))
+            .header("x-tenant", self.a.0.to_string())
+            .header("x-acting-for", subject.to_string())
+            .header(ADDRESS_HEADER, "192.0.2.1")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let j: J = serde_json::from_slice(&bytes).unwrap_or(J::Null);
+        (st, j["code"].as_str().unwrap_or("").to_string())
+    }
+}
+
+/// k-access-end: a person whose records are all suspended or archived signs in as nobody, with the token they hold,
+/// until a record is active again; one open record keeps access. Their other tenant is untouched.
+#[tokio::test]
+async fn a_closed_person_signs_in_as_nobody_until_reactivated() {
+    let Some(w) = world().await else { return };
+    let (person, b_unit) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(w.b, &[(b_unit, None)]).await;
+    let tok = w
+        .member(
+            person,
+            "person-2",
+            &[
+                (Uuid::new_v4(), w.a, w.net, "tutor", &[]),
+                (Uuid::new_v4(), w.b, b_unit, "tutor", &[]),
+            ],
+        )
+        .await;
+    let closed = (StatusCode::FORBIDDEN, "identity.access_closed".to_string());
+    let tutor = w.person_record(person, "tutor", "suspended").await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await,
+        closed,
+        "a suspended person signs in as nobody"
+    );
+    assert_eq!(
+        w.list(&tok, Some(w.b)).await.0,
+        StatusCode::OK,
+        "a person with no record in tenant B is not closed there"
+    );
+    w.set_status(tutor, "archived").await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await,
+        closed,
+        "an archived person signs in as nobody"
+    );
+    // A live record of another kind gives back no tutor role: a guardian record carries the parent role only.
+    let guardian = w.person_record(person, "guardian", "active").await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await,
+        closed,
+        "a live record of another kind keeps no tutor role"
+    );
+    // Another record of the same kind, still open, keeps that kind's roles.
+    let other = w.person_record(person, "tutor", "active").await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await.0,
+        StatusCode::OK,
+        "one open record keeps access"
+    );
+    w.set_status(other, "pre_registered").await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await.0,
+        StatusCode::OK,
+        "a pre-registered person still signs in, to finish joining"
+    );
+    w.set_status(other, "suspended").await;
+    w.set_status(guardian, "suspended").await;
+    assert_eq!(w.list(&tok, Some(w.a)).await, closed);
+    w.set_status(tutor, "active").await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await.0,
+        StatusCode::OK,
+        "a reactivated person signs in again"
+    );
+}
+
+/// k-access-end: a guardian acts for their child until the child's access closes; a suspended guardian reads
+/// nothing at all, their child included.
+#[tokio::test]
+async fn nobody_acts_for_a_closed_person_and_a_closed_guardian_reads_no_child() {
+    let Some(w) = world().await else { return };
+    let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    let tok = w.member(parent, "parent-2", &[]).await;
+    w.db.add_guardian(w.a, ActorId(parent), w.net, &[child])
+        .await;
+    w.db.exec(&format!(
+        "INSERT INTO account_links (tenant_id, id, account_id, actor_id) \
+         SELECT '{}', '{}', id, '{parent}' FROM accounts WHERE subject = 'parent-2'",
+        w.a.0,
+        Uuid::new_v4()
+    ))
+    .await;
+    w.db.bootstrap_member(w.a, ActorId(child), w.net, "learner", &[])
+        .await;
+    let kid = w.person_record(child, "learner", "active").await;
+    let me = w.person_record(parent, "guardian", "active").await;
+    assert_eq!(
+        w.list_for(&tok, child).await.0,
+        StatusCode::OK,
+        "a guardian acts for their child"
+    );
+    w.set_status(kid, "suspended").await;
+    assert_eq!(
+        w.list_for(&tok, child).await,
+        (StatusCode::FORBIDDEN, "auth.acting_for_not_allowed".into()),
+        "nobody acts for a person whose access is closed"
+    );
+    w.set_status(kid, "active").await;
+    w.set_status(me, "suspended").await;
+    let (st, j) = w
+        .req(
+            "GET",
+            &format!("/v1/records/individual/{kid}"),
+            &tok,
+            Some(w.a),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("identity.access_closed")),
+        "a suspended guardian reads no child: {j}"
+    );
+}
+
 /// Sign-up codes over HTTP (`server::signup`, kernel `identity::codes`): only with the provider's token, only where
 /// the agency takes sign-ups; the code goes out through the channel adapters (capture here) and its check answers a
 /// proof once.

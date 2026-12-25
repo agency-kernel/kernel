@@ -110,7 +110,7 @@ impl Kernel {
     }
 
     /// [`Kernel::put_names`] for a message about to be sent to `person`, under their own live access. Someone with no
-    /// membership reads nothing.
+    /// membership reads nothing, nor does someone whose access is closed (k-access-end).
     pub(crate) async fn put_names_for(
         &self,
         (tenant, person): (TenantId, Uuid),
@@ -122,6 +122,9 @@ impl Kernel {
         let ctx = RequestCtx::user(tenant, ActorId(person));
         let s = match self.open(&ctx, false).await {
             Err(KernelError::Forbidden) => {
+                return self.put_names(None, &ctx, of, names, locale, params).await;
+            }
+            Err(KernelError::Refused(r)) if r.code == crate::principal::ACCESS_CLOSED => {
                 return self.put_names(None, &ctx, of, names, locale, params).await;
             }
             s => s?,

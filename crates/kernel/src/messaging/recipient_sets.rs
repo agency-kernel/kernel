@@ -141,7 +141,8 @@ impl Kernel {
     }
 
     /// May `person` view the record `id` now, under their own live access (their memberships, the agency's policies)?
-    /// A person with no membership views nothing.
+    /// A person with no membership views nothing, nor does one whose access is closed (k-access-end: refused at once,
+    /// never an error that sends the message back for another try).
     pub(crate) async fn may_view(
         &self,
         tenant: TenantId,
@@ -152,6 +153,9 @@ impl Kernel {
         let ctx = RequestCtx::user(tenant, ActorId(person));
         let s = match self.open(&ctx, false).await {
             Err(KernelError::Forbidden) => return Ok(false),
+            Err(KernelError::Refused(r)) if r.code == crate::principal::ACCESS_CLOSED => {
+                return Ok(false);
+            }
             s => s?,
         };
         let r = async {

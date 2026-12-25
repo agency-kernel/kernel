@@ -686,6 +686,50 @@ async fn an_ended_staff_member_is_not_in_the_staff_set() {
     );
 }
 
+/// A guardian whose access is closed (their own record suspended, k-access-end) views nothing: the message to them is
+/// refused at once as not allowed, never sent back for another try.
+#[tokio::test]
+async fn a_message_to_a_guardian_whose_access_is_closed_is_refused_at_once() {
+    let Some(w) = world_on(telling_on(
+        "[{ related: { entity: participation, by: occurrence_id, party: party_id } }]",
+        "sms",
+        "          fallback: guardian\n",
+    ))
+    .await
+    else {
+        return;
+    };
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    let guardian = Uuid::new_v4();
+    w.takes_part(&a, &s, s.beneficiary, "beneficiary").await;
+    w.db.add_guardian(a.id, ActorId(guardian), a.here, &[s.beneficiary])
+        .await;
+    w.phone(&a, guardian, "+15550101", false).await;
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) \
+         VALUES ('{}', '{}', '{}', 'Gil', 'Bee', 'guardian', '{guardian}', 'suspended')",
+        a.id.0,
+        Uuid::new_v4(),
+        a.here
+    ))
+    .await;
+    assert_eq!(w.told(&a).await.len(), 1);
+    let end = w.sent(&a).await;
+    assert_eq!(
+        end[&s.beneficiary],
+        refused(NOT_ALLOWED),
+        "a guardian whose access is closed is refused as not allowed"
+    );
+    let row = w.db.deliveries(a.id).await.remove(0);
+    assert_eq!(
+        (row.state.as_str(), row.attempts),
+        ("refused", 1),
+        "a guardian whose access is closed is refused in one attempt"
+    );
+    w.db.drop_db().await;
+}
+
 const APP: &str = "https://app.example.test/app/";
 
 /// The family's message names the tutor for replies; the staff copy is its own step, with its own text and link.
