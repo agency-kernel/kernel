@@ -8243,6 +8243,113 @@ fn form_rules_are_checked_at_load() {
     }
 }
 
+/// Form rules (ADR 033) that read a tenant's settings: which keys a form may be told, and under which names.
+#[test]
+fn form_rules_read_only_settings_a_form_may_know() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const REGISTRY: &str = "packs/core/config-registry.yaml";
+    const LABEL: &str = "    label: config.report.section_due_days\n";
+    const CANCEL: &str = "        required_when: \"inputs.reason == 'other'\"\n        label: input.occurrence.cancel.detail\n";
+    const OCCURRENCE: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    let rule = |id: &str, settings: &str, cel: &str| {
+        format!(
+            "  - {{ id: {id}, fields: [city], settings: {{ {settings} }}, required: \"{cel}\" }}\n"
+        )
+    };
+    let load = |rules: &str, more: &[(&str, &str, &str)]| {
+        let to = format!("\nform_rules:\n{rules}relations:\n");
+        let mut edits = vec![(PERSON, "\nrelations:\n", to.as_str())];
+        edits.extend(more);
+        tutoring_with_all(&edits)
+    };
+    const DAYS: &str = "days: report.section_due_days";
+    const OVER: &str = "record.engagement_months > settings.days";
+    load(&rule("a", DAYS, OVER), &[]).expect("a tenant's number is read");
+    load(
+        &rule(
+            "a",
+            "kinds: report.section_roles",
+            "record.kind in settings.kinds",
+        ),
+        &[],
+    )
+    .expect("a tenant's list is read");
+    let twice = format!(
+        "        label: input.occurrence.cancel.detail\n    form_rules:\n      - {{ id: a, fields: [detail], settings: {{ {DAYS} }}, required: \"settings.{{}} > 1\" }}\n"
+    );
+    let input = twice.replace("{}", "days");
+    load("", &[(OCCURRENCE, CANCEL, &input)]).expect("a rule of an input reads a setting");
+    let unread = twice.replace("{}", "other");
+    let targeted = format!("    targets: [mode]\n{LABEL}");
+    for (rules, more, needle) in [
+        (
+            rule("a", "days: no.such_key", OVER),
+            vec![],
+            "no declared key",
+        ),
+        (
+            rule("a", DAYS, OVER),
+            vec![(
+                REGISTRY,
+                LABEL,
+                "    secret: true\n    label: config.report.section_due_days\n",
+            )],
+            "is secret",
+        ),
+        (
+            rule("a", "days: forms.rules_max", OVER),
+            vec![],
+            "forms.rules_max is not one value a tenant sets",
+        ),
+        (
+            rule("a", "days: series.retro_edit_days", OVER),
+            vec![],
+            "series.retro_edit_days is not one value a tenant sets",
+        ),
+        (
+            rule("a", DAYS, OVER),
+            vec![(REGISTRY, LABEL, targeted.as_str())],
+            "report.section_due_days is not one value a tenant sets",
+        ),
+        (
+            rule(
+                "a",
+                "days: tenant.time_zone",
+                "record.city == settings.days",
+            ),
+            vec![],
+            "is no int, bool, text or text_list",
+        ),
+        (
+            rule("a", DAYS, OVER) + &rule("b", "days: matching.group_size_min", OVER),
+            vec![],
+            "names two keys",
+        ),
+        (
+            rule("a", DAYS, "record.kind == 'learner'"),
+            vec![],
+            "read by no condition",
+        ),
+        (rule("a", "", OVER), vec![], "days"),
+        (
+            rule("a", DAYS, "settings == null || settings.days > 1"),
+            vec![],
+            "reads settings whole",
+        ),
+        (
+            String::new(),
+            vec![(OCCURRENCE, CANCEL, unread.as_str())],
+            "read by no condition",
+        ),
+    ] {
+        let e = load(&rules, &more).expect_err(&format!("FORM SETTING LOAD: no refusal: {needle}"));
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
+
 /// Form rules (ADR 033): refusals that need another blueprint text than the pack's own.
 #[test]
 fn form_rules_follow_what_the_blueprint_says() {

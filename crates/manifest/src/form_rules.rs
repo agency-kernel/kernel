@@ -11,7 +11,7 @@ use kernel_api::ConfigKey;
 use serde::{Deserialize, Serialize};
 
 use crate::cel;
-use crate::model::{Blueprint, Field, FieldType, Manifest, RelationDecl, RelationRead};
+use crate::model::{Blueprint, Field, FieldType, Manifest, RelationDecl, RelationRead, Scope};
 use crate::targets::{self, AppliesWhen, Audiences, Dimension, Entry, Targets};
 
 /// What a write does with the value of a field its rule hides.
@@ -41,6 +41,9 @@ pub struct FormRule {
     pub read_only: Option<String>,
     /// With `visible` only.
     pub when_hidden: Option<WhenHidden>,
+    /// Settings of the tenant the conditions read as `settings.<name>`: a name to a declared key (see [`settings_ty`]).
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
 }
 
 /// The conditions of one field for one role set, as the entity metadata serves them.
@@ -150,6 +153,8 @@ pub struct FormRules {
     pub rules: Vec<FormRule>,
     /// The covered fields, each after every field its `visible` reads.
     pub order: Vec<String>,
+    /// The tenant settings the rules read, those of its commands included: `settings.<name>` to the key.
+    pub settings: BTreeMap<String, String>,
     relations: BTreeMap<String, RelationDecl>,
 }
 
@@ -159,6 +164,7 @@ impl FormRules {
         FormRules {
             rules: b.form_rules.clone(),
             order: order(&b.form_rules, &b.relations).unwrap_or_default(),
+            settings: every_rule(b).flat_map(|r| r.settings.clone()).collect(),
             relations: b.relations.clone(),
         }
     }
@@ -274,6 +280,49 @@ pub(crate) fn order_by(
     Ok(out)
 }
 
+/// The form rules of `b`: its fields' and its commands' inputs'.
+fn every_rule(b: &Blueprint) -> impl Iterator<Item = &FormRule> {
+    b.form_rules
+        .iter()
+        .chain(b.commands.values().flat_map(|c| &c.form_rules))
+}
+
+/// `settings` of a rule: declared keys that hold one value for the whole tenant, of a type a condition reads. Never a
+/// secret, since the form is told the value. One name means one key in the whole blueprint: a form gets one `settings`.
+pub(crate) fn settings_ty(m: &Manifest, b: &Blueprint, r: &FormRule) -> Result<cel::Ty, String> {
+    let read: BTreeSet<String> = PROPERTIES
+        .iter()
+        .filter_map(|(_, get)| get(r))
+        .flat_map(|src| cel::selected(src, "settings"))
+        .collect();
+    let mut out = BTreeMap::new();
+    for (name, key) in &r.settings {
+        let at = |e: &str| format!("settings.{name}: {e}");
+        let d = m
+            .key(key)
+            .ok_or_else(|| at(&format!("{key} is no declared key")))?;
+        if d.secret {
+            return Err(at(&format!("{key} is secret, a form would show it")));
+        }
+        if !d.scopes.contains(&Scope::Tenant)
+            || d.scopes.contains(&Scope::OrgUnit)
+            || !d.targets.is_empty()
+        {
+            return Err(at(&format!("{key} is not one value a tenant sets")));
+        }
+        let ty = cel::setting_ty(d.ty)
+            .ok_or_else(|| at(&format!("{key} is no int, bool, text or text_list")))?;
+        if every_rule(b).any(|o| o.settings.get(name).is_some_and(|k| k != key)) {
+            return Err(at("names two keys in this blueprint"));
+        }
+        if !read.contains(name) {
+            return Err(at("is read by no condition of the rule"));
+        }
+        out.insert(name.clone(), ty);
+    }
+    Ok(cel::Ty::Object("settings".into(), out))
+}
+
 /// Variables of a form rule: the record as the write leaves it, single relations, `now` and `today`.
 pub(crate) fn env(m: &Manifest, b: &Blueprint) -> cel::Env {
     let mut e = cel::lock_env(m, b);
@@ -375,9 +424,9 @@ fn plain(e: &IdedExpr) -> bool {
     !matches!(&e.expr, Expr::Call(c) if c.func_name != "size")
 }
 
-/// `record`, `related` or a command's `inputs` itself.
+/// `record`, `related`, `settings` or a command's `inputs` itself.
 fn is_record(e: &IdedExpr) -> bool {
-    matches!(&e.expr, Expr::Ident(n) if ["record", "related", "inputs"].contains(&n.as_str()))
+    matches!(&e.expr, Expr::Ident(n) if ["record", "related", "inputs", "settings"].contains(&n.as_str()))
 }
 
 /// A file field, of the record or of a related one.
@@ -510,7 +559,7 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
     if rules.len() > max {
         return Err(format!("more than {max} rules"));
     }
-    let env = env(m, b);
+    let mut env = env(m, b);
     let mut ids = BTreeSet::new();
     for r in rules {
         let at = |e: String| format!("{}: {e}", r.id);
@@ -538,6 +587,7 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
                 d.as_str()
             )));
         }
+        env.insert("settings".into(), settings_ty(m, b, r).map_err(at)?);
         for (what, get) in PROPERTIES {
             if let Some(src) = get(r) {
                 check_expr(m, b, &env, src).map_err(|e| at(format!("{what}: {e}")))?;

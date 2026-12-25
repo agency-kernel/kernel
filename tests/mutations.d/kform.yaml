@@ -524,3 +524,71 @@ mutations:
     replace: "            && false\n"
     run: cargo test -p manifest --lib form_rules_of_a_command
     fails_with: "FORM INPUT LOAD: no refusal: reads internal field person.notes"
+  # A form rule reads the tenant's own settings (ADR 033 decision 2).
+  - id: kform-setting-tenant
+    rule: ADR-033-2
+    file: crates/kernel/src/form_rules.rs
+    search: "        self.setting_in_str(&s.tx, ctx.tenant, key).await"
+    replace: "        let _ = (&s.tx, ctx.tenant); self.base_setting(key)"
+    run: cargo test -p kernel --all-features --lib a_condition_reads_the_tenants_settings
+    fails_with: "FORM SETTING INPUT"
+    needs: [db]
+  - id: kform-setting-served
+    rule: ADR-033-12
+    file: crates/kernel/src/form_rules.rs
+    search: "            for name in named {"
+    replace: "            for name in named.into_iter().chain(t.form.rules.settings.keys().cloned()) {"
+    run: cargo test -p server --all-features --test form_rules
+    fails_with: "FORM META SETTINGS"
+    needs: [db]
+  - id: kform-setting-secret
+    rule: ADR-033-2
+    file: crates/manifest/src/form_rules.rs
+    search: "        if d.secret {"
+    replace: "        if false && d.secret {"
+    run: cargo test -p manifest --lib form_rules_read_only_settings
+    fails_with: "FORM SETTING LOAD: no refusal: is secret"
+  - id: kform-setting-scope
+    rule: ADR-033-2
+    file: crates/manifest/src/form_rules.rs
+    search: "        if !d.scopes.contains(&Scope::Tenant)\n"
+    replace: "        if false\n"
+    run: cargo test -p manifest --lib form_rules_read_only_settings
+    fails_with: "FORM SETTING LOAD: no refusal: forms.rules_max is not one value"
+  - id: kform-setting-unit
+    rule: ADR-033-2
+    file: crates/manifest/src/form_rules.rs
+    search: "            || d.scopes.contains(&Scope::OrgUnit)\n            || !d.targets"
+    replace: "            || !d.targets"
+    run: cargo test -p manifest --lib form_rules_read_only_settings
+    fails_with: "FORM SETTING LOAD: no refusal: series.retro_edit_days is not one value"
+  - id: kform-setting-target
+    rule: ADR-033-2
+    file: crates/manifest/src/form_rules.rs
+    search: "            || d.scopes.contains(&Scope::OrgUnit)\n            || !d.targets.is_empty()"
+    replace: "            || d.scopes.contains(&Scope::OrgUnit)"
+    run: cargo test -p manifest --lib form_rules_read_only_settings
+    fails_with: "FORM SETTING LOAD: no refusal: report.section_due_days is not one value"
+  - id: kform-setting-command
+    rule: ADR-033-12
+    file: crates/kernel/src/form_rules.rs
+    search: ".chain(inputs.values().filter(|_| runs)."
+    replace: ".chain(inputs.values().filter(|_| runs || true)."
+    run: cargo test -p server --all-features --test form_rules
+    fails_with: "FORM META COMMAND"
+    needs: [db]
+  - id: kform-setting-name
+    rule: ADR-033-2
+    file: crates/manifest/src/form_rules.rs
+    search: "o.settings.get(name).is_some_and(|k| k != key)"
+    replace: "o.settings.get(name).is_some_and(|_| false)"
+    run: cargo test -p manifest --lib form_rules_read_only_settings
+    fails_with: "FORM SETTING LOAD: no refusal: names two keys"
+  - id: kform-setting-ui
+    rule: ADR-033-12
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "settings: meta.form?.settings ?? {}"
+    replace: "settings: {}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM UI SETTING"

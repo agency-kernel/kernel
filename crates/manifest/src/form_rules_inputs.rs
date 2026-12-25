@@ -9,7 +9,7 @@ use kernel_api::ConfigKey;
 use crate::cel;
 use crate::form_rules::{
     FieldForm, FormRule, PROPERTIES, WhenHidden, check_expr, covered, env, hidden_policy, internal,
-    literals, order_by, reads, resolve, slot,
+    literals, order_by, reads, resolve, settings_ty, slot,
 };
 use crate::model::{Blueprint, CommandDecl, FieldType, Manifest};
 use crate::targets::{self, Audiences, Dimension};
@@ -119,6 +119,7 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Result<(), 
                 d.as_str()
             )));
         }
+        env.insert("settings".into(), settings_ty(m, b, r).map_err(at)?);
         for (what, get) in PROPERTIES {
             if let Some(src) = get(r) {
                 check_expr(m, b, &env, src)

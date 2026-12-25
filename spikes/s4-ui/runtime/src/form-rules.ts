@@ -10,8 +10,8 @@ export type FieldForm = { visible?: string; required?: string; read_only?: strin
 /** A single relation the conditions read: the record of `entity` whose `to` equals this record's `on`. */
 export type FormRelation = { name: string; entity: string; on: string; to: string; where: Record<string, string>; also: Record<string, string> };
 /** Per entity: the relations read, the default each read or ruled field starts from (`"now"`: the time of the write),
- *  and the tenant's time zone, which decides `today`. */
-export type EntityForm = { relations: FormRelation[]; defaults: Record<string, unknown>; time_zone: string };
+ *  the tenant's time zone, which decides `today`, and its value of each setting the conditions read. */
+export type EntityForm = { relations: FormRelation[]; defaults: Record<string, unknown>; time_zone: string; settings?: Record<string, unknown> };
 /** `related`: each relation's record, null for none; a relation left out is not known (still read, or the read failed).
  *  `today`: `YYYY-MM-DD` in the tenant's time zone. */
 export type FormContext = { related?: Record<string, Record<string, unknown> | null>; now: Date; today: string; /** A create: a value nobody gave is the field's default. */ create?: boolean; /** The record as stored, on an edit. */ stored?: Record<string, unknown> };
@@ -57,7 +57,7 @@ export function formStates(meta: EntityMeta | null, values: Record<string, unkno
   const given = formRecord(meta, values);
   const base = ctx.create ? Object.fromEntries(Object.entries(given).map(([f, v]) => [f, v ?? empty[f]])) : given;
   const kept = ctx.create ? empty : formRecord(meta, ctx.stored ?? {});
-  const env = (rec: Record<string, unknown>) => ({ record: rec, related: ctx.related ?? {}, now: ctx.now, today: ctx.today });
+  const env = (rec: Record<string, unknown>) => ({ record: rec, related: ctx.related ?? {}, settings: meta.form?.settings ?? {}, now: ctx.now, today: ctx.today });
   const unknown = (meta.form?.relations ?? []).filter((r) => ctx.related?.[r.name] === undefined).map((r) => new RegExp(`\\brelated\\.${r.name}\\b`));
   const holds = (expr: string, e: Record<string, unknown>, open: boolean) => (unknown.some((r) => r.test(expr)) ? open : ruleHolds(expr, e));
   // Load refuses a cycle, so the chain settles within as many rounds as there are fields.

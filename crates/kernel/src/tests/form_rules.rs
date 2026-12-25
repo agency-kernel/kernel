@@ -68,6 +68,7 @@ fn the_shared_cases_hold_on_the_server() {
             let env = crate::command::Env::default()
                 .with("record", cel(&c["record"]))
                 .with("related", cel(&c["related"]))
+                .with("settings", cel(&c["settings"]))
                 .with("today", cel(&file["today"]));
             env.form_holds(c["expr"].as_str().unwrap()) != c["holds"].as_bool().unwrap()
         })
@@ -509,6 +510,73 @@ async fn today_is_the_tenants_day() {
         on("2026-09-22").await,
         (422, "form.field_required exited_on".into()),
         "FORM TODAY: not the tenant's day"
+    );
+}
+
+/// What each agency asks is its own setting: the tenant's value decides, on the next write.
+#[tokio::test]
+async fn a_condition_reads_the_tenants_settings() {
+    const SET: &str = "form_rules:
+  - { id: long, fields: [engagement_starts_on], settings: { most: report.section_due_days }, required: \"record.engagement_months > settings.most\" }
+  - { id: town, fields: [city], settings: { kinds: report.section_roles }, visible: \"record.kind in settings.kinds\" }
+relations:
+";
+    const FROM: &str = "        required_when: \"inputs.reason == 'other'\"
+        label: input.occurrence.cancel.detail
+";
+    const TO: &str = "        label: input.occurrence.cancel.detail
+    form_rules:
+      - { id: detail, fields: [detail], settings: { most: report.section_due_days }, required: \"settings.most > 5\" }
+";
+    let Some(mut p) = People::new().await else {
+        return;
+    };
+    p.k = p.w.kernel(
+        pack_with(&[(PERSON, "relations:\n", SET), (OCC, FROM, TO)]),
+        NOW,
+    );
+    let set = async |key: &str, v: serde_json::Value| {
+        p.w.admin
+            .execute(
+                "INSERT INTO public.config_values (tenant_id, id, key, value) VALUES ($1, $2, $3, $4)",
+                &[&p.w.t.id.0, &Uuid::new_v4(), &key, &v],
+            )
+            .await
+            .unwrap();
+    };
+    let cancel = async || {
+        let id = p.w.occ("Maths").await;
+        let i = inputs(&[("reason", "other")]);
+        let c = &p.w.coord;
+        let r =
+            p.k.command(c, "occurrences", id, "cancel", i, Record::new());
+        answer(&r.await)
+    };
+    let nice = [("city", text("Nice"))];
+    // The declared defaults: 2 months, no kind.
+    assert_eq!(
+        answer(&p.create(&nice).await),
+        (422, "form.field_required engagement_starts_on".into())
+    );
+    assert_eq!(cancel().await, (0, String::new()));
+    set("report.section_due_days", serde_json::json!(6)).await;
+    assert_eq!(
+        cancel().await,
+        (422, "form.field_required detail".into()),
+        "FORM SETTING INPUT: the tenant's value did not decide an input"
+    );
+    let id = p.made(&nice).await;
+    assert_eq!(
+        p.stored(id, "city").await,
+        None,
+        "no kind has a town by default"
+    );
+    set("report.section_roles", serde_json::json!(["learner"])).await;
+    let id = p.made(&nice).await;
+    assert_eq!(
+        p.stored(id, "city").await.as_deref(),
+        Some("Nice"),
+        "FORM SETTING LIST: the tenant's list did not decide"
     );
 }
 
