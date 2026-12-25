@@ -785,3 +785,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 16:27 | `approved/kid/guardian-child-1/f467ac99eb94` | 1 | landed | in a batch of 9; main is now cbb58b219e14; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
 | 2026-12-25 16:27 | `approved/boui/console-operator-join/888121a66c9d` | 1 | landed | in a batch of 9; main is now cbb58b219e14; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
 | 2026-12-25 16:27 | `approved/kmob/client-diagnostics-apps/323dff51891d` | 1 | landed | in a batch of 9; main is now cbb58b219e14; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
+| 2026-12-25 16:27 | `approved/kvid/k-call-rating-page/2d3b3e9fbb05` | 1 | landed | in a batch of 9; main is now cbb58b219e14; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
