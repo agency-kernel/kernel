@@ -123,6 +123,11 @@ not that the app has it. The link names no agency: the app opens it in the one t
 the message is sent and when the inbox shows it, never stored; once the address is removed the inbox shows no link (the
 message still opens its record).
 
+Two more arguments serve someone who is signed out, as an invited person is. `agency: agency` adds `&agency=<tenant id>`,
+so the app knows the agency before it asks for a sign-in. `fields: { n: round }` adds the record's own number as it is
+when the message is sent; only a step with an `address` has it, since no inbox shows that message. A link is no secret:
+its page asks for whatever right it needs.
+
 `names` puts people's names in the text: `names: { tutor_name: provider_label }`, a text variable and a label of the
 step's record that holds a person's display (`person_names` in `messaging.yaml` says whose). The record is read as the
 person who gets the message, by the same read as the app's record screen, so a message never names someone that screen

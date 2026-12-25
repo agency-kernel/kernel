@@ -4,7 +4,7 @@
 //! legal authority when the step says so, or not at all, with a reason code. Login identifiers are never read here
 //! (fitness test `messaging_reads_no_login_identifiers`).
 use kernel_api::messaging::Audience;
-use kernel_api::{Dir, ListQuery, Op, Reason, TenantId, Value};
+use kernel_api::{Dir, ListQuery, Op, Reason, Record, TenantId, Value};
 use manifest::Fallback;
 use uuid::Uuid;
 
@@ -24,13 +24,15 @@ pub(crate) const GUARDIANS: &str = concat!(
     " GROUP BY m.actor_id ORDER BY m.actor_id LIMIT $3"
 );
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Resolved {
     /// The Party reached: the recipient, or their guardian.
     pub reached: Uuid,
     /// Contact point value; `None` on inbox channels.
     pub address: Option<String>,
     pub audience: Audience,
+    /// The step's record as it is now, when the address was read from it.
+    pub record: Option<Record>,
 }
 
 /// What one Party offers on a channel for a purpose.
@@ -202,6 +204,7 @@ impl Kernel {
                 reached: req.party,
                 address: None,
                 audience: Audience::Recipient,
+                record: None,
             }));
         }
         let mut opted_out = false;
@@ -214,6 +217,7 @@ impl Kernel {
                     reached: req.party,
                     address: Some(v),
                     audience: Audience::Recipient,
+                    record: None,
                 }));
             }
             Own::OptedOut => opted_out = true,
@@ -230,6 +234,7 @@ impl Kernel {
                         reached: g,
                         address: Some(v),
                         audience: Audience::Guardian,
+                        record: None,
                     }));
                 }
             }

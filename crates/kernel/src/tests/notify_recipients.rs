@@ -739,7 +739,7 @@ async fn a_message_to_a_guardian_whose_access_is_closed_is_refused_at_once() {
     w.db.drop_db().await;
 }
 
-const APP: &str = "https://app.example.test/app/";
+pub(super) const APP: &str = "https://app.example.test/app/";
 
 /// The family's message names the tutor for replies; the staff copy is its own step, with its own text and link.
 fn with_a_staff_copy() -> &'static Manifest {

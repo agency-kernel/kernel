@@ -1,0 +1,51 @@
+# Lane K-MSG, row f-invites-email: what a message's link says beside its record.
+format: mutations/1
+mutations:
+
+  - id: kmsg-link-agency
+    rule: kmsg-link-1
+    file: crates/kernel/src/messaging/links.rs
+    search: "if let Some(a) = &l.agency {"
+    replace: "if let (Some(a), true) = (&l.agency, false) {"
+    run: cargo test -p kernel --all-features --lib a_link_names_the_agency
+    fails_with: "the invited person's link"
+
+  - id: kmsg-link-args-once
+    rule: kmsg-link-1
+    file: crates/manifest/src/recipients.rs
+    search: "if args.iter().collect::<BTreeSet<_>>().len() != args.len() {"
+    replace: "if false && args.iter().collect::<BTreeSet<_>>().len() != args.len() {"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "a wrong link loads: { page: page.x, agency: id }"
+
+  - id: kmsg-link-visible-field
+    rule: kmsg-link-1
+    file: crates/manifest/src/recipients.rs
+    search: "readable(b, f, FieldType::Int).map_err(|e| format!(\"link: {e}\"))?;"
+    replace: "typed(b, f, FieldType::Int).map_err(|e| format!(\"link: {e}\"))?;"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "not \"link: seen of invitation is internal\""
+
+  - id: kmsg-link-number
+    rule: kmsg-link-1
+    file: crates/manifest/src/recipients.rs
+    search: "readable(b, f, FieldType::Int).map_err(|e| format!(\"link: {e}\"))?;"
+    replace: "let _ = readable(b, f, FieldType::Int).map_err(|e| format!(\"link: {e}\"));"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "a wrong link loads: { page: page.x, fields: { n: email } }"
+
+  - id: kmsg-link-never-empty
+    rule: kmsg-link-1
+    file: crates/manifest/src/recipients.rs
+    search: "if b.field(f).is_some_and(|d| d.nullable) {"
+    replace: "if false && b.field(f).is_some_and(|d| d.nullable) {"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "not \"link: seen of invitation may be empty\""
+
+  - id: kmsg-link-fields-address
+    rule: kmsg-link-1
+    file: crates/manifest/src/recipients.rs
+    search: "if !l.fields.is_empty() && n.address.is_none() {"
+    replace: "if false && !l.fields.is_empty() && n.address.is_none() {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "does not mention link shows fields: the step needs an address"

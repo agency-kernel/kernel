@@ -518,6 +518,7 @@ impl Dispatcher {
             reached,
             address,
             audience,
+            record,
         } = match resolved? {
             Ok(x) => x,
             Err(reason) => {
@@ -636,7 +637,8 @@ impl Dispatcher {
                     Reason::new("messaging.no_app_url").with("template", template),
                 )));
             };
-            super::links::put(&mut params, t, l, Some(base), c.uuid("record_id"));
+            let of = (tenant, c.uuid("record_id"));
+            super::links::put(&mut params, t, l, Some(base), of, record.as_ref());
         }
         if !names.is_empty() {
             let of = (table.as_str(), c.uuid("record_id"));

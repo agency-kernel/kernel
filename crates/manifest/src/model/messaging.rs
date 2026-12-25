@@ -111,6 +111,13 @@ pub struct AppLink {
     pub page: String,
     #[serde(default = "record_arg")]
     pub arg: String,
+    /// The argument that names the agency, for a reader who is signed out: `&<agency>=<tenant id>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agency: Option<String>,
+    /// More arguments and the `int` fields of the record they show, read when the message is sent (only on a step with
+    /// an `address`, whose record is read then and whose message no inbox shows).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, String>,
 }
 
 fn record_arg() -> String {
