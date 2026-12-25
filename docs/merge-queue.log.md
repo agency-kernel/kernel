@@ -688,3 +688,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 03:12 | `approved/kses/session-roster-edit/709a292afb3e` | 1 | landed | in a batch of 8; main is now d649a5efc06b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51712054570 |
 | 2026-12-25 03:14 | `approved/kmsg/session-series/626b465788cf` | 1 | conflict | kmsg/session-series does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51712054570 |
 | 2026-12-25 04:03 | `approved/kses/participation-role-labels/ec1a6c61355e` | 1 | landed | in a batch of 2; main is now de297d992e8c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51718050292 |
+| 2026-12-25 04:03 | `approved/kgap/period-spans/307b8a2ca864` | 1 | landed | in a batch of 2; main is now de297d992e8c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51718050292 |
