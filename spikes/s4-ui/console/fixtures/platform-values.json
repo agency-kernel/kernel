@@ -1,0 +1,7 @@
+{ "version": 3, "items": [
+  {"key": "ai.tokens_per_month", "type": "int", "label": "config.ai.tokens_per_month", "secret": false, "value": 500000, "default": 1000000, "set": true, "min": 0, "max": 1000000000, "options": [], "ceiling": true, "editable": true},
+  {"key": "identity.self_signup", "type": "bool", "label": "config.identity.self_signup", "secret": false, "value": false, "default": false, "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": true},
+  {"key": "ai.simulator_key", "type": "text", "label": "config.ai.simulator_key", "secret": true, "value": null, "default": null, "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": false},
+  {"key": "identity.jwks_cache_seconds", "type": "int", "label": "config.identity.jwks_cache_seconds", "secret": false, "value": 600, "default": 600, "set": false, "min": 60, "max": 86400, "options": [], "ceiling": false, "editable": false},
+  {"key": "messaging.inbox_channels", "type": "text_list", "label": "config.messaging.inbox_channels", "secret": false, "value": ["in_app"], "default": ["in_app"], "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": true}
+] }

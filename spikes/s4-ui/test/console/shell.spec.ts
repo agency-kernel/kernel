@@ -66,8 +66,8 @@ test("product build: a token that is no operator's is refused, and no agency is 
 });
 
 test('French strings', async ({ page }) => {
-  await open(page, LIVE, '#/platform/limits', 1280, '?locale=fr');
-  await expect(page.getByRole('heading', { name: 'Limites et arrêts', level: 1 })).toBeVisible();
+  await open(page, LIVE, '#/platform/home', 1280, '?locale=fr');
+  await expect(page.getByRole('heading', { name: 'Accueil', level: 1 })).toBeVisible();
   await expect(page.locator('[data-state="not-connected"] h2')).toHaveText('Non connecté');
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('fr');
 });
