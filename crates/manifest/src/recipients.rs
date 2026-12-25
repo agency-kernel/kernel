@@ -221,6 +221,9 @@ pub(crate) fn settings(m: &Manifest, t: &TemplateDecl, n: &Notify) -> Result<(),
                 "settings {var}: {key} is no text setting with a format"
             ));
         }
+        if m.key(key).is_some_and(|d| d.secret) {
+            return Err(format!("settings {var}: {key} is secret"));
+        }
     }
     Ok(())
 }

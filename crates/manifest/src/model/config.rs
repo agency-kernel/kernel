@@ -34,6 +34,8 @@ pub enum KeyType {
     /// An agency's own message texts: `{ template: { variant: { channel: { language: text } } } }`. What each entry
     /// names is checked when the value is set (`kernel::messaging::texts`).
     MessageTexts,
+    /// `{ template: { channel: channel } }`: the channel an agency sends a message on instead of the pack's.
+    MessageChannels,
 }
 
 impl KeyType {
@@ -53,6 +55,7 @@ impl KeyType {
             KeyType::DateList => "date_list",
             KeyType::MetricSet => "metric_set",
             KeyType::MessageTexts => "message_texts",
+            KeyType::MessageChannels => "message_channels",
         }
     }
 }
@@ -239,6 +242,7 @@ impl KeyDecl {
                     .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
             }),
             KeyType::MessageTexts => texts(v, 4),
+            KeyType::MessageChannels => texts(v, 2),
             KeyType::ModuleSet | KeyType::FlowSet => v.as_array().is_some_and(|a| {
                 a.iter().all(|x| x.is_string())
                     && a.iter()

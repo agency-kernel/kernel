@@ -132,6 +132,15 @@ never sent with a gap. `help.link` is the agency's help page, the one its apps s
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
 
+## From whom, on what channel (`kernel/src/messaging/channels.rs`)
+
+- `messaging.sender_name`: the name an agency's messages come from, `Message.sender_name` for the adapter. One line, at
+  most 60 characters, no control or invisible character: an adapter puts it in a header.
+- `messaging.channels` `{ template: { the pack's channel: the agency's } }`: the channel is changed when the message is
+  queued, so contact point, quiet hours, hourly limit and own text are those of the channel really used. An undeclared
+  template or channel is refused (`messaging.channel_unknown`). A replay after a change queues nothing twice: a row
+  of the same step, person and occurrence on another channel is met first (the unique key covers the same channel).
+
 ## In whose words (`kernel/src/messaging/texts.rs`)
 
 An agency may word a message itself: `messaging.texts`, a tenant setting `{ template: { variant: { channel: {

@@ -1,0 +1,38 @@
+# Mutation checks of lane K-MSG: how an agency sends (`messaging/channels.rs`). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-channel-replay
+    rule: kmsg-channel-1
+    file: crates/kernel/src/messaging/channels.rs
+    search: "if !s.tx.query(&q).await?.is_empty() {"
+    replace: "if !s.tx.query(&q).await?.is_empty() && false {"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::a_change_of_channel_never_sends_twice
+    fails_with: "queued again on the new channel"
+    needs: [db]
+
+  - id: kmsg-channel-declared
+    rule: kmsg-channel-2
+    file: crates/kernel/src/messaging/channels.rs
+    search: "|| !decl.wording.has_channel(to) {"
+    replace: "|| (false && !decl.wording.has_channel(to)) {"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::each_agency_sends_on_its_own_channel_under_its_own_name
+    fails_with: "a channel nobody declared"
+    needs: [db]
+
+  - id: kmsg-sender-one-line
+    rule: kmsg-sender-1
+    file: crates/manifest/src/validate.rs
+    search: '        r"\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2066-\u2069"'
+    replace: '        r"\x01"'
+    run: cargo test -p kernel --all-features --lib tests::message_channels::each_agency_sends_on_its_own_channel_under_its_own_name
+    fails_with: "a sender name that is not one plain line"
+    needs: [db]
+
+  - id: kmsg-setting-secret
+    rule: kmsg-sender-2
+    file: crates/manifest/src/recipients.rs
+    search: "if m.key(key).is_some_and(|d| d.secret) {"
+    replace: "if m.key(key).is_some_and(|d| d.secret && false) {"
+    run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
+    fails_with: "no refusal: help.link is secret"

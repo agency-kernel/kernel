@@ -1174,6 +1174,8 @@ pub mod messaging {
         pub address: Option<String>,
         /// Where replies go, on the same channel (a session's tutor); `None`: the channel's own sender.
         pub reply_to: Option<String>,
+        /// The name the agency's messages come from, one line; `None`: the channel's own.
+        pub sender_name: Option<String>,
         pub channel: String,
         /// Template key (i18n), never text.
         pub template: String,

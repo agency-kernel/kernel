@@ -81,7 +81,8 @@ async fn each_agency_reads_its_own_texts_beside_the_standard_ones() {
         ),
         (&b, own("Pas de {title}", "Pas de cours"), "20:00"),
     ] {
-        let values = json!({ "messaging.texts": texts, "messaging.quiet_hours_start": start,
+        let values = json!({ "messaging.sender_name": start, "messaging.texts": texts,
+                             "messaging.channels": { CANCELLED: { "sms": "email" } }, "messaging.quiet_hours_start": start,
                              "messaging.test_recipients": ["staff@example.test"] });
         let body = json!({ "version": 0, "values": values });
         let (st, j) = call(&s, "PATCH", "/v1/settings", tok, Some(body)).await;
@@ -94,6 +95,7 @@ async fn each_agency_reads_its_own_texts_beside_the_standard_ones() {
         let (st, page) = call(&s, "GET", &format!("{PATH}?locale=fr"), tok, None).await;
         assert_eq!(st, 200, "{page}");
         assert_eq!(page["quiet_hours"]["start"], start);
+        assert_eq!(page["sender_name"], start, "each agency its own name");
         assert_eq!(
             (&page["version"], &page["test_recipients"]),
             (&json!(1), &json!(1))
@@ -102,6 +104,7 @@ async fn each_agency_reads_its_own_texts_beside_the_standard_ones() {
         assert_eq!(page["locales"], json!(["en", "fr"]));
         let t = template(&page, CANCELLED);
         assert_eq!(t["label"], "Séance annulée");
+        assert_eq!(t["sent_on"], json!({ "in_app": "in_app", "sms": "email" }));
         assert_eq!(
             t["variables"],
             json!({ "title": "text", "starts_at": "time" })
