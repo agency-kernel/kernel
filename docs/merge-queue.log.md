@@ -740,3 +740,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 09:42 | `approved/ksrc/option-answers/b6aac48009dc` | 1 | conflict | ksrc/option-answers does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51761003263 |
 | 2026-12-25 10:07 | `approved/krpt/report-reminder/db3693abaf0a` | 1 | landed | in a batch of 6; main is now 5fb46eacc080; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51764846951 |
 | 2026-12-25 10:07 | `approved/kses/form-picker/651d26aa8484` | 1 | landed | in a batch of 6; main is now 5fb46eacc080; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51764846951 |
+| 2026-12-25 10:07 | `approved/kvid/k-call-watch-page/ebe82c763bd6` | 1 | landed | in a batch of 6; main is now 5fb46eacc080; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51764846951 |
