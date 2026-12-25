@@ -218,15 +218,6 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/shell-help.test.ts
     fails_with: "records help: GET /v1/help"
-  # Forms (board F1): "Must they answer?" never says No, since a step of the pack may need the field.
-  - id: bos-forms-no-false-no
-    rule: ADR-030-5
-    file: spikes/s4-ui/console/src/screens/forms.tsx
-    search: "{f.required ? t('forms.must_yes') : t('forms.must_maybe')}"
-    replace: "{f.required ? t('forms.must_yes') : 'No'}"
-    dir: spikes/s4-ui/console
-    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "never a false No"'
-    fails_with: "forms: no false No for a field a step may need"
   # Forms: the question panel lives across saves, so words typed after a language press stay in that language.
   - id: bos-forms-language-kept
     rule: ADR-030-5
@@ -408,3 +399,48 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "double press"'
     fails_with: "lists: a double press makes one value"
+  # Forms: a question the pack needs (its own or a step's) offers no way to stop asking it.
+  - id: bos-forms-required-kept
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "        {f.required ? ("
+    replace: "        {false ? ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "always asked"'
+    fails_with: "forms: a needed question cannot be stopped"
+  # Forms: "Stop asking it" hides the question in the draft.
+  - id: bos-forms-stop-hides
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "onClick={() => ask(off)}"
+    replace: "onClick={() => ask(true)}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "no longer asked"'
+    fails_with: "forms: stop hides the question in the draft"
+  # Forms: words emptied while their save waits are saved too (review #97).
+  - id: bos-forms-undo-kept
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "    if (x === own && sending.current === 0) return forget(l, sent);"
+    replace: "    if (x === own) return forget(l, sent);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "stay emptied"'
+    fails_with: "forms: an undo during a save is saved"
+  # Screens: setEntry keeps each name once, as publish refuses a repeat (review #102).
+  - id: bos-screens-names-once
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/model.ts
+    search: "if (next[k]) next[k] = [...new Set(next[k])];"
+    replace: "if (next[k]) next[k] = [...next[k]];"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "pressed twice"'
+    fails_with: "forms: a name is hidden once"
+  # Forms: the last question asked stays, as the apps ask every question of a form with none left (review #102).
+  - id: bos-forms-last-kept
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "disabled={lastAsked} onClick={() => ask(off)}"
+    replace: "onClick={() => ask(off)}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "last question asked"'
+    fails_with: "forms: the last question is kept"

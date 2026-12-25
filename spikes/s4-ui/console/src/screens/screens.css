@@ -71,6 +71,7 @@
 .forms .form-question { flex: 4 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .question { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; min-height: 48px; padding: 8px 12px; border: 2px solid #eef0f3; border-radius: 10px; background: #fff; font: inherit; font-size: 14px; text-align: left; color: var(--ink); }
 .question[aria-pressed='true'] { border-color: var(--accent); background: #eef1fd; }
+.question.off b { color: var(--muted); text-decoration: line-through; }
 .form-question h2, .form-question h3 { margin: 0; font-size: 15px; }
 .form-question .lab { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .form-question .lab input { height: 38px; padding: 0 10px; border: 1px solid #d5dae2; border-radius: 7px; font: inherit; font-size: 14px; }

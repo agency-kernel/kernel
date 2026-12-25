@@ -108,12 +108,72 @@ test("after a colleague's save the page reads the screens again and says so; the
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('"must they answer" says Yes only for a needed question, never a false No', async ({ page }) => {
+test('a needed question is always asked: Yes, and nothing offers to stop it', async ({ page }) => {
   await open(page, FIXTURES, FORMS, 1280);
   await questions(page).filter({ hasText: 'First name' }).click();
   await expect(page.getByTestId('must')).toHaveText('Yes');
+  await expect(page.getByText('This answer is needed, so the question is always asked.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop asking it' }), 'forms: a needed question cannot be stopped').toHaveCount(0);
+});
+
+test('a question no longer asked is marked, kept in the draft, and can be asked again', async ({ page }) => {
+  await open(page, FIXTURES, FORMS, 1280);
   await questions(page).filter({ hasText: 'Email' }).click();
-  await expect(page.getByTestId('must'), 'forms: no false No for a field a step may need').toHaveText(/Only when a step of the pack needs it/);
+  await expect(page.getByTestId('must')).toHaveText('No');
+  await page.getByRole('button', { name: 'Stop asking it' }).click();
+  await expect(questions(page).filter({ hasText: 'Email' })).toContainText('Not asked');
+  expect(enrol(await draft(page)), 'forms: stop hides the question in the draft').toMatchObject({ hide_fields: ['email'] });
+  await page.getByRole('button', { name: 'Ask it again' }).click();
+  await expect(questions(page).filter({ hasText: 'Email' })).not.toContainText('Not asked');
+  expect(enrol(await draft(page))?.hide_fields ?? []).toEqual([]);
+});
+
+test('Stop asking it pressed twice while its save waits hides the question once', async ({ page }) => {
+  const srv = await server(page, 300);
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  const stop = page.getByRole('button', { name: 'Stop asking it' });
+  await stop.click();
+  await stop.click();
+  await expect.poll(() => srv.puts.length).toBe(2);
+  await expect(questions(page).filter({ hasText: 'Email' })).toContainText('Not asked');
+  expect(enrol(srv.last())?.hide_fields, 'forms: a name is hidden once').toEqual(['email']);
+});
+
+test('the last question asked cannot be stopped, as a form with none left asks them all', async ({ page }) => {
+  const o = json('screen-overlays');
+  const sc = json('screen-route.learners');
+  for (const f of sc.elements.children.find((e: { id: string }) => e.id === 'enrol').fields) f.required = false;
+  await page.route('**/v1/screen-overlays**', async (r) => {
+    const u = new URL(r.request().url());
+    if (!u.pathname.endsWith('/draft')) return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? o : sc });
+    Object.assign(o, { draft: r.request().postDataJSON().draft, version: o.version + 1 });
+    return r.fulfill({ json: o });
+  });
+  await open(page, LIVE, FORMS, 1280);
+  for (const q of ['First name', 'Last name']) {
+    await questions(page).filter({ hasText: q }).click();
+    await page.getByRole('button', { name: 'Stop asking it' }).click();
+    await expect(questions(page).filter({ hasText: q })).toContainText('Not asked');
+  }
+  await questions(page).filter({ hasText: 'Email' }).click();
+  await expect(page.getByRole('button', { name: 'Stop asking it' }), 'forms: the last question is kept').toBeDisabled();
+  await expect(page.getByText('A form keeps at least one question')).toBeVisible();
+});
+
+test('words emptied while their save is under way stay emptied', async ({ page }) => {
+  const srv = await server(page, 600);
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  const q = page.getByLabel('Question', { exact: true });
+  await q.fill('One');
+  await q.blur();
+  await q.fill('');
+  await q.blur();
+  await expect.poll(() => srv.puts.length, { message: 'forms: an undo during a save is saved' }).toBe(2);
+  await expect(questions(page)).toHaveText(['First name *', 'Last name *', 'Email']);
+  await expect(q).toHaveValue('');
+  expect(srv.last()?.labels.en?.['field.learner.email']).toBeUndefined();
 });
 
 test('moving a question changes its place, saved as the form order', async ({ page }) => {
