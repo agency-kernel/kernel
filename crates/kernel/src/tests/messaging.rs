@@ -714,11 +714,11 @@ async fn timer_replay_sends_nothing_new() {
     // the agency's zone, in which a message's instants are written (k-timezone-badge part C)
     w.setting("tenant.time_zone", serde_json::json!("Europe/Paris"))
         .await;
-    // k-reader-time-zone: the child keeps their own zone on their record (messaging.yaml `recipient_time_zone`); the
-    // tutor keeps none
+    // k-reader-time-zone: the child keeps their own zone on their record (messaging.yaml `recipient_time_zone`) and
+    // reads French (part 3: their language's dates); the tutor keeps neither
     w.db.exec(&format!(
-        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, time_zone) \
-         VALUES ('{}', '{}', '{}', 'Kit', 'Bee', 'learner', '{child}', 'America/New_York')",
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, time_zone, locale) \
+         VALUES ('{}', '{}', '{}', 'Kit', 'Bee', 'learner', '{child}', 'America/New_York', 'fr')",
         w.tenant.0,
         Uuid::new_v4(),
         w.net
@@ -758,12 +758,16 @@ async fn timer_replay_sends_nothing_new() {
         "a message's instant is a wall time, not the stored value: {shown}"
     );
     assert!(
-        shown.starts_with("2026-12-01 17:00 (Europe/Paris)"),
+        shown.starts_with("01/12/2026"),
+        "a message's dates read in the recipient's language: {shown}"
+    );
+    assert!(
+        shown.starts_with("01/12/2026 17:00 (Europe/Paris)"),
         "a message's instant reads the agency's zone: {shown}"
     );
     // the child's own zone, read when the message is sent: their time follows the agency's
     assert_eq!(
-        shown, "2026-12-01 17:00 (Europe/Paris), 11:00 (America/New_York)",
+        shown, "01/12/2026 17:00 (Europe/Paris), 11:00 (America/New_York)",
         "a message's instant reads the recipient's own time too"
     );
     let sms = got.iter().find(|m| m.channel == "sms").unwrap();

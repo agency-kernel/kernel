@@ -53,11 +53,13 @@ pub(crate) fn quiet_until(
 /// agency's time and knows which it is. With the reader's own zone (k-reader-time-zone), their wall time follows
 /// where it differs from the agency's at that instant (`2026-12-01 17:00 (Europe/Paris), 11:00 (America/New_York)`),
 /// with its date when the day differs. A value that is not an instant, and every other param, is left as it is.
+/// The date is written in the reader's language's pattern (`date`, from `DateFormats`), the time as `HH:MM`.
 pub(crate) fn local_times(
     params: serde_json::Value,
     payload: &BTreeMap<String, FieldType>,
     tz: Tz,
     reader: Option<Tz>,
+    date: &str,
 ) -> serde_json::Value {
     let serde_json::Value::Object(mut m) = params else {
         return params;
@@ -74,12 +76,12 @@ pub(crate) fn local_times(
             continue;
         };
         let here = at.with_timezone(&tz);
-        let mut text = wall(&here, true);
+        let mut text = wall(&here, Some(date));
         if let Some(r) = reader {
             let theirs = at.with_timezone(&r);
             if theirs.naive_local() != here.naive_local() {
                 let other_day = theirs.date_naive() != here.date_naive();
-                text = format!("{text}, {}", wall(&theirs, other_day));
+                text = format!("{text}, {}", wall(&theirs, other_day.then_some(date)));
             }
         }
         m.insert(name.clone(), serde_json::Value::String(text));
@@ -87,14 +89,16 @@ pub(crate) fn local_times(
     serde_json::Value::Object(m)
 }
 
-/// `2026-12-01 17:00 (Europe/Paris)`, or `17:00 (Europe/Paris)` without the date. In the fall-back hour, where the
-/// wall time happens twice, its offset is named too (`2027-10-31 02:30 +01:00 (Europe/Paris)`, rev1 kmob #114 NIT 1).
-fn wall(at: &DateTime<Tz>, with_date: bool) -> String {
+/// `2026-12-01 17:00 (Europe/Paris)` with the date in `date`'s pattern, or `17:00 (Europe/Paris)` without one. In the
+/// fall-back hour, where the wall time happens twice, its offset is named too (`2027-10-31 02:30 +01:00
+/// (Europe/Paris)`, rev1 kmob #114 NIT 1).
+fn wall(at: &DateTime<Tz>, date: Option<&str>) -> String {
     let tz = at.timezone();
     let local = at.naive_local();
-    let mut s = at
-        .format(if with_date { "%Y-%m-%d %H:%M" } else { "%H:%M" })
-        .to_string();
+    let mut s = match date {
+        Some(d) => format!("{} {}", at.format(d), at.format("%H:%M")),
+        None => at.format("%H:%M").to_string(),
+    };
     if matches!(
         tz.from_local_datetime(&local),
         chrono::LocalResult::Ambiguous(..)
@@ -102,6 +106,42 @@ fn wall(at: &DateTime<Tz>, with_date: bool) -> String {
         s = format!("{s} {}", at.format("%:z"));
     }
     format!("{s} ({})", tz.name())
+}
+
+/// Each language's message date pattern (`format.message_date`, rev1 kmob #114 NIT 2), read once from the pack: a
+/// reader's language by RFC 4647 lookup, as their other labels, else English's, else `YYYY-MM-DD`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct DateFormats {
+    by_language: BTreeMap<String, String>,
+}
+
+/// The date a language declares none for.
+pub(crate) const ISO_DATE: &str = "%Y-%m-%d";
+
+impl DateFormats {
+    pub(crate) fn from_manifest(m: &manifest::Manifest) -> Self {
+        Self {
+            by_language: m
+                .languages()
+                .into_iter()
+                .filter_map(|l| {
+                    let p = m.label_in(manifest::i18n::MESSAGE_DATE, Some(l))?;
+                    Some((l.to_string(), manifest::i18n::message_date_format(p)?))
+                })
+                .collect(),
+        }
+    }
+
+    pub(crate) fn for_reader(&self, locale: Option<&str>) -> &str {
+        let mut tag = locale.and_then(manifest::i18n::canonical_tag);
+        while let Some(t) = tag {
+            if let Some(f) = self.by_language.get(&t) {
+                return f;
+            }
+            tag = t.rsplit_once('-').map(|(rest, _)| rest.to_string());
+        }
+        self.by_language.get("en").map_or(ISO_DATE, String::as_str)
+    }
 }
 
 #[cfg(test)]
@@ -117,27 +157,27 @@ mod tests {
         ]);
         let p = serde_json::json!({ "starts_at": "2027-01-12T15:00:00Z", "title": "2027-01-12T15:00:00Z", "extra": 1 });
         assert_eq!(
-            local_times(p, &payload, paris, None),
+            local_times(p, &payload, paris, None, ISO_DATE),
             serde_json::json!({ "starts_at": "2027-01-12 16:00 (Europe/Paris)", "title": "2027-01-12T15:00:00Z", "extra": 1 }),
             "only the declared instants are rewritten"
         );
         // the summer-time change: 29 March 2027 is on summer time in Paris, two hours ahead of UTC
         let p = serde_json::json!({ "starts_at": "2027-03-29T15:00:00Z" });
         assert_eq!(
-            local_times(p, &payload, paris, None)["starts_at"],
+            local_times(p, &payload, paris, None, ISO_DATE)["starts_at"],
             "2027-03-29 17:00 (Europe/Paris)"
         );
         // another day in the agency's zone
         let p = serde_json::json!({ "starts_at": "2027-01-12T23:30:00Z" });
         assert_eq!(
-            local_times(p, &payload, paris, None)["starts_at"],
+            local_times(p, &payload, paris, None, ISO_DATE)["starts_at"],
             "2027-01-13 00:30 (Europe/Paris)"
         );
         // not an instant, or not there: left as it is
         let p = serde_json::json!({ "starts_at": "soon" });
-        assert_eq!(local_times(p.clone(), &payload, paris, None), p);
+        assert_eq!(local_times(p.clone(), &payload, paris, None, ISO_DATE), p);
         assert_eq!(
-            local_times(serde_json::json!({}), &payload, paris, None),
+            local_times(serde_json::json!({}), &payload, paris, None, ISO_DATE),
             serde_json::json!({})
         );
     }
@@ -154,6 +194,7 @@ mod tests {
                 &payload,
                 paris,
                 reader,
+                ISO_DATE,
             )["starts_at"]
                 .clone()
         };
@@ -189,13 +230,71 @@ mod tests {
         );
     }
 
+    /// rev1 kmob #114 NIT 2: the date reads in the reader's language's pattern, theirs and the agency's alike; a
+    /// language the pack declares none for reads English's, else ISO; a malformed pattern is refused at load.
+    #[test]
+    fn a_message_date_reads_in_the_readers_language() {
+        let paris: Tz = "Europe/Paris".parse().unwrap();
+        let tokyo: Tz = "Asia/Tokyo".parse().unwrap();
+        let payload = BTreeMap::from([("starts_at".to_string(), FieldType::Timestamp)]);
+        let dates = DateFormats {
+            by_language: BTreeMap::from([("fr".to_string(), "%d/%m/%Y".to_string())]),
+        };
+        let read = |locale: Option<&str>, reader: Option<Tz>| {
+            local_times(
+                serde_json::json!({ "starts_at": "2026-12-01T16:00:00Z" }),
+                &payload,
+                paris,
+                reader,
+                dates.for_reader(locale),
+            )["starts_at"]
+                .clone()
+        };
+        assert_eq!(
+            read(Some("fr-CA"), Some(tokyo)),
+            "01/12/2026 17:00 (Europe/Paris), 02/12/2026 01:00 (Asia/Tokyo)",
+            "A FRENCH READER READS THEIR LANGUAGE'S DATES"
+        );
+        assert_eq!(read(Some("de"), None), "2026-12-01 17:00 (Europe/Paris)");
+        assert_eq!(read(None, None), "2026-12-01 17:00 (Europe/Paris)");
+        let en = DateFormats {
+            by_language: BTreeMap::from([("en".to_string(), "%m/%d/%Y".to_string())]),
+        };
+        assert_eq!(
+            en.for_reader(Some("de")),
+            "%m/%d/%Y",
+            "English's, for a language without one"
+        );
+        assert_eq!(
+            manifest::i18n::message_date_format("DD/MM/YYYY").as_deref(),
+            Some("%d/%m/%Y")
+        );
+        assert_eq!(
+            manifest::i18n::message_date_format("YYYY.MM.DD").as_deref(),
+            Some("%Y.%m.%d")
+        );
+        for bad in ["DD/MM", "YYYY-MM-DD-DD", "%Y-%m-%d", "DD MM YYYY h", ""] {
+            assert_eq!(
+                manifest::i18n::message_date_format(bad),
+                None,
+                "{bad:?} IS REFUSED"
+            );
+        }
+    }
+
     /// rev1 kmob #114 NIT 1: 31 October 2027, 02:30 happens twice in Paris; the offset says which.
     #[test]
     fn a_wall_time_of_the_fall_back_hour_names_its_offset() {
         let paris: Tz = "Europe/Paris".parse().unwrap();
         let payload = BTreeMap::from([("starts_at".to_string(), FieldType::Timestamp)]);
         let read = |s: &str| {
-            local_times(serde_json::json!({ "starts_at": s }), &payload, paris, None)["starts_at"]
+            local_times(
+                serde_json::json!({ "starts_at": s }),
+                &payload,
+                paris,
+                None,
+                ISO_DATE,
+            )["starts_at"]
                 .clone()
         };
         assert_eq!(

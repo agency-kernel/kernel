@@ -636,6 +636,8 @@ impl Dispatcher {
                 )));
             }
         }
+        // the reader's language's date pattern (rev1 kmob #114 NIT 2)
+        let date = decl.dates.for_reader(locale.as_deref());
         Ok(Ok(Prepared {
             msg: Message {
                 delivery: c.id,
@@ -648,7 +650,7 @@ impl Dispatcher {
                 audience,
                 locale,
                 record: RecordId(c.uuid("record_id")),
-                params: local_times(params, payload, r.zone, own_zone),
+                params: local_times(params, payload, r.zone, own_zone, date),
                 idempotency_key: c.key(tenant),
                 environment: r.env,
             },

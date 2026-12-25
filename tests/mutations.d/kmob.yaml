@@ -357,8 +357,8 @@ mutations:
   - id: kmob-message-local-times
     rule: kmob-9
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "                params: local_times(params, payload, r.zone, own_zone),"
-    replace: "                params: { let _ = (payload, local_times, own_zone); params },"
+    search: "                params: local_times(params, payload, r.zone, own_zone, date),"
+    replace: "                params: { let _ = (payload, local_times, own_zone, date); params },"
     run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
     fails_with: "a message's instant is a wall time, not the stored value"
   - id: kmob-message-agency-zone
@@ -371,8 +371,8 @@ mutations:
   - id: kmob-inbox-local-times
     rule: kmob-9
     file: crates/kernel/src/inbox.rs
-    search: "                params = crate::messaging::policy::local_times(params, &step.payload, tz, own_zone);"
-    replace: "                let _ = (tz, own_zone);"
+    search: "                params = crate::messaging::policy::local_times(\n                    params,\n                    &step.payload,\n                    tz,\n                    own_zone,\n                    date,\n                );\n"
+    replace: "                let _ = (tz, own_zone, date);\n"
     run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
     fails_with: "an inbox message's instant reads the agency's wall time"
   # kmob #147: a terms version without the text's address takes no consent, whatever client asks
@@ -408,15 +408,15 @@ mutations:
   - id: kmob-reader-zone-sent
     rule: kmob-14
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "                params: local_times(params, payload, r.zone, own_zone),"
-    replace: "                params: local_times(params, payload, r.zone, { let _ = own_zone; None }),"
+    search: "                params: local_times(params, payload, r.zone, own_zone, date),"
+    replace: "                params: local_times(params, payload, r.zone, { let _ = own_zone; None }, date),"
     run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
     fails_with: "a message's instant reads the recipient's own time too"
   - id: kmob-reader-zone-inbox
     rule: kmob-14
     file: crates/kernel/src/inbox.rs
-    search: "                params = crate::messaging::policy::local_times(params, &step.payload, tz, own_zone);"
-    replace: "                params = crate::messaging::policy::local_times(params, &step.payload, tz, { let _ = own_zone; None });"
+    search: "                params = crate::messaging::policy::local_times(\n                    params,\n                    &step.payload,\n                    tz,\n                    own_zone,\n                    date,\n                );\n"
+    replace: "                params = crate::messaging::policy::local_times(params, &step.payload, tz, { let _ = own_zone; None }, date);\n"
     run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
     fails_with: "an inbox message's instant reads the reader's own time too"
   - id: kmob-reader-zone-differs
@@ -656,3 +656,34 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "web: staff editing"'
     fails_with: "web: NO DEVICE ZONE ON ANOTHER PERSON"
+  # rule kmob-16 (k-reader-time-zone part 3): a message's dates read in the reader's language's pattern.
+  - id: kmob-message-date-sent
+    rule: kmob-16
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "        let date = decl.dates.for_reader(locale.as_deref());"
+    replace: "        let date = { let _ = &decl.dates; super::policy::ISO_DATE };"
+    run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
+    fails_with: "a message's dates read in the recipient's language"
+    needs: [db]
+  - id: kmob-message-date-inbox
+    rule: kmob-16
+    file: crates/kernel/src/inbox.rs
+    search: "        let date = decl.dates.for_reader(own_locale.as_deref());"
+    replace: "        let date = { let _ = (&decl.dates, own_locale); crate::messaging::policy::ISO_DATE };"
+    run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
+    fails_with: "an inbox message's dates read in the reader's language"
+    needs: [db]
+  - id: kmob-message-date-lookup
+    rule: kmob-16
+    file: crates/kernel/src/messaging/policy.rs
+    search: "            tag = t.rsplit_once('-').map(|(rest, _)| rest.to_string());\n        }\n        self.by_language.get(\"en\")"
+    replace: "            tag = None;\n            let _ = t;\n        }\n        self.by_language.get(\"en\")"
+    run: cargo test -p kernel --all-features --lib messaging::policy
+    fails_with: "A FRENCH READER READS THEIR LANGUAGE'S DATES"
+  - id: kmob-message-date-load
+    rule: kmob-16
+    file: crates/manifest/src/i18n.rs
+    search: "            && message_date_format(p).is_none()"
+    replace: "            && message_date_format(p).is_none() && false"
+    run: cargo test -p manifest --all-features a_message_date_pattern_is_checked_at_load
+    fails_with: "DD/MM loaded"

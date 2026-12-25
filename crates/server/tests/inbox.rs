@@ -351,6 +351,17 @@ async fn a_person_reads_and_marks_their_own_messages_only() {
         theirs[0]["params"]["starts_at"], "2026-12-08 16:00 (UTC), 17:00 (Europe/Paris)",
         "an inbox message's instant reads the reader's own time too"
     );
+    // rev1 kmob #114 NIT 2: a reader of French reads their language's dates (the pack's `format.message_date`)
+    w.db.exec(&format!(
+        "UPDATE individuals SET locale = 'fr' WHERE tenant_id = '{}' AND actor_id = '{child}'",
+        w.tenant.0
+    ))
+    .await;
+    let theirs = w.inbox(child, false).await;
+    assert_eq!(
+        theirs[0]["params"]["starts_at"], "08/12/2026 16:00 (UTC), 17:00 (Europe/Paris)",
+        "an inbox message's dates read in the reader's language"
+    );
     // The parent was told by SMS at most, never in-app; staff were told nothing; another agency has nothing.
     for who in [parent, tutor2, w.admin, w.coord_a, w.other] {
         assert!(

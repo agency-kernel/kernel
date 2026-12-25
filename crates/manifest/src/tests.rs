@@ -7655,6 +7655,22 @@ fn recipient_locale_is_checked_at_load() {
     assert_eq!(m.messaging.recipient_locale, None);
 }
 
+/// rev1 kmob #114 NIT 2: a language's message date pattern is checked at load.
+#[test]
+fn a_message_date_pattern_is_checked_at_load() {
+    let fr = "packs/tutoring/i18n/fr.yaml";
+    let ok = "format.message_date: \"DD/MM/YYYY\"";
+    tutoring_with(fr, ok, ok).expect("the pack's date patterns load");
+    for bad in ["DD/MM", "%d/%m/%Y", "DD/MM/YYYY h"] {
+        let e = tutoring_with(fr, ok, &format!("format.message_date: {bad:?}"))
+            .expect_err(&format!("{bad} loaded"));
+        assert!(
+            e.to_string().contains("format.message_date") && e.to_string().contains("i18n/fr.yaml"),
+            "A MALFORMED DATE PATTERN IS REFUSED: {e}"
+        );
+    }
+}
+
 /// k-reader-time-zone: the pack says where a Party's own time zone is kept, checked at load like their language.
 #[test]
 fn recipient_time_zone_is_checked_at_load() {

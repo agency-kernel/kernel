@@ -207,6 +207,11 @@ impl Kernel {
         let own_zone = self
             .party_zone(&s.tx, ctx.tenant, decl.zone.as_ref(), ctx.actor.0)
             .await?;
+        // and their language's date pattern (rev1 kmob #114 NIT 2)
+        let own_locale = self
+            .party_locale(&s.tx, ctx.tenant, decl.locale.as_ref(), ctx.actor.0)
+            .await?;
+        let date = decl.dates.for_reader(own_locale.as_deref());
         let mut items = vec![];
         let mut tables: BTreeMap<String, &str> = BTreeMap::new();
         for r in rows {
@@ -229,7 +234,13 @@ impl Kernel {
             }
             // the agency's wall time and zone of each instant (k-timezone-badge part C), over what the reader gets
             if let (Some(tz), false) = (zone, params.is_null()) {
-                params = crate::messaging::policy::local_times(params, &step.payload, tz, own_zone);
+                params = crate::messaging::policy::local_times(
+                    params,
+                    &step.payload,
+                    tz,
+                    own_zone,
+                    date,
+                );
             }
             items.push(InboxItem {
                 id,

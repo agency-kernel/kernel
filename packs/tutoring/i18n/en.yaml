@@ -284,6 +284,8 @@ field.individual.site_label: "Site"
 field.individual.display_name: "Name"
 field.individual.locale: "Language"
 field.individual.time_zone: "Time zone"
+# The date of a message's instants (k-reader-time-zone part 3): YYYY, MM and DD, joined by - . / or spaces.
+format.message_date: "YYYY-MM-DD"
 option.individual.status.pre_registered: "Pre-registered"
 option.individual.status.suspended: "Suspended"
 option.individual.gender.female: "Female"
