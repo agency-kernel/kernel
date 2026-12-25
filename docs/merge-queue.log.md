@@ -769,3 +769,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 13:19 | `approved/kppl/share-contacts/2b813423b550` | 1 | landed | in a batch of 2; main is now 3fe222869035; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51787749443 |
 | 2026-12-25 13:19 | `approved/ksrc/lookup-adapter/f2fd13ce489d` | 1 | landed | in a batch of 2; main is now 3fe222869035; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51787749443 |
 | 2026-12-25 13:46 | `approved/boui/console-operator-requests/761e887db9fc` | 1 | landed | in a batch of 3; main is now 0c0954e9af74; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51791292972 |
+| 2026-12-25 13:46 | `approved/kmob/access-closed-live/524c9f132aab` | 1 | landed | in a batch of 3; main is now 0c0954e9af74; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51791292972 |
