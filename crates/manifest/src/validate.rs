@@ -101,6 +101,8 @@ pub const KERNEL_TABLES: &[&str] = &[
     "tenant_connections",
     "files",
     "ai_calls",
+    "crm_people",
+    "crm_runs",
 ];
 
 pub(crate) fn ident(s: &str) -> bool {
@@ -486,14 +488,14 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         let counted = matches!(
             k.ty,
             KeyType::DateList | KeyType::MetricSet | KeyType::SpanSet
-        );
+        ) || k.pairs;
         if counted && (k.min.is_some() || k.max.is_none_or(|m| m < 1)) {
             return Err(err(
                 f,
                 format!(
                     "{}: a {} key declares max >= 1 (and no min)",
                     k.key,
-                    k.ty.as_str()
+                    if k.pairs { "pairs" } else { k.ty.as_str() }
                 ),
             ));
         }
@@ -522,6 +524,23 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
                 f,
                 format!(
                     "{}: inherit union is for list keys a unit of the tree may set",
+                    k.key
+                ),
+            ));
+        }
+        if (k.confirm || k.pairs) && k.ty != KeyType::TextList {
+            return Err(err(
+                f,
+                format!("{}: confirm and pairs are for text_list keys", k.key),
+            ));
+        }
+        // No other level may hold a value nobody of the tenant confirmed.
+        let empty = k.default.as_array().is_some_and(Vec::is_empty);
+        if k.confirm && !(empty && k.scopes == [Scope::Tenant]) {
+            return Err(err(
+                f,
+                format!(
+                    "{}: a confirmed key is empty and set by the tenant only",
                     k.key
                 ),
             ));

@@ -427,6 +427,12 @@ export function withTimes<D extends object>(doc: D, times: { zone?: unknown; bot
   return { ...doc, settings: { ...was, time_zone: times.zone, dual_time: times.both === true } };
 }
 
+/** A value with nothing to show: none, an empty or blank text, an empty list. A table cell's second line of such a
+ *  value is left out, never drawn as `—` under the value (G-PCL-14), on the web and on native alike. */
+export function blankValue(v: unknown): boolean {
+  return v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
+}
+
 /**
  * The display text of a value: `—` when empty, the format's text, or plain text for an unknown format. The last
  * argument is the options, or (as callers before the registry pass it) the record's zone alone.

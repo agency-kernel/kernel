@@ -1436,6 +1436,61 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // c-crm-sync (ADR 041, `crate::crm`): one row per person the tenant's CRM has or is to get. `id` is the person's
+        // key there. Never a value: the CRM's names of the fields sent, and a hash.
+        internal(
+            "crm_people",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("person_id", Uuid, false),
+                Column {
+                    default: Some("'pending'"),
+                    ..col("state", Text, false)
+                },
+                Column {
+                    default: Some("0"),
+                    ..col("attempts", Int8, false)
+                },
+                col("next_at", Timestamptz, false),
+                col("lease_owner", Uuid, true),
+                col("lease_until", Timestamptz, true),
+                col("reason", Jsonb, true),
+                Column {
+                    default: Some("'[]'"),
+                    ..col("sent_names", Jsonb, false)
+                },
+                col("sent_hash", Text, true),
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "crm_people_once",
+                    columns: vec!["tenant_id", "person_id"],
+                    unique: true,
+                    partial: None,
+                },
+                Index {
+                    name: "crm_people_due",
+                    columns: vec!["tenant_id", "state", "next_at"],
+                    unique: false,
+                    partial: None,
+                },
+            ],
+        ),
+        internal(
+            "crm_runs",
+            "id",
+            vec![t(), col("id", Uuid, false), col("day", Date, false)],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "crm_runs_once",
+                columns: vec!["tenant_id", "day"],
+                unique: true,
+                partial: None,
+            }],
+        ),
     ]
 }
 

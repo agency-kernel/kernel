@@ -29,7 +29,7 @@ use crate::access::Residual;
 use crate::error::refused;
 use crate::platform::audit::Why;
 use crate::session::{CONTENDED_RETRIES, unit};
-use crate::settings::SETTINGS_ENTITY;
+use crate::settings::{Confirmed, SETTINGS_ENTITY};
 use crate::{Kernel, KernelError, Session, db, query};
 
 const DRAFTS: &str = "config_drafts";
@@ -220,7 +220,9 @@ impl Kernel {
     ) -> Result<i64, KernelError> {
         let why = Why::typed(reason)?;
         for (k, v) in changes {
-            self.put_tenant_value(s, ctx, k, v.clone(), &why).await?;
+            // A draft or a restore confirms nothing: such a value is added by the settings document only.
+            self.put_tenant_value(s, ctx, k, v.clone(), &why, &Confirmed::new())
+                .await?;
         }
         let version = self.bump_settings_version(&s.tx, ctx.tenant).await?;
         let overlay = self.overlay(s, ctx).await?;
@@ -321,6 +323,11 @@ impl Kernel {
                 self.change_refusals(&draft.changes)?;
                 self.lock_version(s, ctx, draft.base_version).await?;
                 self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;
+                // Refused now rather than at publish.
+                let now = self.overlay(s, ctx).await?;
+                for (k, v) in &draft.changes {
+                    self.newly_confirmed(k, now.get(k), v.as_ref(), &Confirmed::new())?;
+                }
                 let t = self.internal(DRAFTS)?;
                 let set = Record::from([
                     ("base_version".to_string(), Value::Int(draft.base_version)),

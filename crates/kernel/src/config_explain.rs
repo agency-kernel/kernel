@@ -30,6 +30,10 @@ pub struct ExplainItem {
     pub label: String,
     /// Declared secret: every value below is `null`.
     pub secret: bool,
+    /// A new value of this list is confirmed by name when it is set (ADR 041).
+    pub confirm: bool,
+    /// Each value is `option=name`, with an option of `options`.
+    pub pairs: bool,
     /// The effective tenant-level value (what `GET /v1/settings` answers) and the level it comes from.
     pub value: J,
     pub source: SettingSource,
@@ -200,6 +204,8 @@ impl Kernel {
                 ty: d.ty.as_str(),
                 label: d.label.clone(),
                 secret: d.secret,
+                confirm: d.confirm,
+                pairs: d.pairs,
                 value,
                 source,
                 default: d.default.clone(),

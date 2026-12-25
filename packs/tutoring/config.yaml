@@ -26,6 +26,8 @@ values:
   people.create_family_roles: [manager]
   people.create_staff_roles: [manager]
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]
+  # An outside CRM gets names only, until the agency picks more (ADR 041).
+  crm.fields: [first_name, last_name]
   # Reporting (planning step 13): providers write a section each, beneficiaries are scored in each section.
   report.section_roles: [provider]
   # The terms of a new school year; each agency sets its own.

@@ -15,12 +15,14 @@ use serde_json::{Value as J, json};
 use crate::records::dry_run_of;
 use crate::{Problem, Shared, ctx};
 
-/// Body keys of a change: the version it was computed from, the values by key (`null` removes one), and why.
+/// Body keys of a change: the version it was computed from, the values by key (`null` removes one), why, and the values
+/// an admin confirmed by name for the keys that ask for it (ADR 041).
 const VERSION: &str = "version";
 const VALUES: &str = "values";
 const REASON: &str = "reason";
 /// The reader's language for the labels (`?locale=`, as `/v1/meta` takes it).
 const LOCALE: &str = "locale";
+const CONFIRMED: &str = "confirmed";
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/v1/settings", get(read).patch(change))
@@ -66,8 +68,8 @@ fn invalid(r: Reason) -> Problem {
     Problem(PortError::Invalid(r))
 }
 
-/// `{ "version": n, "values": { "<key>": <value or null> }, "reason": "<text>" }`, nothing else; the reason (optional)
-/// goes to the audit log.
+/// `{ "version": n, "values": { "<key>": <value or null> }, "reason": "<text>", "confirmed": { "<key>": ["<value>"] } }`,
+/// nothing else; the last two are optional, and the reason goes to the audit log.
 fn change_of(body: J) -> Result<SettingsChange, Problem> {
     let J::Object(mut m) = body else {
         return Err(invalid(
@@ -76,7 +78,7 @@ fn change_of(body: J) -> Result<SettingsChange, Problem> {
     };
     if let Some(k) = m
         .keys()
-        .find(|k| ![VERSION, VALUES, REASON].contains(&k.as_str()))
+        .find(|k| ![VERSION, VALUES, REASON, CONFIRMED].contains(&k.as_str()))
     {
         return Err(invalid(
             Reason::new("field.unknown").with("field", k.as_str()),
@@ -113,10 +115,16 @@ fn change_of(body: J) -> Result<SettingsChange, Problem> {
             ));
         }
     };
+    let confirmed = match m.remove(CONFIRMED) {
+        None | Some(J::Null) => BTreeMap::new(),
+        Some(v) => serde_json::from_value(v)
+            .map_err(|_| invalid(Reason::new("field.wrong_type").with("field", CONFIRMED)))?,
+    };
     Ok(SettingsChange {
         version,
         values,
         reason,
+        confirmed,
     })
 }
 

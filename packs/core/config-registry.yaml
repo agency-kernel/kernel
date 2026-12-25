@@ -1226,6 +1226,72 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.inbound.refused_per_minute_address
+  # People sent to an outside CRM (ADR 041). The choices of the lists are the pack's (`crm.yaml`).
+  - key: crm.sync
+    owner: adapter-crm
+    type: bool
+    default: false
+    scopes: [tenant]
+    consumers: [adapter-crm, kernel]
+    label: config.crm.sync
+  - key: crm.sync_at
+    owner: kernel
+    type: time_of_day
+    default: "02:00"
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.crm.sync_at
+  - key: crm.people
+    owner: kernel
+    type: text_list
+    default: []
+    pack_choices: true
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.crm.people
+  - key: crm.remove_when_off
+    owner: kernel
+    type: bool
+    default: false
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.crm.remove_when_off
+  - key: crm.fields
+    owner: adapter-crm
+    type: text_list
+    default: []
+    pack_choices: true
+    scopes: [pack, tenant]
+    consumers: [adapter-crm]
+    label: config.crm.fields
+  - key: crm.sensitive_fields
+    owner: adapter-crm
+    type: text_list
+    default: []
+    pack_choices: true
+    confirm: true
+    scopes: [tenant]
+    consumers: [adapter-crm]
+    label: config.crm.sensitive_fields
+  - key: crm.names
+    owner: adapter-crm
+    type: text_list
+    default: []
+    pack_choices: true
+    pairs: true
+    # The longest name, in bytes.
+    max: 100
+    scopes: [tenant]
+    consumers: [adapter-crm]
+    label: config.crm.names
+  - key: crm.simulator_key
+    owner: adapter-crm
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-crm]
+    label: config.crm.simulator_key
   - key: secrets.value_max_bytes
     owner: kernel
     type: int

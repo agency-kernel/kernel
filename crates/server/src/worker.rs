@@ -19,6 +19,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use kernel::crm::CrmSync;
 use kernel::{Dispatcher, Kernel, Stop};
 use kernel_api::{PortError, TenantId};
 
@@ -140,6 +141,7 @@ pub async fn run<R: Rounds>(
 pub struct Jobs {
     runner: AppRunner,
     dispatcher: Dispatcher,
+    crm: CrmSync<adapter_crm::Gate<Arc<Kernel>>>,
     stop: Stop,
     kernel: Arc<Kernel>,
     /// When the diagnostics were last purged (once an hour is enough: reports are kept by the hour).
@@ -157,9 +159,13 @@ fn purge_due(last: Option<Instant>, now: Instant) -> bool {
 impl Jobs {
     pub fn new(s: &AppState) -> Result<Self, PortError> {
         let stop = Stop::default();
+        let services: Vec<Box<dyn adapter_crm::Service>> =
+            vec![Box::new(adapter_crm::simulator::Simulator::default())];
+        let crm = adapter_crm::Gate::new(s.kernel.clone(), services);
         Ok(Self {
             runner: s.runner()?.with_stop(stop.clone()),
             dispatcher: s.dispatcher()?.with_stop(stop.clone()),
+            crm: CrmSync::new(s.kernel.clone(), crm).with_stop(stop.clone()),
             stop,
             kernel: s.kernel.clone(),
             purged: Mutex::default(),
@@ -201,6 +207,7 @@ impl Rounds for Jobs {
     async fn round(&self) -> Vec<String> {
         let mut out = failures("jobs", self.runner.run_all().await);
         out.extend(failures("outbox", self.dispatcher.dispatch_all().await));
+        out.extend(failures("crm", self.crm.run_all().await));
         out.extend(self.purge_diagnostics(Instant::now()).await);
         out
     }
@@ -213,7 +220,8 @@ impl Rounds for Jobs {
         let mut n = 0;
         let jobs = self.runner.release_held().await;
         let outbox = self.dispatcher.release_held().await;
-        for (what, rs) in [("jobs", jobs), ("outbox", outbox)] {
+        let crm = self.crm.release_held().await;
+        for (what, rs) in [("jobs", jobs), ("outbox", outbox), ("crm", crm)] {
             for (t, r) in rs {
                 match r {
                     Ok(k) => n += k,
@@ -227,7 +235,7 @@ impl Rounds for Jobs {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
     use std::time::Instant;
 
     use super::*;

@@ -20,6 +20,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-crm"
+version = "0.1.0"
+dependencies = [
+ "kernel-api",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-inbound"
 version = "0.1.0"
 dependencies = [
@@ -2790,6 +2799,7 @@ version = "0.1.0"
 dependencies = [
  "adapter-ai",
  "adapter-channels",
+ "adapter-crm",
  "adapter-inbound",
  "adapter-video",
  "axum",

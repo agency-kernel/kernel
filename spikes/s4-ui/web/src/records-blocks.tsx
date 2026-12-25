@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
-import { bindingArgs, bindingQuery, toHash, useBinding, useFormRules, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { isZoneField, withDeviceZone, decimalScale, decimalText, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
@@ -49,7 +49,8 @@ export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: stri
   useEffect(() => {
     if (t && ent) t.meta(ent).then(setM);
   }, [ent]);
-  return m;
+  // G-PCL-16: in a drawer, the values of the entity its opening list shows read as that list words them
+  return useWordedMeta(m, ent);
 }
 function queryEntity(ctx: RenderCtx, q: string): string | undefined {
   return ((ctx.api as any).queries ?? {})[q]?.entity;
@@ -1190,10 +1191,12 @@ export function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: R
   if (!params[node.drawer.open_on]) return null;
   const close = node.drawer.close;
   const closing = { href: toHash(close.route, scopeArgs(close.args, ctx)), label: ctx.s('region.close_drawer', 'Close') };
+  // G-PCL-16: the drawer's blocks word values as the list that opened it
+  const worded = <WordedBy wording={drawerWording(ctx, node.drawer.open_on)}>{body}</WordedBy>;
   // G-UIK-1: an inline panel where the page lays the region out (above a list), not a dialog over the page
-  if (node.drawer.presentation === 'inline') return <InlinePanel label={node.label} subtitle={node.drawer.subtitle} dismiss={closing} body={body} />;
+  if (node.drawer.presentation === 'inline') return <InlinePanel label={node.label} subtitle={node.drawer.subtitle} dismiss={closing} body={worded} />;
   // G-RESP-4: modal (scrim, focus kept inside, Escape closes, focus back to the opener)
-  return <ModalDrawer label={node.label} dismiss={closing} body={body} />;
+  return <ModalDrawer label={node.label} dismiss={closing} body={worded} />;
 }
 export type { DocNode };
 

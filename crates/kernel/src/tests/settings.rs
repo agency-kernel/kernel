@@ -72,6 +72,7 @@ async fn world() -> Option<World> {
 
 fn change(version: i64, values: &[(&str, Option<J>)]) -> SettingsChange {
     SettingsChange {
+        confirmed: Default::default(),
         version,
         values: values
             .iter()

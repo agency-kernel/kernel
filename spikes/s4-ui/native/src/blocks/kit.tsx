@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { actionOffered, celBool, evalArgs, formatHref, formatOf, formatValue, iconFor, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
-import { bindingArgs, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, useWordedMeta, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Icon, Link, Txt, useT } from '../registry.tsx';
 import { formatOptions, reasonText, unavailableText } from './records/logic.ts';
 
@@ -73,7 +73,8 @@ export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: stri
       on = false;
     };
   }, [ent]);
-  return m;
+  // G-PCL-16: in a drawer, the values of the entity its opening list shows read as that list words them
+  return useWordedMeta(m, ent);
 }
 
 /**

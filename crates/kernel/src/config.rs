@@ -41,6 +41,8 @@ pub(crate) struct ConfigSource {
     pub(crate) listed: BTreeMap<String, String>,
     /// The closed list of AI features (`packs/core/ai-features.yaml`, c-ai-port).
     pub(crate) ai_features: Vec<manifest::AiFeature>,
+    /// What the pack lets leave for a CRM (`crm.yaml`, ADR 041).
+    pub(crate) crm: manifest::CrmPeople,
 }
 
 /// Admin roles may publish policies and set tenant config.
@@ -267,7 +269,14 @@ impl Kernel {
             let change = std::collections::BTreeMap::from([(key.to_string(), Some(value.clone()))]);
             self.member_check(&s.tx, ctx.tenant, &change).await?;
             if self
-                .put_tenant_value(&s, ctx, key, Some(value), &Why::generated(&[key]))
+                .put_tenant_value(
+                    &s,
+                    ctx,
+                    key,
+                    Some(value),
+                    &Why::generated(&[key]),
+                    &Default::default(),
+                )
                 .await?
             {
                 self.bump_settings_version(&s.tx, ctx.tenant).await?;

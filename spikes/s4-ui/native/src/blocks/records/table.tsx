@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { activeFilters, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta } from '@s4/runtime';
+import { activeFilters, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -86,7 +86,8 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
     const icons = typeof c === 'string' ? undefined : c.icon_map;
     const v = columnValue(row, c);
     const main = <Formatted v={v} format={fmt} ctx={ctx} tones={tones} icons={icons} zone={zoneOf(p, row)} inLink={inLink} text={display(meta, f, v, fmt, ctx.locale, opts(row, tones))} />;
-    if (typeof c === 'string' || !c.secondary) return main;
+    // G-PCL-14: an empty second field draws no second line, never a dash under the value
+    if (typeof c === 'string' || !c.secondary || blankValue(row[c.secondary])) return main;
     return (
       <View style={{ gap: 2 }}>
         {main}

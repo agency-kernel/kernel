@@ -43,6 +43,8 @@ fn item_json(s: &Shared, x: &ExplainItem, locale: Option<&str>) -> J {
         "type": x.ty,
         "label": text(s, &x.label, locale),
         "secret": x.secret,
+        "confirm": x.confirm,
+        "pairs": x.pairs,
         "value": x.value,
         "source": x.source.as_str(),
         "default": x.default,

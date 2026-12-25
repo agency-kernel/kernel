@@ -51,6 +51,8 @@ pub struct Manifest {
     pub onboarding: OnboardingFile,
     /// Popups (`popups.yaml`, ADR 036).
     pub popups: crate::popups::PopupsFile,
+    /// What may leave for an outside CRM (`crm.yaml`, ADR 041).
+    pub crm: crate::CrmPeople,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -110,7 +110,10 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
     .unwrap_or_else(|e| panic!("kernel: {e}"));
     // The providers a tenant may connect (ADR 037), each declared by its adapter.
     let kernel = kernel
-        .with_providers(vec![adapter_ai::simulator::DECLARATION])
+        .with_providers(vec![
+            adapter_ai::simulator::DECLARATION,
+            adapter_crm::simulator::DECLARATION,
+        ])
         .unwrap_or_else(|e| panic!("kernel: {e}"));
     // Tenant secrets (ADR 034): sealed with the deployment's keys; unset, none is stored. Invalid keys stop start-up.
     let kernel = match std::env::var("AP_SECRETS_KEYS")

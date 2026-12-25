@@ -1,4 +1,6 @@
 //! Declared config keys (`registry.yaml`) and reason codes (`reasons.yaml`).
+use std::collections::BTreeSet;
+
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -118,6 +120,17 @@ pub struct KeyDecl {
     /// How values set at org units combine (`nearest` by default; `union` for list keys).
     #[serde(default)]
     pub inherit: Inherit,
+    /// A `text_list` whose every new value a tenant's admin confirms by name (ADR 041): set by the tenant only, empty
+    /// by default.
+    #[serde(default)]
+    pub confirm: bool,
+    /// The pack fills `allowed` (ADR 041): a pack that lists no choice leaves none, never any.
+    #[serde(default)]
+    pub pack_choices: bool,
+    /// A `text_list` of `choice=name` pairs: each `allowed` choice at most once, each name at most once and of at
+    /// most `max` bytes.
+    #[serde(default)]
+    pub pairs: bool,
     /// A `text` key whose value must be one of this `text_list` key's values while that list is set (an agency's
     /// default language among those it offers); checked at load and on every tenant write.
     #[serde(default)]
@@ -129,6 +142,31 @@ pub struct KeyDecl {
 }
 
 impl KeyDecl {
+    /// Any value of its type: no choices are declared and none are awaited from the pack.
+    fn open(&self) -> bool {
+        self.allowed.is_empty() && !self.pack_choices
+    }
+
+    /// Is `v` a list of `choice=name` pairs of this key?
+    fn accepts_pairs(&self, v: &Json) -> bool {
+        let (mut choices, mut names) = (BTreeSet::new(), BTreeSet::new());
+        v.as_array().is_some_and(|a| {
+            a.iter().all(|x| {
+                let pair = x.as_str().and_then(|s| s.split_once('='));
+                pair.is_some_and(|(choice, name)| {
+                    (self.open() || self.allowed.iter().any(|a| a == choice))
+                        && !name.is_empty()
+                        && self
+                            .max
+                            .is_some_and(|m| i64::try_from(name.len()).is_ok_and(|n| n <= m))
+                        && !name.contains(|c: char| c == '=' || c.is_control() || c.is_whitespace())
+                        && choices.insert(choice)
+                        && names.insert(name)
+                })
+            })
+        })
+    }
+
     /// `v` held to the ceiling `top` when the key declares one (both ints); a `flow_set` value joined with `top`
     /// (additive); otherwise `v`.
     pub fn capped(&self, v: Json, top: &Json) -> Json {
@@ -149,6 +187,9 @@ impl KeyDecl {
 
     /// Is `v` a valid value for this key?
     pub fn accepts(&self, v: &Json) -> bool {
+        if self.pairs {
+            return self.accepts_pairs(v);
+        }
         let typed = match self.ty {
             KeyType::Int => v.as_i64().is_some_and(|x| {
                 self.min.is_none_or(|lo| x >= lo) && self.max.is_none_or(|hi| x <= hi)
@@ -195,7 +236,7 @@ impl KeyDecl {
         // `allowed` holds a text value, or each value of a text list (a list of choices, G66).
         let allowed = |s: &str| self.allowed.iter().any(|a| a == s);
         typed
-            && (self.allowed.is_empty()
+            && (self.open()
                 || match self.ty {
                     KeyType::TextList => v
                         .as_array()

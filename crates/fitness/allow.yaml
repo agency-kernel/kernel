@@ -17,6 +17,7 @@ production_rust: &production_rust
     - crates/adapter-channels/src
     - crates/adapter-inbound/src
     - crates/adapter-ai/src
+    - crates/adapter-crm/src
     - crates/adapter-video/src
     - crates/server/src
   exclude:
@@ -157,6 +158,8 @@ allow:
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: audit_log.to_value, reason: "kernel internal audit log (ADR 029): a config value typed by its key's declared type (registry) and checked before the change it records, the secret marker, or a small object the kernel writes (a screen overlay's version)" }
   - { rule: H9, file: crates/kernel/src/platform/audit.rs, what: "pub from: Option<serde_json::Value>,", max: 2, reason: "the audit log's value before or after a change, written and read back: a config value typed by its key's declared type (registry) and checked before the change it records, the secret marker, or a small object the kernel writes (a screen overlay's version)" }
   - { rule: H9, file: crates/kernel/src/platform/audit.rs, what: "pub to: Option<serde_json::Value>,", max: 2, reason: "the audit log's value before or after a change, written and read back: a config value typed by its key's declared type (registry) and checked before the change it records, the secret marker, or a small object the kernel writes (a screen overlay's version)" }
+  - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: crm_people.reason, reason: "kernel internal (ADR 041): why the last try failed, a serialized kernel_api::Reason, as jobs.reason" }
+  - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: crm_people.sent_names, reason: "kernel internal (ADR 041): the CRM's names of the fields sent, a list of texts written and read by crates/kernel/src/crm.rs only" }
   # H11: bounds of arithmetic, not business limits.
   - { rule: H11, file: crates/kernel/src/lease.rs, what: ".clamp(0, 30)", reason: "overflow guard of the retry backoff exponent (2^30 s, far above any max); the delay itself is capped by the declared max" }
   - { rule: H11, file: crates/server/src/origin.rs, what: "const MIN_SECRET_BYTES: usize = 32", reason: "security floor of the origin secret (ADR 027), not a business limit: a deploy setting can only be longer, never configured shorter" }

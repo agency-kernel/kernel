@@ -1,0 +1,306 @@
+# Mutation checks of area `adapter-crm` (format and rules: tests/mutations.d/README.md): the CRM gate and the
+# confirmation of sensitive fields (part 1), the nightly round and the removals (part 2) (ADR 041, c-crm-sync). One entry per wall: nobody leaves while the sync is off
+# or the connection is unproven; only chosen fields leave; a stopped field is emptied; a sensitive field needs a
+# confirmation on every way in, and the trail names it; a key replaced meanwhile is not used; no value in a log.
+format: mutations/1
+mutations:
+
+  - id: crm-switched-on
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "        if self.ports.setting(ctx, SYNC).await?.as_bool() != Some(true) {"
+    replace: "        if self.ports.setting(ctx, SYNC).await?.as_bool().is_none() {"
+    run: cargo test -p server --all-features --test crm nobody_leaves_until_switched_on_connected_and_proven
+    fails_with: "A PERSON LEFT WITH THE SYNC OFF"
+    needs: [db]
+
+  - id: crm-connection-proven
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "        if !matches!(c.state, ConnectionState::On | ConnectionState::Failing) {"
+    replace: "        if c.state == ConnectionState::Off {"
+    run: cargo test -p server --all-features --test crm nobody_leaves_until_switched_on_connected_and_proven
+    fails_with: "A PERSON LEFT ON AN UNPROVEN CONNECTION"
+    needs: [db]
+
+  - id: crm-key-replaced
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "a.version != c.version || a.state"
+    replace: "a.state"
+    run: cargo test -p adapter-crm a_key_replaced_during_a_call_is_not_used
+    fails_with: "A PERSON LEFT WITH A KEY NOBODY TESTED"
+
+  - id: crm-chosen-fields
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "Some((chosen.get(f)?.clone(), v.clone()))"
+    replace: "Some((chosen.get(f).unwrap_or(f).clone(), v.clone()))"
+    run: cargo test -p server --all-features --test crm two_agencies_send_their_own_fields_to_their_own_crm
+    fails_with: "A FIELD NOBODY CHOSE LEFT"
+    needs: [db]
+
+  - id: crm-own-account
+    rule: ADR 041
+    file: crates/adapter-crm/src/simulator.rs
+    search: "            .entry(account.key.expose().to_string())"
+    replace: "            .entry(account.key.expose()[..0].to_string() + \"key-a\")"
+    run: cargo test -p server --all-features --test crm two_agencies_send_their_own_fields_to_their_own_crm
+    fails_with: "ONE AGENCY'S PERSON WENT TO ANOTHER'S CRM"
+    needs: [db]
+
+  - id: crm-empties
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "            .noted\n            .iter()"
+    replace: "            .noted\n            .iter()\n            .take(0)"
+    run: cargo test -p server --all-features --test crm a_field_no_longer_sent_is_emptied
+    fails_with: "A FIELD NO LONGER SENT STAYED IN THE CRM"
+    needs: [db]
+
+  - id: crm-empties-the-last
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "sent.is_empty() && person.noted.is_empty()"
+    replace: "sent.is_empty()"
+    run: cargo test -p server --all-features --test crm the_last_field_unticked_is_emptied_too
+    fails_with: "THE LAST FIELD UNTICKED STAYED IN THE CRM"
+    needs: [db]
+
+  - id: crm-confirm-empty-default
+    rule: ADR 041
+    file: crates/manifest/src/validate.rs
+    search: "if k.confirm && !(empty && k.scopes == [Scope::Tenant]) {"
+    replace: "if k.confirm && k.scopes != [Scope::Tenant] {"
+    run: cargo test -p manifest a_confirmed_key_starts_empty
+    fails_with: "A DEFAULT HELD A VALUE NOBODY CONFIRMED"
+
+  - id: crm-plain-values
+    rule: ADR 041
+    file: crates/manifest/src/crm.rs
+    search: "            FieldType::Json => !field.rules.options.is_empty(),"
+    replace: "            FieldType::Json => true,"
+    run: cargo test -p manifest only_plain_values_may_leave
+    fails_with: "FREE JSON MAY LEAVE"
+
+  - id: crm-no-file
+    rule: ADR 041
+    file: crates/manifest/src/crm.rs
+    search: "FieldType::Uuid | FieldType::File => false"
+    replace: "FieldType::Uuid => false"
+    run: cargo test -p manifest only_plain_values_may_leave
+    fails_with: "A FILE MAY LEAVE"
+
+  - id: crm-kind-required
+    rule: ADR 041
+    file: crates/manifest/src/crm.rs
+    search: "d.name == *name && d.nullable"
+    replace: "d.name == *name && d.nullable && d.rules.options.is_empty()"
+    run: cargo test -p manifest a_person_in_the_crm_list_always_has_a_kind
+    fails_with: "A PERSON WITHOUT A KIND MAY LEAVE"
+
+  - id: crm-same-name
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "            if !used.insert(name.to_lowercase()) && !chosen.contains_key(&field) {"
+    replace: "            if !used.insert(name.to_lowercase()) && name.is_empty() {"
+    run: cargo test -p server --all-features --test crm a_field_no_longer_sent_is_emptied
+    fails_with: "TWO FIELDS WENT UNDER ONE NAME"
+    needs: [db]
+
+  - id: crm-confirm-every-writer
+    rule: ADR 041
+    file: crates/kernel/src/settings.rs
+    search: "        if !missing.is_empty() {"
+    replace: "        if missing.len() > 9 {"
+    run: cargo test -p server --all-features --test crm a_sensitive_field_is_confirmed_by_name_and_the_trail_says_who
+    fails_with: "A SENSITIVE FIELD WAS SET WITHOUT A CONFIRMATION"
+    needs: [db]
+
+  - id: crm-confirm-publish
+    rule: ADR 041
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "self.put_tenant_value(s, ctx, k, v.clone(), &why, &Confirmed::new())"
+    replace: "self.put_tenant_value(s, ctx, k, v.clone(), &why, &Confirmed::from([(k.clone(), vec![\"birth_date\".to_string()])]))"
+    run: cargo test -p server --all-features --test crm no_other_way_adds_a_sensitive_field
+    fails_with: "A PUBLISH ADDED A SENSITIVE FIELD"
+    needs: [db]
+
+  - id: crm-confirm-create
+    rule: ADR 041
+    file: crates/kernel/src/platform/create.rs
+    search: "            let said = Confirmed::new();"
+    replace: "            let said = Confirmed::from([(\"crm.sensitive_fields\".to_string(), vec![\"birth_date\".to_string()])]);"
+    run: cargo test -p kernel --lib an_operator_confirms_no_sensitive_field_for_the_agency
+    fails_with: "AN OPERATOR CONFIRMED A SENSITIVE FIELD"
+    needs: [db]
+
+  - id: crm-confirm-trail
+    rule: ADR 041
+    file: crates/kernel/src/settings.rs
+    search: "        if !added.is_empty() {"
+    replace: "        if added.len() > 9 {"
+    run: cargo test -p server --all-features --test crm a_sensitive_field_is_confirmed_by_name_and_the_trail_says_who
+    fails_with: "THE TRAIL DOES NOT SAY WHO CONFIRMED WHAT"
+    needs: [db]
+
+  - id: crm-sensitive-choice
+    rule: ADR 041
+    file: crates/manifest/src/crm.rs
+    search: "k.allowed = of(&|x| !x.sensitive)"
+    replace: "k.allowed = of(&|_| true)"
+    run: cargo test -p manifest the_crm_list_is_closed_and_says_what_is_sensitive
+    fails_with: "crm.fields TOOK birth_date"
+
+  - id: crm-no-list-no-choice
+    rule: ADR 041
+    file: crates/manifest/src/model/config.rs
+    search: "self.allowed.is_empty() && !self.pack_choices"
+    replace: "self.allowed.is_empty()"
+    run: cargo test -p manifest --test external_packs the_fixture_pack_loads_next_to_the_built_in_packs
+    fails_with: "A PACK WITH NO LIST LET ANY FIELD LEAVE"
+
+  - id: crm-debug-redacted
+    rule: ADR 041
+    file: crates/kernel-api/src/crm.rs
+    search: "self.key, self.fields.len())"
+    replace: "self.key, format!(\"{:?}\", self.fields))"
+    run: cargo test -p server --all-features --test crm a_failure_is_a_code_and_marks_the_connection_only_when_it_is_to_blame
+    fails_with: "A PERSON'S VALUES CAN REACH A LOG"
+    needs: [db]
+
+  - id: crm-left-is-removed
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: '|| is_one_of(&list.left.field, &list.left.values)'
+    replace: '|| is_one_of(&list.left.field, &[])'
+    run: cargo test -p server --all-features --test crm_sync each_night_the_chosen_people_are_sent_once_and_the_ones_who_left_are_removed
+    fails_with: "A PERSON WHO LEFT STAYED IN THE CRM"
+    needs: [db]
+
+  - id: crm-kind-is-removed
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'if !is_one_of(&list.kind, &kinds) ||'
+    replace: 'if kinds.is_empty() ||'
+    run: cargo test -p server --all-features --test crm_sync each_night_the_chosen_people_are_sent_once_and_the_ones_who_left_are_removed
+    fails_with: "A KIND NO LONGER CHOSEN STAYED IN THE CRM"
+    needs: [db]
+
+  - id: crm-only-chosen-people
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'p.{kind} = ANY($3)'
+    replace: '(p.{kind} = ANY($3) OR true)'
+    run: cargo test -p server --all-features --test crm_sync each_night_the_chosen_people_are_sent_once_and_the_ones_who_left_are_removed
+    fails_with: "SOMEONE NOT CHOSEN GOT A ROW"
+    needs: [db]
+
+  - id: crm-key-names-no-one
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'SELECT p.tenant_id, gen_random_uuid(), p.id'
+    replace: 'SELECT p.tenant_id, p.id, p.id'
+    run: cargo test -p server --all-features --test crm_sync each_night_the_chosen_people_are_sent_once_and_the_ones_who_left_are_removed
+    fails_with: "THE CRM GOT THE RECORD'S ID"
+    needs: [db]
+
+  - id: crm-unchanged-not-sent
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'if h.hash.as_deref() == Some(hash.as_str()) {'
+    replace: 'if h.hash.as_deref() == Some("") {'
+    run: cargo test -p server --all-features --test crm_sync each_night_the_chosen_people_are_sent_once_and_the_ones_who_left_are_removed
+    fails_with: "A PERSON WHO DID NOT CHANGE WAS SENT AGAIN"
+    needs: [db]
+
+  - id: crm-removal-kept
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'AND state <> ''sending'' RETURNING id'
+    replace: 'AND state = ''sent'' RETURNING id'
+    run: cargo test -p server --all-features --test crm_sync a_removal_waits_for_the_crm_through_a_lost_connection_and_a_switched_off_sync
+    fails_with: "A REMOVAL WAS LOST"
+    needs: [db]
+
+  - id: crm-off-keeps-people
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'Ok(if self.on_in(tx, tenant, REMOVE_WHEN_OFF).await? {'
+    replace: 'Ok(if self.on_in(tx, tenant, REMOVE_WHEN_OFF).await? || !kinds.is_empty() {'
+    run: cargo test -p server --all-features --test crm_sync a_removal_waits_for_the_crm_through_a_lost_connection_and_a_switched_off_sync
+    fails_with: "SWITCHING OFF REMOVED PEOPLE NOBODY ASKED TO REMOVE"
+    needs: [db]
+
+  - id: crm-off-still-removes
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'if !on && known.is_empty() {'
+    replace: 'if !on && known.len() < 9 {'
+    run: cargo test -p server --all-features --test crm_sync someone_who_leaves_while_the_sync_is_off_is_still_removed
+    fails_with: "A PERSON WHO LEFT WITH THE SYNC OFF STAYED IN THE CRM"
+    needs: [db]
+
+  - id: crm-lost-answer
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'h.names.union(&plan.names).cloned().collect()'
+    replace: 'h.names.union(&h.names).cloned().collect()'
+    run: cargo test -p server --all-features --test crm_sync a_lost_answer_leaves_no_field_behind
+    fails_with: "A FIELD SENT WITHOUT AN ANSWER STAYED IN THE CRM"
+    needs: [db]
+
+  - id: crm-new-account
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: 'c.provider, c.version)'
+    replace: 'c.provider, 0)'
+    run: cargo test -p server --all-features --test crm_sync another_account_or_mapping_sends_everyone_again
+    fails_with: "THE NEW ACCOUNT STAYED EMPTY"
+    needs: [db]
+
+  - id: crm-agency-hour
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'if local.time() < at {'
+    replace: 'if now.time() < at {'
+    run: cargo test -p server --all-features --test crm_sync the_round_is_at_the_agencys_hour_in_its_time_zone
+    fails_with: "THE ROUND CAME TOO EARLY"
+    needs: [db]
+
+  - id: crm-emptied-is-removed
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: 'if !h.names.is_empty() || h.hash.is_some() {'
+    replace: 'if !h.names.is_empty() {'
+    run: cargo test -p server --all-features --test crm_sync with_no_field_left_everyone_is_emptied_and_can_still_be_removed
+    fails_with: "AN EMPTIED PERSON WAS NEVER REMOVED"
+    needs: [db]
+
+  - id: crm-round-empties-the-last
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: '            noted: names,'
+    replace: '            noted: plan.names.clone(),'
+    run: cargo test -p server --all-features --test crm_sync with_no_field_left_everyone_is_emptied_and_can_still_be_removed
+    fails_with: "THE ROUND LEFT THE LAST FIELD IN THE CRM"
+    needs: [db]
+
+  - id: crm-emptied-then-changed
+    rule: ADR 041
+    file: crates/kernel/src/crm.rs
+    search: "        if names.is_empty() && h.hash.is_some() {"
+    replace: "        if names.len() > 99 && h.hash.is_some() {"
+    run: cargo test -p server --all-features --test crm_sync with_no_field_left_everyone_is_emptied_and_can_still_be_removed
+    fails_with: "A PERSON WHO CHANGED ONCE EMPTIED STAYED IN THE CRM"
+    needs: [db]
+
+  # A name chosen while a person is on the way is not sent: nobody noted it, so nobody could remove it.
+  - id: crm-only-noted-names
+    rule: ADR 041
+    file: crates/adapter-crm/src/lib.rs
+    search: "        if !names.is_subset(&person.noted) {"
+    replace: "        if names.len() > 99 {"
+    run: cargo test -p server --all-features --test crm_sync a_field_chosen_during_a_call_is_not_sent_before_it_is_noted
+    fails_with: "A PERSON SENT WITHOUT A NOTE STAYED IN THE CRM"
+    needs: [db]

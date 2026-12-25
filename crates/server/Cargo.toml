@@ -21,6 +21,7 @@ mod-reports.workspace = true
 adapter-channels.workspace = true
 adapter-inbound.workspace = true
 adapter-ai.workspace = true
+adapter-crm.workspace = true
 adapter-video.workspace = true
 testkit = { workspace = true, optional = true }
 axum.workspace = true

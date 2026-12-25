@@ -3,8 +3,8 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { bothTimes, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
-import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { blankValue, bothTimes, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { bindingResult, drawerWording, toHash, useBinding, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
 import { NativeWidgetCard } from '../../web/src/blocks/widget-card/native.tsx';
@@ -264,7 +264,8 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
           {ctx.s('region.close_drawer', 'Close')}
         </Link>
       </View>
-      {body}
+      {/* G-PCL-16: the drawer's blocks word values as the list that opened it */}
+      <WordedBy wording={drawerWording(ctx, node.drawer.open_on)}>{body}</WordedBy>
     </ScrollView>
   );
   const frame = drawerFrame(Platform.OS);
@@ -388,7 +389,7 @@ function CellView({ row, col, ctx, main }: { row: Row; col: any; ctx: RenderCtx;
         <Icon name={col.icon} />
         {value}
       </View>
-      {col.secondary ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{formatValue(getPath(row, col.secondary), undefined, ctx.locale, fmtOpts(ctx))}</Txt> : null}
+      {col.secondary && !blankValue(getPath(row, col.secondary)) ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{formatValue(getPath(row, col.secondary), undefined, ctx.locale, fmtOpts(ctx))}</Txt> : null}
     </View>
   );
 }
