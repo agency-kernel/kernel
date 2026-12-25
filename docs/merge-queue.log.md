@@ -724,3 +724,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 07:52 | `approved/kconn/roles-flake/6d6b2004d90d` | 1 | landed | in a batch of 8; main is now b2f338e48bef; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51746288122 |
 | 2026-12-25 07:53 | `approved/boui/console-support-access/6d360325cdae` | 1 | conflict | boui/console-support-access does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51746288122 |
 | 2026-12-25 08:20 | `approved/kses/meeting-booking/9ffea3d82af4` | 1 | landed | main is now 6be8cee38d3b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51747771437 |
+| 2026-12-25 08:45 | `approved/kresp/k-list-drawer-polish/11301fa1b4d0` | 1 | landed | in a batch of 2; main is now 5b891a2a76a5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51754234792 |
