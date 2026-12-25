@@ -287,6 +287,7 @@ reason.individual.postal_code_invalid: "The postal code does not have the expect
 reason.individual.exit_comment_missing: "Add a comment that explains this reason for leaving"
 reason.individual.situation_of_tutor_only: "Only a tutor has a professional situation and an employer"
 reason.individual.specialty_of_learner_only: "Only a learner has specialties"
+reason.individual.offer_of_tutor_only: "Only a tutor says how many pupils they want and in which programmes"
 reason.individual.department_missing: "A person in this role needs a department"
 reason.individual.manager_not_staff: "A person is followed by a member of staff other than themself"
 reason.individual.actor_not_member: "The user linked to a person must hold a membership at their site"

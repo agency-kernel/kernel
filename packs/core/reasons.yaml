@@ -211,6 +211,7 @@ reasons:
   - { code: individual.exit_comment_missing, status: 422 }
   - { code: individual.situation_of_tutor_only, status: 422 }
   - { code: individual.specialty_of_learner_only, status: 422 }
+  - { code: individual.offer_of_tutor_only, status: 422 }
   - { code: individual.department_missing, status: 422 }
   - { code: individual.kind_locked_while_linked, status: 409 }
   - { code: individual.manager_not_staff, status: 422 }

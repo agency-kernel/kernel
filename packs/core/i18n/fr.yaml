@@ -287,6 +287,7 @@ reason.individual.postal_code_invalid: "Le code postal n'a pas le nombre de chif
 reason.individual.exit_comment_missing: "Ajoutez un commentaire qui explique ce motif de départ"
 reason.individual.situation_of_tutor_only: "Seul un tuteur a une situation professionnelle et un employeur"
 reason.individual.specialty_of_learner_only: "Seul un élève a des spécialités"
+reason.individual.offer_of_tutor_only: "Seul un tuteur indique combien d'élèves il souhaite et dans quels programmes"
 reason.individual.department_missing: "Une personne dans ce rôle doit avoir un département"
 reason.individual.manager_not_staff: "Une personne est suivie par un membre de l'équipe autre qu'elle-même"
 reason.individual.actor_not_member: "L'utilisateur lié à une personne doit avoir un rattachement à son site"
