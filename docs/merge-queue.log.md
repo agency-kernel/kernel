@@ -733,3 +733,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 09:09 | `approved/kresp/k-filter-panel-ranges-r2/3b2272818383` | 1 | landed | in a batch of 5; main is now 0ddb40e64073; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
 | 2026-12-25 09:09 | `approved/kmsg/failed-messages/4265f2fda508` | 1 | landed | in a batch of 5; main is now 0ddb40e64073; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
 | 2026-12-25 09:09 | `approved/boui/console-settings-maps/1edfa8380ce4` | 1 | landed | in a batch of 5; main is now 0ddb40e64073; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
+| 2026-12-25 09:12 | `approved/kmsg/message-texts/b77f21c644eb` | 1 | conflict | kmsg/message-texts does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
