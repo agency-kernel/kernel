@@ -1,11 +1,12 @@
 //! Load checks of `onboarding.yaml` (ADR 032): every journey names a subject blueprint and its actor field, every
 //! step a nullable date field of the subject recorded once, locks only on earlier steps (so no cycle), an
 //! acceptance is the person's own, a form writes subject fields but never a step's date (so a form cannot complete a
-//! review or an acceptance for someone else), and the dossier status is total and type-checked.
+//! review or an acceptance for someone else), and the dossier status is total and type-checked. The hand-in checks
+//! name journeys of one subject, its fields with their types, a slot entity of the window shape and two int settings.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cel::{Env, Ty, check_bool, record_ty};
-use crate::model::{FieldType, JourneyDecl, Manifest, StepBy, StepKind};
+use crate::model::{FieldType, HandInDecl, JourneyDecl, KeyType, Manifest, StepBy, StepKind};
 
 /// The variables of a journey's `when`: the subject record.
 pub fn when_env(subject: &crate::model::Blueprint) -> Env {
@@ -51,6 +52,100 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
             return Err(format!("journey {} declared twice", j.id));
         }
         journey(m, j, &dates[j.subject.as_str()]).map_err(|e| format!("journey {}: {e}", j.id))?;
+    }
+    if let Some(h) = &m.onboarding.hand_in {
+        hand_in(m, h).map_err(|e| format!("the profile checks: {e}"))?;
+    }
+    Ok(())
+}
+
+/// The window shape of the hand-in's slot entity: each field and its type (`time_zone` and `weekday`, null meaning
+/// the tenant's zone and every day).
+const WINDOW_SHAPE: [(&str, FieldType); 7] = [
+    ("kind", FieldType::Text),
+    ("status", FieldType::Text),
+    ("weekday", FieldType::Text),
+    ("start_minute", FieldType::Int),
+    ("end_minute", FieldType::Int),
+    ("valid_until", FieldType::Date),
+    ("time_zone", FieldType::Text),
+];
+
+/// The hand-in checks name journeys of one subject that have a step it runs at (an acceptance or a review), the
+/// subject's fields with their types, a slot entity of the window shape, and two declared int settings.
+pub(crate) fn hand_in(m: &Manifest, h: &HandInDecl) -> Result<(), String> {
+    let mut subject = None;
+    for id in &h.journeys {
+        let j = m
+            .onboarding
+            .journey(id)
+            .ok_or_else(|| format!("journey {id} is not declared"))?;
+        if !j
+            .steps
+            .iter()
+            .any(|s| matches!(s.kind, StepKind::Accept | StepKind::Review))
+        {
+            return Err(format!(
+                "journey {id} has no acceptance or review to check at"
+            ));
+        }
+        if subject.is_some_and(|s: &str| s != j.subject) {
+            return Err("its journeys have more than one subject".into());
+        }
+        subject = Some(j.subject.as_str());
+    }
+    let subject = subject.ok_or("it names no journey")?;
+    let b = m
+        .blueprint(subject)
+        .ok_or_else(|| format!("{subject} is not an entity"))?;
+    let field = |b: &crate::model::Blueprint, name: &str, ty: FieldType| match b.field(name) {
+        Some(f) if f.ty == ty => Ok(()),
+        _ => Err(format!("{} has no {ty:?} field {name}", b.entity)),
+    };
+    field(b, &h.wanted, FieldType::Int)?;
+    field(b, &h.programmes, FieldType::Json)?;
+    field(b, &h.modes.field, FieldType::Json)?;
+    let modes = &b
+        .field(&h.modes.field)
+        .expect("checked above")
+        .rules
+        .options;
+    for v in [&h.modes.remote, &h.modes.in_person] {
+        if !modes.is_empty() && !modes.contains(v) {
+            return Err(format!(
+                "{v} is no option of {}.{}",
+                b.entity, h.modes.field
+            ));
+        }
+    }
+    if h.modes.remote == h.modes.in_person {
+        return Err(format!("both modes are {}", h.modes.remote));
+    }
+    let w = m
+        .blueprint(&h.slots.entity)
+        .ok_or_else(|| format!("{} is not an entity", h.slots.entity))?;
+    field(w, &h.slots.owner, FieldType::Uuid)?;
+    field(w, &h.slots.programme, FieldType::Uuid)?;
+    for (name, ty) in WINDOW_SHAPE {
+        field(w, name, ty)?;
+    }
+    if w.field("kind")
+        .is_some_and(|f| !f.rules.options.is_empty() && !f.rules.options.contains(&h.slots.offered))
+    {
+        return Err(format!(
+            "{} is no option of {}.kind",
+            h.slots.offered, w.entity
+        ));
+    }
+    match &w.lifecycle {
+        Some(l) if l.states.iter().any(|s| s.id == h.slots.current) => {}
+        _ => return Err(format!("{} is no state of {}", h.slots.current, w.entity)),
+    }
+    for key in h.in_person_hours.iter().flat_map(|x| [&x.start, &x.end]) {
+        match m.key(key) {
+            Some(k) if k.ty == KeyType::Int => {}
+            _ => return Err(format!("{key} is no declared int setting")),
+        }
     }
     Ok(())
 }

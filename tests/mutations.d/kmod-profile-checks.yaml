@@ -1,0 +1,51 @@
+# Mutation checks of area `kmod-profile-checks` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The profile checks at hand-in (#120, ADR 032, lessons kmod-profile-checks-*): the declaration is checked at load.
+  - id: profile-checks-load-window-shape
+    rule: kmod-profile-checks-load-1
+    file: crates/manifest/src/onboarding.rs
+    search: "field(w, name, ty)?;"
+    replace: "let _ = (name, ty);"
+    run: cargo test -p manifest onboarding_hand_in_checks_load
+    fails_with: "series has no Text field kind"
+
+  - id: profile-checks-load-offered-option
+    rule: kmod-profile-checks-load-1
+    file: crates/manifest/src/onboarding.rs
+    search: "!f.rules.options.contains(&h.slots.offered)"
+    replace: "false"
+    run: cargo test -p manifest onboarding_hand_in_checks_load
+    fails_with: "busy is no option of availability.kind"
+
+  - id: profile-checks-load-mode-option
+    rule: kmod-profile-checks-load-1
+    file: crates/manifest/src/onboarding.rs
+    search: "if !modes.is_empty() && !modes.contains(v) {"
+    replace: "if modes.is_empty() && !modes.contains(v) {"
+    run: cargo test -p manifest onboarding_hand_in_checks_load
+    fails_with: "remot is no option of individual.modes"
+
+  - id: profile-checks-load-step-to-check-at
+    rule: kmod-profile-checks-load-1
+    file: crates/manifest/src/onboarding.rs
+    search: ".any(|s| matches!(s.kind, StepKind::Accept | StepKind::Review))"
+    replace: ".any(|s| s.kind != StepKind::Accept || s.kind == StepKind::Accept)"
+    run: cargo test -p manifest onboarding_hand_in_checks_load
+    fails_with: "a journey with only its meeting"
+
+  - id: profile-checks-load-one-subject
+    rule: kmod-profile-checks-load-1
+    file: crates/manifest/src/onboarding.rs
+    search: "if subject.is_some_and(|s: &str| s != j.subject) {"
+    replace: "if subject.is_some_and(|s: &str| s.is_empty()) {"
+    run: cargo test -p manifest onboarding_hand_in_checks_load
+    fails_with: "two subjects"
+
+  - id: profile-checks-load-programme-uuid
+    rule: kmod-profile-checks-load-1
+    file: crates/manifest/src/onboarding.rs
+    search: "field(w, &h.slots.programme, FieldType::Uuid)?;"
+    replace: "let _ = &h.slots.programme;"
+    run: cargo test -p manifest onboarding_hand_in_checks_load
+    fails_with: "availability has no Uuid field note"

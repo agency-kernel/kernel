@@ -65,6 +65,19 @@ of the pack.
   command route, bulk command, import or replayed command takes it, from the person either. Refused: putting the
   date on the generic update with an edge list (any self edit could then set it out of order), and a module write
   as the system (the caller's Cedar would no longer decide).
+- **Profile checks at hand-in (#120).** A pack may declare `hand_in:` in onboarding.yaml: the journeys whose
+  acceptance (the person's hand-in) and review (the staff's approval) check rows across records before the step
+  is written, the subject's fields (pupils wanted, chosen programmes, teaching modes with their remote and
+  in-person values), the weekly-window entity (owner and programme fields, the kind value that means offered and
+  the current state) and, if in-person slots keep hours, two int settings for them. Both steps call one function: the distinct
+  weekly slots (weekday, start, end) the person offers must be at least the pupils wanted, and each slot lies in
+  one window of a chosen programme (remote; a chosen programme with no window sets no limit) or within the
+  in-person hours (in person); either is enough for both modes. The rows are read as the flow principal, through a
+  view-only pack policy: a person reads no programme's windows and a reviewer may not read every slot, so the
+  answer must not depend on who asks. The step itself is still the caller's own, and a refusal names a slot only
+  when the caller can read it. A slot counts from the day it is offered, even one whose `valid_from` is still ahead: the tutor offers it, and
+  only an ended slot (`valid_until` past) is no longer offered. Nothing is checked on a save or on a later edit of
+  a slot.
 
 ## Alternatives considered
 
