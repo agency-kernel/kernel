@@ -7,7 +7,7 @@ import { countText, interpolate, stateKey, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useTargetMeta } from './hooks.ts';
-import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 
 function presetLabel(ctx: RenderCtx, p: Preset): string {
   if (typeof p === 'string') return ctx.s(`filter.span.${p}`, p);
@@ -150,7 +150,7 @@ export function NativeFilterPanel({ node, ctx }: NodeProps) {
     if (s) setPanel(s);
   }, [current]);
   if (!targets.length || (ctx.api as any).kind !== 'records') return null;
-  const typeOf = (name: string) => wireType(meta?.fields.find((x) => x.name === name));
+  const typeOf = (name: string) => wireType(fieldOf(meta, name));
   // A typed day is applied once it is a whole day (or empty): a half-typed one would be no filter at all.
   const whole = (v: PanelValue) => [v.from, v.to].every((d) => !d || /^\d{4}-\d{2}-\d{2}$/.test(d));
   const emit = (next: PanelState) => {

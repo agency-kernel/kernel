@@ -57,11 +57,21 @@ export function opsOf(kind: FilterPanelKind, t: string, op?: string): string[] {
   return [FILTER_PANEL_OP[kind]];
 }
 
+/** A field the panel may filter on: a stored field, else a read-model column (a computed date, a count) with its own
+ * type (G-PCW-23). A column of no known type is no field: no widget can tell what it holds. */
+export function fieldOf(meta: EntityMeta | null | undefined, name: string): FieldMeta | undefined {
+  const fm = meta?.fields.find((x) => x.name === name);
+  if (fm) return fm;
+  const c = meta?.read_model?.find((x) => x.name === name);
+  if (!c || typeof c.type !== 'string' || !c.type) return undefined;
+  return { name: c.name, type: c.type, nullable: true, required: false, label: c.label ?? c.name, rules: {}, options: [] };
+}
+
 /** Whether a field's widget is shown: a known kind, a field the entity serves, every operator it emits served for
  * the field. */
 export function shown(f: PanelField, meta: EntityMeta | null): FieldMeta | null {
   if (!meta || !isKind(f.kind)) return null;
-  const fm = meta.fields.find((x) => x.name === f.field);
+  const fm = fieldOf(meta, f.field);
   const t = wireType(fm);
   if (!fm || !FITS[f.kind](t)) return null;
   const ops = meta.list?.operators?.[f.field];

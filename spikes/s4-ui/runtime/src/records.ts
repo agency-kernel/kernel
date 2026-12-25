@@ -56,7 +56,12 @@ export type EntityMeta = {
   /** The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), the same in
    *  every entity's meta. */
   times?: AgencyTimes;
+  /** Read-model columns served with each row and never written (labels, computed values, counts, ratios, ages);
+   *  `type` is the column's own, null when the server cannot tell it. */
+  read_model?: ReadColumn[];
 };
+/** A read-model column as the meta lists it. */
+export type ReadColumn = { name: string; kind: string; type?: string | null; label?: string | null; of?: string | null };
 /** The agency's time zone (`tenant.time_zone`) and its both-times switch (`tenant.show_both_times`). */
 export type AgencyTimes = { zone: string; both: boolean };
 

@@ -1,0 +1,40 @@
+# Mutation checks of K-RESP's k-filter-panel-computed (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-filter-panel-computed.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # A field the panel looks up among stored fields only: a computed date draws nothing.
+  - id: kresp-fp-computed-field-found
+    rule: kresp-k-filter-panel-computed-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (fm) return fm;\n  const c = meta?.read_model?.find((x) => x.name === name);\n"
+    replace: "  if (fm || meta) return fm;\n  const c = meta?.read_model?.find((x) => x.name === name);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-computed.test.ts
+    fails_with: "not ok 1 - G-PCW-23: A COMPUTED DATE IS A DATE FIELD OF THE PANEL"
+  # A column the server gives no type is drawn as text.
+  - id: kresp-fp-computed-untyped-skipped
+    rule: kresp-k-filter-panel-computed-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (!c || typeof c.type !== 'string' || !c.type) return undefined;\n"
+    replace: "  if (!c) return undefined;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-computed.test.ts
+    fails_with: "not ok 3 - G-PCW-23: no type, no served operator"
+  # The web panel builds its terms from stored fields only: a computed timestamp's range goes out as plain days.
+  - id: kresp-fp-computed-web-terms
+    rule: kresp-k-filter-panel-computed-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "wireType(fieldOf(meta, name))"
+    replace: "wireType(meta?.fields.find((x) => x.name === name))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "web: G-PCW-23 A COMPUTED TIMESTAMP"'
+    fails_with: "web: G-PCW-23 A COMPUTED TIMESTAMP SENDS LOCAL MIDNIGHTS"
+  # The same on native.
+  - id: kresp-fp-computed-native-terms
+    rule: kresp-k-filter-panel-computed-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "wireType(fieldOf(meta, name))"
+    replace: "wireType(meta?.fields.find((x) => x.name === name))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "native: G-PCW-23 A COMPUTED TIMESTAMP"'
+    fails_with: "native: G-PCW-23 A COMPUTED TIMESTAMP SENDS LOCAL MIDNIGHTS"

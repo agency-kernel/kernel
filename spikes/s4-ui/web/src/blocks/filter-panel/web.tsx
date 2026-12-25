@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useTargetMeta } from './hooks.ts';
-import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 import './styles.css';
 import { FilterSheet, useSheet } from '../filter-sheet/web.tsx';
 
@@ -185,7 +185,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     if (s) setPanel(s);
   }, [current]);
   if (!targets.length || (ctx.api as RecordsApi).kind !== 'records') return null;
-  const typeOf = (name: string) => wireType(meta?.fields.find((x) => x.name === name));
+  const typeOf = (name: string) => wireType(fieldOf(meta, name));
   const emit = (sent: PanelState) => {
     // typed words are kept as typed while a sheet is open; applied, they are trimmed, as the filter sent is
     const next: PanelState = Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, v.value === undefined ? v : { ...v, value: v.value.trim() }]));
