@@ -190,6 +190,13 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.roles.values())
         .map(String::as_str)
         .collect();
+    // Named by a blueprint's `unique_contacts`, read by the kernel's `contacts`.
+    let contact_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| b.unique_contacts.as_ref())
+        .map(|u| u.setting.as_str())
+        .collect();
     // Named by a record rule's `settings`, read by the kernel's `rule_settings`.
     let record_rule_keys: BTreeSet<&str> = m
         .blueprints
@@ -234,8 +241,10 @@ fn config_keys_are_declared_and_consumed() {
                 record_rule_keys.contains(k.key.as_str()) && src.contains("&r.settings");
             let via_readers =
                 reader_keys.contains(k.key.as_str()) && src.contains("[&r.roles, &r.lists]");
+            let via_contacts = contact_keys.contains(k.key.as_str()) && src.contains("&u.setting");
             assert!(
                 via_creators
+                    || via_contacts
                     || via_record_rule
                     || literal
                     || via_timer
@@ -303,6 +312,7 @@ fn reason_codes_are_declared_used_and_labelled() {
         from_blueprints.extend(b.rules.iter().map(|r| r.refused.as_str()));
         from_blueprints.extend(b.conflicts.iter().map(|c| c.refused.as_str()));
         from_blueprints.extend(b.shorten.iter().map(|sh| sh.refused.as_str()));
+        from_blueprints.extend(b.unique_contacts.iter().map(|u| u.refused.as_str()));
         // A partial unique index answers its own code when the database refuses a write (`TenantTx::write`).
         from_blueprints.extend(b.indexes.iter().filter_map(|i| i.refused.as_deref()));
     }

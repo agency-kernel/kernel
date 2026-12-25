@@ -823,6 +823,9 @@ pub struct Blueprint {
     /// Text fields stored short, as the tenant's settings say (`ShortenDecl`), on every create and update.
     #[serde(default)]
     pub shorten: Vec<ShortenDecl>,
+    /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
+    #[serde(default)]
+    pub unique_contacts: Option<UniqueContactsDecl>,
     /// Overlap rules (planning step 4): two live records that share a value in one of the `over` fields may not
     /// overlap in time. Checked by the kernel in the write's transaction for every writer.
     pub conflicts: Option<ConflictDecl>,

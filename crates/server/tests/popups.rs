@@ -375,7 +375,7 @@ async fn a_popup_tells_nothing_its_reader_may_not_read() {
         w.ok(
             "/v1/records/individual",
             json!({ "site_id": w.site, "first_name": name, "last_name": "Tutor", "kind": "tutor", "actor_id": who,
-                "email": "t@example.test", "notes": "private" }),
+                "email": format!("{}@example.test", name.to_lowercase()), "notes": "private" }),
         )
         .await;
     }

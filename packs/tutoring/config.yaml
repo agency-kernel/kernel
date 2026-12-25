@@ -27,6 +27,7 @@ values:
   people.create_staff_roles: [manager]
   # Who reads special-needs answers, and the modes whose lists show them (owner, 23 Dec 2026). A role listed reads
   # them only for the people it reads itself.
+  person.unique_contacts: [email, phone]
   health.readers: ["in_person:manager", "in_person:coordinator", "remote:manager", "remote:remote_coordinator", "remote:parent"]
   health.list_badge: [in_person]
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]

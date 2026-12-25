@@ -1010,6 +1010,8 @@ CREATE TABLE IF NOT EXISTS individuals (
   establishment_department text,
   curriculum_id uuid,
   wish_site_ids jsonb,
+  pupils_wanted int8 CHECK (pupils_wanted BETWEEN 1 AND 100),
+  programme_ids jsonb,
   second_contact_name text,
   second_contact_link text,
   second_contact_email text,

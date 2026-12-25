@@ -279,6 +279,20 @@ pub struct PersonStatusDecl {
     pub roles: Vec<(String, Vec<String>)>,
 }
 
+/// `unique_contacts` (see `manifest::UniqueContactsDecl`), with catalog names: a row of `links` says that the person
+/// `by` is the guardian of the people in `list`, each named by this table's `on`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UniqueContacts {
+    pub fields: Vec<(&'static str, manifest::ContactKind)>,
+    pub setting: String,
+    pub on: &'static str,
+    pub links: &'static str,
+    pub by: &'static str,
+    pub list: &'static str,
+    pub r#where: Vec<(&'static str, String)>,
+    pub refused: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
     pub name: &'static str,
@@ -317,6 +331,8 @@ pub struct Table {
     pub record_rules: Vec<RecordRule>,
     /// Text fields stored short (blueprint `shorten`), on the row of every create and update.
     pub shorten: Vec<Shorten>,
+    /// Contacts kept to one person each (blueprint `unique_contacts`, kernel `contacts`).
+    pub unique_contacts: Option<UniqueContacts>,
     /// Records whose record rules read this table through a relation: when a row here is written, their rules are
     /// checked again in the same transaction (a cross-record rule holds whichever side is written).
     pub rule_dependents: Vec<RuleDependent>,
@@ -748,6 +764,7 @@ fn internal(
         cascades: vec![],
         locks: vec![],
         shorten: vec![],
+        unique_contacts: None,
         form: Default::default(),
         record_rules: vec![],
         rule_dependents: vec![],
@@ -1791,6 +1808,22 @@ impl Catalog {
                         refused: x.refused.clone(),
                     })
                     .collect(),
+                // Links of no table name an empty one: the kernel then finds no such table and refuses.
+                unique_contacts: b.unique_contacts.as_ref().map(|u| UniqueContacts {
+                    fields: u.fields.iter().map(|(f, k)| (intern(f), *k)).collect(),
+                    setting: u.setting.clone(),
+                    on: intern(&u.shared_by.on),
+                    links: table_of(&u.shared_by.entity).unwrap_or_default(),
+                    by: intern(&u.shared_by.by),
+                    list: intern(&u.shared_by.list),
+                    r#where: u
+                        .shared_by
+                        .r#where
+                        .iter()
+                        .map(|(f, v)| (intern(f), v.clone()))
+                        .collect(),
+                    refused: u.refused.clone(),
+                }),
                 form: crate::form_rules::Form::of(b),
                 record_rules: b
                     .rules

@@ -1977,6 +1977,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.postal_code_digits
+  # The contacts one person holds alone (blueprint `unique_contacts`, kernel `contacts`). An empty list: none.
+  - key: person.unique_contacts
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [email, phone]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.unique_contacts
   - key: person.department_roles
     owner: kernel
     type: text_list

@@ -146,6 +146,7 @@ registry.help.person.teaching_min_age: "Un tuteur plus jeune est refusé quand l
 registry.help.person.engagement_past_start: "Si désactivé, une date de début avant aujourd'hui est refusée à l'enregistrement, à l'import aussi."
 registry.help.person.engagement_min_months: "Une fin convenue plus proche du début que ce nombre de mois est refusée à l'enregistrement. 0 : toute date après le début."
 registry.help.person.postal_code_digits: "Le code postal d'une personne doit avoir exactement ce nombre de chiffres à l'enregistrement. 0 : texte libre."
+registry.help.person.unique_contacts: "L'adresse e-mail ou le téléphone d'une autre personne est refusé à l'enregistrement, si vous pouvez voir qui l'utilise. Un parent et ses enfants peuvent partager. Vide : les doublons sont permis."
 registry.help.person.department_roles: "Une personne qui a un de ces rôles sur son site est refusée sans département à l'enregistrement. Vide : personne."
 registry.help.health.readers: "Les rôles qui lisent ces réponses, chacun seulement pour les personnes qu'il voit déjà. Une personne suivie des deux façons est lue par les deux listes ; sans mode renseigné, elle compte comme suivie à distance. Un rôle non listé pour une personne ne peut pas changer son mode pour un mode où il est listé : gardez au moins un rôle dans les deux listes."
 registry.help.health.list_badge: "Les modes dont les personnes affichent leurs besoins particuliers dans les listes, pour ceux qui peuvent les lire. Une personne suivie des deux façons ne les affiche que si les deux sont choisis."

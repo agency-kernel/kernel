@@ -6892,6 +6892,57 @@ fn readers_are_checked() {
     }
 }
 
+/// One contact, one person (`unique_contacts`): real fields, a setting that names them all and nothing else, a family
+/// that can be read, a declared refusal.
+#[test]
+fn unique_contacts_are_checked() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const REGISTRY: &str = "packs/core/config-registry.yaml";
+    for (file, from, to, needle) in [
+        (
+            PERSON,
+            "fields: { email: email, phone: phone }",
+            "fields: { email: email, kind: phone }",
+            "kind is not a free text field",
+        ),
+        (
+            PERSON,
+            "fields: { email: email, phone: phone }",
+            "fields: {}",
+            "at least one contact",
+        ),
+        (
+            PERSON,
+            "setting: person.unique_contacts",
+            "setting: person.surname_letters",
+            "no text_list key",
+        ),
+        (
+            REGISTRY,
+            "allowed: [email, phone]",
+            "allowed: [email, phone, fax]",
+            "does not allow exactly the fields",
+        ),
+        (
+            PERSON,
+            "by: actor_id, list: children, where: { role: parent } }\n  refused",
+            "by: role, list: children, where: { role: parent } }\n  refused",
+            "shared_by",
+        ),
+        (
+            PERSON,
+            "refused: individual.contact_taken",
+            "refused: individual.name_too_short",
+            "is not declared with 409",
+        ),
+    ] {
+        let e = tutoring_with(file, from, to)
+            .expect_err(&format!("UNIQUE CONTACTS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "UNIQUE CONTACTS: {e} lacks {needle}");
+    }
+}
+
 /// G73: a lookup shows the display of a record it finds by `by`, under the reader's view of that record. It may not
 /// find it by an internal field (which row matches would tell what it holds), nor show a timestamp (rendered in SQL,
 /// its text form would differ); `on` is a uuid field of the record and never internal (a uuid field added and made
