@@ -1,0 +1,66 @@
+format: mutations/1
+mutations:
+  # The export takes the columns its list shows (G-PCW-38), and a file never holds more than the list: the same masks
+  # and the same rows.
+  - id: export-computed-columns
+    rule: G-PCW-38
+    file: crates/server/src/records.rs
+    search: "        let read = || b.read_labels().find(|(n, _)| *n == name);"
+    replace: "        let read = || b.read_labels().find(|(n, _)| *n == name && name.is_empty());"
+    run: cargo test -p server --all-features --test records the_export_holds_what_the_reader_s_list_shows
+    fails_with: "A LIST COLUMN IS NOT EXPORTED"
+    needs: [db]
+
+  - id: export-headers-language
+    rule: G-PCW-38
+    file: crates/server/src/records.rs
+    search: "label_in(&s, &over, k, p.get(LOCALE).map(String::as_str))"
+    replace: "label_in(&s, &over, k, None)"
+    run: cargo test -p server --all-features --test records the_export_holds_what_the_reader_s_list_shows
+    fails_with: "THE HEADERS ARE NOT IN THE READER'S LANGUAGE"
+    needs: [db]
+
+  - id: export-labels-masked
+    rule: G-PCW-38
+    file: crates/kernel/src/browse.rs
+    search: "            let masks = self.label_masks(&s, ctx, t)?;\n            let can_create"
+    replace: "            let mut masks = self.label_masks(&s, ctx, t)?;\n            if b.export {\n                masks.iter_mut().for_each(|m| m.view = Residual::Always);\n            }\n            let can_create"
+    run: cargo test -p server --all-features --test records the_export_holds_what_the_reader_s_list_shows
+    fails_with: "THE FILE NAMES A HIDDEN GROUP"
+    needs: [db]
+
+  - id: export-counts-in-reach
+    rule: G-PCW-38
+    file: crates/kernel/src/browse.rs
+    search: "            let counts = self.read_counts(&s, ctx, t).await?;\n            // Lookups (G73)"
+    replace: "            let mut counts = self.read_counts(&s, ctx, t).await?;\n            if b.export {\n                counts.iter_mut().for_each(|c| c.view = Residual::Always);\n            }\n            // Lookups (G73)"
+    run: cargo test -p server --all-features --test records the_export_holds_what_the_reader_s_list_shows
+    fails_with: "THE FILE COUNTS A LEARNER OUT OF REACH"
+    needs: [db]
+
+  - id: export-agency-words
+    rule: G-PCW-38
+    file: crates/server/src/records.rs
+    search: "    let over = s.kernel.screen_labels(&c).await?;\n    let label = |k: &str| label_in(&s, &over, k, p.get"
+    replace: "    let over = kernel::ui_overlays::Texts::default();\n    let label = |k: &str| label_in(&s, &over, k, p.get"
+    run: cargo test -p server --all-features --test records an_export_speaks_the_agency_s_own_words
+    fails_with: "THE FILE LOST THE AGENCY'S OWN WORDS"
+    needs: [db]
+
+  - id: export-rows-in-reach
+    rule: G-PCW-38
+    file: crates/kernel/src/browse.rs
+    search: "            let view = self.summary_rows(&s, ctx, t, view)?;\n            let view = if b.self_only {"
+    replace: "            let view = self.summary_rows(&s, ctx, t, view)?;\n            let view = if b.export { Residual::Always } else if b.self_only {"
+    run: cargo test -p server --all-features --test records the_export_holds_what_the_reader_s_list_shows
+    fails_with: "THE FILE HOLDS A ROW OUT OF REACH"
+    needs: [db]
+
+  - id: export-asks-language
+    rule: G-PCW-38
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      if (opts.locale) p.set('locale', opts.locale);\n      if (fields?.length)"
+    replace: "      if (fields?.length)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/self-profile.test.ts
+    fails_with: "G-PCW-38: THE EXPORT ASKS FOR THE READER LANGUAGE"

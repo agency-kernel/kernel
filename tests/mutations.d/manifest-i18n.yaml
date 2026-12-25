@@ -39,8 +39,8 @@ mutations:
   - id: i18n-meta-reads-locale
     rule: i18n-1
     file: crates/server/src/records.rs
-    search: "            .label_in(k, locale)"
-    replace: "            .label_in(k, None)"
+    search: "    let label = |k: &str| label_in(&s, &over, k, locale);"
+    replace: "    let label = |k: &str| label_in(&s, &over, k, None);"
     run: cargo test -p server --all-features --test meta_locale
     fails_with: "the entity label in French"
     needs: [db]

@@ -42,6 +42,8 @@ test('G89 self=true reaches the server on list, count, export and one-record rea
   assert.deepEqual(await urls(list, (a) => a.query('people')), ['http://api.test/v1/records/individual?']);
   const exp = createRecordsApi(tenant, ['tutor'], 'http://api.test', 't').exportUrl('people', { self: 'true', offset: '20' });
   assert.equal(exp.url, 'http://api.test/v1/records/individual/export.csv?self=true', 'SELF PASSES THROUGH the export');
+  const fr = createRecordsApi(tenant, ['tutor'], 'http://api.test', 't', { locale: 'fr' }).exportUrl('people', {});
+  assert.equal(new URL(fr.url).searchParams.get('locale'), 'fr', 'G-PCW-38: THE EXPORT ASKS FOR THE READER LANGUAGE');
 });
 
 test('G89 a self-edit form is enabled on _can.self_update and sends only its fields, as a plain update', async () => {
