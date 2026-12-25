@@ -6129,6 +6129,26 @@ async fn a_session_and_a_series_carry_their_teaching_context() {
         .cloned()
         .unwrap_or_else(|| panic!("the session is listed: {listed}"));
     assert_eq!(row["programme_label"], json!("Programme A"), "{row}");
+    // Limited to the tutors, it has no name for the coordinator any more.
+    let limit = |roles: &str| {
+        let sql = format!("UPDATE programmes SET roles = {roles} WHERE id = '{prog}'");
+        let w = &w;
+        async move { w.db.exec(&sql).await }
+    };
+    limit("'[\"tutor\"]'").await;
+    let listed = w
+        .ok(
+            "GET",
+            "/v1/records/occurrence?f.kind=tutorial&limit=200",
+            None,
+        )
+        .await;
+    let text = listed.to_string();
+    assert!(
+        text.contains(&o["id"].to_string()) && !text.contains("Programme A"),
+        "a session names a programme its reader does not see: {text}"
+    );
+    limit("NULL").await;
     // A reference of another kind is refused, and nothing is stored.
     let mut bad = W::occ_body(
         w.site_a,

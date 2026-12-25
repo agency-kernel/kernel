@@ -1294,6 +1294,7 @@ CREATE TABLE IF NOT EXISTS programmes (
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   starts_on date,
   ends_on date,
+  roles jsonb CHECK (jsonb_typeof(roles) = 'array' AND roles <@ '["learner", "parent", "tutor", "referent", "remote_coordinator", "coordinator"]'::jsonb),
   status text NOT NULL,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
