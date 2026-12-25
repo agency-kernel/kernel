@@ -9556,7 +9556,9 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
     let lrn_cmd = format!(
         "  set_group:\n    label: command.learner.assign_group\n    from: [active]\n    to: active\n    by: [user]\n    module_only: true\n    fields: [group_id]\n{REACTIVATE}"
     );
-    let lrn_cases: [(Edits, &str); 2] = [
+    // An ordinary command's `set` writes the field too, with the pack author's value.
+    const ASSIGN: &str = "    by: [user]\n    fields: [group_id]\n";
+    let lrn_cases: [(Edits, &str); 3] = [
         (
             vec![
                 (LRN, INTERNAL, &lrn_su),
@@ -9572,6 +9574,23 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
         (
             vec![(LRN, INTERNAL, &lrn_su)],
             "self_update: module field group_id is not a field a module-only command sets",
+        ),
+        (
+            vec![
+                (LRN, INTERNAL, &lrn_su),
+                (LRN, REACTIVATE, &lrn_cmd),
+                (
+                    LRN,
+                    ASSIGN,
+                    "    by: [user]\n    set: { group_id: \"null\" }\n",
+                ),
+                (
+                    ROSTER,
+                    "learner.assign_group,",
+                    "learner.assign_group, learner.set_group,",
+                ),
+            ],
+            "self_update: module field group_id is also set by an ordinary command's `set`",
         ),
     ];
     for (edits, needle) in cases.into_iter().chain(lrn_cases) {

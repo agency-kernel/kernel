@@ -4392,14 +4392,21 @@ fn module_fields(f: &str, b: &Blueprint) -> Result<(), ManifestError> {
                 format!("self_update: module field {x} is also set through the edge"),
             ));
         }
-        // Nor does an ordinary command: the generic command route would set it past the module's checks.
-        if b.commands
-            .values()
-            .any(|c| !c.module_only && c.fields.contains(x))
-        {
+        // Nor does an ordinary command, from the caller's input or its own `set`: the generic command route would
+        // set it past the module's checks.
+        let ordinary = |by: fn(&CommandDecl, &String) -> bool| {
+            b.commands.values().any(|c| !c.module_only && by(c, x))
+        };
+        if ordinary(|c, x| c.fields.contains(x)) {
             return Err(err(
                 f,
                 format!("self_update: module field {x} is also set by an ordinary command"),
+            ));
+        }
+        if ordinary(|c, x| c.set.contains_key(x)) {
+            return Err(err(
+                f,
+                format!("self_update: module field {x} is also set by an ordinary command's `set`"),
             ));
         }
     }

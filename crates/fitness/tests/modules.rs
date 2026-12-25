@@ -158,8 +158,10 @@ fn h4_a_command_exception_is_reported() {
 }
 
 /// (method, path) → module of every module route, and the registry's routes with their entity.
-fn route_problems(ms: &BTreeMap<String, serde_yaml_ng::Value>) -> Vec<String> {
-    let reg = yaml(&root().join("crates/server/routes.yaml"));
+fn route_problems(
+    ms: &BTreeMap<String, serde_yaml_ng::Value>,
+    reg: &serde_yaml_ng::Value,
+) -> Vec<String> {
     let mut owner_of_entity = BTreeMap::new();
     let mut listed = BTreeMap::new();
     for (id, m) in ms {
@@ -186,8 +188,18 @@ fn route_problems(ms: &BTreeMap<String, serde_yaml_ng::Value>) -> Vec<String> {
         registry.insert(key.clone());
         // A route on a module's entity is that module's; a module that owns no entity of the route (one that reads
         // core records, ADR 032) names itself with `module:` in routes.yaml, so the claim is explicit on both sides.
+        // A `module:` on an entity that a module owns must name that owner: no module claims another's route.
         let named = Some(s("module")).filter(|m| !m.is_empty());
-        let want = named.as_ref().or(owner_of_entity.get(&s("entity")));
+        let owner = owner_of_entity.get(&s("entity"));
+        if let (Some(n), Some(o)) = (&named, owner)
+            && n != o
+        {
+            out.push(format!(
+                "{} {}: names module {n} on an entity of module {o}",
+                key.0, key.1
+            ));
+        }
+        let want = named.as_ref().or(owner);
         let have = listed.get(&key);
         if want != have {
             out.push(format!(
@@ -211,7 +223,7 @@ fn route_problems(ms: &BTreeMap<String, serde_yaml_ng::Value>) -> Vec<String> {
 fn module_routes_match_the_route_registry() {
     let ms = manifests();
     assert!(ms.len() >= 2, "module manifests were not read");
-    let p = route_problems(&ms);
+    let p = route_problems(&ms, &yaml(&root().join("crates/server/routes.yaml")));
     assert!(p.is_empty(), "{}", p.join("\n"));
 }
 
@@ -228,7 +240,7 @@ fn a_module_route_missing_or_extra_is_reported() {
         .expect("a module with routes");
     let dropped = routes.remove(0);
     routes.push(serde_yaml_ng::from_str("{ method: GET, path: /v1/nowhere }").unwrap());
-    let p = route_problems(&ms);
+    let p = route_problems(&ms, &yaml(&root().join("crates/server/routes.yaml")));
     let path = dropped["path"].as_str().unwrap();
     assert!(
         p.iter()
@@ -238,6 +250,68 @@ fn a_module_route_missing_or_extra_is_reported() {
     assert!(
         p.iter()
             .any(|x| x.contains("/v1/nowhere") && x.contains("not in routes.yaml")),
+        "{p:?}"
+    );
+}
+
+/// Review of kmod/onboarding-dossier-2 (#121): a route on an entity one module owns, claimed with `module:` by
+/// another module that lists it, is refused, though the listing then matches the claim.
+#[test]
+fn a_route_claimed_for_another_modules_entity_is_reported() {
+    let mut ms = manifests();
+    let mut reg = yaml(&root().join("crates/server/routes.yaml"));
+    let owned: BTreeMap<String, String> = ms
+        .iter()
+        .flat_map(|(id, m)| {
+            m["provides"]["entities"]
+                .as_sequence()
+                .into_iter()
+                .flatten()
+                .map(move |e| (e.as_str().unwrap_or_default().to_string(), id.clone()))
+        })
+        .collect();
+    let route = reg["routes"]
+        .as_sequence_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| owned.contains_key(r["entity"].as_str().unwrap_or_default()))
+        .expect("a route on a module's entity");
+    let owner = owned[route["entity"].as_str().unwrap()].clone();
+    let other = ms
+        .keys()
+        .find(|k| **k != owner)
+        .expect("another module")
+        .clone();
+    route["module"] = other.clone().into();
+    let (method, path) = (
+        route["method"].as_str().unwrap().to_string(),
+        route["path"].as_str().unwrap().to_string(),
+    );
+    // The other module lists it and the owner no longer does, so only the claim itself is wrong.
+    for (id, m) in ms.iter_mut() {
+        let rs = m["provides"]["routes"].as_sequence_mut();
+        if *id == owner {
+            if let Some(rs) = rs {
+                rs.retain(|r| {
+                    !(r["method"].as_str() == Some(&method) && r["path"].as_str() == Some(&path))
+                });
+            }
+        } else if *id == other {
+            let entry: serde_yaml_ng::Value =
+                serde_yaml_ng::from_str(&format!("{{ method: {method}, path: \"{path}\" }}"))
+                    .unwrap();
+            match rs {
+                Some(rs) => rs.push(entry),
+                None => m["provides"]["routes"] = serde_yaml_ng::Value::Sequence(vec![entry]),
+            }
+        }
+    }
+    let p = route_problems(&ms, &reg);
+    assert_eq!(
+        p,
+        [format!(
+            "{method} {path}: names module {other} on an entity of module {owner}"
+        )],
         "{p:?}"
     );
 }
