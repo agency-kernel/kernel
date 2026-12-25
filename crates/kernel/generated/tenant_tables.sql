@@ -908,6 +908,7 @@ DO $$ BEGIN
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS part_occurrence_party ON participations (tenant_id, occurrence_id, party_id);
 CREATE INDEX IF NOT EXISTS part_party ON participations (tenant_id, party_id);
+CREATE INDEX IF NOT EXISTS part_booked_by ON participations (tenant_id, booked_by);
 SELECT kernel_protect('participations');
 
 CREATE TABLE IF NOT EXISTS reports (
@@ -1917,6 +1918,7 @@ BEGIN
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS part_occurrence_party ON %I.participations (tenant_id, occurrence_id, party_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS part_party ON %I.participations (tenant_id, party_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS part_booked_by ON %I.participations (tenant_id, booked_by)', s);
   IF to_regclass(format('%I.reports', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.reports (LIKE public.reports INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.reports ADD PRIMARY KEY (tenant_id, id)', s);

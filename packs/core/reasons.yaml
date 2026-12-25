@@ -235,6 +235,10 @@ reasons:
   - { code: series.too_long, status: 409, params: [max] }
   - { code: booking.already_booked, status: 409 }
   - { code: booking.full, status: 409 }
+  - { code: booking.not_bookable, status: 409 }
+  - { code: booking.attendance_day, status: 409 }
+  - { code: booking.no_person_record, status: 409 }
+  - { code: booking.several_person_records, status: 409 }
   - { code: series.edit_past, status: 409, params: [earliest] }
   - { code: series.no_occurrence, status: 422 }
   - { code: series.frequency_unsupported, status: 422, params: [freq] }
