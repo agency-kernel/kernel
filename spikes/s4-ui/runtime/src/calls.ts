@@ -85,6 +85,7 @@ export function fixedForm(decl: DocCall, layout: string[] | undefined, values: V
   const all = { ...values, ...fixed };
   const isFixed = (n: string) => Object.hasOwn(fixed, n);
   const shown = shownInputs(decl, layout, all).filter((i) => !isFixed(i.name));
-  const sent = decl.input.filter((i) => isFixed(i.name));
+  // a value the page fixes is what a record holds (minutes, not a typed time): sent as such (rev8 #447)
+  const sent = decl.input.filter((i) => isFixed(i.name)).map((i) => ({ ...i, widget: undefined }));
   return { shown, body: { ...bodyOf(shown, all), ...bodyOf(sent, fixed) }, ready: complete(shown, all) && complete(sent, fixed) };
 }
