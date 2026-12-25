@@ -155,13 +155,17 @@ impl W {
     }
 
     /// The id of `who`'s (first) membership, as they read it themselves.
+    /// `who`'s own membership (a guardian also lists their children's).
     async fn membership_of(&self, who: &str) -> String {
-        let (st, j) = self
-            .call("GET", "/v1/records/membership?limit=1", who, None)
-            .await;
+        let (st, j) = self.call("GET", "/v1/records/membership", who, None).await;
         assert_eq!(st, StatusCode::OK, "{who}: {j}");
-        j["items"][0]["id"]
-            .as_str()
+        let me = self.id[who].to_string();
+        j["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|m| m["actor_id"] == J::String(me.clone()))
+            .and_then(|m| m["id"].as_str())
             .unwrap_or_else(|| panic!("{who} has no membership: {j}"))
             .to_string()
     }
@@ -217,7 +221,8 @@ fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
     out
 }
 
-/// Who reads which memberships: a member their own (role pills), a coordinator every membership of the sites they
+/// Who reads which memberships: a member their own (role pills), a guardian their children's too (f-guardian-child,
+/// which the record rule `individual.actor_not_member` reads), a coordinator every membership of the sites they
 /// manage, a manager staff and family memberships of the whole agency (a family's since the owner's decision of 4 Dec,
 /// G24) and no learner's, another agency none. A membership outside the caller's view reads like an unknown id.
 #[tokio::test]
@@ -228,7 +233,11 @@ async fn who_reads_which_memberships() {
         pairs(&[("tutor", "tutor")]),
         "the tutor lists memberships beyond their own"
     );
-    assert_eq!(w.listed("parent").await, pairs(&[("parent", "parent")]));
+    assert_eq!(
+        w.listed("parent").await,
+        pairs(&[("child", "learner"), ("parent", "parent")]),
+        "a parent lists their own membership and their children's (f-guardian-child)"
+    );
     assert_eq!(w.listed("child").await, pairs(&[("child", "learner")]));
     assert_eq!(
         w.listed("coord_a").await,
@@ -853,10 +862,11 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
             "{what}: {rows:?}"
         );
     }
-    // A parent sees the unit of their own parent membership (G41: their family's site by name), still no person.
+    // A parent sees the unit of their own parent membership and of their child's (G41: their family's site by name),
+    // still no person.
     let rows = labels("parent", "").await;
     assert!(
-        rows.len() == 1 && rows[0].1.0 == J::Null && rows[0].1.1.is_string(),
+        rows.len() == 2 && rows.iter().all(|r| r.1.0 == J::Null && r.1.1.is_string()),
         "a parent reads their own unit's name, no person: {rows:?}"
     );
     // Another agency lists its own membership only: no person of ours, its own unit's name.

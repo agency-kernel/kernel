@@ -828,6 +828,35 @@ pub(crate) fn person_status_counts(
     )))
 }
 
+/// The ids of the person's other rows of one kind (`access.person_status`): `by` is `person`, `kind` is `kind`, the id
+/// is not `except`.
+pub(crate) fn person_kind_others(
+    t: &Table,
+    tenant: TenantId,
+    person: Uuid,
+    kind: &str,
+    except: Uuid,
+) -> Result<Built, KernelError> {
+    let Some(ps) = &t.person_status else {
+        return Err(KernelError::Config(format!("{}: no person_status", t.name)));
+    };
+    let mut b = Binder::new(tenant);
+    let who = b.bind(Param::Uuid(person));
+    let k = b.bind(Param::Text(kind.to_string()));
+    let not = b.bind(Param::Uuid(except));
+    let w = where_clause(
+        t,
+        &mut b,
+        vec![
+            format!("{} = {who}", ps.by),
+            format!("{} = {k}", ps.kind),
+            format!("{} <> {not}", t.id_column),
+        ],
+        &Residual::Always,
+    )?;
+    Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
+}
+
 /// A list page with a typed filter inside the access residual (browse uses `select_list_with`).
 #[cfg(test)]
 pub(crate) fn select_filtered(

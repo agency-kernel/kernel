@@ -26,8 +26,8 @@ mutations:
   - id: field-mask-relation-key
     rule: S66
     file: crates/kernel/src/masks.rs
-    search: '                read.insert(r.on.to_string());'
-    replace: '                let _ = r;'
+    search: '            read.insert(r.on.to_string());'
+    replace: '            let _ = r;'
     run: cargo test -p kernel --lib masks::tests::a_relation_keyed_by_an_internal_field_is_an_internal_read
     fails_with: "a lock or rule through an internal key is not counted"
 

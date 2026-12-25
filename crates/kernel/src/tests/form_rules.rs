@@ -439,9 +439,8 @@ async fn a_create_answers_the_field_mask_before_the_form() {
         answer(&make("Secret").await),
         (
             409,
-            "field.hidden birth_date, field.hidden exit_reason, field.hidden exit_reason_id, \
-             field.hidden notes, field.hidden postal_code"
-                .into()
+            // The person rules of fields this create leaves empty (exit reason, postal code) read nothing.
+            "field.hidden birth_date, field.hidden notes".into()
         ),
         "FORM MASK ON CREATE: the form answered before the field mask"
     );
@@ -950,5 +949,50 @@ async fn a_commands_inputs_follow_its_form_rules() {
         run("Maths", &[("reason", "site_closed"), ("call", "z")]).await,
         no("form.field_hidden call"),
         "FORM INPUT REFUSE: a hidden input was taken"
+    );
+}
+
+/// A create checks the related reads of every record rule (each runs on a create), `on_set` or not: here a probe
+/// rule set off by `exit_reason`, which the create leaves empty, reads the internal `notes` of the people of the new
+/// row's site (a relation keyed on `site_id`, which the create gives). A tutor who may see the internal fields of the
+/// row they create but not those of the others is refused `field.hidden`, so no refusal tells what a note holds.
+#[tokio::test]
+async fn a_create_checks_the_related_reads_of_every_rule() {
+    let Some(w) = world().await else {
+        return;
+    };
+    const POLICIES: &str = "packs/tutoring/access/policies.cedar";
+    const AT: &str = "@id(\"self-profile-tutor\")";
+    let grant = format!(
+        "@id(\"test-tutor-creates\")\npermit (principal in Role::\"tutor\", action in [Action::\"create\", Action::\"view\"], resource is Individual)\nwhen {{ resource.tenant == principal.tenant }};\n@id(\"test-tutor-own-staff\")\npermit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is Individual)\nwhen {{ resource.tenant == principal.tenant && resource.kind == \"staff\" }};\n@id(\"test-tutor-sees-units\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n{AT}"
+    );
+    const PEOPLE: &str =
+        "relations:\n  site_people: { entity: individual, on: site_id, to: site_id, many: true }\n";
+    const PROBE: &str = "\nrules:\n  - { require: \"related.site_people.all(p, p.notes != 'secret')\", refused: individual.other_with_choice, on_set: [exit_reason] }\n";
+    let m = pack_with(&[
+        (PERSON, "relations:\n", PEOPLE),
+        (PERSON, "\nrules:\n", PROBE),
+        (POLICIES, AT, &grant),
+    ]);
+    let policies = crate::access::AccessEngine::from_manifest(m).expect("policies");
+    let k = w.db.kernel_under(w.dir.clone(), NOW, m, policies);
+    w.admin
+        .execute(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, notes) \
+             VALUES ($1, $2, $3, 'Ada', 'Example', 'learner', 'active', 'secret')",
+            &[&w.t.id.0, &Uuid::new_v4(), &w.t.org.sites[0][0]],
+        )
+        .await
+        .unwrap();
+    let r = rec(&[
+        ("site_id", Value::Uuid(w.t.org.sites[0][0])),
+        ("first_name", text("Bo")),
+        ("last_name", text("Staff")),
+        ("kind", text("staff")),
+    ]);
+    let (_, why) = answer(&k.create(&w.tutor, T, r).await);
+    assert!(
+        why.contains("field.hidden site_people.notes"),
+        "a create checks the related reads of a rule whose on_set it leaves empty: {why}"
     );
 }

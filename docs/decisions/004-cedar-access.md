@@ -265,6 +265,13 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     field in both views shows under either. For a reader who may read a row as a summary only (G41), these fields
     also show where the guardian mask does. `view_guardian` is an eighth kernel action, granted by a pack's guardian
     policies only, so the kernel's binding to the caller's own children holds whatever rows a policy grants it on.
+    Writes follow the reads (24 Dec 2026): a caller writes the internal fields of one view they read on that row, the
+    `self_view` ones as its own person or the `guardian_view` ones as a guardian of its person, and every other
+    internal field still needs `view_internal` (`field.hidden`). On a create that binding is to the row as written, so
+    a guardian writes these fields only on the record of a person already listed as their child.
+    A person's records of one kind close their access together (k-access-end), so a create that gives a person
+    another record of a kind they hold is kept only where the caller may `edit` every one they hold (409
+    `identity.kind_held` otherwise): a guardian who reads their child's record never reopens what staff closed.
   - *Names on a record's own people (amendment, 23 Dec 2026, f-messages-session).* A lookup's `shown_to` lists people
     its record names, by a uuid field holding a user id and the role they are named in: `{ field: f, role: r }` (the
     person in `f`, while they hold role `r`) or `{ guardians_of: f, role: r }` (whoever lists the person in `f` among
