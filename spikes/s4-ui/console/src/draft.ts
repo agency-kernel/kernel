@@ -24,7 +24,7 @@ export async function call(method: string, path: string, token: string | undefin
   const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await res.json().catch(() => null);
   if (res.ok && (j === null || typeof j !== 'object')) throw Object.assign(new Error('not JSON'), { status: 404 });
-  if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status, code: j?.code as string | undefined });
+  if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status, code: j?.code as string | undefined, params: j?.params as Record<string, unknown> | undefined });
   return j;
 }
 /** What failed, for `failed()` in pages/state.tsx: the status, and the server's reason when it gave one. */

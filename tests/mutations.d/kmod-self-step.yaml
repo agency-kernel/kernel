@@ -1,0 +1,51 @@
+# Mutation checks of area `kmod-self-step` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Load refusals (ADR 032, lesson kmod-onboarding-self-step-2): a module field is a module-only command's alone.
+  - id: self-step-module-field-in-no-command
+    rule: kmod-onboarding-self-step-2
+    file: crates/manifest/src/validate.rs
+    search: "        if !field || !by_module {\n"
+    replace: "        if !field {\n"
+    run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "does not mention self_update: module field phone is not a field a module-only command sets"
+
+  - id: self-step-module-field-on-the-edge
+    rule: kmod-onboarding-self-step-2
+    file: crates/manifest/src/validate.rs
+    search: "        if !off {\n"
+    replace: "        if false {\n"
+    run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "module field phone is also set through the edge loads"
+
+  - id: self-step-module-field-limits
+    rule: kmod-onboarding-self-step-2
+    file: crates/manifest/src/validate.rs
+    search: "        for x in su.fields.iter().chain(&su.module_fields) {\n"
+    replace: "        for x in su.fields.iter() {\n"
+    run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "actor_id is an access attribute's field loads"
+
+  - id: self-step-module-field-on-a-person-view
+    rule: kmod-onboarding-self-step-2
+    file: crates/manifest/src/validate.rs
+    search: "    if !sv.module_fields.is_empty() {\n"
+    replace: "    if false {\n"
+    run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "a self_view with module_fields"
+
+  - id: self-step-module-field-by-an-ordinary-command
+    rule: kmod-onboarding-self-step-2
+    file: crates/manifest/src/validate.rs
+    search: "            .any(|c| !c.module_only && c.fields.contains(x))\n"
+    replace: "            .any(|c| false && c.fields.contains(x))\n"
+    run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "module field group_id is also set by an ordinary command loads"
+
+  - id: self-step-module-field-any-command
+    rule: kmod-onboarding-self-step-2
+    file: crates/manifest/src/validate.rs
+    search: "            .any(|c| c.module_only && c.fields.contains(x));\n"
+    replace: "            .any(|c| c.fields.contains(x));\n"
+    run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "does not mention self_update: module field group_id is not a field a module-only command sets"

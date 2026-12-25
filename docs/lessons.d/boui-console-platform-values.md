@@ -1,0 +1,2 @@
+| boui-47 | A page that changes a versioned document sends the version it read and keeps what was typed when the server answers `record.stale`, with a way to read it again: the person redoes nothing but the check. | `limits.spec.ts` "a change from an older version..." (mutation: version 0 fails the PATCH test) | console-platform-values |
+| boui-48 | A value the page cannot edit is said so on its row, with why (secret, read at start, a kind the page has no field for), never an input that the server would refuse. | `limits.spec.ts` first test | console-platform-values |

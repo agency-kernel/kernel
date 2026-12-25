@@ -11,8 +11,8 @@ const JARGON: Record<string, RegExp> = {
 };
 // a raw key (`occurrence.join_window_minutes`, `session_reminder`): only inside Details
 const RAW_KEY = /\b[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+\b|\b[a-z][a-z0-9]*(_[a-z0-9]+)+\b/g;
-// strings only the platform console shows (its agency list, its menu and title)
-const PLATFORM_ONLY = /^(tenants\.|menu\.platform\.|console\.platform$)/;
+// strings only the platform console shows (its agency list, its values, its menu and title)
+const PLATFORM_ONLY = /^(tenants\.|limits\.|menu\.platform\.|console\.platform$)/;
 
 for (const locale of ['en', 'fr'] as const) {
   test(`every agency string in ${locale} says it in plain words`, () => {

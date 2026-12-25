@@ -15,6 +15,7 @@ export const RESOURCES = {
   tenants: { path: '/v1/platform/tenants', live: true, fixture: 'platform-tenants' },
   operators: { path: '/v1/platform/operators', live: true, fixture: 'platform-operators' },
   audit: { path: '/v1/platform/audit', live: true, fixture: 'platform-audit' },
+  values: { path: '/v1/platform/values', live: true, fixture: 'platform-values' },
   settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },
   theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },
   modules: { path: '/v1/config/modules', live: false, fixture: 'config-modules' },

@@ -260,8 +260,10 @@ access:
   guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }
   # The person changes their own first and last name, phone and time zone themself (G6 self edit, D49;
   # k-reader-time-zone): where they may view the row, may `self_update` it (the self-edit policies) and are its
-  # `actor`, acting as themself. Anything else, and anyone else's record, stays with staff.
-  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone] }
+  # `actor`, acting as themself. Anything else, and anyone else's record, stays with staff. Their onboarding
+  # acceptance (ADR 032) is theirs too, through the module-only `onboarding_step` command alone (`module_fields`), so
+  # the module's route checks the journey's order.
+  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [rules_accepted_on] }
   # A person whose records of one kind are all suspended or archived loses that kind's roles (k-access-end); with no
   # role left they sign in as nobody and nobody acts for them. A pre-registered person still signs in, to finish
   # joining. A suspended tutor who is also a parent keeps the parent role.

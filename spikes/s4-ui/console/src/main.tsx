@@ -14,6 +14,7 @@ import type { ThemeConfig } from './theme-model';
 import { Activity } from './pages/activity';
 import { TenantsPage, type Added, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
+import { LimitsPage, type PlatformValues } from './pages/limits';
 import { useDraft } from './draft';
 import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
@@ -145,7 +146,18 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'messages') return <Messages tenant={tenant} draft={draft} />;
   if (page === 'versions') return <Publish tenant={tenant} draft={draft} />;
   if (page === 'operators') return <Support list={list} />;
+  if (page === 'values') return <Limits />;
   return <NotConnected t={t} endpoint={endpoint} />;
+}
+
+function Limits() {
+  const { t, locale } = useLang();
+  const [again, setAgain] = useState(0);
+  const v = useResource<PlatformValues>('values', token, '', locale, true, again);
+  // only a platform admin changes a platform value (operators.cedar values-edit); the server decides all the same
+  const team = useResource<OperatorList>('operators', token, '', locale);
+  const admin = team.state === 'ok' && team.data.items.some((o) => o.you && o.role === 'platform_admin');
+  return <LimitsPage v={v} t={t} token={token} admin={admin} changed={() => setAgain((n) => n + 1)} />;
 }
 
 function Agencies({ list, onChanged, added, onAdded }: { list: Loaded<TenantList>; onChanged: (r: TenantRow) => void; added: Added | null; onAdded: (a: Added) => void }) {

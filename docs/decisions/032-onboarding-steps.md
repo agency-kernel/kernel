@@ -48,6 +48,10 @@ of the pack.
 - **Who.** Every read and write is the caller's own: Cedar decides who sees and edits the subject; the module adds
   the step's `by` (the subject is the caller's own person record, through its actor; staff is anyone else the
   kernel lets edit it) and the lock order. Personal acceptances are never done by staff.
+  A field the person sets themself through the module-only command alone (their acceptance) is named in
+  `access.self_update.module_fields`. At load it is in a module-only command's fields, in no ordinary command's
+  and in no create, update, edge or plain self-edit list, under `self_update`'s other limits, so no generic write
+  takes it.
 
 ## Alternatives considered
 
@@ -70,4 +74,4 @@ In two parts. Part 1 (journeys loaded and checked, the dossier read): `onboardin
 `tests/mutations.d/kmod-onboarding.yaml`. Part 2 (doing a step, the `by` rules and locks on writes):
 `crates/server/tests/onboarding.rs`: a step done out of order is refused; an acceptance by staff is refused; a person
 the caller cannot see answers like an unknown one; the dossier status follows the precedence. Each protection has a
-mutation (`tests/mutations.d/kmod-onboarding.yaml`). Load checks in `manifest::onboarding`.
+mutation (`tests/mutations.d/kmod-onboarding.yaml`). Load checks in `manifest::onboarding`; the module fields: `a_self_update_module_field_is_a_module_only_commands_alone`, mutations in `tests/mutations.d/kmod-self-step.yaml`.

@@ -32,7 +32,7 @@ export const PAGES: readonly Page[] = [
   { id: 'home', console: 'platform', section: 'home', label: 'menu.platform.home', endpoint: 'GET /v1/platform/overview' },
   { id: 'agencies', console: 'platform', section: 'agencies', label: 'menu.platform.agencies', resource: 'tenants' },
   { id: 'versions', console: 'platform', section: 'versions', label: 'menu.platform.versions', endpoint: 'GET /v1/platform/packs' },
-  { id: 'limits', console: 'platform', section: 'limits', label: 'menu.platform.limits', endpoint: 'GET /v1/platform/values' },
+  { id: 'limits', console: 'platform', section: 'limits', label: 'menu.platform.limits', resource: 'values' },
   { id: 'support', console: 'platform', section: 'support', label: 'menu.platform.support', resource: 'operators' },
   { id: 'home', console: 'agency', section: 'home', label: 'menu.agency.home' },
   { id: 'theme', console: 'agency', section: 'look', label: 'page.tenant.theme', resource: 'theme' },

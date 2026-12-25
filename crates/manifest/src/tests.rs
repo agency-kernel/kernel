@@ -6633,8 +6633,7 @@ fn create_by_role_is_checked() {
 #[test]
 fn a_self_update_names_a_person_and_their_own_plain_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str =
-        "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone] }";
+    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [rules_accepted_on] }";
     tutoring_with(IND, SU, SU).expect("the pack's self update loads");
     let cases = [
         (
@@ -8971,4 +8970,124 @@ fn every_role_on_a_session_has_its_words() {
             "a role on a session prints as its code: {r}"
         );
     }
+}
+/// `self_update.module_fields` (ADR 032): a field the person changes themself through a module-only command alone. It
+/// is in such a command's fields and in no create, update, edge or plain self-edit list, under the same limits as
+/// `fields` (not an access attribute's field, not internal outside `self_view`); no other person view takes it.
+#[test]
+fn a_self_update_module_field_is_a_module_only_commands_alone() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [rules_accepted_on] }";
+    const CMD: &str = "    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]";
+    const CREATE: &str = "  fields: [site_id, first_name, last_name, kind, actor_id, status,";
+    const UPDATE: &str = "  fields: [site_id, first_name, last_name, kind, status, actor_id,";
+    let su = |m: &str| {
+        format!(
+            "self_update: {{ by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [{m}] }}"
+        )
+    };
+    let cmd = |x: &str| CMD.replace("certificate_on]", &format!("certificate_on, {x}]"));
+    let (phone, nope, actor, notes) = (su("phone"), su("nope"), su("actor_id"), su("notes"));
+    let (cmd_phone, cmd_actor, cmd_notes) = (cmd("phone"), cmd("actor_id"), cmd("notes"));
+    let in_create = CREATE.replace("[site_id,", "[rules_accepted_on, site_id,");
+    let in_update = UPDATE.replace("[site_id,", "[rules_accepted_on, site_id,");
+    let plain_too = SU.replace(
+        "time_zone], module",
+        "time_zone, rules_accepted_on], module",
+    );
+    let also = "self_update: module field rules_accepted_on is also set through the edge";
+    type Edits<'a> = Vec<(&'a str, &'a str, &'a str)>;
+    let cases: [(Edits, &str); 8] = [
+        (
+            vec![(IND, SU, &nope)],
+            "self_update: module field nope is not a field a module-only command sets",
+        ),
+        (
+            vec![(IND, SU, &phone)],
+            "self_update: module field phone is not a field a module-only command sets",
+        ),
+        (
+            vec![(IND, CMD, &cmd_phone), (IND, SU, &phone)],
+            "self_update: module field phone is also set through the edge",
+        ),
+        (vec![(IND, CREATE, &in_create)], also),
+        (vec![(IND, UPDATE, &in_update)], also),
+        (
+            vec![(IND, SU, &plain_too)],
+            "self_update: rules_accepted_on is not a field a plain update sets",
+        ),
+        (
+            vec![
+                (IND, CMD, &cmd_actor),
+                (IND, "kind, actor_id, status,", "kind, status,"),
+                (
+                    IND,
+                    "kind, status, actor_id, gender,",
+                    "kind, status, gender,",
+                ),
+                (IND, SU, &actor),
+            ],
+            "self_update: actor_id is an access attribute's field",
+        ),
+        (
+            vec![
+                (IND, CMD, &cmd_notes),
+                (
+                    IND,
+                    "hours_target, notes, level_id",
+                    "hours_target, level_id",
+                ),
+                (IND, SU, &notes),
+            ],
+            "self_update: notes is internal and not in self_view for the same person",
+        ),
+    ];
+    // On a blueprint with a lifecycle an ordinary command may write the field too: learner's assign_group sets
+    // group_id, so a module field group_id would be set through the generic command route.
+    const LRN: &str = "packs/tutoring/blueprints/learner.yaml";
+    const ROSTER: &str = "packs/tutoring/modules/roster.yaml";
+    const INTERNAL: &str = "  internal: [email, birth_date, notes]\n";
+    const REACTIVATE: &str = "  reactivate:\n";
+    let lrn_su = format!(
+        "{INTERNAL}  self_update: {{ by: person, fields: [first_name], module_fields: [group_id] }}\n"
+    );
+    let lrn_cmd = format!(
+        "  set_group:\n    label: command.learner.assign_group\n    from: [active]\n    to: active\n    by: [user]\n    module_only: true\n    fields: [group_id]\n{REACTIVATE}"
+    );
+    let lrn_cases: [(Edits, &str); 2] = [
+        (
+            vec![
+                (LRN, INTERNAL, &lrn_su),
+                (LRN, REACTIVATE, &lrn_cmd),
+                (
+                    ROSTER,
+                    "learner.assign_group,",
+                    "learner.assign_group, learner.set_group,",
+                ),
+            ],
+            "self_update: module field group_id is also set by an ordinary command",
+        ),
+        (
+            vec![(LRN, INTERNAL, &lrn_su)],
+            "self_update: module field group_id is not a field a module-only command sets",
+        ),
+    ];
+    for (edits, needle) in cases.into_iter().chain(lrn_cases) {
+        match tutoring_with_all(&edits) {
+            Ok(_) => panic!("module field case {needle} loads"),
+            Err(e) => assert!(
+                e.to_string().contains(needle),
+                "module field case: {e} does not mention {needle}"
+            ),
+        }
+    }
+    let sv = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone] }";
+    let with = sv.replace("time_zone] }", "time_zone], module_fields: [email] }");
+    let e = tutoring_with_all(&[(IND, sv, &with)]).expect_err("a self_view with module_fields");
+    assert!(
+        e.to_string()
+            .contains("self_view: module_fields is for self_update only"),
+        "{e}"
+    );
+    tutoring_with_all(&[]).expect("the pack, with its module field, loads");
 }
