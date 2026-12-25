@@ -170,6 +170,19 @@ required field was hidden (every create is refused), and a pack upgrade that bre
      which shows what `GET /v1/help` answers (the caller's own texts, a `tel:` link to the phone, the help page). The
      compiler marks it `help` for the web only; a client without the panel follows the link.
 
+13. **Public pages' texts.** The pages people see before they sign in have their words as core labels, one file per
+   language (`packs/core/i18n/public.<lang>.yaml`), keys `public.<page>.<part>`: the pages are `join` (an invitation
+   opened), `accepted` (just joined), `link_expired` (an old or used invitation), `password_reset` (before the
+   identity provider's reset), `maintenance` (the platform team's switch) and `space_closed` (a paused tenant); the parts
+   are `title`, `text` and, on `join`, `accepted` and `password_reset`, `button`. The kernel lists them
+   (`ui_overlays::PUBLIC_PAGES`, in the console's order), and a test holds the list and the files to each other:
+   every part in English and in a French of its own, no `public.` label outside the list. The tenant rewords them
+   per language with decision 3's overrides, the same draft and publish; `GET /v1/screen-overlays` lists them under
+   `public` (page, then each part's key and the pack's text per language) for the console's Public pages tab (Look &
+   words). Only the words change: when a page shows, its links, how long a link works and its checks are the
+   kernel's and the identity provider's. Showing these pages to a person who is not signed in, the two switches and
+   the identity provider's own words are separate rows.
+
 ## Alternatives considered
 
 - **Overlays as declared config keys** (one `ui.*` key holding the document): the registry's types are scalar and

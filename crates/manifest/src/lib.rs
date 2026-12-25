@@ -118,13 +118,16 @@ impl Manifest {
                 ["packs", "core", "config-registry.ui.yaml"] => {
                     registry_ui = Some(yaml(path, text)?)
                 }
-                // The registry's console help texts (ADR 029) and the access page's wording (bo-roles-access), in
-                // their own files beside the core labels.
+                // The registry's console help texts (ADR 029), the access page's wording (bo-roles-access) and the
+                // public pages' texts (ADR 030 decision 13), in their own files beside the core labels.
                 ["packs", "core", "i18n", f]
-                    if f.starts_with("registry.") || f.starts_with("access.") =>
+                    if f.starts_with("registry.")
+                        || f.starts_with("access.")
+                        || f.starts_with("public.") =>
                 {
                     let lang = registry_ui::language_of_help_file(f)
-                        .or_else(|| i18n::language_of_file(f.strip_prefix("access.")?));
+                        .or_else(|| i18n::language_of_file(f.strip_prefix("access.")?))
+                        .or_else(|| i18n::language_of_file(f.strip_prefix("public.")?));
                     match lang {
                         Some(i18n::ENGLISH) => i18n::add(&mut labels, path, yaml(path, text)?)?,
                         Some(lang) => i18n::add(
@@ -135,7 +138,7 @@ impl Manifest {
                         None => {
                             return Err(err(
                                 path,
-                                "unknown file: registry help files are registry.<language>.yaml, access wording access.<language>.yaml",
+                                "unknown file: registry help files are registry.<language>.yaml, access wording access.<language>.yaml, public pages public.<language>.yaml",
                             ));
                         }
                     }

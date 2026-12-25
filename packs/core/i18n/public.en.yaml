@@ -1,0 +1,18 @@
+# Texts of the pages people see before they sign in (ADR 030 decision 13, `kernel::ui_overlays::public`): per page a
+# title, a text and, where the page has one, a button. An agency rewords them in Look & words, Public pages; the
+# links, times and checks of these pages are never text. Sorted by key.
+public.accepted.button: "Open the app"
+public.accepted.text: "Your account is ready."
+public.accepted.title: "You're in"
+public.join.button: "Start"
+public.join.text: "You are invited to join. It takes about two minutes."
+public.join.title: "You are invited"
+public.link_expired.text: "Ask the person who invited you for a new one."
+public.link_expired.title: "This link no longer works"
+public.maintenance.text: "We are updating the app. Your information is safe."
+public.maintenance.title: "Back soon"
+public.password_reset.button: "Continue"
+public.password_reset.text: "We take you to the secure sign-in page to choose a new one."
+public.password_reset.title: "Forgot your password?"
+public.space_closed.text: "Contact your organisation to know more."
+public.space_closed.title: "This space is closed"

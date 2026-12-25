@@ -9,8 +9,8 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use kernel::ui_overlays::{
-    HELP_TEXT_PREFIX, NodeOverlay, OverlayDoc, SCREENS_ENTITY, ScreenOverlays, Surface, Texts,
-    menu, narrow, replace_words, required_fields,
+    HELP_TEXT_PREFIX, NodeOverlay, OverlayDoc, PUBLIC_PAGES, SCREENS_ENTITY, ScreenOverlays,
+    Surface, Texts, menu, narrow, replace_words, required_fields,
 };
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{PortError, Reason};
@@ -91,6 +91,7 @@ fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
         "screens": screens,
         "terms": terms_json(m),
         "help": help_json(m),
+        "public": public_json(m),
         // The menu as the draft orders it (the live one is `live.menu` applied the same way).
         "menu": menu(m.ui.routes.keys(), &o.draft.menu)
             .into_iter()
@@ -113,6 +114,29 @@ fn help_json(m: &Manifest) -> Vec<J> {
                 };
                 json!({ "audience": a, "key": key, "names": per(&format!("target.audience.{a}")), "pack": per(&key) })
             })
+        })
+        .collect()
+}
+
+/// The public pages' texts a tenant rewords (ADR 030 decision 13): each page with its parts (`title`, `text`, a
+/// `button` where it has one), each part's label key and the pack's text per language.
+fn public_json(m: &Manifest) -> Vec<J> {
+    let langs = m.languages();
+    PUBLIC_PAGES
+        .iter()
+        .map(|p| {
+            let parts: Vec<J> = p
+                .parts()
+                .into_iter()
+                .map(|(part, key)| {
+                    let pack: BTreeMap<&str, &str> = langs
+                        .iter()
+                        .filter_map(|l| Some((*l, pack_in(m, l, &key)?)))
+                        .collect();
+                    json!({ "part": part, "key": key, "pack": pack })
+                })
+                .collect();
+            json!({ "page": p.id, "parts": parts })
         })
         .collect()
 }

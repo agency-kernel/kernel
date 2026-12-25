@@ -297,3 +297,64 @@ async fn help_stays_in_its_tenant_and_no_system_cause_reads_it() {
         }
     }
 }
+
+/// The public pages' texts (ADR 030 decision 13): the console lists each page with its parts and the pack's words,
+/// and a tenant's wording of one is published like any text.
+#[tokio::test]
+async fn the_public_pages_are_listed_and_reworded_like_any_text() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let m = manifest::tutoring();
+    let (st, d) = w.call("GET", "/v1/screen-overlays", &t.admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    let pages: Vec<&str> = d["public"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["page"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        pages,
+        [
+            "join",
+            "accepted",
+            "link_expired",
+            "password_reset",
+            "maintenance",
+            "space_closed"
+        ],
+        "{d}"
+    );
+    let join = &d["public"][0]["parts"];
+    let key = "public.join.title";
+    assert_eq!(
+        join[0],
+        json!({ "part": "title", "key": key,
+            "pack": { "en": m.label_in(key, Some("en")).unwrap(), "fr": m.label_in(key, Some("fr")).unwrap() } }),
+        "{d}"
+    );
+    assert_eq!(
+        join.as_array().unwrap().len(),
+        3,
+        "the join page has a button: {d}"
+    );
+    assert_eq!(
+        d["public"][2]["parts"].as_array().unwrap().len(),
+        2,
+        "no button where the page has none: {d}"
+    );
+
+    publish_labels(
+        &w,
+        &t.admin,
+        json!({ "fr": { key: "Bienvenue chez Harbor Learning" } }),
+    )
+    .await;
+    let (st, d) = w.call("GET", "/v1/screen-overlays", &t.admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        d["live"]["labels"]["fr"][key],
+        json!("Bienvenue chez Harbor Learning"),
+        "public pages: a tenant's wording is published like any text: {d}"
+    );
+}
