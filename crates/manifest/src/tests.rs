@@ -8675,6 +8675,31 @@ fn ai_features_are_a_checked_closed_list() {
     }
 }
 
+/// Who may be enrolled is the pack's file, and the modes that get a group are its own.
+#[test]
+fn the_training_file_names_choices_of_its_entity() {
+    let path = "packs/tutoring/training.yaml";
+    let m = crate::tutoring();
+    let groups = m.registry.iter().find(|d| d.key == "training.groups");
+    let takes = |v: &str| groups.unwrap().accepts(&serde_json::json!([v]));
+    assert!(takes("remote=group-1"));
+    assert!(
+        !takes("abroad=group-1"),
+        "A MODE THE PACK LACKS GOT A GROUP"
+    );
+    for (from, to, why) in [
+        ("training/1", "training/2", "format"),
+        ("entity: individual", "entity: nobody", "not found"),
+        ("values: [tutor]", "values: [stranger]", "options of kind"),
+        ("values: [archived]", "values: []", "options of status"),
+        ("field: kind", "field: email", "not a choice"),
+        ("group_by: modes", "group_by: kind", "not a choice"),
+    ] {
+        let e = tutoring_with(path, from, to).expect_err(why);
+        assert!(e.to_string().contains(why), "{why}: {e}");
+    }
+}
+
 #[test]
 fn the_crm_list_is_closed_and_says_what_is_sensitive() {
     let path = "packs/tutoring/crm.yaml";

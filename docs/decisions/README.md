@@ -45,4 +45,5 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [039](039-agency-filters.md) | Filters an agency adds: from the catalogue the server computes, stored by id in the screen document, values and counts under the reader's rights, a locked filter is never an access rule | proposed |
 | [040](040-call-shell.md) | The call shell: one call per tab, held at the root beside the app, outlives page changes; only leaving ends it | proposed |
 | [041](041-crm-sync.md) | Sync to an outside CRM: one way, a closed list of fields, sensitive ones confirmed by name on the server, one gate, a removal kept until accepted | proposed |
+| [044](044-training-platform.md) | Training platform: enrolled out with the least it needs, completed in by one signed message, one onboarding step unlocked once | proposed |
 | [045](045-push-devices.md) | Push notifications: a device registers itself for its signed-in person, one token one person, the most recently seen device gets the message, Firebase and a simulator as providers | proposed |

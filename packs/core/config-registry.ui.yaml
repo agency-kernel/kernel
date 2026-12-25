@@ -17,6 +17,7 @@ groups:
   - { id: identity, label: registry.group.identity }
   - { id: ai, label: registry.group.ai }
   - { id: crm, label: registry.group.crm }
+  - { id: training, label: registry.group.training }
   - { id: workers, label: registry.group.workers }
   - { id: help, label: registry.group.help }
 keys:
@@ -169,6 +170,9 @@ keys:
   crm.simulator_key: { group: crm, order: 50, risk: low, help: registry.help.crm.simulator_key, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
+  training.enrol: { group: training, order: 10, risk: high, help: registry.help.training.enrol, level: advanced }
+  training.groups: { group: training, order: 20, risk: medium, help: registry.help.training.groups, level: advanced }
+  training.simulator_key: { group: training, order: 30, risk: low, help: registry.help.training.simulator_key, level: advanced }
   secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes, level: platform }
   connections.hold_recheck_seconds: { group: messaging, order: 120, risk: low, help: registry.help.connections.hold_recheck_seconds, level: platform }
   connections.hold_max_hours: { group: messaging, order: 130, risk: medium, help: registry.help.connections.hold_max_hours, level: platform }

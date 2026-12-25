@@ -1365,6 +1365,34 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-crm]
     label: config.crm.simulator_key
+  # Enrolment on an outside training platform (ADR 044).
+  - key: training.enrol
+    owner: adapter-training
+    type: bool
+    default: false
+    scopes: [tenant]
+    consumers: [adapter-training]
+    label: config.training.enrol
+  # `mode=group`: the platform's own id of the group of each mode. A mode without one enrols nobody.
+  - key: training.groups
+    owner: adapter-training
+    type: text_list
+    default: []
+    pack_choices: true
+    pairs: true
+    # The longest id, in bytes.
+    max: 100
+    scopes: [tenant]
+    consumers: [adapter-training]
+    label: config.training.groups
+  - key: training.simulator_key
+    owner: adapter-training
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-training]
+    label: config.training.simulator_key
   - key: secrets.value_max_bytes
     owner: kernel
     type: int

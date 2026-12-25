@@ -113,6 +113,7 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
         .with_providers(vec![
             adapter_ai::simulator::DECLARATION,
             adapter_crm::simulator::DECLARATION,
+            adapter_training::simulator::DECLARATION,
         ])
         .unwrap_or_else(|e| panic!("kernel: {e}"));
     // Tenant secrets (ADR 034): sealed with the deployment's keys; unset, none is stored. Invalid keys stop start-up.

@@ -65,6 +65,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-training"
+version = "0.1.0"
+dependencies = [
+ "kernel-api",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-video"
 version = "0.1.0"
 dependencies = [
@@ -2829,6 +2838,7 @@ dependencies = [
  "adapter-crm",
  "adapter-inbound",
  "adapter-lookup",
+ "adapter-training",
  "adapter-video",
  "axum",
  "base64 0.22.1",

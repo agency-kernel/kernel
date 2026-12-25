@@ -20,6 +20,7 @@ production_rust: &production_rust
     - crates/adapter-lookup/src
     - crates/adapter-crm/src
     - crates/adapter-ai-http/src
+    - crates/adapter-training/src
     - crates/adapter-video/src
     - crates/server/src
   exclude:

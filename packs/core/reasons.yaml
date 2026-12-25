@@ -109,6 +109,12 @@ reasons:
   - { code: crm.same_name, status: 409, params: [name] }
   - { code: crm.refused, status: 409 }
   - { code: crm.unavailable, status: 503 }
+  # Enrolment on a training platform (ADR 044).
+  - { code: training.not_connected, status: 409 }
+  - { code: training.switched_off, status: 409 }
+  - { code: training.no_group, status: 409 }
+  - { code: training.refused, status: 409 }
+  - { code: training.unavailable, status: 503 }
   - { code: config.out_of_range, status: 422, params: [key, min, max] }
   # Config drafts and versions (ADR 029): publish and restore need a reason; no draft to publish or discard; no
   # published version of that number.
