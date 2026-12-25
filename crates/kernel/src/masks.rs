@@ -715,6 +715,15 @@ mod tests {
         );
     }
 
+    /// The pack's `text` at `path` without its own cascade onto report sections, which may not meet a rule patched there.
+    fn without_roster(path: &str, text: &str) -> String {
+        let cascade = |l: &str| {
+            path == "packs/tutoring/blueprints/participation.yaml"
+                && (l.contains("run: reopen_for_roster") || l.contains("  sections: {"))
+        };
+        text.split_inclusive('\n').filter(|l| !cascade(l)).collect()
+    }
+
     /// A check reading `related.<rel>` reads which record the relation's key finds: an internal key is an
     /// internal read (a patched pack: a section's report link made internal; its rule reads `related.report`).
     #[test]
@@ -725,7 +734,7 @@ mod tests {
             .files
             .iter()
             .map(|(p, text)| {
-                let mut text = text.to_string();
+                let mut text = without_roster(p, text);
                 if *p == SECTION {
                     text = text.replacen(
                         "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n",
@@ -760,7 +769,7 @@ mod tests {
             .files
             .iter()
             .map(|(p, text)| {
-                let mut text = text.to_string();
+                let mut text = without_roster(p, text);
                 if *p == SECTION {
                     text = text.replacen(
                         "# Handed in or validated:",
@@ -817,7 +826,7 @@ mod tests {
             .iter()
             .map(|(p, text)| match *p == SECTION {
                 true => (*p, text.replacen("\nrelations:\n", RULES, 1)),
-                false => (*p, text.to_string()),
+                false => (*p, without_roster(p, text)),
             })
             .collect();
         let m = manifest::Manifest::from_sources(&manifest::Sources {
@@ -866,7 +875,7 @@ mod tests {
                 .files
                 .iter()
                 .map(|(p, text)| {
-                    let mut text = text.to_string();
+                    let mut text = without_roster(p, text);
                     if *p == SECTION {
                         text = text.replacen("# Handed in or validated:", RULE, 1);
                         if form {

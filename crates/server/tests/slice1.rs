@@ -624,7 +624,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 66] = [
+    const UNPROBED: [(&str, &str); 67] = [
         (
             "/v1/onboarding/{id}",
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_reads_like_an_unknown_one (another site's coordinator, another agency)",
@@ -636,6 +636,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/memberships/{id}/end",
             "membership has no list route of its own (the generic records edge lists it): covered by signin.rs an_ended_role_closes_the_next_request_with_the_same_token (a writer who could not grant the role, one's own role, another tenant's membership)",
+        ),
+        (
+            "/v1/commands/report_sections/{id}/reopen_for_roster",
+            "run by the roster's own principal only, never by a person: covered by reports.rs (a validated or signed report closes the roster)",
         ),
         (
             "/v1/commands/event_summaries/{id}/fill_in",

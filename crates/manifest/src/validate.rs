@@ -325,6 +325,14 @@ fn conflict_roster(
             return bad(format!("with {n} is not a visible uuid field"));
         }
     }
+    let states = e.lifecycle.as_ref();
+    if let Some(n) = r
+        .ignore_states
+        .iter()
+        .find(|n| !states.is_some_and(|l| l.has_state(n)))
+    {
+        return bad(format!("ignores unknown state {n}"));
+    }
     if c.over.contains(&r.entity) {
         return bad(format!("entity {} is also an `over` field", r.entity));
     }
@@ -652,6 +660,12 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
 fn through_attrs(m: &Manifest, b: &Blueprint) -> Result<(), ManifestError> {
     for (name, at) in b.access.iter().flat_map(|a| &a.attrs) {
         let Some(t) = &at.through else { continue };
+        let states = m.blueprint(&t.entity).and_then(|o| o.lifecycle.as_ref());
+        let unknown = |n: &&String| !states.is_some_and(|l| l.has_state(n));
+        if let Some(n) = t.ignore_states.iter().find(unknown) {
+            let detail = format!("access attr {name}: through ignores unknown state {n}");
+            return Err(err(&b.entity, detail));
+        }
         let ok = m.blueprint(&t.entity).is_some_and(|o| {
             o.field(&t.on)
                 .is_some_and(|f| f.ref_to.as_deref() == Some(b.entity.as_str()))
@@ -3143,13 +3157,21 @@ fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<Strin
     {
         return Some(f.clone());
     }
+    // A rule with `on_set` is judged only by a write that changes one of those fields.
+    let state = t.lifecycle.as_ref().map(|l| &l.field);
+    let writes = |f: &String| c.set.contains_key(f) || c.fields.contains(f) || state == Some(f);
     let srcs = c
         .guards
         .iter()
         .map(|g| g.require.as_str())
         .chain(c.set.values().map(String::as_str))
         .chain(t.locks.iter().map(|l| l.when.as_str()))
-        .chain(t.rules.iter().map(|r| r.require.as_str()));
+        .chain(
+            t.rules
+                .iter()
+                .filter(|r| r.on_set.is_empty() || r.on_set.iter().any(writes))
+                .map(|r| r.require.as_str()),
+        );
     // `record_internal` counts a relation keyed by an internal field too (`related_internal`).
     srcs.into_iter().find_map(|src| record_internal(m, t, src))
 }

@@ -117,6 +117,21 @@ async fn seed(db: &TestDb) -> World {
                 )
                 .await
                 .unwrap();
+            // Some tutors were taken off: their row stays and gives nothing.
+            let off: Vec<Uuid> = t
+                .tutors
+                .iter()
+                .filter(|u| !people.contains(u) && rng.gen_bool(0.3))
+                .copied()
+                .collect();
+            admin
+                .execute(
+                    "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, status)
+                     SELECT $1, gen_random_uuid(), $2, $3, x, 'organiser', 'removed' FROM unnest($4::uuid[]) x",
+                    &[&t.id.0, &id, &o.site, &off],
+                )
+                .await
+                .unwrap();
             recs.push(Rec {
                 id,
                 tenant: t.id,

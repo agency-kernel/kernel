@@ -7,6 +7,7 @@ export type ClosedValues = {
   'periods.status': 'planned' | 'open' | 'closing' | 'closed' | 'archived';
   'series.status': 'active' | 'ended';
   'occurrences.status': 'planned' | 'in_progress' | 'done' | 'beneficiary_absent' | 'provider_absent' | 'missed' | 'cancelled' | 'archived';
+  'participations.status': 'active' | 'removed';
   'reports.status': 'draft' | 'signed';
   'learners.status': 'active' | 'archived';
   'service_types.status': 'active' | 'archived';
@@ -63,6 +64,10 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
     { value: 'missed', label: 'state.occurrence.missed' },
     { value: 'cancelled', label: 'state.occurrence.cancelled' },
     { value: 'archived', label: 'state.occurrence.archived' },
+  ],
+  'participations.status': [
+    { value: 'active', label: 'state.participation.active' },
+    { value: 'removed', label: 'state.participation.removed' },
   ],
   'reports.status': [
     { value: 'draft', label: 'state.report.draft' },

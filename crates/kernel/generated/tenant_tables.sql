@@ -750,8 +750,11 @@ CREATE TABLE IF NOT EXISTS participations (
   absence_reason text CHECK (absence_reason IN ('illness', 'family', 'transport', 'school', 'other')),
   attendance_note text,
   provider_id uuid,
+  status text NOT NULL DEFAULT 'active',
+  removed_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT participations_status_values CHECK (status IN ('active', 'removed')),
   PRIMARY KEY (tenant_id, id)
 ) PARTITION BY HASH (tenant_id);
 DO $$ BEGIN
@@ -1114,6 +1117,7 @@ CREATE TABLE IF NOT EXISTS report_scores (
   score text CHECK (score IN ('needs_support', 'progressing', 'secure', 'excelling')),
   attitude text CHECK (attitude IN ('disengaged', 'engaged', 'very_engaged')),
   comment text,
+  removed_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)

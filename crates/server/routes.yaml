@@ -132,6 +132,16 @@ routes:
       - { name: party_id, type: ref, required: true }
       - { name: role, type: choice, required: true, options: [organiser, provider, beneficiary] }
       - { name: scope, type: choice, options: [this, following] }
+  # Takes a person off this session only.
+  - method: POST
+    path: "/v1/occurrences/{id}/participants/remove"
+    action: edit
+    entity: occurrence
+    kind: write
+    preview: true
+    probe_body: { party_id: "00000000-0000-7000-8000-000000000001" }
+    input:
+      - { name: party_id, type: ref, required: true }
   - { method: GET, path: "/v1/occurrences/{id}/report", action: view, entity: report, id_of: occurrence, kind: detail }
   - { method: GET, path: "/v1/series", action: view, entity: series, kind: list }
   - method: POST
@@ -347,6 +357,7 @@ routes:
       report_section.hand_in: {}
       report_section.observe: { inputs: { text: probe } }
       report_section.approve: {}
+      report_section.reopen_for_roster: {}
       session_feedback.complete: {}
       service_type.archive: {}
       service_type.reactivate: {}

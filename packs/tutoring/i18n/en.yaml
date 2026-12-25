@@ -1078,3 +1078,12 @@ help.text.parent: "A question about your child's sessions? Contact us here."
 help.text.referent: "Questions about the learners you follow? Call us or open the help page."
 help.text.remote_coordinator: "Questions about remote sessions? Call us or open the help page."
 help.text.tutor: "A problem with a session or a learner? Contact the coordination team here."
+
+# ---- who is on a session ----
+field.participation.removed_at: "Taken off at"
+state.participation.active: "On the session"
+state.participation.removed: "Taken off"
+command.participation.take_off: "Take off the session"
+command.participation.put_back: "Put back on the session"
+command.report_section.reopen_for_roster: "Reopen: the participants changed"
+principal.session_roster: "Session roster"

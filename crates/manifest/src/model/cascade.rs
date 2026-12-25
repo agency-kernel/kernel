@@ -18,11 +18,11 @@ use super::*;
 /// - `create`: when a record is created, one record of the (`many`) relation is created for each span of a setting
 ///   (a school year's terms), linked to it, as the same caller.
 ///
-/// A command's cascade (the first two) may also narrow and hand over its writes:
+/// A command's cascade (the first two) may also narrow its writes, and any but `rederive` hand them over:
 /// - `when`: CEL over the related record (`record`) and `now`; only the records it holds for are written.
 /// - `run_as`: a declared principal of `automations.yaml`. The related records are then written as that principal,
-///   with its policies only, never the caller's: the consequence is the pack's declaration, so someone who may run
-///   the command needs no right of their own on what follows from it.
+///   with its policies only, never the caller's: the consequence is the pack's declaration, so someone who may make
+///   the write needs no right of their own on what follows from it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CascadeDecl {
@@ -122,8 +122,11 @@ impl CascadeDecl {
         if !self.in_states.is_empty() && self.fields.is_empty() {
             return Err(format!("{what}: `in` goes with fields"));
         }
-        if self.command.is_none() && (self.when.is_some() || self.run_as.is_some()) {
-            return Err(format!("{what}: when and run_as go with command"));
+        if self.command.is_none() && self.when.is_some() {
+            return Err(format!("{what}: when goes with command"));
+        }
+        if self.rederive && self.run_as.is_some() {
+            return Err(format!("{what}: run_as goes with command or fields"));
         }
         if self.run.is_none() && !self.inputs.is_empty() {
             return Err(format!("{what}: inputs go with run"));

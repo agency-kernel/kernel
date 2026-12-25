@@ -11,7 +11,7 @@ provides:
   commands: [occurrence.cancel, occurrence.move, occurrence.add_time, occurrence.confirm_held, occurrence.absent_beneficiary, occurrence.absent_provider, occurrence.absent_both, occurrence.allow_rejustify_done, occurrence.allow_rejustify_beneficiary_absent, occurrence.allow_rejustify_provider_absent, occurrence.allow_rejustify_missed,
     service_type.archive, service_type.reactivate, classroom.archive,
     classroom.reactivate, engagement.pause, engagement.resume, engagement.end_pair, engagement.change_referent, availability.archive, period.open, period.close, period.conclude, period.archive,
-    event_summary.fill_in, event_summary.rewrite, report.sign]
+    participation.take_off, participation.put_back, event_summary.fill_in, event_summary.rewrite, report.sign]
   routes:
     - { method: GET, path: "/v1/occurrences" }
     - { method: POST, path: "/v1/occurrences" }
@@ -19,6 +19,7 @@ provides:
     - { method: POST, path: "/v1/occurrences/{id}/edit" }
     - { method: GET, path: "/v1/occurrences/{id}/report" }
     - { method: POST, path: "/v1/occurrences/{id}/participants" }
+    - { method: POST, path: "/v1/occurrences/{id}/participants/remove" }
     - { method: GET, path: "/v1/occurrences/{id}/join" }
     - { method: GET, path: "/v1/occurrences/{id}/board" }
     - { method: POST, path: "/v1/occurrences/{id}/board/strokes" }
@@ -54,6 +55,7 @@ provides:
     - occurrence.entry_back_days
     - occurrence.room_seats_policy
     - occurrence.provider_adds_people
+    - occurrence.provider_removes_people
     - series.extend_max_pairs
     - occurrence.justify_window_minutes
     - calendar.closed_days
@@ -119,3 +121,6 @@ bindings:
   # Moves one occurrence to a new slot: a series edit runs it on a joint session whose slot changes, so its children
   # follow by the command cascade (their guards, trail and messages).
   move_one: { entity: occurrence, command: move }
+  # Take a person off a session, their row kept, and put them back.
+  roster_off: { entity: participation, command: take_off }
+  roster_back: { entity: participation, command: put_back }

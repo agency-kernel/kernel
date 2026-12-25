@@ -28,16 +28,48 @@ fields:
   # set, it is the session's (record rule below). Neither changes later: a plain update does not name it, and the
   # session's provider is locked.
   - { name: provider_id, type: uuid, nullable: true, label: field.occurrence.provider }
+  # On the roster, or taken off it (k-session-roster-edit). A removed row is kept for the trail and for putting the same
+  # person back; whatever counts, derives or warns reads the active ones only.
+  - { name: status, type: text, default: active, label: field.common.status }
+  - { name: removed_at, type: timestamp, nullable: true, label: field.participation.removed_at }
 indexes:
   - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
   # The sessions a person is on: asked on every read of sessions (`access` of occurrence, `participants`) and by the
   # overlap rule (`conflicts` of occurrence, its roster).
   - { name: part_party, columns: [tenant_id, party_id] }
 list:
-  filter: [occurrence_id, party_id, role, attendance, site_id]
+  filter: [occurrence_id, party_id, role, attendance, site_id, status]
   sort: [role, attendance, party_label, occurrence_starts_at]
   default_sort: role
 create: { module_only: true }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.participation.active }
+    - { id: removed, label: state.participation.removed }
+  read_only: [removed]
+  transitions: []
+# Run by the scheduling module only (`module_only`): it checks the session's state, its report and the provider's rights
+# (settings), which no guard can read.
+commands:
+  take_off:
+    label: command.participation.take_off
+    from: [active]
+    to: removed
+    by: [user]
+    module_only: true
+    set:
+      removed_at: now
+  put_back:
+    label: command.participation.put_back
+    from: [removed]
+    to: active
+    by: [user]
+    module_only: true
+    fields: [role]
+    set:
+      removed_at: "null"
 # A plain update sets presence and attendance only: who takes part, in which session, and its provider are fixed at
 # create (the provider attribute cannot be rewritten). The edge sets the attendance only; presence is the join
 # derivation's.
@@ -57,10 +89,18 @@ read_model:
     - { name: occurrence_starts_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.participation.occurrence_starts_at }
 relations:
   occurrence: { entity: occurrence, on: occurrence_id }
+  sections: { entity: report_section, on: occurrence_id, to: occurrence_id, many: true }
+  scores: { entity: report_score, on: id, to: participation_id, many: true }
 # The outcome of an in-person session follows the attendance, recorded during it or later: the session's state is
 # derived again when one changes (a remote session's state is settled by who joined, and stays).
 cascades:
-  - { relation: occurrence, rederive: true, on_set: [attendance] }
+  - { relation: occurrence, rederive: true, on_set: [attendance, status] }
+  # Taking someone off a session, or putting them back, reopens the sections handed in on it, then marks their score
+  # rows so a hand-in does not wait for them. In this order: a score row is frozen while its section is not a draft, so
+  # a section validated meanwhile refuses the change.
+  - { relation: sections, command: take_off, run: reopen_for_roster, run_as: session_roster }
+  - { relation: sections, command: put_back, run: reopen_for_roster, run_as: session_roster }
+  - { relation: scores, fields: [removed_at], run_as: session_roster }
 # An absence carries its reason; a reason goes with an absence only (every writer).
 rules:
   - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason] }
@@ -74,6 +114,7 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     party: { field: party_id, ref: User }
     provider: { field: provider_id, ref: User }
+    status: { field: status, kind: string }
   # The staff note on attendance is for staff and the module's principals only (`view_internal`, ADR 004 field
   # masks), like a report section's review fields; a learner reading their own row sees their attendance and the
   # absence reason, never the note.

@@ -40,6 +40,10 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/occurrences/{id}", get(occurrence))
         .route("/v1/occurrences/{id}/edit", post(edit_occurrence))
         .route("/v1/occurrences/{id}/participants", post(add_participant))
+        .route(
+            "/v1/occurrences/{id}/participants/remove",
+            post(remove_participant),
+        )
         .route("/v1/occurrences/{id}/join", get(join_occurrence))
         .route("/v1/occurrences/{id}/report", get(occurrence_report))
         .route("/v1/series", get(list_series).post(create_series))
@@ -572,6 +576,13 @@ enum AddScope {
     Following,
 }
 
+/// Who to take off, from this session only: a body that asks for more (`scope`) is refused.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveBody {
+    party_id: Uuid,
+}
+
 /// G57: adds a party with a role to one session (the scheduling module's `participants`). The session is read under the
 /// caller's view first (unknown: 404, before anything about the body), then the party must be a member of the agency
 /// the caller sees, like an organiser at create: an unknown id, another agency's person and a member the caller may
@@ -600,6 +611,7 @@ async fn add_participant(
     }
     let following = b.scope == AddScope::Following;
     let rows = module
+        .with_roster(s.manifest)?
         .add_participant(&c, id, b.party_id, &b.role, following)
         .await?;
     let first = rows.first().map(participant_json).unwrap_or(J::Null);
@@ -635,7 +647,29 @@ fn participant_json(r: &Record) -> J {
         _ => J::Null,
     };
     json!({ "id": uuid("id"), "occurrence_id": uuid("occurrence_id"), "party_id": uuid("party_id"),
-        "role": text("role") })
+        "role": text("role"), "status": text("status") })
+}
+
+/// Takes a person off one session (`mod_occurrences::participants`), never off the later ones of its series.
+async fn remove_participant(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<RemoveBody>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = crate::modules::run_of(&p)?;
+    let module = occurrences(&s).with_run(run);
+    let r = module
+        .with_roster(s.manifest)?
+        .remove_participant(&c, id(&i)?, b.party_id)
+        .await?;
+    Ok(Json(match run {
+        Run::Preview => json!({ "dry_run": true, "record": participant_json(&r) }),
+        Run::Commit => participant_json(&r),
+    }))
 }
 
 #[derive(Deserialize)]

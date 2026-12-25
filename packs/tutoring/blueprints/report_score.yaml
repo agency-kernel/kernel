@@ -18,6 +18,8 @@ fields:
   - { name: score, type: text, nullable: true, label: field.report_score.score, rules: { options: [needs_support, progressing, secure, excelling] } }
   - { name: attitude, type: text, nullable: true, label: field.report_score.attitude, rules: { options: [disengaged, engaged, very_engaged] } }
   - { name: comment, type: text, nullable: true, label: field.report_score.comment, rules: { max_len: 1000 } }
+  # When its pupil was taken off the session (copied from the participation): a hand-in no longer waits for the score.
+  - { name: removed_at, type: timestamp, nullable: true, label: field.participation.removed_at }
 indexes:
   - { name: report_scores_once, columns: [tenant_id, section_id, participation_id], unique: true }
 # Rules read the section and the report, both fixed parent links read with the kernel's rights, never the pupils'
@@ -36,7 +38,8 @@ locks:
 create:
   fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id]
 update:
-  fields: [score, attitude, comment]
+  fields: [score, attitude, comment, removed_at]
+  edge_fields: [score, attitude, comment]
 list:
   filter: [section_id, beneficiary_id, site_id, author_id]
 access:

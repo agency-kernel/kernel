@@ -470,6 +470,9 @@ pub struct ConflictRoster {
     /// Uuid fields of this record naming people who take its slot too.
     #[serde(default)]
     pub with: Vec<String>,
+    /// States of `entity` in which its person takes no slot (taken off the roster).
+    #[serde(default)]
+    pub ignore_states: Vec<String>,
 }
 
 /// A record related to this one, readable in guards and locks as `related.<name>`: the records of `entity` whose
@@ -626,6 +629,9 @@ pub struct ThroughDecl {
     pub on: String,
     /// The field of `entity` that names the person: an access attribute of type User there.
     pub to: String,
+    /// States of `entity` in which its person is not on the record any more (taken off a roster).
+    #[serde(default)]
+    pub ignore_states: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

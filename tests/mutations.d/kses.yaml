@@ -616,7 +616,7 @@ mutations:
   - id: roster-conflict-on-create
     rule: busy-1
     file: crates/kernel/src/integrity.rs
-    search: "        self.check_roster(s, ctx, t, &rec).await?;\n"
+    search: "        self.check_roster(s, ctx, t, None, &rec).await?;\n"
     replace: "        // roster rows are not checked\n"
     run: cargo test -p server --all-features --test conflicts an_organiser_is_in_one_place_at_a_time
     fails_with: "an organiser of two events"
@@ -705,8 +705,8 @@ mutations:
   - id: roster-conflict-guest-provides
     rule: busy-1
     file: crates/kernel/src/conflicts.rs
-    search: "AND p.{} = ANY({who}) AND p.{} = ANY({values}) AND {live}"
-    replace: "AND p.{} = ANY({who}) AND (p.{} = ANY({values}) OR true) AND {live}"
+    search: "AND p.{} = ANY({who}) AND p.{} = ANY({values}){on} AND {live}"
+    replace: "AND p.{} = ANY({who}) AND (p.{} = ANY({values}) OR true){on} AND {live}"
     run: cargo test -p server --all-features --test conflicts a_guest_of_an_event_stays_free
     fails_with: "a guest who provides"
     needs: [db]
@@ -852,6 +852,24 @@ mutations:
     fails_with: "a tutor adds people with the right off"
     needs: [db]
 
+  - id: roster-right-to-remove
+    rule: rost-1
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        self.check_right(ctx, &o, &read::text(&row, \"role\")?, PROVIDER_REMOVES)\n            .await?;\n"
+    replace: "        let _ = PROVIDER_REMOVES;\n"
+    run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
+    fails_with: "a tutor takes people off with the right off"
+    needs: [db]
+
+  - id: roster-rights-apart
+    rule: rost-1
+    file: crates/mod-occurrences/src/participants.rs
+    search: "ConfigKey(\"occurrence.provider_removes_people\")"
+    replace: "ConfigKey(\"occurrence.provider_adds_people\")"
+    run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
+    fails_with: "one right gives the other"
+    needs: [db]
+
   # Whoever acts for someone else is still the session's own tutor.
   - id: roster-right-of-the-signed-in-person
     rule: rost-9
@@ -880,6 +898,87 @@ mutations:
     fails_with: "a tutor names an organiser"
     needs: [db]
 
+  - id: roster-commands-by-module
+    rule: rost-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "    to: removed\n    by: [user]\n    module_only: true\n"
+    replace: "    to: removed\n    by: [user]\n"
+    run: cargo test -p server --all-features --test session_roster staff_change_a_roster_until_the_session_is_cancelled
+    fails_with: "remove runs outside its module"
+    needs: [db]
+
+  - id: roster-named-people-stay
+    rule: rost-2
+    file: crates/mod-occurrences/src/participants.rs
+    search: "any(|f| o.get(f) == Some(&Value::Uuid(party)))"
+    replace: "any(|f| f == \"none\")"
+    run: cargo test -p server --all-features --test session_roster staff_change_a_roster_until_the_session_is_cancelled
+    fails_with: "a session lost the people it is for"
+    needs: [db]
+
+  - id: roster-substitute-stays
+    rule: rost-2
+    file: crates/mod-occurrences/src/participants.rs
+    search: "let named = self.blueprint.participants.values().flatten();"
+    replace: "let named = [\"provider_id\", \"beneficiary_id\"];"
+    run: cargo test -p server --all-features --test session_roster staff_change_a_roster_until_the_session_is_cancelled
+    fails_with: "a session lost its substitute"
+    needs: [db]
+
+  - id: roster-remove-preview
+    rule: rost-2
+    file: crates/server/src/api.rs
+    search: "    let module = occurrences(&s).with_run(run);\n    let r = module\n"
+    replace: "    let module = occurrences(&s).with_run(if p.is_empty() { run } else { Run::Commit });\n    let r = module\n"
+    run: cargo test -p server --all-features --test session_roster staff_change_a_roster_until_the_session_is_cancelled
+    fails_with: "a preview took someone off"
+    needs: [db]
+
+  - id: roster-removed-not-expected
+    rule: rost-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "by: occurrence_id, where: { status: [active] }, distinct:"
+    replace: "by: occurrence_id, distinct:"
+    run: cargo test -p server --all-features --test session_roster staff_change_a_roster_until_the_session_is_cancelled
+    fails_with: "someone taken off is still expected"
+    needs: [db]
+
+  - id: roster-removed-hidden
+    rule: rost-2
+    file: packs/tutoring/access/policies.d/session-roster.cedar
+    search: "when { resource.status == \"removed\" }"
+    replace: "when { resource.status == \"none\" }"
+    run: cargo test -p server --all-features --test session_roster staff_change_a_roster_until_the_session_is_cancelled
+    fails_with: "someone taken off still reads their row"
+    needs: [db]
+
+  - id: roster-removed-is-free
+    rule: rost-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "with: [provider_id, substitute_id], ignore_states: [removed] }"
+    replace: "with: [provider_id, substitute_id] }"
+    run: cargo test -p server --all-features --test session_roster someone_taken_off_is_free_and_no_longer_counts
+    fails_with: "someone taken off is still busy"
+    needs: [db]
+
+  - id: roster-put-back-checks-overlap
+    rule: rost-2
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_roster(s, ctx, t, Some(cur), &rec).await?;\n"
+    replace: "        // an update is not checked\n"
+    run: cargo test -p server --all-features --test session_roster someone_taken_off_is_free_and_no_longer_counts
+    fails_with: "someone is put back while busy elsewhere"
+    needs: [db]
+
+  - id: roster-removed-no-longer-holds
+    rule: rost-2
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "on_set: [attendance, status] }"
+    replace: "on_set: [attendance] }"
+    run: cargo test -p server --all-features --test session_roster someone_taken_off_is_free_and_no_longer_counts
+    fails_with: "a session is held by someone taken off it"
+    needs: [db]
+
   - id: roster-following-from-here
     rule: rost-6
     file: crates/mod-occurrences/src/participants.rs
@@ -889,12 +988,30 @@ mutations:
     fails_with: "someone added from the second session on is on the wrong ones"
     needs: [db]
 
+  - id: roster-remove-this-one-only
+    rule: rost-6
+    file: crates/server/src/api.rs
+    search: "#[derive(Deserialize)]\n#[serde(deny_unknown_fields)]\npub struct RemoveBody"
+    replace: "#[derive(Deserialize)]\npub struct RemoveBody"
+    run: cargo test -p server --all-features --test session_roster this_and_following_only_adds
+    fails_with: "a removal takes a scope"
+    needs: [db]
+
+  - id: roster-reopens-report
+    rule: rost-3
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    label: command.report_section.reopen_for_roster\n    from: [submitted]\n    to: draft\n"
+    replace: "    label: command.report_section.reopen_for_roster\n    from: [submitted]\n    to: submitted\n"
+    run: cargo test -p server --all-features --test reports a_roster_change_reopens_a_report_until_it_is_validated
+    fails_with: "taking someone off a report handed in"
+    needs: [db]
+
   - id: roster-validated-report-is-fixed
     rule: rost-3
     file: crates/mod-occurrences/src/participants.rs
     search: "(SECTIONS, \"validated\")"
     replace: "(SECTIONS, \"none\")"
-    run: cargo test -p server --all-features --test reports a_validated_report_closes_the_roster
+    run: cargo test -p server --all-features --test reports a_roster_change_reopens_a_report_until_it_is_validated
     fails_with: "a validated report gains someone"
     needs: [db]
 
@@ -903,6 +1020,43 @@ mutations:
     file: crates/mod-occurrences/src/participants.rs
     search: "(REPORTS, \"signed\")"
     replace: "(REPORTS, \"none\")"
-    run: cargo test -p server --all-features --test reports a_validated_report_closes_the_roster
-    fails_with: "a signed report gains someone"
+    run: cargo test -p server --all-features --test reports a_roster_change_reopens_a_report_until_it_is_validated
+    fails_with: "a signed report loses someone"
     needs: [db]
+
+  - id: roster-hand-in-skips-removed
+    rule: rost-3
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "s.score != null || s.removed_at != null"
+    replace: "s.score != null"
+    run: cargo test -p server --all-features --test reports a_roster_change_reopens_a_report_until_it_is_validated
+    fails_with: "a report waits for someone taken off"
+    needs: [db]
+
+  # Taken off a session, a person no longer sees it ...
+  - id: through-ignores-taken-off
+    rule: rost-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "on: occurrence_id, to: party_id, ignore_states: [removed] } }"
+    replace: "on: occurrence_id, to: party_id } }"
+    run: cargo test -p server --all-features --test session_roster someone_taken_off_neither_sees_nor_joins_the_session
+    fails_with: "someone taken off still sees the session"
+    needs: [db]
+
+  # ... nor joins it, not even one who still reads the row.
+  - id: join-ignores-taken-off
+    rule: rost-2
+    file: crates/mod-occurrences/src/join.rs
+    search: "            .filter(\"status\", Op::Eq, Value::Text(ACTIVE.into()))\n"
+    replace: "            // whatever its state\n"
+    run: cargo test -p server --all-features --test session_roster someone_taken_off_neither_sees_nor_joins_the_session
+    fails_with: "someone taken off still joins the session"
+    needs: [db]
+
+  - id: through-unknown-state-refused
+    rule: rost-2
+    file: crates/manifest/src/validate.rs
+    search: "if let Some(n) = t.ignore_states.iter().find(unknown) {"
+    replace: "if let Some(n) = t.ignore_states.iter().find(unknown).filter(|_| false) {"
+    run: cargo test -p manifest --all-features a_through_attribute_is_checked
+    fails_with: "an unknown state loads"

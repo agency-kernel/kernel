@@ -106,6 +106,24 @@ fn uuid_of(r: &Record, f: &str) -> Option<Uuid> {
     }
 }
 
+/// ` AND` the row (columns under `prefix`) is not in a state its person takes no slot in.
+fn on_roster(b: &mut Binder, r: &ConflictRoster, prefix: &str) -> String {
+    r.ignored.as_ref().map_or(String::new(), |(f, states)| {
+        let s = b.bind(Param::TextArray(states.clone()));
+        format!(" AND {prefix}{f} <> ALL({s})")
+    })
+}
+
+/// Whether the roster row gives its person the slot: a listed role, in a state that counts.
+fn seats(r: &ConflictRoster, row: &Record) -> bool {
+    let text = |f| crate::records::text_of(row, f);
+    let off = r
+        .ignored
+        .as_ref()
+        .is_some_and(|(f, states)| text(f).is_some_and(|s| states.contains(&s)));
+    !off && text(r.field).is_some_and(|v| r.values.contains(&v))
+}
+
 /// The people on the roster of record `id`.
 fn roster_people(r: &ConflictRoster, tenant: TenantId, id: Uuid) -> Built {
     let mut b = Binder::new(tenant);
@@ -113,8 +131,9 @@ fn roster_people(r: &ConflictRoster, tenant: TenantId, id: Uuid) -> Built {
         b.bind(Param::Uuid(id)),
         b.bind(Param::TextArray(r.values.clone())),
     );
+    let on = on_roster(&mut b, r, "");
     b.finish(format!(
-        "SELECT DISTINCT {} FROM {} WHERE tenant_id = {} AND {} = {id} AND {} = ANY({values})",
+        "SELECT DISTINCT {} FROM {} WHERE tenant_id = {} AND {} = {id} AND {} = ANY({values}){on}",
         r.party,
         r.table,
         Binder::TENANT,
@@ -167,10 +186,11 @@ fn people_clashes(
     }
     let live = live.join(" AND ");
     let cols = format!("o.{}, o.{}, o.{}", t.id_column, c.starts, c.ends);
+    let on = on_roster(&mut b, r, "p.");
     // One arm per way to take part, each led by its own index.
     let mut arms = vec![format!(
         "SELECT {cols} FROM {} p JOIN {} o ON o.tenant_id = p.tenant_id AND o.{} = p.{} \
-         WHERE p.tenant_id = {} AND p.{} = ANY({who}) AND p.{} = ANY({values}) AND {live}",
+         WHERE p.tenant_id = {} AND p.{} = ANY({who}) AND p.{} = ANY({values}){on} AND {live}",
         r.table,
         t.name,
         t.id_column,
@@ -288,6 +308,7 @@ impl Kernel {
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
+        before: Option<&Record>,
         row: &Record,
     ) -> Result<(), KernelError> {
         for owner in self.catalog.tables() {
@@ -295,8 +316,8 @@ impl Kernel {
             let Some(r) = c.roster.as_ref().filter(|r| r.table == t.name) else {
                 continue;
             };
-            let listed =
-                crate::records::text_of(row, r.field).is_some_and(|v| r.values.contains(&v));
+            // Only a write that puts the person on: a new row, or one put back.
+            let listed = seats(r, row) && !before.is_some_and(|b| seats(r, b));
             let (true, Some(id), Some(party)) = (listed, uuid_of(row, r.by), uuid_of(row, r.party))
             else {
                 continue;

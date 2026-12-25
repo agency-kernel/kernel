@@ -123,6 +123,8 @@ pub struct Closure {
     /// The table's column the ids are looked up in, and their Cedar type.
     pub above: &'static str,
     pub above_type: Option<&'static str>,
+    /// The table's lifecycle field and the states in which a row counts for nothing.
+    pub ignored: Option<(&'static str, Vec<String>)>,
 }
 
 /// Cedar type of a `through` attribute: the people on one record.
@@ -234,6 +236,8 @@ pub struct ConflictRoster {
     pub field: &'static str,
     pub values: Vec<String>,
     pub with: Vec<&'static str>,
+    /// The lifecycle field of `table` and the states in which its person takes no slot.
+    pub ignored: Option<(&'static str, Vec<String>)>,
 }
 
 /// A list of references (`refs`): the target table, and the fixed values its targets must hold (`ref_where`).
@@ -1541,6 +1545,7 @@ impl Catalog {
                             below: "descendant",
                             above: "ancestor",
                             above_type: ent_type,
+                            ignored: None,
                         });
                     }
                     // Validation guarantees the entity (`Manifest` cross-checks).
@@ -1553,6 +1558,11 @@ impl Catalog {
                             below: intern(&t.on),
                             above: intern(&t.to),
                             above_type: Some("User"),
+                            ignored: other
+                                .lifecycle
+                                .as_ref()
+                                .filter(|_| !t.ignore_states.is_empty())
+                                .map(|l| (intern(&l.field), t.ignore_states.clone())),
                         });
                     }
                 }
@@ -1687,6 +1697,10 @@ impl Catalog {
                             field: intern(&r.field),
                             values: r.values.clone(),
                             with: r.with.iter().map(|s| intern(s)).collect(),
+                            ignored: m
+                                .blueprint(&r.entity)
+                                .and_then(|e| e.lifecycle.as_ref())
+                                .map(|l| (intern(&l.field), r.ignore_states.clone())),
                         })
                     }),
                     refused: c.refused.clone(),

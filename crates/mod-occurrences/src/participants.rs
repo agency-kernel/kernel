@@ -1,21 +1,53 @@
-//! Who is on one session: adding a person with a role (G57, k-session-roster-edit), a participation of the occurrence
-//! written in the caller's own unit of work. The occurrence is read under the caller's view first, so a session they may
-//! not see is unknown before any other check. Its roster grows while it is planned, under way or over, never once it is
-//! cancelled or archived (`occurrence.not_open`) nor once its report is validated (`occurrence.report_validated`).
+//! Who is on one session: adding a person with a role (G57) and taking one off (k-session-roster-edit), each a
+//! participation of the occurrence written in the caller's own unit of work. The occurrence is read under the caller's
+//! view first, so a session they may not see is unknown before any other check. Its roster changes while it is planned,
+//! under way or over, never once it is cancelled or archived (`occurrence.not_open`) nor once its report is validated
+//! (`occurrence.report_validated`).
 //!
-//! Who may change a roster is Cedar's, with one limit of this module: the provider of a session adds people only in
-//! person, only learners, and only where their site's setting lets them (off by default).
+//! Someone taken off keeps their row, in state `removed`, and is put back on it when added again. Who may change a
+//! roster is Cedar's, with one limit of this module: the provider of a session changes it only in person, only the
+//! learners, and only as far as their site's two settings let them (both off by default).
 use kernel_api::{
     Cause, ConfigKey, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
     RequestCtx, Settings, Uuid, Value, VideoRooms, Write, read, settings,
 };
 
+use manifest::Manifest;
+
 use crate::derived::PARTICIPATIONS;
-use crate::{ENTITY, ORGANISER, Occurrence, Occurrences, of_series, participation, seats};
+use crate::{
+    Bound, ENTITY, ORGANISER, Occurrence, Occurrences, ROSTER_BACK, ROSTER_OFF, bound, of_series,
+    participation, seats,
+};
 
 const PROVIDER_ADDS: ConfigKey = ConfigKey("occurrence.provider_adds_people");
+const PROVIDER_REMOVES: ConfigKey = ConfigKey("occurrence.provider_removes_people");
+/// The states of a participation: on the roster, or taken off it.
+pub(crate) const ACTIVE: &str = "active";
+const REMOVED: &str = "removed";
+
+/// The commands that move a participation from one state to the other, as the module's manifest binds them.
+pub struct Roster {
+    pub(crate) off: Bound,
+    pub(crate) back: Bound,
+}
+
+impl Roster {
+    pub(crate) fn of(m: &Manifest) -> PortResult<Self> {
+        Ok(Self {
+            off: bound(m, ROSTER_OFF)?,
+            back: bound(m, ROSTER_BACK)?,
+        })
+    }
+}
+
 const SECTIONS: &str = "report_sections";
 const REPORTS: &str = "reports";
+
+/// Whether the person of this participation was taken off the session.
+fn removed(p: &Record) -> PortResult<bool> {
+    Ok(read::text(p, "status")? == REMOVED)
+}
 
 impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
     /// The roles a participant may be added with: an organiser's, and the blueprint's participation roles.
@@ -56,6 +88,40 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             writes.extend(self.seat(ctx, &o, party, role).await?);
         }
         self.write(ctx, writes).await
+    }
+
+    /// Takes `party` off `occurrence`, and off no other session. The people the session is planned for (its provider,
+    /// its substitute, its beneficiary) stay on it. The sections of its report handed in are reopened by the pack's own cascade.
+    pub async fn remove_participant(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        party: Uuid,
+    ) -> PortResult<Record> {
+        let o = self.records.get(ctx, ENTITY, occurrence).await?;
+        let row = self
+            .row(ctx, occurrence.0, party)
+            .await?
+            .filter(|p| !removed(p).unwrap_or(true))
+            .ok_or(PortError::NotFound)?;
+        self.check_right(ctx, &o, &read::text(&row, "role")?, PROVIDER_REMOVES)
+            .await?;
+        let named = self.blueprint.participants.values().flatten();
+        if named
+            .into_iter()
+            .any(|f| o.get(f) == Some(&Value::Uuid(party)))
+        {
+            return Err(PortError::refused("occurrence.participant_fixed"));
+        }
+        self.check_open(ctx, &o).await?;
+        let w = roster_command(&row, &self.roster()?.off, Record::new())?;
+        let done = self.write(ctx, vec![w]).await?;
+        done.into_iter().next().ok_or(PortError::NotFound)
+    }
+
+    fn roster(&self) -> PortResult<&Roster> {
+        let none = || PortError::Internal("this host changes no roster".into());
+        self.roster.as_ref().ok_or_else(none)
     }
 
     /// The limit on the session's own provider: in person, the learners only, and where `right` is on at its site.
@@ -124,7 +190,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         Ok(all)
     }
 
-    /// The participation of `party` in `occurrence`, if they are on it.
+    /// The participation of `party` in `occurrence`, whatever its state.
     async fn row(
         &self,
         ctx: &RequestCtx,
@@ -143,8 +209,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             .next())
     }
 
-    /// The write that puts `party` on session `o`; `None` when they are on it. Refused when its room has too few seats
-    /// and its site refuses that.
+    /// The write that puts `party` on session `o`: a new participation, or the removed one put back; `None` when they
+    /// are on it. Refused when its room has too few seats and its site refuses that.
     async fn seat(
         &self,
         ctx: &RequestCtx,
@@ -153,7 +219,10 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         role: &str,
     ) -> PortResult<Option<Write>> {
         let id = read::uuid(o, "id")?;
-        if self.row(ctx, id, party).await?.is_some() {
+        let row = self.row(ctx, id, party).await?;
+        if let Some(p) = &row
+            && !removed(p)?
+        {
             return Ok(None);
         }
         let site = read::uuid(o, "site_id")?;
@@ -161,8 +230,13 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             let (r, s, b) = (&self.records, &self.settings, &self.blueprint);
             seats::check_session(r, s, ctx, b, o, Some(party)).await?;
         }
-        let provider = read::uuid(o, "provider_id")?;
-        Ok(Some(participation(id, site, provider, party, role)))
+        Ok(Some(match row {
+            Some(p) => {
+                let role = Record::from([("role".to_string(), Value::Text(role.into()))]);
+                roster_command(&p, &self.roster()?.back, role)?
+            }
+            None => participation(id, site, read::uuid(o, "provider_id")?, party, role),
+        }))
     }
 
     async fn write(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Record>> {
@@ -171,4 +245,19 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             crate::Run::Preview => self.records.dry_run(ctx, writes).await,
         }
     }
+}
+
+/// A roster command on participation `p`, computed from the version read.
+fn roster_command(p: &Record, command: &crate::Bound, mut fields: Record) -> PortResult<Write> {
+    if !fields.is_empty() {
+        let version = read::int(p, manifest::VERSION)?;
+        fields.insert(manifest::VERSION.to_string(), Value::Int(version));
+    }
+    Ok(Write::Command {
+        entity: command.table.clone(),
+        id: RecordId(read::uuid(p, "id")?),
+        command: command.command.clone(),
+        inputs: Record::new(),
+        fields,
+    })
 }

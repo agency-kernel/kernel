@@ -1839,6 +1839,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/session-roster.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -4154,6 +4159,11 @@ fn a_conflict_roster_is_checked_at_load() {
             "with: [provider_id, title]",
             "conflicts: roster with title is not a visible uuid field",
         ),
+        (
+            "ignore_states: [removed] }",
+            "ignore_states: [gone] }",
+            "conflicts: roster ignores unknown state gone",
+        ),
     ] {
         refused(OCC, from, to, needle);
     }
@@ -4243,13 +4253,27 @@ fn edge_fields_are_an_update_the_edge_offers() {
     }
     // With no `fields`, the edge's own list alone declares the update; its fields are checked the same way.
     let fields = "  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]\n";
-    // (The overlap rule's roster asks for a closed list, so it is taken out here.)
-    let roster = "  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id] }\n";
-    let edge_only = tutoring_with_all(&[(PART, fields, ""), (OCC, roster, "")]);
+    // (The overlap rule's roster and the cascade onto score rows ask for a closed list, so they are taken out here,
+    // with the relation only that cascade reads.)
+    let scores = "  - { relation: scores, fields: [removed_at], run_as: session_roster }\n";
+    let to_scores =
+        "  scores: { entity: report_score, on: id, to: participation_id, many: true }\n";
+    let roster = "  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id], ignore_states: [removed] }\n";
+    let edge_only = tutoring_with_all(&[
+        (PART, fields, ""),
+        (PART, scores, ""),
+        (PART, to_scores, ""),
+        (OCC, roster, ""),
+    ]);
     assert!(edge_only.is_ok(), "{:?}", edge_only.err());
     let whole = format!("{fields}{from}");
-    let e = tutoring_with_all(&[(PART, &whole, "  edge_fields: [id]\n"), (OCC, roster, "")])
-        .expect_err("no refusal: an edge list naming the id");
+    let e = tutoring_with_all(&[
+        (PART, &whole, "  edge_fields: [id]\n"),
+        (PART, scores, ""),
+        (PART, to_scores, ""),
+        (OCC, roster, ""),
+    ])
+    .expect_err("no refusal: an edge list naming the id");
     assert!(
         e.to_string().contains("update: id is unknown, the id, the lifecycle field, kernel-owned or a command's subject"),
         "{e}"
@@ -4897,6 +4921,10 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
         (REPORT, "\nrelations:\n", sections),
         (REPORT, "\ncommands:\n", cascade),
     ];
+    const PART: &str = "packs/tutoring/blueprints/participation.yaml";
+    let roster = ["take_off", "put_back"].map(|c| {
+        format!("  - {{ relation: sections, command: {c}, run: reopen_for_roster, run_as: session_roster }}\n")
+    });
     for (edits, trigger, rule, needle) in [
         (
             &[][..],
@@ -4934,6 +4962,11 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
         ),
     ] {
         let mut all = edits.to_vec();
+        // The pack's own cascade onto sections may not meet the patched rule.
+        for line in &roster {
+            all.push((PART, line, ""));
+        }
+        all.push((PART, "  sections: { entity: report_section, on: occurrence_id, to: occurrence_id, many: true }\n", ""));
         all.push((AUTO, run, trigger));
         if !rule.is_empty() {
             all.push((SECTION, "\nrelations:\n", &rule));
@@ -4983,7 +5016,7 @@ fn record_changed_follows_no_hidden_update() {
 #[test]
 fn a_rederive_follows_only_visible_fields() {
     const PART: &str = "packs/tutoring/blueprints/participation.yaml";
-    let line = "  - { relation: occurrence, rederive: true, on_set: [attendance] }";
+    let line = "  - { relation: occurrence, rederive: true, on_set: [attendance, status] }";
     refused(
         PART,
         line,
@@ -5003,7 +5036,8 @@ fn a_rederive_follows_only_visible_fields() {
         "on_set attendance_note is internal",
     );
     let e = tutoring_with_all(&[
-        (PART, line, "  []"),
+        // The other cascades stay, so the line goes whole.
+        (PART, &format!("{line}\n"), ""),
         (
             PART,
             "internal: [attendance_note]",
@@ -5110,7 +5144,7 @@ fn a_handed_over_cascade_is_checked_at_load() {
         (
             person,
             "{ relation: provider_person, clear: [managed_by],",
-            "when and run_as go with command",
+            "when goes with command",
         ),
     ] {
         refused(PAIR, from, to, needle);
@@ -7253,8 +7287,7 @@ fn report_labels_read_french() {
 #[test]
 fn a_through_attribute_is_checked() {
     const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
-    const T: &str =
-        "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id } }";
+    const T: &str = "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id, ignore_states: [removed] } }";
     tutoring_with(OCC, T, T).expect("the pack's participants load");
     let needs = "access attr participants: through needs";
     let shape = "through is on `id`, with no ref, kind or closure";
@@ -7283,6 +7316,11 @@ fn a_through_attribute_is_checked() {
             "{ field: id, ref: User, through: { entity: participation, on: occurrence_id, to: party_id } }",
             "a reference type beside it loads",
             shape,
+        ),
+        (
+            "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id, ignore_states: [gone] } }",
+            "an unknown state loads",
+            "through ignores unknown state gone",
         ),
     ] {
         let e = tutoring_with(OCC, T, to).expect_err(msg);

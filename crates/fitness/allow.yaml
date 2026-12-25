@@ -21,6 +21,7 @@ production_rust: &production_rust
     - crates/server/src
   exclude:
     - { path: crates/kernel/src/tests, reason: "test code (database tests seed named roles and states on purpose)" }
+    - { path: crates/kernel/src/platform/tests.rs, reason: "test code" }
     - { path: crates/kernel/src/testkit.rs, reason: "test kit, compiled only with the testkit feature (architecture test)" }
     - { path: crates/server/src/testapi.rs, reason: "test API, compiled only with the testkit feature (architecture test)" }
     - { path: crates/manifest/src/tests.rs, reason: "test code" }
@@ -99,6 +100,8 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/checks.rs, what: active, reason: "the availability windows in force (its state `active`); the Records port carries no lifecycle to read it from (debt H4, as periods.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/seats.rs, what: classrooms, reason: "module binding: the classroom table whose seats the head count is held to (debt H4, as checks.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/seats.rs, what: capacity, reason: "the classroom field that says its seats (debt H4, as checks.rs)" }
+  - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: active, reason: "a participation on the roster (its state `active`); the Records port carries no lifecycle to read it from (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: removed, reason: "a participation taken off the roster (its state `removed`), left out of every count (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: report_sections, reason: "module binding: a validated part of the report closes the roster (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: reports, reason: "module binding: a signed report closes the roster (debt H4, as reports.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: signed, reason: "the report state that closes the roster (debt H4)" }
