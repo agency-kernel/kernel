@@ -829,3 +829,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 21:00 | `approved/bo-unreachable-why-3/bfaad1a6e377` | 1 | landed | in a batch of 4; main is now 05d3b1309b28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51843601040 |
 | 2026-12-25 21:00 | `approved/boui/console-connection-health/13e4e444b580` | 1 | landed | in a batch of 4; main is now 05d3b1309b28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51843601040 |
 | 2026-12-25 21:00 | `approved/kmsg/invite-address/5a206cccc4ae` | 1 | landed | in a batch of 4; main is now 05d3b1309b28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51843601040 |
+| 2026-12-25 21:01 | `approved/kconn/sms-1/bf1b1e045517` | 1 | conflict | kconn/sms-1 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51843601040 |
