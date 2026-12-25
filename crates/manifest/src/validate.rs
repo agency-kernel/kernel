@@ -1791,6 +1791,9 @@ fn blueprint(
                 Some(_) => {}
             }
         }
+        if let Some(c) = lk.except.iter().find(|c| !b.commands.contains_key(*c)) {
+            return Err(err(f, format!("{what}: except names no command {c}")));
+        }
         if lk.later && lk.fields.is_empty() {
             return Err(err(f, format!("{what}: later names its fields")));
         }

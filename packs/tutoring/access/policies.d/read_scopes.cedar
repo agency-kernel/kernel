@@ -35,4 +35,47 @@ when {
     (Role::"referent".reads.contains("departments") && resource has department && Role::"referent".areas.contains(resource.department))
   )
 };
+
+// The pairs they follow (the pair's referent), at any site: view only, for a role whose list has `managed`. A referent
+// reads theirs whatever the list says (`referent-engagements`).
+@id("coordinator-pairs-followed")
+permit (principal in Role::"coordinator", action == Action::"view", resource is Engagement)
+when {
+  resource.tenant == principal.tenant && Role::"coordinator".reads.contains("managed") &&
+  resource has referent && resource.referent == principal
+};
+
+@id("remote-coordinator-pairs-followed")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Engagement)
+when {
+  resource.tenant == principal.tenant && Role::"remote_coordinator".reads.contains("managed") &&
+  resource has referent && resource.referent == principal
+};
+// The sessions of the programmes their membership names, at any site, for a role whose list has `programmes`. View only,
+// and the record alone: joining or watching its call and reading its board stay with who reads the session without this
+// list (`Kernel::reads_without_lists`, the join rules). A field event stays with its site, as it does for its
+// participants (participants.cedar): its record holds its budget.
+@id("coordinator-sessions-programmes")
+permit (principal in Role::"coordinator", action == Action::"view", resource is Occurrence)
+when {
+  resource.tenant == principal.tenant && Role::"coordinator".reads.contains("programmes") &&
+  resource has programme && Role::"coordinator".groups.contains(resource.programme) &&
+  resource.kind != "field_event"
+};
+
+@id("remote-coordinator-sessions-programmes")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Occurrence)
+when {
+  resource.tenant == principal.tenant && Role::"remote_coordinator".reads.contains("programmes") &&
+  resource has programme && Role::"remote_coordinator".groups.contains(resource.programme) &&
+  resource.kind != "field_event"
+};
+
+@id("referent-sessions-programmes")
+permit (principal in Role::"referent", action == Action::"view", resource is Occurrence)
+when {
+  resource.tenant == principal.tenant && Role::"referent".reads.contains("programmes") &&
+  resource has programme && Role::"referent".groups.contains(resource.programme) &&
+  resource.kind != "field_event"
+};
 // ---- end: reading people beyond the site ----

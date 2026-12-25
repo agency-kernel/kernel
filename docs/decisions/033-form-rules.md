@@ -137,7 +137,7 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
 | `required_if` on a form field | A `required` rule. Same transition; both keys go in the next major version of the form block |
 | `required_when` on a command input | Kept: shorthand for a `required` rule on that input. Both on one input is refused |
 | `requires`, `requires_when` on a command | Kept: what a record must hold to be handed in. A draft may miss it; a form rule holds on every write that touches the field |
-| `rules`, `locks` | Kept: integrity of the record for every writer and cause |
+| `rules`, `locks` | Kept: integrity of the record for every writer and cause. A lock may name commands it lets through (`except`): one command that says who runs it and why, never a plain or bulk update |
 | `show_if` on nodes, tabs, menu items | Unchanged: principal only, decided at compile (ADR 012) |
 
 ### Seam with field sources (ADR 035, lane K-SRC)

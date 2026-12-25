@@ -655,8 +655,8 @@ pub(crate) fn later<'a>(cur: &Record, fields: &'a Record) -> BTreeSet<&'a str> {
 
 /// A lock that covers a changed field and may hold refuses the write (409), for every such field; a `later` lock
 /// lets through the fields in `later` (moved later).
-pub(crate) fn check_locks(
-    locks: &[LockDecl],
+pub(crate) fn check_locks<'a>(
+    locks: impl IntoIterator<Item = &'a LockDecl>,
     changed: &BTreeSet<&str>,
     later: &BTreeSet<&str>,
     env: &Env,

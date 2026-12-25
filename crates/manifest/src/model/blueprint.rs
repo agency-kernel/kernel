@@ -414,6 +414,17 @@ pub struct LockDecl {
     /// shortening it under them is not.
     #[serde(default)]
     pub later: bool,
+    /// The blueprint's commands this lock lets through (staff correcting a record that is closed to its author).
+    /// Every other writer, a plain update included, stays refused.
+    #[serde(default)]
+    pub except: Vec<String>,
+}
+
+impl LockDecl {
+    /// Does the lock hold for a write by `command` (none: a plain update)?
+    pub fn binds(&self, command: Option<&str>) -> bool {
+        !command.is_some_and(|c| self.except.iter().any(|x| x == c))
+    }
 }
 
 /// A record rule (planning step 3b). Variables: `record` (the record as written: the row after the create, update

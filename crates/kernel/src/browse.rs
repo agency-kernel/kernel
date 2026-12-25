@@ -1115,7 +1115,17 @@ impl Kernel {
                     };
                 let met = allowed
                     && self
-                        .command_ok(s, ctx, t, row, c, state.as_deref(), &offsets, &mut rel)
+                        .command_ok(
+                            s,
+                            ctx,
+                            t,
+                            row,
+                            name,
+                            c,
+                            state.as_deref(),
+                            &offsets,
+                            &mut rel,
+                        )
                         .await?;
                 p.insert(name.clone(), met);
             }
@@ -1140,12 +1150,17 @@ enum FlagEnv {
     Off,
 }
 
-/// Fields under the locks that may hold in `env`; `None` inside means every field.
-fn locked_fields(t: &Table, env: &crate::command::Env) -> Vec<Option<Vec<String>>> {
+/// Fields under the locks that may hold in `env` for a write by `command` (none: an update); `None` inside means
+/// every field.
+fn locked_fields(
+    t: &Table,
+    env: &crate::command::Env,
+    command: Option<&str>,
+) -> Vec<Option<Vec<String>>> {
     t.locks
         .iter()
         // A field that may still move later stays editable: the write answers when it moves earlier.
-        .filter(|l| !l.later && env.may_hold(&l.when))
+        .filter(|l| !l.later && l.binds(command) && env.may_hold(&l.when))
         .map(|l| (!l.fields.is_empty()).then(|| l.fields.clone()))
         .collect()
 }
@@ -1220,7 +1235,7 @@ impl Kernel {
             FlagEnv::Unknown => return Ok(true),
             FlagEnv::Off => return Ok(false),
         };
-        let locked = locked_fields(t, &env);
+        let locked = locked_fields(t, &env, None);
         Ok(match &t.update_fields {
             Some(fs) if !fs.is_empty() => !fs.iter().all(|f| covers(&locked, f)),
             _ => !locked.iter().any(Option::is_none),
@@ -1241,6 +1256,7 @@ impl Kernel {
         ctx: &RequestCtx,
         t: &Table,
         row: &Record,
+        name: &str,
         c: &manifest::CommandDecl,
         state: Option<&str>,
         offsets: &crate::command::Offsets,
@@ -1275,7 +1291,7 @@ impl Kernel {
             FlagEnv::Unknown => return Ok(true),
             FlagEnv::Off => return Ok(false),
         };
-        let locked = locked_fields(t, &env);
+        let locked = locked_fields(t, &env, Some(name));
         let moves =
             c.to.as_deref()
                 .is_some_and(|to| state.is_none_or(|st| st != to));

@@ -463,6 +463,21 @@ when { resource.tenant == principal.tenant && resource.status == "complete" };
 permit (principal in Role::"coordinator", action == Action::"view", resource is SessionFeedback)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && resource.status == "complete" };
 
+// Staff in scope correct a complete feedback (command `correct`; a plain update stays refused by the lock). An agency
+// that wants none publishes its policies without these two.
+@id("manager-feedback-correct")
+permit (principal in Role::"manager", action == Action::"edit", resource is SessionFeedback)
+when { resource.tenant == principal.tenant && resource.status == "complete" };
+
+@id("coordinator-feedback-correct")
+permit (principal in Role::"coordinator", action == Action::"edit", resource is SessionFeedback)
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && resource.status == "complete" };
+
+// A guardian never changes what their child said, whatever other role they hold.
+@id("guardian-never-corrects-feedback")
+forbid (principal in Role::"parent", action == Action::"edit", resource is SessionFeedback)
+when { resource.status == "complete" && Role::"parent".children.contains(resource.beneficiary) };
+
 @id("guardian-child-feedback")
 permit (principal in Role::"parent", action == Action::"view", resource is SessionFeedback)
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status == "complete" };

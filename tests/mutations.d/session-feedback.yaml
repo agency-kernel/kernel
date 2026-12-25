@@ -31,8 +31,8 @@ mutations:
   - id: feedback-coordinator-scope
     rule: sf-1
     file: packs/tutoring/access/policies.cedar
-    search: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && resource.status == \"complete\" };"
-    replace: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.status == \"complete\" };"
+    search: "@id(\"coordinator-feedback\")\npermit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && resource.status == \"complete\" };"
+    replace: "@id(\"coordinator-feedback\")\npermit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.status == \"complete\" };"
     run: cargo test -p server --all-features --test session_feedback only_the_pupil_the_provider_and_staff_in_scope_read_it
     fails_with: "coord_b reads hidden feedback"
     needs: [db]
@@ -91,8 +91,8 @@ mutations:
   - id: feedback-complete-locked
     rule: sf-3
     file: packs/tutoring/blueprints/session_feedback.yaml
-    search: "  - { when: \"record.status == 'complete'\" }"
-    replace: "  - { when: \"record.status == 'never'\" }"
+    search: "  - { when: \"record.status == 'complete'\","
+    replace: "  - { when: \"record.status == 'never'\","
     run: cargo test -p server --all-features --test session_feedback complete_feedback_is_frozen
     fails_with: "complete feedback changed"
     needs: [db]

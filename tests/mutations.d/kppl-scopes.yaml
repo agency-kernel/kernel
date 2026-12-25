@@ -172,3 +172,201 @@ mutations:
     run: cargo test -p server --all-features --test read_scopes who_follows_someone_elsewhere
     fails_with: "WHO FOLLOWS"
     needs: [db]
+
+  - id: kppl-scopes-pairs-coordinator-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && resource has referent && resource.referent == principal"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: coordinator:site <1>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-coordinator-own
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"managed\")"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: coordinator:managed <2>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-remote-coordinator-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"remote_coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && resource has referent && resource.referent == principal"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: remote_coordinator:site <1>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-remote-coordinator-own
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"remote_coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && Role::\"remote_coordinator\".reads.contains(\"managed\")"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: remote_coordinator:managed <4>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-view-only
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is Engagement)"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Engagement)"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "A PAIR IS CHANGED"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-no-session
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "label: field.occurrence.engagement, ref: engagement, ref_edit: true }"
+    replace: "label: field.occurrence.engagement, ref: engagement }"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "PLANNED ON A PAIR ONLY READ: coordinator: /v1/occurrences: 201"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-no-series
+    rule: ADR-004
+    file: packs/tutoring/blueprints/series.yaml
+    search: "label: field.occurrence.engagement, ref: engagement, ref_edit: true }"
+    replace: "label: field.occurrence.engagement, ref: engagement }"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "A SERIES ROW ON A PAIR ONLY READ"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-remote-view-only
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "permit (principal in Role::\"remote_coordinator\", action == Action::\"view\", resource is Engagement)"
+    replace: "permit (principal in Role::\"remote_coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Engagement)"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "A PAIR IS CHANGED: remote_coordinator"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-coordinator-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"programmes\") &&\n  resource has programme && Role::\"coordinator\".groups.contains(resource.programme)"
+    replace: "resource has programme && Role::\"coordinator\".groups.contains(resource.programme)"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "THE SESSIONS: coordinator:managed <1>"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-coordinator-programme
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".reads.contains(\"programmes\") &&\n  resource has programme && Role::\"coordinator\".groups.contains(resource.programme)"
+    replace: "Role::\"coordinator\".reads.contains(\"programmes\")"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "THE SESSIONS: coordinator:programmes <2>"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-remote-coordinator-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"remote_coordinator\".reads.contains(\"programmes\") &&\n  resource has programme && Role::\"remote_coordinator\".groups.contains(resource.programme)"
+    replace: "resource has programme && Role::\"remote_coordinator\".groups.contains(resource.programme)"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "THE SESSIONS: remote_coordinator:managed <1>"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-remote-coordinator-programme
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"remote_coordinator\".reads.contains(\"programmes\") &&\n  resource has programme && Role::\"remote_coordinator\".groups.contains(resource.programme)"
+    replace: "Role::\"remote_coordinator\".reads.contains(\"programmes\")"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "THE SESSIONS: remote_coordinator:programmes <2>"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-referent-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"referent\".reads.contains(\"programmes\") &&\n  resource has programme && Role::\"referent\".groups.contains(resource.programme)"
+    replace: "resource has programme && Role::\"referent\".groups.contains(resource.programme)"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "THE SESSIONS: referent:managed <1>"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-referent-programme
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"referent\".reads.contains(\"programmes\") &&\n  resource has programme && Role::\"referent\".groups.contains(resource.programme)"
+    replace: "Role::\"referent\".reads.contains(\"programmes\")"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "THE SESSIONS: referent:programmes <2>"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-coordinator-field-event
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"coordinator\".groups.contains(resource.programme) &&\n  resource.kind != \"field_event\""
+    replace: "Role::\"coordinator\".groups.contains(resource.programme)"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A FIELD EVENT'S BUDGET: coordinator:programmes"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-remote-coordinator-field-event
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"remote_coordinator\".groups.contains(resource.programme) &&\n  resource.kind != \"field_event\""
+    replace: "Role::\"remote_coordinator\".groups.contains(resource.programme)"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A FIELD EVENT'S BUDGET: remote_coordinator:programmes"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-referent-field-event
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "Role::\"referent\".groups.contains(resource.programme) &&\n  resource.kind != \"field_event\""
+    replace: "Role::\"referent\".groups.contains(resource.programme)"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A FIELD EVENT'S BUDGET: referent:programmes"
+    needs: [db]
+
+  - id: kppl-scopes-sessions-view-only
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is Occurrence)"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Occurrence)"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A SESSION READ BEYOND THE SITE IS CHANGED, cancel: coordinator"
+    needs: [db]
+
+  - id: kppl-scopes-call-join
+    rule: ADR-004
+    file: crates/mod-occurrences/src/join.rs
+    search: "            && who.in_scope\n"
+    replace: "            && (who.in_scope || seen)\n"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A CALL BEYOND THE SITE, join"
+    needs: [db]
+
+  - id: kppl-scopes-call-watch
+    rule: ADR-004
+    file: crates/mod-occurrences/src/watch.rs
+    search: "call to watch\n        if !who.in_scope {\n            return Err(PortError::NotFound);\n        }\n"
+    replace: "call to watch\n"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A CALL BEYOND THE SITE, watch"
+    needs: [db]
+
+  - id: kppl-scopes-call-board
+    rule: ADR-004
+    file: crates/mod-occurrences/src/board.rs
+    search: "list only\n        if !who.in_scope {\n            return Err(PortError::NotFound);\n        }\n"
+    replace: "list only\n"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A CALL BEYOND THE SITE, board"
+    needs: [db]
+
+  - id: kppl-scopes-call-without-lists
+    rule: ADR-004
+    file: crates/kernel/src/readers.rs
+    search: "        s.principal.reads.clear();\n"
+    replace: "        s.depth += 0;\n"
+    run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
+    fails_with: "A CALL BEYOND THE SITE"
+    needs: [db]

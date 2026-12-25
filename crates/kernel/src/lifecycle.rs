@@ -593,7 +593,7 @@ impl Kernel {
             .await?
             .map_or(Ok(()), Err)?;
         command::check_locks(
-            &t.locks,
+            t.locks.iter().filter(|l| l.binds(Some(name))),
             &command::changed(&cur, &fields),
             &command::later(&cur, &fields),
             &env,

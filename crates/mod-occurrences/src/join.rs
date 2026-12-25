@@ -13,7 +13,8 @@
 //!   proof of their link to it;
 //! - a guardian of a holder of a `video.guardians` role (the kernel's legal authority: a membership's `children`);
 //! - staff on a record `video.staff` selects: a holder of one of its roles who sees the session under their own view
-//!   (their scope). Their pass is short (the edge's `video.staff_pass_minutes`).
+//!   (their scope; a session the agency's list lets their role read beyond it, `people.read_scopes`, is a record to
+//!   read, not a call to join). Their pass is short (the edge's `video.staff_pass_minutes`).
 //!
 //! The link is the one the video adapter gave when the room was opened, kept in a record of its own
 //! (`occurrence_room`) that only the flow principal may see, so no read of the occurrence (one, list, export, search,
@@ -40,6 +41,9 @@ pub const CLOSES_AT: &str = "closes_at";
 pub struct Joiner {
     pub roles: BTreeSet<String>,
     pub children: BTreeSet<Uuid>,
+    /// Whether they read the session by their own scope, not only because the agency's list lets their role read it
+    /// further (`people.read_scopes`): that opens the record, never its call.
+    pub in_scope: bool,
 }
 
 /// What a person who may join gets inside the window: the room's link, until when it is offered, whether they may
@@ -171,6 +175,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             })
         });
         let staff = seen
+            && who.in_scope
             && video.and_then(|v| v.staff.as_ref()).is_some_and(|st| {
                 matches!(o.get(&st.field), Some(Value::Text(x)) if st.values.contains(x))
                     && st.roles.iter().any(|r| who.roles.contains(r))

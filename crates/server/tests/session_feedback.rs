@@ -122,10 +122,25 @@ async fn world() -> Option<W> {
 
 impl W {
     async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
-        let b = Request::builder()
+        self.call_for(method, path, who, None, body).await
+    }
+
+    /// `who`, acting for `of` when it names someone.
+    async fn call_for(
+        &self,
+        method: &str,
+        path: &str,
+        who: &str,
+        of: Option<&str>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
+        let mut b = Request::builder()
             .method(method)
             .uri(path)
             .header("authorization", format!("Bearer {}", self.tok[who]));
+        if let Some(of) = of {
+            b = b.header("x-acting-for", self.id[of].to_string());
+        }
         let req = match body {
             Some(j) => b
                 .header("content-type", "application/json")
@@ -1011,6 +1026,27 @@ async fn a_pupil_answers_from_the_agencys_lists() {
         J::Null,
         "the tutor reads most_useful_other: {tutor}"
     );
+    // Staff correct these answers too; what helped most stays answered, by the list here.
+    let path = format!("/v1/records/session_feedback/{id}/correct");
+    let correct = async |version: &J, mut body: J| {
+        body["version"] = version.clone();
+        body["inputs"] = json!({ "reason": "unsuitable" });
+        w.call("POST", &path, "manager", Some(body)).await
+    };
+    for none in [J::Null, json!([])] {
+        let (_, j) = correct(&seen["version"], json!({ "most_useful_ids": none })).await;
+        assert_eq!(
+            j["code"], "session_feedback.answer_needed",
+            "WHAT HELPED MOST STAYS ANSWERED: {j}"
+        );
+    }
+    let better = json!({ "rating_overall": 4, "feeling_id": null, "impact_id": null,
+        "most_useful_ids": of(&["maps"]), "most_useful_other": null });
+    let (st, j) = correct(&seen["version"], better.clone()).await;
+    assert_eq!(st, StatusCode::OK, "THE LIST'S ANSWERS ARE CORRECTED: {j}");
+    for f in ["feeling_id", "impact_id", "most_useful_ids"] {
+        assert_eq!(j[f], better[f], "{f}: {j}");
+    }
 
     // The short form (`feedback.form`) asks for none of them, and holds none.
     let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
@@ -1124,4 +1160,185 @@ async fn new_feedback_takes_the_agencys_form_and_keeps_it() {
         StatusCode::OK,
         "AN EMPTY SHORT FEEDBACK IS COMPLETE: {j}"
     );
+}
+
+/// Staff in scope correct a complete feedback with their own command: it stays complete, keeps what its form asks, and
+/// its history shows the correction. The pupil, their guardian, another site's staff and the tutor it is about, staff
+/// of the site or not, cannot, and a plain update stays refused for everyone.
+#[tokio::test]
+async fn staff_correct_a_complete_feedback_and_nobody_else() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let (st, row) = w
+        .create("child", w.body(occ, "tutor", "child", complete()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
+    let path = format!("/v1/records/session_feedback/{id}/correct");
+    let correct = async |who: &str, version: &J, mut body: J| {
+        body["version"] = version.clone();
+        body["inputs"] = json!({ "reason": "mistake" });
+        w.call("POST", &path, who, Some(body)).await
+    };
+    let better = json!({ "rating_overall": 2, "message_to_provider": "Thank you both" });
+    let (st, j) = correct("coord_a", &row["version"], better.clone()).await;
+    assert!(!st.is_success(), "A DRAFT IS THE PUPIL'S: {j}");
+    let (st, j) = w.complete("child", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, row) = w.get("coord_a", &id).await;
+    let version = &row["version"];
+
+    for who in ["child", "parent", "tutor", "coord_b", "child2", "other"] {
+        let (st, j) = correct(who, version, better.clone()).await;
+        assert!(!st.is_success(), "ONLY STAFF IN SCOPE CORRECT ({who}): {j}");
+    }
+    for who in ["child", "coord_a", "manager"] {
+        let (st, j) = w.patch(who, &id, version, better.clone()).await;
+        assert_eq!(
+            st,
+            StatusCode::CONFLICT,
+            "A PLAIN UPDATE STAYS CLOSED ({who}): {j}"
+        );
+        assert_eq!(j["code"].as_str(), Some("field.locked"), "{who}: {j}");
+    }
+    let coordinates = async |who: &str, site: Uuid| {
+        let who = ActorId(w.id[who]);
+        w.db.bootstrap_member(w.tenant, who, site, "coordinator", &[site])
+            .await
+    };
+    let (_, before) = w.get("coord_a", &id).await;
+    let message = json!({ "message_to_provider": null });
+    // The tutor it is about, and the pupil's guardian, coordinate this very site: what the pupil said stays.
+    coordinates("tutor", w.site_a).await;
+    coordinates("parent", w.site_a).await;
+    let (st, j) = correct("tutor", version, message.clone()).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("session_feedback.own_session")),
+        "ITS OWN TUTOR CORRECTED IT: {j}"
+    );
+    let (st, j) = correct("parent", version, message.clone()).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "THE PUPIL'S GUARDIAN: {j}");
+    for who in ["tutor", "parent"] {
+        let (_, j) = w.get(who, &id).await;
+        assert_eq!(j["_can"]["correct"], json!(false), "{who}'s flag");
+    }
+    // The pupil who may act for a coordinator is still the pupil; staff acting for the pupil do not speak for them.
+    for (who, of) in [("child", "coord_a"), ("coord_a", "child")] {
+        w.db.exec(&format!(
+            "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id)
+             VALUES ('{}', '{}', '{}', '{}', '{}')",
+            w.tenant.0,
+            Uuid::new_v4(),
+            w.id[who],
+            w.id[of],
+            w.site_a
+        ))
+        .await;
+    }
+    for (who, of, what) in [
+        ("child", "coord_a", "THE PUPIL ACTING FOR A COORDINATOR"),
+        ("coord_a", "child", "STAFF ACTING FOR THE PUPIL"),
+    ] {
+        let mut body = message.clone();
+        body["version"] = version.clone();
+        body["inputs"] = json!({ "reason": "mistake" });
+        let (st, j) = w.call_for("POST", &path, who, Some(of), Some(body)).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (
+                StatusCode::CONFLICT,
+                Some("session_feedback.staff_corrects")
+            ),
+            "{what}: {j}"
+        );
+    }
+    let (_, now) = w.get("coord_a", &id).await;
+    assert_eq!(now, before, "nothing changed");
+
+    // It says why.
+    for inputs in [json!({}), json!({ "reason": "other" })] {
+        let mut body = message.clone();
+        body["version"] = version.clone();
+        body["inputs"] = inputs.clone();
+        let (st, j) = w.call("POST", &path, "coord_a", Some(body)).await;
+        assert!(!st.is_success(), "WITHOUT A REASON ({inputs}): {j}");
+    }
+    let (st, j) = correct("coord_a", version, json!({ "rating_clarity": null })).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("session_feedback.answer_needed")
+        ),
+        "THE FORM STILL ASKS: {j}"
+    );
+    let (st, j) = correct("coord_a", version, json!({ "status": "draft" })).await;
+    assert!(!st.is_success(), "ONLY ITS ANSWERS: {j}");
+
+    let (st, j) = correct("coord_a", version, better).await;
+    assert_eq!(st, StatusCode::OK, "A COORDINATOR CORRECTS: {j}");
+    let again = json!({ "rating_overall": 3 });
+    let (st, j) = correct("manager", &j["version"], again).await;
+    assert_eq!(st, StatusCode::OK, "A MANAGER CORRECTS: {j}");
+    let (_, j) = w.get("child", &id).await;
+    let seen = [
+        &j["status"],
+        &j["rating_overall"],
+        &j["message_to_provider"],
+        &j["rating_manner"],
+    ];
+    assert_eq!(
+        json!(seen),
+        json!(["complete", 3, "Thank you both", 4]),
+        "{j}"
+    );
+    let path = format!("/v1/history/session_feedback/{id}");
+    let (st, h) = w.call("GET", &path, "coord_a", None).await;
+    assert_eq!(st, StatusCode::OK, "{h}");
+    let kept = h["items"].as_array().unwrap().iter();
+    let kept: Vec<_> = kept.filter(|e| e["action"] == "correct").collect();
+    let mine = kept.iter().filter(|e| e["by_me"] == json!(true)).count();
+    assert_eq!(
+        (kept.len(), mine),
+        (2, 1),
+        "THE CORRECTION IS RECORDED: {h}"
+    );
+    for e in kept {
+        assert_eq!(e["inputs"]["reason"], json!("mistake"), "AND WHY: {e}");
+    }
+}
+
+/// Reading a feedback and coordinating another site give no right to correct it: an agency whose policies let every
+/// tutor read them keeps the coordinators' own reach.
+#[tokio::test]
+async fn a_reader_who_coordinates_another_site_corrects_nothing() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let (_, row) = w
+        .create("child", w.body(occ, "tutor", "child", complete()))
+        .await;
+    let id = row["id"].as_str().unwrap().to_string();
+    assert_eq!(w.complete("child", &id).await.0, StatusCode::OK);
+    let own_set = format!(
+        "{}\n{}",
+        w.s.manifest.policies,
+        r#"
+permit (principal in Role::"tutor", action == Action::"view", resource is SessionFeedback)
+when { resource.tenant == principal.tenant && resource.status == "complete" };
+"#
+    );
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    w.s.kernel.publish_policies(&admin, &own_set).await.unwrap();
+    let who = ActorId(w.id["tutor2"]);
+    w.db.bootstrap_member(w.tenant, who, w.site_b, "coordinator", &[w.site_b])
+        .await;
+    let (st, row) = w.get("tutor2", &id).await;
+    assert_eq!(st, StatusCode::OK, "{row}");
+    let body = json!({
+        "version": row["version"], "message_to_provider": null, "inputs": { "reason": "mistake" }
+    });
+    let path = format!("/v1/records/session_feedback/{id}/correct");
+    let (st, j) = w.call("POST", &path, "tutor2", Some(body)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "ANOTHER SITE'S COORDINATOR: {j}");
 }
