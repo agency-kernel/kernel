@@ -730,3 +730,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 08:47 | `approved/ksrc/option-fields/f0fc68bde67d` | 1 | conflict | ksrc/option-fields does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51754234792 |
 | 2026-12-25 09:09 | `approved/kmod/onboarding-self-step/fb208cc144d6` | 1 | landed | in a batch of 5; main is now 0ddb40e64073; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
 | 2026-12-25 09:09 | `approved/kgap/bulk-select-2/5e0bf7de5767` | 1 | landed | in a batch of 5; main is now 0ddb40e64073; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
+| 2026-12-25 09:09 | `approved/kresp/k-filter-panel-ranges-r2/3b2272818383` | 1 | landed | in a batch of 5; main is now 0ddb40e64073; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51757673206 |
