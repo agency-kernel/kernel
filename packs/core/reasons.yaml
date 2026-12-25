@@ -376,6 +376,12 @@ reasons:
   - { code: matching.parties_count, status: 422, params: [min, max] }
   - { code: matching.unknown_side, status: 422, params: [side] }
   - { code: onboarding.no_journey, status: 409 }
+  - { code: onboarding.unknown_step, status: 422, params: [step] }
+  - { code: onboarding.step_kind_not_here, status: 409 }
+  - { code: onboarding.step_done, status: 409 }
+  - { code: onboarding.step_locked, status: 409 }
+  - { code: onboarding.subject_only, status: 409 }
+  - { code: onboarding.staff_only, status: 409 }
   - { code: record.module_only, status: 422, params: [entity] }
   - { code: automation.paused, status: 409 }
   - { code: automation.shadow, status: 409, params: [would] }

@@ -35,6 +35,10 @@ of the pack.
   - `contact_check`: done by the identity lane's code check (f-self-signup); declared now, run when it lands.
   A step is done through one module route that runs the subject blueprint's module-only command `onboarding_step`
   with the step's fields and date in one unit of work; the generic edges cannot set a step date alone.
+  The route is `POST /v1/onboarding/{id}/steps/{step}`, answering the new dossier like the read; the day is the
+  tenant's, never one the client sends (an acceptance is not backdated). Part 2a does the steps that write nothing
+  but their date (`accept`, `review`); `form` and `wishes` come next, `meeting` with the scheduling module and
+  `contact_check` with the identity lane.
 - **Status, derived on read.** A step is `completed` (its date set), else `locked` (a step in `after` not done), else
   `available`. The dossier status is the first of the journey's ordered rules that holds, CEL over `steps` (a map of
   step id to done) and the subject (`pre_registered`, `to_validate`, `active`, ...): the precedence is the order,

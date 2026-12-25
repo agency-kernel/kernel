@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use kernel::ui_overlays::{Surface, Texts};
 use kernel_api::Uuid;
@@ -14,7 +14,9 @@ use serde_json::{Value as J, json};
 use crate::{Problem, Shared, ctx};
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route("/v1/onboarding/{id}", get(dossier))
+    Router::new()
+        .route("/v1/onboarding/{id}", get(dossier))
+        .route("/v1/onboarding/{id}/steps/{step}", post(step))
 }
 
 /// `{journey, status, label, status_label, steps: [{id, state, done_on, by, kind, label}]}`, the steps in the
@@ -29,7 +31,32 @@ async fn dossier(
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let d = s.onboarding().dossier(&c, id).await?;
-    let over = s.kernel.screen_labels(&c).await?;
+    answer(&s, &c, &d, &p).await
+}
+
+/// Step `step` of the person's journey done today (the tenant's day, never a date the client sends: an acceptance
+/// cannot be backdated), as the caller; answers the new dossier like the read. ADR 032 part 2: an acceptance is the
+/// person's own, a review the staff's, a step only once and only once every step it comes after is done.
+async fn step(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path((id, step)): Path<(Uuid, String)>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let today = s.clock.now(c.tenant).date_naive();
+    let d = s.onboarding().step(&c, id, &step, today).await?;
+    answer(&s, &c, &d, &p).await
+}
+
+async fn answer(
+    s: &Shared,
+    c: &kernel_api::RequestCtx,
+    d: &mod_onboarding::Dossier,
+    p: &BTreeMap<String, String>,
+) -> Result<Json<J>, Problem> {
+    let over = s.kernel.screen_labels(c).await?;
     let tr = |key: Option<&str>| label(s.manifest, &over, key, p.get("locale").map(String::as_str));
     let j = s
         .manifest

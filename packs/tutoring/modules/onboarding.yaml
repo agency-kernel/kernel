@@ -1,6 +1,7 @@
 # Onboarding module (crate `mod-onboarding`, ADR 032): a person's journey from `onboarding.yaml`, each step's state
-# and the dossier status, derived on read from the dates on the person's record. Reads only (this part): doing a
-# step comes next. The person records stay the core directory's.
+# and the dossier status, derived on read from the dates on the person's record; a step that writes only its date
+# (an acceptance, a review) is done through the step route, as the caller. The person records stay the core
+# directory's.
 format: module/1
 id: onboarding
 version: 1.0.0
@@ -8,8 +9,15 @@ label: module.onboarding
 provides:
   routes:
     - { method: GET, path: "/v1/onboarding/{id}" }
+    - { method: POST, path: "/v1/onboarding/{id}/steps/{step}" }
   reasons:
     - onboarding.no_journey
+    - onboarding.unknown_step
+    - onboarding.step_kind_not_here
+    - onboarding.step_done
+    - onboarding.step_locked
+    - onboarding.subject_only
+    - onboarding.staff_only
 needs:
   capabilities:
     records: "^1.0"
