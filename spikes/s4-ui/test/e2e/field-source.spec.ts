@@ -28,7 +28,7 @@ function learnerMeta(search: object | null = null) {
   const m: any = meta('learner');
   const field = (name: string, label: string, more: object) => ({ name, type: 'uuid', nullable: true, required: false, label, rules: {}, ref: 'ref_item', label_column: null, options: [], ...more });
   const source = { where: { kind: 'activity' }, live: ['active'], depends: [{ on: 'type_id', match: 'link_id', or_empty: false, when_empty: 'none' }], code: null, search: null, auto_select: true, fill: [{ pick: 'label', to: 'act_text' }], locked: [] };
-  m.fields.push(field('type_id', 'Type', { source: { where: {}, live: [], depends: [], fill: [{ join: ['label', 'code'], with: ' ', to: 'kind_text' }], locked: [] } }), ...[['kind_text', 'Kind text'], ['act_text', 'Activity text']].map(([n, l]) => ({ ...field(n, l, { type: 'text' }), ref: null })), field('act_id', 'Activity', { source }), field('act_ids', 'Activities', { type: 'json', rules: { multiple: true }, source: { ...source, search, auto_select: false, fill: [] } }));
+  m.fields.push(field('type_id', 'Type', { source: { where: {}, live: [], depends: [], fill: [{ join: ['label', 'code'], with: ' ', to: 'kind_text' }], locked: [] } }), { ...field('line', 'Address', { type: 'text', source: { where: {}, live: [], depends: [], connector: 'address', fill: [{ pick: 'street', to: 'line' }, { pick: 'town', to: 'town' }], locked: [] } }), ref: null }, { ...field('town', 'Town', { type: 'text' }), ref: null }, ...[['kind_text', 'Kind text'], ['act_text', 'Activity text']].map(([n, l]) => ({ ...field(n, l, { type: 'text' }), ref: null })), field('act_id', 'Activity', { source }), field('act_ids', 'Activities', { type: 'json', rules: { multiple: true }, source: { ...source, search, auto_select: false, fill: [] } }));
   return m;
 }
 
@@ -42,7 +42,7 @@ async function setUp(page: Page, more: { search?: object; filter?: object } = {}
   const page0 = files.pages['page.learners'];
   const form = find(page0, 'new_form');
   for (const g of form.props.layout) g.fields = g.fields.filter((x: any) => (typeof x === 'string' ? x : x.field) !== 'site_id');
-  form.props.layout[0].fields.push('kind_text', 'act_text', { field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
+  form.props.layout[0].fields.push('line', 'town', 'kind_text', 'act_text', { field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
   // the edit form reads them back (its record query returns them)
   const edit = find(page0, 'edit_form');
   edit.props.layout[0].fields.push({ field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
@@ -62,6 +62,8 @@ async function setUp(page: Page, more: { search?: object; filter?: object } = {}
   const slow: { when?: (filter: string) => Promise<void> | undefined } = {};
   const reads: string[] = [];
   const posts: any[] = [];
+  const asked: string[] = [];
+  const down = { lookup: false };
   await page.route('**/v1/**', async (route) => {
     const req = route.request();
     const u = new URL(req.url());
@@ -83,13 +85,18 @@ async function setUp(page: Page, more: { search?: object; filter?: object } = {}
       const items = ITEMS.filter((x) => (!kind || x.kind === kind) && x.label.toLowerCase().includes(q) && holds(filter, x));
       return json(route, 200, { items, total: items.length, can: { create: false } });
     }
+    if (kind === 'lookups') {
+      asked.push(`${u.pathname}${u.search} ${req.postData()}`);
+      const items = [{ label: '1 Quay Street, 00100 Rivertown', street: '1 Quay Street', postcode: '00100', town: 'Rivertown' }];
+      return down.lookup ? json(route, 500, {}) : json(route, 200, { state: 'ok', items });
+    }
     if (kind === 'meta' && entity === 'ref_item') return json(route, 200, { ...meta('ref_item'), status_field: 'status' });
     if (kind === 'meta' && entity === 'learner') return json(route, 200, learnerMeta(more.search));
     if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     return json(route, 200, { items: [], total: 0, can: { create: true } });
   });
-  return { posts, slow, reads };
+  return { posts, asked, down, slow, reads };
 }
 
 test('ADR 035: dependants wait for their parent, follow it, and the form sends what a change clears', async ({ page }) => {
@@ -220,6 +227,32 @@ test('ADR 035: a list picker asks for more letters only until there are enough, 
   await acts.fill('ju'); // Judo fits the type, not the query
   await expect(options).toHaveCount(0);
 });
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 035 ${name}: an address field takes a suggestion and fills the town; without the lookup it is a text field`, async ({ page }) => {
+    const api = await setUp(page);
+    const f = await fillForm(page, base);
+    await f.box('First name').fill('Gia');
+    await f.box('Last name').fill('Learner');
+    const [line, town] = [f.box('Address'), f.box('Town')];
+    const options = page.getByRole('option').filter({ hasText: 'Quay' });
+    await line.fill('quay');
+    await expect(options).toHaveText(['1 Quay Street, 00100 Rivertown']);
+    expect(api.asked).toEqual(['/v1/lookups/address {"text":"quay"}']); // never in the address
+    await (base === WEB ? options.getByRole('button') : options).click();
+    await expect(line).toHaveValue('1 Quay Street');
+    await expect(town, `LOOKUP UI ${name}: a suggestion fills nothing else`).toHaveValue('Rivertown');
+    await expect(options).toHaveCount(0);
+
+    api.down.lookup = true;
+    await line.fill('Some farm');
+    await expect.poll(() => api.asked.length).toBe(2);
+    await expect(options).toHaveCount(0);
+    await page.getByRole('button', { name: /save|create/i }).last().click();
+    await expect.poll(() => api.posts.length).toBe(1);
+    expect(api.posts[0]).toMatchObject({ line: 'Some farm', town: 'Rivertown' });
+  });
+}
 
 for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
   test(`ADR 035 ${name}: a choice fills, the same one again keeps the person's words`, async ({ page }) => {

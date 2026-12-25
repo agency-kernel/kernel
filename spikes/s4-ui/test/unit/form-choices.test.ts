@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { BLOCK_PROPS } from '@s4/schema';
 import { DOWNGRADERS } from '@s4/compiler';
 import { formFieldMeta, offered, requiredIf, type EntityMeta } from '@s4/runtime';
-import { pickerArgs, sourceOf } from '../../web/src/blocks/picker/logic.ts';
+import { edited, newEdit, pickerArgs, sourceOf } from '../../web/src/blocks/picker/logic.ts';
 
 const reason = {
   name: 'reason',
@@ -59,4 +59,16 @@ test('form@2 takes required_if on another field of the form, and form@1 drops it
     assert.equal(BLOCK_PROPS['form@2'].safeParse(bad).success, false, JSON.stringify(bad));
   const down = DOWNGRADERS['form@2'](ok);
   assert.deepEqual(down.layout[0].fields, ['reason', { field: 'detail' }]);
+});
+
+test('a suggestion fills even when its text was typed already; typing it fills nothing, a repeated choice neither', () => {
+  const source = (connector?: string) => ({ where: {}, live: [], depends: [], fill: [], locked: [], ...(connector ? { connector } : {}) });
+  const field = (name: string, s?: object) => ({ name, type: 'text', nullable: true, required: false, label: name, rules: {}, source: s });
+  const meta = { fields: [field('line', source('address')), field('town'), field('kind', source())] } as unknown as EntityMeta;
+  const typed = edited(meta, newEdit({}), ['line', 'town', 'kind'], 'line', '1 Quay Street');
+  assert.equal(typed.values.town, undefined);
+  const picked = edited(meta, typed, ['line', 'town', 'kind'], 'line', '1 Quay Street', undefined, { town: 'Rivertown' });
+  assert.equal(picked.values.town, 'Rivertown', 'the suggestion filled nothing');
+  const again = edited(meta, { ...picked, values: { ...picked.values, kind: 'k' } }, ['line', 'town', 'kind'], 'kind', 'k', undefined, { town: 'Elsewhere' });
+  assert.equal(again.values.town, 'Rivertown', 'the same choice filled again');
 });

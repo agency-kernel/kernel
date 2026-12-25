@@ -11,6 +11,7 @@ import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
+import { LookupInput } from './lookup.tsx';
 import { yesNoValues } from '../../../../web/src/inputs/yes-no-logic.ts';
 import { edited, newEdit, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 
@@ -191,6 +192,8 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
                   <View aria-disabled={rule?.read_only || undefined} pointerEvents={rule?.read_only ? 'none' : 'auto'} testID={rule?.read_only ? `ff-read-only-${n}` : undefined}>
                     {typeof f === 'object' && f.picker ? (
                       <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
+                    ) : sourceOf(m)?.connector ? (
+                      <LookupInput m={m!} n={n} id={id} ctx={ctx} label={label} value={drawn[n]} err={errors[n]} set={(v, filled) => set(v, undefined, filled)} />
                     ) : (
                       <Input m={m} f={f} id={id} label={label} value={drawn[n]} err={errors[n]} zone={zone} locale={ctx.locale} ctx={ctx} set={(v) => set(v)} />
                     )}

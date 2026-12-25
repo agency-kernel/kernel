@@ -474,8 +474,8 @@ mutations:
   - id: kform-ui-locked-drawn-native
     rule: ADR-033-6
     file: spikes/s4-ui/native/src/blocks/records/form.tsx
-    search: "label={label} value={drawn[n]} err"
-    replace: "label={label} value={values[n]} err"
+    search: "<Input m={m} f={f} id={id} label={label} value={drawn[n]} err"
+    replace: "<Input m={m} f={f} id={id} label={label} value={values[n]} err"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-rules -g "form rules native: a value typed"'
     fails_with: "FORM UI native: a locked field shows a value that is not saved"

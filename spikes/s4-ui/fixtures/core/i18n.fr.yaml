@@ -317,6 +317,7 @@ directory.kind.learner: Élève
 directory.kind.guardian: Responsable légal
 picker.first: "Choisissez d'abord : {label}"
 picker.min_length: "Tapez au moins {count} lettres"
+picker.suggestions: "Suggestions : {label}"
 picker.search: "Rechercher : {label}"
 picker.chosen: "Choisis : {label}"
 picker.remove: "Retirer {label}"
