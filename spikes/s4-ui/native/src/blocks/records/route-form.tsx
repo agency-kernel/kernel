@@ -8,9 +8,9 @@
 // (fixedForm, as the web block). No DOM: a day, a time and a wall time are typed (`YYYY-MM-DD`, `HH:mm`, `YYYY-MM-DDTHH:mm`), as in the records form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { bothTimes, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
+import type { CallInput, CheckTone, DocCall, ReasonCode } from '@s4/schema';
 import { useDirectorySearch } from '../../../../web/src/route-form-block.tsx';
 import { Btn, Card, H, Link, Txt, UNREACHABLE, useRecords, useT } from '../kit.tsx';
 import { reasonText } from './logic.ts';
@@ -148,6 +148,10 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
     if (at && shown.has(at)) (byInput[at] ??= []).push(text(e));
     else above.push(text(e));
   }
+  // What the preview says without refusing (G-PCB-13): at its input, or above the form where the page fixes that input.
+  const notes: Record<string, Note[]> = {};
+  for (const c of preview.state === 'ok' && !answered ? checksOf(decl, preview.answer?.body, inputs, { ...values, ...evalArgs(p.values, ctx.scope) }) : [])
+    (notes[shown.has(c.input) ? c.input : ''] ??= []).push({ input: c.input, tone: c.tone, state: c.state, text: interpolate(ctx.s(`call.${id}.check.${c.input}.${c.state}`, c.state), c.params) });
   const title = p.title ?? ctx.s(`call.${id}`, id);
   // a day with its year (a series may end next year), in the agency's zone when its tenant shows both times (as the
   // clash times are, rev8 #109), else the reader's
@@ -173,8 +177,9 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
             ))}
           </View>
         ) : null}
+        <Notes name="form" notes={notes['']} />
         {inputs.map((i) => (
-          <CallField key={i.name} ctx={ctx} call={id} input={i} source={p.sources?.[i.name]} formId={node.id} label={label(i)} value={values[i.name] ?? ''} set={(v) => set(i.name, v)} errors={byInput[i.name]} />
+          <CallField key={i.name} ctx={ctx} call={id} input={i} source={p.sources?.[i.name]} formId={node.id} label={label(i)} value={values[i.name] ?? ''} set={(v) => set(i.name, v)} errors={byInput[i.name]} notes={notes[i.name]} />
         ))}
         {summary ? (
           <View role="status" testID="route-form-summary">
@@ -209,7 +214,23 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
   );
 }
 
-type FieldProps = { ctx: RenderCtx; call: string; input: CallInput; source?: Source; formId: string; label: string; value: string; set: (v: string) => void; errors?: string[] };
+type FieldProps = { ctx: RenderCtx; call: string; input: CallInput; source?: Source; formId: string; label: string; value: string; set: (v: string) => void; errors?: string[]; notes?: Note[] };
+type Note = { input: string; tone: CheckTone; state: string; text: string };
+
+/** What a preview says of an input beside refusing it, each in its tone's colour. */
+function Notes({ name, notes }: { name: string; notes?: Note[] }) {
+  const th = useT();
+  if (!notes?.length) return null;
+  return (
+    <View role="status" testID={`ff-notes-${name}`}>
+      {notes.map((n) => (
+        <Txt key={`${n.input}.${n.state}`} style={{ color: th.c(n.tone === 'muted' ? 'text.muted' : `status.${n.tone}`), fontSize: th.small }}>
+          {n.text}
+        </Txt>
+      ))}
+    </View>
+  );
+}
 
 /** A source read from the people directory is searched as the user types; any other source lists its rows. */
 const isDirectory = (ctx: RenderCtx, source?: Source) => !!source && ctx.api.kind === 'records' && (ctx.api as RecordsApi).queries?.[source.query]?.kind === 'directory';
@@ -217,16 +238,17 @@ const isDirectory = (ctx: RenderCtx, source?: Source) => !!source && ctx.api.kin
 function CallField(props: FieldProps) {
   const th = useT();
   const { input: i, label, errors, formId } = props;
-  const body = i.type === 'ref' ? isDirectory(props.ctx, props.source) ? <DirectoryPicker {...props} source={props.source!} /> : <RefChoice {...props} /> : <PlainField {...props} />;
+  const body = i.type === 'ref' ? isDirectory(props.ctx, props.source) ? <DirectoryPicker {...props} source={props.source!} /> : <RefChoice {...props} /> : i.type === 'list' ? <ListChoice {...props} /> : <PlainField {...props} />;
   return (
     <View testID={`ff-${i.name}`} style={{ gap: th.space(1) }}>
-      {i.type === 'choice' || i.type === 'ref' ? null : <Txt style={{ fontWeight: '600' }}>{`${label}${i.required ? ' *' : ''}`}</Txt>}
+      {i.type === 'choice' || i.type === 'ref' || i.type === 'list' ? null : <Txt style={{ fontWeight: '600' }}>{`${label}${i.required ? ' *' : ''}`}</Txt>}
       {body}
       {errors?.length ? (
         <View role="alert" nativeID={`${formId}-${i.name}-err`} testID={`ff-error-${i.name}`}>
           <Txt style={{ color: th.c('status.danger'), fontSize: th.small }}>{errors.join(' ')}</Txt>
         </View>
       ) : null}
+      <Notes name={i.name} notes={props.notes} />
     </View>
   );
 }
@@ -259,9 +281,31 @@ function RefChoice({ ctx, input: i, source, label, value, set }: FieldProps) {
       {source
         ? rows.map((r) => {
             const v = String(r[source.value]);
-            return <Check key={v} role="radio" label={String(r[source.label] ?? v)} on={value === v} onPress={() => set(v)} />;
+            return <Check key={v} role="radio" label={optionLabel(r, source.label, ctx.locale)} on={value === v} onPress={() => set(v)} />;
           })
         : null}
+    </View>
+  );
+}
+
+/** Several references of one source (G-PCB-14): its rows, each on or off, searched as one types. One chosen stays listed
+ *  while a search leaves it out. */
+function ListChoice({ ctx, input: i, source, label, value, set }: FieldProps) {
+  const th = useT();
+  const { text, setText, q } = useDirectorySearch();
+  const rows = useRecords({}, ctx, q ? { q } : {}, source?.query).res.rows;
+  const [names, setNames] = useState<Record<string, string>>({});
+  const ids = value.split(',').filter(Boolean);
+  const offered = source ? rows.map((r) => ({ id: String(r.id), name: optionLabel(r, source.label, ctx.locale) })) : [];
+  const kept = ids.filter((x) => !offered.some((o) => o.id === x)).map((x) => ({ id: x, name: names[x] ?? x }));
+  const press = (o: { id: string; name: string }) => (setNames((n) => ({ ...n, [o.id]: o.name })), set((ids.includes(o.id) ? ids.filter((x) => x !== o.id) : [...ids, o.id]).join(',')));
+  return (
+    <View role="group" aria-label={label} aria-disabled={!source || undefined} style={{ gap: th.space(1) }}>
+      <Txt style={{ fontWeight: '600' }}>{`${label}${i.required ? ' *' : ''}`}</Txt>
+      {source ? <Box th={th} role="searchbox" aria-label={interpolate(ctx.s('picker.search', 'Search: {label}'), { label })} value={text} onChangeText={setText} /> : null}
+      {[...kept, ...offered].map((o) => (
+        <Check key={o.id} role="checkbox" label={o.name} on={ids.includes(o.id)} onPress={() => press(o)} />
+      ))}
     </View>
   );
 }

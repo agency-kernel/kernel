@@ -28,7 +28,7 @@ function safeParse(s: string): unknown {
 export const added = (ids: string[], id: string) => (ids.includes(id) ? ids : [...ids, id]);
 export const removed = (ids: string[], id: string) => ids.filter((x) => x !== id);
 
-export function MultiPicker({ m, f, value, set, id, err, ctx, text, target = null, values = {}, filling = false, meta }: { target?: EntityMeta | null; values?: Record<string, unknown>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: unknown; set: (v: string[]) => void; id: string; err?: string; ctx: RenderCtx; text: (r: Row) => string }) {
+export function MultiPicker({ m, f, value, set, id, err, described, ctx, text, target = null, values = {}, filling = false, meta }: { target?: EntityMeta | null; values?: Record<string, unknown>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: unknown; set: (v: string[]) => void; id: string; err?: string; /** The ids it is described by, where the caller shows more than the error. */ described?: string; ctx: RenderCtx; text: (r: Row) => string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const chosen = idsOf(value);
@@ -78,7 +78,7 @@ export function MultiPicker({ m, f, value, set, id, err, ctx, text, target = nul
         aria-controls={list}
         aria-autocomplete="list"
         aria-invalid={err ? true : undefined}
-        aria-describedby={err ? `${id}-err` : undefined}
+        aria-describedby={described ?? (err ? `${id}-err` : undefined)}
         aria-required={m?.required || undefined}
         placeholder={f.picker.placeholder ?? (name ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: name }) : ctx.s('picker.search_plain', 'Search…'))}
         disabled={hint?.waiting || undefined}

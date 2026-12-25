@@ -1,5 +1,5 @@
 // What a form posting to a declared module route shows and sends (`route-form@1`, `@2`). Pure: the block renders it.
-import type { CallInput, DocCall } from '@s4/schema';
+import type { CallInput, CheckTone, DocCall } from '@s4/schema';
 import { minutesInput } from './minutes.ts';
 
 type Values = Record<string, string>;
@@ -7,7 +7,7 @@ type Values = Record<string, string>;
 /** The inputs shown now: those the page lays out (all when it names none), each only while its `only_if` holds. */
 export function shownInputs(decl: DocCall, layout: string[] | undefined, values: Values): CallInput[] {
   const pick = layout ? layout.map((n) => decl.input.find((i) => i.name === n)).filter((i): i is CallInput => !!i) : decl.input;
-  return pick.filter((i) => !i.only_if || Object.entries(i.only_if).every(([k, vs]) => vs.includes(values[k] ?? '')));
+  return pick.filter((i) => !i.only_if || holds(i.only_if, values));
 }
 
 /** The request body: every shown input with a value, typed as the route reads it (an int as a number, a time with
@@ -76,6 +76,37 @@ export function conflictsOf(decl: DocCall, from: { code?: string; params?: any }
     .map((c: any) => ({ id: c.id, on: Array.isArray(c.on) ? c.on.map(String) : [], starts_at: str(c.starts_at), ends_at: str(c.ends_at) }));
   const hidden = Math.max(0, Number(p.hidden ?? 0) || 0);
   return visible.length || hidden ? { visible, hidden } : null;
+}
+
+export type Check = { input: string; state: string; tone: CheckTone; params: Record<string, string> };
+const holds = (when: Record<string, string[]>, values: Values) => Object.entries(when).every(([k, vs]) => vs.includes(values[k] ?? ''));
+
+/**
+ * What a preview says of each input beside refusing it (G-PCB-13): the answer's `checks`, by input, as a state the call
+ * declares with its tone: `state` as answered, or for a room `fits` and `too_small` from its `fits`. A state the call does
+ * not declare is not shown. After them, the shown inputs the write should have and has not (`expected`, state `missing`).
+ * Nothing here stops a save.
+ */
+export function checksOf(decl: DocCall, answer: any, shown: CallInput[], values: Values): Check[] {
+  const out: Check[] = [];
+  const of = answer?.checks;
+  for (const [input, c] of Object.entries<any>(of && typeof of === 'object' && !Array.isArray(of) ? of : {})) {
+    if (!c || typeof c !== 'object') continue;
+    const state = typeof c.state === 'string' ? c.state : typeof c.fits === 'boolean' ? (c.fits ? 'fits' : 'too_small') : '';
+    if (!decl.checks || !Object.hasOwn(decl.checks, state)) continue;
+    const params = Object.fromEntries(Object.entries(c).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [k, String(v)]));
+    out.push({ input, state, tone: decl.checks[state], params });
+  }
+  for (const i of shown) if (i.expected && holds(i.expected, values) && !(values[i.name] ?? '').trim()) out.push({ input: i.name, state: 'missing', tone: 'warning', params: {} });
+  return out;
+}
+
+/** What a row offers in a picker: the column's text, in the reader's language where it holds one per language. */
+export function optionLabel(row: Record<string, unknown>, column: string, locale: string): string {
+  const v = row[column];
+  const by = v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+  const own = by ? (by[locale] ?? by[locale.split('-')[0]] ?? Object.values(by)[0]) : v;
+  return String(own ?? row.id ?? '');
 }
 
 /** A form with fixed inputs (`values` of route-form@2, G56): what it shows and what it sends. A fixed input is never

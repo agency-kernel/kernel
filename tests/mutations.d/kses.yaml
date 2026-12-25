@@ -842,6 +842,122 @@ mutations:
     run: cargo test -p manifest --lib every_role_on_a_session_has_its_words
     fails_with: "a role on a session prints as its code"
 
+  # What a preview says of an input without refusing it is told.
+  - id: planning-check-shown
+    rule: pform-1
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: 'if (!decl.checks || !Object.hasOwn(decl.checks, state)) continue;'
+    replace: 'if (state !== ''fits'') continue;'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/planning-form.test.ts
+    fails_with: "G-PCB-13: the tutor is warned about at the tutor"
+
+  # ...above the form when the page fixes that input.
+  - id: planning-check-of-a-fixed-input
+    rule: pform-1
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: '<Notes name="form" notes={notes['''']} />'
+    replace: '<Notes name="form" />'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/planning-form.test.ts
+    fails_with: "G-PCB-13: a fixed tutor is warned about too"
+
+  # On the web too, a check of an input the page fixes is told above the form (browser test).
+  - id: planning-web-fixed-note
+    rule: pform-1
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: '{notes[''''] && <Notes'
+    replace: '{false && <Notes'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "what the page fixes"'
+    fails_with: "G-PCB-13: the checks of fixed inputs are told above the form"
+
+  # A name held per language reads in the reader's, in a select and in the chips.
+  - id: planning-label-select
+    rule: pform-2
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: '                {optionLabel(r, source.label, ctx.locale)}'
+    replace: '                {String(r[source.label] ?? '''')}'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "what the page fixes"'
+    fails_with: "G-PCB-14: a select names a row in the reader's language"
+
+  - id: planning-label-chips
+    rule: pform-2
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: 'text={(r) => optionLabel(r, source.label, ctx.locale)}'
+    replace: 'text={(r) => String(r[source.label] ?? '''')}'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "what the page fixes"'
+    fails_with: "G-PCB-14: the chips name a row in the reader's language"
+
+  # The native list: a press chooses and takes off, a search asks the source and keeps what is chosen.
+  - id: planning-native-list-press
+    rule: pform-2
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: 'set((ids.includes(o.id) ? ids.filter((x) => x !== o.id) : [...ids, o.id]).join('',''))'
+    replace: 'undefined'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "G-PCB-14 native"'
+    fails_with: "G-PCB-14 native: a press chooses"
+
+  - id: planning-native-list-off
+    rule: pform-2
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: 'ids.includes(o.id) ? ids.filter((x) => x !== o.id) : [...ids, o.id]'
+    replace: '[...ids, o.id]'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "G-PCB-14 native"'
+    fails_with: "G-PCB-14 native: a second press takes it off"
+
+  - id: planning-native-list-keeps
+    rule: pform-2
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: '[...kept, ...offered].map('
+    replace: 'offered.map('
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "G-PCB-14 native"'
+    fails_with: "G-PCB-14 native: what is chosen stays listed when a search leaves it out"
+
+  - id: planning-native-list-search
+    rule: pform-2
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: 'ctx, q ? { q } : {}, source?.query'
+    replace: 'ctx, {}, source?.query'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "G-PCB-14 native"'
+    fails_with: "G-PCB-14 native: a search asks the source"
+
+  # Every state the server answers has its tone.
+  - id: planning-check-states-declared
+    rule: pform-1
+    file: spikes/s4-ui/fixtures/core/calls.yaml
+    search: 'unavailable: warning, unknown: muted'
+    replace: 'unavailable: warning'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/planning-form.test.ts
+    fails_with: "G-PCB-13: a state the server answers has no tone"
+
+  # A tutoring session without a subject is told.
+  - id: planning-subject-expected
+    rule: pform-2
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: 'if (i.expected && holds('
+    replace: 'if (false && holds('
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/planning-form.test.ts
+    fails_with: "G-PCB-14: a session without a subject is told"
+
+  # A list input sends the ids of what it picks.
+  - id: planning-list-source-id
+    rule: pform-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'props.sources[k].value !== ''id'''
+    replace: 'props.sources[k].value === '''''
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/planning-form.test.ts
+    fails_with: "G-PCB-14: a list source sends ids"
+
   # Events with the same organisers take them in one order, so none waits for the others in a circle.
   - id: event-organisers-one-order
     rule: busy-1

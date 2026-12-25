@@ -7,11 +7,13 @@
 // Where the routes manifest marks the route as previewing (`preview: true`, and only there: a route that ignored
 // `?dry_run=true` would write for real), each complete change is previewed on the server: what the write would make
 // (how many, the last one's start) and what it would clash with (the clashes the caller may see, linked, and a count
-// of the others, of which nothing else is shown).
+// of the others, of which nothing else is shown), and beside each input what the preview says of it without refusing
+// (`checks`, G-PCB-13: availability, the room's seats), as a warning that never stops the save.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { bothTimes, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
+import type { CallInput, CheckTone, DocCall, ReasonCode } from '@s4/schema';
+import { MultiPicker } from './multi-picker.tsx';
 
 type Values = Record<string, string>;
 type Clashes = { visible: Conflict[]; hidden: number };
@@ -92,6 +94,10 @@ function RouteForm({ node, ctx }: NodeProps) {
     if (at && shown.has(at)) (byInput[at] ??= []).push(text(e));
     else above.push(text(e));
   }
+  // What the preview says without refusing: at the input it is about, or above the form where the page fixes that input.
+  const notes: Record<string, Note[]> = {};
+  for (const c of preview.state === 'ok' && !submitted ? checksOf(decl, preview.answer?.body, inputs, { ...values, ...fixed }) : [])
+    (notes[shown.has(c.input) ? c.input : ''] ??= []).push({ input: c.input, tone: c.tone, state: c.state, text: interpolate(ctx.s(`call.${id}.check.${c.input}.${c.state}`, c.state), c.params) });
   const title = p.title ?? ctx.s(`call.${id}`, id);
 
   const set = (name: string, v: string) => {
@@ -144,8 +150,9 @@ function RouteForm({ node, ctx }: NodeProps) {
           ))}
         </ul>
       )}
+      {notes[''] && <Notes id={`${node.id}-notes`} notes={notes['']} />}
       {inputs.map((i) => (
-        <Input key={i.name} ctx={ctx} call={id} input={i} source={p.sources?.[i.name]} formId={node.id} label={label(i)} value={values[i.name] ?? ''} set={(v) => set(i.name, v)} errors={byInput[i.name]} />
+        <Input key={i.name} ctx={ctx} call={id} input={i} source={p.sources?.[i.name]} formId={node.id} label={label(i)} value={values[i.name] ?? ''} set={(v) => set(i.name, v)} errors={byInput[i.name]} notes={notes[i.name]} />
       ))}
       {summary && (
         <p role="status" className="route-form-summary" data-summary>
@@ -178,7 +185,23 @@ function RouteForm({ node, ctx }: NodeProps) {
 }
 
 type Source = { query: string; value: string; label: string };
-type InputProps = { ctx: RenderCtx; call: string; input: CallInput; source?: Source; formId: string; label: string; value: string; set: (v: string) => void; errors?: string[] };
+type InputProps = { ctx: RenderCtx; call: string; input: CallInput; source?: Source; formId: string; label: string; value: string; set: (v: string) => void; errors?: string[]; notes?: Note[] };
+type Note = { input: string; tone: CheckTone; state: string; text: string };
+
+/** What a preview says of an input beside refusing it, each with its tone; read out when it changes. */
+function Notes({ id, notes }: { id: string; notes?: Note[] }) {
+  return (
+    <span id={id} role="status" className="ff-notes">
+      {(notes ?? []).map((n) => (
+        <span key={`${n.input}.${n.state}`} className={`ff-note tone-${n.tone}`} data-check={n.state}>
+          {n.text}
+        </span>
+      ))}
+    </span>
+  );
+}
+/** The ids an input is described by: its refusal, its notes and whatever else is shown with it. */
+const describedBy = (id: string, p: { errors?: string[]; notes?: Note[] }, ...more: (string | false | null | undefined)[]) => [p.errors?.length ? `${id}-err` : '', p.notes?.length ? `${id}-notes` : '', ...more].filter(Boolean).join(' ') || undefined;
 
 /** A source read from the people directory is searched as the user types; any other source lists its rows. */
 const isDirectory = (ctx: RenderCtx, source?: Source) => !!source && ctx.api.kind === 'records' && (ctx.api as RecordsApi).queries[source.query]?.kind === 'directory';
@@ -214,14 +237,14 @@ export function useDirectorySearch() {
  * refusal reads the same whatever its cause. The person chosen stays chosen (and shown) when a later search no longer
  * lists them.
  */
-function DirectoryPicker({ ctx, input: i, source, formId, label, value, set, errors }: InputProps & { source: Source }) {
+function DirectoryPicker({ ctx, input: i, source, formId, label, value, set, errors, notes }: InputProps & { source: Source }) {
   const id = `${formId}-${i.name}`;
   const { text, setText, q, limit, setLimit, settled } = useDirectorySearch();
   const [chosen, setChosen] = useState<{ value: string; label: string } | null>(null);
   const { res, loading } = useBinding({}, ctx, { q, limit: String(limit) }, source.query);
   const options = res.error ? [] : res.rows.map((r) => ({ value: String(r[source.value] ?? ''), label: String(r[source.label] ?? ''), site: r.site ? String(r.site) : '' })).filter((o) => o.value && o.label);
   const keep = value && chosen?.value === value && !options.some((o) => o.value === value) ? chosen : null;
-  const described = [errors?.length ? `${id}-err` : '', res.error ? `${id}-refused` : ''].filter(Boolean).join(' ') || undefined;
+  const described = describedBy(id, { errors, notes }, res.error && `${id}-refused`);
   return (
     <div className="ff picker" data-input={i.name} data-picker="directory" aria-busy={loading || undefined}>
       <label htmlFor={id} className="ff-label">
@@ -264,20 +287,41 @@ function DirectoryPicker({ ctx, input: i, source, formId, label, value, set, err
           {errors.join(' ')}
         </span>
       ) : null}
+      <Notes id={`${id}-notes`} notes={notes} />
     </div>
   );
 }
 
-function PlainInput({ ctx, call, input: i, source, formId, label, value, set, errors }: InputProps) {
+function PlainInput({ ctx, call, input: i, source, formId, label, value, set, errors, notes }: InputProps) {
   const id = `${formId}-${i.name}`;
   // a reference picks from its source's rows (none when the page gives no source, or Cedar removed it)
   const rows = useBinding({}, ctx, {}, i.type === 'ref' ? source?.query : undefined).res.rows;
-  const err = errors?.length ? (
-    <span id={`${id}-err`} className="ff-error" role="alert">
-      {errors.join(' ')}
-    </span>
-  ) : null;
-  const described = errors?.length ? `${id}-err` : undefined;
+  const err = (
+    <>
+      {errors?.length ? (
+        <span id={`${id}-err`} className="ff-error" role="alert">
+          {errors.join(' ')}
+        </span>
+      ) : null}
+      <Notes id={`${id}-notes`} notes={notes} />
+    </>
+  );
+  const described = describedBy(id, { errors, notes });
+  // several references of one source (G-PCB-14), as the records form picks them; none to pick when the page names no source
+  if (i.type === 'list')
+    return (
+      <div className="ff" data-input={i.name}>
+        <label htmlFor={id} className="ff-label">
+          {label}
+        </label>
+        {source ? (
+          <MultiPicker m={{ label, required: i.required } as any} f={{ picker: { query: source.query } }} id={id} ctx={ctx} value={value.split(',').filter(Boolean)} described={described} err={errors?.join(' ') || undefined} text={(r) => optionLabel(r, source.label, ctx.locale)} set={(v) => set(v.join(','))} />
+        ) : (
+          <input id={id} disabled value="" readOnly />
+        )}
+        {err}
+      </div>
+    );
   if (i.type === 'choice')
     return (
       <fieldset className="ff" data-input={i.name} aria-describedby={described}>
@@ -302,7 +346,7 @@ function PlainInput({ ctx, call, input: i, source, formId, label, value, set, er
           {source &&
             rows.map((r) => (
               <option key={String(r[source.value])} value={String(r[source.value])}>
-                {String(r[source.label] ?? r[source.value])}
+                {optionLabel(r, source.label, ctx.locale)}
               </option>
             ))}
         </select>

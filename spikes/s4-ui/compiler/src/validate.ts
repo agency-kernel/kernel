@@ -415,9 +415,11 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if ((blockRef === 'route-form@1' || blockRef === 'route-form@2') && typeof props.call === 'string') {
           const names = new Set((core.calls?.[props.call]?.input ?? []).map((i) => i.name));
           for (const i of props.inputs ?? []) if (!names.has(i)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: String(i) } });
-          // a source feeds a `ref` input of the route
-          const refs = new Set((core.calls?.[props.call]?.input ?? []).filter((i) => i.type === 'ref').map((i) => i.name));
+          // a source feeds a `ref` or a `list` input of the route; a list holds the ids of the records it picks
+          const refs = new Set((core.calls?.[props.call]?.input ?? []).filter((i) => i.type === 'ref' || i.type === 'list').map((i) => i.name));
           for (const k of Object.keys(props.sources ?? {})) if (!refs.has(k)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: k } });
+          const lists = (core.calls?.[props.call]?.input ?? []).filter((i) => i.type === 'list').map((i) => i.name);
+          for (const k of lists) if (props.sources?.[k] && props.sources[k].value !== 'id') out.push({ code: 'ui.call.list_source_id', params: { node: where, call: props.call, input: k } });
           // Fixed inputs (`values`, G56): each an input of the route, never laid out (the form cannot change it), read
           // from a parameter the page declares or a literal (a call form has no record: no `row.`).
           for (const [k, v] of Object.entries<any>(props.values ?? {})) {

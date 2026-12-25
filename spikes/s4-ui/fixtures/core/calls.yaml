@@ -7,6 +7,8 @@
 # input a refusal is about, for the reasons that name none (the rest show above the form). `affects`: the key of the
 # answer's list of what the write makes or changes; `conflicts`: the reason code listing the clashes it would make
 # (visible ones, and a count of the others). Whether a route previews (`?dry_run=true`) is the manifest's `preview`.
+# `expected`: an input the write should have while the inputs named have one of these values ('' for none chosen); the
+# form warns while it is empty and saves all the same. `checks`: the states a preview's `checks` answers, with its tone.
 occurrences.edit:
   method: POST
   path: /v1/occurrences/{id}/edit
@@ -48,7 +50,15 @@ occurrences.create:
     - { name: activity_id, type: ref, only_if: { kind: [field_event] } }
     - { name: budget_other, type: int, only_if: { kind: [field_event] } }
     - { name: delivery_mode, type: choice, options: [in_person, remote] }
+    # G-PCB-14: what the session is about
+    - { name: programme_id, type: ref }
+    - { name: level_ids, type: list }
+    - { name: subject_ids, type: list, expected: { kind: ['', tutorial] } }
+    - { name: specialty_ids, type: list }
+    - { name: class_name, type: text }
   conflicts: occurrence.conflict
+  # G-PCB-13: the tutor's and the learner's availability, and the room's seats
+  checks: { available: success, unavailable: warning, unknown: muted, fits: success, too_small: warning }
   at:
     occurrence.ends_before_start: ends_at
     occurrence.closed_day: starts_at
@@ -69,6 +79,12 @@ series.create:
     - { name: duration_minutes, type: int, required: true }
     - { name: rrule, type: choice, required: true, options: ["FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "FREQ=DAILY"] }
     - { name: until_on, type: date }
+    # G-PCB-14: what the session is about
+    - { name: programme_id, type: ref }
+    - { name: level_ids, type: list }
+    - { name: subject_ids, type: list, expected: {} }
+    - { name: specialty_ids, type: list }
+    - { name: class_name, type: text }
   affects: occurrences
   conflicts: occurrence.conflict
   at:
