@@ -47,3 +47,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [041](041-crm-sync.md) | Sync to an outside CRM: one way, a closed list of fields, sensitive ones confirmed by name on the server, one gate, a removal kept until accepted | proposed |
 | [044](044-training-platform.md) | Training platform: enrolled out with the least it needs, completed in by one signed message, one onboarding step unlocked once | proposed |
 | [045](045-push-devices.md) | Push notifications: a device registers itself for its signed-in person, one token one person, the most recently seen device gets the message, Firebase and a simulator as providers | proposed |
+| [046](046-following-fields.md) | A field that starts from, or follows, a related record while a condition holds: the server writes the copy, its readers alone learn of it | proposed |
