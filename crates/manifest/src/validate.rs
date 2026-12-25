@@ -3155,7 +3155,7 @@ fn hidden_set(m: &Manifest, b: &Blueprint) -> Result<(), String> {
 }
 
 /// A command's `requires_when` entries: each `when` names fields of the record with declared values (options, not a
-/// multi-select), never one the caller gives with the command or one the command sets (the flag, which reads the
+/// multi-select; or a reference, only to ask that it holds none), never one the caller gives with the command or one the command sets (the flag, which reads the
 /// stored row, could not tell), each listed value one of them or `null` on a field that may hold none; each entry
 /// requires at least one field, each a field `requires` could name, not already required, listed once.
 fn requires_when(b: &Blueprint, c: &CommandDecl) -> Result<(), String> {
@@ -3166,7 +3166,10 @@ fn requires_when(b: &Blueprint, c: &CommandDecl) -> Result<(), String> {
         for (wf, listed) in &w.when_in {
             let fd = b
                 .field(wf)
-                .filter(|fd| !fd.rules.options.is_empty() && !fd.rules.multiple)
+                .filter(|fd| {
+                    (!fd.rules.options.is_empty() && !fd.rules.multiple)
+                        || (fd.ref_to.is_some() && listed.iter().all(Option::is_none))
+                })
                 .ok_or_else(|| format!("when {wf}: not a field with declared values"))?;
             if c.fields.contains(wf) || c.set.contains_key(wf) {
                 return Err(format!("when {wf}: the command gives or sets it"));

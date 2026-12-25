@@ -548,11 +548,13 @@ pub(crate) fn present(v: Option<&Value>) -> bool {
     }
 }
 
-/// Whether `rec` holds one of `listed` in `field` (`None`: no value). A value that is no text matches no listed text.
+/// Whether `rec` holds one of `listed` in `field` (`None`: no value, an empty list included). A value that is no text
+/// matches no listed text.
 fn holds_one_of(rec: &Record, field: &str, listed: &[Option<String>]) -> bool {
     let v = match rec.get(field) {
         None | Some(Value::Null) => None,
         Some(Value::Text(s)) => Some(s.as_str()),
+        v if !present(v) => None,
         Some(_) => return false,
     };
     listed.iter().any(|l| l.as_deref() == v)

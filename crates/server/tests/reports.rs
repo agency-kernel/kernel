@@ -59,7 +59,7 @@ fn form(mut extra: J) -> J {
 }
 
 /// What a family never reads on a report section (`access.internal`): the author, the review, the assessment.
-const HIDDEN_FROM_FAMILIES: [&str; 26] = [
+const HIDDEN_FROM_FAMILIES: [&str; 28] = [
     "author_id",
     "returned_reason",
     "returned_at",
@@ -87,6 +87,9 @@ const HIDDEN_FROM_FAMILIES: [&str; 26] = [
     "comment",
     "occurrence_kind",
     "occurrence_mode",
+    // The same answers from the agency's own lists.
+    "feeling_id",
+    "activity_ids",
 ];
 
 /// The eight ratings of the report form.
@@ -486,6 +489,20 @@ impl W {
             Some(body),
         )
         .await
+    }
+
+    /// The id of a new value `code` of the agency's list `list`.
+    async fn option(&self, list: &str, code: &str) -> J {
+        let on = json!({ "code": list, "label": list });
+        let on = self
+            .call("POST", "/v1/records/option_list", "manager", Some(on))
+            .await;
+        let v = json!({ "list_id": on.1["id"], "code": code, "label": code });
+        let (st, v) = self
+            .call("POST", "/v1/records/option_value", "manager", Some(v))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{list}: {v}");
+        v["id"].clone()
     }
 
     async fn command(&self, id: &J, command: &str, who: &str, inputs: J) -> (StatusCode, J) {
@@ -1202,6 +1219,18 @@ async fn a_section_names_its_subjects_feeling_and_session() {
         vec![(StatusCode::CONFLICT, json!("report_section.locked")); 5],
         "the in-person form is frozen once handed in"
     );
+    let calm = w.option("session_feeling", "calm").await;
+    let aloud = w.option("report_work_done", "reading_aloud").await;
+    for (f, v) in [("feeling_id", calm), ("activity_ids", json!([aloud]))] {
+        let (st, j) = w
+            .patch("report_section", &sec["id"], "tutor", json!({ f: v }))
+            .await;
+        assert_eq!(
+            (st, code(&j)),
+            (StatusCode::CONFLICT, "report_section.locked"),
+            "{f} changes once handed in: {j}"
+        );
+    }
     w.done().await;
 }
 
@@ -1267,6 +1296,95 @@ fn required_fields(j: &J) -> Vec<String> {
     };
     out.sort();
     out
+}
+
+/// G-PCC-OPTION-FIELDS: what was done and how it felt may come from the agency's own lists. The hand-in takes either
+/// answer, an empty list is none, and each field takes its own list only.
+#[tokio::test]
+async fn a_hand_in_takes_the_answers_of_the_agencys_lists() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-03T17:00:00Z")).await;
+    let done = &w.option("report_work_done", "reading_aloud").await;
+    let calm = &w.option("session_feeling", "calm").await;
+    // Live throughout: refused for its list, not for being retired.
+    let elsewhere = w.option("pair_end", "moved").await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    for (mode, old, new, left) in [
+        (
+            "in_person",
+            "feeling",
+            ("feeling_id", calm.clone()),
+            json!(null),
+        ),
+        (
+            "remote",
+            "activities",
+            ("activity_ids", json!([done])),
+            json!([]),
+        ),
+    ] {
+        let start = "2026-11-03T16:00:00Z";
+        let (_, rep) = w
+            .session_in(mode, w.site_a, "tutor", "child", &parts, start)
+            .await;
+        w.open(rep, "tutor").await;
+        let sec = w.sections(rep, "tutor").await["tutor"].clone();
+        w.complete(&sec, "tutor").await;
+        let set = |b: J| w.patch("report_section", &sec["id"], "tutor", b);
+        let flag = async || w.sections(rep, "tutor").await["tutor"]["_can"]["hand_in"].clone();
+        let (st, j) = set(json!({ old: null, new.0: left })).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+        assert_eq!(
+            (st, required_fields(&j), flag().await),
+            (StatusCode::CONFLICT, vec![old.to_string()], json!(false)),
+            "{mode}: neither answer is given: {j}"
+        );
+        let wrong = if old == "feeling" {
+            elsewhere.clone()
+        } else {
+            json!([elsewhere])
+        };
+        let (_, j) = set(json!({ new.0: wrong })).await;
+        assert_eq!(code(&j), "field.ref_not_found", "{mode}: another list: {j}");
+        let again = new.1.clone();
+        let (st, j) = set(json!({ new.0: new.1 })).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(flag().await, json!(true), "{mode}: the flag reads the list");
+        // Retired before the hand-in: the section keeps it, and takes it no more.
+        let held = if old == "feeling" { calm } else { done };
+        let path = format!(
+            "/v1/commands/option_values/{}/archive",
+            held.as_str().unwrap()
+        );
+        w.ok("POST", &path, "manager", Some(json!({ "inputs": {} })))
+            .await;
+        let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "{mode}: the agency's answer hands in: {j}"
+        );
+        let (_, rep) = w
+            .session_in(
+                mode,
+                w.site_a,
+                "tutor",
+                "child",
+                &parts,
+                "2026-11-03T14:00:00Z",
+            )
+            .await;
+        w.open(rep, "tutor").await;
+        let next = w.sections(rep, "tutor").await["tutor"].clone();
+        let late = json!({ new.0: again });
+        let (_, j) = w.patch("report_section", &next["id"], "tutor", late).await;
+        assert_eq!(
+            code(&j),
+            "field.ref_not_found",
+            "{mode}: a retired value: {j}"
+        );
+    }
 }
 
 /// G67: handing a section in requires the form of its session's delivery mode, copied onto the section when it is
@@ -2610,12 +2728,15 @@ async fn families_read_validated_sections_without_internal_fields() {
         w.tenant.0
     ))
     .await;
+    let calm = w.option("session_feeling", "calm").await;
+    let aloud = w.option("report_work_done", "reading_aloud").await;
     let (st, j) = w
         .patch(
             "report_section",
             &own["id"],
             "tutor",
-            json!({ "subject_1_id": maths, "feeling": "difficult", "comment": "Tired today" }),
+            json!({ "subject_1_id": maths, "feeling": "difficult", "comment": "Tired today",
+                "feeling_id": calm, "activity_ids": [aloud] }),
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
@@ -2690,12 +2811,20 @@ async fn families_read_validated_sections_without_internal_fields() {
         ),
         "staff read the in-person form: {staff}"
     );
+    assert_eq!(
+        (&staff["feeling_id"], &staff["activity_ids"]),
+        (&calm, &json!([aloud])),
+        "staff read the agency's answers: {staff}"
+    );
     // The parent: what is written for the family, never the assessment, the author or the review.
     let (st, mine) = w.get("report_section", &own["id"], "parent").await;
     assert_eq!(st, StatusCode::OK, "{mine}");
     // The author first: masking it on the record is the projection's own wall (mutation field-mask-projection); the
     // in-person form below is the blueprint's (report-section-form-internal).
     assert_eq!(mine["author_id"], J::Null, "parent reads author_id: {mine}");
+    for f in ["feeling_id", "activity_ids"] {
+        assert_eq!(mine[f], J::Null, "the parent reads {f}: {mine}");
+    }
     // ... nor the in-person form or the session's kind, on the record, in the list or through a filter on them.
     let form = [
         "subject_1_id",
@@ -2704,6 +2833,8 @@ async fn families_read_validated_sections_without_internal_fields() {
         "feeling",
         "comment",
         "occurrence_kind",
+        "feeling_id",
+        "activity_ids",
     ];
     let listed = w
         .ok(
@@ -2722,7 +2853,12 @@ async fn families_read_validated_sections_without_internal_fields() {
         })
         .collect();
     assert_eq!(shown, vec![], "the parent reads none of the in-person form");
-    for q in ["f.feeling=difficult", "f.occurrence_kind=tutorial"] {
+    let by_list = format!("f.feeling_id={}", calm.as_str().unwrap());
+    for q in [
+        "f.feeling=difficult",
+        "f.occurrence_kind=tutorial",
+        &by_list,
+    ] {
         let n = |who: &'static str| {
             let w = &w;
             async move {
@@ -3046,8 +3182,8 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
@@ -3793,8 +3929,8 @@ async fn a_unique_index_naming_a_hidden_field_answers_alike() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",

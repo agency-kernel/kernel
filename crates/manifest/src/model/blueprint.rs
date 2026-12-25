@@ -336,7 +336,7 @@ pub struct CommandDecl {
 }
 
 /// One conditional `requires` entry of a command: `fields` are required when the record's `when` fields each hold
-/// one of their listed values (`None`: no value).
+/// one of their listed values (`None`: no value, the one thing a reference, or a list of them, may be asked).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequiresWhen {

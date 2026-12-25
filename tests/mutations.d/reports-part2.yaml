@@ -92,7 +92,7 @@ mutations:
   - id: report-section-form-locked
     rule: kd3-7
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment], when: \"record.status != 'draft'\""
+    search: "message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment], when: \"record.status != 'draft'\""
     replace: "message_to_pupil, message_to_parent], when: \"record.status != 'draft'\""
     run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
     fails_with: "the in-person form is frozen once handed in"
@@ -112,8 +112,8 @@ mutations:
   - id: report-section-form-internal
     rule: kd3-7
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]"
-    replace: "coordinator_observation]"
+    search: "coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]"
+    replace: "coordinator_observation, feeling_id, activity_ids]"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "the parent reads none of the in-person form"
     needs: [db]

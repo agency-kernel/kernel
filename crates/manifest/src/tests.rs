@@ -4077,7 +4077,7 @@ fn kernel_read_relations_are_fixed_parent_links() {
     // The link written by a plain update.
     refused(
         SECTION,
-        "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]\nlist:",
+        "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]\nlist:",
         "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, report_id]\nlist:",
         "relation report: read: kernel needs an update list without report_id",
     );
@@ -5231,7 +5231,7 @@ fn cascades_follow_no_hidden_write() {
             .is_some_and(|b| !b.cascades.is_empty()),
         "the pack's cascades load"
     );
-    let update = "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]\n";
+    let update = "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]\n";
     for (cascade, hidden_update, needle) in [
         (
             "  - { relation: scores, command: send_back, run: x }\n",
@@ -5308,7 +5308,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n";
+    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -5319,15 +5319,15 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "  - { relation: sections, fields: [message_to_pupil] }\n",
             vec![(
                 internal,
-                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, message_to_pupil]\n",
+                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, occurrence_kind, message_to_pupil]\n",
             )],
             "cascade over sections: message_to_pupil is internal on report_section",
         ),
         (
             "  - { relation: sections, fields: [message_to_parent] }\n",
             vec![(
-                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]",
-                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment, returned_reason]",
+                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]",
+                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, returned_reason]",
             )],
             "cascade over sections: message_to_parent is written on report_section by an update",
         ),
@@ -5622,36 +5622,44 @@ fn a_command_requires_fields_of_its_record() {
 #[test]
 fn a_command_requires_fields_by_declared_values() {
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
-    const IN_PERSON: &str = "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, feeling, comment] }";
+    const IN_PERSON: &str =
+        "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, comment] }";
     let b = tutoring().blueprint("report_section").cloned().unwrap();
     let rw = &b.commands["hand_in"].requires_when;
-    assert_eq!(rw.len(), 2);
+    assert_eq!(rw.len(), 4);
     assert_eq!(
         rw[0].when_in["occurrence_mode"],
         vec![Some("remote".to_string()), None]
     );
-    assert!(rw[0].fields.contains(&"activities".to_string()));
-    assert_eq!(rw[1].fields, ["subject_1_id", "feeling", "comment"]);
+    assert!(rw[0].fields.contains(&"summary".to_string()));
+    assert_eq!(rw[1].when_in["activity_ids"], vec![None]);
+    assert_eq!(rw[1].fields, ["activities"]);
+    assert_eq!(rw[2].fields, ["subject_1_id", "comment"]);
     let needle = |e: &str| format!("command hand_in: requires_when: {e}");
     for (to, e) in [
         (
-            "      - { when: { occurrence_kind: [tutorial] }, fields: [subject_1_id, feeling, comment] }",
+            "      - { when: { occurrence_kind: [tutorial] }, fields: [subject_1_id, comment] }",
             "when occurrence_kind: not a field with declared values",
         ),
         (
-            "      - { when: { activities: [reading] }, fields: [subject_1_id, feeling, comment] }",
+            "      - { when: { activities: [reading] }, fields: [subject_1_id, comment] }",
             "when activities: not a field with declared values",
         ),
+        // A reference is asked only whether it holds one: ids differ per agency.
         (
-            "      - { when: { occurrence_mode: [online] }, fields: [subject_1_id, feeling, comment] }",
+            "      - { when: { feeling_id: [good, null] }, fields: [subject_1_id, comment] }",
+            "when feeling_id: not a field with declared values",
+        ),
+        (
+            "      - { when: { occurrence_mode: [online] }, fields: [subject_1_id, comment] }",
             "when occurrence_mode: online is not one of its options",
         ),
         (
-            "      - { when: { occurrence_mode: [] }, fields: [subject_1_id, feeling, comment] }",
+            "      - { when: { occurrence_mode: [] }, fields: [subject_1_id, comment] }",
             "when occurrence_mode: no value listed",
         ),
         (
-            "      - { when: {}, fields: [subject_1_id, feeling, comment] }",
+            "      - { when: {}, fields: [subject_1_id, comment] }",
             "an entry needs a `when` and `fields`",
         ),
         (

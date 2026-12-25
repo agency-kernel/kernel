@@ -73,6 +73,8 @@ fields:
   # How involved the site is (1 low to 5 high) and how the relationship with it goes.
   - { name: involvement_level, type: int, nullable: true, label: field.site_profile.involvement_level, rules: { min: 1, max: 5 } }
   - { name: relationship_quality, type: text, nullable: true, label: field.site_profile.relationship_quality, rules: { options: [good, average, difficult] } }
+  # ... or how it goes from the agency's own list.
+  - { name: relationship_id, type: uuid, nullable: true, label: field.site_profile.relationship_id, ref: option_value, ref_where: { list_code: site_relationship }, source: { live: [active], code: relationship_code, search: { labels: labels } } }
   # The school's social position index from the education authority (one decimal place; national figures run from
   # about 40 to 190, the bounds leave room).
   - { name: social_index, type: decimal, nullable: true, label: field.site_profile.social_index, rules: { scale: 1, min: 0, max: 300 } }
@@ -108,17 +110,19 @@ rules:
   - { require: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))", refused: site_profile.website, on_set: [website] }
   - { require: "record.agreement_signed_on == null || record.agreement_ends_on == null || record.agreement_signed_on <= record.agreement_ends_on", refused: site_profile.agreement_dates, on_set: [agreement_signed_on, agreement_ends_on] }
 create:
-  fields: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, city, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, social_index, priority_neighbourhood]
+  fields: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, city, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, social_index, priority_neighbourhood]
 # The unit is fixed once created: a profile belongs to its unit for good.
 update:
-  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, social_index, priority_neighbourhood]
+  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, social_index, priority_neighbourhood]
 # The unit's name, copied on each write of `org_unit_id` and rewritten when the unit is renamed (H8).
 read_model:
   labels:
     - { name: org_unit_label, of: org_unit_id, label: field.site_profile.org_unit_label }
+    - { name: relationship_label, of: relationship_id, label: field.site_profile.relationship_label }
+    - { name: relationship_code, of: relationship_id, field: code, type: text, label: field.site_profile.relationship_code }
 list:
   search: [code, city, postal_code, head_name]
-  filter: [org_unit_id, status, category, city, postal_code, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, renewal_next_year, involvement_level, relationship_quality, social_index, priority_neighbourhood]
+  filter: [org_unit_id, status, category, city, postal_code, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, renewal_next_year, involvement_level, relationship_quality, relationship_id, social_index, priority_neighbourhood]
   sort: [org_unit_label, code, city, postal_code, capacity, pupils_count, agreement_ends_on, social_index]
   default_sort: org_unit_label
 access:
