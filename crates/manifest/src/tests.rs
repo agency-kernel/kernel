@@ -6628,6 +6628,56 @@ fn create_by_role_is_checked() {
     assert_eq!(by.check(m, &b), Err("kind is internal".into()));
 }
 
+/// A record rule reads only the settings it declares: tenant keys of a type a condition uses, one key per name in the
+/// blueprint, and only where the rule is checked as its fields are set.
+#[test]
+fn rule_settings_are_checked() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const DIGITS: &str = "settings: { postal_digits: person.postal_code_digits }";
+    for (from, to, needle) in [
+        (
+            DIGITS,
+            "settings: { postal_digits: person.nosuch }",
+            "person.nosuch is no int",
+        ),
+        (
+            DIGITS,
+            "settings: { postal_digits: access.role_order }",
+            "access.role_order is no int",
+        ),
+        (
+            DIGITS,
+            "settings: { postal_digits: tenant.time_zone }",
+            "tenant.time_zone is no int",
+        ),
+        (
+            DIGITS,
+            "settings: { postal_digits: legacy.source_name }",
+            "different types",
+        ),
+        (
+            DIGITS,
+            "settings: { digits: person.postal_code_digits }",
+            "settings has no field `postal_digits`",
+        ),
+        (
+            "settings: { min_months: person.engagement_min_months }",
+            "settings: { min_months: person.engagement_min_months, postal_digits: person.engagement_min_months }",
+            "names two keys",
+        ),
+        (
+            "on_set: [postal_code], settings",
+            "settings",
+            "needs on_set",
+        ),
+    ] {
+        let e = tutoring_with(PERSON, from, to)
+            .expect_err(&format!("RULE SETTINGS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "RULE SETTINGS: {e} lacks {needle}");
+    }
+}
+
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain
 /// update sets, not an access attribute's field, and internal only if the same person reads it through `self_view`.
 #[test]

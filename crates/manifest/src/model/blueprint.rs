@@ -426,6 +426,10 @@ pub struct RuleDecl {
     /// changes. Empty: an invariant, checked on every write and when its related records change.
     #[serde(default)]
     pub on_set: Vec<String>,
+    /// Settings of the tenant the rule reads as `settings.<name>`: a name to a declared key of type int, bool, text or
+    /// text_list. Only a rule with `on_set` takes them, so a changed setting refuses no record until its field is set.
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
 }
 
 /// Declared conflict rule (planning step 4, §3.1 #3): the record occupies `[starts, ends)` for each value of its

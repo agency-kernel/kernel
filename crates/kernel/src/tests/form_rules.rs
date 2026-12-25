@@ -437,7 +437,12 @@ async fn a_create_answers_the_field_mask_before_the_form() {
     };
     assert_eq!(
         answer(&make("Secret").await),
-        (409, "field.hidden birth_date, field.hidden notes".into()),
+        (
+            409,
+            "field.hidden birth_date, field.hidden exit_reason, field.hidden exit_reason_id, \
+             field.hidden notes, field.hidden postal_code"
+                .into()
+        ),
         "FORM MASK ON CREATE: the form answered before the field mask"
     );
 }

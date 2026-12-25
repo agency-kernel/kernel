@@ -323,11 +323,30 @@ impl Kernel {
             let env = self
                 .env(s, ctx, t, rec, own.iter().map(|r| r.require.as_str()))
                 .await?
-                .with("before", command::record_cel(t, before.unwrap_or(rec)));
+                .with("before", command::record_cel(t, before.unwrap_or(rec)))
+                .with("settings", self.rule_settings(s, ctx, &own).await?);
             failed.extend(own.iter().filter(|r| !env.holds(&r.require)));
         }
         failed.extend(self.dependent_failures(s, ctx, t, before, rec).await?);
         refusal(&failed)
+    }
+
+    /// The tenant's values the rules of this write read, as `settings.<name>`: read in the write's transaction, so a
+    /// value just saved counts at once.
+    async fn rule_settings(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        rules: &[&RecordRule],
+    ) -> Result<cel_interpreter::Value, KernelError> {
+        let mut out = serde_json::Map::new();
+        for (name, key) in rules.iter().flat_map(|r| &r.settings) {
+            if !out.contains_key(name) {
+                let v = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
+                out.insert(name.clone(), v);
+            }
+        }
+        Ok(command::json_cel(&serde_json::Value::Object(out)))
     }
 
     /// A cross-record rule holds whichever side is written (review F1 of branch `feat/guards-concurrency`): when

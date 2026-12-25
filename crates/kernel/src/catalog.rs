@@ -195,6 +195,8 @@ pub struct RecordRule {
     pub conflict: bool,
     /// Checked only on writes that set one of these fields (`RuleDecl::on_set`); never a dependent's rule.
     pub on_set: Vec<String>,
+    /// The tenant settings it reads, `settings.<name>` to the key (`RuleDecl::settings`).
+    pub settings: BTreeMap<String, String>,
 }
 
 impl RecordRule {
@@ -1718,6 +1720,7 @@ impl Catalog {
                         refused: r.refused.clone(),
                         conflict: m.reason(&r.refused).is_some_and(|d| d.status == 409),
                         on_set: r.on_set.clone(),
+                        settings: r.settings.clone(),
                     })
                     .collect(),
                 conflicts: b.conflicts.as_ref().map(|c| Conflicts {

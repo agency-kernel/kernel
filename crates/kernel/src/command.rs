@@ -34,7 +34,7 @@ pub(crate) fn cel_of(v: &Value) -> Cel {
     }
 }
 
-fn json_cel(j: &serde_json::Value) -> Cel {
+pub(crate) fn json_cel(j: &serde_json::Value) -> Cel {
     match j {
         serde_json::Value::Null => Cel::Null,
         serde_json::Value::Bool(b) => Cel::Bool(*b),
