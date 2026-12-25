@@ -833,6 +833,15 @@ mutations:
     fails_with: "places edited with title"
     needs: [db]
 
+  # The participation roles are words, not codes, on every screen.
+  - id: participation-roles-have-words
+    rule: role-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "options: [beneficiary, provider, organiser, observer]"
+    replace: "options: [beneficiary, provider, observer]"
+    run: cargo test -p manifest --lib every_role_on_a_session_has_its_words
+    fails_with: "a role on a session prints as its code"
+
   # Events with the same organisers take them in one order, so none waits for the others in a circle.
   - id: event-organisers-one-order
     rule: busy-1

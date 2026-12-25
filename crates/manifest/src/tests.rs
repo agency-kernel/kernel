@@ -8875,3 +8875,23 @@ fn form_rules_of_a_command_are_checked_at_load() {
         );
     }
 }
+
+/// The roles a session names its people by are options of the participation's `role`: each has its words in both
+/// languages (the load asks a label of every option).
+#[test]
+fn every_role_on_a_session_has_its_words() {
+    let m = tutoring();
+    let session = m.blueprint("occurrence").unwrap();
+    let organisers = &session.conflicts.as_ref().unwrap().roster;
+    let named = session
+        .participants
+        .keys()
+        .chain(&organisers.as_ref().unwrap().values);
+    let role = m.blueprint("participation").unwrap().field("role").unwrap();
+    for r in named {
+        assert!(
+            role.rules.options.contains(r),
+            "a role on a session prints as its code: {r}"
+        );
+    }
+}

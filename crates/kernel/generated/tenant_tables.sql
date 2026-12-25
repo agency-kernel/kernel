@@ -759,7 +759,7 @@ CREATE TABLE IF NOT EXISTS participations (
   occurrence_id uuid NOT NULL,
   site_id uuid NOT NULL,
   party_id uuid NOT NULL,
-  role text NOT NULL,
+  role text NOT NULL CHECK (role IN ('beneficiary', 'provider', 'organiser', 'observer')),
   joined_at timestamptz,
   left_at timestamptz,
   attendance text CHECK (attendance IN ('present', 'late', 'absent_excused', 'absent_unexcused')),

@@ -14,7 +14,9 @@ fields:
   - { name: occurrence_id, type: uuid, label: field.participation.occurrence, ref: occurrence }
   - { name: site_id, type: uuid, label: field.common.site }
   - { name: party_id, type: uuid, label: field.participation.party }
-  - { name: role, type: text, label: field.participation.role }
+  # The roles a session names its people by: those of `participants` and of the roster of occurrence, and an observer
+  # (a parent who watches), whom a series' roster may hold.
+  - { name: role, type: text, label: field.participation.role, rules: { options: [beneficiary, provider, organiser, observer] } }
   - { name: joined_at, type: timestamp, nullable: true, label: field.participation.joined_at }
   - { name: left_at, type: timestamp, nullable: true, label: field.participation.left_at }
   # Attendance as recorded by the provider or staff (presence above comes from join webhooks only, GA6). The
