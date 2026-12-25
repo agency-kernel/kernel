@@ -1,0 +1,147 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from '../console.ts';
+
+// The Forms tab (board F1): the questions of a pack form in order, everything about the chosen one beside them.
+// Words per language and place are saved to the screen overlay draft; whether and who is asked wait for the kernel.
+const T1 = '00000000-0000-4000-8000-00000000a001';
+const FORMS = `#/agency/${T1}/forms`;
+const draft = (page: Page) => page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? 'null'), `console.screens.draft.${T1}`);
+const json = (name: string) => JSON.parse(readFileSync(new URL(`../../../console/src/screens/fixtures/${name}.json`, import.meta.url), 'utf8'));
+const questions = (page: Page) => page.getByRole('region', { name: 'The form' }).locator('[data-question]');
+const enrol = (d: { nodes?: { page: string; node: string; hide_fields?: string[] }[] }) => d.nodes?.find((e) => e.page === 'page.learners' && e.node === 'enrol');
+
+test('the product build reads the overlays and the chosen screen, and lists its form in order', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route('**/v1/screen-overlays**', (r) => {
+    const u = new URL(r.request().url());
+    asked.push(u.pathname + u.search);
+    return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? json('screen-overlays') : json('screen-route.learners') });
+  });
+  await open(page, LIVE, FORMS, 1280);
+  await expect(page.getByRole('heading', { name: 'Forms', level: 1 })).toBeVisible();
+  await expect(questions(page)).toHaveText(['First name *', 'Last name *', 'Email']);
+  expect(asked).toContain('/v1/screen-overlays/route.learners?platform=web&locale=en');
+});
+
+// A server that keeps the draft and checks its version; `delay` ms before each answer, `bump` a colleague's save.
+async function server(page: Page, delay: number) {
+  const o = json('screen-overlays');
+  const puts: { version: number; draft: { labels: Record<string, Record<string, string>> } & Parameters<typeof enrol>[0] }[] = [];
+  const bump = (theirs?: string) => ((o.version += 1), theirs && (o.draft = { ...o.draft, labels: { ...o.draft.labels, en: { 'field.learner.email': theirs } } }));
+  await page.route('**/v1/screen-overlays**', async (r) => {
+    const u = new URL(r.request().url());
+    if (!u.pathname.endsWith('/draft')) return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? o : json('screen-route.learners') });
+    const body = r.request().postDataJSON();
+    puts.push(body);
+    await new Promise((d) => setTimeout(d, delay));
+    if (body.version !== o.version) return r.fulfill({ status: 409, json: { code: 'record.stale' } });
+    Object.assign(o, { draft: body.draft, version: o.version + 1 });
+    return r.fulfill({ json: o });
+  });
+  return { puts, bump, last: () => puts[puts.length - 1]?.draft };
+}
+
+test('words typed in each language while a save is under way land in that language', async ({ page }) => {
+  const srv = await server(page, 150);
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  const q = page.getByLabel('Question', { exact: true });
+  await q.fill('Your email');
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
+  await q.fill('Votre adresse');
+  await q.blur();
+  await expect.poll(() => srv.last()?.labels, { message: 'forms: words stay in the language they were typed in' }).toEqual({ fr: { "field.learner.first_name": "Prénom de l'élève", 'field.learner.email': 'Votre adresse' }, en: { 'field.learner.email': 'Your email' } });
+  await expect(page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a move pressed while words are saved keeps both, with no false message', async ({ page }) => {
+  const srv = await server(page, 150);
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  await page.getByLabel('Question', { exact: true }).fill('Your email');
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await expect(questions(page)).toHaveText(['Your email', 'First name *', 'Last name *']);
+  expect(srv.puts.map((p) => p.version), 'forms: each change is planned on the newest answer').toEqual([3, 4, 5]);
+  expect(enrol(srv.last())).toMatchObject({ field_order: ['email', 'first_name', 'last_name'] });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('after a save and a language press the field shows the saved words, and Tab through it changes nothing', async ({ page }) => {
+  const srv = await server(page, 300);
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  const q = page.getByLabel('Question', { exact: true });
+  await q.fill('Your email');
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'EN' }).click();
+  await expect(questions(page).filter({ hasText: 'Your email' })).toHaveCount(1);
+  await expect(q, 'forms: the field shows the saved words').toHaveValue('Your email');
+  await q.focus();
+  await q.press('Tab');
+  await page.waitForTimeout(400);
+  expect(srv.puts.length, 'forms: Tab through the field saves nothing').toBe(1);
+});
+
+test('a refused change stays said while the change behind it is saved', async ({ page }) => {
+  const srv = await server(page, 150);
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  srv.bump('Theirs');
+  await page.getByLabel('Question', { exact: true }).fill('Mine');
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await expect(questions(page)).toHaveText(['First name *', 'Theirs', 'Last name *']);
+  await expect(page.getByRole('alert'), 'forms: a refusal stays said in its round').toHaveText(/Someone else saved changes/);
+  await expect(page.getByLabel('Question', { exact: true })).toHaveValue('Mine');
+});
+
+test("after a colleague's save the page reads the screens again and says so; the change made again is kept", async ({ page }) => {
+  const srv = await server(page, 0);
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  srv.bump();
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await expect(page.getByRole('alert')).toHaveText(/Someone else saved changes/);
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await expect(questions(page)).toHaveText(['First name *', 'Email', 'Last name *']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('"must they answer" says Yes only for a needed question, never a false No', async ({ page }) => {
+  await open(page, FIXTURES, FORMS, 1280);
+  await questions(page).filter({ hasText: 'First name' }).click();
+  await expect(page.getByTestId('must')).toHaveText('Yes');
+  await questions(page).filter({ hasText: 'Email' }).click();
+  await expect(page.getByTestId('must'), 'forms: no false No for a field a step may need').toHaveText(/Only when a step of the pack needs it/);
+});
+
+test('moving a question changes its place, saved as the form order', async ({ page }) => {
+  await open(page, FIXTURES, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await expect(questions(page)).toHaveText(['First name *', 'Email', 'Last name *']);
+  expect(enrol(await draft(page))).toMatchObject({ field_order: ['first_name', 'email', 'last_name'] });
+  await expect(page.getByRole('button', { name: 'Move down' })).toBeEnabled();
+});
+
+test('the words of a question are set per language, the pack text shown until then', async ({ page }) => {
+  await open(page, FIXTURES, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Last name' }).click();
+  const q = page.getByLabel('Question', { exact: true });
+  await expect(q).toHaveAttribute('placeholder', 'Last name');
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
+  await expect(q).toHaveAttribute('placeholder', 'Nom');
+  await q.fill("Nom de famille de l'élève");
+  await q.blur();
+  expect((await draft(page)).labels.fr['field.learner.last_name']).toBe("Nom de famille de l'élève");
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'EN' }).click();
+  await expect(q).toHaveValue('');
+});
+
+for (const w of WIDTHS)
+  test(`the Forms tab fits at ${w}px`, async ({ page }) => {
+    await open(page, FIXTURES, FORMS, w);
+    await expect(questions(page).first()).toBeVisible();
+    expect(await noSidewaysScroll(page)).toBe(true);
+  });

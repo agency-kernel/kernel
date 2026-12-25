@@ -173,6 +173,51 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/shell-help.test.ts
     fails_with: "records help: GET /v1/help"
+  # Forms (board F1): "Must they answer?" never says No, since a step of the pack may need the field.
+  - id: bos-forms-no-false-no
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "{f.required ? t('forms.must_yes') : t('forms.must_maybe')}"
+    replace: "{f.required ? t('forms.must_yes') : 'No'}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "never a false No"'
+    fails_with: "forms: no false No for a field a step may need"
+  # Forms: the question panel lives across saves, so words typed after a language press stay in that language.
+  - id: bos-forms-language-kept
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "          key={cur.name}"
+    replace: "          key={`${cur.name}.${o.version}`}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "each language"'
+    fails_with: "forms: words stay in the language they were typed in"
+  # Forms: each change is planned on the newest document answered, so a change made during a save is not refused.
+  - id: bos-forms-planned-in-turn
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "      const r = await saveDraft(token, tenant, latest.current, plan(latest.current.draft));"
+    replace: "      const r = await saveDraft(token, tenant, o, plan(o.draft));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "move pressed"'
+    fails_with: "forms: each change is planned on the newest answer"
+  # Forms: the field shows what was typed, else the saved words as last answered; Tab through it never deletes them.
+  - id: bos-forms-field-follows
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "  const text = typed[lang] ?? own ?? '';"
+    replace: "  const text = typed[lang] ?? '';"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "Tab through it"'
+    fails_with: "forms: the field shows the saved words"
+  # Forms: a refusal stays said while the changes behind it in the same round are saved.
+  - id: bos-forms-refusal-kept
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "      if (r.state === 'ok') (latest.current = r.data), setO(r.data);"
+    replace: "      if (r.state === 'ok') (latest.current = r.data), setError(''), setO(r.data);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "stays said"'
+    fails_with: "forms: a refusal stays said in its round"
   # Shared lists (bo-option-lists): every read names the agency the console shows (X-Tenant), so an operator who opened
   # an agency reads that agency's lists, never the lists of the agency their sign-in names.
   - id: bos-lists-tenant-header
