@@ -766,3 +766,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 12:26 | `approved/kmsg/booker-sees-meeting/5c7c0c4ccbd8` | 1 | landed | in a batch of 4; main is now f8d0341b4ae3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51781330739 |
 | 2026-12-25 12:53 | `approved/boui/bundle-5/4fd64c8badc6` | 1 | landed | in a batch of 2; main is now 3ff9e37f703c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51784997358 |
 | 2026-12-25 12:53 | `approved/kgap/route-form-time-3/70f54fcb1ed4` | 1 | landed | in a batch of 2; main is now 3ff9e37f703c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51784997358 |
+| 2026-12-25 13:19 | `approved/kppl/share-contacts/2b813423b550` | 1 | landed | in a batch of 2; main is now 3fe222869035; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51787749443 |
