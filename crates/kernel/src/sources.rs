@@ -21,6 +21,8 @@ pub struct Source {
     generated_by: Option<String>,
     /// Each dependency with the target's column it compares.
     depends: Vec<(DependsDecl, &'static str)>,
+    /// The text field for a choice outside the list: never set beside this one.
+    other: Option<String>,
     pub(crate) fill: Vec<manifest::FillDecl>,
     /// The fields `fill` writes that no caller may: always the server's copy.
     pub(crate) locked: Vec<String>,
@@ -65,6 +67,7 @@ impl Source {
                 .iter()
                 .map(|d| (d.clone(), intern(&d.match_field)))
                 .collect(),
+            other: s.other.clone(),
             fill: s.fill.clone(),
             locked: crate::sources_fill::locked(b, s),
         })
@@ -176,6 +179,14 @@ impl Kernel {
     ) -> Result<(), KernelError> {
         let given = s.handed.lock().map(|h| h.clone()).unwrap_or_default();
         for (f, src) in &t.sources {
+            if let Some(o) = &src.other
+                && !matches!(rec.get(*f), None | Some(Value::Null))
+                && crate::text_of(rec, o).is_some_and(|v| !v.is_empty())
+            {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.other_with_choice").with("field", o.as_str()),
+                ));
+            }
             let held = ids_of(before.and_then(|b| b.get(*f)));
             let (kept, new): (Vec<Uuid>, Vec<Uuid>) = ids_of(rec.get(*f))
                 .into_iter()
@@ -300,7 +311,7 @@ impl Kernel {
                 let depends: Vec<_> = s.depends.iter().map(entry).collect();
                 let mut j = json!({
                     "where": f.ref_where, "live": s.live, "depends": depends, "code": s.code,
-                    "search": s.search, "auto_select": s.auto_select,
+                    "search": s.search, "auto_select": s.auto_select, "other": s.other,
                     "fill": s.fill, "locked": crate::sources_fill::locked(b, s),
                 });
                 if let Some(c) = s.connector {

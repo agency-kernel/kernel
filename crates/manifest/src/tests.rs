@@ -227,6 +227,9 @@ fn a_field_source_is_checked_at_load() {
             "generated_by: needs `create: { module_only: true }`",
         ),
         ("filter: x", "unknown field"),
+        ("other: nope", "nope is not a nullable free text"),
+        ("other: site_id", "site_id is not a nullable free text"),
+        ("other: notes", "notes is not a nullable free text"),
     ] {
         let e = with(source).expect_err(source);
         assert!(e.contains(why), "{source}: {e}");

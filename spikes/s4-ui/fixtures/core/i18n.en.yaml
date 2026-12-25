@@ -318,6 +318,7 @@ directory.kind.learner: Learner
 directory.kind.guardian: Guardian
 picker.first: "Choose first: {label}"
 picker.min_length: "Type at least {count} letters"
+picker.other: "Other"
 picker.suggestions: "Suggestions: {label}"
 picker.search: "Search: {label}"
 picker.chosen: "Chosen: {label}"

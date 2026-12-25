@@ -32,7 +32,7 @@ import { cardsAt, hideOrder, keptLayout, layoutKey, podiumOf, rankField, ranks }
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
 import { LookupInput } from './blocks/picker/lookup.tsx';
-import { edited, filledBy, newEdit, optionText, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
+import { edited, filledBy, missingWords, newEdit, optionText, otherAsked, otherOf, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
@@ -812,7 +812,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
  *  A people picker (`picker.send`, G16) searches a directory query instead: it shows each person by name and sends
  *  their link field (`actor_id`), never the directory's own id; a person without one is never offered.
  *  A field with a declared source (ADR 035) offers only what fits the form's `values`, and waits for its parents. */
-export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function RefPicker({ m, f, value, values = {}, filling = false, other = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; filling?: boolean; other?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const send: string | undefined = f.picker.send;
@@ -859,6 +859,13 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
               </li>
             );
           })}
+          {other && (
+            <li role="option" aria-selected={false}>
+              <button type="button" onClick={() => (set(null, ctx.s('picker.other', 'Other')), setOpen(false), setQ(''))}>
+                {ctx.s('picker.other', 'Other')}
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {hint && (hint.waiting || open) && <span className="ff-hint">{hint.text}</span>}
@@ -1055,9 +1062,14 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const drawn = drawnValues(values, rules.states);
   // A field whose `show_if` does not hold over the form's values is not drawn, and a create does not send it.
   const hidden = hiddenFields(p.layout, drawn);
-  const bodyOf = (typed: Record<string, any>) => {
+  /** What the form draws for the values typed: its rules' states and the values. */
+  const drawnFor = (typed: Record<string, any>) => {
     const states = rules.of({ ...yesNo(typed), ...fixed });
     const v = drawnValues(yesNo(typed), states);
+    return { states, v };
+  };
+  const bodyOf = (typed: Record<string, any>) => {
+    const { states, v } = drawnFor(typed);
     const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
     return sentBody(body, states);
   };
@@ -1103,15 +1115,25 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Every refusal of the answer, each at its field (several at one field are joined), the rest at form level.
   const errors: Record<string, string> = {};
   const formErrors: string[] = [];
-  for (const r of visibleRefusals(outcome, shownFields(all, rules.states).filter((n) => !hidden.has(n)), touched, submitted)) {
+  const shown = shownFields(all, rules.states).filter((n) => !hidden.has(n));
+  for (const r of visibleRefusals(outcome, shown, touched, submitted)) {
     const t = text(r.error.code, r.error.params);
     if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
     else formErrors.push(t);
   }
+  // "Other" was chosen: its words are asked for here, the server cannot tell it from no choice at all. Never in a field
+  // the form hides.
+  const missing = (typed: Record<string, any>, names: Record<string, string>) => {
+    const { states, v } = drawnFor(typed);
+    const off = hiddenFields(p.layout, v);
+    return missingWords(meta, shownFields(all, states).filter((n) => !off.has(n)), v, names);
+  };
+  if (submitted) for (const k of missing(typedValues, labels)) errors[k] ??= text('field.missing', { field: k });
   useHoldPopups(latest.current.byHand.size > 0 && !saved); // ADR 036: no popup over unsaved input (not the form's own choices)
   const submit = async () => {
     preview.supersede(); // the write answers now; a preview still in flight is dropped
     setSubmitted(true);
+    if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
     setState('pending');
     const sent = latest.current.values;
     const r = await api(ctx).command(p.command, evalArgs(p.args, scope.current), bodyOf(sent));
@@ -1158,8 +1180,10 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
               if (rule?.visible === false) return null;
               const id = `${node.id}-${n}`;
               const base = fm(n);
+              const asked = otherAsked(meta, shown, drawn, labels, n);
+              if (asked === false) return null;
               // form@2 `required_if` (G66): marked required while the other field holds its value (the server checks).
-              const m = base && (rule?.required || requiredIf(f, drawn)) ? { ...base, required: true, nullable: false } : base;
+              const m = base && (asked || rule?.required || requiredIf(f, drawn)) ? { ...base, required: true, nullable: false } : base;
               const hint = shortenHint(m, drawn, p.record ? (src ?? {}) : undefined, undrawn(all, hidden, rules.states));
               return (
                 <div className="ff" key={n} style={fieldSpan(typeof f === 'object' ? f.span : undefined, g.columns ?? 1) ? { gridColumn: `span ${fieldSpan(f.span, g.columns ?? 1)}` } : undefined}>
@@ -1179,8 +1203,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                         value={drawn[n]}
                         values={drawn}
                         meta={meta}
-                        filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))}
-                        label={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)}
+                        other={all.includes(otherOf(m) ?? '')}
+                        filling={!rule?.read_only && !otherAsked(meta, shown, drawn, labels, otherOf(m) ?? '') && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))}
+                        label={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined) || (otherOf(m) && values[otherOf(m)!] ? ctx.s('picker.other', 'Other') : undefined)}
                         err={errors[n]}
                         set={(v, l, filled, auto) => change(n, v, l ?? '', filled, auto)}
                       />

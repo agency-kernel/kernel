@@ -19,6 +19,8 @@ export type Source = {
   code?: string | null;
   search?: { fields?: string[]; min_length?: number; page_size?: number | null; sort?: string | null; label?: string | null; labels?: string | null } | null;
   auto_select?: boolean;
+  /** The text field for a choice outside the list. */
+  other?: string | null;
   fill?: Fill[];
   /** The fields `fill` writes that no form does: the server's copy. */
   locked?: string[];
@@ -26,6 +28,8 @@ export type Source = {
 type Values = Record<string, unknown>;
 
 export const sourceOf = (m: unknown): Source | undefined => (m as { source?: Source | null } | undefined)?.source ?? undefined;
+/** The text field for a choice of `m` outside its list. */
+export const otherOf = (m: unknown): string | undefined => sourceOf(m)?.other ?? undefined;
 const empty = (v: unknown) => v === undefined || v === null || v === '';
 
 /** What an option shows: its label in the reader's language (`search.labels`: the exact tag, then the language alone),
@@ -109,7 +113,8 @@ export function clearedBy(meta: EntityMeta | null, changed: string, shown: strin
 /** The fields a chosen `row` fills in the form, as the server would: the person may then change them. A field the row
  *  does not carry is left alone. */
 export function filledBy(s: Source | undefined, target: EntityMeta | null, row: Values): Values {
-  const out: Values = {};
+  // Choosing from the list takes back an answer outside it.
+  const out: Values = s?.other ? { [s.other]: null } : {};
   const put = (to: string, v: unknown) => !s?.locked?.includes(to) && (out[to] = empty(v) ? null : v);
   const read = (f: string) => (f === '$label' ? displayOf(target?.display, row) : row[f]);
   for (const d of s?.fill ?? []) {
@@ -131,6 +136,17 @@ export function suggested(s: Source, n: string, item: Suggestion): { text: strin
   const rest = filledBy(s, { display: '{label}' } as EntityMeta, item as Values);
   return { text: typeof rest[n] === 'string' ? (rest[n] as string) : item.label, rest };
 }
+
+/** Is `n` the text of an "Other" of this form, and is it asked for: "Other" was chosen (its picker shows a label and
+ *  holds no id), or the record holds words already? Undefined: an ordinary field. */
+export function otherAsked(meta: EntityMeta | null, shown: string[], values: Values, labels: Record<string, string>, n: string): boolean | undefined {
+  const owner = meta?.fields.find((f) => sourceOf(f)?.other === n && shown.includes(f.name));
+  return owner && (!empty(values[n]) || (empty(values[owner.name]) && !!labels[owner.name]));
+}
+
+/** The "Other" fields asked for and still empty. */
+export const missingWords = (meta: EntityMeta | null, shown: string[], values: Values, labels: Record<string, string>): string[] =>
+  shown.filter((n) => empty(typeof values[n] === 'string' ? (values[n] as string).trim() : values[n]) && otherAsked(meta, shown, values, labels, n));
 
 /** `byHand`: the fields whose value the person gave, not a choice. */
 export type Edit = { values: Record<string, any>; labels: Record<string, string>; touched: Set<string>; byHand: Set<string> };
