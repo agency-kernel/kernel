@@ -132,6 +132,14 @@ never sent with a gap. `help.link` is the agency's help page, the one its apps s
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
 
+## Which are not sent at all (`kernel/src/messaging/switch.rs`)
+
+`messaging.off` (tenant, default none) lists the templates an agency does not send. It is read when a message is sent:
+one queued before the switch does not go either, its row ends `refused` with `messaging.switched_off`, and switching the
+message on again does not send it late. A template with `required: true` in `messaging.yaml` cannot be switched off
+(`messaging.always_sent`); a value stored before it was declared so is ignored. The pack marks the sign-up code so, and
+does not load otherwise.
+
 ## From whom, on what channel (`kernel/src/messaging/channels.rs`)
 
 - `messaging.sender_name`: the name an agency's messages come from, `Message.sender_name` for the adapter. One line, at

@@ -1003,6 +1003,15 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.messaging.app_url
+  # The messages an agency does not send (template keys). A template declared `required` is refused.
+  - key: messaging.off
+    owner: kernel
+    type: message_set
+    default: []
+    max: 200
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.messaging.off
   # The name an agency's messages come from. Empty: the channel's own.
   - key: messaging.sender_name
     owner: kernel

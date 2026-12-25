@@ -151,6 +151,7 @@ registry.help.messaging.quiet_hours_start: "Start of quiet hours in the organisa
 registry.help.messaging.rate_limit_per_hour: "Messages one person may get per channel in a rolling hour. Further messages wait; none are dropped."
 registry.help.messaging.app_url: "The https address of the web app, such as https://app.example.test/app/. Links in messages open it. While it is empty or not a plain https address, messages that carry a link are not sent."
 registry.help.messaging.channels: "Send a message on another channel than the standard one. Remove an entry to go back."
+registry.help.messaging.off: "Each message listed here is not sent, to anyone. A message people cannot do without, such as the sign-up code, is always sent. Remove an entry to send it again."
 registry.help.messaging.recipients_max: "The most people one automatic message may reach for one record. A message that would reach more is not sent to anyone, and the refusal is recorded."
 registry.help.messaging.text_max_length: "The most characters one message text may hold."
 registry.help.messaging.texts: "Your own words for a message, by channel and language. Remove a text to use the standard one again."

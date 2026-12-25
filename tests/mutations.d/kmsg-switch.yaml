@@ -1,0 +1,75 @@
+# Mutation checks of lane K-MSG: messages an agency switched off (`messaging/switch.rs`). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-off-at-send
+    rule: kmsg-off-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if r.off.contains(&template) {"
+    replace: "if false && r.off.contains(&template) {"
+    run: cargo test -p kernel --all-features --lib tests::message_switch::an_agency_switches_a_message_off_for_itself
+    fails_with: "sent although off"
+    needs: [db]
+
+  - id: kmsg-required-refused
+    rule: kmsg-off-2
+    file: crates/kernel/src/messaging/switch.rs
+    search: "Some(t) if t.required =>"
+    replace: "Some(t) if t.required && false =>"
+    run: cargo test -p kernel --all-features --lib tests::message_switch::a_required_message_is_always_sent
+    fails_with: "a required message switched off"
+    needs: [db]
+
+  - id: kmsg-required-sent
+    rule: kmsg-off-2
+    file: crates/kernel/src/messaging/switch.rs
+    search: ".is_none_or(|t| !t.required);"
+    replace: ".is_none_or(|t| !t.required || true);"
+    run: cargo test -p kernel --all-features --lib tests::message_switch::a_required_message_is_always_sent
+    fails_with: "a required message kept back"
+    needs: [db]
+
+  - id: kmsg-off-not-failed
+    rule: kmsg-off-3
+    file: crates/kernel/src/query.rs
+    search: "            \"reason->>'code' IS DISTINCT FROM 'messaging.switched_off'\".to_string(),\n"
+    replace: "            \"true\".to_string(),\n"
+    run: cargo test -p kernel --all-features --lib tests::message_switch::an_agency_switches_a_message_off_for_itself
+    fails_with: "listed as failed"
+    needs: [db]
+
+  - id: kmsg-code-required
+    rule: kmsg-off-2
+    file: packs/tutoring/messaging.yaml
+    search: "    label: message_name.identity.code\n    required: true\n"
+    replace: "    label: message_name.identity.code\n"
+    run: cargo test -p kernel --all-features --lib tests::message_switch::the_sign_up_code_is_always_sent
+    fails_with: "and be `required`"
+    needs: [db]
+
+  - id: kmsg-code-required-at-load
+    rule: kmsg-off-2
+    file: crates/kernel/src/identity/signup.rs
+    search: "                && tp.required\n"
+    replace: "                && (tp.required || true)\n"
+    run: cargo test -p kernel --all-features --lib tests::signup
+    fails_with: "a code's template an agency can switch off"
+    needs: [db]
+
+  - id: kmsg-off-unknown
+    rule: kmsg-off-4
+    file: crates/kernel/src/messaging/switch.rs
+    search: "None => \"messaging.template_unknown\","
+    replace: "None => continue,"
+    run: cargo test -p kernel --all-features --lib tests::message_switch::an_agency_switches_a_message_off_for_itself
+    fails_with: "a message nobody declared"
+    needs: [db]
+
+  - id: kmsg-off-final
+    rule: kmsg-off-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "return Ok(Err(Hold::Refuse(\n                Reason::new(\"messaging.switched_off\")"
+    replace: "return Ok(Err(Hold::Defer(\n                r.now + TimeDelta::hours(1),\n                Reason::new(\"messaging.switched_off\")"
+    run: cargo test -p kernel --all-features --lib tests::message_switch::an_agency_switches_a_message_off_for_itself
+    fails_with: "left queued"
+    needs: [db]

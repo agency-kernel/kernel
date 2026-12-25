@@ -18,7 +18,7 @@
 //!
 //! A failure while handling one row (a database error, a bug) releases that row for a retry and the round goes on
 //! with the others.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -218,6 +218,8 @@ struct Round {
     /// The agency's own texts (`messaging.texts`).
     texts: super::texts::OwnTexts,
     sender_name: Option<String>,
+    /// The templates the agency switched off.
+    off: BTreeSet<String>,
     quiet: Option<(chrono::NaiveTime, chrono::NaiveTime, Tz)>,
     /// The agency's zone (`tenant.time_zone`): a message's instants are written in it (local_times).
     zone: Tz,
@@ -392,7 +394,13 @@ impl Dispatcher {
         })?;
         let start = parse_hhmm(&settings::text(k, &ctx, QUIET_START).await?);
         let end = parse_hhmm(&settings::text(k, &ctx, QUIET_END).await?);
+        let decl = &k
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: messaging is off".into()))?
+            .messaging;
         Ok(Round {
+            off: k.switched_off(&ctx, decl).await?,
             env,
             now: k.clock.now(tenant),
             allow: text_list(&k.k_setting(&ctx, TEST_RECIPIENTS).await?),
@@ -484,6 +492,12 @@ impl Dispatcher {
                     .with("step", step),
             )));
         };
+        let template = c.text("template");
+        if r.off.contains(&template) {
+            return Ok(Err(Hold::Refuse(
+                Reason::new("messaging.switched_off").with("template", template),
+            )));
+        }
         let channel = c.text("channel");
         let party = c.uuid("recipient_id");
         let tx = k.begin(tenant, false).await?;
@@ -597,7 +611,6 @@ impl Dispatcher {
             )));
         }
 
-        let template = c.text("template");
         // The stored targets, with the audience this attempt reached (never the enqueuer's).
         let mut targets = super::targets_of(&c.json("targets"));
         targets.audience = [audience.as_str().to_string()].into();

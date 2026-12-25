@@ -160,6 +160,9 @@ pub struct TemplateDecl {
     /// Label key of its name, as staff read it in the list of messages (its `key` without one).
     #[serde(default)]
     pub label: Option<String>,
+    /// Always sent: no agency can switch it off (one people cannot do without, as the sign-up code).
+    #[serde(default)]
+    pub required: bool,
     #[serde(default)]
     pub variables: BTreeMap<String, VarType>,
     /// The variables without which the message is of no use, such as a code to type in: an agency's own text shows

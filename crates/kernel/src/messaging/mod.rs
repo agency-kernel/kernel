@@ -20,6 +20,7 @@ mod names;
 pub(crate) mod policy;
 mod recipient_sets;
 mod recipients;
+mod switch;
 pub(crate) mod texts;
 
 use std::collections::BTreeMap;
