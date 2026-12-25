@@ -1,0 +1,13 @@
+# Mutation check of the session list's pair filter (k-pair-and-member-fields, G-PCW-4; rules:
+# docs/lessons.d/kgap-occurrence-engagement-filter.md).
+format: mutations/1
+mutations:
+  # The list no longer declares the pair as a filter: a pair's page cannot list its sessions.
+  - id: kgap-occurrence-engagement-filter
+    rule: kgap-occurrence-engagement-filter-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "beneficiary_id, engagement_id, delivery_mode,"
+    replace: "beneficiary_id, delivery_mode,"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_listed_by_their_pair
+    fails_with: "PAIR FILTER: a session list does not filter on its pair"
+    needs: [db]
