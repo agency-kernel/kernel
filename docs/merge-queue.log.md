@@ -842,3 +842,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 21:48 | `approved/kid/guardian-child-2a/05eb72310f61` | 1 | landed | in a batch of 6; main is now 985e6ad8263a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51850534088 |
 | 2026-12-25 21:49 | `approved/kmod/profile-checks-load/ed8be3d2d82e` | 1 | landed | in a batch of 6; main is now 985e6ad8263a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51850534088 |
 | 2026-12-25 22:18 | `approved/kform/form-help/113157681a48` | 1 | landed | main is now 735ce1e3908c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51852259385 |
+| 2026-12-25 22:44 | `approved/kresp/k-detail-link-action/5d4464606d36` | 1 | landed | in a batch of 4; main is now ec82746b2e0b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51856362264 |
