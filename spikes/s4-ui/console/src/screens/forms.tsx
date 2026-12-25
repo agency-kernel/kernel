@@ -14,9 +14,9 @@ export function formsOf(e: Element, out: Element[] = []): Element[] {
 }
 
 /** The Forms tab (board F1): a form's questions in order, everything about the chosen one beside them. Through the screen
- * overlays (ADR 030) a question is reworded per language or moved, saved to the draft that Changes & publish makes
- * live. Whether it is asked waits for the kernel to count what a step needs (requires_when); who is asked, for the
- * agency's own rules; new questions, for the agency's own fields. */
+ * overlays (ADR 030) a question is reworded per language, moved, or no longer asked (its answers kept), saved to the
+ * draft that Changes & publish makes live. A question the pack needs (`required`: its own, or one a step requires) is
+ * always asked. Who is asked waits for the agency's own rules; new questions, for the agency's own fields. */
 export function FormsPage({ token, tenant, locale }: { token: string; tenant: string; locale: string }) {
   const t = useMemo(() => screenStrings(locale), [locale]);
   const [o, setO] = useState<Got<Overlays>>({ state: 'loading' });
@@ -122,16 +122,18 @@ function Form({ form, s, o, locale, t, save }: { form: Element; s: Screen; o: Ov
   const pack = (f: ElementField, lang: string) => (f.key && s.texts.find((x) => x.key === f.key)?.pack[lang]) || f.name;
   const word = (f: ElementField, lang: string) => (f.key && o.draft.labels[lang]?.[f.key]) || pack(f, lang);
   const edit = (change: Parameters<typeof setEntry>[3]) => save((d) => setEntry(d, s.page, form.id, change));
+  const off = (f: ElementField) => entry?.hide_fields?.includes(f.name) ?? false;
   return (
     <div className="screens-body" data-form={form.id}>
       <section className="card form-questions" aria-label={t('forms.questions')}>
         <p className="muted small">{t('forms.hint')}</p>
         {fields.map((f) => (
-          <button key={f.name} type="button" className="question" aria-pressed={f.name === cur?.name} onClick={() => setPick(f.name)} data-question={f.name}>
+          <button key={f.name} type="button" className={`question${off(f) ? ' off' : ''}`} aria-pressed={f.name === cur?.name} onClick={() => setPick(f.name)} data-question={f.name}>
             <b>
               {word(f, locale)}
               {f.required && ' *'}
             </b>
+            {off(f) && <span className="el-note">{t('forms.not_asked')}</span>}
           </button>
         ))}
       </section>
@@ -141,32 +143,39 @@ function Form({ form, s, o, locale, t, save }: { form: Element; s: Screen; o: Ov
           f={cur}
           o={o}
           pack={pack}
+          off={off(cur)}
+          lastAsked={!off(cur) && fields.filter((f) => !off(f)).length === 1}
           first={fields[0]?.name === cur.name}
           last={fields[fields.length - 1]?.name === cur.name}
           locale={locale}
           t={t}
           rename={(lang, text) => save((d) => setLabel(d, lang, cur.key!, text))}
           shift={(by) => edit((x) => ({ ...x, field_order: move(names, x.field_order, cur.name, by) }))}
+          ask={(yes) => edit((x) => ({ ...x, hide_fields: yes ? x.hide_fields?.filter((n) => n !== cur.name) : [...(x.hide_fields ?? []), cur.name] }))}
         />
       )}
     </div>
   );
 }
 
-type QuestionProps = { f: ElementField; o: Overlays; pack: (f: ElementField, lang: string) => string; first: boolean; last: boolean; locale: string; t: ST };
-function Question({ f, o, pack, first, last, locale, t, rename, shift }: QuestionProps & { rename: (lang: string, text: string | undefined) => Promise<boolean>; shift: (by: -1 | 1) => void }) {
+type QuestionProps = { f: ElementField; o: Overlays; pack: (f: ElementField, lang: string) => string; off: boolean; lastAsked: boolean; first: boolean; last: boolean; locale: string; t: ST };
+type QuestionActs = { rename: (lang: string, text: string | undefined) => Promise<boolean>; shift: (by: -1 | 1) => void; ask: (yes: boolean) => void };
+function Question({ f, o, pack, off, lastAsked, first, last, locale, t, rename, shift, ask }: QuestionProps & QuestionActs) {
   const [lang, setLang] = useState(o.languages.includes(locale) ? locale : o.languages[0]);
   const own = f.key ? o.draft.labels[lang]?.[f.key] : undefined;
   // only what was typed, per language: the field shows it, else the saved words, which follow every answer
   const [typed, setTyped] = useState<Record<string, string | undefined>>({});
   const text = typed[lang] ?? own ?? '';
   const forget = (l: string, sent: string) => setTyped((x) => (x[l] === sent ? { ...x, [l]: undefined } : x));
+  // while a save of these words waits, the words last answered are not yet what will be saved (review #97)
+  const sending = useRef(0);
   const commit = () => {
     const [l, sent] = [lang, typed[lang]];
     if (sent === undefined) return;
     const x = sent.trim() || undefined;
-    if (x === own) return forget(l, sent);
-    void rename(l, x).then((ok) => ok && forget(l, sent));
+    if (x === own && sending.current === 0) return forget(l, sent);
+    sending.current += 1;
+    void rename(l, x).then((ok) => ((sending.current -= 1), ok && forget(l, sent)));
   };
   return (
     <section className="card form-question" aria-labelledby="question-title">
@@ -199,7 +208,20 @@ function Question({ f, o, pack, first, last, locale, t, rename, shift }: Questio
       </div>
       <div className="sec">
         <h3>{t('forms.must')}</h3>
-        <p data-testid="must">{f.required ? t('forms.must_yes') : t('forms.must_maybe')}</p>
+        <p data-testid="must">{f.required ? t('forms.must_yes') : t('forms.must_no')}</p>
+      </div>
+      <div className="sec">
+        <h3>{t('forms.asked')}</h3>
+        {f.required ? (
+          <p className="el-note required">{t('forms.required_kept')}</p>
+        ) : (
+          <>
+            {/* the apps ask every question of a form with none left (overlay.ts applyOverlay): keep one (review #102) */}
+            <button type="button" className="btn quiet" disabled={lastAsked} onClick={() => ask(off)}>{off ? t('forms.ask_again') : t('forms.stop')}</button>
+            {lastAsked && <p className="muted small">{t('forms.keep_one')}</p>}
+          </>
+        )}
+        <p className="muted small">{t('forms.answers_kept')}</p>
       </div>
       <SupportDetails names={[f.name, ...(f.key ? [f.key] : [])]} />
     </section>

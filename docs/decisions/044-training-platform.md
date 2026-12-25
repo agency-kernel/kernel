@@ -8,8 +8,8 @@
 Some agencies train their tutors on an outside platform before the first session. Today staff create the account there,
 watch for the certificate and tick it off by hand. An agency wants the enrolment to go out by itself, the completion to
 come back and unlock the next sign-up step, and a certificate uploaded by hand to do the same when there is no platform.
-Three parts: (1) this branch, the port, the gate, the settings and a simulator; (2) the queue that enrols, the completion
-message and the step; (3) the certificate by hand, and the reminders. A real platform comes after all three.
+Four parts: (1) the port, the gate, the settings and a simulator; (2) the queue that enrols; (3) the completion message
+and the step; (4) the certificate by hand, and the reminders. A real platform comes after all four.
 
 ## Decision
 
@@ -22,16 +22,24 @@ message and the step; (3) the certificate by hand, and the reminders. A real pla
    options each get a group (how a tutor teaches). A pack without the file enrols nobody.
 5. **What, in the settings.** `training.enrol` (off) and `training.groups` (`mode=group`, the platform's own id). A person
    with two modes joins both groups and leaves the agency's others; a group the settings do not name is never touched. A
-   mode without a group enrols nobody: a platform account without a course would only confuse. A person enrolled before, who moves to such a mode, is refused the same way, and part 2 removes
-   them.
+   mode without a group enrols nobody: a platform account without a course would only confuse. A person enrolled before, who moves to such a mode, is refused the same way, and the queue
+   removes them.
 6. **One gate.** `adapter-training` holds the only way to a platform. A person leaves only while `training.enrol` is on and
    the `training` connection is proven (ADR 037), read again after the key. A removal needs the connection alone.
-7. **Done is a date (part 2).** As every onboarding step (ADR 032), the step is done when its date field on the person is
+7. **The queue (part 2).** `training_people` has one row per person enrolled or to enrol, written by `kernel::training`; its
+   id is the key of point 3. A person is looked at again every `training.check_hours` (24): enrolled again, which changes
+   nothing when all is as it was, so no hash or list of changes is kept. The row is marked before the call, so a person
+   whose enrolment was never answered is still removed. A row given up is tried again a check later, for ever: a removal
+   is never lost. The row says why a person is not enrolled (`training.no_email`, `training.no_group`).
+8. **Not the people already taken on.** The pack names the date that says the team has validated someone (`settled`).
+   Switching enrolment on does not write to them, unless `training.enrol_settled` is on. Someone validated after they
+   were enrolled keeps their place.
+9. **Done is a date (part 3).** As every onboarding step (ADR 032), the step is done when its date field on the person is
    set. The completion sets it in the transaction that records the message, so the same message counts once; a later one
    for a person who is done already changes nothing. A completion for a key this agency does not know is refused.
-8. **By hand, the same field (part 3).** The certificate is a file of the person's record (ADR 031). Staff check it and
+10. **By hand, the same field (part 4).** The certificate is a file of the person's record (ADR 031). Staff check it and
    record the step. The step does not know which way it was done, so it works with no platform at all.
-9. **No value in a log or an error.** The gate answers a declared code, never the platform's words. `Trainee` prints its
+11. **No value in a log or an error.** The gate answers a declared code, never the platform's words. `Trainee` prints its
    key and modes.
 
 ## Consequences
@@ -43,11 +51,13 @@ message and the step; (3) the certificate by hand, and the reminders. A real pla
 
 ## Rejected
 
+- **A nightly round with a hash per person**, as for the CRM. The CRM gets a list of fields the agency picks, which may cost
+  a call each; here one repeated call says it all.
 - **Polling the platform for completions.** Late, and one more key with a wider right than the platform needs to give.
 - **A flag "trained" beside the date.** The two could disagree (ADR 032).
 - **The agency picks which fields leave**, as for the CRM. The platform needs these three and nothing else.
 
 ## How it is enforced or revisited
 
-`crates/server/tests/training.rs`, `crates/adapter-training/tests/gate.rs` and `the_training_file_names_choices_of_its_entity`;
+`crates/server/tests/training.rs`, `crates/server/tests/training_sync.rs`, `crates/adapter-training/tests/gate.rs` and `the_training_file_names_choices_of_its_entity`;
 mutations in `tests/mutations.d/adapter-training.yaml`. Revisit when a platform cannot take a key of ours.

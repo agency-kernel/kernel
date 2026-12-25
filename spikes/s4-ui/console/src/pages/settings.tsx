@@ -293,9 +293,17 @@ function Control({ s, t, value, disabled, onChange }: { s: Explained; t: T; valu
     return <input type="time" aria-label={label} value={String(value)} disabled={disabled} onChange={(e) => e.target.value && onChange(e.target.value)} />;
   if (s.type === 'text_list' || s.type === 'date_list')
     return <ListControl s={s} t={t} value={Array.isArray(value) ? (value as string[]) : []} disabled={disabled} onChange={onChange} />;
+  // a yes-or-no setting is set here, like the others (it used to read "Changed on Modules & automations")
+  if (s.type === 'bool')
+    return (
+      <label className="yes-no">
+        <input type="checkbox" aria-label={label} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        {t(value === true ? 'settings.yes' : 'settings.no')}
+      </label>
+    );
   if (s.type === 'text')
     return <input type="text" aria-label={label} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
-  // message texts, module and flow sets are edited on their own page
+  // message texts and module sets are edited on their own page
   return <span className="muted">{t(s.type === 'message_texts' ? 'settings.elsewhere_messages' : 'settings.elsewhere')}</span>;
 }
 

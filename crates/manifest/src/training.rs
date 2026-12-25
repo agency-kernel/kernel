@@ -30,6 +30,12 @@ pub struct TrainingPeople {
     pub left: Among,
     /// The list field whose options each have their group on the platform.
     pub group_by: String,
+    /// The text fields the platform gets.
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    /// The date that says the team has taken the person on already: they are not enrolled, unless the agency asks.
+    pub settled: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -40,6 +46,10 @@ pub(crate) struct TrainingFile {
     people: Among,
     left: Among,
     group_by: String,
+    first_name: String,
+    last_name: String,
+    email: String,
+    settled: String,
 }
 
 /// `f`, checked against the pack's blueprints, and the choices of the groups filled from it.
@@ -70,6 +80,16 @@ pub(crate) fn people(
             return Err(bad(format!("values are options of {}", among.field)));
         }
     }
+    for (name, ty) in [
+        (&f.first_name, FieldType::Text),
+        (&f.last_name, FieldType::Text),
+        (&f.email, FieldType::Text),
+        (&f.settled, FieldType::Date),
+    ] {
+        if !b.fields.iter().any(|d| &d.name == name && d.ty == ty) {
+            return Err(bad(format!("{name}: not a {ty:?} field of {}", f.entity)));
+        }
+    }
     let modes = options(&f.group_by, FieldType::Json)?;
     if let Some(k) = registry.iter_mut().find(|k| k.key == GROUPS) {
         k.allowed = modes.to_vec();
@@ -80,5 +100,9 @@ pub(crate) fn people(
         people: f.people,
         left: f.left,
         group_by: f.group_by,
+        first_name: f.first_name,
+        last_name: f.last_name,
+        email: f.email,
+        settled: f.settled,
     })
 }

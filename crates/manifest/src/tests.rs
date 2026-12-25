@@ -8999,6 +8999,12 @@ fn the_training_file_names_choices_of_its_entity() {
         ("values: [archived]", "values: []", "options of status"),
         ("field: kind", "field: email", "not a choice"),
         ("group_by: modes", "group_by: kind", "not a choice"),
+        ("email: email", "email: birth_date", "not a Text field"),
+        (
+            "settled: record_validated_on",
+            "settled: email",
+            "not a Date field",
+        ),
     ] {
         let e = tutoring_with(path, from, to).expect_err(why);
         assert!(e.to_string().contains(why), "{why}: {e}");

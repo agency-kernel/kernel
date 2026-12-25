@@ -107,6 +107,8 @@ td.num { text-align: right; }
 .control { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .control input, .control select { height: 38px; padding: 0 10px; border: 1px solid #d5dae2; border-radius: 8px; font: inherit; font-size: 13px; background: #fff; width: 170px; max-width: 100%; }
 .control input[aria-invalid='true'] { border-color: #a3201a; }
+.control .yes-no { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; font-size: 13px; }
+.control .yes-no input { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
 .range { font-size: 12px; color: var(--muted); }
 .link { border: 0; background: transparent; color: #2f4ac0; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 0; min-height: 32px; }
 .empty { text-align: center; color: var(--muted); font-size: 13px; }

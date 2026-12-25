@@ -1564,7 +1564,7 @@ keys:
     type: bool
     default: false
     scopes: [tenant]
-    consumers: [adapter-training]
+    consumers: [adapter-training, kernel]
     label: config.training.enrol
   # `mode=group`: the platform's own id of the group of each mode. A mode without one enrols nobody.
   - key: training.groups
@@ -1578,6 +1578,24 @@ keys:
     scopes: [tenant]
     consumers: [adapter-training]
     label: config.training.groups
+  # Also the people the team has taken on already (`settled` in the pack's training.yaml).
+  - key: training.enrol_settled
+    owner: kernel
+    type: bool
+    default: false
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.training.enrol_settled
+  # How often each person is looked at again: a new mode, a departure, an enrolment undone on the platform.
+  - key: training.check_hours
+    owner: kernel
+    type: int
+    default: 24
+    min: 1
+    max: 168
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.training.check_hours
   - key: training.simulator_key
     owner: adapter-training
     type: text

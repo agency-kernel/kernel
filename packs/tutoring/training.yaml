@@ -5,3 +5,9 @@ entity: individual
 people: { field: kind, values: [tutor] }
 left: { field: status, values: [archived] }
 group_by: modes
+# What the platform gets of them, and nothing else.
+first_name: first_name
+last_name: last_name
+email: email
+# Set once the team has taken the person on: not enrolled then, unless `training.enrol_settled` is on.
+settled: record_validated_on

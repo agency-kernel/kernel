@@ -102,6 +102,8 @@ const empty = (e: NodeEntry) => !e.hidden && !e.hide_fields?.length && !e.field_
 export function setEntry(d: Doc, page: string, node: string, change: (e: NodeEntry) => NodeEntry): Doc {
   const rest = (d.nodes ?? []).filter((e) => !(e.page === page && e.node === node));
   const next = change({ ...(entryOf(d, page, node) ?? { page, node }) });
+  // each name once: publish refuses a repeat (ui.overlay.unknown_id), which a double press would make (review #102)
+  for (const k of ['hide_fields', 'field_order', 'child_order'] as const) if (next[k]) next[k] = [...new Set(next[k])];
   for (const k of ['hide_fields', 'field_order', 'child_order'] as const) if (next[k]?.length === 0) delete next[k];
   if (!next.hidden) delete next.hidden;
   return { ...d, nodes: empty(next) ? rest : [...rest, next] };

@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kernel::crm::CrmSync;
+use kernel::training::Enrolment;
 use kernel::{Dispatcher, Kernel, Stop};
 use kernel_api::{PortError, TenantId};
 
@@ -142,6 +143,7 @@ pub struct Jobs {
     runner: AppRunner,
     dispatcher: Dispatcher,
     crm: CrmSync<adapter_crm::Gate<Arc<Kernel>>>,
+    training: Enrolment<adapter_training::Gate<Arc<Kernel>>>,
     stop: Stop,
     kernel: Arc<Kernel>,
     /// When the diagnostics were last purged (once an hour is enough: reports are kept by the hour).
@@ -162,10 +164,14 @@ impl Jobs {
         let services: Vec<Box<dyn adapter_crm::Service>> =
             vec![Box::new(adapter_crm::simulator::Simulator::default())];
         let crm = adapter_crm::Gate::new(s.kernel.clone(), services);
+        let services: Vec<Box<dyn adapter_training::Service>> =
+            vec![Box::new(adapter_training::simulator::Simulator::default())];
+        let training = adapter_training::Gate::new(s.kernel.clone(), services);
         Ok(Self {
             runner: s.runner()?.with_stop(stop.clone()),
             dispatcher: s.dispatcher()?.with_stop(stop.clone()),
             crm: CrmSync::new(s.kernel.clone(), crm).with_stop(stop.clone()),
+            training: Enrolment::new(s.kernel.clone(), training).with_stop(stop.clone()),
             stop,
             kernel: s.kernel.clone(),
             purged: Mutex::default(),
@@ -208,6 +214,7 @@ impl Rounds for Jobs {
         let mut out = failures("jobs", self.runner.run_all().await);
         out.extend(failures("outbox", self.dispatcher.dispatch_all().await));
         out.extend(failures("crm", self.crm.run_all().await));
+        out.extend(failures("training", self.training.run_all().await));
         out.extend(self.purge_diagnostics(Instant::now()).await);
         out
     }
@@ -221,7 +228,13 @@ impl Rounds for Jobs {
         let jobs = self.runner.release_held().await;
         let outbox = self.dispatcher.release_held().await;
         let crm = self.crm.release_held().await;
-        for (what, rs) in [("jobs", jobs), ("outbox", outbox), ("crm", crm)] {
+        let training = self.training.release_held().await;
+        for (what, rs) in [
+            ("jobs", jobs),
+            ("outbox", outbox),
+            ("crm", crm),
+            ("training", training),
+        ] {
             for (t, r) in rs {
                 match r {
                     Ok(k) => n += k,

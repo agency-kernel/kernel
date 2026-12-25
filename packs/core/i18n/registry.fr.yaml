@@ -265,6 +265,8 @@ registry.help.ai.anthropic_key: "La clé API du compte Anthropic de l'organisati
 registry.help.ai.groq_key: "La clé API du compte Groq de l'organisation, qui paie chaque question. Testé sur un simulateur : pas encore utilisé avec un vrai compte."
 registry.help.training.enrol: "Envoie le prénom, le nom et l'adresse e-mail des personnes à former vers la plateforme de formation. Désactivé, personne n'est envoyé ; les suppressions partent quand même."
 registry.help.training.groups: "L'identifiant du groupe de chaque mode sur la plateforme, sous la forme mode=groupe. Une personne sans groupe n'est pas inscrite."
+registry.help.training.enrol_settled: "Désactivé, seules les personnes que l'équipe n'a pas encore validées sont inscrites. Activé, toutes celles qui accompagnent déjà le sont aussi, et la plateforme écrit à chacune."
+registry.help.training.check_hours: "La fréquence à laquelle chaque personne est revérifiée, pour qu'un nouveau mode d'accompagnement ou un départ arrive sur la plateforme de formation."
 registry.help.training.simulator_key: "La clé de la plateforme de formation simulée. Elle n'appelle rien : pour les démonstrations et les tests."
 registry.help.secrets.value_max_bytes: "La plus longue valeur d'un secret de fournisseur (clé d'API, mot de passe, jeton) qu'un client peut enregistrer."
 registry.help.views.name_max_length: "Le plus long nom d'une vue enregistrée."
