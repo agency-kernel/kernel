@@ -16,6 +16,46 @@ export type Page<R> = { items: R[]; total?: number; can?: { create?: boolean } }
 export const LISTS = '/v1/records/option_list';
 export const VALUES = '/v1/records/option_value';
 
+/** A value's code from its first wording: lower case letters and digits joined by `_` (the manifest's `code` format). */
+export function codeOf(label: string): string {
+  return label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40)
+    .replace(/_+$/, '');
+}
+
+/** The next free code: `code`, else `code_2`, `code_3`..., cut so it stays within 40 characters (unique in its list). */
+export function freeCode(code: string, taken: readonly string[]): string {
+  if (!taken.includes(code)) return code;
+  for (let n = 2; ; n++) {
+    const end = `_${n}`;
+    const c = `${code.slice(0, 40 - end.length).replace(/_+$/, '')}${end}`;
+    if (!taken.includes(c)) return c;
+  }
+}
+
+/** The nearest active value from `from` in the direction `by` (archived values are passed over), or -1. */
+export function neighbour(values: readonly OptionValue[], from: number, by: -1 | 1): number {
+  for (let i = from + by; i >= 0 && i < values.length; i += by) if (values[i].status === 'active') return i;
+  return -1;
+}
+
+/** The writes that move the value at `from` past its nearest active neighbour: the two swap numbers, or, if equal,
+ * the active values are numbered 10, 20, 30... anew. An archived value is never written (`lifecycle.read_only`). */
+export function reorder(values: readonly OptionValue[], from: number, by: -1 | 1): { id: string; sort_order: number }[] {
+  const to = from < 0 ? -1 : neighbour(values, from, by);
+  if (to < 0) return [];
+  const [a, b] = [values[from], values[to]];
+  const active = values.filter((v) => v.status === 'active');
+  if (new Set(active.map((v) => v.sort_order)).size === active.length) return [{ id: a.id, sort_order: b.sort_order }, { id: b.id, sort_order: a.sort_order }];
+  const o = active.map((v) => (v === a ? b : v === b ? a : v));
+  return o.map((v, i) => ({ id: v.id, sort_order: (i + 1) * 10, was: v.sort_order })).filter((x) => x.sort_order !== x.was).map(({ id, sort_order }) => ({ id, sort_order }));
+}
+
 async function call<D>(token: string, tenant: string, method: string, path: string, body?: unknown): Promise<Got<D>> {
   try {
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
@@ -82,13 +122,25 @@ export async function loadValues(token: string, tenant: string, list: string): P
   return readAll(token, tenant, `${VALUES}?f.list_id=${encodeURIComponent(list)}&sort=sort_order`);
 }
 
-/** Changes a value's wording at the version the page read (a stale version is refused: `record.stale`). */
-export async function patchValue(token: string, tenant: string, v: OptionValue, change: Partial<Pick<OptionValue, 'label' | 'labels'>>): Promise<Got<OptionValue>> {
+export async function createValue(token: string, tenant: string, body: { list_id: string; code: string; label: string; labels?: Labels; sort_order: number }): Promise<Got<OptionValue>> {
+  if (FIXTURES) {
+    const s = await store(tenant);
+    if (s.values.some((v) => v.list_id === body.list_id && v.code === body.code)) return { state: 'error', message: 'record.conflict' };
+    const v: OptionValue = { id: crypto.randomUUID(), status: 'active', version: 1, ...body };
+    keep(tenant, { ...s, values: [...s.values, v] });
+    return ok(v);
+  }
+  return call(token, tenant, 'POST', VALUES, body);
+}
+
+/** Changes a value's wording or order at the version the page read (a stale version is refused: `record.stale`). */
+export async function patchValue(token: string, tenant: string, v: OptionValue, change: Partial<Pick<OptionValue, 'label' | 'labels' | 'sort_order'>>): Promise<Got<OptionValue>> {
   if (FIXTURES) {
     const s = await store(tenant);
     const cur = s.values.find((x) => x.id === v.id);
     if (!cur) return { state: 'error', message: 'record.not_found' };
     if (cur.version !== v.version) return { state: 'error', message: 'record.stale' };
+    if (cur.status !== 'active') return { state: 'error', message: 'lifecycle.read_only' };
     const next = { ...cur, ...change, version: cur.version + 1 };
     keep(tenant, { ...s, values: s.values.map((x) => (x.id === v.id ? next : x)) });
     return ok(next);
@@ -107,5 +159,7 @@ export async function valueCommand(token: string, tenant: string, v: OptionValue
     keep(tenant, { ...s, values: s.values.map((x) => (x.id === v.id ? next : x)) });
     return ok(next);
   }
-  return call(token, tenant, 'POST', `/v1/commands/option_values/${encodeURIComponent(v.id)}/${command}`, {});
+  // a command answers {dry_run, record, replayed}: the value is its `record`
+  const r = await call<{ record: OptionValue }>(token, tenant, 'POST', `/v1/commands/option_values/${encodeURIComponent(v.id)}/${command}`, {});
+  return r.state === 'ok' ? ok(r.data.record) : r;
 }

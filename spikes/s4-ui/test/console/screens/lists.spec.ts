@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from '../console.ts';
 
 // Shared lists (bo-option-lists, board F4, a tab of Forms): the agency's lists of choices, over the option_list and
-// option_value records. Rename per language, archive and bring back; saved at once; read-only for anyone the server
+// option_value records. Add, rename, order, archive and bring back; saved at once; read-only for anyone the server
 // does not let write.
 const T1 = '00000000-0000-4000-8000-00000000a001';
 const T2 = '00000000-0000-4000-8000-00000000a002';
@@ -35,17 +35,25 @@ function server(page: Page, reader = false, cap = 200, delay = 0, shape?: (f: Re
     sent.push({ method: req.method(), path: url.pathname + url.search, body, tenant: req.headers()['x-tenant'] ?? null });
     if (delay) await new Promise((ok) => setTimeout(ok, delay));
     if (reader && req.method() !== 'GET') return r.fulfill({ status: 403, json: { code: 'access.denied' } });
+    if (req.method() === 'POST' && !url.pathname.split('/')[5] && url.pathname.split('/').length === 4) {
+      const made = { ...body, id: `00000000-0000-4000-8000-0000000d000${f.values.length % 10}`, status: 'active', version: 1 };
+      f.values.push(made);
+      return r.fulfill({ status: 201, json: made });
+    }
     if (req.method() !== 'GET') {
+      const target = f.values.find((x: { id: string }) => x.id === url.pathname.split('/')[4]);
+      if (req.method() === 'PATCH' && target?.status !== 'active') return r.fulfill({ status: 409, json: { code: 'lifecycle.read_only' } });
       // the server's answer: the record as it now is, at its next version (a command sets the lifecycle state)
       const id = url.pathname.split('/')[4];
       const v = f.values.find((x: { id: string }) => x.id === id);
       const cmd = url.pathname.split('/')[5];
       Object.assign(v, cmd ? { status: cmd === 'archive' ? 'archived' : 'active' } : body, { version: v.version + 1 });
-      return r.fulfill({ json: v });
+      // a command answers {dry_run, record, replayed} (run_command), a PATCH the record itself
+      return r.fulfill({ json: cmd ? { dry_run: false, record: v, replayed: false } : v });
     }
     if (url.pathname.endsWith('/option_list')) return r.fulfill({ json: { ...paged(url, f.lists.map((l: object) => ({ ...l, _can: can }))), can: { create: !reader } } });
     const list = url.searchParams.get('f.list_id');
-    const items = f.values.filter((v: { list_id: string }) => v.list_id === list).map((v: { status: string }) => ({ ...v, _can: { ...can, archive: !reader && v.status === 'active', reactivate: !reader && v.status === 'archived' } }));
+    const items = f.values.filter((v: { list_id: string }) => v.list_id === list).sort((a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order).map((v: { status: string }) => ({ ...v, _can: { ...can, archive: !reader && v.status === 'active', reactivate: !reader && v.status === 'archived' } }));
     return r.fulfill({ json: { ...paged(url, items), can: { create: !reader } } });
   };
   return page.route('**/v1/records/option_**', handle).then(() => page.route('**/v1/commands/**', handle)).then(() => sent);
@@ -104,6 +112,8 @@ test('someone the server does not let write reads the lists and is offered no ch
   await expect(row(page, 'employed').getByLabel('English name of Employed'), 'lists reader: the values are read-only').toHaveAttribute('readonly', '');
   await expect(page.getByRole('button', { name: 'Archive' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Bring back' })).toHaveCount(0);
+  await expect(row(page, 'employed').getByRole('button', { name: 'Move Employed down' })).toBeDisabled();
+  await expect(page.getByRole('form', { name: 'Add a value' })).toHaveCount(0);
 });
 
 test('a refused or stale change says so, and the page shows what the server holds', async ({ page }) => {
@@ -204,6 +214,139 @@ test("a colleague's rename of both names follows into untouched fields and is ne
   for (const k of ['Tab', 'Tab']) await page.keyboard.press(k);
   await page.waitForTimeout(300);
   expect(sent.filter((s) => s.method === 'PATCH'), "lists: a colleague's rename is never undone").toEqual([]);
+});
+
+test('a move swaps two order numbers and a new value goes last', async ({ page }) => {
+  const sent = await server(page);
+  await open(page, LIVE, LISTS, 1280);
+  const writes = () => sent.filter((s) => s.method !== 'GET').map(({ method, path, body }) => ({ method, path, body }));
+  await row(page, 'student').getByRole('button', { name: 'Move Student up' }).click();
+  await expect.poll(writes).toEqual([
+    { method: 'PATCH', path: '/v1/records/option_value/00000000-0000-4000-8000-0000000c0003', body: { sort_order: 20, version: 1 } },
+    { method: 'PATCH', path: '/v1/records/option_value/00000000-0000-4000-8000-0000000c0002', body: { sort_order: 30, version: 1 } },
+  ]);
+  await expect.poll(() => order(page)).toEqual(['employed', 'student', 'teacher', 'job_seeker', 'retired']);
+  await page.getByLabel('New value, in English').fill('Volunteer');
+  await page.getByRole('form', { name: 'Add a value' }).getByLabel('In French').fill('Bénévole');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect.poll(() => writes()[2]).toEqual({
+    method: 'POST',
+    path: '/v1/records/option_value',
+    body: { list_id: '00000000-0000-4000-8000-0000000b0001', code: 'volunteer', label: 'Volunteer', labels: { fr: 'Bénévole' }, sort_order: 60 },
+  });
+});
+
+test('a move passes over an archived value, which is never written', async ({ page }) => {
+  const sent = await server(page);
+  await open(page, LIVE, LISTS, 1280);
+  // job_seeker 40, retired 50 (archived): job_seeker has no active value below it
+  await expect(row(page, 'job_seeker').getByRole('button', { name: 'Move Looking for work down' }), 'lists: a move writes active values only').toBeDisabled();
+  await row(page, 'teacher').getByRole('button', { name: 'Archive' }).click();
+  await expect(row(page, 'teacher').getByRole('button', { name: 'Bring back' })).toBeVisible();
+  await row(page, 'student').getByRole('button', { name: 'Move Student up' }).click();
+  const patches = () => sent.filter((s) => s.method === 'PATCH').map((s) => [s.path.split('/').pop(), s.body]);
+  await expect.poll(patches, { message: 'lists: a move writes active values only' }).toEqual([
+    ['00000000-0000-4000-8000-0000000c0003', { sort_order: 10, version: 1 }],
+    ['00000000-0000-4000-8000-0000000c0001', { sort_order: 30, version: 1 }],
+  ]);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => order(page)).toEqual(['student', 'teacher', 'employed', 'job_seeker', 'retired']);
+});
+
+test('in the fixtures build a new value and its place are kept', async ({ page }) => {
+  await open(page, FIXTURES, LISTS, 1280);
+  await page.getByRole('navigation', { name: 'Your lists' }).getByRole('button', { name: 'Session type' }).click();
+  await page.getByLabel('New value, in English').fill('Bike');
+  await page.getByRole('form', { name: 'Add a value' }).getByLabel('In French').fill('Vélo');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await row(page, 'bike').getByRole('button', { name: 'Move Bike up' }).click();
+  await expect.poll(() => order(page)).toEqual(['in_person', 'bike', 'remote']);
+  const vals = (await stored(page)).values.filter((v: { list_id: string }) => v.list_id.endsWith('03')).sort((a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order);
+  expect(vals.map((v: { code: string; labels?: { fr?: string } }) => [v.code, v.labels?.fr])).toEqual([['in_person', 'En présentiel'], ['bike', 'Vélo'], ['remote', 'À distance']]);
+});
+
+test('values with equal numbers are put in order on a move', async ({ page }) => {
+  const sent = await server(page, false, 200, 0, (f) => f.values.forEach((v: { sort_order: number }) => (v.sort_order = 0)));
+  await open(page, LIVE, LISTS, 1280);
+  await row(page, 'student').getByRole('button', { name: 'Move Student up' }).click();
+  await expect.poll(() => order(page), { message: 'lists: equal numbers are put in order' }).toEqual(['retired', 'employed', 'student', 'teacher', 'job_seeker']);
+  const moved = sent.filter((s) => s.method === 'PATCH').map((s) => [s.path.split('/').pop()!.slice(-2), (s.body as { sort_order: number }).sort_order]);
+  expect(moved).toEqual([['01', 10], ['03', 20], ['02', 30], ['04', 40]]);
+});
+
+test('a press on a move right after typing is kept, and quick adds each go last', async ({ page }) => {
+  const sent = await server(page, false, 200, 300);
+  await open(page, LIVE, LISTS, 1280);
+  await row(page, 'teacher').getByLabel('English name of Teacher').fill('Trainer');
+  await row(page, 'student').getByRole('button', { name: 'Move Student up' }).hover();
+  await page.mouse.down();
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+  const patches = () => sent.filter((s) => s.method === 'PATCH').map((s) => [s.path.split('/').pop()!.slice(-2), s.body]);
+  await expect.poll(patches, { message: 'lists: a press after typing is not lost' }).toEqual([
+    ['02', { label: 'Trainer', version: 1 }],
+    ['03', { sort_order: 20, version: 1 }],
+    ['02', { sort_order: 30, version: 2 }],
+  ]);
+  await expect.poll(() => order(page)).toEqual(['employed', 'student', 'teacher', 'job_seeker', 'retired']);
+  for (const name of ['Bus', 'Bike', 'Car']) {
+    await page.getByLabel('New value, in English').fill(name);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+  }
+  const added = () => sent.filter((s) => s.method === 'POST' && !s.path.includes('commands')).map((s) => (s.body as { sort_order: number }).sort_order);
+  await expect.poll(added, { message: 'lists: each new value goes last' }).toEqual([60, 70, 80]);
+  await expect.poll(() => order(page)).toEqual(['employed', 'student', 'teacher', 'job_seeker', 'retired', 'bus', 'bike', 'car']);
+});
+
+test('a name with no letter or digit is refused with a word, and a long code stays within 40 characters', async ({ page }) => {
+  const sent = await server(page);
+  await open(page, LIVE, LISTS, 1280);
+  await page.getByLabel('New value, in English').fill('…');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('form', { name: 'Add a value' }).getByRole('alert')).toBeVisible();
+  const long = 'Looking for work in a school or a library';
+  for (let n = 0; n < 2; n++) {
+    await page.getByLabel('New value, in English').fill(long);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByLabel('New value, in English')).toHaveValue('');
+  }
+  const codes = () => sent.filter((s) => s.method === 'POST').map((s) => (s.body as { code: string }).code);
+  await expect.poll(codes).toEqual(['looking_for_work_in_a_school_or_a_librar', 'looking_for_work_in_a_school_or_a_libr_2']);
+});
+
+test('a move made just after an archive passes over the archived value, with no false message', async ({ page }) => {
+  const sent = await server(page, false, 200, 100);
+  await open(page, LIVE, LISTS, 1280);
+  await row(page, 'teacher').getByRole('button', { name: 'Archive' }).click();
+  await row(page, 'student').getByRole('button', { name: 'Move Student up' }).click();
+  const patches = () => sent.filter((s) => s.method === 'PATCH').map((s) => [s.path.split('/').pop()!.slice(-2), s.body]);
+  await expect.poll(patches, { message: 'lists: a command is read as its record' }).toEqual([
+    ['03', { sort_order: 10, version: 1 }],
+    ['01', { sort_order: 30, version: 1 }],
+  ]);
+  await expect.poll(() => order(page)).toEqual(['student', 'teacher', 'employed', 'job_seeker', 'retired']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a refused add keeps the name typed', async ({ page }) => {
+  await server(page);
+  await page.route('**/v1/records/option_value', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 422, json: { code: 'field.invalid' } }) : r.fallback()));
+  await open(page, LIVE, LISTS, 1280);
+  await page.getByLabel('New value, in English').fill('Bus');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByLabel('New value, in English')).toHaveValue('Bus');
+});
+
+test('a double press on Add makes the value once', async ({ page }) => {
+  const sent = await server(page, false, 200, 400);
+  await open(page, LIVE, LISTS, 1280);
+  await page.getByLabel('New value, in English').fill('Tram');
+  await page.getByRole('button', { name: 'Add', exact: true }).dblclick();
+  await page.getByLabel('New value, in English').press('Enter');
+  await expect(row(page, 'tram')).toBeVisible();
+  const posts = sent.filter((s) => s.method === 'POST').map((s) => (s.body as { code: string }).code);
+  expect(posts, 'lists: a double press makes one value').toEqual(['tram']);
 });
 
 test("an agency's late answer never shows under the next agency", async ({ page }) => {

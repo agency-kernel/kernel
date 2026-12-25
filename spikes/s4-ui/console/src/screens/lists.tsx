@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Got } from './api';
 import { screenStrings, type ST } from './i18n';
-import { LISTS, loadLists, loadValues, patchValue, valueCommand, VALUES, type OptionList, type OptionValue, type Page } from './lists-api';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { codeOf, createValue, freeCode, LISTS, loadLists, loadValues, neighbour, patchValue, reorder, valueCommand, VALUES, type OptionList, type OptionValue, type Page } from './lists-api';
 import { SupportDetails } from './support';
 import './screens.css';
 
@@ -38,8 +38,8 @@ const Failed = ({ message, read, t }: { message: string; read: string; t: ST }) 
 
 /**
  * The agency's Shared lists (bo-option-lists, owner's board F4, tab of Forms): the lists of choices its questions
- * offer, each value in order with its wording in English and French, the archived ones marked. A value is renamed in
- * each language, archived and brought back. Answers keep the value's code, never its wording. These are records: a
+ * offer, each value in order with its wording in English and French, the archived ones marked. A value is added,
+ * renamed in each language, put in order, archived and brought back. Answers keep the value's code, never its wording. These are records: a
  * change is saved at once, never through the draft. Only a manager may change them; everyone else reads them.
  */
 export function SharedListsPage({ token, tenant, locale }: { token: string; tenant: string; locale: string }) {
@@ -78,6 +78,50 @@ export function SharedListsPage({ token, tenant, locale }: { token: string; tena
   );
 }
 
+/** A name in English and French; `make` answers a message when it is refused. A name needs a letter or a digit. */
+function NameForm({ t, name, first, go, row, make }: { t: ST; name: string; first: string; go: string; row?: boolean; make: (en: string, fr: string) => Promise<string | undefined> }) {
+  const [en, setEn] = useState('');
+  const [fr, setFr] = useState('');
+  const [error, setError] = useState('');
+  // the name stays until accepted; a second press on the name being sent sends nothing (a value is never deleted)
+  const sending = useRef('');
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!codeOf(en.trim())) return setError(t('lists.need_name'));
+    const [a, b] = [en, fr];
+    const key = JSON.stringify([a.trim(), b.trim()]);
+    if (sending.current === key) return;
+    sending.current = key;
+    const refused = await make(a.trim(), b.trim());
+    if (sending.current === key) sending.current = '';
+    setError(refused ?? '');
+    if (refused === undefined) (setEn((x) => (x === a ? '' : x)), setFr((x) => (x === b ? '' : x)));
+  };
+  return (
+    <form className={row ? 'list-form row' : 'list-form'} onSubmit={submit} aria-label={name}>
+      <label>
+        {first}
+        <input value={en} onChange={(e) => setEn(e.target.value)} />
+      </label>
+      <label>
+        {t('lists.in_other')}
+        <input value={fr} onChange={(e) => setFr(e.target.value)} lang={OTHER} />
+      </label>
+      <button type="submit" className="btn primary">
+        {go}
+      </button>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** One write of a change: the value it goes to ('' for a new one) and the call, at that value as last answered. */
+type Step = [string, (v: OptionValue) => Promise<Got<OptionValue>>];
+
 function Values({ list, token, tenant, locale, t }: { list: OptionList; token: string; tenant: string; locale: string; t: ST }) {
   const [again, setAgain] = useState(0);
   const vals: Got<Page<OptionValue>> = useLoaded(() => loadValues(token, tenant, list.id), [token, tenant, list.id], again);
@@ -92,22 +136,33 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
   useEffect(() => {
     if (vals.state === 'ok' && waiting.current === 0) latest.current = new Map(vals.data.items.map((v) => [v.id, v]));
   }, [vals]);
-  const write = (id: string, send: (v: OptionValue) => Promise<Got<OptionValue>>) => {
+  // A change is planned in its turn, from the values as last answered; the first refusal stops the rest of it.
+  const write = (plan: (now: OptionValue[]) => Step[]): Promise<boolean> => {
     // a new round of writes clears the last message; a later success in the same round keeps it
     if (waiting.current === 0) setError('');
     waiting.current += 1;
+    let done = false;
     queue.current = queue.current.then(async () => {
-      const v = latest.current.get(id);
-      const r = v ? await send(v) : undefined;
-      if (r?.state === 'ok' && v) latest.current.set(id, { ...v, ...r.data });
+      let r: Got<OptionValue> | undefined;
+      const now = [...latest.current.values()].sort((x, y) => x.sort_order - y.sort_order);
+      for (const [id, send] of plan(now)) {
+        const v = latest.current.get(id);
+        if (id && !v) continue;
+        r = await send(v!);
+        if (r.state === 'ok') latest.current.set(r.data.id, { ...v, ...r.data });
+        if (r.state === 'error') break;
+      }
       if (r?.state === 'error') {
         setError(t(r.message === 'record.stale' ? 'lists.stale' : 'lists.refused', { code: r.message }));
         setGen((g) => g + 1);
       }
       waiting.current -= 1;
       if (waiting.current === 0) setAgain((n) => n + 1);
+      done = r?.state !== 'error';
     });
+    return queue.current.then(() => done);
   };
+  const one = (id: string, send: Step[1]) => void write(() => [[id, send]]);
   if (vals.state === 'loading' || vals.state === 'not-connected') return <p className="muted">{t('screens.loading')}</p>;
   if (vals.state === 'error') return <Failed message={vals.message} read={VALUES} t={t} />;
   const rows = vals.data.items;
@@ -120,6 +175,7 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
         <table className="values-table">
           <thead>
             <tr>
+              <th scope="col">{t('lists.order')}</th>
               <th scope="col">{t('lists.in_english')}</th>
               <th scope="col" lang={OTHER}>
                 {t('lists.in_other')}
@@ -130,18 +186,23 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={3} className="muted">
+                <td colSpan={4} className="muted">
                   {t('lists.no_values')}
                 </td>
               </tr>
             )}
-            {rows.map((v) => (
+            {rows.map((v, i) => (
               <ValueRow
                 key={`${v.id}.${gen}`}
                 v={v}
                 t={t}
-                rename={(change) => write(v.id, (cur) => patchValue(token, tenant, cur, change))}
-                command={(c) => write(v.id, (cur) => valueCommand(token, tenant, cur, c))}
+                up={v.status === 'active' && neighbour(rows, i, -1) >= 0}
+                down={v.status === 'active' && neighbour(rows, i, 1) >= 0}
+                move={(by) =>
+                  write((now) => reorder(now, now.findIndex((x) => x.id === v.id), by).map(({ id, sort_order }): Step => [id, (x) => patchValue(token, tenant, x, { sort_order })]))
+                }
+                rename={(change) => one(v.id, (cur) => patchValue(token, tenant, cur, change))}
+                command={(c) => one(v.id, (cur) => valueCommand(token, tenant, cur, c))}
               />
             ))}
           </tbody>
@@ -151,6 +212,21 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
         <p className="card note" data-testid="archived-note">
           {t(archived.length === 1 ? 'lists.archived_note_one' : 'lists.archived_note', { names: archived.map((v) => `“${v.label}”`).join(', ') })}
         </p>
+      )}
+      {vals.data.can?.create && list.status === 'active' && (
+        <NameForm
+          t={t}
+          row
+          name={t('lists.add_value')}
+          first={t('lists.new_value')}
+          go={t('lists.add')}
+          make={(label, other) =>
+            write((now) => [
+              // a code of its own, never changed after, and the place after the last value whatever their numbers
+              ['', () => createValue(token, tenant, { list_id: list.id, code: freeCode(codeOf(label), now.map((r) => r.code)), label, ...(other ? { labels: { [OTHER]: other } } : {}), sort_order: Math.max(0, ...now.map((r) => r.sort_order)) + 10 })],
+            ]).then((accepted) => (accepted ? undefined : ''))
+          }
+        />
       )}
       {error && (
         <p className="error" role="alert">
@@ -163,9 +239,12 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
   );
 }
 
-function ValueRow({ v, t, rename, command }: {
+function ValueRow({ v, t, up, down, move, rename, command }: {
   v: OptionValue;
   t: ST;
+  up: boolean;
+  down: boolean;
+  move: (by: -1 | 1) => void;
   rename: (change: Partial<Pick<OptionValue, 'label' | 'labels'>>) => void;
   command: (c: 'archive' | 'reactivate') => void;
 }) {
@@ -204,6 +283,16 @@ function ValueRow({ v, t, rename, command }: {
   };
   return (
     <tr className={v.status === 'archived' ? 'off' : undefined} data-value={v.code}>
+      <td>
+        <div className="moves">
+          <button type="button" className="icon" aria-label={t('lists.up', { name: v.label })} disabled={!v._can?.edit || !up} onClick={() => move(-1)}>
+            ↑
+          </button>
+          <button type="button" className="icon" aria-label={t('lists.down', { name: v.label })} disabled={!v._can?.edit || !down} onClick={() => move(1)}>
+            ↓
+          </button>
+        </div>
+      </td>
       <td>
         <input aria-label={t('lists.english_of', { name: v.label })} value={en} readOnly={!edit} onChange={(e) => setEn(e.target.value)} onBlur={commitEn} />
       </td>
