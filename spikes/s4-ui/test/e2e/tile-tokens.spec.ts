@@ -87,6 +87,13 @@ for (const width of [375, 768, 1440]) {
     });
     expect(lines.length, `G-PCL-15 ${width}: THE LABEL WRAPS`).toBeGreaterThan(1);
     for (const l of lines) expect(overlaps(l, icon), `G-PCL-15 ${width}: LABEL CLEAR OF THE ICON`).toBe(false);
+    // and whatever its words: the room the label keeps for its text ends before the icon (its box less its end
+    // padding), so a line that happens to wrap short cannot hide a missing rule (rev5 #230)
+    const room = await tile.locator('.tile-label').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.right - parseFloat(getComputedStyle(el).paddingInlineEnd);
+    });
+    expect(room, `G-PCL-15 ${width}: LABEL CLEAR OF THE ICON`).toBeLessThanOrEqual(icon!.x);
     expect(overlaps(val, icon), `G-PCL-15 ${width}: VALUE CLEAR OF THE ICON`).toBe(false);
     const end = await corner(tile);
     expect(end.right, 'the icon keeps its corner: right edge').toBeLessThan(40);

@@ -373,6 +373,7 @@
     "icon": {
       "background": { "$type": "color", "$value": "{color.surface.clear}" },
       "icon":       { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["tile.icon.background"]  } },
+      "size":       { "$type": "dimension", "$value": "{space.6}" },
       "padding":    { "$type": "dimension", "$value": "{space.0}" },
       "radius":     { "$type": "dimension", "$value": "{radius.none}" },
       "placement":  { "$type": "string", "$value": "{icons.placement}" }
