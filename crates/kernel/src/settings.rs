@@ -192,6 +192,7 @@ impl Kernel {
             KeyType::FlowSet => self.check_flow_set(key, v),
             KeyType::MetricSet => self.check_own_metrics(v),
             KeyType::MessageTexts => self.check_message_texts(v),
+            KeyType::MessageSet => self.check_message_set(v),
             KeyType::MessageChannels => self.check_message_channels(v),
             _ => Ok(()),
         };

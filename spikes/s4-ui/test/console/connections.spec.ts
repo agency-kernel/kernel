@@ -128,3 +128,180 @@ test('the fixtures build changes the shown rows only and asks no server', async 
   await expect(page.locator('li[data-key="inbound.simulator_secret"] .chip')).toHaveText('Set');
   expect(asked).toEqual([]);
 });
+
+// c-console-connections: test a connection, clear its failure, and its newest messages (POST .../{kind}/test and
+// .../clear-failure, GET .../{kind}/deliveries)
+const FAILING = { ...SMS, state: 'failing', last_failure: 'provider.refused' };
+const LOG = { items: [
+  { id: 'd1', entity: 'occurrence', record_id: 'r1', template: 'message.occurrence.reminder', state: 'sent', attempts: 1, reason: null, created_at: '2026-12-24T08:00:00Z', sent_at: '2026-12-24T08:00:05Z' },
+  { id: 'd2', entity: 'occurrence', record_id: 'r2', template: 'message.x', state: 'dead', attempts: 3, reason: { code: 'provider.refused', params: {} }, created_at: '2026-12-23T17:10:00Z', sent_at: null },
+], more: false };
+/** The kinds (sms as `sms`), and each POST or the log answering `answer`. */
+async function health(page: Page, sms: object, answer: (a: Ask) => { status: number; json?: unknown }) {
+  const asks: Ask[] = [];
+  await page.route(/\/v1\/settings\/(connections|secrets)/, async (r) => {
+    const q = r.request();
+    const a: Ask = { method: q.method(), path: new URL(q.url()).pathname, body: q.postDataJSON(), auth: q.headers().authorization, tenant: q.headers()['x-tenant'] };
+    asks.push(a);
+    if (a.method === 'GET' && !a.path.endsWith('/deliveries')) return r.fulfill({ json: a.path.endsWith('secrets') ? KEYS : { items: [kind('email'), sms] } });
+    const x = answer(a);
+    await r.fulfill({ status: x.status, json: x.json });
+  });
+  await page.route('**/v1/config/messages*', (r) => r.fulfill({ json: { templates: [{ key: 'message.occurrence.reminder', label: 'Session reminder' }] } }));
+  return asks;
+}
+
+test('test it: the answer is said on the row, the list read again; a failed test names its code for support', async ({ page }) => {
+  let failure: string | null = 'provider.refused';
+  const asks = await health(page, SMS, () => ({ status: 200, json: { connection: SMS, failure } }));
+  await open(page, LIVE, at, 1280);
+  await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+  await expect(row(page, 'sms').locator('[data-tested="failed"]')).toContainText('Tested just now: the provider does not accept the account.');
+  await expect(row(page, 'sms').locator('[data-tested="failed"]')).toContainText('provider.refused');
+  expect(asks.filter((a) => a.method === 'POST')).toEqual([{ method: 'POST', path: '/v1/settings/connections/sms/test', body: {}, auth: 'Bearer test-token', tenant: T1 }]);
+  // both lists read again after it
+  await expect.poll(() => asks.filter((a) => a.method === 'GET' && a.path.endsWith('/connections')).length).toBe(2);
+  failure = null;
+  await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+  await expect(row(page, 'sms').locator('[data-tested="passed"]')).toHaveText('Tested just now: the provider accepts the account.');
+  await expect(row(page, 'sms').locator('[data-tested="failed"]')).toHaveCount(0);
+});
+
+test('a test answer goes as soon as anything changes: another provider, a key, or a refused test', async ({ page }) => {
+  let answer: (a: Ask) => { status: number; json?: unknown } = () => ({ status: 200, json: { connection: SMS, failure: null } });
+  await health(page, SMS, (a) => answer(a));
+  await open(page, LIVE, at, 1280);
+  const passed = row(page, 'sms').locator('[data-tested]');
+  const pass = async () => {
+    answer = () => ({ status: 200, json: { connection: SMS, failure: null } });
+    await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+    await expect(passed).toHaveText('Tested just now: the provider accepts the account.');
+  };
+  // another provider in its place
+  await pass();
+  answer = (a) => ({ status: 200, json: { ...SMS, ...(a.body as object), state: 'testing' } });
+  await row(page, 'sms').getByLabel('Another provider').selectOption('sms-b');
+  await row(page, 'sms').getByRole('button', { name: 'Use it' }).click();
+  await expect(passed).toHaveCount(0);
+  // a key saved
+  await pass();
+  answer = () => ({ status: 200, json: {} });
+  await key(page).getByLabel('Replace it with').fill('another-key');
+  await key(page).getByRole('button', { name: 'Save the key' }).click();
+  await expect(passed).toHaveCount(0);
+  // a second test refused: the refusal alone
+  await pass();
+  answer = () => ({ status: 409, json: { code: 'connection.changed', params: {} } });
+  await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+  await expect(row(page, 'sms').getByRole('alert')).toHaveText('Someone changed this connection meanwhile. Look again, then test it.');
+  await expect(passed).toHaveCount(0);
+});
+
+test('the log of the kind asked for last is the one shown, whatever answers first', async ({ page }) => {
+  const EMAIL = kind('email', { providers: ['email-a'], provider: 'email-a', state: 'on', version: 1 });
+  let slow: () => void = () => {};
+  const held = new Promise<void>((r) => (slow = r));
+  await page.route(/\/v1\/settings\/(connections|secrets)/, async (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path.endsWith('/sms/deliveries')) return (await held, r.fulfill({ json: LOG }));
+    if (path.endsWith('/email/deliveries')) return r.fulfill({ json: { items: [{ ...LOG.items[0], id: 'e1', template: 'message.email.only' }], more: false } });
+    return r.fulfill({ json: path.endsWith('secrets') ? KEYS : { items: [EMAIL, SMS] } });
+  });
+  await open(page, LIVE, at, 1280);
+  await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+  await row(page, 'email').getByRole('button', { name: 'Newest messages' }).click();
+  const log = page.locator('[data-section="deliveries"]');
+  await expect(log).toContainText('message.email.only');
+  slow();
+  await page.waitForTimeout(300);
+  await expect(log.locator('h2')).toHaveText('Newest messages: Email');
+  await expect(log).not.toContainText('Session reminder');
+});
+
+test('no test while off, nor without a provider; a refused test reads in words', async ({ page }) => {
+  await health(page, { ...SMS, state: 'off' }, () => ({ status: 409, json: { code: 'connection.switched_off', params: {} } }));
+  await open(page, LIVE, at, 1280);
+  await expect(row(page, 'sms').getByRole('button', { name: 'Turn back on' })).toBeVisible();
+  await expect(row(page, 'sms').getByRole('button', { name: 'Test it' })).toHaveCount(0);
+  await expect(row(page, 'email').getByRole('button', { name: 'Test it' })).toHaveCount(0);
+  await page.unrouteAll();
+  await page.goto('about:blank');
+  await health(page, SMS, () => ({ status: 409, json: { code: 'connection.no_test', params: {} } }));
+  await open(page, LIVE, at, 1280);
+  await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+  await expect(row(page, 'sms').getByRole('alert')).toHaveText('This provider cannot be tested from here.');
+  await expect(row(page, 'sms').locator('[data-tested]')).toHaveCount(0);
+});
+
+test('clear the failure: only when there is one, sent for that kind with X-Tenant', async ({ page }) => {
+  const asks = await health(page, FAILING, () => ({ status: 200, json: { ...FAILING, last_failure: null } }));
+  await open(page, LIVE, at, 1280);
+  await expect(row(page, 'sms').getByRole('button', { name: 'Clear the failure' })).toBeVisible();
+  await expect(row(page, 'email').getByRole('button', { name: 'Clear the failure' })).toHaveCount(0);
+  await row(page, 'sms').getByRole('button', { name: 'Clear the failure' }).click();
+  await expect.poll(() => asks.filter((a) => a.method === 'POST').map((a) => [a.path, a.tenant])).toEqual([['/v1/settings/connections/sms/clear-failure', T1]]);
+});
+
+test('the newest messages: what became of each, by its name, never to whom; a cut log says so', async ({ page }) => {
+  let more = false;
+  const asks = await health(page, SMS, () => ({ status: 200, json: { ...LOG, more } }));
+  await open(page, LIVE, at, 1280);
+  // no log for a kind with no provider
+  await expect(row(page, 'sms').getByRole('button', { name: 'Newest messages' })).toBeVisible();
+  await expect(row(page, 'email').getByRole('button', { name: 'Newest messages' })).toHaveCount(0);
+  await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+  const log = page.locator('[data-section="deliveries"]');
+  await expect(log.locator('h2')).toHaveText('Newest messages: Text messages');
+  const rows = log.locator('tbody tr');
+  await expect(rows).toHaveCount(2);
+  for (const [i, words] of [[0, ['Session reminder', 'Sent', 'Dec 24, 2026, 8:00 AM UTC']], [1, ['message.x', 'Not sent after 3 tries', 'provider.refused', 'Dec 23, 2026, 5:10 PM UTC']]] as const)
+    for (const w of words) await expect(rows.nth(i)).toContainText(w);
+  await expect(rows.nth(0)).not.toContainText('tries');
+  expect(asks.filter((a) => a.path.endsWith('/deliveries')).map((a) => [a.path, a.tenant])).toEqual([['/v1/settings/connections/sms/deliveries', T1]]);
+  await expect(log).not.toContainText('Only the newest');
+  // closed, then opened on a cut log
+  await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+  await expect(log).toHaveCount(0);
+  more = true;
+  await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+  await expect(log).toContainText('Only the newest 2 are shown.');
+});
+
+test('an empty log: none yet, or, when cut, none you can see; a refused log reads in words', async ({ page }) => {
+  let answer: { status: number; json?: unknown } = { status: 200, json: { items: [], more: false } };
+  await health(page, SMS, () => answer);
+  await open(page, LIVE, at, 1280);
+  const log = page.locator('[data-section="deliveries"]');
+  const again = async () => {
+    await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+    if ((await log.count()) === 0) await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+  };
+  await again();
+  await expect(log).toContainText('No message has gone through it yet.');
+  await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+  answer = { status: 200, json: { items: [], more: true } };
+  await again();
+  await expect(log).toContainText('None of the newest messages is one you can see.');
+  await row(page, 'sms').getByRole('button', { name: 'Newest messages' }).click();
+  answer = { status: 403, json: { code: 'access.denied', params: {} } };
+  await again();
+  await expect(log.getByRole('alert')).toHaveText("Your role can't see this.");
+});
+
+test('fixtures build: the sample log and a test that passes', async ({ page }) => {
+  // the sample list with a provider chosen for email, so its log can be opened
+  const { readFileSync } = await import('node:fs');
+  const list = JSON.parse(readFileSync(new URL('../../console/fixtures/settings-connections.json', import.meta.url), 'utf8'));
+  list.items = list.items.map((x: { kind: string }) => (x.kind === 'email' ? { ...x, provider: 'email-simulator', state: 'on' } : x));
+  await page.route('**/assets/settings-connections-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(list)};` }));
+  await open(page, FIXTURES, at, 1280);
+  await row(page, 'email').getByRole('button', { name: 'Newest messages' }).click();
+  await expect(page.locator('[data-section="deliveries"] tbody tr')).toHaveCount(3);
+  // ai sends to nobody: it has a provider, and no log
+  await expect(row(page, 'ai').getByRole('button', { name: 'Test it' })).toBeVisible();
+  await expect(row(page, 'ai').getByRole('button', { name: 'Newest messages' })).toHaveCount(0);
+  await expect(page.locator('[data-section="deliveries"] tr[data-state="dead"]')).toContainText('Not sent after 3 tries');
+  await expect(row(page, 'ai').locator('.chip')).toHaveText('On');
+  await row(page, 'ai').getByRole('button', { name: 'Test it' }).click();
+  await expect(row(page, 'ai').locator('[data-tested="passed"]')).toBeVisible();
+});

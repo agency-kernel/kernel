@@ -91,6 +91,11 @@ test('fixtures settings-connections and settings-secrets have the shape of the s
     expect(differ(shape(fixture(f)), shape(await answer(request, path))), f).toEqual([]);
 });
 
+test('fixture settings-deliveries has the shape of a delivery log', async ({ request }) => {
+  // email sends to people: the seeded server answers its log (its messages, if any, have the fixture's fields)
+  expect(differ(shape(fixture('settings-deliveries')), shape(await answer(request, '/v1/settings/connections/email/deliveries')))).toEqual([]);
+});
+
 test('fixture config-messages has the shape of /v1/config/messages', async ({ request }) => {
   const live = (await answer(request, '/v1/config/messages')) as { templates: { variants: Record<string, unknown> }[] };
   expect(differ(shape(fixture('config-messages')), shape(live))).toEqual([]);

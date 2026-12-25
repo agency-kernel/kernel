@@ -4908,6 +4908,15 @@ fn message_recipients_resolve_in_the_pack() {
             "is not a page or argument name",
         );
     }
+    // A step with an address of its own: one email address the record shows, for one person of the record.
+    more(
+        "          address: title\n",
+        "address: title of occurrence is not one email address",
+    );
+    more(
+        "          address: starts_at\n",
+        "address: starts_at of occurrence is Timestamp",
+    );
     // A template with a link needs its step to say where it goes, and has one.
     for (vars, needle) in [
         ("open: link", "needs the step's link"),
@@ -9828,4 +9837,42 @@ fn a_stamped_field_holds_what_its_setting_allows() {
             "create.from_settings form: a nullable text field",
         );
     }
+}
+
+/// A step's `address` belongs to the one person its record names: no set of people, no guardian, and nobody through an
+/// address the record keeps internal.
+#[test]
+fn a_records_own_address_reaches_its_one_person() {
+    let step = |entity: &str, more: &str| {
+        format!(
+            "automations:\n  - id: told\n    version: 1\n    label: automation.report_nudge\n    run_as: reminders\n    \
+             trigger: {{ record_created: {{ entity: {entity} }} }}\n    actions:\n      - notify:\n          id: tell\n{more}          \
+             address: email\n          channel: email\n          template: message.report.write_now\n          \
+             purpose: session_updates\n          payload: {{ title: email }}\n"
+        )
+    };
+    let load = |entity: &str, more: &str| {
+        let auto = step(entity, more);
+        let e = tutoring_with(AUTO, "automations:\n", &auto).err();
+        e.map(|e| e.to_string()).unwrap_or_default()
+    };
+    for one in ["to: actor_id", "recipients: [{ field: actor_id }]"] {
+        assert_eq!(load("invitation", &format!("          {one}\n")), "");
+    }
+    for many in [
+        "          recipients: [{ guardians_of: actor_id }]\n",
+        "          recipients: [{ field: actor_id }, { guardians_of: actor_id }]\n",
+        "          to: actor_id\n          fallback: guardian\n",
+    ] {
+        let e = load("invitation", many);
+        assert!(
+            e.contains("address: reaches the one person of a field"),
+            "somebody else gets the message: {many} {e}"
+        );
+    }
+    let e = load("individual", "          to: actor_id\n");
+    assert!(
+        e.contains("address: email of individual is internal"),
+        "an internal address is used: {e}"
+    );
 }

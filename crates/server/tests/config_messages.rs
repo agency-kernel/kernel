@@ -81,7 +81,7 @@ async fn each_agency_reads_its_own_texts_beside_the_standard_ones() {
         ),
         (&b, own("Pas de {title}", "Pas de cours"), "20:00"),
     ] {
-        let values = json!({ "messaging.sender_name": start, "messaging.texts": texts,
+        let values = json!({ "messaging.sender_name": start, "messaging.off": ["message.occurrence.moved"], "messaging.texts": texts,
                              "messaging.channels": { CANCELLED: { "sms": "email" } }, "messaging.quiet_hours_start": start,
                              "messaging.test_recipients": ["staff@example.test"] });
         let body = json!({ "version": 0, "values": values });
@@ -104,6 +104,8 @@ async fn each_agency_reads_its_own_texts_beside_the_standard_ones() {
         assert_eq!(page["locales"], json!(["en", "fr"]));
         let t = template(&page, CANCELLED);
         assert_eq!(t["label"], "Séance annulée");
+        assert_eq!((&t["off"], &t["required"]), (&json!(false), &json!(false)));
+        assert_eq!(template(&page, "message.occurrence.moved")["off"], true);
         assert_eq!(t["sent_on"], json!({ "in_app": "in_app", "sms": "email" }));
         assert_eq!(
             t["variables"],

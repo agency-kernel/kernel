@@ -43,8 +43,22 @@ impl Settings for Defaults {
     }
 }
 
+/// Whoever reads the holidays: there are none here.
+fn me(tenant: kernel_api::TenantId) -> RequestCtx {
+    let a = kernel_api::ActorId(Uuid::nil());
+    RequestCtx {
+        tenant,
+        actor: a,
+        subject: a,
+        cause: kernel_api::Cause::Flow,
+    }
+}
+
 impl Records for Fake {
     async fn list(&self, _: &RequestCtx, entity: &str, q: ListQuery) -> PortResult<Vec<Record>> {
+        if entity == crate::periods::ENTITY {
+            return Ok(vec![]);
+        }
         if entity == ROOMS {
             return Ok(self.rooms.lock().unwrap().clone());
         }
@@ -195,7 +209,7 @@ fn new_occ(online: bool, start: DateTime<Utc>) -> NewOccurrence {
 
 #[tokio::test]
 async fn create_list_detail_update() {
-    let m = Occurrences::new(Fake::default(), StubVideoRooms::new(), Defaults, bp());
+    let m = Occurrences::new(Fake::default(), StubVideoRooms::new(), Defaults, bp(), me);
     let c = ctx();
     let t0 = Utc::now();
     let a = m
@@ -260,7 +274,7 @@ async fn create_list_detail_update() {
 
 #[tokio::test]
 async fn validation() {
-    let m = Occurrences::new(Fake::default(), NoVideo, Defaults, bp());
+    let m = Occurrences::new(Fake::default(), NoVideo, Defaults, bp(), me);
     let c = ctx();
     let mut bad = new_occ(false, Utc::now());
     bad.ends_at = bad.starts_at;
@@ -305,7 +319,7 @@ async fn refused_create_closes_the_room() {
         ..Default::default()
     };
     let c = ctx();
-    let m = Occurrences::new(fake, &video, Defaults, bp());
+    let m = Occurrences::new(fake, &video, Defaults, bp(), me);
     assert_eq!(
         m.create(&c, new_occ(true, Utc::now())).await,
         Err(PortError::Forbidden)

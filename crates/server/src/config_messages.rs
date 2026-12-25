@@ -38,7 +38,7 @@ fn sent_on(m: &Manifest, template: &str, own: &J) -> BTreeMap<String, String> {
     channels.map(|s| pair(&s.notify.channel)).collect()
 }
 
-fn templates(m: &Manifest, own: &J, channels: &J, locale: Option<&str>) -> Vec<J> {
+fn templates(m: &Manifest, own: &J, channels: &J, off: &[&str], locale: Option<&str>) -> Vec<J> {
     let one = |t: &manifest::TemplateDecl| {
         let label = t.label.as_deref().and_then(|l| m.label_in(l, locale));
         let variant = |v: &manifest::Variant| texts(m, &v.text, &own[&t.key][&v.id]);
@@ -48,6 +48,7 @@ fn templates(m: &Manifest, own: &J, channels: &J, locale: Option<&str>) -> Vec<J
             others.iter().map(|v| (v.id.as_str(), variant(v))).collect();
         json!({
             "key": t.key, "label": label.unwrap_or(&t.key), "variables": t.variables,
+            "required": t.required, "off": !t.required && off.contains(&t.key.as_str()),
             "sent_on": sent_on(m, &t.key, channels),
             // The texts of the variant without a condition, and its id; the others under `variants`.
             "default_variant": default.first().map(|v| &v.id),
@@ -76,6 +77,13 @@ async fn read(
     };
     let m = s.manifest;
     let locale = q.get("locale").map(String::as_str);
+    let off = value("messaging.off");
+    let off: Vec<&str> = off
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(J::as_str)
+        .collect();
     // How many, never who: an entry is an address.
     let recipients = value("messaging.test_recipients");
     Ok(Json(json!({
@@ -89,6 +97,6 @@ async fn read(
             "end": value("messaging.quiet_hours_end"),
             "channels": value("messaging.quiet_hours_channels"),
         },
-        "templates": templates(m, &value("messaging.texts"), &value("messaging.channels"), locale),
+        "templates": templates(m, &value("messaging.texts"), &value("messaging.channels"), &off, locale),
     })))
 }

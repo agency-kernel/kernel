@@ -99,6 +99,11 @@ pub type AppDerivation = Derivation<Arc<Kernel>, Arc<Kernel>>;
 /// The durable job runner as wired here: automations, and the occurrence module's timer jobs.
 pub type AppRunner = kernel::Automations<OccurrenceTimers<Arc<Kernel>>>;
 
+/// Who the scheduling module reads the holidays as.
+pub(crate) fn calendar(t: kernel_api::TenantId) -> kernel_api::RequestCtx {
+    kernel::automations::principal_ctx(t, mod_occurrences::holidays::PRINCIPAL)
+}
+
 impl AppState {
     pub fn planner(&self) -> Result<AppPlanner, PortError> {
         Planner::new(
@@ -106,6 +111,7 @@ impl AppState {
             self.kernel.clone(),
             self.clock.clone(),
             self.manifest,
+            calendar,
         )
     }
     pub fn derivation(&self) -> Result<AppDerivation, PortError> {

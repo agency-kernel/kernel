@@ -37,11 +37,11 @@ impl Kernel {
                 Some(_) => o.tenants_suspended += 1,
             }
             match grants {
-                Some((live, waiting)) => {
+                Ok((live, waiting)) => {
                     o.support_live += live;
                     o.support_waiting += waiting;
                 }
-                None => o.unreachable += 1,
+                Err(_) => o.unreachable += 1,
             }
         }
         Ok(o)

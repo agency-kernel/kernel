@@ -1,0 +1,41 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-7000-8000-0000000d0001",
+      "entity": "occurrence",
+      "record_id": "00000000-0000-7000-8000-0000000e0001",
+      "template": "message.occurrence.reminder",
+      "state": "sent",
+      "attempts": 1,
+      "reason": null,
+      "created_at": "2026-12-24T08:00:00Z",
+      "sent_at": "2026-12-24T08:00:05Z"
+    },
+    {
+      "id": "00000000-0000-7000-8000-0000000d0002",
+      "entity": "occurrence",
+      "record_id": "00000000-0000-7000-8000-0000000e0002",
+      "template": "message.occurrence.moved",
+      "state": "dead",
+      "attempts": 3,
+      "reason": {
+        "code": "provider.refused",
+        "params": {}
+      },
+      "created_at": "2026-12-23T17:10:00Z",
+      "sent_at": null
+    },
+    {
+      "id": "00000000-0000-7000-8000-0000000d0003",
+      "entity": "occurrence",
+      "record_id": "00000000-0000-7000-8000-0000000e0003",
+      "template": "message.occurrence.cancelled",
+      "state": "pending",
+      "attempts": 0,
+      "reason": null,
+      "created_at": "2026-12-23T16:00:00Z",
+      "sent_at": null
+    }
+  ],
+  "more": false
+}

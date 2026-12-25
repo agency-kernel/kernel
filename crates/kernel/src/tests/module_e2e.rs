@@ -59,7 +59,9 @@ async fn module_through_kernel() {
             .cloned()
             .expect("occurrence blueprint"),
     );
-    let m = Occurrences::new(kernel.clone(), video.clone(), kernel.clone(), bp);
+    let m = Occurrences::new(kernel.clone(), video.clone(), kernel.clone(), bp, |t| {
+        crate::automations::principal_ctx(t, mod_occurrences::holidays::PRINCIPAL)
+    });
 
     // Whole seconds: Postgres keeps microseconds, so a nanosecond timestamp would not round-trip.
     let start = kernel_api::DateTime::from_timestamp(Utc::now().timestamp() - 7200, 0).unwrap();

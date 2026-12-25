@@ -151,6 +151,7 @@ registry.help.messaging.quiet_hours_start: "Début des heures calmes dans le fus
 registry.help.messaging.rate_limit_per_hour: "Messages qu'une personne peut recevoir par canal sur une heure glissante. Les suivants attendent ; aucun n'est perdu."
 registry.help.messaging.app_url: "L'adresse https de l'application web, par exemple https://app.example.test/app/. Les liens des messages l'ouvrent. Tant qu'elle est vide ou n'est pas une simple adresse https, les messages qui portent un lien ne sont pas envoyés."
 registry.help.messaging.channels: "Envoyer un message par un autre canal que le canal standard. Retirez une entrée pour revenir au standard."
+registry.help.messaging.off: "Les messages listés ici ne sont envoyés à personne. Un message indispensable, comme le code d'inscription, part toujours. Retirez une entrée pour l'envoyer à nouveau."
 registry.help.messaging.recipients_max: "Le nombre maximal de personnes qu'un message automatique peut joindre pour un même élément. Un message qui en joindrait davantage n'est envoyé à personne, et le refus est enregistré."
 registry.help.messaging.text_max_length: "Le nombre maximal de caractères d'un texte de message."
 registry.help.messaging.texts: "Vos propres mots pour un message, par canal et par langue. Retirez un texte pour reprendre le texte standard."

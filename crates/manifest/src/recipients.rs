@@ -135,6 +135,7 @@ pub(crate) fn check(
         Some(s @ RecipientSet::Through(_)) => set(m, b, s).map_err(|e| format!("reply_to: {e}"))?,
         Some(_) => return Err("reply_to names one person: a field or through".into()),
     }
+    address(b, n).map_err(|e| format!("address: {e}"))?;
     match (&n.to, n.recipients.as_slice()) {
         (Some(to), []) => typed(b, to, FieldType::Uuid).map_err(|e| format!("to: {e}")),
         (None, []) => Err("names nobody: give to or recipients".into()),
@@ -144,6 +145,24 @@ pub(crate) fn check(
             .iter()
             .try_for_each(|s| set(m, b, s).map_err(|e| format!("recipients: {e}"))),
     }
+}
+
+/// A step's `address` is an email address its record shows, for one person the record names: no set of people and no
+/// guardian ever gets a message sent to somebody else's address.
+fn address(b: &Blueprint, n: &Notify) -> Result<(), String> {
+    let Some(f) = &n.address else {
+        return Ok(());
+    };
+    readable(b, f, FieldType::Text)?;
+    let email = |d: &crate::Field| d.rules.format.as_deref() == Some("email") && !d.rules.multiple;
+    if !b.field(f).is_some_and(email) {
+        return Err(format!("{f} of {} is not one email address", b.entity));
+    }
+    let one = n.to.is_some() || matches!(n.recipients.as_slice(), [RecipientSet::Field(_)]);
+    if !one || n.fallback != Fallback::None {
+        return Err("reaches the one person of a field, with no fallback".into());
+    }
+    Ok(())
 }
 
 /// `person_names` names a declared entity with a display; its word for someone not named is a label.

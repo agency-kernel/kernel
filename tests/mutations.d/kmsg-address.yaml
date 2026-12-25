@@ -1,0 +1,54 @@
+# Lane K-MSG, row f-invites-email: a message to the address its own record holds.
+format: mutations/1
+mutations:
+
+  - id: kmsg-address-unseen
+    rule: kmsg-address-2
+    file: crates/kernel/src/messaging/mod.rs
+    search: "viewers_only: s.notify.address.is_none()"
+    replace: "viewers_only: (s.notify.address.is_none() || true)"
+    run: cargo test -p kernel --all-features --lib tests::notify_address::an_invited_person
+    fails_with: "someone who cannot view the invitation is still written to"
+    needs: [db]
+
+  - id: kmsg-address-opted-out
+    rule: kmsg-address-1
+    file: crates/kernel/src/messaging/address.rs
+    search: "if let Own::OptedOut = own {"
+    replace: "if let (Own::OptedOut, false) = (own, true) {"
+    run: cargo test -p kernel --all-features --lib tests::notify_address::an_invited_person
+    fails_with: "an opted-out person's address is used"
+    needs: [db]
+
+  - id: kmsg-address-inbox
+    rule: kmsg-address-2
+    file: crates/kernel/src/messaging/address.rs
+    search: "if req.inbox.iter().any(|c| c == req.channel) {"
+    replace: "if req.inbox.iter().any(|c| c == req.channel) && false {"
+    run: cargo test -p kernel --all-features --lib tests::notify_address::an_address_step_never
+    fails_with: "an address step wrote to an inbox"
+    needs: [db]
+
+  - id: kmsg-address-one-person
+    rule: kmsg-address-2
+    file: crates/manifest/src/recipients.rs
+    search: "if !one || n.fallback != Fallback::None {"
+    replace: "if false && (!one || n.fallback != Fallback::None) {"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "somebody else gets the message"
+
+  - id: kmsg-address-internal
+    rule: kmsg-address-2
+    file: crates/manifest/src/recipients.rs
+    search: "readable(b, f, FieldType::Text)?;\n    let email"
+    replace: "typed(b, f, FieldType::Text)?;\n    let email"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "an internal address is used"
+
+  - id: kmsg-address-format
+    rule: kmsg-address-2
+    file: crates/manifest/src/recipients.rs
+    search: "if !b.field(f).is_some_and(email) {"
+    replace: "if false && !b.field(f).is_some_and(email) {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: address: title of occurrence is not one email address"
