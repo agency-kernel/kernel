@@ -52,8 +52,8 @@ mutations:
   - id: kgap-app-language-member-draft-publish
     rule: kgap-app-language-2
     file: crates/kernel/src/config_versions/mod.rs
-    search: "                self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;\n                let version = self"
-    replace: "                let version = self"
+    search: "                self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;\n                // From the loaded registry"
+    replace: "                // From the loaded registry"
     run: cargo test -p server --all-features --test languages the_default_stays
     fails_with: "MEMBER_OF: DRAFT PUBLISH"
     needs: [db]
@@ -78,8 +78,8 @@ mutations:
   - id: kgap-app-language-member-restore
     rule: kgap-app-language-2
     file: crates/kernel/src/config_versions/mod.rs
-    search: "                self.member_check(&s.tx, ctx.tenant, &changes).await?;\n                self.apply_and_snapshot(s, ctx, &changes, &reason, Some(version))"
-    replace: "                self.apply_and_snapshot(s, ctx, &changes, &reason, Some(version))"
+    search: "                self.member_check(&s.tx, ctx.tenant, &changes).await?;\n                self.apply_and_snapshot(s, ctx, &changes, &reason, false, Some(version))"
+    replace: "                self.apply_and_snapshot(s, ctx, &changes, &reason, false, Some(version))"
     run: cargo test -p server --all-features --test languages a_restore_keeps
     fails_with: "MEMBER_OF: RESTORE"
     needs: [db]

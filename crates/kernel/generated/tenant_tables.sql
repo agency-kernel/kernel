@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS config_snapshots (
   version int8 NOT NULL,
   overlay jsonb NOT NULL,
   reason text NOT NULL,
+  reason_generated boolean NOT NULL DEFAULT false,
   published_by uuid NOT NULL,
   published_at timestamptz NOT NULL,
   restored_from int8,

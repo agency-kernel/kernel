@@ -26,10 +26,31 @@ mutations:
   - id: bok-drafts-reason-required
     rule: ADR029
     file: crates/kernel/src/config_versions/mod.rs
-    search: "    if r.is_empty() {"
-    replace: "    if r.is_empty() && false {"
+    search: "    if typed_reason_needed(risks, changes.keys()).is_some() {"
+    replace: "    if typed_reason_needed(risks, changes.keys()).is_some() && false {"
     run: cargo test -p server --all-features --test settings_drafts a_draft_publishes_as_one_version_and_a_version_restores_as_a_new_one
     fails_with: "PUBLISH WITHOUT A REASON"
+    needs: [db]
+
+  # A restore is typed, so its version is not marked generated.
+  - id: bok-drafts-restore-not-generated
+    rule: ADR029
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "self.apply_and_snapshot(s, ctx, &changes, &reason, false, Some(version))"
+    replace: "self.apply_and_snapshot(s, ctx, &changes, &reason, true, Some(version))"
+    run: cargo test -p server --all-features --test settings_drafts a_low_risk_publish_gets_a_generated_reason_and_a_high_risk_one_needs_a_typed_one
+    fails_with: "A RESTORE IS MARKED GENERATED"
+    needs: [db]
+
+  # The marker's default stays false: a version the previous image writes, or one from before the migration, is typed.
+  # Test databases are built by the migrations, so the migration's default is the one the test reads.
+  - id: bok-drafts-marker-default
+    rule: ADR029
+    file: crates/kernel/migrations/NEXT_config_reason_generated.sql
+    search: "ADD COLUMN IF NOT EXISTS reason_generated boolean NOT NULL DEFAULT false"
+    replace: "ADD COLUMN IF NOT EXISTS reason_generated boolean NOT NULL DEFAULT true"
+    run: cargo test -p server --all-features --test settings_drafts a_version_written_without_the_marker_reads_as_typed
+    fails_with: "A VERSION WITHOUT THE MARKER READS AS GENERATED"
     needs: [db]
 
   # C47: a ceiling lowered since the save holds at publish.
@@ -89,4 +110,40 @@ mutations:
     replace: "            return Err(KernelError::Forbidden);\n        }\n        Ok(())"
     run: cargo test -p server --all-features --test settings_drafts only_a_tenant_wide_admin_writes_the_draft
     fails_with: "A SITE COORDINATOR WROTE THE TENANT DRAFT"
+    needs: [db]
+
+  # ADR 029 amendment of 23 Dec: a high-risk change needs a typed reason, a key of no declared risk counts as high,
+  # and a restore always needs one.
+  - id: bok-drafts-high-needs-reason
+    rule: ADR029
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "        .find(|k| !matches!(risks.get(*k), Some(Risk::Low | Risk::Medium)))"
+    replace: "        .find(|k| !matches!(risks.get(*k), Some(Risk::Low | Risk::Medium | Risk::High)))"
+    run: cargo test -p kernel --lib config_versions::tests::a_high_or_undeclared_risk_change_needs_a_typed_reason
+    fails_with: "A HIGH-RISK CHANGE PUBLISHED WITHOUT A TYPED REASON"
+
+  - id: bok-drafts-unlisted-is-high
+    rule: ADR029
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "        .find(|k| !matches!(risks.get(*k), Some(Risk::Low | Risk::Medium)))"
+    replace: "        .find(|k| matches!(risks.get(*k), Some(Risk::High)))"
+    run: cargo test -p kernel --lib config_versions::tests::a_high_or_undeclared_risk_change_needs_a_typed_reason
+    fails_with: "A KEY OF NO DECLARED RISK COUNTED AS LOW"
+
+  - id: bok-drafts-restore-needs-reason
+    rule: ADR029
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                let reason = reason_of(reason)?;"
+    replace: "                let reason = reason_of(if reason.trim().is_empty() { \"x\" } else { reason })?;"
+    run: cargo test -p server --all-features --test settings_drafts a_low_risk_publish_gets_a_generated_reason_and_a_high_risk_one_needs_a_typed_one
+    fails_with: "A RESTORE WITHOUT A TYPED REASON"
+    needs: [db]
+
+  - id: bok-drafts-generated-marked
+    rule: ADR029
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                Value::Bool(reason_generated),\n            ),\n            (\"published_by\""
+    replace: "                Value::Bool(false),\n            ),\n            (\"published_by\""
+    run: cargo test -p server --all-features --test settings_drafts a_low_risk_publish_gets_a_generated_reason_and_a_high_risk_one_needs_a_typed_one
+    fails_with: "THE GENERATED REASON IS NOT MARKED"
     needs: [db]

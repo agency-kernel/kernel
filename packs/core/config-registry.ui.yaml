@@ -1,6 +1,8 @@
 # How the console shows each key of config-registry.yaml (ADR 029 item 7): group, help text key, risk of a change
 # (low, medium, high) and order inside its group. One entry per registry key and only those (checked at load).
-# Help texts: i18n/registry.<lang>.yaml. Presentation only: the kernel carries it through and never decides on it.
+# Help texts: i18n/registry.<lang>.yaml. Presentation, plus one decision (ADR 029 amendment of 23 Dec): a tenant
+# publish needs a typed reason when any change is to a high-risk key (or a key with no entry here); a publish of low
+# and medium changes only gets a generated one. Rate a key high if its change needs a reason in the audit.
 format: config-registry-ui/1
 groups:
   - { id: organisation, label: registry.group.organisation }

@@ -47,7 +47,8 @@ fn int(m: &Map<String, J>, f: &str) -> Result<i64, Problem> {
     }
 }
 
-/// `reason` as text; an absent one is the kernel's `config.reason_required`, like an empty one.
+/// `reason` as text; an absent one is empty, like an empty one: the kernel refuses it (`config.reason_required`)
+/// where a typed reason is needed and generates one where it is not (a low-risk publish, ADR 029 amendment).
 fn reason(m: &Map<String, J>) -> Result<String, Problem> {
     match m.get("reason") {
         None | Some(J::Null) => Ok(String::new()),
@@ -73,6 +74,7 @@ fn version_json(v: &ConfigVersion) -> J {
     json!({
         "version": v.version,
         "reason": v.reason,
+        "reason_generated": v.reason_generated,
         "published_by": v.published_by,
         "published_at": v.published_at.to_rfc3339(),
         "restored_from": v.restored_from,
@@ -132,7 +134,7 @@ async fn discard(
     Ok(Json(json!({ "draft": null })))
 }
 
-/// `{ "reason": "..." }`: the new version.
+/// `{ "reason": "..." }` (optional when every change is low or medium risk): the new version.
 async fn publish(
     State(s): State<Shared>,
     h: HeaderMap,

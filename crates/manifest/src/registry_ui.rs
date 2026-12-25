@@ -1,7 +1,9 @@
 //! How a console shows the config registry (ADR 029 item 7): `packs/core/config-registry.ui.yaml` gives every
 //! declared key a group, a help text key, the risk of changing it (`low`, `medium`, `high`) and its order inside the
-//! group. Help texts and group labels live in `packs/core/i18n/registry.<lang>.yaml`. Presentation only: the kernel
-//! carries it to the settings explain answer and never decides anything on it.
+//! group. Help texts and group labels live in `packs/core/i18n/registry.<lang>.yaml`. The kernel carries it to the
+//! settings explain answer and decides one thing on it (ADR 029 amendment of 23 Dec): a tenant publish with a
+//! `high`-risk change, or a change to a key with no entry, needs a typed reason; one of `low` and `medium` changes
+//! only gets a generated reason.
 //!
 //! Checked at load: every entry names a declared key, every group is declared once, no two keys of a group share an
 //! order, and every help and group label has English text. That every declared key has an entry is held by the test

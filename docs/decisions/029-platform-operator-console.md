@@ -70,8 +70,9 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      operator who asked and of the one who approved, so they know who reads.
 4. **One audit table.** Every operator action and every tenant-admin config change lands in one append-only audit
    table: who (operator or tenant principal), which tenant (`tenant_id`, NULL for a platform-only change), what (key
-   or object, from and to), when, and a reason (required, non-empty). Reads under a support grant are audited too:
-   one row per request, with the grant id and the route. No update or delete path exists for it, in code or in
+   or object, from and to), when, and a reason (required, non-empty; typed, or generated for a low- and medium-risk
+   tenant publish: amendment of 23 Dec below). Reads under a support grant are audited too: one row per request,
+   with the grant id and the route. No update or delete path exists for it, in code or in
    grants. The tenant's own trail keeps its entries; the audit table is what the operator and the tenant admin read
    for config history.
    - **Reason (revised 22 Dec 2026).** Never empty. A person types it for every operator action and for publishing
@@ -101,14 +102,16 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      leaves the next version; older versions keep what they held. For the other keys, a host value changed after the
      first version has no effect.
 6. **Tenant config versions.** Each tenant has at most one draft of its config overlay. Publishing a draft writes one
-   new version in one transaction, with a reason, after the publish checks (range, ceiling, theme contrast, template
+   new version in one transaction, with a reason (typed, or generated when every change is low or medium risk:
+   amendment of 23 Dec below), after the publish checks (range, ceiling, theme contrast, template
    variables) and the existing optimistic version check of the tenant overlay: a stale draft is refused, never
    merged. History lists versions; restore is the publish of an old version as a new one (history is never
    rewritten). A pack upgrade is shown first as a dry-run diff of the new pack against the tenant's overlay.
 7. **Registry presentation beside the registry.** How a key is shown (group, help text key, risk `low`/`medium`/
    `high`, order) is pack data in `packs/core/config-registry.ui.yaml` with help strings in its own i18n files, read by
    the manifest loader and checked against the registry (every key has one entry, every entry names a key). The
-   kernel carries it through and never decides on it. `GET /v1/settings/explain` answers, for the same principals as
+   kernel carries it through and decides on it in one place only: whether a tenant publish needs a typed reason
+   (amendment of 23 Dec below). `GET /v1/settings/explain` answers, for the same principals as
    `GET /v1/settings`, each key's value at each level (platform, pack, targeted, tenant), ceiling, range or allowed
    values and org-unit override count; a secret key never carries a value.
 
@@ -150,3 +153,29 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
   writes a new version; explain never returns a secret key's value. Each refusal has a mutation entry (for the audit
   scope: one that drops the tenant predicate of the tenant-facing read).
 - Revisit when a tenant asks for its own operators (a reseller) or when the user config level arrives.
+
+## Amendment (23 Dec 2026): a generated reason for a low-risk tenant publish (items 4, 6, 7)
+
+Decided by the owner on 22 Dec (adopted console design). Typing a reason for every small change trains admins to type
+nothing useful; the audit still needs a reason that says what changed.
+
+1. **When a typed reason is needed.** A tenant publish of a draft needs no typed reason when every change in it is to
+   a key whose declared risk (item 7) is `low` or `medium`. It needs one when any change is to a `high`-risk key, or
+   to a key with no declared risk, which counts as `high`, or any change that is not to a declared key (a screen
+   change that ADR 030 decision 1 makes part of the same draft). A restore always needs one, whatever it changes,
+   and so does every operator action (item 4). `PATCH /v1/settings` is unchanged.
+2. **The server decides.** The kernel reads each changed key's risk from the loaded registry presentation at publish,
+   in the publish transaction. It never takes the risk, or whether a reason is needed, from the request: a page that
+   hides the reason box for a high-risk change is refused with `config.reason_required`, as today.
+3. **The generated reason.** When no reason is typed and none is needed, the kernel writes one: the changed keys,
+   sorted, in the form `changed: <key>, <key>`. It names keys only, never a value, so a secret key's change still
+   holds no value (item 4). The version carries `reason_generated = true` (a column of `config_snapshots`, and of the
+   audit row when the audit table lands), so history and the audit can tell it from a typed one and show it in the
+   reader's language. A typed reason is kept as typed (trimmed), with `reason_generated = false`, even for a
+   low-risk publish. No request sets the column.
+4. **Checks.** Tests: a low- and medium-risk publish without a reason writes the generated text and the marker; a
+   publish with one `high` key and no reason is refused; a key with no declared risk is treated as `high`; a restore
+   without a reason is refused; a request field claiming the risk or the marker changes nothing. One mutation per
+   refusal: drop the high-risk check, count a key of no declared risk as low, and let a restore through without a
+   typed reason; each publish or restore then succeeds, and its test fails. The trail entry of a publish carries
+   `reason_generated` too, so the trail tells the two apart before the audit table lands.

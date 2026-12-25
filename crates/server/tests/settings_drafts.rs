@@ -513,3 +513,133 @@ async fn a_secret_value_never_reaches_a_draft_or_a_version() {
         "SECRET VALUE IN THE HISTORY: {h}"
     );
 }
+
+/// ADR 029 amendment of 23 Dec: a publish of only low- and medium-risk changes needs no typed reason (the kernel
+/// writes `changed: <keys>` and marks it generated, in the version and the trail); a high-risk change and every
+/// restore still need one. The risk is the loaded registry's: no request field changes it.
+#[tokio::test]
+async fn a_low_risk_publish_gets_a_generated_reason_and_a_high_risk_one_needs_a_typed_one() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let publish = |body: J| w.call("POST", "/v1/settings/draft/publish", &t.admin, Some(body));
+    let save = |base: i64, changes: J| {
+        w.call(
+            "PUT",
+            DRAFT,
+            &t.admin,
+            Some(json!({ "base_version": base, "changes": changes })),
+        )
+    };
+    // `series.max_occurrences` is medium: no reason needed.
+    let (st, d) = save(0, json!({ "series.max_occurrences": 50 })).await;
+    assert_eq!(st, 200, "{d}");
+    let (st, d) = publish(json!({})).await;
+    assert_eq!((st, &d), (200, &json!({ "version": 1 })), "{d}");
+    // `tenant.time_zone` is high: refused without a typed reason, even beside a medium change.
+    let (st, d) = save(
+        1,
+        json!({ "tenant.time_zone": "Europe/Paris", "series.max_occurrences": 40 }),
+    )
+    .await;
+    assert_eq!(st, 200, "{d}");
+    let (st, d) = publish(json!({ "reason": " " })).await;
+    assert_eq!(
+        (st, code(&d)),
+        (422, Some("config.reason_required")),
+        "A HIGH-RISK CHANGE PUBLISHED WITHOUT A TYPED REASON: {d}"
+    );
+    // A request cannot claim the risk or the marker.
+    let (st, d) = publish(json!({ "reason": "", "risk": "low", "reason_generated": true })).await;
+    assert_eq!(st, 422, "{d}");
+    let (st, d) = publish(json!({ "reason": "moved office" })).await;
+    assert_eq!((st, &d), (200, &json!({ "version": 2 })), "{d}");
+    // A restore needs a typed reason, whatever it brings back (version 1 changed a medium key only).
+    let (st, d) = w
+        .call(
+            "POST",
+            "/v1/settings/restore",
+            &t.admin,
+            Some(json!({ "version": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&d)),
+        (422, Some("config.reason_required")),
+        "A RESTORE WITHOUT A TYPED REASON: {d}"
+    );
+    let (_, h) = w.call("GET", "/v1/settings/versions", &t.admin, None).await;
+    let got: Vec<(J, J, J)> = h["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["version"].clone(),
+                i["reason"].clone(),
+                i["reason_generated"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (json!(2), json!("moved office"), json!(false)),
+            (
+                json!(1),
+                json!("changed: series.max_occurrences"),
+                json!(true)
+            ),
+        ],
+        "THE GENERATED REASON IS NOT MARKED"
+    );
+    // A restore is typed, so not marked (rev6 #96), even of a version whose reason was generated.
+    let (st, d) = w
+        .call(
+            "POST",
+            "/v1/settings/restore",
+            &t.admin,
+            Some(json!({ "version": 1, "reason": "back to fifty" })),
+        )
+        .await;
+    assert_eq!((st, &d), (200, &json!({ "version": 3 })), "{d}");
+    let (_, h) = w.call("GET", "/v1/settings/versions", &t.admin, None).await;
+    let top = &h["items"][0];
+    assert_eq!(
+        (&top["version"], &top["reason"], &top["reason_generated"]),
+        (&json!(3), &json!("back to fifty"), &json!(false)),
+        "A RESTORE IS MARKED GENERATED: {h}"
+    );
+    assert_eq!(
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM trail WHERE tenant_id = '{}' AND action = 'settings.publish' \
+             AND inputs->>'reason_generated' = 'true'",
+            t.boss.tenant.0
+        ))
+        .await,
+        1,
+        "the trail does not tell a generated reason from a typed one"
+    );
+}
+
+/// The column keeps its default (rev6 #96): during a rolling deploy the previous image writes versions without naming
+/// `reason_generated`, and every version published before the migration has none. Both read as typed.
+#[tokio::test]
+async fn a_version_written_without_the_marker_reads_as_typed() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    // What the previous image's publish inserts: every column but the new one.
+    w.db.exec(&format!(
+        "INSERT INTO config_snapshots (tenant_id, id, version, overlay, reason, published_by, published_at) \
+         VALUES ('{}', gen_random_uuid(), 1, '{{}}', 'typed before', gen_random_uuid(), now())",
+        t.tenant.0
+    ))
+    .await;
+    let (st, h) = w.call("GET", "/v1/settings/versions", &t.admin, None).await;
+    assert_eq!(st, 200, "{h}");
+    let top = &h["items"][0];
+    assert_eq!(
+        (&top["version"], &top["reason"], &top["reason_generated"]),
+        (&json!(1), &json!("typed before"), &json!(false)),
+        "A VERSION WITHOUT THE MARKER READS AS GENERATED: {h}"
+    );
+}
