@@ -73,3 +73,7 @@ templates:
     variables: { pupil_name: text, tutor_name: text, starts_at: time, help_link: text }
     variants:
       - { id: default, text: message.occurrence.missed_both }
+  - key: message.pair.matched
+    variables: { pupil_name: text, tutor_name: text, starts_on: date, help_link: text }
+    variants:
+      - { id: default, text: message.pair.matched }

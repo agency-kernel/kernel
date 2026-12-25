@@ -1049,6 +1049,7 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
+            "automation.pair_matched/v1.tell",
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
@@ -2276,7 +2277,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 14);
+    assert_eq!(m.live_automations().len(), 15);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,

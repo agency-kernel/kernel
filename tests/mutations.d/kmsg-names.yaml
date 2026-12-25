@@ -89,3 +89,21 @@ mutations:
     replace: "&& (true || d.format.is_some());"
     run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
     fails_with: "no refusal: messaging.app_url is no text setting with a format"
+
+  - id: kmsg-pair-family
+    rule: kmsg-pair-1
+    file: packs/tutoring/automations.yaml
+    search: "{ guardians_of: beneficiary_id }, { field: provider_id }]\n          channel: in_app\n          template: message.pair.matched"
+    replace: "{ field: provider_id }]\n          channel: in_app\n          template: message.pair.matched"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_new_pair_learns_who_it_is
+    fails_with: "who hears of a new pair"
+    needs: [db]
+
+  - id: kmsg-pair-not-old
+    rule: kmsg-pair-2
+    file: packs/tutoring/automations.yaml
+    search: "record.status == 'active' && timestamp(record.starts_on + 'T23:59:59Z') > now - duration('168h')"
+    replace: "record.status == 'active'"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_new_pair_learns_who_it_is
+    fails_with: "who hears of a new pair from 2023-09-01"
+    needs: [db]

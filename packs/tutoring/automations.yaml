@@ -382,6 +382,27 @@ automations:
           template: message.report.write_now
           purpose: session_updates
           payload: { title: title }
+  # A pair is made, by hand or from a proposal: the pupil, their guardians and the tutor learn who they will work with.
+  # Its sessions are announced when they are planned. A pair that began over a week ago is not news: an agency's
+  # existing pairs are loaded without a word, and one entered a few days late is still told.
+  - id: pair_matched
+    version: 1
+    label: automation.pair_matched
+    run_as: reminders
+    trigger: { record_created: { entity: engagement } }
+    when: "record.status == 'active' && timestamp(record.starts_on + 'T23:59:59Z') > now - duration('168h')"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }, { field: provider_id }]
+          channel: in_app
+          template: message.pair.matched
+          purpose: session_updates
+          payload: { starts_on: starts_on }
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
+          settings: { help_link: help.link }
   # A pupil who was not there: the pupil and their guardians are told, so they can say what is in the way.
   - id: session_missed_pupil
     version: 1

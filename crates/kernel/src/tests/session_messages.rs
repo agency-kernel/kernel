@@ -5,6 +5,7 @@ use kernel_api::{ActorId, Cause, Record, RecordId, Records, RequestCtx, TenantId
 use serde_json::json;
 use uuid::Uuid;
 
+use super::message_names::person;
 use super::notify_recipients::{Agency, Session, W, world_on};
 
 const HELP: &str = "help.link";
@@ -146,5 +147,64 @@ async fn a_message_with_an_empty_setting_is_not_sent() {
         0,
         "the address is kept in the outbox"
     );
+    w.db.drop_db().await;
+}
+
+/// A new pair is told to the pupil, their guardians and the tutor, each reading both names, and to nobody else. A pair
+/// that began long ago, as when an agency loads the pairs it has, tells nobody.
+#[tokio::test]
+async fn a_new_pair_learns_who_it_is() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let a = w.agency().await;
+    help(&w, &a, "https://help.example.test").await;
+    let (s, guardian) = ends(&w, &a, "done").await;
+    ends(&w, &a, "done").await;
+    person(&w, &a, (s.beneficiary, "learner"), ("Kit", "Bee"), "en").await;
+    person(&w, &a, (s.provider, "tutor"), ("Tam", "Oak"), "en").await;
+    let ctx = RequestCtx::user(a.id, a.admin);
+    let kind = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO service_types (tenant_id, id, name, status) VALUES ('{}', '{kind}', 'Tutoring', 'active')",
+        a.id.0
+    ))
+    .await;
+    let mut want = vec![s.beneficiary, s.provider, guardian];
+    want.sort();
+    for (starts_on, told) in [
+        ("2023-09-01", vec![]),
+        ("2026-11-26", want.clone()),
+        ("2026-12-07", want),
+    ] {
+        let pair = Record::from([
+            ("site_id".to_string(), Value::Uuid(a.here)),
+            ("title".to_string(), Value::Text("Pair".into())),
+            ("service_type_id".to_string(), Value::Uuid(kind)),
+            ("provider_id".to_string(), Value::Uuid(s.provider)),
+            ("beneficiary_id".to_string(), Value::Uuid(s.beneficiary)),
+            (
+                "starts_on".to_string(),
+                Value::Date(starts_on.parse().unwrap()),
+            ),
+        ]);
+        w.k.create(&ctx, "engagements", pair).await.unwrap();
+        w.told(&a).await;
+        let mut got: Vec<Message> = (w.captured(&a).await.into_iter())
+            .filter(|m| m.template == "message.pair.matched" && m.params["starts_on"] == starts_on)
+            .collect();
+        got.sort_by_key(|m| m.to);
+        let to: Vec<Uuid> = got.iter().map(|m| m.to).collect();
+        assert_eq!(to, told, "who hears of a new pair from {starts_on}");
+        for m in got {
+            let names = (&m.params["pupil_name"], &m.params["tutor_name"]);
+            assert_eq!(
+                names,
+                (&json!("Kit Bee"), &json!("Tam Oak")),
+                "names read by {}",
+                m.to
+            );
+        }
+    }
     w.db.drop_db().await;
 }
