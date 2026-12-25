@@ -1,0 +1,68 @@
+# Mutation checks of K-RESP's k-filter-panel-computed part 3, G-PCW-25 (lane K-RESP; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/kresp-k-list-remember-filters.md. Browser checks run through
+# test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # The kept list forgets the filter its panel set: back on the page, the list is unfiltered.
+  - id: kresp-remember-panel-filter-kept
+    rule: kresp-k-list-remember-filters-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "keptControls(q, filters, sort, page, view, keepsFilter ? (pageFilter ?? '') : '')"
+    replace: "keptControls(q, filters, sort, page, view, '')"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "KEPT WITH THE LIST at 1440"'
+    fails_with: "G-PCW-25: THE LIST IS READ WITH THE KEPT FILTER"
+  # The kept filter narrows the list but never goes back to page state: the panel and the bar show nothing set.
+  - id: kresp-remember-panel-filter-shown
+    rule: kresp-k-list-remember-filters-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (keepsFilter && kept?.pf && !ctx.state?.[filterKey]) for (const t of coTargets) ctx.setState(stateKey.filter(t), kept.pf);"
+    replace: "    void filterKey;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "KEPT WITH THE LIST at 1440"'
+    fails_with: "G-PCW-25: THE PANEL SHOWS THE KEPT FILTER"
+  # The list is read once without the kept filter before page state holds it again (and goes back to page 1).
+  - id: kresp-remember-panel-filter-first-read
+    rule: kresp-k-list-remember-filters-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "ctx.state?.[filterKey] ?? (pendingFilter || undefined);"
+    replace: "ctx.state?.[filterKey] ?? undefined;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "KEPT WITH THE LIST at 1440"'
+    fails_with: "G-PCW-25: NEVER READ WITHOUT THE KEPT FILTER"
+  # rev6 #195 MUST 2a: going to another record leaves the last record's filter in page state.
+  - id: kresp-rf-record-own-filter
+    rule: kresp-k-list-remember-filters-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      if (keepsFilter) for (const t of coTargets) ctx.setState(stateKey.filter(t), kept?.pf || null);\n"
+    replace: "      void coTargets;\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-remount -g "G-PCW-25"'
+    fails_with: "G-PCW-25 REMOUNT: ANOTHER RECORD STARTS WITHOUT THE LAST FILTER"
+  # rev6 #195 MUST 2b: a filter that came back stays pending after Clear, so the list stays filtered.
+  - id: kresp-rf-clear-came-back
+    rule: kresp-k-list-remember-filters-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (pendingFilter && ctx.state?.[filterKey] !== undefined) setPendingFilter('');"
+    replace: "    void setPendingFilter;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "CAME BACK CAN BE CLEARED"'
+    fails_with: "G-PCW-25: A FILTER THAT CAME BACK CAN BE CLEARED"
+  # rev6 #195 MUST 1: the kept filter goes back to the list's own key only, so a panel over two lists disagrees.
+  - id: kresp-rf-every-target
+    rule: kresp-k-list-remember-filters-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "if (keepsFilter && kept?.pf && !ctx.state?.[filterKey]) for (const t of coTargets) ctx.setState(stateKey.filter(t), kept.pf);"
+    replace: "if (keepsFilter && kept?.pf && !ctx.state?.[filterKey]) ctx.setState(filterKey, kept.pf);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "OVER list AND other"'
+    fails_with: "G-PCW-25: EVERY LIST THE PANEL SETS GETS THE KEPT FILTER"
+  # rev6 #206 MUST: any block with `targets` counts as a filter control, so a saved view's filter alone is kept.
+  - id: kresp-rf-only-filter-controls
+    rule: kresp-k-list-remember-filters-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "n.type === 'block' && /^filter-(bar|panel)@/.test(n.block ?? '') ? n.props?.targets : undefined;"
+    replace: "n.type === 'block' ? n.props?.targets : undefined;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "SAVED VIEW"'
+    fails_with: "G-PCW-25: A SAVED VIEW'S FILTER ALONE IS NOT KEPT"
