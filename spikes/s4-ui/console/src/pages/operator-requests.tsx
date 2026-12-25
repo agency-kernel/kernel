@@ -122,6 +122,7 @@ export function Requests({ v, team, t, locale, token, changed }: { v: Loaded<Ope
                           </td>
                           <td>
                             {q.state === 'waiting' || q.state === 'live' ? t('team.lapses', { at: when(q.lapses_at) }) : when(q.used_at ?? q.ended_at ?? q.lapses_at)}
+                            {q.kind === 'add' && q.state === 'live' && <label className="field">{t('team.link', { who: q.email })} <input readOnly value={`${location.origin}${location.pathname}#/platform/join/${encodeURIComponent(q.id)}`} onFocus={(e) => e.target.select()} /></label>}
                             {can && (open ? (
                               <div className="access-act">
                                 <label className="field">{t(open.what === 'end' ? 'team.end_reason' : 'access.approve_reason')} <textarea value={reason} onChange={(e) => setReason(e.target.value)} required /></label>
