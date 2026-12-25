@@ -200,6 +200,23 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // the agency the call is for, under the identity provider's sign-in (the server checks the person is a member there)
   const tenantHeader: Record<string, string> = t.kernel_tenant ? { 'x-tenant': t.kernel_tenant } : {};
   const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json', ...tenantHeader });
+  // k-user-prefs: the person's preferences, read once (`prefs`)
+  let prefsRead: Promise<Record<string, string> | null> | null = null;
+  // the person's writes, one after another: the last change pressed is the last the server keeps
+  let prefsWrites: Promise<unknown> = Promise.resolve();
+  /** One `PUT /v1/me/prefs`; never throws: false when not kept. Its answer (the whole set) becomes the read's. */
+  const putPrefs = async (change: Record<string, string | null>): Promise<boolean> => {
+    try {
+      const r = await fetch(`${base}/v1/me/prefs`, { method: 'PUT', headers: headers(), body: JSON.stringify(change) });
+      if (r.ok) {
+        const all = await r.json().catch(() => null);
+        if (all && typeof all === 'object' && !Array.isArray(all)) prefsRead = Promise.resolve(all as Record<string, string>);
+      }
+      return r.ok;
+    } catch {
+      return false;
+    }
+  };
   const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
   /** Every refusal of a problem document (`errors`, else the document's own code). */
   const problems = async (r: Response): Promise<ReasonCode[]> => {
@@ -438,6 +455,33 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const j = await r.json().catch(() => null);
       const offered = Array.isArray(j?.offered) ? j.offered.filter((l: unknown): l is string => typeof l === 'string') : [];
       return { offered, default: typeof j?.default === 'string' ? j.default : 'en' };
+    },
+    /**
+     * k-user-prefs: the signed-in person's own preferences (`GET /v1/me/prefs`: kept keys and their texts, the kernel
+     * reads the caller's row only); null when they cannot be read (offline, refused), so the device's choice stays.
+     */
+    prefs(): Promise<Record<string, string> | null> {
+      // read once per API (per person and tab): the shell and every list ask the same answer; a write updates it
+      prefsRead ??= (async () => {
+        try {
+          const r = await fetch(`${base}/v1/me/prefs`, { headers: headers() });
+          if (!r.ok) return null;
+          const j = await r.json();
+          if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+          return Object.fromEntries(Object.entries(j).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+        } catch {
+          return null;
+        }
+      })();
+      return prefsRead;
+    },
+    /** Keeps a change of the person's own preferences (`PUT /v1/me/prefs`: each key set, or removed with null); false
+     *  when it was not kept, so the caller can keep it to send again. Each write goes once the one before it has
+     *  ended, so two quick changes reach the server in the order they were made. */
+    setPrefs(change: Record<string, string | null>): Promise<boolean> {
+      const sent = prefsWrites.then(() => putPrefs(change));
+      prefsWrites = sent;
+      return sent;
     },
     /**
      * The signed-in person's own messages, newest first, through a query of kind `inbox` (Cedar decides it like any

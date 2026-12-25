@@ -1,0 +1,103 @@
+# k-user-prefs (b): the web shell's light/dark choice follows the person (spikes/s4-ui/web/src/main.tsx). Each removed
+# step must fail its own test in test/e2e/user-prefs.spec.ts.
+format: mutations/1
+mutations:
+  # The person's kept scheme applies on a device that keeps none.
+  - id: kresp-prefs-ui-read-applies
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "      if (!at.show) return;"
+    replace: "      if (true) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "1440: a person"'
+    fails_with: "K-USER-PREFS: THE KEPT SCHEME FOLLOWS THE PERSON"
+  # The switch keeps the choice with the person.
+  - id: kresp-prefs-ui-switch-writes
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "    if (records) void sendScheme(records, next);"
+    replace: "    void next;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "the switch keeps"'
+    fails_with: "K-USER-PREFS: THE SWITCH KEEPS THE CHOICE WITH THE PERSON"
+  # The address's scheme wins over the kept one.
+  - id: kresp-prefs-ui-address-wins
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "    if (!records || sel.scheme) return;"
+    replace: "    if (!records) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "address scheme wins"'
+    fails_with: "K-USER-PREFS: THE ADDRESS SCHEME WINS"
+  # A list with a view switch opens as the person last chose.
+  - id: kresp-prefs-ui-list-read-applies
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      if (live && v) setView((now) => now ?? v);"
+    replace: "      if (false && live && v) setView((now) => now ?? v);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "1440: a list"'
+    fails_with: "K-USER-PREFS: THE LIST OPENS AS THE PERSON CHOSE"
+  # The list's switch keeps the choice with the person.
+  - id: kresp-prefs-ui-list-switch-writes
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (prefKey) void api(ctx).setPrefs({ [prefKey]: v });"
+    replace: "    void prefKey;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "1440: a list"'
+    fails_with: "K-USER-PREFS: THE LIST SWITCH KEEPS THE CHOICE WITH THE PERSON"
+  # rev8 round 1: the read's answer, however late, never undoes a press made in this visit.
+  - id: kresp-prefs-ui-late-read-keeps-choice
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "      if (!live || chose.current) return;"
+    replace: "      if (!live) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "slow read"'
+    fails_with: "K-USER-PREFS: A SLOW READ KEEPS THE CHOICE JUST MADE"
+  # rev8 round 1: each write goes once the one before it has ended, so the server keeps the last press.
+  - id: kresp-prefs-ui-writes-in-order
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      const sent = prefsWrites.then(() => putPrefs(change));"
+    replace: "      const sent = putPrefs(change);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "two quick"'
+    fails_with: "K-USER-PREFS: THE SERVER KEEPS THE LAST PRESS"
+  # rev8 round 1: a choice the server did not keep wins at the next opening and is sent again.
+  - id: kresp-prefs-ui-unsent-wins
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/shell/scheme.ts
+    search: "  if (unsent === 'light' || unsent === 'dark') return { show: unsent, send: unsent };"
+    replace: "  void unsent;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "did not keep"'
+    fails_with: "K-USER-PREFS: AN UNSENT CHOICE WINS AT THE NEXT OPENING"
+  # rev8 round 2: the unsent mark is the person's (tenant and principal), never the device's.
+  - id: kresp-prefs-ui-unsent-per-person
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  const mark = unsentKey(sel.tenant, principalOf(sel.token, sel.roles));"
+    replace: "  const mark = unsentKey('device', 'one');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "shared device"'
+    fails_with: "K-USER-PREFS: ANOTHER PERSON'S UNSENT CHOICE IS NOT SENT"
+  # rev8 round 2: the mark is set before the write, so a page closed before the answer still sends it again.
+  - id: kresp-prefs-ui-marked-before-write
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "    keep(mark, s);\n    return api.setPrefs({ scheme: s }).then((ok) => {\n      if (ok && stored(mark) === s) forget(mark);\n    });"
+    replace: "    return api.setPrefs({ scheme: s }).then((ok) => {\n      if (ok) forget(mark);\n      else keep(mark, s);\n    });"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "closed before"'
+    fails_with: "K-USER-PREFS: A CHOICE STILL ON ITS WAY IS KEPT AT THE NEXT OPENING"
+  # rev8 round 2: a kept write clears the mark only if it still holds that write's scheme (a later press waits).
+  - id: kresp-prefs-ui-mark-kept-for-later-press
+    rule: kresp-k-user-prefs-ui-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "      if (ok && stored(mark) === s) forget(mark);"
+    replace: "      if (ok) forget(mark);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs -g "press waiting"'
+    fails_with: "K-USER-PREFS: A PRESS STILL WAITING STAYS MARKED"

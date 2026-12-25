@@ -4,7 +4,7 @@ import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { hashLocation, isSignedOut, keepWayBack, readSelection, signedOutAddress, signInAgainAddress, signOut, takeToken, toHash, useAppLanguages, useScreenHost, WAY_BACK_KEY, wayBackRoles } from '@s4/runtime/host';
-import { languageName, openingHeader, shellText } from '@s4/runtime';
+import { languageName, openingHeader, principalOf, shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
@@ -18,7 +18,8 @@ import { useBrand } from './shell/brand-host.tsx';
 import { logoFor } from './shell/brand.ts';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
-import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts';
+import { chosenScheme, flipScheme, isDark, keptScheme, SCHEME_KEY, schemeAtOpening, unsentKey } from './shell/scheme.ts';
+import type { RecordsApi } from '@s4/runtime';
 import { deviceStore, installApp, SELECTION_KEY, selectionSearch } from './install.ts';
 import { loadSettings, signInFirst } from './signin.ts';
 import { CallDock, showDockFrame } from './blocks/video-call/dock.tsx';
@@ -105,6 +106,13 @@ function keep(key: string, value: string) {
     // storage blocked: the choice lasts this visit only
   }
 }
+function forget(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // storage blocked: nothing was kept
+  }
+}
 
 function App({ manifest }: { manifest: ClientManifest }) {
   const [width, setWidth] = useState(window.innerWidth);
@@ -118,6 +126,35 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const [scheme, setScheme] = useState<string | undefined>(() => chosenScheme(sel.scheme, stored(SCHEME_KEY)));
   const selNow = useMemo(() => ({ ...sel, scheme }), [scheme]);
   const st = useScreenHost({ base: '.', sel: selNow, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
+  // k-user-prefs: where the server keeps the person's preferences (the records API), their light/dark choice follows
+  // them to this device: read once the app is open, unless the address sets the scheme; kept on the device too
+  const records = st.status === 'ready' && st.ctx.api.kind === 'records' ? (st.ctx.api as RecordsApi) : null;
+  // a press of the switch in this visit: the read's answer, however late, never undoes it
+  const chose = useRef(false);
+  // sends a choice: marked for this person before the write (a closed page or a failed write leaves it, sent again at
+  // their next opening), and cleared once the server keeps it, unless a later press has marked another since
+  const mark = unsentKey(sel.tenant, principalOf(sel.token, sel.roles));
+  const sendScheme = (api: RecordsApi, s: string) => {
+    keep(mark, s);
+    return api.setPrefs({ scheme: s }).then((ok) => {
+      if (ok && stored(mark) === s) forget(mark);
+    });
+  };
+  useEffect(() => {
+    if (!records || sel.scheme) return;
+    let live = true;
+    void records.prefs().then((p) => {
+      if (!live || chose.current) return;
+      const at = schemeAtOpening(stored(mark), keptScheme(p));
+      if (!at.show) return;
+      keep(SCHEME_KEY, at.show);
+      setScheme(at.show);
+      if (at.send) void sendScheme(records, at.send);
+    });
+    return () => {
+      live = false;
+    };
+  }, [records]);
   // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
   const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -184,6 +221,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
     const next = flipScheme(theme['mode.scheme']);
     keep(SCHEME_KEY, next);
     setScheme(next);
+    chose.current = true;
+    if (records) void sendScheme(records, next); // with the person, where the server keeps it
   };
   const signOutNow = () => {
     deviceStore.remove(SELECTION_KEY);

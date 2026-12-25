@@ -25,7 +25,7 @@ import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
-import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
+import { cardsAt, hideOrder, keptLayout, layoutKey, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
 import { edited, filledBy, newEdit, optionText, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
@@ -260,6 +260,24 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   // or the first column; the reader's own pick on the view toggle wins. Derived, so a resize needs no remount.
   const [picked, setView] = useState<'table' | 'cards' | null>(kept?.view === 'table' || kept?.view === 'cards' ? kept.view : null);
   const view = picked ?? (cardsAt(p.collapse, p.collapse_at, ctx.doc.key.size_class) ? 'cards' : (p.default_view ?? 'table'));
+  // k-user-prefs: a list with a view switch keeps the person's choice with them (on every device), per page and list;
+  // the session's own pick (`remember`) wins, then theirs, then the list's default
+  const prefKey = p.view_toggle && ctx.api.kind === 'records' ? layoutKey(ctx.doc.route, node.id) : null;
+  useEffect(() => {
+    if (!prefKey || picked) return;
+    let live = true;
+    void api(ctx).prefs().then((prefs) => {
+      const v = keptLayout(prefs, prefKey);
+      if (live && v) setView((now) => now ?? v);
+    });
+    return () => {
+      live = false;
+    };
+  }, [prefKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickView = (v: 'table' | 'cards') => {
+    setView(v);
+    if (prefKey) void api(ctx).setPrefs({ [prefKey]: v });
+  };
   const size = p.page_size ?? 25;
   // G-PCC-PW5: a compact toolbar folds the filters behind one button that shows how many are set
   const compact = p.toolbar === 'compact';
@@ -421,7 +439,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
         {p.view_toggle && (
           <div role="group" aria-label={ctx.s('table.view', 'View')}>
             {(['table', 'cards'] as const).map((v) => (
-              <button key={v} type="button" className={compact ? 'btn icon-btn' : 'btn'} aria-pressed={view === v} aria-label={compact ? ctx.s(`table.view_${v}`, v) : undefined} onClick={() => setView(v)}>
+              <button key={v} type="button" className={compact ? 'btn icon-btn' : 'btn'} aria-pressed={view === v} aria-label={compact ? ctx.s(`table.view_${v}`, v) : undefined} onClick={() => pickView(v)}>
                 {compact ? <Icon name={v === 'table' ? 'menu' : 'layers'} /> : ctx.s(`table.view_${v}`, v)}
               </button>
             ))}
