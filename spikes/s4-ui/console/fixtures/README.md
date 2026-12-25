@@ -16,6 +16,7 @@ compiles them out (`vite.config.ts`). The endpoint each file stands in for is in
 | `support-grants.json` | `GET /v1/support-grants` | on main (`crates/server/src/platform/support.rs` `of_tenant`): `live`; one agency's grants, one open and one its admins ended early; the seeded server holds none, so the live test reads an empty list |
 | `settings-explain.json` | `GET /v1/settings/explain` | on main (`crates/server/src/settings_explain.rs`): `live` |
 | `settings-connections.json`, `settings-secrets.json` | `GET /v1/settings/connections`, `GET /v1/settings/secrets` | on main (`settings_connections.rs`, `settings_secrets.rs`): `live`; the kinds of `packs/core/connections.yaml`, a provider only where main declares one (`ai-simulator`); the registry's two `secret: true` keys, never a value |
+| `settings-deliveries.json` | `GET /v1/settings/connections/{kind}/deliveries` | on main (`crates/server/src/settings_connections.rs`): one per state the page words differently (sent, not sent after 3 tries with its reason, waiting); no recipient and no text, as the server answers |
 | (none: the draft lives in the tab) | `GET`/`PUT /v1/config/draft` | bo-config-drafts |
 
 `settings-explain.json`: the endpoint's own shape (`crates/server/src/settings_explain.rs`). One item per

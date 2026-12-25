@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { call, why } from '../draft';
 import type { Key, T } from '../i18n';
 import { FIXTURES, type Loaded } from '../source';
+import type { MessagesConfig } from './messages';
 import { refused, Resourced, SupportName } from './state';
 
 /** One kind of `GET /v1/settings/connections` (crates/server/src/settings_connections.rs, ADR 037). */
@@ -15,17 +16,34 @@ export type Connection = {
 /** One declared key of `GET /v1/settings/secrets` (settings_secrets.rs): whether it is set, never its value. */
 export type Secret = { name: string; label: string; set: boolean; version: number | null; set_by: string | null; set_at: string | null };
 export type Connections = { items: Connection[] };
+/** `GET /v1/settings/connections/{kind}/deliveries` (kernel connections/log.rs): the newest messages of a kind that sends
+ *  to people, never their recipient or text; `more`: older ones exist. */
+export type Delivery = {
+  id: string; entity: string; record_id: string; template: string; state: string; attempts: number;
+  reason: { code: string; params: Record<string, unknown> } | null; created_at: string | null; sent_at: string | null;
+};
+export type Deliveries = { items: Delivery[]; more: boolean };
+const SENT: Record<string, Key> = {
+  pending: 'connections.sent.pending', sending: 'connections.sent.sending', unknown: 'connections.sent.unknown', checking: 'connections.sent.checking',
+  sent: 'connections.sent.sent', refused: 'connections.sent.refused', dead: 'connections.sent.dead',
+};
+// the fixtures build reads its sample log; the product build asks the server
+const sample = FIXTURES ? import.meta.glob('../../fixtures/settings-deliveries.json', { import: 'default' }) : {};
 export type Secrets = { items: Secret[] };
 
 const STATE: Record<string, Key> = { off: 'connections.state.off', testing: 'connections.state.testing', on: 'connections.state.on', failing: 'connections.state.failing' };
 /** The refusals this page can meet, in words; any other shows its code. */
-const REFUSAL: Record<string, Key> = { 'connection.missing_setting': 'connections.refused.missing_setting', 'secrets.not_configured': 'connections.refused.not_configured', 'secrets.too_long': 'connections.refused.too_long' };
+const REFUSAL: Record<string, Key> = {
+  'connection.missing_setting': 'connections.refused.missing_setting', 'secrets.not_configured': 'connections.refused.not_configured', 'secrets.too_long': 'connections.refused.too_long',
+  'connection.no_test': 'connections.refused.no_test', 'connection.switched_off': 'connections.refused.switched_off', 'connection.changed': 'connections.refused.changed',
+};
 const said = (w: ReturnType<typeof why>, t: T) => (w.code && REFUSAL[w.code] ? t(REFUSAL[w.code]) : refused(w, t));
 
 /** The agency's connections and their keys: a provider per kind from those on offer; a key typed once, sent, never
  * shown again. The server decides who may change either, and the state each change leaves. */
-export function ConnectionsPage({ v, keys, t, locale, token, tenant, changed }: {
+export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, changed }: {
   v: Loaded<Connections>; keys: Loaded<Secrets>; t: T; locale: string; token?: string; tenant: string;
+  texts?: Loaded<MessagesConfig>; // the messages' names, for the log (their keys while it is not read)
   changed: () => void; // read both lists again
 }) {
   const [pick, setPick] = useState<Record<string, string>>({});
@@ -33,6 +51,8 @@ export function ConnectionsPage({ v, keys, t, locale, token, tenant, changed }: 
   const [busy, setBusy] = useState('');
   const [error, setError] = useState<{ at: string; text: string } | null>(null);
   const [local, setLocal] = useState<{ c: Record<string, Partial<Connection>>; k: Record<string, boolean> }>({ c: {}, k: {} }); // the fixtures build changes the shown rows only
+  const [tested, setTested] = useState<Record<string, string | null>>({}); // per kind: null passed, else the failure's code
+  const [log, setLog] = useState<{ kind: string; v: Loaded<Deliveries> } | null>(null);
   const gone = useRef(false); // remounted per agency (key={tenant}): an answer after this page is gone changes nothing
   useEffect(() => ((gone.current = false), () => void (gone.current = true)), []);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
@@ -40,6 +60,7 @@ export function ConnectionsPage({ v, keys, t, locale, token, tenant, changed }: 
     if (busy) return;
     setBusy(at);
     setError(null);
+    setTested({}); // a test answer stands only until the next change or test: never beside what it did not test
     try {
       if (FIXTURES) fixture();
       else if ((await go(), !gone.current)) changed();
@@ -53,6 +74,26 @@ export function ConnectionsPage({ v, keys, t, locale, token, tenant, changed }: 
   };
   const put = (c: Connection, body: { provider: string; settings: Record<string, unknown>; off?: boolean }, after: Partial<Connection>) =>
     send(c.kind, () => call('PUT', `/v1/settings/connections/${encodeURIComponent(c.kind)}`, token, tenant, body), () => setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: after } })));
+  const kindPath = (c: Connection, then: string) => `/v1/settings/connections/${encodeURIComponent(c.kind)}/${then}`;
+  const test = (c: Connection) => send(`${c.kind}`, async () => {
+    const r = (await call('POST', kindPath(c, 'test'), token, tenant, {})) as { failure: string | null };
+    if (!gone.current) setTested((x) => ({ ...x, [c.kind]: r.failure }));
+  }, () => (setTested((x) => ({ ...x, [c.kind]: null })), setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: { ...l.c[c.kind], state: 'on', last_failure: null } } }))));
+  const clear = (c: Connection) => send(c.kind, () => call('POST', kindPath(c, 'clear-failure'), token, tenant, {}),
+    () => setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: { ...l.c[c.kind], last_failure: null } } })));
+  const showLog = async (c: Connection) => {
+    setLog({ kind: c.kind, v: { state: 'loading' } });
+    let v: Loaded<Deliveries>;
+    try {
+      const file = Object.values(sample)[0];
+      v = { state: 'ok', data: (FIXTURES && file ? await file() : await call('GET', kindPath(c, 'deliveries'), token, tenant)) as Deliveries };
+    } catch (e) {
+      v = why(e);
+    }
+    if (!gone.current) setLog((l) => (l?.kind === c.kind ? { kind: c.kind, v } : l)); // only the kind still asked for
+  };
+  const name = (template: string) => (texts?.state === 'ok' && texts.data.templates.find((x) => x.key === template)?.label) || template;
+  const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
   const alert = (at: string) => error?.at === at && <p className="error" role="alert">{error.text}</p>;
   return (
     <Resourced v={v} t={t}>
@@ -78,6 +119,12 @@ export function ConnectionsPage({ v, keys, t, locale, token, tenant, changed }: 
                           {c.state === 'testing' && <p className="muted">{t(c.recipients ? 'connections.testing_recipients' : 'connections.testing_check')}</p>}
                           {c.last_failure && <SupportName name={c.last_failure} t={t} />}
                           {c.changed_at && <p className="muted">{t('connections.changed', { at: date.format(new Date(c.changed_at)) })}</p>}
+                          {c.kind in tested && (tested[c.kind] === null
+                            ? <p className="ok" role="status" data-tested="passed">{t('connections.test_passed')}</p>
+                            : <p className="error" role="status" data-tested="failed">{t('connections.test_failed')} <SupportName name={tested[c.kind]!} t={t} /></p>)}
+                          {c.provider && c.state !== 'off' && <button type="button" disabled={!!busy} onClick={() => test(c)}>{t('connections.test')}</button>}{' '}
+                          {c.last_failure && <button type="button" disabled={!!busy} onClick={() => clear(c)}>{t('connections.clear')}</button>}{' '}
+                          {c.recipients && c.provider && <button type="button" aria-expanded={log?.kind === c.kind} onClick={() => (log?.kind === c.kind ? setLog(null) : showLog(c))}>{t('connections.log_show')}</button>}
                         </td>
                         <td>
                           {c.providers.length === 0 ? (
@@ -108,6 +155,35 @@ export function ConnectionsPage({ v, keys, t, locale, token, tenant, changed }: 
               </table>
             </div>
           </section>
+          {log && (
+            <section className="card" data-section="deliveries" aria-label={t('connections.log_title', { kind: d.items.find((x) => x.kind === log.kind)?.label ?? log.kind })}>
+              <h2>{t('connections.log_title', { kind: d.items.find((x) => x.kind === log.kind)?.label ?? log.kind })}</h2>
+              <p className="muted">{t('connections.log_note')}</p>
+              <Resourced v={log.v} t={t}>
+                {(g) => g.items.length === 0 ? <p className="muted">{t(g.more ? 'connections.log_none_seen' : 'connections.log_none')}</p> : (
+                  <div className="table-box">
+                    <table>
+                      <thead><tr>{(['message', 'state', 'at'] as const).map((col) => <th key={col} scope="col">{t(`connections.log_col.${col}`)}</th>)}</tr></thead>
+                      <tbody>
+                        {g.items.map((m) => (
+                          <tr key={m.id} data-state={m.state}>
+                            <td>{name(m.template)}</td>
+                            <td>
+                              {SENT[m.state] ? t(SENT[m.state]) : m.state}
+                              {m.attempts > 1 && <span className="muted"> {t('connections.log_attempts', { n: m.attempts })}</span>}
+                              {m.reason && <SupportName name={m.reason.code} t={t} />}
+                            </td>
+                            <td>{t('activity.at', { at: when.format(new Date(m.sent_at ?? m.created_at ?? '')) })}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {g.more && <p className="muted">{t('connections.log_more', { n: g.items.length })}</p>}
+                  </div>
+                )}
+              </Resourced>
+            </section>
+          )}
           <section className="card" data-section="keys">
             <h2>{t('connections.keys')}</h2>
             <p className="muted">{t('connections.keys_note')}</p>

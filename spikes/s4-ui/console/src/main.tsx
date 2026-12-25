@@ -249,7 +249,8 @@ function AgencyConnections({ tenant }: { tenant: string }) {
   const changed = useCallback(() => setAgain((n) => n + 1), []);
   const v = useResource<Connections>('connections', token, tenant, locale, true, again);
   const keys = useResource<Secrets>('secrets', token, tenant, locale, true, again);
-  return <ConnectionsPage key={tenant} v={v} keys={keys} t={t} locale={locale} token={token} tenant={tenant} changed={changed} />;
+  const texts = useResource<MessagesConfig>('messages', token, tenant, locale);
+  return <ConnectionsPage key={tenant} v={v} keys={keys} texts={texts} t={t} locale={locale} token={token} tenant={tenant} changed={changed} />;
 }
 
 function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
