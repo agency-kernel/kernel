@@ -516,3 +516,61 @@ for (const name of ['web', 'native'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+// G-PCW-19: named ranges of a count (a read-model column): « Waiting » at 0, « Paired » at 1 or more, one pressed at a
+// time, each sent as the count's `range`.
+const PAIRS = { name: 'pairs', kind: 'count', type: 'int', label: 'Pairs' };
+const MATCHING = { field: 'pairs', kind: 'ranges', label: 'Matching', ranges: [{ label: 'Waiting', from: 0, to: 1 }, { label: 'Paired', from: 1 }] };
+
+for (const width of [375, 768, 1440]) {
+  test(`web: G-PCW-19 NAMED RANGES OF A COUNT SEND ITS RANGE, ONE AT A TIME at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = await setUp(page, withComputed([MATCHING]), computedMeta([PAIRS], { pairs: ['eq', 'range'] }));
+    const errors = await open(page, WEB);
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    await expect(panel).toBeVisible();
+    const sheet = (await page.locator('[data-sheet]').count()) > 0;
+    let area = panel;
+    if (sheet) {
+      await panel.getByRole('button', { name: /Find learners/ }).focus();
+      await page.keyboard.press('Enter');
+      area = page.getByRole('dialog', { name: 'Find learners' });
+    }
+    const matching = area.getByRole('group', { name: 'Matching' });
+    await expect(matching.getByRole('button')).toHaveText(['Waiting', 'Paired']);
+    // the keyboard presses a range: focus and Space
+    await matching.getByRole('button', { name: 'Waiting' }).focus();
+    await page.keyboard.press('Space');
+    await expect(matching.getByRole('button', { name: 'Waiting' })).toHaveAttribute('aria-pressed', 'true');
+    if (sheet) await area.locator('.fp-sheet-foot .primary').click();
+    await expect.poll(api.last).toEqual({ field: 'pairs', op: 'range', from: 0, to: 1 });
+    if (sheet) {
+      await panel.getByRole('button', { name: /Find learners/ }).click();
+      area = page.getByRole('dialog', { name: 'Find learners' });
+    }
+    const m2 = area.getByRole('group', { name: 'Matching' });
+    await m2.getByRole('button', { name: 'Paired' }).click();
+    await expect(m2.getByRole('button', { name: 'Waiting' }), 'one range at a time').toHaveAttribute('aria-pressed', 'false');
+    if (sheet) await area.locator('.fp-sheet-foot .primary').click();
+    await expect.poll(api.last).toEqual({ field: 'pairs', op: 'range', from: 1 });
+    if (!sheet) {
+      await m2.getByRole('button', { name: 'Paired' }).click();
+      await expect.poll(api.last, 'pressed again: none').toBe(null);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('native: G-PCW-19 NAMED RANGES OF A COUNT SEND ITS RANGE AND COUNT AS SET', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const api = await setUp(page, withComputed([MATCHING]), computedMeta([PAIRS], { pairs: ['eq', 'range'] }));
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const matching = panel.getByRole('group', { name: 'Matching' });
+  await matching.getByRole('button', { name: 'Paired' }).click();
+  await expect(matching.getByRole('button', { name: 'Paired' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('heading', { name: /1 set/ })).toBeVisible();
+  await expect.poll(api.last).toEqual({ field: 'pairs', op: 'range', from: 1 });
+  expect(errors).toEqual([]);
+});

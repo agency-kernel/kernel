@@ -324,6 +324,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (fl.op !== undefined && fl.kind !== 'text') out.push({ code: 'ui.filter.op_without_text', params: { node: where, field: name, kind: String(fl.kind) } });
         // a panel's `options` narrows its chips only (a family page lists the states it may show)
         if (fl.options !== undefined && fl.kind !== 'chips') out.push({ code: 'ui.filter.options_without_chips', params: { node: where, field: name, kind: String(fl.kind) } });
+        // G-PCW-19: named number ranges over a date would send numbers as days; a date is the one shape served
+        // `relative` (docs/filters.md), so the kernel's own operators tell it apart, a read-model column included
+        if (fl.kind === 'ranges' && ops.includes('relative')) out.push({ code: 'ui.filter.ranges_not_number', params: { node: where, field: name } });
         const panelOp = fl.kind === 'text' ? (fl.op ?? FILTER_PANEL_OP.text) : fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP] : undefined;
         for (const op of fl.ops ?? (panelOp ? [panelOp] : [])) {
           if (ops.includes(op)) continue;
