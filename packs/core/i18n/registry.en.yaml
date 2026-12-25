@@ -116,6 +116,7 @@ registry.help.identity.redeem_per_minute_address: "Invitation redeem attempts pe
 registry.help.identity.redeem_per_minute_subject: "Invitation redeem attempts per minute by one signed-in person. Guards invitation codes against guessing."
 registry.help.identity.self_signup: "Whether people signed in with the identity provider may ask to join this organisation on their own. Each request waits for a coordinator, who links it to a person of their scope."
 registry.help.identity.terms_version: "The version of the terms a person accepts when asking to join. Without one, nobody can ask to join on their own. A new version applies to new requests only."
+registry.help.identity.child_role: "The role the membership of a child added by their guardian gets: a role of the role order below every guardian role, or the pack does not load. Empty: guardians cannot add children themselves."
 registry.help.identity.terms_url: "The https address of the terms text, which the sign-up form links. With a terms version but no address, nobody can ask to join yet: no consent is taken to a text the person cannot read."
 registry.help.identity.token_leeway_seconds: "Clock difference allowed on a sign-in token's expiry. Larger values accept expired tokens for longer."
 registry.help.inbound.body_max_bytes: "The largest message an outside provider may send, in bytes. An organisation can only lower it."

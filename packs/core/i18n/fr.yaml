@@ -63,6 +63,7 @@ config.identity.redeem_limiter_keys_max: "Nombre maximal de personnes et d'adres
 config.identity.redeem_per_minute_address: "Essais d'utilisation d'invitation par minute depuis une adresse cliente"
 config.identity.self_signup: "Les personnes peuvent demander à rejoindre d'elles-mêmes (un coordinateur accepte chaque demande)"
 config.identity.terms_version: "Version des conditions qu'une personne accepte en demandant à rejoindre"
+config.identity.child_role: "Rôle donné à l'enfant ajouté par son responsable légal (vide : les responsables n'ajoutent pas d'enfant)"
 config.identity.code_attempts_max: "Essais faux permis sur un code d'inscription"
 config.identity.code_sends_per_hour: "Codes d'inscription envoyés à une même adresse par heure"
 config.identity.code_ttl_seconds: "Secondes pendant lesquelles un code d'inscription reste valable"

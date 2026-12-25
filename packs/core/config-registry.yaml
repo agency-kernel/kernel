@@ -854,6 +854,18 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.identity.terms_url
+
+  # A guardian adds their own child (f-guardian-child, kernel `identity::children`): the role the child's membership
+  # gets, a role of access.role_order below every guardian role (checked at load). Empty: guardians add no children.
+  # Pack only: the check runs while the kernel is built, and the kernel writes that membership past the record
+  # rules, so no platform value may change it on a running server (as support.role).
+  - key: identity.child_role
+    owner: kernel
+    type: text
+    default: ""
+    scopes: [pack]
+    consumers: [kernel]
+    label: config.identity.child_role
   - key: identity.jwks_max_bytes
     owner: server
     type: int

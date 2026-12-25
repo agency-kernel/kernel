@@ -63,6 +63,7 @@ config.identity.redeem_limiter_keys_max: "Most people and addresses the invitati
 config.identity.redeem_per_minute_address: "Invitation redeem attempts per minute from one client address"
 config.identity.self_signup: "People may ask to join on their own (a coordinator accepts each request)"
 config.identity.terms_version: "Version of the terms a person accepts when asking to join"
+config.identity.child_role: "Role a guardian's new child gets (empty: guardians add no children)"
 config.identity.code_attempts_max: "Wrong tries allowed on one sign-up code"
 config.identity.code_sends_per_hour: "Sign-up codes sent to one address per hour"
 config.identity.code_ttl_seconds: "Seconds a sign-up code stays valid"
