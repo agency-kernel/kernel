@@ -19,6 +19,7 @@ export type CallEvent =
   | { kind: 'heard' }
   | { kind: 'retest' }
   | { kind: 'join' }
+  | { kind: 'watch' }
   | { kind: 'hang_up' }
   | { kind: 'rejoin' };
 
@@ -45,6 +46,9 @@ export function step(s: CallState, e: CallEvent): CallState {
       return s.phase === 'ready' ? { ...START, round: s.round + 1 } : s;
     case 'join':
       return s.phase === 'ready' ? { ...s, phase: 'in_call' } : s;
+    // watching needs no devices (row k-call-guests): from the test, ready, or after watching
+    case 'watch':
+      return s.phase === 'in_call' ? s : { ...s, phase: 'in_call' };
     case 'hang_up':
       return s.phase === 'in_call' ? { ...s, phase: 'after' } : s;
     case 'rejoin':
@@ -96,6 +100,10 @@ export type LiveRoom = {
   screenShare: boolean;
   attempts: number;
   expiresAt?: number;
+  /** Staff watching the call (row k-call-guests): the token only subscribes, so the page turns on no camera or
+   * microphone and gives no controls; `shown`: the people in the call are told. */
+  watcher: boolean;
+  shown: boolean;
   /** The controls this person gets, the agency's background pictures (names) and the hands raised when they joined. */
   controls: readonly Control[];
   backgrounds: readonly string[];
@@ -148,7 +156,7 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
   if (!ok || !body || typeof body !== 'object') return null;
   const room = (body as Record<string, unknown>).room;
   if (!room || typeof room !== 'object') return null;
-  const { service, url, token, screen_share, reconnect, expires_at, controls, backgrounds, hands, hands_version } = room as Record<string, unknown>;
+  const { service, url, token, screen_share, reconnect, expires_at, controls, backgrounds, hands, hands_version, watcher, shown } = room as Record<string, unknown>;
   if (service !== 'livekit' || typeof url !== 'string' || typeof token !== 'string' || token === '') return null;
   let u: URL;
   try {
@@ -162,16 +170,39 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
   const n = (reconnect as Record<string, unknown> | null | undefined)?.attempts;
   const attempts = typeof n === 'number' && Number.isInteger(n) ? Math.max(0, Math.min(MAX_ATTEMPTS, n)) : 0;
   const end = typeof expires_at === 'string' ? Date.parse(expires_at) : NaN;
+  const watching = watcher === true;
   return {
     url: `${u.protocol}//${u.host}`,
     token,
-    screenShare: screen_share === true,
+    // a watcher shares nothing and has no controls, whatever else the answer says
+    screenShare: !watching && screen_share === true,
+    watcher: watching,
+    shown: watching && shown !== false,
     attempts,
     ...(Number.isFinite(end) ? { expiresAt: end } : {}),
-    controls: strings(controls, isControl),
+    controls: watching ? [] : strings(controls, isControl),
     backgrounds: strings(backgrounds),
     hands: handList(hands_version, hands) ?? { hands: [], version: 0 },
   };
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** What the watch route answered (row k-call-guests): a room to watch (only a watcher's: `room.watcher` true), the
+ * time watching opens (`opens_at`, ms since the epoch: before the join window), or null (refused, or nothing usable). */
+export type WatchAnswer = { live: LiveRoom } | { opensAt: number } | null;
+
+export function watchAnswer(ok: boolean, body: unknown, hosts: readonly string[]): WatchAnswer {
+  if (!ok || !body || typeof body !== 'object') return null;
+  const live = liveRoom(ok, body, hosts);
+  if (live) return live.watcher ? { live } : null;
+  const at = (body as Record<string, unknown>).opens_at;
+  const t = typeof at === 'string' ? Date.parse(at) : NaN;
+  return Number.isFinite(t) ? { opensAt: t } : null;
+}
+
+/** Staff watching, by the participant attribute their token carries (`role: watcher`, set by the server). */
+export function isWatcher(p: unknown): boolean {
+  const a = p && typeof p === 'object' ? (p as { attributes?: unknown }).attributes : undefined;
+  return !!a && typeof a === 'object' && (a as Record<string, unknown>).role === 'watcher';
+}

@@ -27,8 +27,10 @@ test.use({
   },
 });
 
-async function setUp(page: Page, join: { status: number; body: unknown | ((id: string) => unknown) }) {
+async function setUp(page: Page, join: { status: number; body: unknown | ((id: string) => unknown) }, opts: { watch?: boolean } = {}) {
   const files: any = addCallPage(structuredClone(loadTenant(TENANT)));
+  // a call page without the watch route (row k-call-guests): a refusal is only "not available"
+  if (opts.watch === false) delete files.pages[CALL_PAGE_ID].layout.children[0].props.watch;
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
   const client = core.clients.find((c) => c.id === 'web-1')!;
@@ -160,11 +162,14 @@ for (const join of [
   { status: 200, body: { join_url: 'http://video.example.test/room' } },
 ])
   test(`no join button without an allowed link: ${JSON.stringify(join.body)}`, async ({ page }) => {
-    await setUp(page, join);
+    // a refusal on a page with the watch route offers watching (video-call-watch.spec.ts); an answer this page may not
+    // use is no refusal: the person is in the call, and watching is not offered
+    await setUp(page, join, { watch: join.status !== 404 });
     await open(page);
     const r = region(page);
     await expect(r.getByText('The call is not available to you right now.')).toBeVisible();
     await expect(r.getByRole('button', { name: 'Join the call' })).toHaveCount(0);
+    await expect(r.locator('[data-call-watch]'), 'WATCHING OFFERED FOR A JOIN ANSWER THE PAGE MAY NOT USE').toHaveCount(0);
   });
 
 test('a LiveKit room is joined in the page, at the server the join route named, with the token it gave', async ({ page }) => {
@@ -223,6 +228,7 @@ for (const room of [
     await open(page);
     const r = region(page);
     await expect(r.getByText('The call is not available to you right now.')).toBeVisible();
+    await expect(r.locator('[data-call-watch]'), 'WATCHING OFFERED FOR A JOIN ANSWER THE PAGE MAY NOT USE').toHaveCount(0);
     await expect(r.getByRole('button', { name: 'Join the call' })).toHaveCount(0);
   });
 

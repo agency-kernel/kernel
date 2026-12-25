@@ -171,3 +171,8 @@ occurrences.hand:
   path: /v1/occurrences/{id}/hand
   input:
     - { name: party_id, type: ref }
+# Row k-call-guests: watching a session's call, for staff in scope holding a role of `video.watch.roles` (anyone else:
+# not found). Each answer with a room records the watch, so the call page asks it only when the person chooses to.
+occurrences.watch:
+  method: GET
+  path: /v1/occurrences/{id}/watch

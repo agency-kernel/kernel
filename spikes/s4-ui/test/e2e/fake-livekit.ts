@@ -3,8 +3,8 @@
 // (`createLocalAudioTrack`, `createLocalVideoTrack`, their `restartTrack`, `setDeviceId`, `mute`, processors), loaded
 // from the real chunk (the same URL with `?real`, which the test lets through), on the browser's own fake devices
 // (Chromium's). Test hooks on `window.__lk` bring other people in, mute them, send the server's messages, cut the
-// line, read what the own tracks are and what the camera sends, and make a device fail. Only what the call page
-// uses is here.
+// line, read what the own tracks are and what the camera sends, and make a device fail. A person brought in may carry
+// attributes (a watcher's `role: watcher`, row k-call-guests) and leave again. Only what the call page uses is here.
 export const FAKE_LIVEKIT = String.raw`
 const real = await import(new URL(import.meta.url).pathname + '?real');
 const lk = (window.__lk ??= { calls: [], rooms: [], failing: new Set() });
@@ -66,10 +66,15 @@ export class Room extends Emitter {
   }
 }
 const room = () => lk.rooms[lk.rooms.length - 1];
-lk.join = (id, muted = false) => {
-  const p = { identity: id, isMicrophoneEnabled: !muted };
+lk.join = (id, muted = false, attributes = {}) => {
+  const p = { identity: id, isMicrophoneEnabled: !muted, attributes };
   room().remoteParticipants.set(id, p);
   room().emit(RoomEvent.ParticipantConnected, p);
+};
+lk.leave = (id) => {
+  const p = room().remoteParticipants.get(id);
+  room().remoteParticipants.delete(id);
+  room().emit(RoomEvent.ParticipantDisconnected, p);
 };
 lk.mute = (id, m) => {
   const p = room().remoteParticipants.get(id);
