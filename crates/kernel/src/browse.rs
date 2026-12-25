@@ -543,6 +543,7 @@ impl Kernel {
                 ids,
                 from,
                 until,
+                over: c.over.clone(),
             });
         }
         Ok(out)

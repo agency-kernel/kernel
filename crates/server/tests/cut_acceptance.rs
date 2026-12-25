@@ -178,7 +178,7 @@ async fn t12_golden_run_then_replaying_every_event_sends_nothing_new() {
     // The family is told of the move, not of the cancel: the seed's cancel is a staff one (`coord_north`), and the
     // family hears of a provider's cancel only (F18, `event_actor.rs` asserts the provider case sends it).
     want.push(msg(MOVED, a.id("parent_1"), "sms"));
-    // The seed's three one-off sessions are each announced to the child, the family and the tutor; its series is not.
+    // The seed's three one-off sessions are each announced to the child, the family and the tutor; its series once.
     for people in [
         ["child_1", "parent_1", "tutor_b"],
         ["child_2", "parent_1", "tutor_b"],
@@ -186,6 +186,10 @@ async fn t12_golden_run_then_replaying_every_event_sends_nothing_new() {
     ] {
         want.extend(people.map(|p| msg("message.occurrence.scheduled", a.id(p), "in_app")));
     }
+    want.extend(
+        ["child_1", "parent_1", "tutor_a"]
+            .map(|p| msg("message.series.planned", a.id(p), "in_app")),
+    );
     want.sort();
     let first = w.sent(a).await;
     assert_eq!(first, want, "golden first run");

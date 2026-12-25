@@ -618,6 +618,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, a.here, s.provider, s.beneficiary
     ))
     .await;
+    let series = super::session_messages::series(&w, &a, &s, "2026-12-08T15:00:00Z", None).await;
     // A manager who manages no unit, the narrowest staff seat the digest goes to.
     let (manager, seat) = (Uuid::new_v4(), Uuid::now_v7());
     w.db.exec(&format!(
@@ -638,6 +639,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("occurrence", "") if auto.id.starts_with("session_") => {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
+                ("series", "") => (series, vec![s.beneficiary, guardian, s.provider]),
                 ("engagement", "") => (pair, vec![s.beneficiary, guardian, s.provider]),
                 ("occurrence", "beneficiary_id") => (s.id, vec![s.beneficiary]),
                 ("occurrence", "provider_id") => (s.id, vec![s.provider]),

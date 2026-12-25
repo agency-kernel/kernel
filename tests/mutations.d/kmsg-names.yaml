@@ -99,6 +99,24 @@ mutations:
     fails_with: "who hears of a new pair"
     needs: [db]
 
+  - id: kmsg-series-split
+    rule: kmsg-series-1
+    file: packs/tutoring/automations.yaml
+    search: "record.split_from == null && record.starts_at"
+    replace: "record.starts_at"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "who hears of a series and its split"
+    needs: [db]
+
+  - id: kmsg-series-own-only
+    rule: kmsg-series-2
+    file: packs/tutoring/access/policies.d/session-messages.cedar
+    search: "when { resource.tenant == principal.tenant && resource.beneficiary == principal };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "a pupil's view of a series"
+    needs: [db]
+
   - id: kmsg-pair-not-old
     rule: kmsg-pair-2
     file: packs/tutoring/automations.yaml
@@ -106,4 +124,76 @@ mutations:
     replace: "record.status == 'active'"
     run: cargo test -p kernel --all-features --lib tests::session_messages::a_new_pair_learns_who_it_is
     fails_with: "who hears of a new pair from 2023-09-01"
+    needs: [db]
+
+  - id: kmsg-series-not-old
+    rule: kmsg-series-3
+    file: packs/tutoring/automations.yaml
+    search: "record.starts_at > now - duration('168h') && record.horizon_end > now"
+    replace: "record.horizon_end > now"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "a series that began long ago is announced"
+    needs: [db]
+
+  - id: kmsg-series-not-over
+    rule: kmsg-series-3
+    file: packs/tutoring/automations.yaml
+    search: "now - duration('168h') && record.horizon_end > now"
+    replace: "now - duration('168h')"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "a series already over is announced"
+    needs: [db]
+
+  - id: kmsg-series-not-ended
+    rule: kmsg-series-3
+    file: packs/tutoring/automations.yaml
+    search: "record.status == 'active' && record.split_from == null"
+    replace: "record.split_from == null"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "a series ended since is announced"
+    needs: [db]
+
+  - id: kmsg-series-view-only
+    rule: kmsg-series-4
+    file: packs/tutoring/access/policies.d/session-messages.cedar
+    search: "permit (principal in Role::\"system_reminders\", action == Action::\"view\", resource is Series)"
+    replace: "permit (principal in Role::\"system_reminders\", action, resource is Series)"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "the reminders' create of a series"
+    needs: [db]
+
+  - id: kmsg-series-name-limit
+    rule: kmsg-series-5
+    file: packs/tutoring/blueprints/series.yaml
+    search: "until: { field: horizon_end, key: names.provider_past_days }, over: { last_day: until_on, zone: time_zone, state: ended } }]"
+    replace: "setting: null }]"
+    run: cargo test -p kernel --all-features --lib tests::shown_names::a_series_that_is_over_keeps_no_name
+    fails_with: "a series past its period"
+    needs: [db]
+
+  - id: kmsg-series-name-last-day
+    rule: kmsg-series-5
+    file: crates/kernel/src/query.rs
+    search: "({day} IS NULL OR ("
+    replace: "(TRUE OR ("
+    run: cargo test -p kernel --all-features --lib tests::shown_names::a_series_that_is_over_keeps_no_name
+    fails_with: "a series past its last day"
+    needs: [db]
+
+  - id: kmsg-series-name-zone
+    rule: kmsg-series-5
+    file: crates/kernel/src/query.rs
+    search: "AT TIME ZONE {zone}) > {at})\""
+    replace: "AT TIME ZONE 'Europe/Paris') > {at} AND {zone} <> '')\""
+    run: cargo test -p kernel --all-features --lib tests::shown_names::a_series_that_is_over_keeps_no_name
+    fails_with: "a series past midnight in its zone"
+    needs: [db]
+
+  - id: kmsg-series-name-ended
+    rule: kmsg-series-5
+    file: crates/kernel/src/query.rs
+    search: "\"{} <> {state}\""
+    replace: "\"({} <> {state} OR TRUE)\""
+    run: cargo test -p kernel --all-features --lib tests::shown_names::a_series_that_is_over_keeps_no_name
+    fails_with: "a series ended by hand"
     needs: [db]

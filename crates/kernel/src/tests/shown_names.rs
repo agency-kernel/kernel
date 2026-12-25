@@ -120,6 +120,28 @@ async fn a_record_names_its_people_to_each_other_and_to_nobody_else() {
         }
     }
 
+    // The series the session could come from: the same names for the same people; its site's coordinator as before.
+    let series = super::session_messages::series(&w, &a, &s, "2026-12-08T15:00:00Z", None).await;
+    let pupil_only = Some(["-", "Bob Doe"]);
+    for (who, whose, want) in [
+        (s.beneficiary, "the pupil", both),
+        (guardian, "their guardian", both),
+        (s.provider, "the tutor", pupil_only),
+        (
+            coordinator,
+            "a coordinator of the pupil's school only",
+            pupil_only,
+        ),
+        (substitute, "a substitute", None),
+        (referent, "the pair's referent", None),
+        (other_pupil, "another pupil", None),
+        (other_guardian, "another family", None),
+    ] {
+        let got = names(&w, &a, who, "series", series).await;
+        let want = want.map(|n| n.map(String::from));
+        assert_eq!(got, want, "{whose} on a series");
+    }
+
     // The name is all they gain: the person's own record stays closed, by id and in the list.
     for (who, record) in [
         (s.beneficiary, tutor_record),
@@ -352,6 +374,54 @@ async fn an_agency_s_settings_decide_who_reads_a_name() {
     ] {
         let r = w.k.set_tenant_setting(&ctx, key, v.clone()).await;
         assert!(r.is_err(), "{key} takes {v}");
+    }
+    w.db.drop_db().await;
+}
+
+/// The limit on past names counts from a series' real end: its last local day or its period's end, whichever is first,
+/// and an ended series is over whatever its dates say. It is noon in UTC on 1 December.
+#[tokio::test]
+async fn a_series_that_is_over_keeps_no_name() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    w.db.bootstrap_member(a.id, ActorId(s.provider), a.here, "tutor", &[])
+        .await;
+    person(&w, &a, a.here, s.beneficiary, "learner", "Bob").await;
+    let id = super::session_messages::series(&w, &a, &s, "2026-11-10T15:00:00Z", None).await;
+    let year = "horizon_end = '2027-06-30T00:00Z', time_zone = 'Europe/Paris', status = 'active'";
+    for (what, with, days, sees) in [
+        ("under way", "until_on = NULL", 0, true),
+        (
+            "past its period",
+            "horizon_end = '2026-12-01T11:00Z'",
+            0,
+            false,
+        ),
+        ("past its last day", "until_on = '2026-11-30'", 0, false),
+        ("a day after its last", "until_on = '2026-11-30'", 1, true),
+        ("on its last day", "until_on = '2026-12-01'", 0, true),
+        (
+            "past midnight in its zone",
+            "until_on = '2026-12-01', time_zone = 'Pacific/Auckland'",
+            0,
+            false,
+        ),
+        ("ended by hand", "status = 'ended'", 30, false),
+        ("ended, with no limit", "status = 'ended'", -1, true),
+    ] {
+        let sets = |q: &str| format!("UPDATE series SET {q} WHERE id = '{id}'");
+        w.db.exec(&sets(&format!("until_on = NULL, {year}"))).await;
+        w.db.exec(&sets(with)).await;
+        let ctx = RequestCtx::user(a.id, a.admin);
+        w.k.set_tenant_setting(&ctx, "names.provider_past_days", days.into())
+            .await
+            .unwrap();
+        let got = names(&w, &a, s.provider, "series", id).await;
+        let want = if sees { "Bob Doe" } else { "-" };
+        assert_eq!(got, Some(["-", want].map(String::from)), "a series {what}");
     }
     w.db.drop_db().await;
 }
