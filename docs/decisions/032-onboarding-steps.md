@@ -48,10 +48,16 @@ of the pack.
 - **Who.** Every read and write is the caller's own: Cedar decides who sees and edits the subject; the module adds
   the step's `by` (the subject is the caller's own person record, through its actor; staff is anyone else the
   kernel lets edit it) and the lock order. Personal acceptances are never done by staff.
-  A field the person sets themself through the module-only command alone (their acceptance) is named in
-  `access.self_update.module_fields`. At load it is in a module-only command's fields, in no ordinary command's
-  and in no create, update, edge or plain self-edit list, under `self_update`'s other limits, so no generic write
-  takes it.
+  A person's own acceptance runs the command as them, and they may not `edit` their own record. The blueprint
+  names the field in `access.self_update.module_fields`. A module-only command that sets only the row's own
+  person's self-edit fields, the person acting as themself, then runs under the self edit's grant
+  (`update_residual`, as a plain self edit), judged on the fields the call sets: the acceptance alone. A staff
+  date in the same call, a guardian for their child or as themself, someone acting for the person, and any
+  command that is not module-only still need `edit`. At load a module field is in a module-only command's fields,
+  in no ordinary command's and in no create, update or edge list, under `self_update`'s other limits. So no generic create, update,
+  command route, bulk command, import or replayed command takes it, from the person either. Refused: putting the
+  date on the generic update with an edge list (any self edit could then set it out of order), and a module write
+  as the system (the caller's Cedar would no longer decide).
 
 ## Alternatives considered
 
@@ -74,4 +80,4 @@ In two parts. Part 1 (journeys loaded and checked, the dossier read): `onboardin
 `tests/mutations.d/kmod-onboarding.yaml`. Part 2 (doing a step, the `by` rules and locks on writes):
 `crates/server/tests/onboarding.rs`: a step done out of order is refused; an acceptance by staff is refused; a person
 the caller cannot see answers like an unknown one; the dossier status follows the precedence. Each protection has a
-mutation (`tests/mutations.d/kmod-onboarding.yaml`). Load checks in `manifest::onboarding`; the module fields: `a_self_update_module_field_is_a_module_only_commands_alone`, mutations in `tests/mutations.d/kmod-self-step.yaml`.
+mutation (`tests/mutations.d/kmod-onboarding.yaml`). Load checks in `manifest::onboarding`; the module fields: `a_self_update_module_field_is_a_module_only_commands_alone`, and the person's own acceptance: `the_step_command_takes_the_persons_own_acceptance_alone` (`crates/server/tests/people.rs`), mutations in `tests/mutations.d/kmod-self-step.yaml`.

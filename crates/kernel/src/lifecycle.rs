@@ -606,6 +606,13 @@ impl Kernel {
         crate::identity::ends_at_unchanged(t, &cur, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
+        // A module-only command that sets only the row's own person's fields (its `self_update` and `module_fields`,
+        // as this call sets them, `set` included) runs under the self edit's grant too (ADR 032); any other, `edit`.
+        let edit = if cmd.module_only {
+            self.update_residual(s, ctx, t, &fields, edit, true)?
+        } else {
+            edit
+        };
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self
             .apply(s, ctx, t, &cur, &fields, &Record::new(), &edit)

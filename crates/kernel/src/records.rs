@@ -717,7 +717,7 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
-        let edit = self.update_residual(s, ctx, t, &sent, edit)?;
+        let edit = self.update_residual(s, ctx, t, &sent, edit, false)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         self.check_set_by(s, ctx, t, Some(&cur), &fields_all)
             .await?;
