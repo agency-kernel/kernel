@@ -112,8 +112,8 @@ mutations:
   - id: report-section-form-internal
     rule: kd3-7
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]"
-    replace: "coordinator_observation, feeling_id, activity_ids]"
+    search: "coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]"
+    replace: "coordinator_observation, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels]"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "the parent reads none of the in-person form"
     needs: [db]

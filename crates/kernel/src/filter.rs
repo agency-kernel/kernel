@@ -1196,7 +1196,7 @@ impl Compiled<'_> {
                     .iter()
                     .find(|c| c.name == name)
                     .ok_or_else(|| KernelError::Config(format!("lookup {name} not read")))?;
-                crate::query::lookup_expr(c, self.outer, b)?
+                crate::query::lookup_expr(c, self.outer, &[], b)?
             }
         };
         let col = col.as_str();

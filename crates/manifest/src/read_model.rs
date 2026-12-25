@@ -276,6 +276,16 @@ pub struct ListLabelsDecl {
     pub label: String,
 }
 
+impl ReadModel {
+    /// The reference or ref list whose names the column `name` shows (a label or a list label).
+    pub(crate) fn named(&self, name: &str) -> Option<&str> {
+        (self.labels.iter().map(|l| (&l.name, &l.of)))
+            .chain(self.list_labels.iter().map(|l| (&l.name, &l.of)))
+            .find(|(n, _)| *n == name)
+            .map(|(_, of)| of.as_str())
+    }
+}
+
 impl Blueprint {
     /// Names of the declared read-model columns (labels, computed, counts, lookups, list labels), in declaration
     /// order.

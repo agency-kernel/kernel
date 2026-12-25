@@ -1263,6 +1263,8 @@ CREATE TABLE IF NOT EXISTS report_sections (
   occurrence_title text,
   occurrence_starts_at timestamptz,
   occurrence_status text,
+  feeling_label text,
+  feeling_code text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT report_sections_status_values CHECK (status IN ('draft', 'submitted', 'validated')),

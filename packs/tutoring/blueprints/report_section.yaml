@@ -53,7 +53,7 @@ fields:
   - { name: subject_3_id, type: uuid, nullable: true, label: field.report_section.subject_3, ref: ref_item }
   - { name: feeling, type: text, nullable: true, label: field.report_section.feeling, rules: { options: [very_good, good, mixed, difficult] } }
   # ... or how it felt from the agency's own list; the hand-in takes either.
-  - { name: feeling_id, type: uuid, nullable: true, label: field.report_section.feeling_id, ref: option_value, ref_where: { list_code: session_feeling }, source: { live: [active], search: { labels: labels } } }
+  - { name: feeling_id, type: uuid, nullable: true, label: field.report_section.feeling_id, ref: option_value, ref_where: { list_code: session_feeling }, source: { live: [active], code: feeling_code, search: { labels: labels } } }
   - { name: comment, type: text, nullable: true, label: field.report_section.comment, rules: { max_len: 2000 } }
   # The session's kind, copied when the section is opened (a session's kind never changes): summaries list event
   # reports apart (G61).
@@ -207,6 +207,12 @@ read_model:
     - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.report_section.occurrence_starts_at }
     # ... and its state: the daily staff report does not wait for a section of a cancelled session.
     - { name: occurrence_status, of: occurrence_id, field: status, type: text, label: field.report.occurrence_status }
+    # ... and the agency's own word for how it felt, with its code, which a condition reads. Internal like the choice.
+    - { name: feeling_label, of: feeling_id, label: field.report_section.feeling_label }
+    - { name: feeling_code, of: feeling_id, field: code, type: text, label: field.report_section.feeling_code }
+  # What was done, in the agency's own words (activity_ids). Internal like the list.
+  list_labels:
+    - { name: activity_labels, of: activity_ids, label: field.report_section.activity_labels }
   counts:
     - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
     # ... and those not scored yet: scoring completeness (D13).
@@ -224,4 +230,4 @@ access:
   # in-person form's subjects, feeling and comment, and the session's kind and mode, G58/G61/G67). A
   # family reading their child's validated section sees only what is written for them: the advice and messages to
   # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
-  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]
+  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]

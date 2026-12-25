@@ -27,17 +27,17 @@ mutations:
   - id: list-labels-ref-list-only
     rule: kgppl-ll-1
     file: crates/manifest/src/validate.rs
-    search: "                .and_then(|fd| fd.ref_list())\n                .filter(|_| !internal)\n"
-    replace: "                .and_then(|fd| fd.ref_to.as_deref())\n                .filter(|_| !internal)\n"
+    search: "b.field(&k.of).and_then(|fd| fd.ref_list()) else {"
+    replace: "b.field(&k.of).and_then(|fd| fd.ref_to.as_deref()) else {"
     run: cargo test -p manifest --lib tests::list_labels_name_a_visible_ref_list
     fails_with: "list labels case of: site_id"
 
-  # `of` is never internal: its names would show what the list holds to a reader who may not see it.
+  # The names of an internal list are internal: they would show what it holds to a reader who may not see it.
   - id: list-labels-not-internal
     rule: kgppl-ll-1
     file: crates/manifest/src/validate.rs
-    search: "                .and_then(|fd| fd.ref_list())\n                .filter(|_| !internal)\n"
-    replace: "                .and_then(|fd| fd.ref_list())\n"
+    search: "            if internal(&k.of) && !internal(&k.name) {"
+    replace: "            if false {"
     run: cargo test -p manifest --lib tests::list_labels_name_a_visible_ref_list
     fails_with: "list labels case internal: \\[subject_ids"
 
