@@ -307,6 +307,35 @@ test('a sentence holds only a control that shows the value; a feature set or a y
   }
 });
 
+test('a yes-or-no setting is set on its card with a checkbox, and reads Yes or No; a feature set stays on its own page', async ({ page }) => {
+  const one = (key: string, type: string, value: unknown) => ({
+    ...LIVE_ITEM, key, type, label: `Label of ${key}`, level: 'simple', sentence: null, effect: null, words: null, min: null, max: null,
+    value, default: value, levels: { platform: value, pack: null, targeted: [], tenant: null },
+  });
+  await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: { version: 3, items: [one('identity.self_signup', 'bool', false), one('modules.enabled', 'module_set', ['sessions'])] } }));
+  await open(page, LIVE, SETTINGS, 1280);
+  const box = card(page, 'identity.self_signup').getByRole('checkbox', { name: 'Label of identity.self_signup' });
+  await expect(box).not.toBeChecked();
+  await expect(card(page, 'identity.self_signup')).not.toContainText('Changed on Modules');
+  await expect(card(page, 'identity.self_signup').locator('.yes-no')).toHaveText('No');
+  // the value chain says it in words, never "false"
+  await expect(card(page, 'identity.self_signup').locator('.chain')).toContainText('No');
+  await expect(card(page, 'identity.self_signup').locator('.chain')).not.toContainText('false');
+  // a feature set is still changed on Modules & automations
+  await expect(card(page, 'modules.enabled')).toContainText('Changed on Modules & automations');
+  await expect(card(page, 'modules.enabled').getByRole('checkbox')).toHaveCount(0);
+  // where changes can be kept (the fixtures build), ticking it is a change of the draft
+  await page.unrouteAll();
+  await page.route('**/assets/settings-explain-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify({ version: 3, items: [{ ...one('identity.self_signup', 'bool', false), can_edit: true }] })};` }));
+  await page.goto('about:blank');
+  await open(page, FIXTURES, SETTINGS, 1280);
+  await box.check();
+  await expect(card(page, 'identity.self_signup').locator('.yes-no')).toHaveText('Yes');
+  await expect(card(page, 'identity.self_signup').locator('.chain')).toContainText('Yes');
+  await box.uncheck();
+  await expect(card(page, 'identity.self_signup').locator('.yes-no')).toHaveText('No');
+});
+
 test('read only: a change waiting on a key the role cannot change has no Undo', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('console.draft.00000000-0000-4000-8000-00000000a001', JSON.stringify({ 'bulk.max_items': 5 })));
   await open(page, FIXTURES, SETTINGS, 1280);
