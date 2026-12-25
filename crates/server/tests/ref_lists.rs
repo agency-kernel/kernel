@@ -570,6 +570,27 @@ async fn an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one() {
         w.listed(&m, "Dee", "peer_labels").await,
         peer(bo_id, json!("Pia Bo"))
     );
+    // The export writes the names alone, and only those the reader sees (G-PCW-38).
+    let export = async |tok: &str| {
+        let req = Request::builder()
+            .uri("/v1/records/individual/export.csv?fields=last_name,peer_labels&sort=last_name")
+            .header("authorization", format!("Bearer {tok}"))
+            .body(Body::empty())
+            .unwrap();
+        let res = app(w.s.clone()).oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        String::from_utf8_lossy(&bytes).to_string()
+    };
+    let csv = export(&m).await;
+    assert!(
+        csv.contains(r#""Dee","Pia Bo""#),
+        "the names of a list: {csv}"
+    );
+    let csv = export(&c).await;
+    assert!(
+        csv.contains(r#""Dee","""#) && csv.contains(r#""Cy","Pia Ana""#),
+        "a hidden peer is an empty cell: {csv}"
+    );
     let hidden = w.listed(&c, "Dee", "peer_labels").await;
     assert_eq!(hidden, peer(bo_id, J::Null), "hidden peer named");
     assert_eq!(

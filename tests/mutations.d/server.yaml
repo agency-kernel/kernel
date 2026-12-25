@@ -218,8 +218,8 @@ mutations:
   - id: export-value-labels
     rule: rl-1
     file: crates/server/src/records.rs
-    search: "                            .iter()\n                            .chain(&f.rules.value_labels)\n                            .any(|o| o == x) =>"
-    replace: "                            .iter()\n                            .any(|o| o == x) =>"
+    search: "let mut known = f.rules.options.iter().chain(&f.rules.value_labels);"
+    replace: "let mut known = f.rules.options.iter();"
     run: cargo test -p server --all-features --test memberships_edge the_membership_export_names_each_role
     fails_with: "the export writes a role code, not its name"
     needs: [db]

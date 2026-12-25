@@ -259,16 +259,20 @@ impl Blueprint {
     /// Names of the declared read-model columns (labels, computed, counts, lookups, list labels), in declaration
     /// order.
     pub fn read_columns(&self) -> impl Iterator<Item = &str> {
+        self.read_labels().map(|(name, _)| name)
+    }
+    /// The declared read-model columns, each with its label's key.
+    pub fn read_labels(&self) -> impl Iterator<Item = (&str, &str)> {
         let r = &self.read_model;
-        r.labels
-            .iter()
-            .map(|l| l.name.as_str())
-            .chain(r.computed.iter().map(|c| c.name.as_str()))
-            .chain(r.counts.iter().map(|c| c.name.as_str()))
-            .chain(r.lookups.iter().map(|c| c.name.as_str()))
-            .chain(r.list_labels.iter().map(|c| c.name.as_str()))
-            .chain(r.ratios.iter().map(|c| c.name.as_str()))
-            .chain(r.ages.iter().map(|c| c.name.as_str()))
+        let of = |(name, label)| (String::as_str(name), String::as_str(label));
+        (r.labels.iter().map(|c| (&c.name, &c.label)))
+            .chain(r.computed.iter().map(|c| (&c.name, &c.label)))
+            .chain(r.counts.iter().map(|c| (&c.name, &c.label)))
+            .chain(r.lookups.iter().map(|c| (&c.name, &c.label)))
+            .chain(r.list_labels.iter().map(|c| (&c.name, &c.label)))
+            .chain(r.ratios.iter().map(|c| (&c.name, &c.label)))
+            .chain(r.ages.iter().map(|c| (&c.name, &c.label)))
+            .map(of)
     }
     /// Whether `name` is a read-model column that sorts and filters as a count: a count, a ratio or an age.
     pub fn is_count_like(&self, name: &str) -> bool {

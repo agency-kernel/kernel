@@ -1336,6 +1336,154 @@ async fn labels_follow_the_readers_view() {
     assert_eq!(l["items"][0]["id"], json!(x), "{l}");
 }
 
+/// G-PCW-38: an export takes the computed columns the list shows (labels, a computed name), headed in the reader's
+/// language, and holds for each what that reader reads in the list: a group of a site they do not see is an empty
+/// cell, a learner of that site no row.
+#[tokio::test]
+async fn the_export_holds_what_the_reader_s_list_shows() {
+    let Some(w) = world().await else { return };
+    let (m, c) = (w.manager.clone(), w.coord_a.clone());
+    let south = w.cohort(&m, w.site_b, "South group").await;
+    let north = w.cohort(&m, w.site_a, "North group").await;
+    for (site, last, g) in [
+        (w.site_a, "Ash", &south),
+        (w.site_a, "Birch", &north),
+        (w.site_b, "Cedar", &south),
+        (w.site_b, "Dune", &north),
+    ] {
+        let l = w.learner(&m, site, "Kim", last, "high").await;
+        let path = format!(
+            "/v1/records/learner/{}/assign_group",
+            l["id"].as_str().unwrap()
+        );
+        let (st, r, _) = w
+            .call("POST", &path, &m, Some(json!({ "group_id": g })))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{r}");
+    }
+    let path =
+        "/v1/records/learner/export.csv?fields=full_name,site_label,group_label,level&locale=fr";
+    let (st, _, csv) = w.raw(path, &m).await;
+    assert_eq!(st, StatusCode::OK, "A LIST COLUMN IS NOT EXPORTED: {csv}");
+    assert_eq!(
+        csv.lines().next(),
+        Some(r#""Nom","Site","Groupe","Niveau""#),
+        "THE HEADERS ARE NOT IN THE READER'S LANGUAGE"
+    );
+    let rows = |csv: &str| csv.lines().skip(1).map(str::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        rows(&csv),
+        [
+            r#""Kim Ash","North site","South group","Lycée""#,
+            r#""Kim Birch","North site","North group","Lycée""#,
+            r#""Kim Cedar","South site","South group","Lycée""#,
+            r#""Kim Dune","South site","North group","Lycée""#,
+        ]
+    );
+    let (st, _, csv) = w.raw(path, &c).await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(
+        !csv.contains("Cedar"),
+        "THE FILE HOLDS A ROW OUT OF REACH: {csv}"
+    );
+    assert!(
+        !csv.contains("South"),
+        "THE FILE NAMES A HIDDEN GROUP: {csv}"
+    );
+    assert_eq!(
+        rows(&csv),
+        [
+            r#""Kim Ash","North site","","Lycée""#,
+            r#""Kim Birch","North site","North group","Lycée""#,
+        ]
+    );
+    // A count is each reader's own: the coordinator's leaves out the learner of the other site.
+    let path = "/v1/records/cohort/export.csv?fields=name,learner_count";
+    let (_, _, csv) = w.raw(path, &m).await;
+    assert!(csv.contains(r#""South group","2""#), "{csv}");
+    assert!(csv.contains(r#""North group","2""#), "{csv}");
+    let (_, _, csv) = w.raw(path, &c).await;
+    assert!(
+        csv.contains(r#""North group","1""#),
+        "THE FILE COUNTS A LEARNER OUT OF REACH: {csv}"
+    );
+    // A name that is no column of the list.
+    let (st, _, e) = w
+        .raw(
+            "/v1/records/learner/export.csv?fields=last_name,tenant_id",
+            &m,
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+    assert!(
+        e.contains("field.unknown") && e.contains("tenant_id"),
+        "{e}"
+    );
+}
+
+/// The agency's own words head and fill the file, as they do the list, with `fields` and without.
+#[tokio::test]
+async fn an_export_speaks_the_agency_s_own_words() {
+    let Some(w) = world().await else { return };
+    w.learner(&w.manager, w.site_a, "Kim", "Ash", "high").await;
+    let admin = w.s.auth.issue(w.tenant, w.admin_ctx.actor, 3600).unwrap();
+    let labels = json!({ "fr": {
+        "field.learner.level": "Classe",
+        "option.learner.level.high": "Terminale",
+    } });
+    let draft =
+        json!({ "version": 0, "draft": { "format": "screen-overlays/1", "labels": labels } });
+    let (st, d, _) = w
+        .call("PUT", "/v1/screen-overlays/draft", &admin, Some(draft))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    let publish = json!({ "version": d["version"], "reason": "our words" });
+    let (st, d, _) = w
+        .call("POST", "/v1/screen-overlays/publish", &admin, Some(publish))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    let path = "/v1/records/learner/export.csv?locale=fr";
+    let (_, _, csv) = w
+        .raw(&format!("{path}&fields=last_name,level"), &w.manager)
+        .await;
+    assert_eq!(
+        csv.lines().collect::<Vec<_>>(),
+        [r#""Nom","Classe""#, r#""Ash","Terminale""#],
+        "THE FILE LOST THE AGENCY'S OWN WORDS"
+    );
+    let (_, _, csv) = w.raw(path, &w.manager).await;
+    let head = csv.lines().next().unwrap_or_default();
+    assert!(
+        head.contains(r#""Classe""#) && !head.contains(r#""Niveau""#),
+        "THE WHOLE FILE LOST THE AGENCY'S OWN WORDS: {head}"
+    );
+}
+
+/// Every computed column of every entity the generic edge serves can be exported: a new kind of column is not
+/// left out.
+#[tokio::test]
+async fn every_computed_column_can_be_exported() {
+    let Some(w) = world().await else { return };
+    let mut seen = 0;
+    for b in w.s.manifest.blueprints.iter().filter(|b| b.generic_api) {
+        let cols: Vec<&str> = b.read_columns().collect();
+        if cols.is_empty() {
+            continue;
+        }
+        seen += cols.len();
+        let path = format!(
+            "/v1/records/{}/export.csv?fields={}",
+            b.entity,
+            cols.join(",")
+        );
+        let (st, _, csv) = w.raw(&path, &w.manager).await;
+        assert_eq!(st, StatusCode::OK, "{}: {csv}", b.entity);
+        let header = csv.lines().next().unwrap_or_default();
+        assert_eq!(header.matches("\",\"").count() + 1, cols.len(), "{header}");
+    }
+    assert!(seen > 10, "{seen} computed columns");
+}
+
 /// A typed filter as the `filter` query parameter (percent-encoded JSON).
 fn fq(j: &J) -> String {
     let mut out = String::from("filter=");

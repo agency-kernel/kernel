@@ -331,6 +331,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const p = listParams(args);
       p.delete('offset');
       p.delete('limit');
+      // the reader's language, for the headers and option labels
+      if (opts.locale) p.set('locale', opts.locale);
       if (fields?.length) p.set('fields', fields.join(','));
       return { url: `${base}/v1/records/${q.entity}/export.csv?${p}`, headers: { authorization: `Bearer ${token}`, ...tenantHeader } };
     },

@@ -370,9 +370,56 @@ fn csv_cell(v: &J) -> String {
     format!("\"{}\"", t.replace('"', "\"\""))
 }
 
+/// A column of an export: a field of the record, or a computed column its list shows.
+enum Column<'a> {
+    Field(&'a manifest::Field),
+    Read { name: &'a str, label: &'a str },
+}
+
+impl<'a> Column<'a> {
+    fn of(b: &'a Blueprint, name: &str) -> Option<Self> {
+        let read = || b.read_labels().find(|(n, _)| *n == name);
+        (b.field(name).map(Column::Field))
+            .or_else(|| read().map(|(name, label)| Column::Read { name, label }))
+    }
+    fn label(&self) -> &'a str {
+        match self {
+            Column::Field(f) => &f.label,
+            Column::Read { label, .. } => label,
+        }
+    }
+    /// The text of this column on a row as the list reads it.
+    fn cell(&self, b: &Blueprint, row: &J, label: &dyn Fn(&str) -> String) -> String {
+        match self {
+            Column::Field(f) => {
+                let v = &row[&f.name];
+                let mut known = f.rules.options.iter().chain(&f.rules.value_labels);
+                match v.as_str() {
+                    Some(x) if known.any(|o| o == x) => {
+                        let key = format!("option.{}.{}.{x}", b.entity, f.name);
+                        csv_cell(&J::String(label(&key)))
+                    }
+                    _ => csv_cell(v),
+                }
+            }
+            // The labels of a list of references: those the reader sees.
+            Column::Read { name, .. } => match row[*name].as_array() {
+                Some(items) => {
+                    let seen: Vec<&str> =
+                        items.iter().filter_map(|i| i["label"].as_str()).collect();
+                    csv_cell(&J::String(seen.join(", ")))
+                }
+                None => csv_cell(&row[*name]),
+            },
+        }
+    }
+}
+
 /// The current search and filters as CSV, read in one transaction (rows and total from one snapshot), at most
 /// the declared `records.export_max_rows` rows (H11); a longer result is cut and says so in `x-export-truncated`.
-/// Columns: `fields` (comma list, default all), headed by the field labels; option values written as labels.
+/// Columns: `fields` (comma list of the entity's fields and of the computed columns its list shows, default the
+/// fields), headed by their labels in `?locale=`; option values written as labels. The rows are the list's own read,
+/// so a computed column shows what the caller reads in the list and never more.
 async fn export(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -382,58 +429,33 @@ async fn export(
 ) -> Result<Response, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
-    let fields: Vec<&manifest::Field> = match p.get(EXPORT_FIELDS).filter(|f| !f.is_empty()) {
+    let columns: Vec<Column> = match p.get(EXPORT_FIELDS).filter(|f| !f.is_empty()) {
         Some(list) => list
             .split(',')
             .map(|f| {
-                b.field(f).ok_or_else(|| {
+                Column::of(b, f).ok_or_else(|| {
                     Problem(PortError::Invalid(
                         Reason::new("field.unknown").with("field", f),
                     ))
                 })
             })
             .collect::<Result<_, _>>()?,
-        None => b.fields.iter().collect(),
+        None => b.fields.iter().map(Column::Field).collect(),
     };
-    let label = |k: &str| {
-        s.manifest
-            .labels
-            .get(k)
-            .cloned()
-            .unwrap_or_else(|| k.to_string())
-    };
-    let mut out = fields
+    let over = s.kernel.screen_labels(&c).await?;
+    let label = |k: &str| label_in(&s, &over, k, p.get(LOCALE).map(String::as_str));
+    let mut out = columns
         .iter()
-        .map(|f| csv_cell(&J::String(label(&f.label))))
+        .map(|f| csv_cell(&J::String(label(f.label()))))
         .collect::<Vec<_>>()
         .join(",");
     out.push_str("\r\n");
-    let mut q = browse_of(&s, b, &p, u32::MAX, &[EXPORT_FIELDS])?;
+    let mut q = browse_of(&s, b, &p, u32::MAX, &[EXPORT_FIELDS, LOCALE])?;
     (q.offset, q.export) = (0, true);
     let page = s.kernel.browse(&c, &b.table, q).await?;
     for r in &page.rows {
         let j = record_json(r);
-        let cells: Vec<String> = fields
-            .iter()
-            .map(|f| {
-                let v = &j[&f.name];
-                match v.as_str() {
-                    Some(x)
-                        if f.rules
-                            .options
-                            .iter()
-                            .chain(&f.rules.value_labels)
-                            .any(|o| o == x) =>
-                    {
-                        csv_cell(&J::String(label(&format!(
-                            "option.{}.{}.{x}",
-                            b.entity, f.name
-                        ))))
-                    }
-                    _ => csv_cell(v),
-                }
-            })
-            .collect();
+        let cells: Vec<String> = columns.iter().map(|f| f.cell(b, &j, &label)).collect();
         out.push_str(&cells.join(","));
         out.push_str("\r\n");
     }
@@ -662,6 +684,19 @@ pub(crate) fn replay_key(h: &HeaderMap) -> Result<Option<String>, Problem> {
 /// The query parameter naming the reader's language for labels (BCP-47, `fr`, `fr-CA`).
 const LOCALE: &str = "locale";
 
+/// The text of a label's key in `locale`: the tenant's live override first (ADR 030 decision 3), then the pack's.
+fn label_in(
+    s: &Shared,
+    over: &kernel::ui_overlays::Texts,
+    k: &str,
+    locale: Option<&str>,
+) -> String {
+    let surface = kernel::ui_overlays::Surface::BackOffice;
+    let pack = || s.manifest.label_in(k, locale).unwrap_or(k).to_string();
+    over.text(s.manifest, k, locale, surface)
+        .unwrap_or_else(pack)
+}
+
 /// Field types, rules, options and labels, the list contract and the commands: what a client needs to lay out a
 /// form. Clients validate by previewing the write (`?dry_run=true`), never by re-implementing these rules. Labels and
 /// refusal texts are in `?locale=` (the pack's `i18n/<lang>.yaml`); a key that language lacks, or an unknown locale,
@@ -693,20 +728,7 @@ async fn meta(
     });
     // The tenant's live label overrides come first (ADR 030 decision 3).
     let over = s.kernel.screen_labels(&c).await?;
-    let pack = |k: &str| {
-        s.manifest
-            .label_in(k, locale)
-            .map_or_else(|| k.to_string(), str::to_string)
-    };
-    let label = |k: &str| {
-        over.text(
-            s.manifest,
-            k,
-            locale,
-            kernel::ui_overlays::Surface::BackOffice,
-        )
-        .unwrap_or_else(|| pack(k))
-    };
+    let label = |k: &str| label_in(&s, &over, k, locale);
     // Form rules (ADR 033) for the caller's own roles, and the single relations their conditions read.
     let forms = s.kernel.field_forms(&c, &b.table).await.map_err(Problem)?;
     let form_relations: Vec<J> = forms
