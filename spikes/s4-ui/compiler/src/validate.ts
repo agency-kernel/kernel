@@ -3,7 +3,7 @@
 import type { z } from 'zod';
 import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
 import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
-import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
+import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
 import { validateTheme } from './tokens.ts';
@@ -449,6 +449,24 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             const filterable = lc ? lc.list.filter.includes(k) : !!lq && (lq.fields ?? []).includes(k);
             if (lq && !filterable) out.push({ code: 'ui.query.not_filterable', params: { query: String(props.query), field: k } });
             out.push(...pageBinding(where, k, v));
+          }
+        }
+        // G-PCW-24: a table's own filter draws its field's choices, yes/no or a text box; a field with none of them (a
+        // number or a date, a reference without a query) has no control there and is refused (a filter bar draws a
+        // range). A field the list does not filter by is refused as a query's is.
+        if (blockRef.startsWith('table@') && records && Array.isArray(props.filters)) {
+          const lq = typeof props.query === 'string' ? queries[props.query] : undefined;
+          const lc = lq ? core.records?.[lq.entity] : undefined;
+          for (const fl of lc ? props.filters : []) {
+            const name = String(fl.field);
+            const ops = lc!.operators[name] ?? [];
+            if (!lc!.list.filter.includes(name)) {
+              out.push({ code: 'ui.query.not_filterable', params: { query: String(props.query), field: name } });
+              continue;
+            }
+            const fc = lc!.fields[name];
+            const choices = lc!.status_field === name ? lc!.states.length : (fc?.options.length ?? 0);
+            if (tableFilterControl(fl, choices, !!fc?.ref, ops) === null) out.push({ code: 'ui.table.filter_no_control', params: { node: where, field: name } });
           }
         }
         // the row an order block marks (`highlight`) is read from the page the same way: a parameter, the page's

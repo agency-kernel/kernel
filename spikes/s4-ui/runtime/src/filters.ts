@@ -158,3 +158,16 @@ export function presetState(presets: TabPresets, active: TabPresets['items'][num
 export function tableFilter(state: Record<string, string> | undefined, table: string): string {
   return andFilters(state?.[stateKey.preset(table)], state?.[stateKey.filter(table)]);
 }
+
+/** What a table's own filter (`filters`, sent as `f.<field>=value`) draws for its field (G-PCW-24): its choices (a
+ *  query's rows, the list's states, the field's options), yes/no for a field filtered by `eq` alone (a yes/no
+ *  field), a text box for a text filtered by `in`, or nothing (null): a number or a date filters by a range, which a
+ *  filter bar draws, and a reference without a query has no choices to offer. The compiler refuses a null. */
+export type TableFilterControl = 'choice' | 'yesno' | 'text' | null;
+export function tableFilterControl(f: { query?: unknown }, choices: number, ref: boolean, ops: readonly string[]): TableFilterControl {
+  if (f.query || choices > 0) return 'choice';
+  if (ref) return null;
+  if (ops.includes('in')) return 'text';
+  if (ops.includes('eq') && !ops.includes('range')) return 'yesno';
+  return null;
+}

@@ -10,7 +10,16 @@ use kernel_api::secrets::SecretValue;
 /// The connection's settings by name.
 pub type ServiceSettings = BTreeMap<String, SettingValue>;
 
-/// One checked question.
+/// One checked question. Only the gate makes one, so nothing else can ask a provider:
+///
+/// ```compile_fail,E0639
+/// use adapter_ai::{Question, ServiceSettings};
+/// fn ask(request: &kernel_api::assistant::AiRequest, key: &kernel_api::secrets::SecretValue) {
+///     let settings = &ServiceSettings::new();
+///     let _ = Question { request, settings, model: "m", answer_max_tokens: 1, key };
+/// }
+/// ```
+#[non_exhaustive]
 pub struct Question<'a> {
     pub request: &'a AiRequest,
     pub settings: &'a ServiceSettings,
@@ -31,6 +40,9 @@ pub enum Failure {
     Busy,
     /// No answer: the network, a timeout, an answer that cannot be read. The provider may have done the work.
     NoAnswer,
+    /// It answered without a text for the person, and this is what it used: it declined, or spent the longest answer
+    /// on its thinking.
+    NoText(AiUse),
 }
 
 pub type Reply<'a> = Pin<Box<dyn Future<Output = Result<(AiAnswer, AiUse), Failure>> + Send + 'a>>;

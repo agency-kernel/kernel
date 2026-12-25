@@ -703,6 +703,7 @@ export class Compiler {
         : {}),
       // the light/dark switch, when declared and the client draws it (the web shell, like the search)
       ...(nav.scheme_switch === true && SEARCH_PLATFORMS.has(this.sel.client.platform) ? { scheme_switch: true as const } : {}),
+      ...(nav.popups === true ? { popups: true as const } : {}),
       // G105: sign out, when declared (every client: a person signs out on a phone as on the web)
       ...(nav.sign_out ? { sign_out: nav.sign_out.end_session ? { end_session: nav.sign_out.end_session } : {} } : {}),
       // the header's mode switch: its options are walked above (one whose route this principal may not open is gone);

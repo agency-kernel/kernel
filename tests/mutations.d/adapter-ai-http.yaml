@@ -1,0 +1,69 @@
+# Mutation checks of area `adapter-ai-http` (format and rules: tests/mutations.d/README.md): the AI providers reached
+# over HTTPS (c-ai-port part 2). Only the chosen company gets the key and the question, only the gate can ask, nothing
+# is asked twice, what a call used is counted, and a declined or unfinished thought is no answer.
+format: mutations/1
+mutations:
+
+  - id: ai-http-chosen-provider
+    rule: c-ai-port
+    file: crates/adapter-ai/src/lib.rs
+    search: ".find(|s| s.declaration().id == c.provider)"
+    replace: ".find(|s| s.declaration().kind == c.kind)"
+    run: cargo test -p adapter-ai-http --test providers the_key_and_the_question_go_to_the_chosen_provider_only
+    fails_with: "A QUESTION FOR groq WENT TO ANOTHER COMPANY"
+
+  - id: ai-only-the-gate-asks
+    rule: c-ai-port
+    file: crates/adapter-ai/src/service.rs
+    search: "#[non_exhaustive]"
+    replace: "#[allow(missing_docs)]"
+    run: cargo test -p adapter-ai --doc
+    fails_with: "but it's marked `compile_fail`"
+
+  - id: ai-http-redirect
+    rule: c-ai-port
+    file: crates/adapter-ai-http/src/lib.rs
+    search: "            .redirect(reqwest::redirect::Policy::none())"
+    replace: "            .redirect(reqwest::redirect::Policy::limited(3))"
+    run: cargo test -p adapter-ai-http --test providers each_refusal
+    fails_with: "ASKED AGAIN AFTER 307"
+
+  - id: ai-http-lost-answer
+    rule: c-ai-port
+    file: crates/adapter-ai-http/src/lib.rs
+    search: "        _ => Failure::NoAnswer,"
+    replace: "        _ => Failure::Busy,"
+    run: cargo test -p adapter-ai-http --test providers each_refusal
+    fails_with: "WRONG COUNT AFTER 500"
+
+  - id: ai-http-declined
+    rule: c-ai-port
+    file: crates/adapter-ai-http/src/anthropic.rs
+    search: "        if said.stop_reason == \"refusal\" {"
+    replace: "        if said.stop_reason == \"refused\" {"
+    run: cargo test -p adapter-ai-http --test providers a_text_that_is_no_answer_is_not_shown_and_its_tokens_count
+    fails_with: "NOT AN ANSWER, BUT SHOWN: .*I will expl"
+
+  - id: ai-http-declined-counts
+    rule: c-ai-port
+    file: crates/adapter-ai/src/lib.rs
+    search: "Ok((_, used)) | Err(Failure::NoText(used)) => {"
+    replace: "Ok((_, used)) => {"
+    run: cargo test -p adapter-ai-http --test providers a_text_that_is_no_answer_is_not_shown_and_its_tokens_count
+    fails_with: "A DECLINED CALL WAS NOT COUNTED"
+
+  - id: ai-http-thinking
+    rule: c-ai-port
+    file: crates/adapter-ai-http/src/groq.rs
+    search: "given(spoken(&text).to_string(), complete, used)"
+    replace: "given(text, complete, used)"
+    run: cargo test -p adapter-ai-http --test providers a_text_that_is_no_answer_is_not_shown_and_its_tokens_count
+    fails_with: "NOT AN ANSWER, BUT SHOWN: .*They want"
+
+  - id: ai-http-cached-tokens
+    rule: c-ai-port
+    file: crates/adapter-ai-http/src/anthropic.rs
+    search: ".fold(u.input_tokens, i64::saturating_add)"
+    replace: ".fold(u.input_tokens, |n, _| n)"
+    run: cargo test -p adapter-ai-http --test providers an_answer_is_given_whole_or_marked_as_cut_and_its_tokens_counted
+    fails_with: "TOKENS WERE NOT COUNTED"

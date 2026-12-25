@@ -14,6 +14,7 @@ import { filePath, type FileValue } from './files.ts';
 import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
 import type { Shorten } from './shorten.ts';
+import { popupAnswerOf, type MarkAnswer, type PopupAnswer, type PopupMark } from './popups.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox' | 'onboarding'; fields: string[]; args?: Record<string, string> };
@@ -243,6 +244,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       return false;
     }
   };
+  const written = new Set<(command: string) => void>();
   const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
   /** Every refusal of a problem document (`errors`, else the document's own code). */
   const problems = async (r: Response): Promise<ReasonCode[]> => {
@@ -624,7 +626,25 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         return { ok: false, error, errors, field: error.params.field ?? error.params.input };
       }
       const j = await r.json();
+      if (!opts.dryRun) written.forEach((f) => f(id));
       return { ok: true, record: rowOf(entity, opts.dryRun ? j.record : j) };
+    },
+    /** Calls `f` with each command that succeeded (never a preview); answers how to stop. */
+    onWritten(f: (command: string) => void): () => void {
+      written.add(f);
+      return () => void written.delete(f);
+    },
+    /** What to put in front of the caller at a moment (ADR 036); a failed read is none. */
+    async popupsNow(at: string, platform: string, seen: string[]): Promise<PopupAnswer> {
+      const locale = opts.locale ?? 'en';
+      const q = new URLSearchParams({ at, platform, locale, ...(seen.length ? { seen: seen.join(',') } : {}) });
+      const r = await fetch(`${base}/v1/popups/now?${q}`, { headers: headers() });
+      return popupAnswerOf(r.ok ? await r.json() : null, locale);
+    },
+    /** Marks a popup on the caller's own account, for the revision they saw. */
+    async markPopup(id: string, revision: number, mark: PopupMark): Promise<MarkAnswer> {
+      const r = await fetch(`${base}/v1/popups/${encodeURIComponent(id)}/${mark}`, { method: 'POST', headers: headers(), body: JSON.stringify({ revision }) });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
     },
   };
 }

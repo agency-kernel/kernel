@@ -110,6 +110,10 @@ pub struct Attr {
     pub ent_type: Option<&'static str>,
     /// The column may be NULL: the Cedar attribute is optional, and reading it when absent is an error.
     pub nullable: bool,
+    /// The people other rows put on a record (an attribute declared `through`), on the attribute itself: every such
+    /// attribute has the column `id`, so the column does not say which. Never an org-unit hierarchy, so apart from
+    /// `AccessMap::closures`, which say where a record sits.
+    pub people: Option<Box<Closure>>,
 }
 
 /// Hierarchy answered by a closure table, or by another entity's rows (`through`): `resource.<column> in [ids]`
@@ -136,9 +140,6 @@ pub struct AccessMap {
     pub entity_type: &'static str,
     pub attrs: BTreeMap<&'static str, Attr>,
     pub closures: Vec<Closure>,
-    /// The people other rows put on a record (attributes declared `through`): never an org-unit hierarchy, so apart
-    /// from `closures`, which say where a record sits.
-    pub people: Vec<Closure>,
     /// Cedar type of each entity-reference attribute (schema generation).
     pub ref_types: BTreeMap<&'static str, &'static str>,
     /// Live pairs (blueprint `access.pairs`, G3): read per request into `Role::"<role>".paired`.
@@ -1631,7 +1632,6 @@ impl Catalog {
             let access = b.access.as_ref().map(|a| {
                 let mut attrs = BTreeMap::new();
                 let mut closures = vec![];
-                let mut people = vec![];
                 let mut ref_types = BTreeMap::new();
                 for (name, d) in &a.attrs {
                     let column = intern(&d.field);
@@ -1651,15 +1651,6 @@ impl Catalog {
                         // Validation guarantees one of the two.
                         (None, None) => AttrKind::String,
                     };
-                    attrs.insert(
-                        intern(name),
-                        Attr {
-                            column,
-                            kind,
-                            ent_type,
-                            nullable,
-                        },
-                    );
                     if let Some(c) = &d.closure {
                         closures.push(Closure {
                             column,
@@ -1671,10 +1662,9 @@ impl Catalog {
                         });
                     }
                     // Validation guarantees the entity (`Manifest` cross-checks).
-                    if let Some(t) = through
-                        && let Some(other) = m.blueprint(&t.entity)
-                    {
-                        people.push(Closure {
+                    let other = through.and_then(|t| Some((t, m.blueprint(&t.entity)?)));
+                    let people = other.map(|(t, other)| {
+                        Box::new(Closure {
                             column,
                             table: intern(&other.table),
                             below: intern(&t.on),
@@ -1685,8 +1675,18 @@ impl Catalog {
                                 .as_ref()
                                 .filter(|_| !t.ignore_states.is_empty())
                                 .map(|l| (intern(&l.field), t.ignore_states.clone())),
-                        });
-                    }
+                        })
+                    });
+                    attrs.insert(
+                        intern(name),
+                        Attr {
+                            column,
+                            kind,
+                            ent_type,
+                            nullable,
+                            people,
+                        },
+                    );
                 }
                 // Validation guarantees User attributes and a lifecycle naming the states.
                 let pairs = a.pairs.as_ref().and_then(|p| {
@@ -1702,7 +1702,6 @@ impl Catalog {
                     entity_type: intern(&a.entity_type),
                     attrs,
                     closures,
-                    people,
                     ref_types,
                     pairs,
                 }

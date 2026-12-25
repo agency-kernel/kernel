@@ -34,6 +34,8 @@ struct Rec {
     kind: &'static str,
     /// Who its participations name.
     people: Vec<Uuid>,
+    /// Who booked a place on it and still holds it.
+    bookers: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +97,7 @@ async fn seed(db: &TestDb) -> World {
             let id = insert_occ(&admin, "public", t.id, &o).await;
             let kind = match rng.gen_range(0..4) {
                 0 => "field_event",
+                1 => "meeting",
                 _ => "tutorial",
             };
             let mut people: Vec<Uuid> = (0..rng.gen_range(0..4))
@@ -132,12 +135,29 @@ async fn seed(db: &TestDb) -> World {
                 )
                 .await
                 .unwrap();
+            // Others booked for a child: they are no participant, and a place given back gives nothing.
+            let booked = |rng: &mut StdRng| -> Vec<Uuid> {
+                let some = t.tutors.iter().filter(|_| rng.gen_bool(0.15));
+                some.copied().collect()
+            };
+            let (bookers, gave_back) = (booked(&mut rng), booked(&mut rng));
+            for (who, status) in [(&bookers, "active"), (&gave_back, "removed")] {
+                admin
+                    .execute(
+                        "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, status, booked_by)
+                         SELECT $1, gen_random_uuid(), $2, $3, gen_random_uuid(), 'beneficiary', $5, x FROM unnest($4::uuid[]) x",
+                        &[&t.id.0, &id, &o.site, who, &status],
+                    )
+                    .await
+                    .unwrap();
+            }
             recs.push(Rec {
                 id,
                 tenant: t.id,
                 o,
                 kind,
                 people,
+                bookers,
             });
         }
         tenants.push(t);
@@ -305,18 +325,21 @@ fn via_point(
             // The column's default: the seed rows do not set a delivery mode.
             "mode": "in_person",
             "kind": r.kind, "participants": ent("People", &r.id.to_string()),
+            "bookers": ent("People", &format!("{}-bookers", r.id)),
         });
         if let Some(s) = r.o.substitute {
             attrs["substitute"] = ent("User", &s.to_string());
         }
-        let on: Vec<Value> = r
-            .people
-            .iter()
-            .map(|u| json!({"type": "User", "id": u.to_string()}))
-            .collect();
-        base.push(
-            json!({"uid": {"type": "People", "id": r.id.to_string()}, "attrs": {}, "parents": on}),
-        );
+        for (id, who) in [
+            (r.id.to_string(), &r.people),
+            (format!("{}-bookers", r.id), &r.bookers),
+        ] {
+            let on = who
+                .iter()
+                .map(|u| json!({"type": "User", "id": u.to_string()}));
+            let on: Vec<Value> = on.collect();
+            base.push(json!({"uid": {"type": "People", "id": id}, "attrs": {}, "parents": on}));
+        }
         base.push(json!({"uid": {"type": "Occurrence", "id": r.id.to_string()}, "attrs": attrs, "parents": []}));
     }
     let ents = Entities::from_json_value(Value::Array(base), Some(&eng.schema)).unwrap();

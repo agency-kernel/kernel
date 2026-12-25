@@ -82,7 +82,10 @@ export const TableProps = z
      *  over the entity's labels: in its cells, cards and filters, and in a filter panel targeting it. A value the map
      *  lacks keeps the entity's label; the values themselves (what filters send) never change. */
     option_labels: map(map(Label)).optional(),
-    /** Server-side list controls (records API): free-text search, filters, page size, export, list/cards toggle. */
+    /** Server-side list controls (records API): free-text search, filters, page size, export, list/cards toggle. A
+     *  filter (an equality, `f.<field>`) draws its field's choices (its `query`'s rows, the list's states, the field's
+     *  options), yes/no or a text box, by the kernel's operators; a field with none (a number, a date) is refused at
+     *  compile time (`ui.table.filter_no_control`, G-PCW-24): a filter bar draws its range. */
     search: z.object({ label: Label.optional() }).strict().optional(),
     filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
     page_size: z.number().int().min(5).max(100).optional(),

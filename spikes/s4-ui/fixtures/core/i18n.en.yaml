@@ -339,6 +339,9 @@ inbox.more: Older messages are not shown here.
 inbox.message: A message
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Close
+shell.popup.close: Close
+shell.popup.snooze: Remind me later
+shell.popup.failed: That did not work. Try again.
 shell.scheme.dark: Dark mode
 shell.sign_out: Sign out
 shell.user_menu: Account
@@ -415,6 +418,8 @@ order.title: Order
 order.up: Up
 region.close_drawer: Close
 table.all: All
+table.yes: "Yes"
+table.no: "No"
 table.columns_hidden: 'Hidden at this width: {names}'
 table.details: Details
 table.export: Export CSV

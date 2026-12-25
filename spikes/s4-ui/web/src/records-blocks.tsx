@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
@@ -728,12 +728,29 @@ function Filter({ f, meta, ctx, value, set }: { f: any; meta: EntityMeta | null;
       ? meta!.states
       : (fm?.options ?? []);
   const id = `flt-${f.field}`;
+  // G-PCW-24: a field with no choices draws yes/no or a text box (the kernel's operators say which); a list whose
+  // metadata names no operators keeps the choices.
+  const ops = meta?.list?.operators?.[f.field];
+  const ctl = ops ? tableFilterControl(f, options.length, !!fm?.ref, ops) : 'choice';
+  const [typed, setTyped] = useState(value);
+  useEffect(() => setTyped(value), [value]);
+  const yesNo = [
+    { value: 'true', label: ctx.s('table.yes', 'Yes') },
+    { value: 'false', label: ctx.s('table.no', 'No') },
+  ];
+  if (ctl === 'text')
+    return (
+      <span className="filter">
+        <label htmlFor={id}>{f.label ?? fm?.label ?? f.field}</label>
+        <input id={id} type="search" data-filter-text={f.field} value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={() => typed !== value && set(typed.trim())} onKeyDown={(e) => e.key === 'Enter' && set(typed.trim())} />
+      </span>
+    );
   return (
     <span className="filter">
       <label htmlFor={id}>{f.label ?? fm?.label ?? f.field}</label>
       <select id={id} value={value} onChange={(e) => set(e.target.value)}>
         <option value="">{ctx.s('table.all', 'All')}</option>
-        {options.map((o) => (
+        {(ctl === 'yesno' ? yesNo : options).map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>

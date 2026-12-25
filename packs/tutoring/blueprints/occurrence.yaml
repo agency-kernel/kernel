@@ -676,5 +676,8 @@ access:
     ends_at: { field: ends_at, kind: epoch }
     # Everyone its participations name and who was not taken off (access/policies.d/participants.cedar).
     participants: { field: id, through: { entity: participation, on: occurrence_id, to: party_id, ignore_states: [removed] } }
+    # Everyone who booked a place on it and still holds it, for themselves or for their child
+    # (access/policies.d/meeting-bookers.cedar).
+    bookers: { field: id, through: { entity: participation, on: occurrence_id, to: booked_by, ignore_states: [removed] } }
     kind: { field: kind, kind: string }
     mode: { field: delivery_mode, kind: string }

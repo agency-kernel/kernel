@@ -1,0 +1,31 @@
+# Mutation checks of the operators the meta endpoint names (k-people-list-fields, G-PCW-24; rules:
+# docs/lessons.d/kgap-meta-lookup-ops.md).
+format: mutations/1
+mutations:
+  # The meta names the table's columns only, as before: a looked-up field has no operator in the page.
+  - id: kgap-meta-lookup-ops-lookups
+    rule: kgap-meta-lookup-ops-1
+    file: crates/kernel/src/filter.rs
+    search: "        .chain(t.lookups.iter().map(|c| c.name))\n        .map(|n| (n, operators(t, n)))"
+    replace: "        .map(|n| (n, operators(t, n)))"
+    run: cargo test -p server --all-features --test sites the_meta_names_the_operators_of_looked_up_fields
+    fails_with: "META OPS: no operators for the looked-up site_city"
+    needs: [db]
+  # A text without choices draws no text box (it falls back to an empty dropdown, « All » alone).
+  - id: kgap-table-filter-text
+    rule: kgap-meta-lookup-ops-2
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "  if (ops.includes('in')) return 'text';\n"
+    replace: "  if (ops.includes('in')) return null;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-name-pattern "TABLE FILTER" test/unit/filters.test.ts
+    fails_with: "TABLE FILTER: a text without choices draws no text box"
+  # The compiler lets a table filter through that no control can draw.
+  - id: kgap-table-filter-refused
+    rule: kgap-meta-lookup-ops-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (tableFilterControl(fl, choices, !!fc?.ref, ops) === null) out.push("
+    replace: "            if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-name-pattern "TABLE FILTER" test/unit/filters.test.ts
+    fails_with: "TABLE FILTER: a number filter is not refused"

@@ -107,3 +107,37 @@ test('a filter bar takes a read-model column with the operators the kernel lists
   const bad = validateBundle(buildBundle(computed, structuredClone(bundleFor(t).bundle.files)).bundle);
   assert.ok(bad.some((e) => e.code === 'ui.filter.not_filterable' && e.params.field === 'level'), JSON.stringify(bad));
 });
+
+test('TABLE FILTER: a table filter draws choices, yes/no or a text box, and the compiler refuses one it cannot draw (G-PCW-24)', async () => {
+  const { tableFilterControl } = await import('@s4/runtime');
+  // what the kernel's operators say a field is: a text filters by `in`, a yes/no by `eq` alone, a number or a date
+  // by a range
+  assert.equal(tableFilterControl({}, 2, false, ['eq', 'in', 'not_in']), 'choice');
+  assert.equal(tableFilterControl({ query: 'sites' }, 0, true, ['eq', 'in', 'not_in']), 'choice');
+  assert.equal(tableFilterControl({}, 0, false, ['eq', 'in', 'not_in', 'starts_with']), 'text', 'TABLE FILTER: a text without choices draws no text box');
+  assert.equal(tableFilterControl({}, 0, false, ['eq', 'is_empty', 'is_not_empty']), 'yesno', 'TABLE FILTER: a yes/no field draws no yes/no');
+  assert.equal(tableFilterControl({}, 0, false, ['eq', 'range']), null);
+  assert.equal(tableFilterControl({}, 0, false, ['range', 'relative']), null);
+  assert.equal(tableFilterControl({}, 0, true, ['eq', 'in', 'not_in']), null, 'a reference without a query has nothing to offer');
+  const errsWith = (f: (c: any) => void) => {
+    const c = structuredClone(core);
+    f(c.records.learner);
+    return validateBundle(buildBundle(c, structuredClone(bundleFor('lumen-learning').bundle.files)).bundle).filter((e) => e.code.startsWith('ui.table.filter') || e.code === 'ui.query.not_filterable');
+  };
+  assert.deepEqual(errsWith(() => {}), [], 'the lumen learners list as written');
+  const counted = errsWith((l) => {
+    l.fields.mode = { options: [], type: 'int', nullable: false, ref: null, scale: null };
+    l.operators.mode = ['eq', 'range'];
+  });
+  assert.deepEqual(counted.map((e) => [e.code, e.params.field]), [['ui.table.filter_no_control', 'mode']], 'TABLE FILTER: a number filter is not refused');
+  for (const ops of [['eq', 'in', 'not_in'], ['eq']]) {
+    const drawn = errsWith((l) => {
+      l.fields.mode = { options: [], type: ops.length > 1 ? 'text' : 'bool', nullable: false, ref: null, scale: null };
+      l.operators.mode = ops;
+    });
+    assert.deepEqual(drawn, [], `a ${ops.join(',')} field has a control`);
+  }
+  // the table's own list (another query of the page filters by `mode` too, and is refused on its own)
+  const unlisted = errsWith((l) => (l.list.filter = l.list.filter.filter((x: string) => x !== 'mode')));
+  assert.ok(unlisted.some((e) => e.code === 'ui.query.not_filterable' && e.params.query === 'q.learners.list' && e.params.field === 'mode'), `TABLE FILTER: a field the list does not filter by: ${JSON.stringify(unlisted)}`);
+});

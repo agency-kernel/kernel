@@ -39,6 +39,7 @@ fn map() -> AccessMap {
             kind: AttrKind::StringSet,
             ent_type: None,
             nullable: true,
+            people: None,
         },
     );
     m

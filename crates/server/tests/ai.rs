@@ -523,3 +523,20 @@ async fn a_call_cannot_lower_the_months_count() {
     }
     assert_eq!(w.tokens(&a).await, 50);
 }
+
+/// Anthropic and Groq are not on offer yet; what they declare (kind and secret keys) is what the core pack knows.
+#[tokio::test]
+async fn the_core_pack_takes_the_declarations_not_yet_on_offer() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let k = db
+        .kernel(Arc::new(SystemClock))
+        .with_manifest(manifest::tutoring())
+        .with_providers(vec![
+            simulator::DECLARATION,
+            adapter_ai_http::anthropic::DECLARATION,
+            adapter_ai_http::groq::DECLARATION,
+        ]);
+    assert!(k.is_ok(), "{:?}", k.err());
+}

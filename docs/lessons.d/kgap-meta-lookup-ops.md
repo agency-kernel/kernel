@@ -1,0 +1,8 @@
+# Findings: kgap/meta-lookup-ops
+
+Same columns as [lessons.md](../lessons.md). Lane K-GAP, k-people-list-fields (G-PCW-24).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgap-meta-lookup-ops-1 | `/v1/meta/<entity>` listed filter operators for the table's own columns only, while the list answered filters on read-model lookups and counts and the generated operator table (what the compiler reads) listed them: a page could not offer a school's region or city. | The meta endpoint and the generated table read one function (`filter::field_operators`: columns, counts, lookups), so what the list answers, the compiler checks and the page offers is one rule. | `crates/server/tests/sites.rs` `the_meta_names_the_operators_of_looked_up_fields` (META OPS: …) | - | enforced |
+| kgap-meta-lookup-ops-2 | A table's own filter (`table@2` `filters`) always drew a dropdown of the field's choices: on a text, yes/no or number field with no fixed choices it drew « All » alone, and the compiler let it through. | The control follows the kernel's operators (`tableFilterControl`, one rule for the web, the phone app and the compiler): choices when there are some, yes/no for a field filtered by `eq` alone, a text box for a text; anything else (a number, a date, a reference without a query) is refused at compile time, `ui.table.filter_no_control` (a filter bar draws its range), and a field the list does not filter by is `ui.query.not_filterable`. | `spikes/s4-ui/test/unit/filters.test.ts` "TABLE FILTER: …"; e2e `table-filter-controls.spec.ts`, web and native | - | enforced |

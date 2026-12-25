@@ -1643,3 +1643,37 @@ async fn units_and_profiles(w: &W) -> (usize, usize) {
         w.listed("manager", "site_profile").await.len(),
     )
 }
+
+/// G-PCW-24: the schools list's metadata names the operators of its looked-up fields (the school sheet's city,
+/// category, priority area, region), the ones the list answers and the generated operator table lists: the meta and
+/// the table the compiler reads are one rule.
+#[tokio::test]
+async fn the_meta_names_the_operators_of_looked_up_fields() {
+    let Some(w) = world().await else { return };
+    let (st, meta) = w.call("GET", "/v1/meta/org_unit", "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{meta}");
+    let ops = &meta["list"]["operators"];
+    for f in [
+        "site_city",
+        "site_category",
+        "site_priority_area",
+        "site_region",
+    ] {
+        assert!(
+            ops[f].as_array().is_some_and(|o| !o.is_empty()),
+            "META OPS: no operators for the looked-up {f}: {ops}"
+        );
+    }
+    let generated: J = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../packs/tutoring/generated/filter-operators.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        ops, &generated["org_unit"],
+        "META OPS: the meta and the generated table differ"
+    );
+}
