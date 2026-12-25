@@ -6,8 +6,8 @@ mutations:
   - id: lookup-field-not-internal
     rule: kgocc-participation-labels-1
     file: crates/manifest/src/validate.rs
-    search: "&& (internal(x, fl) || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))"
-    replace: "&& !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json)"
+    search: "&& ((internal(x, fl) && k.shared_by.is_none())"
+    replace: "&& (false"
     run: cargo test -p manifest --lib a_lookup_matches_and_shows_no_internal_field
     fails_with: "a lookup showing an internal field"
 
@@ -15,8 +15,8 @@ mutations:
   - id: lookup-field-not-json
     rule: kgocc-participation-labels-1
     file: crates/manifest/src/validate.rs
-    search: "&& (internal(x, fl) || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))"
-    replace: "&& (internal(x, fl) || x.field(fl).is_none())"
+    search: "|| !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))"
+    replace: "|| x.field(fl).is_none())"
     run: cargo test -p manifest --lib a_lookup_matches_and_shows_no_internal_field
     fails_with: "a lookup showing a json field"
 

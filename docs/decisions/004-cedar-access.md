@@ -308,6 +308,14 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     no such row (staff without one, a new account) loses nothing. Every option of the kind field must carry a role,
     or the blueprint is refused at load, so no kind stays open by omission. Tutoring closes `suspended` and
     `archived`, never `pre_registered`, so a person still finishes joining.
+  - *A contact its person shares (amendment, 24 Dec 2026, G-PCM2-CONTACTS).* A lookup may show one field of a person,
+    an internal one included, to the people `shown_to` names, by that person's own choice: `shared_by` names a bool
+    field of theirs and `states` the states of the record in which it holds. Everyone else reads null in that column,
+    whatever their view of the person: staff read the contact on the person's own record, as before. The choice is an
+    `access.own_only` field: off at first, never set by a create, a copy or a command, and changed by nobody but the
+    record's own person acting as themself (`field.own_person_only`, 403), however much of the record they may edit.
+    The tutoring pack uses it for a tutor's phone and email address, each on its own, read by the pupil and their
+    guardians on an active pair; a paused or ended pair shows neither. Those readers also read the referent's name.
 
 ## How it is enforced or revisited
 

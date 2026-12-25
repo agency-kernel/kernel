@@ -700,6 +700,11 @@ pub struct AccessDecl {
     /// else they may edit. Plain-update fields only: no command sets one (checked at load).
     #[serde(default)]
     pub set_by: BTreeMap<String, String>,
+    /// `self_update` fields nobody but the record's own person changes, whatever else they may edit: a choice that is
+    /// theirs (sharing their phone number). A change by anyone else, or on their behalf, is refused
+    /// (`field.own_person_only`, 403). Never set by a create, a copy or a command (checked at load).
+    #[serde(default)]
+    pub own_only: Vec<String>,
     /// A record about a person: which roles read it, as the agency lists them per mode. See [`ReadersDecl`].
     #[serde(default)]
     pub readers: Option<ReadersDecl>,
@@ -823,6 +828,12 @@ pub struct Blueprint {
     /// Text fields stored short, as the tenant's settings say (`ShortenDecl`), on every create and update.
     #[serde(default)]
     pub shorten: Vec<ShortenDecl>,
+    /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
+    #[serde(default)]
+    pub unique_contacts: Option<UniqueContactsDecl>,
+    /// The columns and the duplicate rule of an import into this table (`ImportDecl`).
+    #[serde(default)]
+    pub import: Option<ImportDecl>,
     /// Overlap rules (planning step 4): two live records that share a value in one of the `over` fields may not
     /// overlap in time. Checked by the kernel in the write's transaction for every writer.
     pub conflicts: Option<ConflictDecl>,

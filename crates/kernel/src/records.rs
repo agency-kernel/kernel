@@ -421,7 +421,7 @@ impl Kernel {
                 ));
             }
         }
-        Ok(())
+        crate::self_edit::own_only(t, ctx, cur, fields)
     }
 
     pub(crate) async fn s_create(

@@ -484,6 +484,8 @@ pub(crate) struct Lookup<'a> {
     pub view: Residual,
     /// Shown whatever the view on the listed rows that name the reader (`shown_to`).
     pub named: Vec<Named>,
+    /// Only with the consent of the person the row is about (`shared_by`), on top of `named`.
+    pub shared: Option<&'a crate::catalog::SharedCol>,
     /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
     pub list: bool,
 }
@@ -551,6 +553,15 @@ pub(crate) fn lookup_expr(
             format!(" AND ({})", any.join(" OR "))
         }
     };
+    let consent = match c.shared {
+        None => String::new(),
+        Some(sh) => {
+            let share = c.table.column(sh.by).ok_or_else(|| cfg(sh.by))?.name;
+            let state = outer.column(sh.state).ok_or_else(|| cfg(sh.state))?.name;
+            let live = b.bind(Param::TextArray(sh.states.clone()));
+            format!(" AND _lk.{share} AND {}.{state} = ANY({live})", outer.name)
+        }
+    };
     let by = c.table.column(c.by).ok_or_else(|| cfg(c.by))?.name;
     let on = match c.on {
         None => outer.id_column,
@@ -572,7 +583,7 @@ pub(crate) fn lookup_expr(
         }
     };
     Ok(format!(
-        "(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access} \
+        "(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access}{consent} \
          ORDER BY _lk.{id} LIMIT 1)",
         rel = c.table.name,
         tc = c.table.tenant_column,
@@ -2033,6 +2044,7 @@ mod full_rows_tests {
             ty: SqlType::Text,
             view: Residual::Always,
             named: vec![],
+            shared: None,
             list: false,
         };
         let sql = |masks: &[LabelMask]| {

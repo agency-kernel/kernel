@@ -194,6 +194,15 @@ pub struct LookupDecl {
     /// load checks. Everyone else keeps their own view of the target.
     #[serde(default)]
     pub shown_to: Vec<ShownTo>,
+    /// Shown only with the consent of the person it is about: a bool field of the target that person alone sets
+    /// (`access.own_only`). With `field`, which may then be internal, and `shown_to`: only the people it names read the
+    /// value, while the target's bool is true and this record is in one of `states`. Everyone else reads null here,
+    /// whatever their view of the target.
+    #[serde(default)]
+    pub shared_by: Option<String>,
+    /// The lifecycle states of this record in which a shared field shows (with `shared_by` only).
+    #[serde(default)]
+    pub states: Vec<String>,
     pub label: String,
 }
 

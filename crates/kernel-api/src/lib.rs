@@ -1004,6 +1004,8 @@ pub struct BulkJob {
     pub command: String,
     pub state: String,
     pub total: usize,
+    /// Every item is tried and undone: the results say what a real run would answer.
+    pub preview: bool,
     pub results: Vec<BulkResult>,
 }
 

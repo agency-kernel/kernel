@@ -1582,14 +1582,14 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.bulk.chunk_items
-  # Bulk create (lane KD4, D18: CSV import): rows one import may carry, below `bulk.max_items` (an import is a
-  # hand-checked file). A ceiling: a tenant can lower it, never raise it.
+  # Bulk create (an import): rows one file may carry, never above `bulk.max_items`. A ceiling: a tenant can lower it,
+  # never raise it.
   - key: bulk.create_max_items
     owner: kernel
     type: int
-    default: 50
+    default: 500
     min: 1
-    max: 1000
+    max: 5000
     ceiling: true
     scopes: [platform, pack, tenant]
     consumers: [kernel]
@@ -1961,6 +1961,33 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.postal_code_digits
+  # The contacts one person holds alone (blueprint `unique_contacts`, kernel `contacts`). An empty list: none.
+  - key: person.unique_contacts
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [email, phone]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.unique_contacts
+  # An import of people (blueprint `import`, kernel `bulk`): the file's columns, in order (empty: the page's own), and
+  # the fields that make a row a duplicate when all are equal (empty: none is).
+  - key: person.import_columns
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [last_name, first_name, birth_date, gender, email, phone, locale, address_line, postal_code, city, department, modes, subject_ids, level_ids, level_id, support_kind, programme_id, entered_on, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, establishment_id, establishment_other, notes]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.import_columns
+  - key: person.import_duplicates
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [last_name, first_name, birth_date, email, phone, postal_code, city]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.import_duplicates
   - key: person.department_roles
     owner: kernel
     type: text_list

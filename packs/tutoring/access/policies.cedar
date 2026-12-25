@@ -830,7 +830,8 @@ when { resource.tenant == principal.tenant };
 // ---- end: periods and holidays (D7, D8) ----
 
 // ---- begin: self edit (G6 second half, D49, lane KD6) ----
-// A person changes their own first name, last name, phone and time zone (individual.yaml `access.self_update`): `self_update`
+// A person changes their own first name, last name, phone and time zone, and whether the families of their pairs read
+// their phone and email address (individual.yaml `access.self_update`): `self_update`
 // on their own individual, under exactly the conditions of their self profile above (the role that goes with its
 // kind, held at its site exactly, not archived or suspended). These are the only grants of `self_update`; the kernel
 // still binds it to `actor` = the caller acting as themself, and to an update that sets nothing but those fields.

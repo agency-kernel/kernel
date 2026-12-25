@@ -64,7 +64,7 @@ test('a manager imports tutors: template from the export, one bad row with its r
   await expect(dlg).toBeVisible();
 
   // The template is the export's header row for the same columns.
-  await dlg.getByRole('button', { name: 'Download the template' }).click();
+  await dlg.getByRole('button', { name: 'CSV template' }).click();
   const tpl: string = await page.evaluate(() => (globalThis as any).__lastTemplate);
   const exp = await request.get(`/v1/records/individual/export.csv?fields=${FIELDS.join(',')}`, { headers: auth });
   expect(exp.status()).toBe(200);

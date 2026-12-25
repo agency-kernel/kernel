@@ -2,13 +2,16 @@
 //! /v1/bulk/{entity}/{command}` plans one job that runs the blueprint command on every item (`Kernel::bulk_submit`)
 //! and answers it (202); `GET /v1/bulk/{entity}/jobs/{id}` answers its progress and per-item results, to the caller
 //! who sent it only (`Kernel::bulk_status`). The entity is a blueprint's entity or table name, as on the command
-//! route; module-only commands are refused here as there. No entity, command or limit is named here.
+//! route; module-only commands are refused here as there. `?dry_run=true` previews: the same job, each item tried and
+//! undone, its results what a real run would answer. No entity, command or limit is named here.
 //!
 //! `POST /v1/bulk/{entity}/create` (lane KD4, D18: CSV import), on an entity that declares no `create` command, makes
 //! each item a new record: `{ "items": [ { "fields": {...} } ] }`, one outcome per item in item order (the row of the
 //! file), each naming the record it made or every reason the single create would answer. An entity whose create is
 //! a module's (`module_only`) is refused (by the kernel, as the records edge refuses it).
-use axum::extract::{Path, State};
+use std::collections::BTreeMap;
+
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -16,7 +19,7 @@ use kernel_api::{BulkItem, BulkJob, PortError, Reason, Record, RecordId, Uuid, V
 use manifest::Blueprint;
 use serde_json::{Value as J, json};
 
-use crate::records::replay_key;
+use crate::records::{DRY_RUN, dry_run_of, replay_key};
 use crate::{Problem, Shared, ctx};
 
 pub fn routes() -> Router<Shared> {
@@ -99,11 +102,15 @@ fn items_of(body: &J, create: bool) -> Result<Vec<BulkItem>, Problem> {
 }
 
 fn job_json(j: &BulkJob) -> J {
+    // A previewed create made no record: its rows name none.
+    let id = |r: &kernel_api::BulkResult| {
+        (!(j.preview && j.command == kernel::BULK_CREATE)).then_some(r.id.0)
+    };
     let results: Vec<J> = j
         .results
         .iter()
         .map(|r| match &r.refused {
-            None => json!({ "item": r.item, "id": r.id.0, "outcome": "ok" }),
+            None => json!({ "item": r.item, "id": id(r), "outcome": "ok" }),
             Some(why) => {
                 let errors: Vec<J> = why
                     .clone()
@@ -111,14 +118,14 @@ fn job_json(j: &BulkJob) -> J {
                     .into_iter()
                     .map(|x| json!({ "code": x.code, "params": x.params }))
                     .collect();
-                json!({ "item": r.item, "id": r.id.0, "outcome": "refused", "code": why.code,
+                json!({ "item": r.item, "id": id(r), "outcome": "refused", "code": why.code,
                         "params": why.params, "errors": errors })
             }
         })
         .collect();
     json!({
         "id": j.id, "entity": j.entity, "command": j.command, "state": j.state,
-        "total": j.total, "processed": j.results.len(), "results": results,
+        "total": j.total, "preview": j.preview, "processed": j.results.len(), "results": results,
     })
 }
 
@@ -127,6 +134,7 @@ async fn submit(
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, cmd)): Path<(String, String)>,
+    Query(q): Query<BTreeMap<String, String>>,
     Json(body): Json<J>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
@@ -137,11 +145,18 @@ async fn submit(
     if !create {
         s.edge_command(&b.table, &cmd)?;
     }
+    // A misspelt `dry_run` would write what the caller meant to try.
+    if let Some(k) = q.keys().find(|k| k.as_str() != DRY_RUN) {
+        return Err(Problem(PortError::Invalid(
+            Reason::new("field.unknown").with("field", k.clone()),
+        )));
+    }
+    let preview = dry_run_of(&q)?;
     let items = items_of(&body, create)?;
     let key = replay_key(&h)?;
     let job = s
         .kernel
-        .bulk_submit(&c, key.as_deref(), &b.table, &cmd, items)
+        .bulk_submit(&c, key.as_deref(), &b.table, &cmd, items, preview)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(job_json(&job))))
 }

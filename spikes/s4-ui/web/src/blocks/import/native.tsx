@@ -1,11 +1,11 @@
 // `import@1` on native: the same flow with the CSV pasted into a text box (no file picker in this build): check what
-// was read, import (one bulk create job), then the result of each row.
+// was read, preview it, import (one bulk create job), then the result of each row.
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { countText, interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
-import { useImport } from './hooks.ts';
+import { useImport, type RowResult } from './hooks.ts';
 
 export function NativeImport({ node, ctx }: NodeProps) {
   const th = useT();
@@ -19,6 +19,17 @@ export function NativeImport({ node, ctx }: NodeProps) {
     <Pressable role="button" aria-disabled={disabled || undefined} disabled={disabled} onPress={onPress} style={{ minHeight: th.control, minWidth: 44, paddingHorizontal: 14, justifyContent: 'center', alignSelf: 'flex-start', borderRadius: th.radius, borderWidth: 1, borderColor: th.c('surface.border'), backgroundColor: th.c('surface.base'), opacity: disabled ? 0.45 : 1 }}>
       <Text style={t}>{label}</Text>
     </Pressable>
+  );
+  const list = (rows: RowResult[]) => (
+    <View role="list" style={{ gap: th.space(1) }}>
+      {rows.map((r) => (
+        <View role="listitem" key={r.row}>
+          <Text style={{ ...t, color: r.ok ? th.c('text.default') : th.c('status.danger') }}>
+            {interpolate(ctx.s('import.row_result', 'Row {row}: {result}'), { row: String(r.row), result: r.text })}
+          </Text>
+        </View>
+      ))}
+    </View>
   );
   return (
     <View role="region" aria-label={title} style={{ gap: th.space(3), padding: th.space(4), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, backgroundColor: th.c('surface.raised') }}>
@@ -36,6 +47,13 @@ export function NativeImport({ node, ctx }: NodeProps) {
               {imp.reason(x.code, x.params)}
             </Text>
           ))}
+          {ph.error ? (
+            <Text role="alert" style={t}>
+              {ph.error}
+            </Text>
+          ) : null}
+          {ph.tried ? list(ph.tried) : null}
+          {btn(ctx.s('import.preview', 'Preview'), imp.preview, !ph.mapped.items.length)}
           {btn(countText(ctx, 'import.go', ph.mapped.items.length, 'Import {n} rows'), imp.submit, !ph.mapped.items.length)}
         </View>
       ) : null}
@@ -46,15 +64,7 @@ export function NativeImport({ node, ctx }: NodeProps) {
             {ph.error}
           </Text>
         ) : (
-          <View role="list" style={{ gap: th.space(1) }}>
-            {ph.results.map((r) => (
-              <View role="listitem" key={r.row}>
-                <Text style={{ ...t, color: r.ok ? th.c('text.default') : th.c('status.danger') }}>
-                  {interpolate(ctx.s('import.row_result', 'Row {row}: {result}'), { row: String(r.row), result: r.text })}
-                </Text>
-              </View>
-            ))}
-          </View>
+          list(ph.results)
         )
       ) : null}
     </View>

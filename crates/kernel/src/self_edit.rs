@@ -37,6 +37,30 @@ pub(crate) fn as_caller(
     Ok(())
 }
 
+/// `access.own_only`: a new value for one of these fields comes from the row's own person, acting as themself, whatever
+/// the caller may edit.
+pub(crate) fn own_only(
+    t: &Table,
+    ctx: &RequestCtx,
+    cur: Option<&Record>,
+    fields: &Record,
+) -> Result<(), KernelError> {
+    let was = |f: &str| cur.and_then(|c| c.get(f)).unwrap_or(&Value::Null);
+    let Some(f) = (t.own_only.iter()).find(|f| fields.get(**f).is_some_and(|v| v != was(f))) else {
+        return Ok(());
+    };
+    let by = (t.self_update.as_ref())
+        .and_then(|(by, _)| t.access.as_ref()?.attrs.get(by))
+        .map(|a| a.column);
+    let person = by.is_some_and(|by| was(by) == &Value::Uuid(ctx.actor.0));
+    if person && ctx.cause == Cause::User && ctx.subject == ctx.actor {
+        return Ok(());
+    }
+    Err(KernelError::Refused(
+        Reason::new("field.own_person_only").with("field", *f),
+    ))
+}
+
 /// The person attribute of `t`: `self_view`'s `by`, else `self_update`'s.
 pub(crate) fn person_attr(t: &Table) -> Option<&'static str> {
     t.self_view

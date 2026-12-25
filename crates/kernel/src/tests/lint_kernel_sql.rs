@@ -193,6 +193,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     ty: c.ty,
                     view: r,
                     named: vec![],
+                    shared: None,
                     list: c.list,
                 }];
                 let lq = ListQuery::default().order(c.name, Dir::Asc);

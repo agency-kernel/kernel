@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, IMPORT_MAX_ROWS, type ScreenDoc } from '@s4/schema';
 import type { BulkJob, EntityMeta } from '@s4/runtime';
-import { cell, mapRows, parse, template } from '../../web/src/blocks/import/csv.ts';
+import { cell, mapRows, parse, parseCsv, refIndex, sheetColumns, template } from '../../web/src/blocks/import/csv.ts';
+import { isXlsx, readXlsx, writeTemplate } from '../../web/src/blocks/import/sheet.ts';
 import { runJob } from '../../web/src/blocks/bulk-bar/client.ts';
 import { bundleFor, core } from './helpers.ts';
 
@@ -91,7 +92,7 @@ test('schema and pruning: the import goes only with its create command', () => {
   const s = BLOCK_PROPS['import@1'];
   assert.ok(s.safeParse({ command: 'learner.create', fields: ['last_name'] }).success);
   assert.ok(!s.safeParse({ command: 'learner.create', fields: [] }).success);
-  assert.ok(!s.safeParse({ command: 'learner.create', fields: ['a'], max_rows: 51 }).success);
+  assert.ok(!s.safeParse({ command: 'learner.create', fields: ['a'], max_rows: 5001 }).success);
   const t = 'oakridge-tutoring';
   const add = (f: any) => f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'imp', block: 'import@1', props: { command: 'learner.create', fields: ['last_name', 'first_name', 'level'] } });
   const has = (b: any, roles: string[]) => {
@@ -103,4 +104,77 @@ test('schema and pruning: the import goes only with its create command', () => {
   assert.deepEqual(b.errors, []);
   assert.equal(has(b.bundle, ['manager']), true);
   assert.equal(has(b.bundle, ['coordinator']), false, 'coordinators may not create learners');
+});
+
+/** A workbook as Excel writes one: deflated parts, shared strings, a date as a number with a date format, a blank row. */
+const deflated = async (files: Record<string, string>): Promise<Uint8Array> => {
+  const { deflateRawSync, crc32 } = await import('node:zlib');
+  const body: Buffer[] = [];
+  const index: Buffer[] = [];
+  let at = 0;
+  for (const [name, xml] of Object.entries(files)) {
+    const packed = deflateRawSync(Buffer.from(xml));
+    const h = Buffer.alloc(26);
+    h.writeUInt16LE(20, 0), h.writeUInt16LE(8, 4), h.writeUInt32LE(crc32(xml), 10), h.writeUInt32LE(packed.length, 14), h.writeUInt32LE(Buffer.byteLength(xml), 18), h.writeUInt16LE(name.length, 22);
+    const place = Buffer.alloc(14);
+    place.writeUInt32LE(at, 10);
+    index.push(Buffer.from([0x50, 0x4b, 1, 2, 20, 0]), h, place, Buffer.from(name));
+    const local = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), h, Buffer.from(name), packed]);
+    body.push(local), (at += local.length);
+  }
+  const dir = Buffer.concat(index);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0), end.writeUInt16LE(Object.keys(files).length, 10), end.writeUInt32LE(dir.length, 12), end.writeUInt32LE(at, 16);
+  return new Uint8Array(Buffer.concat([...body, dir, end]));
+};
+const BOOK = (rows: string, more: Record<string, string> = {}) =>
+  deflated({
+    'xl/workbook.xml': '<workbook><workbookPr/><sheets><sheet name="People" sheetId="4" r:id="rId9"/><sheet name="Other" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId9" Target="worksheets/sheet7.xml"/></Relationships>',
+    'xl/sharedStrings.xml': '<sst><si><t>Last name</t></si><si><r><t>O&apos;</t></r><r><t xml:space="preserve">Neil &amp; co</t></r></si></sst>',
+    'xl/styles.xml': '<styleSheet><numFmts count="1"><numFmt numFmtId="170" formatCode="[$-40C]d\\ mmmm\\ yyyy"/></numFmts><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="170"/></cellXfs></styleSheet>',
+    'xl/worksheets/sheet7.xml': `<worksheet><sheetData>${rows}</sheetData></worksheet>`,
+    ...more,
+  });
+
+test('an Excel file: its first sheet, shared text, dates by their format, gaps between cells, rows numbered as in the file', async () => {
+  const b = await BOOK('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="inlineStr"><is><t>Born</t></is></c></row><row r="2"/><row r="4"><c r="A4" t="s"><v>1</v></c><c r="B4"><v>42</v></c><c r="C4" s="1"><v>40603</v></c><c r="D4" s="2"><v>40603.5</v></c><c r="E4" t="b"><v>1</v></c></row>');
+  assert.ok(isXlsx(b));
+  assert.deepEqual(await readXlsx(b), { rows: [['Last name', '', 'Born'], ["O'Neil & co", '42', '2011-03-01', '2011-03-01', 'true']], at: [1, 4] });
+  const m = mapRows((await readXlsx(b)).rows, FIELDS, META, {}, 50, {}, [1, 4]);
+  assert.equal(m.items[0].row, 4, 'the row the reader sees in Excel');
+  assert.deepEqual(parseCsv('a,b\n\n1,2\n').at, [1, 3], 'a blank CSV line keeps its number too');
+});
+
+test('a file that is no workbook, or unpacks to too much, is refused by name', async () => {
+  const refused = (b: Uint8Array) => readXlsx(b).then(() => 'read', (e) => e.code);
+  assert.equal(await refused(Uint8Array.of(0x50, 0x4b, 3, 4, 0, 0)), 'import.unreadable');
+  assert.equal(await refused((await BOOK('<row/>')).slice(0, 300)), 'import.unreadable');
+  assert.equal(await refused(await BOOK('<row r="1"><c r="ZZZZZZ1"><v>1</v></c></row>')), 'import.unreadable', 'a cell beyond the sheet');
+  assert.equal(await refused(await BOOK(' '.repeat(51 * 1024 * 1024))), 'import.too_large', 'UNPACKED WITHOUT A LIMIT');
+  const far = (rows: number) => BOOK(Array.from({ length: rows }, (_, i) => `<row r="${i + 1}"><c r="XFD${i + 1}"><v>1</v></c></row>`).join(''));
+  const small = await far(1000);
+  assert.ok(small.length < 20_000, `a small file: ${small.length} bytes`);
+  assert.equal(await refused(small), 'import.too_large', 'EMPTY CELLS WITHOUT A LIMIT');
+  assert.equal(await refused(await far(20)), 'read', 'a few far cells are read');
+});
+
+test('the Excel template: the labels, a drop-down under each closed list, and it reads back', async () => {
+  const groups = refIndex([{ id: 'g1', name: 'Group <1>' }, { id: 'g2', name: 'Twice' }, { id: 'g3', name: 'twice' }], {});
+  const meta = { ...META, fields: [...META.fields, { name: 'group_ids', type: 'json', label: 'Groups', options: [] }, { name: 'born', type: 'date', label: 'Born', options: [] }] } as unknown as EntityMeta;
+  const columns = sheetColumns(['last_name', 'level', 'group_ids', 'born'], meta, { group_ids: groups });
+  assert.deepEqual(columns.map((c) => c.options), [[], ['Primary school', 'Middle school'], ['Group <1>'], []], 'a name of two records is not offered');
+  const b = writeTemplate(columns, 500);
+  assert.deepEqual((await readXlsx(b)).rows, [['Last name', 'Level', 'Groups', 'Born']]);
+  const all = new TextDecoder().decode(b);
+  assert.match(all, /type="list" allowBlank="1" showErrorMessage="1" sqref="B2:B501"><formula1>Lists!\$B\$1:\$B\$2</);
+  assert.match(all, /showErrorMessage="0" sqref="C2:C501"/, 'several values may be typed');
+});
+
+test('a reference column of several records takes several names; one unknown name leaves the row out', () => {
+  const meta = { ...META, fields: [...META.fields, { name: 'group_ids', type: 'json', label: 'Groups', options: [] }] } as unknown as EntityMeta;
+  const refs = { group_ids: refIndex([{ id: 'g1', name: 'Maths' }, { id: 'g2', name: 'Physics, advanced' }], {}) };
+  const m = mapRows(parse('last_name;group_ids\nDoe;"Maths; Physics, advanced"\nRoe;"maths, Latin"\nPoe;Maths\n'), ['last_name', 'group_ids'], meta, {}, 50, refs);
+  assert.deepEqual(m.items.map((x) => x.fields.group_ids), [['g1', 'g2'], ['g1']]);
+  assert.deepEqual(m.problems, [{ row: 3, code: 'import.ref_unknown', params: { row: '3', field: 'group_ids', value: 'Latin' } }]);
 });

@@ -1,0 +1,55 @@
+# Lane K-PPL, G-PCM2-CONTACTS: a person's contact reaches the family of their pair by that person's choice alone.
+format: mutations/1
+mutations:
+  - id: kppl-share-choice
+    rule: ADR-004
+    file: crates/kernel/src/query.rs
+    search: '" AND _lk.{share} AND {}.{state} = ANY({live})"'
+    replace: '" AND _lk.{share} IS NOT NULL AND {}.{state} = ANY({live})"'
+    run: cargo test -p kernel --lib --all-features a_family_reads_a_tutors_contact_only_once_the_tutor_shares_it
+    fails_with: "NOT SHARED yet"
+    needs: [db]
+
+  - id: kppl-share-active-pair
+    rule: ADR-004
+    file: crates/kernel/src/query.rs
+    search: '{}.{state} = ANY({live})"'
+    replace: '({}.{state} = ANY({live}) OR true)"'
+    run: cargo test -p kernel --lib --all-features a_family_reads_a_tutors_contact_only_once_the_tutor_shares_it
+    fails_with: "PAIR paused"
+    needs: [db]
+
+  - id: kppl-share-family-only
+    rule: ADR-004
+    file: crates/kernel/src/browse.rs
+    search: "Some(_) => Residual::Never,"
+    replace: "Some(_) => view,"
+    run: cargo test -p kernel --lib --all-features a_family_reads_a_tutors_contact_only_once_the_tutor_shares_it
+    fails_with: "FAMILY ONLY"
+    needs: [db]
+
+  - id: kppl-share-own-choice
+    rule: ADR-004
+    file: crates/kernel/src/records.rs
+    search: "crate::self_edit::own_only(t, ctx, cur, fields)"
+    replace: "Ok(())"
+    run: cargo test -p kernel --lib --all-features nobody_shares_a_contact_for_someone_else
+    fails_with: "OWN CHOICE: a coordinator sets"
+    needs: [db]
+
+  - id: kppl-share-not-a-machine
+    rule: ADR-004
+    file: crates/kernel/src/self_edit.rs
+    search: "if person && ctx.cause == Cause::User && ctx.subject == ctx.actor {"
+    replace: "if person && ctx.subject == ctx.actor {"
+    run: cargo test -p kernel --lib --all-features nobody_shares_a_contact_for_someone_else
+    fails_with: "OWN CHOICE: an automation sets"
+    needs: [db]
+
+  - id: kppl-share-not-at-create
+    rule: ADR-004
+    file: crates/manifest/src/validate.rs
+    search: " || created || b.commands.values().any(command)"
+    replace: " || b.commands.values().any(command)"
+    run: cargo test -p manifest a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a choice staff may make at create"

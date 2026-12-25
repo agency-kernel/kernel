@@ -1444,6 +1444,20 @@ fn blueprint(
             ));
         }
     }
+    for n in b.access.iter().flat_map(|a| &a.own_only) {
+        let command = |c: &CommandDecl| c.fields.contains(n) || c.set.contains_key(n);
+        let own = b.access.as_ref().and_then(|a| a.self_update.as_ref());
+        // Without a list a create sets every field.
+        let created =
+            (b.create.as_ref()).is_some_and(|c| c.fields.as_ref().is_none_or(|v| v.contains(n)));
+        if !own.is_some_and(|s| s.fields.contains(n)) || created || b.commands.values().any(command)
+        {
+            return Err(err(
+                f,
+                format!("access.own_only {n}: a self_update field no create and no command sets"),
+            ));
+        }
+    }
     if b.update.as_ref().is_some_and(|u| !u.as_caller.is_empty()) {
         return Err(err(
             f,
@@ -1588,6 +1602,9 @@ fn blueprint(
         // The copy is the kernel's own write, made after the caller's fields are checked.
         if b.access.as_ref().is_some_and(|a| a.set_by.contains_key(to)) {
             return Err(bad("only some roles set it"));
+        }
+        if (b.access.iter()).any(|a| a.own_only.iter().any(|n| n == to)) {
+            return Err(bad("only its own person sets it"));
         }
         match (source, target) {
             (Some(s), Some(t)) if s.ty == t.ty && (t.nullable || !s.nullable) => {}
@@ -2090,6 +2107,13 @@ fn blueprint(
         sh.check(m, b)
             .map_err(|e| err(f, format!("shorten {}: {e}", sh.field)))?;
     }
+    if let Some(u) = &b.unique_contacts {
+        u.check(m, b)
+            .map_err(|e| err(f, format!("unique_contacts: {e}")))?;
+    }
+    if let Some(i) = &b.import {
+        i.check(m, b).map_err(|e| err(f, format!("import: {e}")))?;
+    }
     if let Some(by) = b.create.as_ref().and_then(|c| c.by_role.as_ref()) {
         by.check(m, b)
             .map_err(|e| err(f, format!("create.by_role: {e}")))?;
@@ -2481,9 +2505,12 @@ fn lookups(
                 k.entity, k.by
             )));
         }
-        // `field`: shown in place of the display, so a plain field of the target that no reader has masked.
+        shared(b, k, x).map_err(|why| bad(&why))?;
+        // `field`: shown in place of the display, so a plain field of the target that no reader has masked, or one its
+        // person shares.
         if let Some(fl) = &k.field
-            && (internal(x, fl) || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))
+            && ((internal(x, fl) && k.shared_by.is_none())
+                || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))
         {
             return Err(bad(&format!(
                 "field {}.{fl} is not a plain field (or it is internal)",
@@ -2566,7 +2593,8 @@ fn lookups(
                 }
             }
         }
-        if let Some(how) = wide {
+        // A shared field has its own checks (`shared`): its person chose to show it.
+        if let Some(how) = wide.filter(|_| k.shared_by.is_none()) {
             let summary = x.access.as_ref().map(|a| &a.summary);
             let in_summary = |p: &str| summary.is_some_and(|s| s.iter().any(|f| f == p));
             if k.field.is_some() {
@@ -2590,6 +2618,32 @@ fn lookups(
                 b.entity
             )));
         }
+    }
+    Ok(())
+}
+
+/// A lookup's `shared_by` and `states`: a field shown to people the record names, by a bool only its person sets, in
+/// states the record has.
+fn shared(b: &Blueprint, k: &crate::model::LookupDecl, x: &Blueprint) -> Result<(), String> {
+    let Some(by) = &k.shared_by else {
+        return match k.states.is_empty() {
+            true => Ok(()),
+            false => Err("states goes with shared_by".into()),
+        };
+    };
+    if k.field.is_none() || k.shown_to.is_empty() {
+        return Err("shared_by shares a field with the people of shown_to: give both".into());
+    }
+    let own = (x.access.iter()).any(|a| a.own_only.contains(by));
+    if !own || !x.field(by).is_some_and(|f| f.ty == FieldType::Bool) {
+        return Err(format!(
+            "shared_by {}.{by} is not a bool field its own person alone sets (access.own_only)",
+            x.entity
+        ));
+    }
+    let has = |s: &String| b.lifecycle.as_ref().is_some_and(|l| l.has_state(s));
+    if k.states.is_empty() || !k.states.iter().all(has) {
+        return Err(format!("states: one state of {} or more", b.entity));
     }
     Ok(())
 }

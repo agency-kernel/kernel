@@ -1,0 +1,92 @@
+# Lane K-PPL, k-import-sheet: a file of people (blueprint `import`, kernel `bulk`).
+format: mutations/1
+mutations:
+  # A preview leaves nothing.
+  - id: kppl-import-preview-undone
+    rule: import-sheet-1
+    file: crates/kernel/src/bulk/mod.rs
+    search: "            s.tx.rollback_to_preview_savepoint().await?;"
+    replace: "            let _ = &s.tx;"
+    run: cargo test -p server --all-features --test import a_large_file
+    fails_with: "PREVIEW: it made people"
+    needs: [db]
+
+  # Someone the importer does not see is never told of.
+  - id: kppl-import-hidden
+    rule: import-sheet-2
+    file: crates/kernel/src/bulk/duplicates.rs
+    search: "match self.sees_one(s, ctx, t, &held).await? {"
+    replace: "match !held.is_empty() {"
+    run: cargo test -p server --all-features --test import a_duplicate_is
+    fails_with: "TOLD OF SOMEONE HIDDEN"
+    needs: [db]
+
+  # A person the importer sees is not made twice.
+  - id: kppl-import-seen
+    rule: import-sheet-2
+    file: crates/kernel/src/bulk/duplicates.rs
+    search: "            true => Err(KernelError::Refused(Reason::new(&i.refused))),"
+    replace: "            true => Ok(()),"
+    run: cargo test -p server --all-features --test import a_duplicate_is
+    fails_with: "ALREADY THERE"
+    needs: [db]
+
+  # Nor is one row of the file.
+  - id: kppl-import-in-file
+    rule: import-sheet-2
+    file: crates/kernel/src/bulk/duplicates.rs
+    search: "if let Some(first) = earlier {"
+    replace: "if let Some(first) = earlier.filter(|_| false) {"
+    run: cargo test -p server --all-features --test import a_duplicate_is
+    fails_with: "IN THE FILE"
+    needs: [db]
+
+  # A row that was refused made nobody.
+  - id: kppl-import-after-refused
+    rule: import-sheet-2
+    file: crates/kernel/src/bulk/duplicates.rs
+    search: "r.refused.is_empty() && key"
+    replace: "(r.refused.is_empty() || true) && key"
+    run: cargo test -p server --all-features --test import a_duplicate_is
+    fails_with: "AFTER A REFUSED ROW"
+    needs: [db]
+
+  # A misspelt preview is refused, not imported.
+  - id: kppl-import-misspelt
+    rule: import-sheet-3
+    file: crates/server/src/bulk.rs
+    search: "q.keys().find(|k| k.as_str() != DRY_RUN)"
+    replace: "q.keys().find(|_| false)"
+    run: cargo test -p server --all-features --test import the_agency_sets
+    fails_with: "MISSPELT PREVIEW"
+    needs: [db]
+
+  # A preview's key does not answer for the import itself, which would then add nobody.
+  - id: kppl-import-preview-key
+    rule: import-sheet-1
+    file: crates/kernel/src/bulk/mod.rs
+    search: "&& first.preview == spec.preview"
+    replace: "&& (first.preview == spec.preview || true)"
+    run: cargo test -p server --all-features --test import a_previews_key
+    fails_with: "PREVIEW'S KEY"
+    needs: [db]
+
+  # A small file does not fill the page's memory with empty cells.
+  - id: kppl-import-far-cells
+    rule: import-sheet-4
+    file: spikes/s4-ui/web/src/blocks/import/sheet.ts
+    search: "left.n -= EMPTY_CELL * Math.max(0, i - row.length);"
+    replace: "left.n -= 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import.test.ts
+    fails_with: "EMPTY CELLS WITHOUT A LIMIT"
+
+  # The file chosen last is the one imported.
+  - id: kppl-import-late-file
+    rule: import-sheet-5
+    file: spikes/s4-ui/web/src/blocks/import/hooks.ts
+    search: "mine === chosen.current && setPhase(to)"
+    replace: "setPhase(to)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off import.spec.ts -g "web: a file read late"'
+    fails_with: "THE WRONG FILE"

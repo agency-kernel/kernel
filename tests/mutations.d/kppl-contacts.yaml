@@ -1,0 +1,121 @@
+# Lane K-PPL, k-contact-unique: one contact, one person (blueprint `unique_contacts`, kernel `contacts`).
+format: mutations/1
+mutations:
+  # Someone the writer does not see is never told of: the answer is a free contact's.
+  - id: kppl-contact-hidden
+    rule: ADR-004
+    file: crates/kernel/src/contacts.rs
+    search: "if self.sees_one(s, ctx, t, &held).await? {"
+    replace: "if !held.is_empty() {"
+    run: cargo test -p server --all-features --test contacts a_contact_of_someone_hidden
+    fails_with: "HIDDEN HOLDER"
+    needs: [db]
+
+  # Seeing a person is not seeing their contacts.
+  - id: kppl-contact-masked
+    rule: ADR-004
+    file: crates/kernel/src/contacts.rs
+    search: ".internal_shown_of(s, ctx, t, ids)\n            .await?\n            .into_iter()\n            .collect();"
+    replace: ".internal_shown_of(s, ctx, t, ids)\n            .await?\n            .into_iter()\n            .chain(ids.iter().copied())\n            .collect();"
+    run: cargo test -p server --all-features --test contacts a_person_changing_their_own_phone
+    fails_with: "OWN PHONE"
+    needs: [db]
+
+  # A contact the writer sees on someone is refused.
+  - id: kppl-contact-seen
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "Some(r) => Err(KernelError::Refused(r)),"
+    replace: "Some(_) => Ok(()),"
+    run: cargo test -p server --all-features --test contacts another_agencys_people_never_count
+    fails_with: "CONTACT TAKEN: in its own agency"
+    needs: [db]
+
+  # A parent and their children share.
+  - id: kppl-contact-family
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "if let Some(Value::Uuid(me)) = rec.get(u.on) {"
+    replace: "if let Some(Value::Uuid(me)) = None::<&Value> {"
+    run: cargo test -p server --all-features --test contacts a_family_shares_a_contact
+    fails_with: "FAMILY"
+    needs: [db]
+
+  # Writers of one contact wait for each other.
+  - id: kppl-contact-race
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "s.tx.query(&b.finish(lock)).await?;"
+    replace: "let _ = b.finish(lock);"
+    run: cargo test -p server --all-features --test contacts two_at_once
+    fails_with: "CONTACT RACE"
+    needs: [db]
+
+  # The agency's setting decides.
+  - id: kppl-contact-setting
+    rule: ADR-011
+    file: crates/kernel/src/contacts.rs
+    search: ".filter(|(f, _, _)| on(f))"
+    replace: ".filter(|(f, _, _)| on(f) || true)"
+    run: cargo test -p server --all-features --test contacts the_agency_says_which
+    fails_with: "CONTACT KEPT"
+    needs: [db]
+
+  # Only a changed contact is checked.
+  - id: kppl-contact-changed
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: ".filter(|(f, _)| left || before.and_then(|b| b.get(*f)) != rec.get(*f))"
+    replace: ".filter(|(f, _)| before.is_none() || rec.get(*f).is_some())"
+    run: cargo test -p server --all-features --test contacts the_agency_says_which
+    fails_with: "STORED"
+    needs: [db]
+
+  # Leaving the family that shared a contact asks again.
+  - id: kppl-contact-left-family
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "matches!(was, Some(Value::Uuid(_))) && was != rec.get(u.on);"
+    replace: "false && was != rec.get(u.on);"
+    run: cargo test -p server --all-features --test contacts a_person_who_leaves_a_family
+    fails_with: "LEFT FAMILY"
+    needs: [db]
+
+  # Being linked for the first time does not: a contact stored twice blocks nobody's account.
+  - id: kppl-contact-first-link
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "matches!(was, Some(Value::Uuid(_))) && was != rec.get(u.on);"
+    replace: "before.is_some() && was != rec.get(u.on);"
+    run: cargo test -p server --all-features --test contacts a_person_who_leaves_a_family
+    fails_with: "FIRST LINK"
+    needs: [db]
+
+  # A create is checked.
+  - id: kppl-contact-on-create
+    rule: ADR-006
+    file: crates/kernel/src/integrity.rs
+    search: "self.check_contacts(s, ctx, t, None, &rec, id).await?;"
+    replace: "let _ = id;"
+    run: cargo test -p server --all-features --test contacts a_contact_the_writer_sees
+    fails_with: "CONTACT TAKEN: mia"
+    needs: [db]
+
+  # An update and a command are checked.
+  - id: kppl-contact-on-change
+    rule: ADR-006
+    file: crates/kernel/src/integrity.rs
+    search: "self.check_contacts(s, ctx, t, Some(cur), &rec, id).await?;"
+    replace: "let _ = id;"
+    run: cargo test -p server --all-features --test contacts a_contact_the_writer_sees
+    fails_with: "CONTACT TAKEN: a change"
+    needs: [db]
+
+  # A setting that cannot name a field is refused at load.
+  - id: kppl-contact-load-setting
+    rule: gc-1
+    file: crates/manifest/src/model/contacts.rs
+    search: "if allowed != self.fields.keys().collect() {"
+    replace: "if false && allowed != self.fields.keys().collect() {"
+    run: cargo test -p manifest --lib unique_contacts_are_checked
+    fails_with: "UNIQUE CONTACTS: no refusal: does not allow"

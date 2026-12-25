@@ -1,8 +1,9 @@
-// CSV for the import block (B5), in the browser: the template (the export's header row: the fields' labels), a
+// Files for the import block (B5), in the browser: the CSV template (the export's header row: the fields' labels), a
 // parser for what a spreadsheet saves (RFC 4180: quotes, doubled quotes, CRLF or LF, a BOM, `,` or `;`), and the
 // mapping of a parsed file to items: headers by label or field name, closed-list cells by option label or value.
 // Nothing is judged here beyond shape: the server refuses each row as the single create would.
 import type { EntityMeta } from '@s4/runtime';
+import type { Column, Sheet } from './sheet.ts';
 
 /** One CSV cell as the export writes it: quoted when it holds a separator, a quote or a line break. A cell that a
  *  spreadsheet would run as a formula is prefixed with `'`. */
@@ -16,8 +17,22 @@ export function template(fields: string[], meta: EntityMeta): string {
   return `${fields.map((f) => cell(meta.fields.find((x) => x.name === f)?.label ?? f)).join(',')}\r\n`;
 }
 
-/** Parses CSV text into rows of cells. The separator is the header line's first `,` or `;` outside quotes. */
-export function parse(text: string): string[][] {
+/** The Excel template's columns: a closed list offers its labels, a reference the names the reader may use. */
+export function sheetColumns(fields: string[], meta: EntityMeta, refs: Record<string, RefLookup>): Column[] {
+  return fields.map((f) => {
+    const m = meta.fields.find((x) => x.name === f);
+    const at = refs[f];
+    const names = at && !('refused' in at) ? (at.names ?? []) : [];
+    const options = m?.options?.length ? m.options.map((o) => o.label) : m?.type === 'bool' ? ['true', 'false'] : names;
+    return { label: m?.label ?? f, options, date: m?.type === 'date', several: m?.type === 'json' };
+  });
+}
+
+/** Parses CSV text into rows of cells, blank lines left out. */
+export const parse = (text: string): string[][] => parseCsv(text).rows;
+
+/** Parses CSV text into rows of cells, each with its number in the file. The separator is the header line's first `,` or `;` outside quotes. */
+export function parseCsv(text: string): Sheet {
   const s = text.replace(/^﻿/, '');
   let sep = ',';
   for (let i = 0, q = false; i < s.length && s[i] !== '\n'; i++) {
@@ -45,7 +60,8 @@ export function parse(text: string): string[][] {
     } else cur += c;
   }
   if (cur !== '' || row.length) row.push(cur), rows.push(row);
-  return rows.filter((r) => r.some((x) => x.trim() !== ''));
+  const kept = rows.flatMap((r, i) => (r.some((x) => x.trim() !== '') ? [{ r, at: i + 1 }] : []));
+  return { rows: kept.map((k) => k.r), at: kept.map((k) => k.at) };
 }
 
 export type Problem = { row: number; code: string; params: Record<string, string> };
@@ -54,7 +70,7 @@ export type Mapped = { columns: (string | null)[]; items: { row: number; fields:
 const norm = (s: string) => s.trim().toLowerCase();
 
 /** The records a reference cell may name (G-PCA-4): each normalised label or code to the values (ids) it names. */
-export type RefIndex = Map<string, string[]>;
+export type RefIndex = Map<string, string[]> & { names?: string[] };
 /** A reference column that cannot be looked up (its list is too long, or its query refused): reported once, and
  *  every row filling that column is left out, so a name is never resolved from a partial list. */
 export type RefRefused = { refused: { code: string; params: Record<string, string> } };
@@ -97,6 +113,8 @@ export function refIndex(rows: Record<string, unknown>[], spec: { value?: string
     add(r[spec.label ?? 'name'], v);
     if (spec.code) add(r[spec.code], v);
   }
+  // what a template offers: each name that means one record
+  idx.names = [...new Set(rows.map((r) => r[spec.label ?? 'name']).filter((x): x is string => typeof x === 'string' && idx.get(norm(x))?.length === 1))];
   return idx;
 }
 
@@ -106,7 +124,7 @@ export function refIndex(rows: Record<string, unknown>[], spec: { value?: string
  *  cell is left out. A file over `max` rows is refused whole (nothing sent). The `fixed` values (e.g. the page's site
  *  and the kind of person) go with every row and win: a column naming one of them is not read (reported as unknown),
  *  so a file can never move its rows elsewhere. */
-export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, fixedIn: Record<string, string | string[]>, max: number, refs: Record<string, RefLookup> = {}): Mapped {
+export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, fixedIn: Record<string, string | string[]>, max: number, refs: Record<string, RefLookup> = {}, at?: number[]): Mapped {
   const problems: Problem[] = [];
   const fixed = Object.fromEntries(Object.entries(fixedIn).filter(([, v]) => v !== ''));
   const fields = fieldsIn.filter((f) => !(f in fixed));
@@ -123,6 +141,8 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
       problems.push({ row: 1, code: at.refused.code, params: at.refused.params });
   }
   const body = rows.slice(1);
+  // the header is the file's first row that holds anything; blank rows move no number
+  const rowAt = (i: number) => at?.[i + 1] ?? i + 2;
   if (body.length > max) return { columns, items: [], problems: [...problems, { row: 1, code: 'import.too_many_rows', params: { max: String(max), count: String(body.length) } }] };
   const items = body.flatMap((r, i) => {
     const out: Record<string, unknown> = {};
@@ -134,10 +154,20 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
       if (f in refs) {
         const at = refs[f];
         if ('refused' in at) return void (named = false);
-        const ids = at.get(norm(raw)) ?? [];
-        if (ids.length === 1) return void (out[f] = ids[0]);
-        named = false;
-        problems.push({ row: i + 2, code: ids.length ? 'import.ref_ambiguous' : 'import.ref_unknown', params: { row: String(i + 2), field: f, value: raw } });
+        // a field of several records takes several names, split as a multi-select's are below
+        const several = meta.fields.find((x) => x.name === f)?.type === 'json';
+        const parts = several && !at.has(norm(raw)) ? raw.split(/[;|]/).flatMap((p) => (at.has(norm(p)) ? [p] : p.split(','))) : [raw];
+        const found: string[] = [];
+        for (const part of parts.map((x) => x.trim()).filter(Boolean)) {
+          const ids = at.get(norm(part)) ?? [];
+          if (ids.length !== 1) {
+            named = false;
+            problems.push({ row: rowAt(i), code: ids.length ? 'import.ref_ambiguous' : 'import.ref_unknown', params: { row: String(rowAt(i)), field: f, value: part } });
+            return;
+          }
+          if (!found.includes(ids[0])) found.push(ids[0]);
+        }
+        if (found.length) out[f] = several ? found : found[0];
         return;
       }
       const m = meta.fields.find((x) => x.name === f);
@@ -153,7 +183,7 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
           const o = find(part);
           if (!o) {
             named = false;
-            problems.push({ row: i + 2, code: 'import.value_not_option', params: { row: String(i + 2), field: f, value: part } });
+            problems.push({ row: rowAt(i), code: 'import.value_not_option', params: { row: String(rowAt(i)), field: f, value: part } });
             return;
           }
           if (!picked.includes(String(o.value))) picked.push(String(o.value));
@@ -164,7 +194,7 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
       const opt = m?.options?.find((o) => norm(o.label) === norm(raw) || norm(o.value) === norm(raw));
       out[f] = opt ? opt.value : m?.type === 'int' && /^-?\d+$/.test(raw) ? Number(raw) : m?.type === 'bool' && /^(true|false)$/i.test(raw) ? raw.toLowerCase() === 'true' : raw;
     });
-    return named ? [{ row: i + 2, fields: { ...fixed, ...out, ...fixed } }] : [];
+    return named ? [{ row: rowAt(i), fields: { ...fixed, ...out, ...fixed } }] : [];
   });
   return { columns, items, problems };
 }

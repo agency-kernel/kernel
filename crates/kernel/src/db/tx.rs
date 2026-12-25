@@ -208,6 +208,18 @@ impl TenantTx {
             .db()
     }
 
+    /// A preview's writes, undone together before its results are stored. Items keep their own savepoints inside it.
+    pub(crate) async fn preview_savepoint(&self) -> Result<(), KernelError> {
+        self.conn().batch_execute("SAVEPOINT preview").await.db()
+    }
+
+    pub(crate) async fn rollback_to_preview_savepoint(&self) -> Result<(), KernelError> {
+        self.conn()
+            .batch_execute("ROLLBACK TO SAVEPOINT preview")
+            .await
+            .db()
+    }
+
     pub(crate) async fn commit(mut self) -> Result<(), KernelError> {
         self.conn().batch_execute("COMMIT").await.db()?;
         self.done = true;

@@ -6792,7 +6792,7 @@ fn rule_settings_are_checked() {
 #[test]
 fn a_self_update_names_a_person_and_their_own_plain_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [rules_accepted_on] }";
+    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [rules_accepted_on] }\n  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.\n  own_only: [share_phone, share_email]";
     tutoring_with(IND, SU, SU).expect("the pack's self update loads");
     let cases = [
         (
@@ -6889,6 +6889,102 @@ fn readers_are_checked() {
             .expect_err(&format!("READERS: no refusal: {needle}"))
             .to_string();
         assert!(e.contains(needle), "READERS: {e} lacks {needle}");
+    }
+}
+
+/// One contact, one person (`unique_contacts`): real fields, a setting that names them all and nothing else, a family
+/// that can be read, a declared refusal.
+#[test]
+fn unique_contacts_are_checked() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const REGISTRY: &str = "packs/core/config-registry.yaml";
+    for (file, from, to, needle) in [
+        (
+            PERSON,
+            "fields: { email: email, phone: phone }",
+            "fields: { email: email, kind: phone }",
+            "kind is not a free text field",
+        ),
+        (
+            PERSON,
+            "fields: { email: email, phone: phone }",
+            "fields: {}",
+            "at least one contact",
+        ),
+        (
+            PERSON,
+            "setting: person.unique_contacts",
+            "setting: person.surname_letters",
+            "no text_list key",
+        ),
+        (
+            REGISTRY,
+            "allowed: [email, phone]",
+            "allowed: [email, phone, fax]",
+            "does not allow exactly the fields",
+        ),
+        (
+            PERSON,
+            "by: actor_id, list: children, where: { role: parent } }\n  refused",
+            "by: role, list: children, where: { role: parent } }\n  refused",
+            "shared_by",
+        ),
+        (
+            PERSON,
+            "refused: individual.contact_taken",
+            "refused: individual.name_too_short",
+            "is not declared with 409",
+        ),
+    ] {
+        let e = tutoring_with(file, from, to)
+            .expect_err(&format!("UNIQUE CONTACTS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "UNIQUE CONTACTS: {e} lacks {needle}");
+    }
+}
+
+/// An import's settings (`import`): lists of fields a create takes, compared ones text or date, and a declared 409.
+#[test]
+fn an_import_is_checked() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const REGISTRY: &str = "packs/core/config-registry.yaml";
+    let compared = "allowed: [last_name, first_name, birth_date, email, phone, postal_code, city]";
+    for (file, from, to, needle) in [
+        (
+            PERSON,
+            "columns: person.import_columns",
+            "columns: person.surname_letters",
+            "no text_list key",
+        ),
+        (
+            REGISTRY,
+            compared,
+            "allowed: [last_name, first_name, birth_date, actor]",
+            "which no create takes",
+        ),
+        (
+            REGISTRY,
+            compared,
+            "allowed: [last_name, first_name, birth_date, certificate_on]",
+            "which no create takes",
+        ),
+        (
+            REGISTRY,
+            compared,
+            "allowed: [last_name, first_name, birth_date, modes]",
+            "no text or date field",
+        ),
+        (
+            PERSON,
+            "refused: individual.import_duplicate",
+            "refused: individual.name_too_short",
+            "is not declared with 409",
+        ),
+    ] {
+        let e = tutoring_with(file, from, to)
+            .expect_err(&format!("IMPORT: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "IMPORT: {e} lacks {needle}");
     }
 }
 
@@ -7003,6 +7099,58 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "entity: occurrence, by: id, on: occurrence_id, label:",
         "entity: occurrence, by: id, on: occurrence_id, read: kernel, label:",
         "lookup occurrence_label: read: kernel needs every field of occurrence's display in its access.summary",
+    );
+    // `shared_by`: a field its person alone shares, with people the record names, in states the record has.
+    const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const SHARED: &str = "field: phone, shared_by: share_phone, states: [active], shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }],";
+    for (what, with, needle) in [
+        (
+            "a shared field shown to nobody named",
+            "field: phone, shared_by: share_phone, states: [active],",
+            "shared_by shares a field with the people of shown_to: give both",
+        ),
+        (
+            "a private field shown without its person's word",
+            "field: phone, shown_to: [{ field: beneficiary_id, role: learner }],",
+            "field individual.phone is not a plain field (or it is internal)",
+        ),
+        (
+            "a field shared by a choice others make",
+            "field: phone, shared_by: display_name, states: [active], shown_to: [{ field: beneficiary_id, role: learner }],",
+            "shared_by individual.display_name is not a bool field its own person alone sets",
+        ),
+        (
+            "a shared field in no state",
+            "field: phone, shared_by: share_phone, shown_to: [{ field: beneficiary_id, role: learner }],",
+            "states: one state of engagement or more",
+        ),
+        (
+            "a shared field in a state the record lacks",
+            "field: phone, shared_by: share_phone, states: [gone], shown_to: [{ field: beneficiary_id, role: learner }],",
+            "states: one state of engagement or more",
+        ),
+        (
+            "states without a share",
+            "field: first_name, states: [active],",
+            "states goes with shared_by",
+        ),
+    ] {
+        refused_as(what, PAIR, SHARED, with, needle);
+    }
+    refused_as(
+        "a choice staff may make at create",
+        PERSON,
+        "create:\n  fields: [",
+        "create:\n  fields: [share_phone, ",
+        "access.own_only share_phone: a self_update field no create and no command sets",
+    );
+    refused_as(
+        "a choice its person may not make",
+        PERSON,
+        "fields: [first_name, last_name, phone, time_zone, share_phone, share_email]",
+        "fields: [first_name, last_name, phone, share_email]",
+        "access.own_only share_phone: a self_update field no create and no command sets",
     );
     // `shown_to`: the display only, to people the record itself names by a uuid that no reader has masked.
     const OCCURRENCE: &str = "packs/tutoring/blueprints/occurrence.yaml";
@@ -9303,13 +9451,13 @@ fn every_role_on_a_session_has_its_words() {
 #[test]
 fn a_self_update_module_field_is_a_module_only_commands_alone() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [rules_accepted_on] }";
+    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [rules_accepted_on] }";
     const CMD: &str = "    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]";
     const CREATE: &str = "  fields: [site_id, first_name, last_name, kind, actor_id, status,";
     const UPDATE: &str = "  fields: [site_id, first_name, last_name, kind, status, actor_id,";
     let su = |m: &str| {
         format!(
-            "self_update: {{ by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [{m}] }}"
+            "self_update: {{ by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [{m}] }}"
         )
     };
     let cmd = |x: &str| CMD.replace("certificate_on]", &format!("certificate_on, {x}]"));
@@ -9318,8 +9466,8 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
     let in_create = CREATE.replace("[site_id,", "[rules_accepted_on, site_id,");
     let in_update = UPDATE.replace("[site_id,", "[rules_accepted_on, site_id,");
     let plain_too = SU.replace(
-        "time_zone], module",
-        "time_zone, rules_accepted_on], module",
+        "share_email], module",
+        "share_email, rules_accepted_on], module",
     );
     let also = "self_update: module field rules_accepted_on is also set through the edge";
     type Edits<'a> = Vec<(&'a str, &'a str, &'a str)>;

@@ -55,6 +55,9 @@ export type EntityMeta = {
   display?: string | null;
   /** The list contract; `operators` (per field) and `spans` when the server serves them. */
   list?: { search: string[]; filter: string[]; sort: string[]; default_sort?: string | null; operators?: Record<string, string[]>; spans?: string[] };
+  /** What a file of this entity's records may be, as the agency set it: its columns (empty: the page's own), the
+   *  fields that make a row a duplicate, and its most rows. Absent or null when the entity declares none. */
+  import?: { columns: string[]; duplicates: string[]; max_rows: number } | null;
   /** The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), the same in
    *  every entity's meta. */
   times?: AgencyTimes;
@@ -575,9 +578,10 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     /**
      * A bulk job (`POST /v1/bulk/{entity}/{command}`, blocks B3 and B5): one item per record (`id`, `inputs`,
      * `fields`), each run as the single command would be when the job runs; answers the job (202) or the refusal.
+     * With `dryRun`, its preview: each item is tried and undone, and its result is what a real run would answer.
      */
-    async bulk(entity: string, command: string, items: BulkItem[]): Promise<{ ok: true; job: BulkJob } | { ok: false; error: ReasonCode }> {
-      const r = await fetch(`${base}/v1/bulk/${encodeURIComponent(entity)}/${encodeURIComponent(command)}`, { method: 'POST', headers: headers(), body: JSON.stringify({ items }) });
+    async bulk(entity: string, command: string, items: BulkItem[], opts: { dryRun?: boolean } = {}): Promise<{ ok: true; job: BulkJob } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}/v1/bulk/${encodeURIComponent(entity)}/${encodeURIComponent(command)}${opts.dryRun ? '?dry_run=true' : ''}`, { method: 'POST', headers: headers(), body: JSON.stringify({ items }) });
       if (!r.ok) return { ok: false, error: await problem(r) };
       return { ok: true, job: (await r.json()) as BulkJob };
     },

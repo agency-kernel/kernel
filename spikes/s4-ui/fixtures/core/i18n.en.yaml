@@ -382,15 +382,21 @@ filter.sheet.dismiss: Hide filters
 filter.panel.custom: A filter this panel cannot show is in use.
 filter.panel.last_days: "Last {n} days"
 filter.panel.next_days: "Next {n} days"
+import.background: The import goes on if you leave this window.
 import.check: Check
 import.columns: 'Columns: {columns}.'
 import.exit: Exit
-import.file: CSV file
+import.file: Excel or CSV file
 import.go: Import {n} rows
 import.go.one: Import {n} row
+import.like_row: '{reason} (as in row {row})'
+import.limit: At most {max} rows.
 import.not_run: Not run yet
 import.ok: Added
 import.paste: CSV text
+import.preview: Preview
+import.preview_summary: '{ok} can be added, {refused} would be refused'
+import.previewing: 'Trying the file: nothing is added.'
 import.progress: '{count} of {total}'
 import.read: '{n} rows read.'
 import.read.one: '{n} row read.'
@@ -398,8 +404,20 @@ import.result: Result
 import.row: Row
 import.row_result: 'Row {row}: {result}'
 import.summary: '{ok} added, {refused} refused'
-import.template: Download the template
+import.template_csv: CSV template
+import.template_excel: Excel template
 import.title: Import from a file
+import.would_add: Can be added
+reason.import.empty: 'The file is empty.'
+reason.import.ref_ambiguous: 'Row {row}: "{value}" names more than one {field}; give its code. The row is left out.'
+reason.import.ref_list_too_long: 'You can see more than {max} {field} records, too many to look names up; rows that fill this column are left out.'
+reason.import.ref_unknown: 'Row {row}: "{value}" names no {field} you can see; the row is left out.'
+reason.import.refused: 'Refused'
+reason.import.too_large: 'This file is too large.'
+reason.import.too_many_rows: 'The file has {count} rows; at most {max} can be imported at once.'
+reason.import.unknown_column: 'Column "{column}" is not one of the template''s; it is left out.'
+reason.import.unreadable: 'This file cannot be read. Save it as .xlsx or CSV and try again.'
+reason.import.value_not_option: 'Row {row}: "{value}" is not one of the choices of {field}; the row is left out.'
 media.blocked: 'Not shown: this address is not allowed here.'
 media.empty: Nothing to show yet.
 media.play: Play
