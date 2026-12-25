@@ -1,0 +1,22 @@
+# Mutation checks of the word-by-word list search (k-people-list-fields, G-PCW-22; rules:
+# docs/lessons.d/kgap-search-words.md).
+format: mutations/1
+mutations:
+  # The whole text is matched against each field again: a full name finds nobody.
+  - id: kgap-search-words-each
+    rule: kgap-search-words-1
+    file: crates/kernel/src/query.rs
+    search: "        for word in text.split_whitespace() {"
+    replace: "        for word in [text.as_str()] {"
+    run: cargo test -p server --all-features --test people a_search_matches_each_word
+    fails_with: "SEARCH WORDS: \"Chloé Laurent\" does not find the person by full name"
+    needs: [db]
+  # No bound on the words: one search builds as many conditions as it has words.
+  - id: kgap-search-words-bounded
+    rule: kgap-search-words-1
+    file: crates/kernel/src/browse.rs
+    search: "            query::search_words(&s, self.limits.filter.terms)?;"
+    replace: "            let _ = query::search_words;"
+    run: cargo test -p server --all-features --test people a_search_matches_each_word
+    fails_with: "SEARCH WORDS: more words than a filter's terms are not refused"
+    needs: [db]

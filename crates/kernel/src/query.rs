@@ -662,6 +662,17 @@ fn display_sql(t: &Table, alias: &str, b: &mut Binder) -> Result<String, KernelE
     ))
 }
 
+/// The words of a list search, refused past the most terms one filter may hold (`records.filter_max_terms`): each
+/// word is one condition over the search fields.
+pub(crate) fn search_words(text: &str, max_terms: u32) -> Result<(), KernelError> {
+    if text.split_whitespace().count() > max_terms as usize {
+        return Err(KernelError::Invalid(
+            Reason::new("filter.too_many_terms").with("max", max_terms),
+        ));
+    }
+    Ok(())
+}
+
 /// `%text%` for `ILIKE`, with the pattern characters of `text` escaped (they match literally).
 pub(crate) fn like_pattern(text: &str) -> String {
     let esc = text
@@ -695,8 +706,7 @@ fn list_conditions(
     if let Some((fields, text)) = &q.search
         && !text.trim().is_empty()
     {
-        let ph = b.bind(Param::Text(like_pattern(text)));
-        let mut ors = vec![];
+        let mut cols = vec![];
         for f in fields {
             let col = readable_field(t, f)?;
             if t.column(col).map(|c| c.ty) != Some(crate::catalog::SqlType::Text) {
@@ -704,14 +714,20 @@ fn list_conditions(
                     Reason::new("list.no_search").with("entity", t.name),
                 ));
             }
-            ors.push(format!("{} ILIKE {ph}", cond_col(t, col, masks, b)?));
+            cols.push(cond_col(t, col, masks, b)?);
         }
-        if ors.is_empty() {
+        if cols.is_empty() {
             return Err(KernelError::Invalid(
                 Reason::new("list.no_search").with("entity", t.name),
             ));
         }
-        extra.push(format!("({})", ors.join(" OR ")));
+        // G-PCW-22: each word of the search matches one of the search fields, in any order ("Chloé Laurent" finds
+        // first name Chloé, last name Laurent); the caller bounds the words (`search_words`).
+        for word in text.split_whitespace() {
+            let ph = b.bind(Param::Text(like_pattern(word)));
+            let ors: Vec<String> = cols.iter().map(|c| format!("{c} ILIKE {ph}")).collect();
+            extra.push(format!("({})", ors.join(" OR ")));
+        }
     }
     for f in &q.filters {
         if f.value == Value::Null {
