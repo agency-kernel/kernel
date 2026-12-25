@@ -190,15 +190,16 @@ form_rules:
             .find(']')
             .expect("the end of the self_update fields");
     f.1.insert_str(end, ", own_id, pen_id, nib_id, ink_id");
-    // The pack's coordinators add nobody; here one does, who sees fewer people than a manager.
-    let policies = files
+    // Out of the pack only managers add people; here coordinators do too, who see fewer people than a manager.
+    let config = files
         .iter_mut()
-        .find(|(p, _)| p.ends_with("policies.cedar"))
+        .find(|(_, t)| t.contains("people.create_teaching_roles: [manager]"))
         .unwrap();
-    let people = "Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Individual)";
-    assert_eq!(policies.1.matches(people).count(), 1);
-    let add = people.replace("\"edit\"]", "\"edit\", Action::\"create\"]");
-    policies.1 = policies.1.replacen(people, &add, 1);
+    config.1 = config.1.replacen(
+        "people.create_teaching_roles: [manager]",
+        "people.create_teaching_roles: [manager, coordinator]",
+        1,
+    );
     let m = manifest::Manifest::from_sources(&manifest::Sources {
         files: files
             .iter()

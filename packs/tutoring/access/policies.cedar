@@ -402,7 +402,8 @@ when { resource.tenant == principal.tenant && principal in resource.editors };
 
 // ---- People directory (blueprints/individual.yaml, feat/people-directory) ----
 // Managers see, change and add every individual of the agency; coordinators see and change the individuals of the
-// sites under the org units they manage, and add none (like learners); remote coordinators see every individual
+// sites under the org units they manage, and add people there when the agency lists their role
+// (`people.create_*_roles`: managers only at first); remote coordinators see every individual
 // (they plan remote sessions across sites). Tutors and families see none (deny by default). An individual outside
 // the caller's view is "not found", like an unknown id.
 @id("manager-people")
@@ -410,7 +411,7 @@ permit (principal in Role::"manager", action in [Action::"view", Action::"edit",
 when { resource.tenant == principal.tenant };
 
 @id("coordinator-people")
-permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Individual)
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Individual)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("remote-coordinator-sees-people")

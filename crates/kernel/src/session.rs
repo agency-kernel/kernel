@@ -150,27 +150,52 @@ impl Kernel {
         action: &str,
     ) -> Result<Residual, KernelError> {
         let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+        self.residual_as(s, ctx, map, None, action)
+    }
+
+    /// [`Kernel::residual`], and (`listed`) the same for the caller holding only those of their roles that it names: a
+    /// role's reach is its own, so what an unlisted role reaches is left out with it. Both must allow a row: a policy
+    /// that forbids something to an unlisted role of the caller's still forbids it.
+    pub(crate) fn residual_as(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        map: &crate::catalog::AccessMap,
+        listed: Option<&[String]>,
+        action: &str,
+    ) -> Result<Residual, KernelError> {
         if !s.within_support(action) {
             return Ok(Residual::Never);
         }
         // A cascade that runs as a declared principal writes in the caller's session under that principal's context
         // (`cascade.rs`): it is judged by the principal's role and never by the caller's.
         let handed = self.handed_over(ctx)?;
-        let by = |e: &AccessEngine| {
-            e.residual(
-                map,
-                ctx.tenant,
-                ctx.actor,
-                handed.as_ref().unwrap_or(&s.principal),
-                action,
-                self.clock.now(ctx.tenant).timestamp(),
-            )
+        let held = handed.as_ref().unwrap_or(&s.principal);
+        let ask = |p: &crate::access::PrincipalInfo| {
+            let by = |e: &AccessEngine| {
+                e.residual(
+                    map,
+                    ctx.tenant,
+                    ctx.actor,
+                    p,
+                    action,
+                    self.clock.now(ctx.tenant).timestamp(),
+                )
+            };
+            let r = by(&s.engine)?;
+            // The tenant's own set can narrow what support reads, never widen it: the pack's must allow the row too.
+            if s.support {
+                return Ok(r.and(by(&self.access)?));
+            }
+            Ok::<_, KernelError>(r)
         };
-        let r = by(&s.engine)?;
-        // The tenant's own set can narrow what support reads, never widen it: the pack's must allow the row too.
-        if s.support {
-            return Ok(r.and(by(&self.access)?));
-        }
-        Ok(r)
+        let whole = ask(held)?;
+        let Some(l) = listed.filter(|l| !held.roles.iter().all(|r| l.contains(r))) else {
+            return Ok(whole);
+        };
+        let mut p = held.clone();
+        p.roles.retain(|r| l.contains(r));
+        let kept = ask(&p)?;
+        Ok(crate::access::both(whole, kept))
     }
 }

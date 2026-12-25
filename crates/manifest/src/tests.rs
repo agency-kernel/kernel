@@ -6566,6 +6566,67 @@ fn a_person_status_names_a_person_and_options_of_a_status_field() {
     );
 }
 
+/// Who creates which kind of record (`create.by_role`): a required closed list, with a list of roles for each option.
+#[test]
+fn create_by_role_is_checked() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    for (from, to, needle) in [
+        (
+            "by_role: { field: kind,",
+            "by_role: { field: nosuch,",
+            "unknown field nosuch",
+        ),
+        (
+            "by_role: { field: kind,",
+            "by_role: { field: gender,",
+            "not a required option list",
+        ),
+        (
+            "by_role: { field: kind,",
+            "by_role: { field: city,",
+            "not a required option list",
+        ),
+        (
+            ", staff: people.create_staff_roles",
+            "",
+            "no setting for staff",
+        ),
+        (
+            "staff: people.create_staff_roles",
+            "staff: people.create_staff_roles, robot: people.create_staff_roles",
+            "robot is no option",
+        ),
+        (
+            "staff: people.create_staff_roles",
+            "staff: people.nosuch",
+            "no text_list key",
+        ),
+        (
+            "staff: people.create_staff_roles",
+            "staff: person.surname_letters",
+            "no text_list key",
+        ),
+        (
+            "\nupdate:\n",
+            "\nupdate:\n  by_role: { field: kind, roles: {} }\n",
+            "only a create has it",
+        ),
+    ] {
+        let e = tutoring_with(PERSON, from, to)
+            .expect_err(&format!("CREATE BY ROLE: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "CREATE BY ROLE: {e} lacks {needle}");
+    }
+    // Hidden from some readers: refused by the check itself (the pack's people show their kind in a summary, which
+    // is refused first).
+    let m = crate::tutoring();
+    let mut b = m.blueprint("individual").unwrap().clone();
+    let by = b.create.as_ref().unwrap().by_role.clone().unwrap();
+    assert_eq!(by.check(m, &b), Ok(()));
+    b.access.as_mut().unwrap().internal.push("kind".into());
+    assert_eq!(by.check(m, &b), Err("kind is internal".into()));
+}
+
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain
 /// update sets, not an access attribute's field, and internal only if the same person reads it through `self_view`.
 #[test]

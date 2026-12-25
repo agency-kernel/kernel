@@ -134,6 +134,7 @@ registry.help.period.target_roles: "The roles that may set or change the target 
 registry.help.period.terms: "Each school year created from now on gets these terms: a name (no longer than a term's name may be), a first day and a last day. Existing years keep theirs."
 registry.help.person.surname_letters: "How many letters of the surname are stored for a pupil whose surname is shortened. Names already stored do not change."
 registry.help.person.surname_mixed: "What happens to a pupil who is in a mode that shortens the surname and in another one: keep the full surname or shorten it. Names already stored do not change."
+registry.help.people.create_roles: "Only the roles listed here add this kind of person, and only where their own role already lets them. Empty: nobody."
 registry.help.person.surname_short_modes: "Pupils in these delivery modes have only the first letters of their surname stored. Never tutors, guardians or staff. It applies to surnames written from now on: turning it on does not shorten names already stored, and turning it off does not bring full names back. While it is on, a pupil needs a delivery mode."
 registry.help.names.provider_past_days: "On the session and the pair themselves. -1: no limit. 0: hidden there as soon as it ends. The session's participant list still shows the name to its tutor. It never shows more than the tutor may already open."
 registry.help.names.supervisor_sees: "The pupil, the tutor, both or neither, on the pairs a referent is named on."

@@ -23,8 +23,8 @@ mutations:
   - id: export-labels-masked
     rule: G-PCW-38
     file: crates/kernel/src/browse.rs
-    search: "            let masks = self.label_masks(&s, ctx, t)?;\n            let can_create"
-    replace: "            let mut masks = self.label_masks(&s, ctx, t)?;\n            if b.export {\n                masks.iter_mut().for_each(|m| m.view = Residual::Always);\n            }\n            let can_create"
+    search: "            let masks = self.label_masks(&s, ctx, t)?;\n            let (can_create"
+    replace: "            let mut masks = self.label_masks(&s, ctx, t)?;\n            if b.export {\n                masks.iter_mut().for_each(|m| m.view = Residual::Always);\n            }\n            let (can_create"
     run: cargo test -p server --all-features --test records the_export_holds_what_the_reader_s_list_shows
     fails_with: "THE FILE NAMES A HIDDEN GROUP"
     needs: [db]

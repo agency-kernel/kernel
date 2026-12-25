@@ -36,8 +36,8 @@ mutations:
   - id: cascade-runs-as-its-principal
     rule: pec-1
     file: crates/kernel/src/session.rs
-    search: "            handed.as_ref().unwrap_or(&s.principal),"
-    replace: "            &s.principal,"
+    search: "        let held = handed.as_ref().unwrap_or(&s.principal);"
+    replace: "        let held = &s.principal;"
     run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
     fails_with: "the manager ends the pair"
     needs: [db]

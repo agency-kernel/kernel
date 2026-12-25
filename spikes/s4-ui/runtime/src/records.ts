@@ -5,6 +5,7 @@
 import type { EntityForm, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
+import { offersCreate } from './creates.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
@@ -400,7 +401,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         }
         return { rows: [row as Row], can: {}, total: j.total, groups: j.by ?? {} };
       }
-      return { rows: j.items.map((x: any) => rowOf(q.entity, x)), can: { [`${q.entity}.create`]: !!j.can?.create }, total: j.total };
+      return { rows: j.items.map((x: any) => rowOf(q.entity, x)), can: { [`${q.entity}.create`]: offersCreate(j, all) }, total: j.total };
     },
     /** Saved views of an entity the caller may read (own, and shared with one of their roles). */
     async views(entity: string): Promise<{ items: SavedView[]; error?: ReasonCode }> {

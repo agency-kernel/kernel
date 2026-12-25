@@ -342,6 +342,8 @@ pub struct Table {
     pub create_fields: Option<Vec<String>>,
     /// The create is a module's (`create.module_only`): no generic path makes one (`record.module_only`).
     pub create_module_only: bool,
+    /// Which roles create which kind of record (`create.by_role`, kernel `creators`).
+    pub create_by_role: Option<manifest::CreateByRole>,
     /// One-to-one children a client creates with this record in one step (`create.with`): `(entity, table, by)`.
     pub create_with: Vec<(&'static str, &'static str, &'static str)>,
     /// Fields a create copies from its parent when it leaves them out (blueprint `create.copy`, G30): this
@@ -729,6 +731,7 @@ fn internal(
         create_fields: None,
         create_with: vec![],
         create_module_only: false,
+        create_by_role: None,
         create_copy: vec![],
         create_as_caller: vec![],
         create_from_settings: vec![],
@@ -1863,6 +1866,7 @@ impl Catalog {
                     .collect(),
                 create_module_only: b.create.as_ref().is_some_and(|c| c.module_only),
                 set_by: b.access.iter().flat_map(|a| a.set_by.clone()).collect(),
+                create_by_role: b.create.as_ref().and_then(|c| c.by_role.clone()),
                 create_as_caller: b
                     .create
                     .iter()

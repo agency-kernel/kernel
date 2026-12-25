@@ -885,6 +885,9 @@ pub struct UpdateDecl {
     /// `ref` of the child to this entity (checked at load); the client never sends it.
     #[serde(default)]
     pub with: Vec<CreateWith>,
+    /// Create only: which roles create which kind of record, as the agency's settings say. See [`CreateByRole`].
+    #[serde(default)]
+    pub by_role: Option<CreateByRole>,
 }
 
 /// See [`UpdateDecl::with`].

@@ -686,6 +686,17 @@ pub(crate) fn either(a: Residual, b: Residual) -> Residual {
     }
 }
 
+/// `a` AND `b`: the rows both residuals allow.
+pub(crate) fn both(a: Residual, b: Residual) -> Residual {
+    match (a, b) {
+        (Residual::Never, _) | (_, Residual::Never) => Residual::Never,
+        (Residual::Always, x) | (x, Residual::Always) => x,
+        (Residual::Conditional(x), Residual::Conditional(y)) => {
+            Residual::Conditional(Cond::And(Box::new(x), Box::new(y)))
+        }
+    }
+}
+
 /// `view` narrowed to the rows whose person attribute `by` (a `User` attribute) is `actor` (G86 "mine").
 pub(crate) fn own_rows(
     t: &crate::catalog::Table,

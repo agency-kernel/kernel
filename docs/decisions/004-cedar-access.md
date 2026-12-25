@@ -78,6 +78,13 @@ or `containsAll` is an unknown shape and denies. An optional list is read under
 `if resource has <attr> then … else …` (strict validation refuses `!(resource has <attr>) || …`). A policy that opens a
 record to the roles its own list names has one permit per role, each under that role's head with the role's name as a
 literal: the principal carries no list of its roles, so the baseline rule above still holds.
+**Added 23 Dec 2026 (who creates which kind):** an agency lists, per kind of person, the roles that create it
+(`create.by_role` of a blueprint, one tenant setting per option of a closed list; kernel `creators`). The policies stay
+the ceiling: a create needs the policies' yes for the caller with all their roles, so a published `forbid` keeps
+holding, and for the caller holding only their listed ones, so an unlisted role lends no reach. A change of the kind is
+judged as a create of the new one. A tenant's own policy that lets another role create people now also needs that role
+listed. The page of what each role may do counts the lists in. Tenant-made roles (k-roles-tenant) can be listed the
+same way, without a second mechanism.
 
 ## Alternatives considered
 

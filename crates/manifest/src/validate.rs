@@ -2048,6 +2048,13 @@ fn blueprint(
         sh.check(m, b)
             .map_err(|e| err(f, format!("shorten {}: {e}", sh.field)))?;
     }
+    if let Some(by) = b.create.as_ref().and_then(|c| c.by_role.as_ref()) {
+        by.check(m, b)
+            .map_err(|e| err(f, format!("create.by_role: {e}")))?;
+    }
+    if b.update.as_ref().is_some_and(|u| u.by_role.is_some()) {
+        return Err(err(f, "update.by_role: only a create has it"));
+    }
     Ok(())
 }
 

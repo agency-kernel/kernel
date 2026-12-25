@@ -4,11 +4,12 @@
 use kernel_api::{Cause, PortError, Reason, Record, RecordId, Records, RequestCtx, Value};
 use uuid::Uuid;
 
-use super::commands::{OCC, World, inputs, pack_with, world};
+use super::commands::{OCC, World, inputs, world};
 use super::fixtures::*;
 use crate::{Kernel, PrincipalInfo};
 
 const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+const CONFIG: &str = "packs/tutoring/config.yaml";
 const T: &str = "individuals";
 
 const RULES: &str = "form_rules:
@@ -22,6 +23,34 @@ const RULES: &str = "form_rules:
   - { id: note, fields: [notes], required: \"record.last_name == 'Secret'\" }
 relations:
 ";
+
+/// The pack with `edits`, for an agency whose coordinators and tutors create people (`create.by_role`): the
+/// writers of these tests, inside what the policies give them.
+fn pack_with(edits: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
+    const LISTED: [(&str, &str, &str); 4] = [
+        (
+            CONFIG,
+            "teaching_roles: [",
+            "teaching_roles: [tutor, coordinator, ",
+        ),
+        (
+            CONFIG,
+            "pupil_roles: [",
+            "pupil_roles: [tutor, coordinator, ",
+        ),
+        (
+            CONFIG,
+            "family_roles: [",
+            "family_roles: [tutor, coordinator, ",
+        ),
+        (
+            CONFIG,
+            "staff_roles: [",
+            "staff_roles: [tutor, coordinator, ",
+        ),
+    ];
+    super::commands::pack_with(&[&LISTED, edits].concat())
+}
 
 fn text(s: &str) -> Value {
     Value::Text(s.into())
@@ -588,7 +617,7 @@ async fn a_cleared_field_sets_off_no_rule_that_tells() {
     };
     const POLICIES: &str = "packs/tutoring/access/policies.cedar";
     const AT: &str = "@id(\"self-profile-tutor\")";
-    const FORM: &str = "form_rules:\n  - { id: support, fields: [support_kind], visible: \"record.kind == 'learner'\" }\nrelations:\n";
+    const FORM: &str = "form_rules:\n  - { id: support, fields: [support_kind], visible: \"record.department == 'North'\" }\nrelations:\n";
     const RULE: &str = "\nrules:\n  - { require: \"record.support_kind != null || record.notes == null\", refused: individual.name_too_short, on_set: [support_kind] }\n";
     let grant = format!(
         "@id(\"test-tutor-edits\")\npermit (principal in Role::\"tutor\", action in [Action::\"edit\", Action::\"view\"], resource is Individual)\nwhen {{ resource.tenant == principal.tenant }};\n{AT}"
@@ -606,15 +635,15 @@ async fn a_cleared_field_sets_off_no_rule_that_tells() {
     let id = Uuid::new_v4();
     w.admin
         .execute(
-            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, support_kind) \
-             VALUES ($1, $2, $3, 'Ada', 'Example', 'learner', 'active', 'individual')",
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, department, support_kind) \
+             VALUES ($1, $2, $3, 'Ada', 'Example', 'learner', 'active', 'North', 'individual')",
             &[&w.t.id.0, &id, &w.t.org.sites[0][0]],
         )
         .await
         .unwrap();
     for held in ["NULL", "'x'"] {
         let q = format!(
-            "UPDATE individuals SET notes = {held}, kind = 'learner', support_kind = 'individual' WHERE id = $1"
+            "UPDATE individuals SET notes = {held}, department = 'North', support_kind = 'individual' WHERE id = $1"
         );
         w.admin.execute(&q, &[&id]).await.unwrap();
         for (k, want) in [
@@ -622,7 +651,7 @@ async fn a_cleared_field_sets_off_no_rule_that_tells() {
             (&plain, (0, String::new())),
         ] {
             let v = version_of(&w.admin, T, id).await;
-            let set = at_version(rec(&[("kind", text("tutor"))]), v);
+            let set = at_version(rec(&[("department", text("South"))]), v);
             assert_eq!(
                 answer(&k.update(&w.tutor, T, RecordId(id), set).await),
                 want,

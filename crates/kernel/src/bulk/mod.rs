@@ -231,7 +231,7 @@ impl Kernel {
     ) -> Result<BulkJob, KernelError> {
         let jobs = self.internal(JOBS)?;
         // A bulk create by a caller who may create no record of the table plans nothing (the single create's 403).
-        if spec.create && self.residual(s, ctx, t, "create")? == Residual::Never {
+        if spec.create && !self.creates_some(s, ctx, t).await? {
             return Err(KernelError::Forbidden);
         }
         // The job row is kept: an import's items are stored with what the tenant keeps short already cut.
