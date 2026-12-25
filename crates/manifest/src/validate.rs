@@ -2771,6 +2771,18 @@ fn rules(
             ),
         ));
     }
+    let options = u32::try_from(r.options.len()).unwrap_or(u32::MAX);
+    if r.max_count
+        .is_some_and(|n| !r.multiple || n == 0 || (!r.options.is_empty() && n >= options))
+    {
+        return Err(err(
+            f,
+            format!(
+                "{}: max_count is 1 or more, on a multiple field, below the number of its options",
+                fd.name
+            ),
+        ));
+    }
     // A multi-select's default is a list of its options, each once.
     if r.multiple
         && let Some(d) = &fd.default
@@ -2786,6 +2798,7 @@ fn rules(
             let mut seen = BTreeSet::new();
             xs.iter()
                 .all(|x| r.options.contains(x) && seen.insert(x.as_str()))
+                && r.max_count.is_none_or(|n| xs.len() <= n as usize)
         });
         if !ok {
             return Err(err(

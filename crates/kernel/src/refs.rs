@@ -267,6 +267,9 @@ impl Kernel {
                 Some(Value::Json(serde_json::Value::Array(xs))) => xs,
                 Some(_) => return Err(wrong()),
             };
+            if let Some(r) = t.rules.get(*f) {
+                query::check_count(r, f, items.len())?;
+            }
             let mut ids: Vec<Uuid> = Vec::with_capacity(items.len());
             for x in items {
                 let id = x

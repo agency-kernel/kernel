@@ -1241,3 +1241,31 @@ async fn a_shadow_function_on_the_search_path_is_never_called() {
         "the tenant context called a shadow tenant_ctx"
     );
 }
+
+/// A counted list (`max_count`) is a database check too, which reads as true, false or null on any stored value: an
+/// absent list passes, one too long or of another shape does not.
+#[tokio::test]
+async fn a_counted_list_is_checked_by_the_database() {
+    let Some(db) = crate::testkit::TestDb::new().await else {
+        return;
+    };
+    let mut m = manifest::tutoring().clone();
+    let b = m.blueprints.iter_mut().find(|b| b.entity == "individual");
+    let fields = &mut b.unwrap().fields;
+    let modes = fields.iter_mut().find(|f| f.name == "modes").unwrap();
+    modes.rules.max_count = Some(1);
+    let sql = crate::schema::migration_sql(&crate::Catalog::from_manifest(&m));
+    let at = sql.find("CHECK (CASE").expect("COUNTED IN THE DATABASE");
+    let line = sql[at..].lines().next().unwrap().trim_end_matches(',');
+    let check = line.trim_start_matches("CHECK ");
+    for (value, passes) in [
+        ("NULL", 1),
+        ("'[]'", 1),
+        ("'[\"remote\"]'", 1),
+        ("'[\"remote\", \"in_person\"]'", 0),
+        ("'{}'", 0),
+    ] {
+        let q = format!("SELECT count(*) FROM (SELECT {value}::jsonb AS modes) x WHERE {check}");
+        assert_eq!(db.scalar(&q).await, passes, "{value}: {check}");
+    }
+}

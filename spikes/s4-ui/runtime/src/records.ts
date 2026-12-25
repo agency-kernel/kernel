@@ -31,7 +31,7 @@ export type FieldMeta = {
    * write (`preview.ts`). */
   /** `scale`: a decimal field's decimals (0..6; x-decimal-ui). Its `min` and `max` are decimal text, checked by the
    *  server only (the UI never reads them as numbers). */
-  rules: { min_len?: number | null; max_len?: number | null; options?: string[]; format?: string | null; min?: number | null; max?: number | null; multiple?: boolean; scale?: number | null };
+  rules: { min_len?: number | null; max_len?: number | null; options?: string[]; format?: string | null; min?: number | null; max?: number | null; multiple?: boolean; max_count?: number | null; scale?: number | null };
   options: { value: string; label: string }[];
   /** A reference field: the target entity, and the read-model column holding the target's label. */
   ref?: string | null;

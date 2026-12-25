@@ -1498,6 +1498,22 @@ fn check_decimal_range(r: &manifest::FieldRules, col: &str, d: &str) -> Result<(
     Ok(())
 }
 
+/// The most values a list holds (`max_count`), options and references alike.
+pub(crate) fn check_count(
+    r: &manifest::FieldRules,
+    col: &str,
+    n: usize,
+) -> Result<(), KernelError> {
+    match r.max_count {
+        Some(max) if n > max as usize => Err(KernelError::Invalid(
+            Reason::new("field.too_many")
+                .with("field", col)
+                .with("max", max),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// A multi-select (`multiple`): a list of the declared options, each at most once.
 fn check_multiple(
     r: &manifest::FieldRules,
@@ -1506,6 +1522,7 @@ fn check_multiple(
 ) -> Result<(), KernelError> {
     let wrong = || KernelError::Invalid(Reason::new("field.wrong_type").with("field", col));
     let items = j.as_array().ok_or_else(wrong)?;
+    check_count(r, col, items.len())?;
     let mut seen = std::collections::BTreeSet::new();
     for x in items {
         let o = x.as_str().ok_or_else(wrong)?;

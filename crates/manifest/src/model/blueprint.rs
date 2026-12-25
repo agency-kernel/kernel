@@ -150,6 +150,10 @@ pub struct FieldRules {
     /// Several values (a json field with `options`): a list of distinct options, any number of them (a multi-select).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub multiple: bool,
+    /// The most values a `multiple` field holds, options or references. No least: a list is written as it is filled,
+    /// and what must hold a value says so (`requires`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_count: Option<u32>,
     /// Known values with a display label (`option.<entity>.<field>.<value>`), served like options to show names, but
     /// NOT a closed list: no write refusal, no database check (G106: a membership's role is tenant data, ADR 004).
     /// Text only, never with `options`.

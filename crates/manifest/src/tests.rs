@@ -5462,6 +5462,26 @@ fn int_ranges_and_multi_selects_fit_their_field_types() {
         ),
         (
             activities,
+            "rules: { multiple: true, max_count: 6, options: [reading, exercises, discussion, revision, test_prep, lesson] } }\n",
+            "activities: max_count is 1 or more, on a multiple field, below the number of its options",
+        ),
+        (
+            activities,
+            "rules: { multiple: true, max_count: 0, options: [reading, exercises, discussion, revision, test_prep, lesson] } }\n",
+            "activities: max_count is 1 or more, on a multiple field, below the number of its options",
+        ),
+        (
+            rating,
+            "  - { name: rating_focus, type: int, nullable: true, label: field.report_section.rating_focus, rules: { max_count: 2 } }\n",
+            "rating_focus: max_count is 1 or more, on a multiple field, below the number of its options",
+        ),
+        (
+            activities,
+            "default: '[\"reading\", \"lesson\"]', rules: { multiple: true, max_count: 1, options: [reading, exercises, discussion, revision, test_prep, lesson] } }\n",
+            "activities: default is not a list of its options, each once",
+        ),
+        (
+            activities,
             "rules: { multiple: true } }\n",
             "activities: multiple needs a json field with options or a ref (not both) and no schema",
         ),
