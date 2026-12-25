@@ -20,9 +20,8 @@ test('the team: each operator, their role by name (never rights the server does 
   // no word that grants: an administrator still needs a support grant to see an agency's records
   await expect(team(page)).not.toContainText(/Everything|See setups|See only/);
   await expect(team(page)).toContainText('Seeing an agency’s records always needs a support grant.');
-  // inviting waits for its endpoint
-  await expect(team(page).getByRole('button', { name: 'Invite someone' })).toBeDisabled();
-  await expect(team(page)).toContainText('Inviting and removing someone is not connected yet.');
+  // inviting and removing are asked for beside it (operator-requests.spec.ts)
+  await expect(page.locator('[data-section="operator-requests"]').getByRole('heading', { name: 'Invite someone' })).toBeVisible();
 });
 
 test('a role the console has no words for reads "Another role", its name under Details', async ({ page }) => {

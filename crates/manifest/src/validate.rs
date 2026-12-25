@@ -3020,6 +3020,9 @@ fn messaging(
                 format!("template {} malformed or declared twice", t.key),
             ));
         }
+        if let Some(l) = &t.label {
+            label(f, l)?;
+        }
         for v in t.variables.keys() {
             if !ident(v) {
                 return Err(err(f, format!("template {}: variable {v}", t.key)));

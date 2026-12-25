@@ -17,7 +17,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'cargo run -q -p server --features testkit --example seeded -- spikes/s4-ui/test/live/seed.json crates/server/tests/seed/reports.json spikes/s4-ui/out/seeded.json',
+      command: 'cargo run -q -p server --features testkit --example seeded -- spikes/s4-ui/test/live/seed.json crates/server/tests/seed/reports.json spikes/s4-ui/test/live/seed-closed.json spikes/s4-ui/out/seeded.json',
       cwd: '../../..',
       // the server also serves the product app of the tutoring fixture under /app/ (crates/server/src/ui.rs), as in
       // production: `npm run build:app -- --tenant oakridge-tutoring` first (test/live/app.spec.ts)

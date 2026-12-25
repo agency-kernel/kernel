@@ -758,3 +758,11 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off access-closed -g "native: a closed access"'
     fails_with: "waitForURL"
+  - id: kmob-closed-live-status
+    rule: kmob-20
+    file: spikes/s4-ui/test/live/seed-closed.json
+    search: "\"kind\": \"guardian\", \"actor_id\": \"@guardian\", \"status\": \"suspended\""
+    replace: "\"kind\": \"guardian\", \"actor_id\": \"@guardian\", \"status\": \"active\""
+    dir: spikes/s4-ui
+    run: 'npx playwright test -c test/live.config.ts --trace off access-closed -g "suspended guardian"'
+    fails_with: "guardian: THE CLOSED PAGE SHOWS"

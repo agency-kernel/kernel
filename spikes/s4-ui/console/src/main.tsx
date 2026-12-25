@@ -14,6 +14,7 @@ import type { ThemeConfig } from './theme-model';
 import { Activity } from './pages/activity';
 import { TenantsPage, type Added, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
+import type { OperatorRequests } from './pages/operator-requests';
 import { LimitsPage, type PlatformValues } from './pages/limits';
 import { AgencySupportPage, type AgencyGrants } from './pages/agency-support';
 import { ConnectionsPage, type Connections, type Secrets } from './pages/connections';
@@ -220,10 +221,12 @@ function Overview({ tenants, tenant, draft }: { tenants: Loaded<TenantList> | un
 function Support({ list }: { list: Loaded<TenantList> }) {
   const { t, locale } = useLang();
   // the platform team's own list: no agency, so no X-Tenant
-  const v = useResource<OperatorList>('operators', token, '', locale);
   const [again, setAgain] = useState(0);
+  // a removal can take effect at once: the team is read again with the requests
+  const v = useResource<OperatorList>('operators', token, '', locale, true, again);
   const grants = useResource<Grants>('support', token, '', locale, true, again);
-  return <SupportPage team={v} grants={grants} changed={() => setAgain((n) => n + 1)} t={t} locale={locale} token={token} agencies={list} />;
+  const requests = useResource<OperatorRequests>('requests', token, '', locale, true, again);
+  return <SupportPage team={v} grants={grants} requests={requests} changed={() => setAgain((n) => n + 1)} t={t} locale={locale} token={token} agencies={list} />;
 }
 
 function AgencyConnections({ tenant }: { tenant: string }) {
