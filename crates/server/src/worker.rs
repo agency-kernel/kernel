@@ -13,10 +13,13 @@
 //!    worker's.
 //!
 //! The whole drain, release included, ends within the grace period from the signal.
+//!
+//! Once an hour a round also deletes each tenant's client diagnostics past its retention (kernel `diagnostics`).
 use std::future::Future;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use kernel::{Dispatcher, Stop};
+use kernel::{Dispatcher, Kernel, Stop};
 use kernel_api::{PortError, TenantId};
 
 use crate::{AppRunner, AppState};
@@ -138,6 +141,17 @@ pub struct Jobs {
     runner: AppRunner,
     dispatcher: Dispatcher,
     stop: Stop,
+    kernel: Arc<Kernel>,
+    /// When the diagnostics were last purged (once an hour is enough: reports are kept by the hour).
+    purged: Mutex<Option<Instant>>,
+}
+
+/// How often a worker purges the client diagnostics past their retention.
+const PURGE_EVERY: Duration = Duration::from_secs(3600);
+
+/// Is a purge due at `now`, the last one at `last` (none yet: due)?
+fn purge_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= PURGE_EVERY)
 }
 
 impl Jobs {
@@ -147,7 +161,33 @@ impl Jobs {
             runner: s.runner()?.with_stop(stop.clone()),
             dispatcher: s.dispatcher()?.with_stop(stop.clone()),
             stop,
+            kernel: s.kernel.clone(),
+            purged: Mutex::default(),
         })
+    }
+}
+
+impl Jobs {
+    /// Purges every tenant's diagnostics past its retention when the last purge is `PURGE_EVERY` old, one tenant at
+    /// a time (a failing tenant does not stop the others), and not once a stop is requested.
+    async fn purge_diagnostics(&self, now: Instant) -> Vec<String> {
+        if !purge_due(*self.purged.lock().expect("purge clock"), now) {
+            return vec![];
+        }
+        // the clock moves once the tenants are known: a failed listing is tried again at the next round
+        let tenants = match self.kernel.tenant_ids().await {
+            Ok(t) => t,
+            Err(e) => return vec![format!("diagnostics: {}", PortError::from(e).reason())],
+        };
+        *self.purged.lock().expect("purge clock") = Some(now);
+        let mut out = vec![];
+        for t in tenants {
+            if self.stop.requested() {
+                break;
+            }
+            out.push((t, self.kernel.purge_diagnostics(t).await));
+        }
+        failures("diagnostics", out)
     }
 }
 
@@ -161,6 +201,7 @@ impl Rounds for Jobs {
     async fn round(&self) -> Vec<String> {
         let mut out = failures("jobs", self.runner.run_all().await);
         out.extend(failures("outbox", self.dispatcher.dispatch_all().await));
+        out.extend(self.purge_diagnostics(Instant::now()).await);
         out
     }
 
@@ -339,6 +380,20 @@ mod tests {
         for bad in ["0", "1", "121", "86400", "-5", "1.5", ""] {
             assert!(parse_grace(Some(bad)).is_err(), "{bad:?} must be refused");
         }
+    }
+
+    #[test]
+    fn the_diagnostics_are_purged_on_the_first_round_then_once_an_hour() {
+        let t = Instant::now();
+        assert!(purge_due(None, t), "DIAGNOSTICS: PURGED ON THE FIRST ROUND");
+        assert!(
+            !purge_due(Some(t), t + Duration::from_secs(3599)),
+            "DIAGNOSTICS: PURGED EVERY ROUND"
+        );
+        assert!(
+            purge_due(Some(t), t + PURGE_EVERY),
+            "DIAGNOSTICS: PURGED ONCE AN HOUR"
+        );
     }
 
     /// The worker starts listening before the role check and first waits later: a stop sent in between still counts.

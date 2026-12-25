@@ -21,3 +21,19 @@ export function cardsAt(collapse: unknown, collapseAt: unknown, size: string): b
   const at = CARD_CLASSES.indexOf(size as (typeof CARD_CLASSES)[number]);
   return at >= 0 && at <= Math.max(upTo, 0);
 }
+
+/** k-user-prefs: the key under which a list's list/cards choice is kept with the person (`list_layout` of `prefs.kept`,
+ *  one per page and list: `list_layout.<route>.<list id>`), in the kept keys' alphabet (lower-case letters, digits,
+ *  `_`, `-`, `.`); none when the route or the id has nothing of it. */
+export function layoutKey(route: string, id: string): string | null {
+  const part = (s: string) => s.toLowerCase().replace(/[^a-z0-9_.-]+/g, '_').replace(/^[._-]+|[._-]+$/g, '');
+  const r = part(route);
+  const i = part(id);
+  return r && i ? `list_layout.${r}.${i}` : null;
+}
+
+/** The kept list/cards choice of a list (`prefs[key]`), table or cards only; else none. */
+export function keptLayout(prefs: Record<string, string> | null | undefined, key: string | null): 'table' | 'cards' | null {
+  const v = key ? prefs?.[key] : undefined;
+  return v === 'table' || v === 'cards' ? v : null;
+}

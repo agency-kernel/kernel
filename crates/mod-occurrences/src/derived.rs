@@ -386,6 +386,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 other => return Err(PortError::Internal(format!("unknown effect {other}"))),
             }
         }
+        crate::reports::due(&self.records, ctx, r, self.clock.now(ctx.tenant)).await?;
         Ok(())
     }
 

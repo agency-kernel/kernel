@@ -23,15 +23,17 @@ import { MinutesInput } from './inputs/minutes.tsx';
 import { ZoneInput } from './inputs/zone.tsx';
 import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
+import { fileOf, fileText } from '@s4/runtime';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
-import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
+import { cardsAt, hideOrder, keptLayout, layoutKey, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
 import { edited, filledBy, newEdit, optionText, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
+import { useSelection } from './blocks/bulk-bar/hooks.ts';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
 
@@ -60,7 +62,96 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
   // a decimal in its own digits, grouped in the locale (x-decimal-ui), unless a format is asked for
   if (f?.type === 'decimal' && !format) return decimalText(v, locale, decimalScale(f.rules)) ?? formatValue(v, format, locale, o);
+  // a file (ADR 031): its name and size, never its digest
+  if (f?.type === 'file') return fileText(v, locale) ?? formatValue(null, format, locale, o);
   return formatValue(v, format, locale, o);
+}
+
+/** A file field on a record's detail (ADR 031): its name and size, a download (the bytes fetched with the caller's
+ *  headers, then saved as the name), and for a caller who may edit the record an upload (or replace) and a removal.
+ *  The server decides every one of them again; a refusal, or a network failure, is said in the field. Keyed by the
+ *  record and the file's digest where it is drawn, so another record (or a file changed elsewhere) starts afresh. */
+function FileField({ ctx, meta, row, field }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string }) {
+  const [value, setValue] = useState<unknown>(getPath(row, field));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const entity = meta?.entity ?? '';
+  const id = String(row.id);
+  const may = row.can?.[`${entity}.update`] === true;
+  const file = fileOf(value);
+  const refused = (e: { code: string; params: Record<string, string> }) => setError(reasonText(ctx, meta, e.code, e.params));
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } catch {
+      setError(ctx.s('file.failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const download = () =>
+    run(async () => {
+      const r = await api(ctx).getFile(entity, id, field);
+      if (!r.ok) return refused(r.error);
+      const url = URL.createObjectURL(r.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file?.name ?? field;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    });
+  const upload = (picked: File | undefined) =>
+    picked &&
+    run(async () => {
+      const r = await api(ctx).putFile(entity, id, field, picked, picked.name);
+      if (!r.ok) return refused(r.error);
+      setValue(r.file);
+    });
+  const remove = () =>
+    run(async () => {
+      const r = await api(ctx).deleteFile(entity, id, field);
+      if (!r.ok) return refused(r.error ?? { code: 'internal.error', params: {} });
+      setValue(null);
+    });
+  const inputId = `file-${id}-${field}`;
+  return (
+    <span className="file-field" data-file={field} aria-busy={busy || undefined}>
+      <span className="file-name">{display(meta, field, value, undefined, ctx.locale)}</span>
+      {file && (
+        <button type="button" className="btn" disabled={busy} onClick={download}>
+          {ctx.s('file.download')}
+        </button>
+      )}
+      {may && (
+        <>
+          {/* in the tab order, drawn as its label: a hidden input takes no focus */}
+          <input
+            id={inputId}
+            type="file"
+            className="visually-hidden"
+            disabled={busy}
+            onChange={(e) => {
+              const picked = e.target.files?.[0];
+              // the same file picked again after a removal fires a change
+              e.target.value = '';
+              upload(picked);
+            }}
+          />
+          <label className="btn" htmlFor={inputId}>
+            {ctx.s(file ? 'file.replace' : 'file.upload')}
+          </label>
+          {file && (
+            <button type="button" className="btn" disabled={busy} onClick={remove}>
+              {ctx.s('file.remove')}
+            </button>
+          )}
+        </>
+      )}
+      {error && <span role="alert">{error}</span>}
+    </span>
+  );
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
 function Cell({ ctx, meta, row, field, col, format, tones, icons, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
@@ -260,6 +351,24 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   // or the first column; the reader's own pick on the view toggle wins. Derived, so a resize needs no remount.
   const [picked, setView] = useState<'table' | 'cards' | null>(kept?.view === 'table' || kept?.view === 'cards' ? kept.view : null);
   const view = picked ?? (cardsAt(p.collapse, p.collapse_at, ctx.doc.key.size_class) ? 'cards' : (p.default_view ?? 'table'));
+  // k-user-prefs: a list with a view switch keeps the person's choice with them (on every device), per page and list;
+  // the session's own pick (`remember`) wins, then theirs, then the list's default
+  const prefKey = p.view_toggle && ctx.api.kind === 'records' ? layoutKey(ctx.doc.route, node.id) : null;
+  useEffect(() => {
+    if (!prefKey || picked) return;
+    let live = true;
+    void api(ctx).prefs().then((prefs) => {
+      const v = keptLayout(prefs, prefKey);
+      if (live && v) setView((now) => now ?? v);
+    });
+    return () => {
+      live = false;
+    };
+  }, [prefKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickView = (v: 'table' | 'cards') => {
+    setView(v);
+    if (prefKey) void api(ctx).setPrefs({ [prefKey]: v });
+  };
   const size = p.page_size ?? 25;
   // G-PCC-PW5: a compact toolbar folds the filters behind one button that shows how many are set
   const compact = p.toolbar === 'compact';
@@ -357,7 +466,12 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   // G-UIK-2: rows whose details are open under them
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const toggleRow = (id: string) => setOpenRows((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
-  const detailSpan = shown.length + (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0) + 1;
+  // G-PCW-5: the rows a bulk bar on the page acts on, picked here
+  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)));
+  const pick = (row: Row) => (
+    <input type="checkbox" data-select={String(row.id)} checked={sel.has(String(row.id))} aria-label={interpolate(ctx.s('table.select_row', 'Select {name}'), { name: rowName(row) || String(row.id) })} onChange={(e) => sel.set(String(row.id), e.target.checked)} />
+  );
+  const detailSpan = shown.length + (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0) + (sel.on ? 1 : 0) + 1;
   const [exportError, setExportError] = useState('');
   const doExport = async () => {
     setExportError('');
@@ -421,7 +535,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
         {p.view_toggle && (
           <div role="group" aria-label={ctx.s('table.view', 'View')}>
             {(['table', 'cards'] as const).map((v) => (
-              <button key={v} type="button" className={compact ? 'btn icon-btn' : 'btn'} aria-pressed={view === v} aria-label={compact ? ctx.s(`table.view_${v}`, v) : undefined} onClick={() => setView(v)}>
+              <button key={v} type="button" className={compact ? 'btn icon-btn' : 'btn'} aria-pressed={view === v} aria-label={compact ? ctx.s(`table.view_${v}`, v) : undefined} onClick={() => pickView(v)}>
                 {compact ? <Icon name={v === 'table' ? 'menu' : 'layers'} /> : ctx.s(`table.view_${v}`, v)}
               </button>
             ))}
@@ -470,6 +584,11 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
           <table className="tbl">
             <thead>
               <tr>
+                {sel.on && (
+                  <th scope="col" className="col-select">
+                    <input type="checkbox" data-select-page checked={sel.all === 'all'} ref={(el) => { if (el) el.indeterminate = sel.all === 'some'; }} aria-label={ctx.s('table.select_page', 'Select the rows on this page')} onChange={(e) => sel.setAll(e.target.checked)} />
+                  </th>
+                )}
                 {p.row_detail && <th scope="col"><span className="row-detail-sr">{p.row_detail.label ?? ctx.s('table.details', 'Details')}</span></th>}
                 {rankOf && <th scope="col">{p.rank.label ?? ctx.s('table.rank', 'Rank')}</th>}
                 {shown.map((c) => {
@@ -494,7 +613,8 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
             <tbody>
               {res.rows.map((row) => (
                 <Fragment key={String(row.id)}>
-                <tr data-row={String(row.id)}>
+                <tr data-row={String(row.id)} aria-selected={sel.on ? sel.has(String(row.id)) : undefined}>
+                  {sel.on && <td className="col-select">{pick(row)}</td>}
                   {p.row_detail && (
                     <td>
                       <RowDetailToggle expanded={openRows.has(String(row.id))} controls={`${node.id}-detail-${row.id}`} label={`${p.row_detail.label ?? ctx.s('table.details', 'Details')}: ${rowName(row) || row.id}`} onToggle={() => toggleRow(String(row.id))} />
@@ -530,6 +650,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
             return (
               <li key={String(row.id)} className="card" data-row={String(row.id)} data-tone={accent.tone} style={accent.style}>
                 <p className="card-title">
+                  {sel.on && pick(row)}
                   {rankCell(row)}
                   {href ? <a href={href}>{title}</a> : title}
                 </p>
@@ -607,7 +728,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
             {s.fields.map((f: any) => (
               <div key={fieldOf(f)} className="field">
                 <span className="k">{label(ctx, meta, f)}</span>
-                <span className="v">{v(f)}</span>
+                <span className="v">{meta?.fields.find((m) => m.name === fieldOf(f))?.type === 'file' ? <FileField key={`${row.id}:${fileOf(getPath(row, fieldOf(f)))?.sha256 ?? ''}`} ctx={ctx} meta={meta} row={row} field={fieldOf(f)} /> : v(f)}</span>
               </div>
             ))}
           </div>

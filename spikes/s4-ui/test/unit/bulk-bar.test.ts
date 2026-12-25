@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, BULK_MAX_ITEMS, selectionKey, type ScreenDoc } from '@s4/schema';
-import { itemsOf, selectionOf, selectionValue, summary, toggle, toggleAll } from '../../web/src/blocks/bulk-bar/logic.ts';
+import { bulkTargeted, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll } from '../../web/src/blocks/bulk-bar/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 test('the selection is page state: a list of ids, anything else none', () => {
@@ -20,6 +20,17 @@ test('the selection is page state: a list of ids, anything else none', () => {
   assert.deepEqual(toggle(['a', 'b'], 'a', false), ['b']);
   assert.deepEqual(toggleAll(['x'], ['a', 'b'], true), ['x', 'a', 'b']);
   assert.deepEqual(toggleAll(['x', 'a', 'b'], ['a', 'b'], false), ['x']);
+});
+
+test('a table draws its selection column only when a bulk bar targets it; the page box reads all, some or none', () => {
+  const bar = { type: 'block', id: 'bar', block: 'bulk-bar@1', props: { targets: ['list'] } };
+  const root = { type: 'stack', children: [{ type: 'region', children: [bar] }, { type: 'block', id: 'list', block: 'table@2', props: {} }] };
+  assert.equal(bulkTargeted(root, 'list'), true, 'BULK SELECT: A TARGETED TABLE HAS NO COLUMN');
+  assert.equal(bulkTargeted(root, 'other'), false, 'BULK SELECT: A COLUMN WITHOUT A BAR');
+  assert.equal(bulkTargeted({ ...root, children: [{ ...bar, block: 'filter-bar@1' }] }, 'list'), false);
+  assert.equal(pageState(['a', 'b'], ['a', 'b']), 'all');
+  assert.equal(pageState(['a', 'x'], ['a', 'b']), 'some');
+  assert.equal(pageState(['x'], ['a', 'b']), 'none');
 });
 
 test('one action sends `{ id }` items, never more than one job carries', () => {

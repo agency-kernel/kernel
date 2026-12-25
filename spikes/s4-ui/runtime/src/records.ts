@@ -5,10 +5,12 @@
 import type { EntityForm, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
+import { offersCreate } from './creates.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
+import { filePath, type FileValue } from './files.ts';
 import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
 import type { Shorten } from './shorten.ts';
@@ -56,7 +58,12 @@ export type EntityMeta = {
   /** The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), the same in
    *  every entity's meta. */
   times?: AgencyTimes;
+  /** Read-model columns served with each row and never written (labels, computed values, counts, ratios, ages);
+   *  `type` is the column's own, null when the server cannot tell it. */
+  read_model?: ReadColumn[];
 };
+/** A read-model column as the meta lists it. */
+export type ReadColumn = { name: string; kind: string; type?: string | null; label?: string | null; of?: string | null };
 /** The agency's time zone (`tenant.time_zone`) and its both-times switch (`tenant.show_both_times`). */
 export type AgencyTimes = { zone: string; both: boolean };
 
@@ -200,6 +207,23 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // the agency the call is for, under the identity provider's sign-in (the server checks the person is a member there)
   const tenantHeader: Record<string, string> = t.kernel_tenant ? { 'x-tenant': t.kernel_tenant } : {};
   const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json', ...tenantHeader });
+  // k-user-prefs: the person's preferences, read once (`prefs`)
+  let prefsRead: Promise<Record<string, string> | null> | null = null;
+  // the person's writes, one after another: the last change pressed is the last the server keeps
+  let prefsWrites: Promise<unknown> = Promise.resolve();
+  /** One `PUT /v1/me/prefs`; never throws: false when not kept. Its answer (the whole set) becomes the read's. */
+  const putPrefs = async (change: Record<string, string | null>): Promise<boolean> => {
+    try {
+      const r = await fetch(`${base}/v1/me/prefs`, { method: 'PUT', headers: headers(), body: JSON.stringify(change) });
+      if (r.ok) {
+        const all = await r.json().catch(() => null);
+        if (all && typeof all === 'object' && !Array.isArray(all)) prefsRead = Promise.resolve(all as Record<string, string>);
+      }
+      return r.ok;
+    } catch {
+      return false;
+    }
+  };
   const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
   /** Every refusal of a problem document (`errors`, else the document's own code). */
   const problems = async (r: Response): Promise<ReasonCode[]> => {
@@ -400,7 +424,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         }
         return { rows: [row as Row], can: {}, total: j.total, groups: j.by ?? {} };
       }
-      return { rows: j.items.map((x: any) => rowOf(q.entity, x)), can: { [`${q.entity}.create`]: !!j.can?.create }, total: j.total };
+      return { rows: j.items.map((x: any) => rowOf(q.entity, x)), can: { [`${q.entity}.create`]: offersCreate(j, all) }, total: j.total };
     },
     /** Saved views of an entity the caller may read (own, and shared with one of their roles). */
     async views(entity: string): Promise<{ items: SavedView[]; error?: ReasonCode }> {
@@ -438,6 +462,33 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const j = await r.json().catch(() => null);
       const offered = Array.isArray(j?.offered) ? j.offered.filter((l: unknown): l is string => typeof l === 'string') : [];
       return { offered, default: typeof j?.default === 'string' ? j.default : 'en' };
+    },
+    /**
+     * k-user-prefs: the signed-in person's own preferences (`GET /v1/me/prefs`: kept keys and their texts, the kernel
+     * reads the caller's row only); null when they cannot be read (offline, refused), so the device's choice stays.
+     */
+    prefs(): Promise<Record<string, string> | null> {
+      // read once per API (per person and tab): the shell and every list ask the same answer; a write updates it
+      prefsRead ??= (async () => {
+        try {
+          const r = await fetch(`${base}/v1/me/prefs`, { headers: headers() });
+          if (!r.ok) return null;
+          const j = await r.json();
+          if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+          return Object.fromEntries(Object.entries(j).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+        } catch {
+          return null;
+        }
+      })();
+      return prefsRead;
+    },
+    /** Keeps a change of the person's own preferences (`PUT /v1/me/prefs`: each key set, or removed with null); false
+     *  when it was not kept, so the caller can keep it to send again. Each write goes once the one before it has
+     *  ended, so two quick changes reach the server in the order they were made. */
+    setPrefs(change: Record<string, string | null>): Promise<boolean> {
+      const sent = prefsWrites.then(() => putPrefs(change));
+      prefsWrites = sent;
+      return sent;
     },
     /**
      * The signed-in person's own messages, newest first, through a query of kind `inbox` (Cedar decides it like any
@@ -516,6 +567,24 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}/v1/bulk/${encodeURIComponent(entity)}/jobs/${encodeURIComponent(id)}`, { headers: headers() });
       if (!r.ok) return { ok: false, error: await problem(r) };
       return { ok: true, job: (await r.json()) as BulkJob };
+    },
+    /** Uploads a file field's bytes (ADR 031): the server sniffs the type and keeps the name as display text. */
+    async putFile(entity: string, id: string, field: string, bytes: Blob | Uint8Array<ArrayBuffer>, name: string): Promise<{ ok: true; file: FileValue } | { ok: false; error: ReasonCode }> {
+      const url = `${base}${filePath(entity, id, field)}?name=${encodeURIComponent(name)}`;
+      const r = await fetch(url, { method: 'PUT', headers: { ...headers(), 'content-type': 'application/octet-stream' }, body: bytes });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, file: (await r.json()) as FileValue };
+    },
+    /** Downloads a file field's bytes, with the caller's headers like every call (there is no public URL). */
+    async getFile(entity: string, id: string, field: string): Promise<{ ok: true; blob: Blob } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}${filePath(entity, id, field)}`, { headers: headers() });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, blob: await r.blob() };
+    },
+    /** Empties a file field and removes its bytes. */
+    async deleteFile(entity: string, id: string, field: string): Promise<{ ok: boolean; error?: ReasonCode }> {
+      const r = await fetch(`${base}${filePath(entity, id, field)}`, { method: 'DELETE', headers: headers() });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
     },
     /** Runs a write; with `dryRun`, its preview (`?dry_run=true`): the same checks and refusals, nothing written. */
     async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[] }> {

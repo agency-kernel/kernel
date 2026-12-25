@@ -3597,8 +3597,8 @@ async fn related_hidden_probe(require: &str) -> Option<(W, J)> {
         ),
         (
             "packs/tutoring/blueprints/report_score.yaml",
-            "  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id]\n",
-            "  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id, comment]\n",
+            "  fields: [section_id, report_id, occurrence_id, participation_id, site_id, author_id, beneficiary_id]\n",
+            "  fields: [section_id, report_id, occurrence_id, participation_id, site_id, author_id, beneficiary_id, comment]\n",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",

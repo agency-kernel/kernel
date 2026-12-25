@@ -1,0 +1,95 @@
+# Lane K-PPL, k-create-roles: which roles create which kind of person (blueprint `create.by_role`, kernel `creators`).
+format: mutations/1
+mutations:
+  - id: kppl-create-at-first
+    rule: ADR-004
+    file: packs/tutoring/config.yaml
+    search: "people.create_staff_roles: [manager]"
+    replace: "people.create_staff_roles: [manager, coordinator]"
+    run: cargo test -p server --all-features --test create_roles only_managers_create_people_at_first
+    fails_with: "AT FIRST staff"
+    needs: [db]
+
+  # The create itself, not only the button.
+  - id: kppl-create-own-list
+    rule: ADR-004
+    file: crates/kernel/src/records.rs
+    search: "self.create_residual(s, ctx, t, &fields).await?"
+    replace: "self.residual(s, ctx, t, \"create\")?"
+    run: cargo test -p server --all-features --test create_roles each_kind_has_its_own_roles
+    fails_with: "ITS OWN LIST"
+    needs: [db]
+
+  # A listed role reaches what it reaches itself, not what the person's other roles do.
+  - id: kppl-create-own-reach
+    rule: ADR-004
+    file: crates/kernel/src/session.rs
+    search: "p.roles.retain(|r| l.contains(r));"
+    replace: "if !p.roles.iter().any(|r| l.contains(r)) { p.roles.clear(); }"
+    run: cargo test -p server --all-features --test create_roles a_list_never_goes_past_the_policies
+    fails_with: "ITS OWN REACH"
+    needs: [db]
+
+  - id: kppl-create-change-of-kind
+    rule: ADR-004
+    file: crates/kernel/src/integrity.rs
+    search: "self.check_new_kind(s, ctx, t, id, cur, &rec).await?;"
+    replace: "let _ = cur;"
+    run: cargo test -p server --all-features --test create_roles a_change_of_kind_is_a_create_of_the_new_one
+    fails_with: "CHANGE OF KIND"
+    needs: [db]
+
+  - id: kppl-create-import
+    rule: ADR-004
+    file: crates/kernel/src/bulk/mod.rs
+    search: "if spec.create && !self.creates_some(s, ctx, t).await? {"
+    replace: "if false && spec.create && !self.creates_some(s, ctx, t).await? {"
+    run: cargo test -p server --all-features --test create_roles an_import_follows_the_lists
+    fails_with: "IMPORT: "
+    needs: [db]
+
+  - id: kppl-create-load
+    rule: gc-1
+    file: crates/manifest/src/model/creators.rs
+    search: ".ok_or_else(|| format!(\"no setting for {v}\"))?;"
+    replace: ".unwrap_or(&m.registry.iter().find(|k| k.ty == KeyType::TextList).unwrap().key);"
+    run: cargo test -p manifest --lib create_by_role_is_checked
+    fails_with: "CREATE BY ROLE: no refusal: no setting for staff"
+
+  # The button of a list narrowed to a kind follows who creates that kind.
+  - id: kppl-create-button
+    rule: ADR-004
+    file: spikes/s4-ui/runtime/src/creates.ts
+    search: "    return !shown || shown.split(',').some((v) => kinds.includes(v.trim()));"
+    replace: "    return true || shown.split(',').some((v) => kinds.includes(v.trim()));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/creates.test.ts
+    fails_with: "BUTTON FOLLOWS THE KIND"
+
+  # What the policies forbid to an unlisted role of the caller's stays forbidden.
+  - id: kppl-create-forbid
+    rule: ADR-004
+    file: crates/kernel/src/session.rs
+    search: "Ok(crate::access::both(whole, kept))"
+    replace: "Ok(crate::access::both(Residual::Always, kept))"
+    run: cargo test -p server --all-features --test create_roles a_published_forbid_holds_for_an_unlisted_role
+    fails_with: "A FORBID"
+    needs: [db]
+
+  - id: kppl-create-change-in-reach
+    rule: ADR-004
+    file: crates/kernel/src/creators.rs
+    search: "            Residual::Never => false,\n            r => !s"
+    replace: "            Residual::Never => false,\n            r => true || !s"
+    run: cargo test -p server --all-features --test create_roles a_change_of_kind_stays_in_the_listed_roles_reach
+    fails_with: "KIND CHANGED OUT OF REACH"
+    needs: [db]
+
+  - id: kppl-create-access-page
+    rule: ADR-004
+    file: crates/kernel/src/access_explain.rs
+    search: "x = explain_kinds(t, role, creators, x);"
+    replace: "let _ = (explain_kinds, t, creators);"
+    run: cargo test -p server --all-features --test create_roles the_access_page_counts_the_lists_in
+    fails_with: "THE PAGE names"
+    needs: [db]

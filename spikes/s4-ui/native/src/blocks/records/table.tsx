@@ -11,6 +11,7 @@ import { activeFilters, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, column
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
+import { useSelection } from '../../../../web/src/blocks/bulk-bar/hooks.ts';
 
 function useDebounced<T>(v: T, ms: number): T {
   const [d, setD] = useState(v);
@@ -105,6 +106,18 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
     ) : null;
   };
   const cards = drawsCards(controls.view, width, LAYOUT.cardsBelow);
+  // G-PCW-5: the rows a bulk bar on the page acts on, picked here (as on the web)
+  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)));
+  const box = (on: boolean | 'mixed', label: string, onPress: () => void) => (
+    <Pressable role="checkbox" aria-checked={on} aria-label={label} onPress={onPress} style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
+      <View aria-hidden style={{ width: 22, height: 22, borderWidth: 2, borderColor: th.c('text.muted'), borderRadius: 4, backgroundColor: on === true ? th.c('brand.primary') : 'transparent' }} />
+    </Pressable>
+  );
+  const pick = (row: Row) => {
+    const id = String(row.id);
+    const name = cols[0] === undefined ? '' : display(meta, fieldOf(cols[0]), columnValue(row, cols[0]), undefined, ctx.locale, opts(row));
+    return box(sel.has(id), interpolate(ctx.s('table.select_row', 'Select {name}'), { name: name || id }), () => sel.set(id, !sel.has(id)));
+  };
   const pad = { paddingVertical: th.space(2), paddingHorizontal: th.space(2), flex: 1, minWidth: 0 };
   // G47: each row's position in a ranked list, from the list's offset, ties on the ranked field sharing one (as on the web)
   const rankOf = p.rank ? ranks(res.rows as Record<string, unknown>[], rankField(p.rank, controls.sort || undefined), controls.page * (p.page_size ?? 25)) : null;
@@ -124,6 +137,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
           const title = display(meta, card.title, columnValue(row, columnFor(card.title, p.columns)), cardFieldFormat(card.title, p.columns, meta), ctx.locale, opts(row));
           return (
             <View role="listitem" key={String(row.id)} testID={`row-${row.id}`} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: th.space(1) }}>
+              {sel.on && pick(row)}
               {rankMark(ri)}
               {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
               {card.meta && card.meta.length > 0 ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m) => display(meta, m, columnValue(row, columnFor(m, p.columns)), cardFieldFormat(m, p.columns, meta), ctx.locale, opts(row))).join(' · ')}</Txt> : null}
@@ -139,6 +153,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
       <View role="table" aria-label={p.title ?? node.id}>
         <View role="rowgroup">
           <View role="row" style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+            {sel.on && <View role="columnheader">{box(sel.all === 'all' ? true : sel.all === 'some' ? 'mixed' : false, ctx.s('table.select_page', 'Select the rows on this page'), () => sel.setAll(sel.all !== 'all'))}</View>}
             {rankOf && (
               <View role="columnheader" style={pad}>
                 <Txt style={{ fontWeight: '700' }}>{p.rank.label ?? ctx.s('table.rank', 'Rank')}</Txt>
@@ -169,7 +184,8 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
         </View>
         <View role="rowgroup">
           {res.rows.map((row, ri) => (
-            <View role="row" key={String(row.id)} testID={`row-${row.id}`} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+            <View role="row" key={String(row.id)} testID={`row-${row.id}`} aria-selected={sel.on ? sel.has(String(row.id)) : undefined} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+              {sel.on && <View role="cell">{pick(row)}</View>}
               {rankOf && (
                 <View role="cell" style={pad}>
                   {rankMark(ri)}

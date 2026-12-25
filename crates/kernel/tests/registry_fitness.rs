@@ -182,6 +182,14 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.settings.values())
         .map(String::as_str)
         .collect();
+    // Named by a blueprint's `create.by_role`, read by the kernel's `creators`.
+    let creator_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| b.create.as_ref()?.by_role.as_ref())
+        .flat_map(|r| r.roles.values())
+        .map(String::as_str)
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -205,8 +213,11 @@ fn config_keys_are_declared_and_consumed() {
             let via_effect = effect_keys.contains(k.key.as_str()) && src.contains("states_key");
             let via_form =
                 form_keys.contains(k.key.as_str()) && src.contains("rules.settings.get(name)");
+            let via_creators =
+                creator_keys.contains(k.key.as_str()) && src.contains("create_by_role");
             assert!(
-                literal
+                via_creators
+                    || literal
                     || via_timer
                     || via_weight
                     || via_choices

@@ -1,0 +1,264 @@
+//! File fields over HTTP (ADR 031): `/v1/files/{entity}/{id}/{field}` on a real database, with the tutoring pack's
+//! partner `agreement` (a PDF, internal, staff only). Upload and delete are the record's edit, download its view:
+//! a manager writes, a coordinator reads, a tutor and another agency get the answer of an unknown file. A download is
+//! an attachment, never sniffed, under a sandboxing CSP. The upload's body limit is `files.max_bytes`, not
+//! `edge.body_max_bytes` (which stays for JSON bodies), and a declared length over it is refused before the body is
+//! read.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{HeaderMap, Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+const PEOPLE: [&str; 4] = ["manager", "coord", "tutor", "other"];
+/// The platform's limits here: a JSON body of at most 1 KiB, a file of at most 4 KiB.
+const EDGE_MAX: u64 = 1024;
+const FILE_MAX: u64 = 4096;
+
+struct W {
+    s: Shared,
+    _db: TestDb,
+    tok: BTreeMap<&'static str, String>,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[(net, None, "Network"), (site, Some(net), "North site")],
+    )
+    .await;
+    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    for (who, unit, role, scope) in [
+        ("manager", net, "manager", vec![]),
+        ("coord", site, "coordinator", vec![site]),
+        ("tutor", site, "tutor", vec![]),
+    ] {
+        db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)
+            .await;
+    }
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let kernel = db
+        .kernel(clock.clone())
+        .with_platform_setting("edge.body_max_bytes", json!(EDGE_MAX))
+        .unwrap()
+        .with_platform_setting("files.max_bytes", json!(FILE_MAX))
+        .unwrap();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(kernel),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in PEOPLE {
+        let t = if who == "other" { other_tenant } else { tenant };
+        tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
+    }
+    Some(W { s, _db: db, tok })
+}
+
+struct Answer {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    fn json(&self) -> J {
+        serde_json::from_slice(&self.body).unwrap_or(J::Null)
+    }
+}
+
+impl W {
+    async fn send(&self, req: Request<Body>) -> Answer {
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let (status, headers) = (resp.status(), resp.headers().clone());
+        let body = resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        Answer {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    fn req(&self, method: &str, path: &str, who: &str) -> axum::http::request::Builder {
+        let b = Request::builder().method(method).uri(path);
+        match who {
+            "" => b,
+            _ => b.header("authorization", format!("Bearer {}", self.tok[who])),
+        }
+    }
+
+    async fn call(&self, method: &str, path: &str, who: &str, body: Vec<u8>) -> Answer {
+        self.send(self.req(method, path, who).body(Body::from(body)).unwrap())
+            .await
+    }
+
+    async fn partner(&self) -> String {
+        let body = json!({ "kind": "partner", "name": "North club" }).to_string();
+        let req = self
+            .req("POST", "/v1/records/partner", "manager")
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let a = self.send(req).await;
+        assert_eq!(a.status, StatusCode::CREATED, "{}", a.json());
+        a.json()["id"].as_str().expect("id").to_string()
+    }
+}
+
+/// A PDF of `n` bytes.
+fn pdf(n: usize) -> Vec<u8> {
+    let mut b = b"%PDF-1.7\n".to_vec();
+    b.resize(n, b' ');
+    b
+}
+
+#[tokio::test]
+async fn a_file_goes_up_and_down_through_its_records_access() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let id = w.partner().await;
+    let path = format!("/v1/files/partner/{id}/agreement");
+    let up = format!("{path}?name=signed%20agreement.pdf");
+
+    // Only the record's editors upload; a reader, a tutor and another agency change nothing.
+    for who in ["coord", "tutor", "other"] {
+        let a = w.call("PUT", &up, who, pdf(2000)).await;
+        assert!(!a.status.is_success(), "{who} uploads: {}", a.status);
+    }
+    let a = w.call("PUT", &up, "manager", pdf(2000)).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.json());
+    let meta = a.json();
+    assert_eq!(meta["type"], "pdf");
+    assert_eq!(meta["size"], 2000);
+    assert_eq!(meta["name"], "signed agreement.pdf");
+
+    // A reader downloads it, as an attachment that is never sniffed or run.
+    let a = w.call("GET", &path, "coord", vec![]).await;
+    assert_eq!(a.status, StatusCode::OK);
+    assert_eq!(a.body, pdf(2000));
+    let h = |k: &str| a.headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
+    assert_eq!(h("content-type"), "application/pdf");
+    assert!(
+        h("content-disposition").starts_with("attachment;"),
+        "ADR 031: a download was not an attachment: {}",
+        h("content-disposition")
+    );
+    assert_eq!(
+        h("x-content-type-options"),
+        "nosniff",
+        "ADR 031: a download may be sniffed"
+    );
+    assert_eq!(
+        h("cache-control"),
+        "private, no-store",
+        "ADR 031: a download may be kept by a cache"
+    );
+    assert!(
+        h("content-security-policy").contains("sandbox")
+            && h("content-security-policy").contains("default-src 'none'"),
+        "ADR 031: a download had no sandboxing CSP: {}",
+        h("content-security-policy")
+    );
+
+    // Hidden from a tutor and another agency, and from no one signed in: the answer of an unknown file.
+    for who in ["tutor", "other"] {
+        let a = w.call("GET", &path, who, vec![]).await;
+        assert_eq!(a.status, StatusCode::NOT_FOUND, "{who} downloads");
+    }
+    let unknown = format!("/v1/files/partner/{}/agreement", Uuid::new_v4());
+    let a = w.call("GET", &unknown, "manager", vec![]).await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND, "an unknown record");
+    let a = w.call("GET", &path, "", vec![]).await;
+    assert_eq!(a.status, StatusCode::UNAUTHORIZED, "no one signed in");
+
+    // A reader cannot delete; the manager can, and the file is gone.
+    let a = w.call("DELETE", &path, "coord", vec![]).await;
+    assert!(!a.status.is_success(), "a reader deletes: {}", a.status);
+    let a = w.call("DELETE", &path, "manager", vec![]).await;
+    assert_eq!(a.status, StatusCode::NO_CONTENT);
+    let a = w.call("GET", &path, "manager", vec![]).await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND, "a deleted file");
+}
+
+#[tokio::test]
+async fn an_upload_takes_the_files_limit_not_the_json_one() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let id = w.partner().await;
+    let path = format!("/v1/files/partner/{id}/agreement");
+
+    // Over the JSON limit, under the files one: stored.
+    let a = w.call("PUT", &path, "manager", pdf(3000)).await;
+    assert_eq!(
+        a.status,
+        StatusCode::OK,
+        "ADR 031: an upload under files.max_bytes was held to edge.body_max_bytes: {}",
+        a.json()
+    );
+    // The JSON limit still holds everywhere else.
+    let patch = json!({ "notes": "x".repeat(2000) }).to_string();
+    let req = w
+        .req("PATCH", &format!("/v1/records/partner/{id}"), "manager")
+        .header("content-type", "application/json")
+        .body(Body::from(patch))
+        .unwrap();
+    assert_eq!(w.send(req).await.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // Over the files limit: refused, and a declared length over it before a byte of the body is read.
+    let a = w.call("PUT", &path, "manager", pdf(5000)).await;
+    assert_eq!(a.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", a.json());
+    // A body that never comes: answered at once only if the declared length was refused unread.
+    let (_held, body) = http_body_util::Channel::<axum::body::Bytes, std::io::Error>::new(1);
+    let req = w
+        .req("PUT", &path, "manager")
+        .header("content-length", "5000")
+        .body(Body::new(body))
+        .unwrap();
+    let a = tokio::time::timeout(std::time::Duration::from_secs(10), w.send(req))
+        .await
+        .expect("ADR 031: a declared length over files.max_bytes was read");
+    assert_eq!(a.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(a.json()["params"]["max"], FILE_MAX, "{}", a.json());
+}

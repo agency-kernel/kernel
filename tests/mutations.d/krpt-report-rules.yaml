@@ -21,6 +21,16 @@ mutations:
     fails_with: "ASKED ONCE, then provider_absent"
     needs: [db]
 
+  # A report open since its session started is asked for at the end, not before.
+  - id: report-asked-at-the-end
+    rule: rpr-9
+    file: crates/mod-occurrences/src/reports.rs
+    search: "read::time(occurrence, \"ends_at\")? > now"
+    replace: "false && read::time(occurrence, \"ends_at\")? > now"
+    run: cargo test -p server --all-features --test report_rules a_report_may_open_while_its_session_is_under_way
+    fails_with: "nobody is asked for a report before the end"
+    needs: [db]
+
   # The session says when its report opened, or its tutor would never be asked.
   - id: report-opened-is-kept
     rule: rpr-9
@@ -45,8 +55,8 @@ mutations:
   - id: report-opens-in-on-site
     rule: rpr-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "status == 'in_progress')\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in"
-    replace: "status == 'in_progress')\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent]"
+    search: "status == 'in_progress')\"\n        on_enter:\n          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in"
+    replace: "status == 'in_progress')\"\n        on_enter:\n          - { states: [in_progress, done, beneficiary_absent, provider_absent]"
     run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
     fails_with: "OPENS IN the listed states: in_person tutorial"
     needs: [db]
@@ -55,8 +65,8 @@ mutations:
   - id: report-opens-in-remote
     rule: rpr-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in"
-    replace: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent]"
+    search: "now >= opens_at\"\n        on_enter:\n          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in"
+    replace: "now >= opens_at\"\n        on_enter:\n          - { states: [in_progress, done, beneficiary_absent, provider_absent]"
     run: cargo test -p server --all-features --test report_rules a_report_opens_in_the_states_the_agency_lists
     fails_with: "OPENS IN the listed states: remote tutorial"
     needs: [db]
@@ -85,8 +95,8 @@ mutations:
   - id: report-opens-for-remote-tutorial
     rule: rpr-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial },"
-    replace: "now >= opens_at\"\n        on_enter:\n          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in,"
+    search: "now >= opens_at\"\n        on_enter:\n          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial },"
+    replace: "now >= opens_at\"\n        on_enter:\n          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in,"
     run: cargo test -p server --all-features --test report_rules a_report_opens_for_the_kinds_the_agency_lists
     fails_with: "2027-01-06: the reports of a remote tutorial"
     needs: [db]
@@ -101,6 +111,56 @@ mutations:
     fails_with: "2027-01-07: the reports of a remote meeting"
     needs: [db]
 
+  # The end of a session whose report opened at its start opens no second one, and settles.
+  - id: report-opens-once
+    rule: rpr-1
+    file: crates/mod-occurrences/src/reports.rs
+    search: "    if !records.list(ctx, ENTITY, q).await?.is_empty() {"
+    replace: "    if records.list(ctx, ENTITY, q).await?.len() > 1 {"
+    run: cargo test -p server --all-features --test report_rules a_report_may_open_while_its_session_is_under_way
+    fails_with: "job|done"
+    needs: [db]
+
+  # A section opened before the cancellation is frozen by it.
+  - id: report-section-frozen-by-cancel
+    rule: rpr-2
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "when: \"related.occurrence.status == 'cancelled'\""
+    replace: "when: \"related.occurrence.status == 'planned'\""
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "FROZEN edit"
+    needs: [db]
+
+  # ... and its scores.
+  - id: report-scores-frozen-by-cancel
+    rule: rpr-2
+    file: packs/tutoring/blueprints/report_score.yaml
+    search: "related.occurrence.status == 'cancelled'"
+    replace: "related.occurrence.status == 'planned'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "FROZEN score"
+    needs: [db]
+
+  # No section is opened after it.
+  - id: report-no-section-after-cancel
+    rule: rpr-2
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "related.occurrence.status != 'cancelled'"
+    replace: "related.occurrence.status != 'planned'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "FROZEN section"
+    needs: [db]
+
+  # The report itself is not signed.
+  - id: report-not-signed-after-cancel
+    rule: rpr-2
+    file: packs/tutoring/blueprints/report.yaml
+    search: "related.occurrence.status == 'cancelled'"
+    replace: "related.occurrence.status == 'planned'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "FROZEN sign"
+    needs: [db]
+
   # A setting that cannot ask for the state or the kind is refused when the pack loads.
   - id: report-effect-key-checked
     rule: rpr-3
@@ -109,3 +169,23 @@ mutations:
     replace: "k.ty == KeyType::TextList || k.allowed.contains(value)"
     run: cargo test -p manifest an_effect_follows_only_a_list_that_may_ask_for_it
     fails_with: "is no text_list key that may list"
+
+  # ... nor a score row on a section that is there.
+  - id: report-no-score-row-after-cancel
+    rule: rpr-2
+    file: packs/tutoring/blueprints/report_score.yaml
+    search: "related.occurrence.status != 'cancelled'"
+    replace: "related.occurrence.status != 'planned'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "FROZEN open"
+    needs: [db]
+
+  # The daily staff report does not wait for a report nobody can write.
+  - id: report-cancelled-not-overdue
+    rule: rpr-2
+    file: crates/mod-reports/src/digest.rs
+    search: "is_some_and(|s| s == states.called_off)"
+    replace: "is_some_and(|s| s == states.called_off && false)"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "NOT OVERDUE once cancelled"
+    needs: [db]

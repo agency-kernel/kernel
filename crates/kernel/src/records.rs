@@ -455,7 +455,7 @@ impl Kernel {
             }
             state = Some(lc.initial.clone());
         }
-        let r = self.residual(s, ctx, t, "create")?;
+        let r = self.create_residual(s, ctx, t, &fields).await?;
         if r == Residual::Never {
             return Err(KernelError::Forbidden);
         }

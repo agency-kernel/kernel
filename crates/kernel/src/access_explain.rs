@@ -4,6 +4,7 @@
 //! probed like the publish check probes it (`policies.rs`), with stand-in ids for the caller, their scope, units,
 //! children and pairs, and each stand-in in the residual is named back as what it stands for. Nothing here grants,
 //! writes or reads a record.
+use crate::creators::{CreatorLists, explain_kinds};
 use kernel_api::{PortResult, RequestCtx, TenantId};
 use serde::Serialize;
 
@@ -67,7 +68,9 @@ impl Kernel {
                 return Err(KernelError::Forbidden);
             }
             let eng = self.engine(&s.tx, ctx.tenant).await?;
-            self.access_doc(&eng, ctx.tenant, q, self.clock.now(ctx.tenant).timestamp())
+            let lists = self.creator_lists(&s, ctx).await?;
+            let now = self.clock.now(ctx.tenant).timestamp();
+            self.access_doc(&eng, ctx.tenant, q, now, &lists)
         }
         .await;
         self.finish(s, r).await
@@ -79,6 +82,7 @@ impl Kernel {
         tenant: TenantId,
         q: &AccessQuery,
         now: i64,
+        creators: &CreatorLists,
     ) -> Result<AccessDoc, KernelError> {
         let roles: Vec<String> = self
             .base_setting(crate::reach::ROLE_ORDER.0)?
@@ -91,9 +95,12 @@ impl Kernel {
             .catalog
             .tables()
             .filter(|t| t.exposed)
-            .filter_map(|t| t.access.as_ref())
+            .filter_map(|t| Some((t, t.access.as_ref()?)))
             .collect();
-        let entities: Vec<String> = tables.iter().map(|m| m.entity_type.to_string()).collect();
+        let entities: Vec<String> = tables
+            .iter()
+            .map(|(_, m)| m.entity_type.to_string())
+            .collect();
         let actions: Vec<String> = ACTIONS.iter().map(|a| a.to_string()).collect();
         for (what, name, all) in [
             ("role", &q.role, &roles),
@@ -111,11 +118,17 @@ impl Kernel {
         let mut items = Vec::new();
         for role in roles.iter().filter(|r| keep(&q.role, r)) {
             let who = p.principal(role);
-            for map in tables.iter().filter(|m| keep(&q.entity, m.entity_type)) {
+            for (t, map) in tables
+                .iter()
+                .filter(|(_, m)| keep(&q.entity, m.entity_type))
+            {
                 for action in ACTIONS.iter().filter(|a| keep(&q.action, a)) {
                     let actor = kernel_api::ActorId(p.actor());
                     let r = eng.residual(map, tenant, actor, &who, action, now)?;
-                    let x = p.explain(&r, tenant);
+                    let mut x = p.explain(&r, tenant);
+                    if *action == "create" {
+                        x = explain_kinds(t, role, creators, x);
+                    }
                     items.push(AccessItem {
                         role: role.to_string(),
                         entity: map.entity_type.to_string(),

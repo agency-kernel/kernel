@@ -1,0 +1,21 @@
+# Mutation checks of a table's selection column (k-bulk-select, G-PCW-5; rules: docs/lessons.d/kgap-bulk-select.md).
+format: mutations/1
+mutations:
+  # The table never sees the bar that targets it: no column, so a bulk bar has no rows to act on.
+  - id: kgap-bulk-select-targeted
+    rule: kgap-bulk-select-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "    if (n.type === 'block' && n.block === 'bulk-bar@1' && n.props?.targets?.includes(table)) hit = true;"
+    replace: "    if (n.type === 'block' && n.block === 'bulk-bar@1' && n.props?.targets?.includes(table)) hit = false;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK SELECT: A TARGETED TABLE HAS NO COLUMN"
+  # The boxes tick but write nothing to page state: the bar, which reads `selection:<table>`, never shows.
+  - id: kgap-bulk-select-written
+    rule: kgap-bulk-select-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "  const put = (next: string[]) => ctx.setState?.(selectionKey(table), selectionValue(next));"
+    replace: "  const put = (next: string[]) => void next;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-select.spec.ts -g "web: rows picked"'
+    fails_with: "BULK SELECT: THE BAR DOES NOT SEE THE PICKED ROWS"

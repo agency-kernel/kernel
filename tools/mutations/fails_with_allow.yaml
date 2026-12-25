@@ -21,7 +21,6 @@ shared:
 - command-requires-checked
 - command-requires-empty-list
 - contract-capability-version
-- contract-http-envelope
 - contract-module-envelope
 - contract-reason-code
 - contract-route-registry

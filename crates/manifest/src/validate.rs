@@ -68,8 +68,9 @@ pub const VERSION: &str = "version";
 
 /// The kernel's own tables (its tenant tables and the control plane's `tenants`). No pack may declare an entity or
 /// a table with one of these names: it would override a kernel entity. The kernel's catalogue test
-/// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates.
-pub const KERNEL_TABLES: [&str; 30] = [
+/// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates. A slice,
+/// not a counted array: two branches that each add a table then merge without a conflict and still compile.
+pub const KERNEL_TABLES: &[&str] = &[
     "accounts",
     "platform_operators",
     "platform_values",
@@ -2047,6 +2048,13 @@ fn blueprint(
     for sh in &b.shorten {
         sh.check(m, b)
             .map_err(|e| err(f, format!("shorten {}: {e}", sh.field)))?;
+    }
+    if let Some(by) = b.create.as_ref().and_then(|c| c.by_role.as_ref()) {
+        by.check(m, b)
+            .map_err(|e| err(f, format!("create.by_role: {e}")))?;
+    }
+    if b.update.as_ref().is_some_and(|u| u.by_role.is_some()) {
+        return Err(err(f, "update.by_role: only a create has it"));
     }
     Ok(())
 }

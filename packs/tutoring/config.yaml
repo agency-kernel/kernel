@@ -16,6 +16,11 @@ values:
   support.role: support_reader
   # Who may hold guardian authority over children (a membership's `children`).
   access.children_roles: [parent]
+  # Who adds people: managers, until an agency lists others (`people.create_*_roles`).
+  people.create_teaching_roles: [manager]
+  people.create_pupil_roles: [manager]
+  people.create_family_roles: [manager]
+  people.create_staff_roles: [manager]
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]
   # Reporting (planning step 13): providers write a section each, beneficiaries are scored in each section.
   report.section_roles: [provider]

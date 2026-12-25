@@ -7,11 +7,12 @@ use manifest::Manifest;
 
 use crate::{Bound, SEAL, bound};
 use kernel_api::{
-    ListQuery, Op, PortError, PortResult, Record, RecordId, Records, RequestCtx, Uuid, Value, read,
+    DateTime, ListQuery, Op, PortError, PortResult, Record, RecordId, Records, RequestCtx, Utc,
+    Uuid, Value, read,
 };
 
 pub const ENTITY: &str = "reports";
-/// The occurrence's field that says its report was opened.
+/// The occurrence's field that says it is over and has a report: whoever writes it is asked for it then.
 const OPENED: &str = "has_report";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,8 +48,7 @@ impl Report {
 /// The draft report of an occurrence, authored by its provider. One per occurrence (unique): a second draft is
 /// a no-op. An occurrence may be settled again (a late attendance), so the report is looked for first: the unique
 /// index's refusal would undo the whole unit of work, the new state with it. The caller has just written the
-/// occurrence, which orders two settlements of one. The occurrence says that it has a report ([`OPENED`]), in the same
-/// unit of work: whoever asks for a report looks there.
+/// occurrence, which orders two settlements of one.
 pub async fn draft<R: Records>(
     records: &R,
     ctx: &RequestCtx,
@@ -83,9 +83,31 @@ pub async fn draft<R: Records>(
         ),
     ]);
     match records.create(ctx, ENTITY, r).await {
-        Ok(_) => {}
-        Err(PortError::Refused(r)) if r.code == "record.duplicate" => {}
-        Err(e) => return Err(e),
+        Ok(_) => Ok(()),
+        Err(PortError::Refused(r)) if r.code == "record.duplicate" => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Marks an occurrence that is over and has a report ([`OPENED`]), once, in the unit of work that settled it. A report
+/// that opened when its session started is asked for only then, and one still to open is not asked for at all.
+pub async fn due<R: Records>(
+    records: &R,
+    ctx: &RequestCtx,
+    occurrence: &Record,
+    now: DateTime<Utc>,
+) -> PortResult<()> {
+    if read::time(occurrence, "ends_at")? > now
+        || occurrence.get(OPENED) == Some(&Value::Bool(true))
+    {
+        return Ok(());
+    }
+    let session = RecordId(read::uuid(occurrence, "id")?);
+    let q = ListQuery::default()
+        .filter("occurrence_id", Op::Eq, Value::Uuid(session.0))
+        .limit(1);
+    if records.list(ctx, ENTITY, q).await?.is_empty() {
+        return Ok(());
     }
     let version = Value::Int(read::int(occurrence, manifest::VERSION)?);
     let set = Record::from([

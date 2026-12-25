@@ -15,6 +15,7 @@ export * from "./minutes.ts";
 export * from "./shorten.ts";
 export * from "./scaled.ts";
 export * from "./decimal.ts";
+export * from "./files.ts";
 export * from "./registry/index.ts";
 export * from "./shell-text.ts";
 export * from "./page-header.ts";

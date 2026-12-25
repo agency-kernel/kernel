@@ -43,6 +43,8 @@ none is used without the owner's yes.
    `view_internal` when the field is internal. A hidden, unknown or forbidden record or file gives the same answer
    (404). There is no public or signed URL: every download is an authenticated request, answered with
    `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`.
+   The route is `/v1/files/{entity}/{id}/{field}`: PUT takes the raw bytes (the name in `?name=`), GET answers them,
+   DELETE empties the field.
 6. **Lifecycle with the record.** A file belongs to one record and field. A record is created first, then its file
    uploaded, so there is no orphan to collect. Replacing a file deletes the old bytes in the same unit of work; a
    record deleted (an erasure), or a tenant removed, deletes its files with it. An archived record keeps its file
@@ -61,8 +63,14 @@ none is used without the owner's yes.
 - The database grows with the files; `files.tenant_max_bytes` bounds a tenant, and backups carry the files with
   their records (one restore point).
 - Bytes in `bytea` are read whole into memory: the size limit has a declared max well under the server's memory.
+  The edge reads an upload's body (up to `files.max_bytes`) before the kernel checks the caller may edit the record:
+  any signed-in member can make the server buffer that much once per request, within the edge's rate limits. A
+  check of the record's `edit` at the edge, before the read, would cut that to the record's editors.
 - No virus scanning yet: the type checks bound what can be uploaded, and a scanning step is a later port extension.
 - Offline sync (ADR 016) carries the metadata, not the bytes.
+- The native client asks no storage or photo permission: it picks a file with the system picker (expo-document-picker)
+  and hands a download to the share sheet (expo-sharing). Both pass through the app's cache (expo-file-system), and
+  each copy is deleted once read or shared.
 
 ## How it is enforced or revisited
 

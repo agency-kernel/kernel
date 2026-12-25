@@ -418,3 +418,101 @@ test('web: G-PCL-11 a folded panel draws panel.background and panel.border (not 
   await expect.poll(turn, { message: 'open: points down' }).toBe('none');
   expect(errors).toEqual([]);
 });
+
+// G-PCW-23: a computed column (read model) is filtered as its own type. The learner's meta gains a computed date
+// `next_lesson_on`, served with its operators; the panel adds a date range and presets over it.
+const COMPUTED = { name: 'next_lesson_on', kind: 'computed', type: 'date', label: 'Next lesson' };
+const withComputed = (fields: any[]) => (d: any) => {
+  const visit = (n: any) => {
+    if (n?.id === 'panel') n.props.fields.push(...fields);
+    for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+  };
+  visit(d.root);
+};
+const computedMeta = (columns: any[], ops: Record<string, string[]>) => (entity: string, m: any) => {
+  if (entity !== 'learner') return;
+  m.read_model = [...(m.read_model ?? []), ...columns];
+  Object.assign(m.list.operators, ops);
+};
+
+for (const width of [375, 768, 1440]) {
+  test(`web: G-PCW-23 A COMPUTED DATE GETS ITS DATE WIDGETS AND FILTERS THE LIST at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = await setUp(
+      page,
+      withComputed([{ field: 'next_lesson_on', kind: 'date_range' }, { field: 'next_lesson_on', kind: 'presets', presets: ['today', 'this_week'] }]),
+      computedMeta([COMPUTED], { next_lesson_on: ['range', 'relative', 'is_empty', 'is_not_empty'] }),
+    );
+    const errors = await open(page, WEB);
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    await expect(panel).toBeVisible();
+    // a phone shows the panel as a button and a sheet (filter-sheet): the keyboard opens it, Apply sends the draft
+    const sheet = (await panel.locator('[data-sheet]').count()) + (await page.locator('[data-sheet]').count()) > 0;
+    let area = panel;
+    if (sheet) {
+      await panel.getByRole('button', { name: /Find learners/ }).focus();
+      await page.keyboard.press('Enter');
+      area = page.getByRole('dialog', { name: 'Find learners' });
+    }
+    const next = area.getByRole('group', { name: 'Next lesson' });
+    await expect(next, 'G-PCW-23: a computed date is drawn with its label').toHaveCount(2);
+    await next.first().getByLabel('From').fill('2027-01-04');
+    await next.first().getByLabel('To').fill('2027-01-10');
+    if (sheet) await area.locator('.fp-sheet-foot .primary').click();
+    await expect.poll(api.last).toEqual({ field: 'next_lesson_on', op: 'range', from: '2027-01-04', to: '2027-01-11' });
+    if (!sheet) {
+      // a preset over the same field replaces the range (one value per field, as for a stored date)
+      await next.nth(1).getByRole('button', { name: 'This week' }).click();
+      await expect.poll(api.last).toEqual({ field: 'next_lesson_on', op: 'relative', span: 'this_week' });
+      await expect(next.nth(1).getByRole('button', { name: 'This week' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(panel.getByRole('heading', { name: /1 set/ })).toBeVisible();
+    } else await expect(panel.getByRole('button', { name: /1 set/ })).toBeVisible();
+    // no sideways scroll at this width
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('web: G-PCW-23 a read-model column of no type, or one the server filters not, draws nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await setUp(
+    page,
+    withComputed([{ field: 'mystery', kind: 'date_range' }, { field: 'unfiltered_on', kind: 'date_range' }, { field: 'next_lesson_on', kind: 'chips' }]),
+    computedMeta([{ name: 'mystery', kind: 'computed', type: null, label: 'Mystery' }, { name: 'unfiltered_on', kind: 'computed', type: 'date', label: 'Unfiltered' }, COMPUTED], { mystery: ['range'], next_lesson_on: ['range', 'in'] }),
+  );
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await expect(panel.getByRole('group', { name: 'Level' })).toBeVisible();
+  await expect(panel.getByRole('group', { name: 'Mystery' })).toHaveCount(0);
+  await expect(panel.getByRole('group', { name: 'Unfiltered' })).toHaveCount(0);
+  // chips do not fit a date, computed or not
+  await expect(panel.locator('[data-field="next_lesson_on"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('native: G-PCW-23 A COMPUTED DATE GETS ITS DATE WIDGET AND COUNTS AS SET', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const api = await setUp(page, withComputed([{ field: 'next_lesson_on', kind: 'date_range' }]), computedMeta([COMPUTED], { next_lesson_on: ['range'] }));
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await panel.getByLabel('Next lesson: From').fill('2027-01-04');
+  await expect(panel.getByRole('heading', { name: /1 set/ })).toBeVisible();
+  await expect.poll(api.last).toEqual({ field: 'next_lesson_on', op: 'range', from: '2027-01-04' });
+  expect(errors).toEqual([]);
+});
+
+// A computed timestamp's range goes out as local midnights (RFC 3339), as a stored timestamp's: the terms take the
+// column's type too, not only the widget.
+const SEEN = { name: 'last_seen_at', kind: 'computed', type: 'timestamp', label: 'Last seen' };
+for (const name of ['web', 'native'] as const) {
+  test(`${name}: G-PCW-23 A COMPUTED TIMESTAMP SENDS LOCAL MIDNIGHTS`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    const api = await setUp(page, withComputed([{ field: 'last_seen_at', kind: 'date_range' }]), computedMeta([SEEN], { last_seen_at: ['range'] }));
+    const errors = await open(page, name === 'web' ? WEB : NATIVE);
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    const from = name === 'web' ? panel.getByRole('group', { name: 'Last seen' }).getByLabel('From') : panel.getByLabel('Last seen: From');
+    await from.fill('2027-01-04');
+    await expect.poll(api.last).toEqual({ field: 'last_seen_at', op: 'range', from: '2027-01-03T23:00:00.000Z' });
+    expect(errors).toEqual([]);
+  });
+}

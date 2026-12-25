@@ -375,6 +375,13 @@
       "relative",
       "is_empty",
       "is_not_empty"
+    ],
+    "occurrence_status": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "learner": {

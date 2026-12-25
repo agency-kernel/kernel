@@ -897,8 +897,9 @@ async fn individuals_link_the_user_id_pickers_send() {
 
     // The kind decides the role the rule asks for. A linked person's kind is locked (G6), so staff unlink, then send
     // the new kind with the link: a tutor's user linked as a learner is refused. Linked back as a tutor, it passes.
-    let patch = |body: J| {
-        let (w, c, ta) = (&w, &c, &ta);
+    // A kind is changed by who may create the new one: a manager, at first.
+    let patch = |tok: &String, body: J| {
+        let (w, c, ta, tok) = (&w, &c, &ta, tok.clone());
         async move {
             let (_, cur) = w.get(c, ta).await;
             let mut body = body;
@@ -906,21 +907,25 @@ async fn individuals_link_the_user_id_pickers_send() {
             w.call(
                 "PATCH",
                 &format!("/v1/records/individual/{ta}"),
-                c,
+                &tok,
                 Some(body),
             )
             .await
         }
     };
-    let (st, j) = patch(json!({ "actor_id": null })).await;
+    let (st, j) = patch(&c, json!({ "actor_id": null })).await;
     assert_eq!(st, StatusCode::OK, "{j}");
-    let (st, j) = patch(json!({ "kind": "learner", "actor_id": tutor_a })).await;
+    let (st, j) = patch(
+        &w.manager,
+        json!({ "kind": "learner", "actor_id": tutor_a }),
+    )
+    .await;
     assert_eq!(
         (st, j["code"].clone()),
         rule,
         "a kind change keeps the rule: {j}"
     );
-    let (st, j) = patch(json!({ "actor_id": tutor_a })).await;
+    let (st, j) = patch(&c, json!({ "actor_id": tutor_a })).await;
     assert_eq!(st, StatusCode::OK, "linked back as a tutor: {j}");
 
     // Checked when the link changes: a rename that sends the same actor back passes after the membership is gone.

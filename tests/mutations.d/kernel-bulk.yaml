@@ -61,7 +61,7 @@ mutations:
   - id: bulk-create-needs-create-right
     rule: bulk-create-1
     file: crates/kernel/src/bulk/mod.rs
-    search: "        if spec.create && self.residual(s, ctx, t, \"create\")? == Residual::Never {"
+    search: "        if spec.create && !self.creates_some(s, ctx, t).await? {"
     replace: "        if false {"
     run: cargo test -p server --all-features --test bulk_create who_imports_how_much_and_replay
     fails_with: "coordinator imports learners"

@@ -272,6 +272,8 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         let rec = db::decode(t, &rows[0])?;
+        // A changed kind is one the caller may create (kernel `creators`).
+        self.check_new_kind(s, ctx, t, id, cur, &rec).await?;
         self.cascade_labels(s, ctx, t, id, &rec, fields).await?;
         // Each choice, and each one kept under a parent this write changes, fits its declared source (ADR 035).
         self.check_sources(s, ctx, t, Some(cur), &rec).await?;

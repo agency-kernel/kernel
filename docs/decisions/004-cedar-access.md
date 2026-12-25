@@ -78,11 +78,82 @@ or `containsAll` is an unknown shape and denies. An optional list is read under
 `if resource has <attr> then … else …` (strict validation refuses `!(resource has <attr>) || …`). A policy that opens a
 record to the roles its own list names has one permit per role, each under that role's head with the role's name as a
 literal: the principal carries no list of its roles, so the baseline rule above still holds.
+**Added 23 Dec 2026 (who creates which kind):** an agency lists, per kind of person, the roles that create it
+(`create.by_role` of a blueprint, one tenant setting per option of a closed list; kernel `creators`). The policies stay
+the ceiling: a create needs the policies' yes for the caller with all their roles, so a published `forbid` keeps
+holding, and for the caller holding only their listed ones, so an unlisted role lends no reach. A change of the kind is
+judged as a create of the new one. A tenant's own policy that lets another role create people now also needs that role
+listed. The page of what each role may do counts the lists in. Tenant-made roles (k-roles-tenant) can be listed the
+same way, without a second mechanism.
+
+**Proposed 24 Dec 2026 (k-policy-overlay; not yet accepted, no code until it is):** a tenant's policies are an
+**addition** to the pack's set, not a replacement.
+- *Why.* Today a tenant's latest `access_policies` row replaces the whole pack set (`Kernel::engine`,
+  `with_policies(src)`). A tenant that wants one more permit must copy the pack set, and a later pack fix (a narrower
+  permit, a new forbid) never reaches that copy. Five of the eight gaps of the permission triage (SES-7, CR-5,
+  SESP-1, CRP-1 and the site half of USRP-1) are "one more permit for one role", so they all need the copy today.
+- *The set a request uses* is the pack's set with the tenant's overlay added: one `PolicySet`, the tenant's
+  policies renamed under their own prefix so ids never collide. Both are validated strictly together, with the
+  role-attribute check and the internal-read check (both above) on the union. A pack upgrade changes the
+  pack half for every tenant at once; the overlay is untouched.
+- *What is stored, and who writes it.* Admins never write Cedar (Consequences below holds). An overlay is a list of
+  structured grants, each `{effect: permit | forbid, role, action, entity, reach: unit | all, fields?}`, with `role`
+  a pack role, `action` one of the pack's actions on `entity`, and `fields` a subset of the entity's fields for
+  `view` and `edit`. The kernel compiles each grant to one Cedar policy (`reach: unit` adds the same unit condition
+  the pack's unit permits use) and stores the compiled text beside the grants, shown read-only. Cedar text itself
+  stays the pack's, written by its authors and reviewed with it. A grant naming a kernel-granted action
+  (`view_internal`, `view_self`, `self_update`, `view_guardian`) is refused (`access.overlay_kernel_action`): those
+  come from the pack's own policies only, as said above.
+- *What an overlay may hold.* Permits and forbids. A forbid only narrows, so it needs no reach check of its own, but
+  it passes the residual check too (a forbid Cedar cannot translate would make the role's lists unanswerable). A
+  permit is held to every check a published set has today, on the union: no person named by id, strict schema
+  validation, a translatable residual (`check_publishable`) probed for every role of the union, not only those the
+  overlay names (a permit can change another role's residual through a shared entity), internal fields only through
+  `view_internal`. Charging (`unit_unlimited_roles`) is derived from the union, so a tenant permit that is not limited
+  to a unit charges its role exactly as a pack permit would, and a tenant forbid that tests a role ends the baseline
+  exemption as one in the pack does. Guards, masks, four-eyes and `subject_only` stay kernel checks outside Cedar, so
+  no overlay widens them.
+- *Stored and published as config* (ADR 029 item 6): the overlay is a tenant config entry with a draft, a reason,
+  versions and restore, published through the same publish checks plus the ones above, by an admin who manages every
+  org unit (as `publish_policies` requires today). Publishing or restoring an overlay never asks the tenant's live
+  set: the caller's right is the kernel's check (an admin who manages every org unit) evaluated on the pack's set
+  alone, so an overlay that forbids Settings `edit`, or a union that no longer compiles, cannot lock its own repair
+  out. A route (`routes.yaml`) and a registry entry let the console show
+  and edit it. `publish_policies` becomes the kernel half of that publish.
+- *When the union stops being valid.* A pack upgrade can break an untouched overlay: a field a grant names is
+  dropped, or the pack permit that made a grant legal goes. Three rules:
+  - (a) Before an upgrade goes live, every tenant's stored overlay is compiled and checked (`check_publishable`) on
+    the new pack's set, beside ADR 029 item 6's dry run. One failing overlay stops the upgrade; the report names the
+    tenant and the grant. The pack's authors fix the pack, or that tenant's admin removes the grant first.
+  - (b) At run time a union that fails to compile or validate refuses that tenant's requests (`access.forbidden`,
+    logged with the reason) and never drops the overlay: dropping it would lose its forbids and widen access.
+  - (c) The repair path stays open: by the rule above, publishing or restoring an overlay is checked on the pack's
+    set alone, so the tenant's admin can remove the broken grant while every other request is refused.
+- *The existing rows.* A stored row today is a whole set, and some may leave pack permits out on purpose: read as an
+  addition it would widen that tenant. So a row carries its kind, a column whose default is `replace`, so a row an
+  old binary writes during the rollout keeps today's meaning; the migration marks every existing row `replace`, and
+  every new publish writes `add`. A `replace` row stays readable but can no longer be published or restored (in ADR
+  029 a restore is a publish of the old version, so restoring one would bring the stale copy back); the console shows
+  such a tenant as "on its own copy" until an admin publishes an overlay, which ends the copy.
+  No row is rewritten in place.
+- *Tests and mutations* (one per protection): a pack fix reaches a tenant with an overlay; an overlay naming a person
+  or reading an internal field is refused; a grant naming a kernel-granted action is refused; another tenant's
+  decisions are unchanged; a `replace` row keeps narrowing and its restore is refused; an overlay permit not limited
+  to a unit charges its role. For the broken union: an upgrade that drops a field a stored grant names is stopped
+  before it goes live and names the tenant; a tenant whose union no longer compiles is refused everything, its
+  overlay still stored; its admin publishes the repair while the union is broken, and an overlay forbidding Settings
+  `edit` does not stop that publish.
+- *Out of scope.* New attribute kinds (USRP-1's remote half can use a list attribute, added above, or a derived
+  boolean: the pack's choice), `mode` on series, participations and reports (pack work), and tenant roles
+  (k-roles-tenant, which grants through this same store rather than a second one).
 
 ## Alternatives considered
 
 - OpenFGA or SpiceDB for everything: excellent for relationships, weaker for attribute conditions and field rules.
 - Hand-coded RBAC: fast to start, impossible to configure per agency.
+- For the tenant overlay: a tenant copy kept in step by a merge tool at each pack upgrade. Refused: a fix to the pack
+  still waits on every tenant's merge, and a merge conflict on access is the worst place to ask an admin to choose.
+- For the tenant overlay: permits only. Refused: a tenant that wants less than the pack would still need a copy.
 
 ## Consequences
 

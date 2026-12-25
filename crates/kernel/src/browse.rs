@@ -60,6 +60,8 @@ pub struct Page {
     pub permits: Vec<BTreeMap<String, bool>>,
     /// May the caller create a record of this entity at all (policy reachable for some resource).
     pub can_create: bool,
+    /// With `create.by_role`: its field and the kinds the caller may create (`can_create`: at least one).
+    pub creates: Option<BTreeMap<String, Vec<String>>>,
     /// Per `group_by` field: value → visible rows with that value (KPI cards in one request).
     pub groups: BTreeMap<String, BTreeMap<String, i64>>,
     /// The figures of `Browse.measure` (`None`: not asked, or nothing the caller may read).
@@ -257,10 +259,11 @@ impl Kernel {
             // Lookups (G73), each under the caller's own view of the looked-up table.
             let lookups = self.read_lookups(&s, ctx, t).await?;
             let masks = self.label_masks(&s, ctx, t)?;
-            let can_create = self.create_reachable(&s, ctx, t)?;
+            let (can_create, creates) = self.create_reachable(&s, ctx, t).await?;
             if view == Residual::Never {
                 return Ok(Page {
                     can_create,
+                    creates,
                     ..Page::default()
                 });
             }
@@ -328,6 +331,7 @@ impl Kernel {
             let mut page = Page {
                 total,
                 can_create,
+                creates,
                 ..Page::default()
             };
             for g in &b.group_by {
@@ -892,15 +896,20 @@ impl Kernel {
     /// May the caller create a record of `t` at all: the policy reaches some resource and, ADR 004 field masks, a
     /// create (which writes every column) on a table with a unique index naming an internal field needs
     /// `view_internal` on every row. One answer for a list's `can_create` and for [`Kernel::may_create`].
-    fn create_reachable(
+    async fn create_reachable(
         &self,
         s: &crate::Session,
         ctx: &RequestCtx,
         t: &Table,
-    ) -> Result<bool, KernelError> {
-        Ok(self.residual(s, ctx, t, "create")? != Residual::Never
-            && (crate::masks::unique_internal_columns(t).is_empty()
-                || self.internal_everywhere(s, ctx, t)?))
+    ) -> Result<(bool, Option<BTreeMap<String, Vec<String>>>), KernelError> {
+        let kinds = self.creatable_kinds(s, ctx, t).await?;
+        let some = match &kinds {
+            Some(k) => k.values().any(|v| !v.is_empty()),
+            None => self.residual(s, ctx, t, "create")? != Residual::Never,
+        };
+        let whole = crate::masks::unique_internal_columns(t).is_empty()
+            || self.internal_everywhere(s, ctx, t)?;
+        Ok((some && whole, kinds))
     }
 
     /// May the caller create a record of `entity` at all (the policy reaches some resource): the same answer as a
@@ -910,7 +919,7 @@ impl Kernel {
         let s = self.open(ctx, false).await?;
         let r = async {
             self.module_gate(&s.tx, ctx.tenant, t).await?;
-            self.create_reachable(&s, ctx, t)
+            Ok(self.create_reachable(&s, ctx, t).await?.0)
         }
         .await;
         Ok(self.finish(s, r).await?)

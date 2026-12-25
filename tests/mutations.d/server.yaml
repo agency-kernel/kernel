@@ -161,10 +161,10 @@ mutations:
   - id: contract-http-envelope
     rule: contract-v1-2
     file: crates/server/src/records.rs
-    search: 'json!({ "items": items, "total": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } }),'
-    replace: 'json!({ "items": items, "count": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } }),'
+    search: 'json!({ "items": items, "total": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } });'
+    replace: 'json!({ "items": items, "count": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } });'
     run: cargo test -p server --all-features --test contract_http contract_v1_http_envelopes_are_unchanged_or_bumped
-    fails_with: "contract v[0-9]+ changed without a version bump"
+    fails_with: "contract v([0-9]+|next) changed without a version bump"
     needs: [db]
 
   - id: contract-route-registry

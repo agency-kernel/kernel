@@ -262,9 +262,12 @@ async fn list(
             j
         })
         .collect();
-    Ok(Json(
-        json!({ "items": items, "total": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } }),
-    ))
+    let mut out = json!({ "items": items, "total": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } });
+    // Which kinds they create (`create.by_role`), so a form or a button offers no other.
+    if let Some(kinds) = page.creates {
+        out["creates"] = json!(kinds);
+    }
+    Ok(Json(out))
 }
 
 async fn count(

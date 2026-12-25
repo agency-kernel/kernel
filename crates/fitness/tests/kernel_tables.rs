@@ -61,3 +61,27 @@ fn a_kernel_table_missing_from_the_list_is_reported() {
         .collect();
     assert_ne!(kernel_created(&pack), declared);
 }
+
+/// A counted array (`[&str; N]`): two branches that each add a table both raise N, git merges that line cleanly, and
+/// the merged list no longer compiles. A slice has no count to collide on.
+fn counted(src: &str) -> bool {
+    regex::Regex::new(r"KERNEL_TABLES: \[&str; *\d+\]")
+        .unwrap()
+        .is_match(src)
+}
+
+#[test]
+fn the_kernel_table_list_is_a_slice_without_a_count() {
+    let src = std::fs::read_to_string(root().join("crates/manifest/src/validate.rs")).unwrap();
+    assert!(
+        src.contains("pub const KERNEL_TABLES: &[&str] = &["),
+        "KERNEL_TABLES IS NOT DECLARED AS A SLICE"
+    );
+    assert!(!counted(&src), "KERNEL_TABLES HAS A COUNT");
+}
+
+#[test]
+fn a_counted_kernel_table_list_is_reported() {
+    assert!(counted("pub const KERNEL_TABLES: [&str; 25] = ["));
+    assert!(!counted("pub const KERNEL_TABLES: &[&str] = &["));
+}

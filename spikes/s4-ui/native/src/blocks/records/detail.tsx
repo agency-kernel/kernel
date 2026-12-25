@@ -3,10 +3,11 @@
 // with the reason when one is not offered; routes as links). Loading and error states as every records block; a record
 // that is gone or not readable shows the reason. Same props as the web block (schema/src/blocks/detail.ts).
 import { View } from 'react-native';
-import { detailSubtitle, evalArgs, fieldOf, type EntityMeta, type Row } from '@s4/runtime';
+import { detailSubtitle, evalArgs, fieldOf, fileOf, getPath, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Section, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { display, formatOptions, labelOf, zoneOf } from './logic.ts';
+import { FileField } from './file-field.tsx';
 
 export function NativeRecordsDetail({ node, ctx }: NodeProps) {
   return <DetailView node={node} ctx={ctx} meta={useMeta(ctx, node.props.query)} data={useRecords(node.props, ctx)} />;
@@ -45,7 +46,11 @@ export function DetailView({ node, ctx, meta, data }: { node: any; ctx: RenderCt
               {s.fields.map((f: any) => (
                 <View key={fieldOf(f)} style={{ gap: 2 }}>
                   <Txt style={{ fontSize: th.small, color: th.c('text.muted') }}>{labelOf(ctx.doc.strings, meta, f)}</Txt>
-                  {v(f)}
+                  {meta?.fields.find((m) => m.name === fieldOf(f))?.type === 'file' ? (
+                    <FileField key={`${row.id}:${fileOf(getPath(row, fieldOf(f)))?.sha256 ?? ''}`} ctx={ctx} meta={meta} row={row} field={fieldOf(f)} />
+                  ) : (
+                    v(f)
+                  )}
                 </View>
               ))}
             </View>

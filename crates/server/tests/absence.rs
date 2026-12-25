@@ -216,6 +216,13 @@ impl W {
         }
     }
 
+    /// Is the session's report asked for (its `has_report`, which the message follows)?
+    async fn asked(&self, occ: Uuid) -> bool {
+        let ctx = RequestCtx::user(self.tenant, ActorId(self.id["coord_a"]));
+        let r = self.s.kernel.get(&ctx, "occurrences", RecordId(occ)).await;
+        r.expect("occurrence")["has_report"] == Value::Bool(true)
+    }
+
     async fn derive(&self) {
         let (s, j) = self.call("/test/timers/run", "coord_a", json!({})).await;
         assert_eq!((s, &j["jobs"]["dead"]), (StatusCode::OK, &json!(0)), "{j}");
@@ -416,6 +423,8 @@ async fn an_answer_that_the_session_took_place_opens_its_report_once() {
         "an unanswered session opens one"
     );
     assert_eq!(w.reports(occ).await, 1, "a session held has no report");
+    assert!(w.asked(occ).await, "its tutor is not asked for the report");
+    assert!(!w.asked(absent).await, "asked for a report nobody has");
     assert_eq!(w.reports(absent).await, 0, "a missed session has a report");
     // Corrected by staff to an absence and back: still one.
     assert_eq!(

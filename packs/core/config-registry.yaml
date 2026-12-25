@@ -527,7 +527,7 @@ keys:
     max: 67108864
     ceiling: true
     scopes: [platform, tenant]
-    consumers: [manifest, kernel]
+    consumers: [manifest, kernel, server]
     label: config.files.max_bytes
   # All the file bytes one tenant may store (ADR 031): each put is checked under a per-tenant lock, so two puts at
   # once cannot both pass it.
@@ -1562,7 +1562,7 @@ keys:
     owner: mod-occurrences
     type: text_list
     default: [done, beneficiary_absent]
-    allowed: [done, beneficiary_absent, provider_absent]
+    allowed: [in_progress, done, beneficiary_absent, provider_absent]
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.report.opens_in
@@ -1708,6 +1708,40 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.metrics.own
+  # Which roles create which kind of person (blueprint `create.by_role`). Each list only narrows what the access
+  # policies let a role create, and where. Empty: nobody.
+  - key: people.create_teaching_roles
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.create_teaching_roles
+  - key: people.create_pupil_roles
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.create_pupil_roles
+  - key: people.create_family_roles
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.create_family_roles
+  - key: people.create_staff_roles
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.create_staff_roles
   # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
   # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
   # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.

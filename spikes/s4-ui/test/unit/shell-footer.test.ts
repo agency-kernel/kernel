@@ -8,7 +8,7 @@ import { parse } from 'yaml';
 import assert from 'node:assert/strict';
 import { compileScreen } from '@s4/compiler';
 import { Navigation, type ScreenDoc } from '@s4/schema';
-import { chosenScheme, flipScheme, isDark } from '../../web/src/shell/scheme.ts';
+import { chosenScheme, flipScheme, isDark, keptScheme, schemeAtOpening, unsentKey } from '../../web/src/shell/scheme.ts';
 import { bundleFor, core } from './helpers.ts';
 
 const SPIKE = join(import.meta.dirname, '..', '..');
@@ -62,4 +62,23 @@ test('a footer item still goes through the walk: one this role set may not use i
   const patch = (f: any) => f.navigation.items.push({ id: 'plan_foot', label: 'x', icon: 'calendar', route: 'page.planning', requires_query: 'q.occurrences.range', place: 'footer' });
   assert.ok(!navOf('large', 'web-1', patch).items.some((i) => i.id === 'plan_foot'), 'carer may not read q.occurrences.range');
   assert.ok(navOf('large', 'web-1', patch, ['coordinator']).items.some((i) => i.id === 'plan_foot' && i.place === 'footer'));
+});
+
+test("k-user-prefs: the person's kept scheme is light or dark only", () => {
+  assert.equal(keptScheme({ scheme: 'dark' }), 'dark');
+  assert.equal(keptScheme({ scheme: 'light', density: 'compact' }), 'light');
+  for (const p of [{ scheme: 'high-contrast' }, {}, null, undefined] as (Record<string, string> | null | undefined)[]) assert.equal(keptScheme(p), undefined, JSON.stringify(p));
+});
+
+test("k-user-prefs: at an opening the person's own unsent choice wins and is sent again; else the kept one shows", () => {
+  assert.deepEqual(schemeAtOpening('dark', 'light'), { show: 'dark', send: 'dark' });
+  assert.deepEqual(schemeAtOpening(null, 'light'), { show: 'light' }, 'nothing unsent: the kept one');
+  assert.deepEqual(schemeAtOpening('high-contrast', 'dark'), { show: 'dark' }, 'only light or dark is sent');
+  assert.deepEqual(schemeAtOpening(null, undefined), {}, 'nothing kept: the device stays');
+});
+
+test('k-user-prefs: an unsent choice is kept per tenant and person, never per device', () => {
+  assert.equal(unsentKey('t1', 'sub:ana'), 's4.scheme.unsent:t1/sub:ana');
+  assert.notEqual(unsentKey('t1', 'sub:ana'), unsentKey('t1', 'sub:ben'));
+  assert.notEqual(unsentKey('t1', 'sub:ana'), unsentKey('t2', 'sub:ana'));
 });
