@@ -3,6 +3,7 @@
   "files": {
     "native/src/shell/session.web.ts": "the web session: the selection, a sign-in link and its route from the address bar and the tab's storage, the browser sign-in (the server's settings, then the identity provider through the web app); hash links taken on click and in history listeners installed before the router's",
     "native/src/shell/boot.web.ts": "before the router starts in a browser: zod jitless under the page's content security policy, the address read and cleaned, and the browser sign-in started",
+    "native/src/files-io.web.ts": "files in a browser (ADR 031, files step 9): the browser's own file picker (an input element) chooses an upload, and a download is saved under its name through a link",
     "native/src/shell/language.web.ts": "the web export's language: the browser's languages and the person's choice kept in localStorage (f-app-language), shared with the web app"
   }
 }

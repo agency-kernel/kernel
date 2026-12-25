@@ -9,6 +9,7 @@ import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
+import { filePath, type FileValue } from './files.ts';
 import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
 import type { Shorten } from './shorten.ts';
@@ -516,6 +517,24 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}/v1/bulk/${encodeURIComponent(entity)}/jobs/${encodeURIComponent(id)}`, { headers: headers() });
       if (!r.ok) return { ok: false, error: await problem(r) };
       return { ok: true, job: (await r.json()) as BulkJob };
+    },
+    /** Uploads a file field's bytes (ADR 031): the server sniffs the type and keeps the name as display text. */
+    async putFile(entity: string, id: string, field: string, bytes: Blob | Uint8Array<ArrayBuffer>, name: string): Promise<{ ok: true; file: FileValue } | { ok: false; error: ReasonCode }> {
+      const url = `${base}${filePath(entity, id, field)}?name=${encodeURIComponent(name)}`;
+      const r = await fetch(url, { method: 'PUT', headers: { ...headers(), 'content-type': 'application/octet-stream' }, body: bytes });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, file: (await r.json()) as FileValue };
+    },
+    /** Downloads a file field's bytes, with the caller's headers like every call (there is no public URL). */
+    async getFile(entity: string, id: string, field: string): Promise<{ ok: true; blob: Blob } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}${filePath(entity, id, field)}`, { headers: headers() });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, blob: await r.blob() };
+    },
+    /** Empties a file field and removes its bytes. */
+    async deleteFile(entity: string, id: string, field: string): Promise<{ ok: boolean; error?: ReasonCode }> {
+      const r = await fetch(`${base}${filePath(entity, id, field)}`, { method: 'DELETE', headers: headers() });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
     },
     /** Runs a write; with `dryRun`, its preview (`?dry_run=true`): the same checks and refusals, nothing written. */
     async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[] }> {

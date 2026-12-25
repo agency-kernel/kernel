@@ -527,7 +527,7 @@ keys:
     max: 67108864
     ceiling: true
     scopes: [platform, tenant]
-    consumers: [manifest, kernel]
+    consumers: [manifest, kernel, server]
     label: config.files.max_bytes
   # All the file bytes one tenant may store (ADR 031): each put is checked under a per-tenant lock, so two puts at
   # once cannot both pass it.

@@ -78,6 +78,12 @@
     },
     {
       "rule": "H1",
+      "file": "native/src/files-io.web.ts",
+      "what": "cancel",
+      "reason": "the DOM's `cancel` event of a file input (the person closed the picker), not the pack's cancel command"
+    },
+    {
+      "rule": "H1",
       "file": "runtime/src/shell-text.ts",
       "what": "signed",
       "reason": "the shell's own signed-out page texts (G-PCC-SIGNOUT), shown before any document has arrived: a generic UI phrase, not a pack status or command"

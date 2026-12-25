@@ -23,6 +23,7 @@ import { MinutesInput } from './inputs/minutes.tsx';
 import { ZoneInput } from './inputs/zone.tsx';
 import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
+import { fileOf, fileText } from '@s4/runtime';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
@@ -60,7 +61,96 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
   // a decimal in its own digits, grouped in the locale (x-decimal-ui), unless a format is asked for
   if (f?.type === 'decimal' && !format) return decimalText(v, locale, decimalScale(f.rules)) ?? formatValue(v, format, locale, o);
+  // a file (ADR 031): its name and size, never its digest
+  if (f?.type === 'file') return fileText(v, locale) ?? formatValue(null, format, locale, o);
   return formatValue(v, format, locale, o);
+}
+
+/** A file field on a record's detail (ADR 031): its name and size, a download (the bytes fetched with the caller's
+ *  headers, then saved as the name), and for a caller who may edit the record an upload (or replace) and a removal.
+ *  The server decides every one of them again; a refusal, or a network failure, is said in the field. Keyed by the
+ *  record and the file's digest where it is drawn, so another record (or a file changed elsewhere) starts afresh. */
+function FileField({ ctx, meta, row, field }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string }) {
+  const [value, setValue] = useState<unknown>(getPath(row, field));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const entity = meta?.entity ?? '';
+  const id = String(row.id);
+  const may = row.can?.[`${entity}.update`] === true;
+  const file = fileOf(value);
+  const refused = (e: { code: string; params: Record<string, string> }) => setError(reasonText(ctx, meta, e.code, e.params));
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } catch {
+      setError(ctx.s('file.failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const download = () =>
+    run(async () => {
+      const r = await api(ctx).getFile(entity, id, field);
+      if (!r.ok) return refused(r.error);
+      const url = URL.createObjectURL(r.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file?.name ?? field;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    });
+  const upload = (picked: File | undefined) =>
+    picked &&
+    run(async () => {
+      const r = await api(ctx).putFile(entity, id, field, picked, picked.name);
+      if (!r.ok) return refused(r.error);
+      setValue(r.file);
+    });
+  const remove = () =>
+    run(async () => {
+      const r = await api(ctx).deleteFile(entity, id, field);
+      if (!r.ok) return refused(r.error ?? { code: 'internal.error', params: {} });
+      setValue(null);
+    });
+  const inputId = `file-${id}-${field}`;
+  return (
+    <span className="file-field" data-file={field} aria-busy={busy || undefined}>
+      <span className="file-name">{display(meta, field, value, undefined, ctx.locale)}</span>
+      {file && (
+        <button type="button" className="btn" disabled={busy} onClick={download}>
+          {ctx.s('file.download')}
+        </button>
+      )}
+      {may && (
+        <>
+          {/* in the tab order, drawn as its label: a hidden input takes no focus */}
+          <input
+            id={inputId}
+            type="file"
+            className="visually-hidden"
+            disabled={busy}
+            onChange={(e) => {
+              const picked = e.target.files?.[0];
+              // the same file picked again after a removal fires a change
+              e.target.value = '';
+              upload(picked);
+            }}
+          />
+          <label className="btn" htmlFor={inputId}>
+            {ctx.s(file ? 'file.replace' : 'file.upload')}
+          </label>
+          {file && (
+            <button type="button" className="btn" disabled={busy} onClick={remove}>
+              {ctx.s('file.remove')}
+            </button>
+          )}
+        </>
+      )}
+      {error && <span role="alert">{error}</span>}
+    </span>
+  );
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
 function Cell({ ctx, meta, row, field, col, format, tones, icons, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
@@ -607,7 +697,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
             {s.fields.map((f: any) => (
               <div key={fieldOf(f)} className="field">
                 <span className="k">{label(ctx, meta, f)}</span>
-                <span className="v">{v(f)}</span>
+                <span className="v">{meta?.fields.find((m) => m.name === fieldOf(f))?.type === 'file' ? <FileField key={`${row.id}:${fileOf(getPath(row, fieldOf(f)))?.sha256 ?? ''}`} ctx={ctx} meta={meta} row={row} field={fieldOf(f)} /> : v(f)}</span>
               </div>
             ))}
           </div>

@@ -173,3 +173,48 @@ mutations:
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_tenants_files_stay_under_its_total
     fails_with: "ADR 031: two puts at once both passed the tenant's total"
+  # An upload held to the JSON body limit: a file under files.max_bytes is refused.
+  - id: kgap-files-upload-limit
+    rule: kgap-files-6b-1
+    file: crates/server/src/edge.rs
+    search: "        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PUT => {"
+    replace: "        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PATCH => {"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files an_upload_takes_the_files_limit
+    fails_with: "ADR 031: an upload under files.max_bytes was held to edge.body_max_bytes"
+  # A download shown in the page: no attachment disposition.
+  - id: kgap-files-attachment
+    rule: kgap-files-6-1
+    file: crates/server/src/files.rs
+    search: "    let v = format!(\"attachment; filename="
+    replace: "    let v = format!(\"inline; filename="
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
+    fails_with: "ADR 031: a download was not an attachment"
+  # A download the browser may sniff.
+  - id: kgap-files-nosniff
+    rule: kgap-files-6-1
+    file: crates/server/src/files.rs
+    search: "        HeaderValue::from_static(\"nosniff\"),"
+    replace: "        HeaderValue::from_static(\"\"),"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
+    fails_with: "ADR 031: a download may be sniffed"
+  # A download under no CSP: a file opened anyway could run script in the platform's origin.
+  - id: kgap-files-csp
+    rule: kgap-files-6-1
+    file: crates/server/src/files.rs
+    search: "const CSP: &str = \"default-src 'none'; sandbox\";"
+    replace: "const CSP: &str = \"default-src *\";"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
+    fails_with: "ADR 031: a download had no sandboxing CSP"
+  # A download a shared cache keeps: the next person to ask gets it without the access check.
+  - id: kgap-files-no-store
+    rule: kgap-files-6-1
+    file: crates/server/src/files.rs
+    search: "HeaderValue::from_static(\"private, no-store\"),"
+    replace: "HeaderValue::from_static(\"public, max-age=600\"),"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
+    fails_with: "ADR 031: a download may be kept by a cache"
