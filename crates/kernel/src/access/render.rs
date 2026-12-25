@@ -25,6 +25,12 @@ trait Sink {
     /// The SQL expression an attribute reads, and whether it can be NULL there.
     fn column(&self, a: &Attr) -> Result<(String, bool), KernelError>;
     fn closure(&self, table: &'static str) -> Result<String, KernelError>;
+    /// Another table read beside the policy entity's (`Cond::Parent`): the kernel's own queries only.
+    fn beside(&self) -> Result<(), KernelError> {
+        Err(shape(
+            "a condition on another record, outside the kernel's queries",
+        ))
+    }
 }
 
 /// The kernel's own builders: the attribute's column on the policy entity's table, the closure table as named.
@@ -40,6 +46,9 @@ impl Sink for Binder {
     }
     fn closure(&self, table: &'static str) -> Result<String, KernelError> {
         Ok(table.to_string())
+    }
+    fn beside(&self) -> Result<(), KernelError> {
+        Ok(())
     }
 }
 
@@ -258,6 +267,40 @@ fn ev(c: &Cond, b: &mut dyn Sink) -> Result<(String, Option<String>), KernelErro
             (v, None) => (v, None),
             (v, Some(e)) => (format!("(NOT {e} AND {v})"), None),
         },
+        Cond::Parent {
+            column,
+            table,
+            id,
+            tenant,
+            inner,
+        } => {
+            b.beside()?;
+            let inner = top(inner, b)?;
+            (
+                format!(
+                    "({column} IN (SELECT {id} FROM {table} WHERE {tenant} = {} AND {inner}))",
+                    b.tenant()
+                ),
+                None,
+            )
+        }
+        Cond::Option {
+            column,
+            value,
+            unset,
+        } => {
+            b.beside()?;
+            let v = b.bind(Param::Text(value.clone()))?;
+            let none = if *unset {
+                format!(" OR COALESCE({column}, '[]'::jsonb) = '[]'::jsonb")
+            } else {
+                String::new()
+            };
+            (
+                format!("(COALESCE({column} @> to_jsonb({v}::text), false){none})"),
+                None,
+            )
+        }
     })
 }
 

@@ -865,6 +865,27 @@ async fn tenant_wide_needs_one_membership_over_every_root() {
     assert_eq!(publish(ctx(forest, one)).await, "published v1");
 }
 
+/// A list of references keeps what the record holds (ADR 035), but a membership's scope is a grant: writing it back
+/// unchanged with another role, or shortened, is judged on the whole row.
+#[tokio::test]
+async fn a_scope_kept_as_it_was_still_answers_to_reach() {
+    let Some(w) = world().await else { return };
+    let tutor = Uuid::new_v4();
+    let both = [w.site, w.other_site];
+    let id = seat(&w.admin, &w.t, tutor, w.site, "tutor", &both).await;
+    for scope in [vec![w.site, w.other_site], vec![w.other_site, w.site]] {
+        let scope: Vec<String> = scope.iter().map(Uuid::to_string).collect();
+        let change = Record::from([
+            ("role".into(), Value::Text("coordinator".into())),
+            ("version".into(), Value::Int(1)),
+            ("scope".into(), Value::Json(serde_json::json!(scope))),
+        ]);
+        let r =
+            w.k.update(&w.site_coord, "memberships", RecordId(id), change);
+        assert_eq!(code(r.await), "membership.beyond_reach");
+    }
+}
+
 /// The rank wall on its own (REV, kd4 #21 follow-up). In the pack, every role above a coordinator's is also one not
 /// limited to a unit (a manager), so the tenant-wide guard refuses it first and a lost rank check went unseen. Here the
 /// role order of a pack variant ranks `referent` above `coordinator`: a site coordinator, whom the policies let create

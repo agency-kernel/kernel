@@ -1929,6 +1929,24 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.department_roles
+  # Who reads a special-needs answer (blueprint `access.readers`, kernel `readers`), as `mode:role` entries, and the modes
+  # whose lists show it. An empty list: nobody. Never wider than what a role reads of people.
+  - key: health.readers
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: ["in_person:manager", "in_person:coordinator", "in_person:remote_coordinator", "in_person:referent", "in_person:tutor", "in_person:parent", "remote:manager", "remote:coordinator", "remote:remote_coordinator", "remote:referent", "remote:tutor", "remote:parent"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.health.readers
+  - key: health.list_badge
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [in_person, remote]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.health.list_badge
   # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
   # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
   # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.

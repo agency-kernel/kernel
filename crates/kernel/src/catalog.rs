@@ -346,6 +346,8 @@ pub struct Table {
     pub create_module_only: bool,
     /// Which roles create which kind of record (`create.by_role`, kernel `creators`).
     pub create_by_role: Option<manifest::CreateByRole>,
+    /// Who reads a record about a person, as the agency lists it (blueprint `access.readers`, kernel `readers`).
+    pub readers: Option<Readers>,
     /// One-to-one children a client creates with this record in one step (`create.with`): `(entity, table, by)`.
     pub create_with: Vec<(&'static str, &'static str, &'static str)>,
     /// Fields a create copies from its parent when it leaves them out (blueprint `create.copy`, G30): this
@@ -430,6 +432,19 @@ pub struct LabelDependent {
 
 /// `name` = the display of the first row of `table` (in id order) whose `by` column holds this record's `on` column
 /// (its id by default), among the rows the reader sees.
+/// `access.readers` (see `manifest::ReadersDecl`): `of` names a row of `table`, whose choice `by` picks the lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Readers {
+    pub of: &'static str,
+    pub table: &'static str,
+    pub by: &'static str,
+    /// Every option of `by`.
+    pub options: Vec<String>,
+    pub unset: String,
+    pub roles: String,
+    pub lists: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookupCol {
     pub name: &'static str,
@@ -749,6 +764,7 @@ fn internal(
         create_with: vec![],
         create_module_only: false,
         create_by_role: None,
+        readers: None,
         create_copy: vec![],
         create_as_caller: vec![],
         create_from_settings: vec![],
@@ -1947,6 +1963,30 @@ impl Catalog {
                 create_module_only: b.create.as_ref().is_some_and(|c| c.module_only),
                 set_by: b.access.iter().flat_map(|a| a.set_by.clone()).collect(),
                 create_by_role: b.create.as_ref().and_then(|c| c.by_role.clone()),
+                // A reference to no table names an empty one: the kernel then finds no such record and refuses.
+                readers: b
+                    .access
+                    .as_ref()
+                    .and_then(|a| a.readers.as_ref())
+                    .map(|r| Readers {
+                        of: intern(&r.of),
+                        table: b
+                            .field(&r.of)
+                            .and_then(|f| f.single_ref())
+                            .and_then(table_of)
+                            .unwrap_or_default(),
+                        by: intern(&r.by),
+                        options: b
+                            .field(&r.of)
+                            .and_then(|f| f.single_ref())
+                            .and_then(|e| m.blueprints.iter().find(|x| x.entity == e))
+                            .and_then(|x| x.field(&r.by))
+                            .map(|f| f.rules.options.clone())
+                            .unwrap_or_default(),
+                        unset: r.unset.clone(),
+                        roles: r.roles.clone(),
+                        lists: r.lists.clone(),
+                    }),
                 create_as_caller: b
                     .create
                     .iter()

@@ -1,0 +1,260 @@
+//! Who reads a record about a person (blueprint `access.readers`): the agency lists the roles, per delivery mode of
+//! the person. Nothing here names an entity, a mode or a role.
+//!
+//! - **One door.** The condition is part of [`Kernel::residual`], which every read, filter, count, lookup, history,
+//!   export and write goes through: a path that asks what the caller may do gets the narrowed answer.
+//! - **Policies are the ceiling, twice.** The record's own policies hold, and each listed role must read the person on
+//!   its own (`view`, or as a guardian of the person): a setting opens no person and lends no reach.
+//! - **Live.** The person's modes, site and guardians are read where they are, never copied: a change counts at once.
+//! - **No way in by a change.** Whoever does not read a person's records reads none of them after changing that person
+//!   ([`Kernel::check_still_unread`]): the write is refused, whether there is a record to read or not.
+//! - **Closed by default.** A list that was not read is empty, and an empty list reads nothing.
+use std::collections::BTreeMap;
+
+use kernel_api::{Record, RequestCtx, TenantId, Uuid, Value};
+
+use crate::access::{Residual, both, either, has_option, lacks_option, of_parent};
+use crate::catalog::{Readers, Table};
+use crate::db::Param;
+use crate::{Kernel, KernelError, Session, query};
+
+/// The lists read when a session opens: each key of a blueprint's `access.readers` and its values.
+pub(crate) type Lists = BTreeMap<String, Vec<String>>;
+
+fn words(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+impl Readers {
+    /// The roles listed for `mode`.
+    fn listed(&self, lists: &Lists, mode: &str) -> Vec<String> {
+        lists
+            .get(&self.roles)
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.split_once(':'))
+            .filter(|(m, _)| *m == mode)
+            .map(|(_, role)| role.to_string())
+            .collect()
+    }
+
+    /// The people with `mode`; one with none set counts as `unset`.
+    fn has(&self, mode: &str) -> Residual {
+        has_option(self.by, mode, mode == self.unset)
+    }
+}
+
+impl Kernel {
+    /// The reader lists of the tenant, in one query; nothing is asked of a pack that declares none.
+    pub(crate) async fn reader_lists(
+        &self,
+        tx: &crate::TenantTx,
+        tenant: TenantId,
+    ) -> Result<Lists, KernelError> {
+        let mut out = Lists::new();
+        for r in self.catalog.tables().filter_map(|t| t.readers.as_ref()) {
+            for key in [&r.roles, &r.lists] {
+                out.insert(key.clone(), words(&self.base_setting(key)?));
+            }
+        }
+        if out.is_empty() {
+            return Ok(out);
+        }
+        let t = self.internal("config_values")?;
+        let mut b = query::Binder::new(tenant);
+        let keys = b.bind(Param::TextArray(out.keys().cloned().collect()));
+        let sql = format!(
+            "SELECT key, value FROM {} WHERE {} = {} AND key = ANY({keys})",
+            t.name,
+            t.tenant_column,
+            query::Binder::TENANT
+        );
+        for row in tx.query(&b.finish(sql)).await? {
+            let (key, v): (String, serde_json::Value) = (row.get(0), row.get(1));
+            let (_, d) = self.decl(&key)?;
+            if d.scopes.contains(&manifest::Scope::Tenant) {
+                let v = d.capped(v, &self.ceiling_of(&key)?);
+                out.insert(key, words(&v));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The people of `t`'s records the caller reads as one of the listed roles, as a condition on the person's row.
+    fn listed_people(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<Residual, KernelError> {
+        let r = t.readers.as_ref().ok_or(KernelError::Forbidden)?;
+        let p = self.internal(r.table)?;
+        let map = p.access.as_ref().ok_or(KernelError::Forbidden)?;
+        let mut out = Residual::Never;
+        for mode in &r.options {
+            let listed = r.listed(&s.reader_lists, mode);
+            let mut who = self.residual_as(s, ctx, map, Some(&listed), "view")?;
+            if let Some((by, _)) = &p.guardian_view {
+                who = crate::access::guardian_or_internal(
+                    p,
+                    by,
+                    &s.principal.all_children(),
+                    who,
+                    self.residual_as(s, ctx, map, Some(&listed), "view_guardian")?,
+                )?;
+            }
+            let has = r.has(mode);
+            out = either(out, both(who, has));
+        }
+        Ok(out)
+    }
+
+    /// `own` (what the policies permit on `t`) narrowed to the records of the people the caller reads as a listed role.
+    pub(crate) fn as_reader(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        own: Residual,
+    ) -> Result<Residual, KernelError> {
+        let Some(r) = &t.readers else {
+            return Ok(own);
+        };
+        if own == Residual::Never {
+            return Ok(own);
+        }
+        let people = self.listed_people(s, ctx, t)?;
+        Ok(both(own, self.of_people(r, people)?))
+    }
+
+    fn of_people(&self, r: &Readers, people: Residual) -> Result<Residual, KernelError> {
+        Ok(of_parent(r.of, self.internal(r.table)?, people))
+    }
+
+    /// `view` of `t` as another record's list shows it (a lookup, a count): only the people whose every mode the
+    /// agency shows on lists.
+    pub(crate) fn on_lists(
+        &self,
+        s: &Session,
+        t: &Table,
+        view: Residual,
+    ) -> Result<Residual, KernelError> {
+        let Some(r) = &t.readers else {
+            return Ok(view);
+        };
+        let shown = s
+            .reader_lists
+            .get(&r.lists)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let mut people = Residual::Always;
+        for mode in r.options.iter().filter(|m| !shown.contains(m)) {
+            people = both(people, lacks_option(r.by, mode, *mode == r.unset));
+        }
+        Ok(both(view, self.of_people(r, people)?))
+    }
+
+    /// What the access page says of `role` on `t`: `own` narrowed to the modes whose list names the role. The people
+    /// the role reads are its answer on the person's own row of the page.
+    pub(crate) fn explained_reader(
+        &self,
+        t: &Table,
+        role: &str,
+        own: Residual,
+        lists: &Lists,
+    ) -> Result<Residual, KernelError> {
+        let Some(r) = &t.readers else {
+            return Ok(own);
+        };
+        let mut people = Residual::Never;
+        for mode in &r.options {
+            if r.listed(lists, mode).iter().any(|x| x == role) {
+                let has = r.has(mode);
+                people = either(people, has);
+            }
+        }
+        Ok(both(own, self.of_people(r, people)?))
+    }
+
+    /// Before a record about a person is made: who may not read it for that person is refused here, the same whether
+    /// one exists already or not. A duplicate answered first would tell that it does.
+    pub(crate) async fn check_reader_of(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        fields: &Record,
+    ) -> Result<(), KernelError> {
+        let Some(r) = &t.readers else {
+            return Ok(());
+        };
+        let Some(Value::Uuid(person)) = fields.get(r.of) else {
+            return Err(KernelError::Forbidden);
+        };
+        let p = self.internal(r.table)?;
+        if !self.reads_of(s, ctx, t, p, *person).await? {
+            return Err(KernelError::Forbidden);
+        }
+        Ok(())
+    }
+
+    /// Before a person is changed (`p`'s row `id`, locked): the tables about people whose records of this person the
+    /// caller does not read. Judged by the lists and the person only, never by whether there is a record.
+    pub(crate) async fn unread_of(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        p: &Table,
+        id: Uuid,
+    ) -> Result<Vec<&Table>, KernelError> {
+        let mut out = vec![];
+        for t in self.catalog.tables() {
+            if t.readers.as_ref().is_some_and(|r| r.table == p.name)
+                && !self.reads_of(s, ctx, t, p, id).await?
+            {
+                out.push(t);
+            }
+        }
+        Ok(out)
+    }
+
+    /// After the change: nobody lets themselves in by it, through the mode, the site or anything else the lists and
+    /// the policies judge a person by. Someone who reads them already makes that change.
+    pub(crate) async fn check_still_unread(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        p: &Table,
+        id: Uuid,
+        unread: &[&Table],
+    ) -> Result<(), KernelError> {
+        for t in unread {
+            if self.reads_of(s, ctx, t, p, id).await? {
+                return Err(KernelError::Forbidden);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the caller is a listed reader of `t`'s records about the person `id`.
+    async fn reads_of(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        p: &Table,
+        id: Uuid,
+    ) -> Result<bool, KernelError> {
+        let people = self.listed_people(s, ctx, t)?;
+        Ok(people != Residual::Never
+            && !s
+                .tx
+                .query(&query::ids_matching(p, ctx.tenant, &[id], &people)?)
+                .await?
+                .is_empty())
+    }
+}

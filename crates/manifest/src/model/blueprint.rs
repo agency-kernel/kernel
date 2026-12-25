@@ -700,6 +700,9 @@ pub struct AccessDecl {
     /// else they may edit. Plain-update fields only: no command sets one (checked at load).
     #[serde(default)]
     pub set_by: BTreeMap<String, String>,
+    /// A record about a person: which roles read it, as the agency lists them per mode. See [`ReadersDecl`].
+    #[serde(default)]
+    pub readers: Option<ReadersDecl>,
 }
 
 /// See [`AccessDecl::pairs`].

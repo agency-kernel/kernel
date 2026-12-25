@@ -244,6 +244,8 @@ impl Kernel {
         self.refuse_unique_internal(s, ctx, t, fields.keys().map(String::as_str))?;
         // A node's parent is fixed once created, for every writer (kernel `tree`).
         crate::tree::parent_fixed(t, cur, fields)?;
+        // Records about this person the caller does not read before the change (kernel `readers`).
+        let unread = self.unread_of(s, ctx, t, id).await?;
         let update = query::update_with(
             t,
             ctx.tenant,
@@ -274,6 +276,7 @@ impl Kernel {
         let rec = db::decode(t, &rows[0])?;
         // A changed kind is one the caller may create (kernel `creators`).
         self.check_new_kind(s, ctx, t, id, cur, &rec).await?;
+        self.check_still_unread(s, ctx, t, id, &unread).await?;
         self.cascade_labels(s, ctx, t, id, &rec, fields).await?;
         // Each choice, and each one kept under a parent this write changes, fits its declared source (ADR 035).
         self.check_sources(s, ctx, t, Some(cur), &rec).await?;

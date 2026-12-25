@@ -312,3 +312,18 @@ async fn the_access_page_counts_the_lists_in() {
             .await;
     assert!(bad.is_err(), "a misspelt role");
 }
+
+/// A `forbid` that holds for one kind only, on a role that is not listed, holds beside the listed role's own condition.
+#[tokio::test]
+async fn a_forbid_on_one_kind_holds_for_that_kind() {
+    let Some(w) = world().await else { return };
+    let set = format!(
+        "{}\n@id(\"probe-no-staff\")\nforbid (principal in Role::\"coordinator\", action == Action::\"create\", resource is Individual)\nwhen {{ resource.kind == \"staff\" }};\n",
+        w.s.manifest.policies
+    );
+    w.s.kernel.publish_policies(&w.admin, &set).await.unwrap();
+    let (st, j) = w.create(&w.both, "learner", w.site).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.create(&w.both, "staff", w.site).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "A FORBID WITH A CONDITION: {j}");
+}

@@ -685,6 +685,19 @@
       "is_not_empty"
     ]
   },
+  "special_need": {
+    "id": [
+      "in"
+    ],
+    "person_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "declared": [
+      "eq"
+    ]
+  },
   "cohort": {
     "id": [
       "in"

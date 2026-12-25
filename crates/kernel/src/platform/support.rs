@@ -544,6 +544,8 @@ impl Kernel {
             tx,
             principal: PrincipalInfo::single(role, vec![], vec![]),
             engine,
+            // Support reads no record that only listed roles read (`readers`), whatever the agency lists.
+            reader_lists: Default::default(),
             depth: 0,
             write: false,
             cascading: Default::default(),

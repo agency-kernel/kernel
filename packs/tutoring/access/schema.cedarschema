@@ -98,6 +98,9 @@ entity Individual {
   status: String,
   tenant: Tenant,
 };
+entity SpecialNeed {
+  tenant: Tenant,
+};
 entity Cohort {
   site: OrgUnit,
   tenant: Tenant,
@@ -291,6 +294,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Signup,
     SiteContact,
     SiteProfile,
+    SpecialNeed,
     VscReport
   ],
   context: { now: Long },

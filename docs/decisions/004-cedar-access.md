@@ -147,6 +147,25 @@ same way, without a second mechanism.
   boolean: the pack's choice), `mode` on series, participations and reports (pack work), and tenant roles
   (k-roles-tenant, which grants through this same store rather than a second one).
 
+**Added 23 Dec 2026 (who reads a health answer):** the agency lists, per delivery mode of the person, the roles that
+read a record about that person (`access.readers` of a blueprint, one tenant setting of `mode:role` entries; kernel
+`readers`).
+- The answer is a record of its own, not an internal field: `view_internal` is one grant for all of a person's internal
+  fields, and could not separate this one.
+- The condition is added where every decision on a table is made (`Kernel::residual`), so lists, totals, filters,
+  exports, history, lookups and writes all follow. Policies stay the ceiling twice: on the record, and on the person,
+  whom each listed role must read by itself. A parent reads as the guardian of their own child.
+- The person's modes are read live, by a sub-select, never copied. Several modes: who is listed for any of them reads.
+  None set: judged as the mode the blueprint names (`unset`), the stricter one.
+- Nobody lets themselves in by changing the person: an update after which its writer would read that person's answers,
+  and did not before, is refused with 403, whichever field it changes and whether an answer exists or not. The price:
+  a mode is added by someone who reads the answers already, at first a manager for a remote pupil or one with no mode
+  set. An agency that lists no role for both modes leaves nobody to move a person between them.
+- Other records' lists show it (a lookup, a count) only when every mode of the person is one the agency shows.
+- The setting is read once per session; a list that was not read is empty and opens nothing. A renderer outside the
+  kernel's own queries refuses the condition.
+- Published policies are still judged under the lists: a tenant's policy cannot widen them.
+
 ## Alternatives considered
 
 - OpenFGA or SpiceDB for everything: excellent for relationships, weaker for attribute conditions and field rules.

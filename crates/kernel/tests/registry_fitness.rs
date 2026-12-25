@@ -198,6 +198,13 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.settings.values())
         .map(String::as_str)
         .collect();
+    // Named by a blueprint's `access.readers`, read by the kernel's `readers`.
+    let reader_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| b.access.as_ref()?.readers.as_ref())
+        .flat_map(|r| [r.roles.as_str(), r.lists.as_str()])
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -225,6 +232,8 @@ fn config_keys_are_declared_and_consumed() {
                 creator_keys.contains(k.key.as_str()) && src.contains("create_by_role");
             let via_record_rule =
                 record_rule_keys.contains(k.key.as_str()) && src.contains("&r.settings");
+            let via_readers =
+                reader_keys.contains(k.key.as_str()) && src.contains("[&r.roles, &r.lists]");
             assert!(
                 via_creators
                     || via_record_rule
@@ -239,7 +248,8 @@ fn config_keys_are_declared_and_consumed() {
                     || via_spans
                     || via_roles
                     || via_effect
-                    || via_form,
+                    || via_form
+                    || via_readers,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

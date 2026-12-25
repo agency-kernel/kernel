@@ -61,6 +61,21 @@ fn text(c: &Cond) -> String {
         Cond::Fixed { value, attr } => format!("{value} (if {} is set)", attr.column),
         // A policy applies only when its condition holds without an error (an absent optional attribute).
         Cond::Applies(x) => format!("[{}]", text(x)),
+        Cond::Parent {
+            column,
+            table,
+            inner,
+            ..
+        } => format!("{column} in {table} where ({})", text(inner)),
+        Cond::Option {
+            column,
+            value,
+            unset,
+        } => format!(
+            "{column} has {}{}",
+            quoted(value),
+            if *unset { " or is empty" } else { "" }
+        ),
     }
 }
 

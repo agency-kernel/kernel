@@ -44,6 +44,8 @@ keys:
   person.engagement_min_months: { group: organisation, order: 126, risk: medium, help: registry.help.person.engagement_min_months }
   person.postal_code_digits: { group: organisation, order: 128, risk: medium, help: registry.help.person.postal_code_digits }
   person.department_roles: { group: organisation, order: 130, risk: medium, help: registry.help.person.department_roles }
+  health.readers: { group: organisation, order: 250, risk: high, help: registry.help.health.readers }
+  health.list_badge: { group: organisation, order: 260, risk: high, help: registry.help.health.list_badge }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes }
   occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes }
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes }

@@ -1,0 +1,37 @@
+# Whether a person has special needs, as answered when they join: a health answer, so it is a record of its own and not a
+# field of the person. Who reads it is the agency's choice per delivery mode (`access.readers`, kernel `readers`),
+# inside what each listed role reads of people; everyone else, the person's other staff included, finds nothing.
+# People show it on lists (`special_needs`) only for the modes of `health.list_badge`.
+format: blueprint/1
+entity: special_need
+table: special_needs
+label: entity.special_need
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: person_id, type: uuid, label: field.special_need.person, ref: individual }
+  - { name: declared, type: bool, label: field.special_need.declared }
+  - { name: support_note, type: text, nullable: true, label: field.special_need.support_note, rules: { max_len: 1000 } }
+indexes:
+  # One answer per person.
+  - { name: special_needs_person, columns: [tenant_id, person_id], unique: true }
+create:
+  fields: [person_id, declared, support_note]
+# The answer changes; whose it is does not.
+update:
+  fields: [declared, support_note]
+list:
+  filter: [person_id, declared]
+  sort: [declared]
+  default_sort: declared
+access:
+  entity_type: SpecialNeed
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+  readers:
+    of: person_id
+    by: modes
+    # A person whose mode is not known yet is read as a remote one, the stricter list.
+    unset: remote
+    roles: health.readers
+    lists: health.list_badge

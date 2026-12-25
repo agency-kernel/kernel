@@ -923,7 +923,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   certificate_on date,
   notes text,
   level_id uuid,
-  profile_flags jsonb CHECK (jsonb_typeof(profile_flags) = 'array' AND profile_flags <@ '["minor", "special_needs"]'::jsonb),
+  profile_flags jsonb CHECK (jsonb_typeof(profile_flags) = 'array' AND profile_flags <@ '["minor"]'::jsonb),
   support_kind text CHECK (support_kind IN ('individual', 'collective')),
   programme_id uuid,
   situation_id uuid,
@@ -964,6 +964,19 @@ CREATE INDEX IF NOT EXISTS individuals_tenant_site ON individuals (tenant_id, si
 CREATE INDEX IF NOT EXISTS individuals_tenant_kind ON individuals (tenant_id, kind, last_name);
 CREATE INDEX IF NOT EXISTS individuals_actor ON individuals (tenant_id, actor_id);
 SELECT kernel_protect('individuals');
+
+CREATE TABLE IF NOT EXISTS special_needs (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  person_id uuid NOT NULL,
+  declared boolean NOT NULL,
+  support_note text,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS special_needs_person ON special_needs (tenant_id, person_id);
+SELECT kernel_protect('special_needs');
 
 CREATE TABLE IF NOT EXISTS cohorts (
   tenant_id uuid NOT NULL,
@@ -1833,6 +1846,12 @@ BEGIN
   EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_site ON %I.individuals (tenant_id, site_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_kind ON %I.individuals (tenant_id, kind, last_name)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_actor ON %I.individuals (tenant_id, actor_id)', s);
+  IF to_regclass(format('%I.special_needs', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.special_needs (LIKE public.special_needs INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.special_needs ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.special_needs', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS special_needs_person ON %I.special_needs (tenant_id, person_id)', s);
   IF to_regclass(format('%I.cohorts', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.cohorts (LIKE public.cohorts INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.cohorts ADD PRIMARY KEY (tenant_id, id)', s);
@@ -2000,7 +2019,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popup_marks', 'org_unit_config_values', 'account_links', 'signup_codes', 'client_diagnostics', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'call_ratings', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popup_marks', 'org_unit_config_values', 'account_links', 'signup_codes', 'client_diagnostics', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'call_ratings', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

@@ -697,6 +697,42 @@ pub(crate) fn both(a: Residual, b: Residual) -> Residual {
     }
 }
 
+/// The rows whose multiple choice `column` holds `value`, or nothing at all when `unset`.
+pub(crate) fn has_option(column: &'static str, value: &str, unset: bool) -> Residual {
+    Residual::Conditional(Cond::Option {
+        column,
+        value: value.to_string(),
+        unset,
+    })
+}
+
+/// The rows [`has_option`] leaves out.
+pub(crate) fn lacks_option(column: &'static str, value: &str, unset: bool) -> Residual {
+    Residual::Conditional(Cond::Not(Box::new(Cond::Option {
+        column,
+        value: value.to_string(),
+        unset,
+    })))
+}
+
+/// The rows whose `column` names a row of `parent` that `r` allows.
+pub(crate) fn of_parent(
+    column: &'static str,
+    parent: &crate::catalog::Table,
+    r: Residual,
+) -> Residual {
+    match r {
+        Residual::Conditional(c) => Residual::Conditional(Cond::Parent {
+            column,
+            table: parent.name,
+            id: parent.id_column,
+            tenant: parent.tenant_column,
+            inner: Box::new(c),
+        }),
+        all_or_none => all_or_none,
+    }
+}
+
 /// `view` narrowed to the rows whose person attribute `by` (a `User` attribute) is `actor` (G86 "mine").
 pub(crate) fn own_rows(
     t: &crate::catalog::Table,

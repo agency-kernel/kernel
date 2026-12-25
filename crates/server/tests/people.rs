@@ -961,14 +961,14 @@ fn urlencode(s: &str) -> String {
         .collect()
 }
 
-/// G88: a pupil's profile flags (minor, special needs) are personal data of minors, internal like the birth date: a
+/// G88: a pupil's profile flags (a minor or not) are personal data of minors, internal like the birth date: a
 /// remote coordinator, who reads every person but no internal field, reads null and cannot single out the pupils
 /// holding one by filtering; staff of the pupil's site read and filter them.
 #[tokio::test]
 async fn profile_flags_are_internal_for_a_remote_coordinator() {
     let Some(w) = world().await else { return };
     let mut ids = vec![];
-    for (first, flags) in [("Nina", json!(["special_needs"])), ("Noah", J::Null)] {
+    for (first, flags) in [("Nina", json!(["minor"])), ("Noah", J::Null)] {
         let body = json!({ "site_id": w.site_a, "first_name": first, "last_name": "Field", "kind": "learner", "profile_flags": flags });
         let (st, j) = w
             .call("POST", "/v1/records/individual", &w.manager, Some(body))
@@ -979,7 +979,7 @@ async fn profile_flags_are_internal_for_a_remote_coordinator() {
     let (_, j) = w.get(&w.manager, &ids[0]).await;
     assert_eq!(
         j["profile_flags"],
-        json!(["special_needs"]),
+        json!(["minor"]),
         "staff read the flags: {j}"
     );
     let (_, j) = w.get(&w.remote, &ids[0]).await;
@@ -990,7 +990,7 @@ async fn profile_flags_are_internal_for_a_remote_coordinator() {
     );
     let q = format!(
         "/v1/records/individual?limit=100&filter={}",
-        urlencode(r#"{"field":"profile_flags","op":"contains_any","values":["special_needs"]}"#)
+        urlencode(r#"{"field":"profile_flags","op":"contains_any","values":["minor"]}"#)
     );
     let found = |tok: String| {
         let (w, q, want) = (&w, q.clone(), ids[0].clone());

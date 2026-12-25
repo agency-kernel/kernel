@@ -47,6 +47,8 @@ pub(crate) struct Session {
     pub(crate) tx: TenantTx,
     pub(crate) principal: PrincipalInfo,
     pub(crate) engine: Arc<AccessEngine>,
+    /// The agency's reader lists (`readers`), read once: a list missing here reads nothing.
+    pub(crate) reader_lists: crate::readers::Lists,
     /// Automation chain depth of the writes in this session: 0 for requests, a job's depth + 1 inside a job run.
     pub(crate) depth: i64,
     /// A read-write transaction (writes lock what they read; a read-only one, row flags of a list, may not).
@@ -103,14 +105,16 @@ impl Kernel {
             let p = self.principal(&tx, ctx).await?;
             self.check_acting_for(&tx, ctx, &p).await?;
             let e = self.engine(&tx, ctx.tenant).await?;
-            Ok::<_, KernelError>((p, e))
+            let l = self.reader_lists(&tx, ctx.tenant).await?;
+            Ok::<_, KernelError>((p, e, l))
         }
         .await;
         match who {
-            Ok((principal, engine)) => Ok(Session {
+            Ok((principal, engine, reader_lists)) => Ok(Session {
                 tx,
                 principal,
                 engine,
+                reader_lists,
                 depth: 0,
                 write,
                 cascading: Default::default(),
@@ -150,7 +154,8 @@ impl Kernel {
         action: &str,
     ) -> Result<Residual, KernelError> {
         let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
-        self.residual_as(s, ctx, map, None, action)
+        let own = self.residual_as(s, ctx, map, None, action)?;
+        self.as_reader(s, ctx, t, own)
     }
 
     /// [`Kernel::residual`], and (`listed`) the same for the caller holding only those of their roles that it names: a
