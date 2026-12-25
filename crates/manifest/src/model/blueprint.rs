@@ -598,6 +598,8 @@ pub enum AttrKind {
     String,
     Long,
     Epoch,
+    /// The values of a multi-select (`rules.multiple` with `options`): a policy asks `contains("x")` or `isEmpty()` of it.
+    List,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -203,6 +203,7 @@ pub fn cedar_schema(c: &Catalog) -> String {
                 AttrKind::EntityUuid => a.ref_types.get(name).copied().unwrap_or("User"),
                 AttrKind::String => "String",
                 AttrKind::Long | AttrKind::EpochSeconds => "Long",
+                AttrKind::StringSet => "Set<String>",
             };
             let _ = writeln!(out, "  {name}{}: {ty},", if optional { "?" } else { "" });
         }

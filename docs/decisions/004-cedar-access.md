@@ -71,6 +71,13 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   this rule is revisited. In the tutoring pack that is the manager and the remote coordinator, so
   a site coordinator cannot make a remote coordinator although it ranks below them.
 
+**Added 24 Dec 2026 (lists):** an access attribute may be a list of the record: `kind: list` on a multi-select with
+options, `Set<String>` in the schema. A policy asks it `contains("x")` or `isEmpty()`; a comparison, `containsAny`
+or `containsAll` is an unknown shape and denies. An optional list is read under
+`if resource has <attr> then … else …` (strict validation refuses `!(resource has <attr>) || …`). A policy that opens a
+record to the roles its own list names has one permit per role, each under that role's head with the role's name as a
+literal: the principal carries no list of its roles, so the baseline rule above still holds.
+
 ## Alternatives considered
 
 - OpenFGA or SpiceDB for everything: excellent for relationships, weaker for attribute conditions and field rules.

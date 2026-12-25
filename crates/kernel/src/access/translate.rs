@@ -31,6 +31,13 @@ pub enum Cond {
         attr: Attr,
         ids: Vec<String>,
     },
+    /// `resource.<attr>.contains("value")` on a list attribute.
+    Holds {
+        attr: Attr,
+        value: String,
+    },
+    /// `resource.<attr>.isEmpty()` on a list attribute.
+    Empty(Attr),
     If(Box<Cond>, Box<Cond>, Box<Cond>),
     /// A constant that still reads `attr`: an error when the attribute is absent (NULL), else `value`. Comparing
     /// an optional attribute with a literal of another type gives this, not a bare constant.
@@ -111,6 +118,10 @@ fn lit(v: &Value) -> Result<Term, KernelError> {
 
 fn operand(t: Term) -> Result<Operand, KernelError> {
     Ok(match t {
+        // A list has no order in Cedar and one in jsonb: only `contains` and `isEmpty` read it.
+        Term::Attr(a) if a.kind == AttrKind::StringSet => {
+            return Err(shape(format!("{} is a list, not a scalar", a.column)));
+        }
         Term::Attr(a) => Operand::Attr(a),
         Term::Num(n) => Operand::Long(n),
         Term::Str(s) => Operand::Str(s),
@@ -376,6 +387,14 @@ pub(crate) fn tr(
         }
         "contains" => {
             let (a, b) = bin(shapes)?;
+            if let Term::Attr(at) = a {
+                return match b {
+                    Term::Str(value) if at.kind == AttrKind::StringSet => {
+                        Ok(Term::Cond(Cond::Holds { attr: at, value }))
+                    }
+                    o => Err(shape(format!("{} contains {o:?}", at.column))),
+                };
+            }
             match b {
                 Term::Attr(at) => {
                     let set = ids(a, &at)?;
@@ -388,6 +407,10 @@ pub(crate) fn tr(
                 o => return Err(shape(format!("contains of {o:?}"))),
             }
         }
+        "isEmpty" => match tr(&v["arg"], map, shapes)? {
+            Term::Attr(at) if at.kind == AttrKind::StringSet => Term::Cond(Cond::Empty(at)),
+            o => return Err(shape(format!("isEmpty of {o:?}"))),
+        },
         "if-then-else" => {
             let c = tr(&v["if"], map, shapes)?;
             let t = tr(&v["then"], map, shapes)?;

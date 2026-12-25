@@ -97,6 +97,8 @@ pub enum AttrKind {
     Long,
     /// Cedar `Long` (epoch seconds) from a timestamptz column.
     EpochSeconds,
+    /// Cedar `Set<String>` from a jsonb column holding a list of a closed set of values (a multi-select).
+    StringSet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1519,6 +1521,7 @@ impl Catalog {
                         (None, Some(BpAttr::String)) => AttrKind::String,
                         (None, Some(BpAttr::Long)) => AttrKind::Long,
                         (None, Some(BpAttr::Epoch)) => AttrKind::EpochSeconds,
+                        (None, Some(BpAttr::List)) => AttrKind::StringSet,
                         // Validation guarantees one of the two.
                         (None, None) => AttrKind::String,
                     };

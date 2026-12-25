@@ -224,6 +224,20 @@ fn ev(c: &Cond, b: &mut dyn Sink) -> Result<(String, Option<String>), KernelErro
                 is_null(attr, b)?,
             )
         }
+        Cond::Holds { attr, value } => {
+            if attr.kind != AttrKind::StringSet {
+                return Err(shape("a value held by an attribute that is no list"));
+            }
+            let v = b.bind(Param::Text(value.clone()))?;
+            (
+                format!("({} @> to_jsonb({v}::text))", b.column(attr)?.0),
+                is_null(attr, b)?,
+            )
+        }
+        Cond::Empty(attr) => (
+            format!("({} = '[]'::jsonb)", b.column(attr)?.0),
+            is_null(attr, b)?,
+        ),
         Cond::If(x, y, z) => {
             let ((vc, ec), (vt, et), (vf, ef)) = (ev(x, b)?, ev(y, b)?, ev(z, b)?);
             let e = any(vec![
