@@ -415,6 +415,8 @@ order.title: Order
 order.up: Up
 region.close_drawer: Close
 table.all: All
+table.yes: "Yes"
+table.no: "No"
 table.columns_hidden: 'Hidden at this width: {names}'
 table.details: Details
 table.export: Export CSV

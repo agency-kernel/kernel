@@ -504,6 +504,19 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
     ops
 }
 
+/// The operators of every field of `t` that filters at all: its columns, then its read-model counts and lookups
+/// (G-PCW-24: a looked-up field filters as its column does, so the meta endpoint and the generated table agree).
+pub(crate) fn field_operators(t: &Table) -> Vec<(&'static str, Vec<&'static str>)> {
+    t.columns
+        .iter()
+        .map(|c| c.name)
+        .chain(t.counts.iter().map(|c| c.name))
+        .chain(t.lookups.iter().map(|c| c.name))
+        .map(|n| (n, operators(t, n)))
+        .filter(|(_, ops)| !ops.is_empty())
+        .collect()
+}
+
 /// Every entity's operator table (`entity → field → operators`), generated for compile-time clients (the UI
 /// validator) so they read the kernel's rule instead of re-deriving it. Committed as
 /// `packs/<pack>/generated/filter-operators.json`; a staleness test keeps it equal to this function.
@@ -513,15 +526,9 @@ pub fn operator_table(cat: &crate::Catalog, m: &manifest::Manifest) -> J {
         let Some(t) = cat.table(&b.table) else {
             continue;
         };
-        let fields: Map<String, J> = t
-            .columns
-            .iter()
-            .map(|c| c.name)
-            .chain(t.counts.iter().map(|c| c.name))
-            .chain(t.lookups.iter().map(|c| c.name))
-            .map(|n| (n.to_string(), operators(t, n)))
-            .filter(|(_, ops)| !ops.is_empty())
-            .map(|(f, ops)| (f, json!(ops)))
+        let fields: Map<String, J> = field_operators(t)
+            .into_iter()
+            .map(|(f, ops)| (f.to_string(), json!(ops)))
             .collect();
         if !fields.is_empty() {
             out.insert(b.entity.clone(), J::Object(fields));

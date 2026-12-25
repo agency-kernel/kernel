@@ -113,10 +113,9 @@ impl Kernel {
         entity: &str,
     ) -> PortResult<BTreeMap<String, Vec<&'static str>>> {
         let t = self.exposed(entity)?;
-        Ok(t.columns
-            .iter()
-            .map(|c| (c.name.to_string(), crate::filter::operators(t, c.name)))
-            .filter(|(_, ops)| !ops.is_empty())
+        Ok(crate::filter::field_operators(t)
+            .into_iter()
+            .map(|(f, ops)| (f.to_string(), ops))
             .collect())
     }
 

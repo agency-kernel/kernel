@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { activeFilters, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta } from '@s4/runtime';
+import {  activeFilters, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -321,11 +321,31 @@ function ListFilter({ f, meta, ctx, value, set }: { f: any; meta: EntityMeta | n
       ? meta!.states
       : (fm?.options ?? []);
   const label = f.label ?? fm?.label ?? f.field;
+  // G-PCW-24: as on the web, a field with no choices draws yes/no or a text box, by the kernel's operators
+  const ops = meta?.list?.operators?.[f.field];
+  const ctl = ops ? tableFilterControl(f, options.length, !!fm?.ref, ops) : 'choice';
+  const [typed, setTyped] = useState(value);
+  useEffect(() => setTyped(value), [value]);
+  if (ctl === 'text')
+    return (
+      <View style={{ gap: th.space(1) }}>
+        <Txt style={{ fontSize: th.small, color: th.c('text.muted') }}>{label}</Txt>
+        <TextInput
+          aria-label={label}
+          value={typed}
+          onChangeText={setTyped}
+          onSubmitEditing={() => set(typed.trim())}
+          onBlur={() => typed !== value && set(typed.trim())}
+          style={{ minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), fontSize: th.font, color: th.c('text.default') }}
+        />
+      </View>
+    );
+  const shown = ctl === 'yesno' ? [{ value: 'true', label: ctx.s('table.yes', 'Yes') }, { value: 'false', label: ctx.s('table.no', 'No') }] : options;
   return (
     <View role="radiogroup" aria-label={label} style={{ gap: th.space(1) }}>
       <Txt style={{ fontSize: th.small, color: th.c('text.muted') }}>{label}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
-        {[{ value: '', label: ctx.s('table.all', 'All') }, ...options].map((o) => (
+        {[{ value: '', label: ctx.s('table.all', 'All') }, ...shown].map((o) => (
           <Btn key={o.value} role="radio" label={o.label} pressed={value === o.value} onPress={() => set(o.value)} />
         ))}
       </View>

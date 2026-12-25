@@ -419,6 +419,8 @@ order.title: Ordre
 order.up: Monter
 region.close_drawer: Fermer
 table.all: Tous
+table.yes: "Oui"
+table.no: "Non"
 table.columns_hidden: 'Masquées à cette largeur : {names}'
 table.details: Détails
 table.export: Exporter en CSV
