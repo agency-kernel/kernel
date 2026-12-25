@@ -2,6 +2,7 @@
 
 - **Status:** accepted (decisions 1-9 landed with bo-screen-texts and bo-screen-overlays, decision 10 with bo-screen-terminology, decision 11 with kresp/overlay-ids and k-overlay-in-apps)
 - **Date:** 2026-12-21
+- **Amended by:** [ADR 039](039-agency-filters.md) (proposed): an agency may add filters, and a filter may name roles and devices
 
 ## Context
 
