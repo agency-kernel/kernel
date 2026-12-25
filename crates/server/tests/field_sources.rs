@@ -162,10 +162,6 @@ form_rules:
             "\nrelations:\n  boss: { entity: individual, on: boss_id, read: kernel }\n",
         ),
         (
-            "fields: [first_name, last_name, phone] }\n",
-            "fields: [first_name, last_name, phone, own_id, pen_id, nib_id, ink_id] }\n",
-        ),
-        (
             "\nupdate:\n",
             "\n  copy: { crew_id: boss.crew_id, pal_id: boss.pal_id }\nupdate:\n",
         ),
@@ -177,6 +173,23 @@ form_rules:
         assert_eq!(f.1.matches(line).count(), 1, "{line}");
         f.1 = f.1.replacen(line, more, 1);
     }
+    // The person's own fields gain the choices, found by the `self_update:` key and not by the whole line, so a field
+    // that another branch adds to that line breaks nothing (kmob #242).
+    let own: Vec<usize> =
+        f.1.match_indices("\n  self_update:")
+            .map(|(i, _)| i + 1)
+            .collect();
+    assert_eq!(
+        own.len(),
+        1,
+        "one self_update line in the individual blueprint"
+    );
+    let fields = own[0] + f.1[own[0]..].find("fields: [").expect("self_update fields");
+    let end = fields
+        + f.1[fields..]
+            .find(']')
+            .expect("the end of the self_update fields");
+    f.1.insert_str(end, ", own_id, pen_id, nib_id, ink_id");
     // The pack's coordinators add nobody; here one does, who sees fewer people than a manager.
     let policies = files
         .iter_mut()

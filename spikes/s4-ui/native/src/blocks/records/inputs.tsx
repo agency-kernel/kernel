@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { SEGMENTED_WIDGET } from '@s4/schema';
-import { decimalInput, decimalInputText, decimalOf, decimalScale, interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
+import { decimalInput, decimalInputText, decimalOf, decimalScale, interpolate, isZoneField, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
 import { filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
@@ -102,8 +102,15 @@ export function Input({ m, f, value, set, id, label, err, zone, locale }: InputP
   if (m?.type === 'date') return <Box th={th} err={err} {...a11y} placeholder="YYYY-MM-DD" inputMode="numeric" value={value ?? ''} onChangeText={set} />;
   if (m?.type === 'timestamp') return <WallTime th={th} err={err} a11y={a11y} value={value} zone={zone} set={set} />;
   if (typeof f === 'object' && f.widget === 'textarea') return <Box th={th} err={err} {...a11y} multiline numberOfLines={3} value={value ?? ''} onChangeText={set} />;
+  if (isZoneField(m)) return <NativeZone th={th} err={err} a11y={a11y} value={value} set={set} />;
   const email = m?.rules.format === 'email';
   return <Box th={th} err={err} {...a11y} value={value ?? ''} onChangeText={set} {...(email ? { inputMode: 'email', keyboardType: 'email-address', autoCapitalize: 'none' } : {})} />;
+}
+
+/** A time zone name (k-reader-time-zone, `format: time_zone`), typed; an edit form whose record holds none starts
+ *  with the device's zone (`withDeviceZone`). The server checks the name. */
+function NativeZone({ th, err, a11y, value, set }: { th: any; err?: string; a11y: object; value: unknown; set: (v: string | null) => void }) {
+  return <Box th={th} err={err} {...a11y} autoCapitalize="none" autoCorrect={false} placeholder="Area/City" value={typeof value === 'string' ? value : ''} onChangeText={(t: string) => set(t.trim() === '' ? null : t.trim())} />;
 }
 
 /** A wall time typed as `YYYY-MM-DDTHH:mm`: the text is kept while typed, the value sent once it is a whole time. */

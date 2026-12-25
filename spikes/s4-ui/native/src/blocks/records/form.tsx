@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, evalArgs, fieldOf, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { useFormRules, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
@@ -40,6 +40,21 @@ function RecordForm({ node, ctx }: NodeProps) {
       setLoadedFor(String(src.id));
     }
   }, [src]);
+  // k-reader-time-zone: once the record and its fields are known, a time zone field it holds none for starts with the
+  // device's zone, for the person to save or change; only on their own record (the row's `self_update` flag), never
+  // on someone else's, whose zone the device does not know (rev7 kmob #197).
+  const zoned = useRef(false);
+  useEffect(() => {
+    if (p.mode !== 'edit' || !loadedFor || !meta || zoned.current) return;
+    if (src?.can?.[`${p.entity}.self_update`] !== true) return;
+    zoned.current = true;
+    const cur = latest.current;
+    const next = withDeviceZone(cur.values, p.layout.flatMap((g: any) => g.fields.map(fieldOf)), meta);
+    if (Object.keys(next).some((k) => next[k] !== cur.values[k])) {
+      cur.values = next;
+      setValues(next);
+    }
+  }, [loadedFor, meta]);
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
   const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
   // G89: a self-edit form (compiled `self_update`) is enabled on the row's `_can.self_update` and sends only those fields.

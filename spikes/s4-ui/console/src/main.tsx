@@ -143,7 +143,7 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'modules') return <Modules tenant={tenant} draft={draft} />;
   if (page === 'messages') return <Messages tenant={tenant} draft={draft} />;
   if (page === 'versions') return <Publish tenant={tenant} draft={draft} />;
-  if (page === 'operators') return <Support />;
+  if (page === 'operators') return <Support list={list} />;
   return <NotConnected t={t} endpoint={endpoint} />;
 }
 
@@ -189,11 +189,11 @@ function Overview({ tenants, tenant, draft }: { tenants: Loaded<TenantList> | un
   return <OverviewPage s={s} t={t} tenant={tenant} locale={locale} edit={draft} />;
 }
 
-function Support() {
+function Support({ list }: { list: Loaded<TenantList> }) {
   const { t, locale } = useLang();
   // the platform team's own list: no agency, so no X-Tenant
   const v = useResource<OperatorList>('operators', token, '', locale);
-  return <SupportPage team={v} t={t} locale={locale} />;
+  return <SupportPage team={v} t={t} locale={locale} token={token} agencies={list} />;
 }
 
 function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {

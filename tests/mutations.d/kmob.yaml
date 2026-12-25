@@ -614,3 +614,45 @@ mutations:
     replace: "                if recent >= per_day * 100 {\n"
     run: cargo test -p kernel --all-features --lib past_the_reports_a_day_more_are_not_kept
     fails_with: "DIAGNOSTICS: MORE THAN A DAY'S REPORTS KEPT"
+  # rule kmob-15 (k-reader-time-zone part 2): a person sets their own time zone, a zone the kernel knows, and their
+  # edit form starts with the device's zone only while their record holds none.
+  - id: kmob-zone-known
+    rule: kmob-15
+    file: crates/kernel/src/query.rs
+    search: "        && (format != \"time_zone\" || s.parse::<chrono_tz::Tz>().is_ok())"
+    replace: "        && (format != \"time_zone\" || !s.is_empty())"
+    run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
+    fails_with: "a time zone the kernel does not know .Mars/Olympus_Mons. is refused at the field"
+    needs: [db]
+  - id: kmob-zone-self-edit
+    rule: kmob-15
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone] }"
+    replace: "  self_update: { by: actor, fields: [first_name, last_name, phone] }"
+    run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
+    fails_with: "a person sets their own time zone"
+    needs: [db]
+  - id: kmob-zone-prefill
+    rule: kmob-15
+    file: spikes/s4-ui/runtime/src/zones.ts
+    search: "(v === null || v === undefined || v === '')) out[n] = d;"
+    replace: "(v === null || v === undefined || v === '')) out[n] = v;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "web: a person with no zone"'
+    fails_with: "web: DEVICE ZONE PREFILLED"
+  - id: kmob-zone-kept
+    rule: kmob-15
+    file: spikes/s4-ui/runtime/src/zones.ts
+    search: "(v === null || v === undefined || v === '')) out[n] = d;"
+    replace: "(true || v === null)) out[n] = d;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "web: a person.s own zone"'
+    fails_with: "web: STORED ZONE KEPT"
+  - id: kmob-zone-own-record-only
+    rule: kmob-15
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (src?.can?.[`${p.entity}.self_update`] !== true) return;"
+    replace: "    if (src?.can?.[`${p.entity}.self_update`] === 'never') return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "web: staff editing"'
+    fails_with: "web: NO DEVICE ZONE ON ANOTHER PERSON"

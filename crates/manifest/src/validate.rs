@@ -23,10 +23,16 @@ macro_rules! https_address {
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 5] = [
+pub const FORMATS: [(&str, &str); 6] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
+    // An IANA time zone name, such as `America/New_York` or `UTC` (k-reader-time-zone). The pattern is its shape; the
+    // kernel also refuses a name of that shape that is no zone it knows.
+    (
+        "time_zone",
+        r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$",
+    ),
     // An address a page loads (an image, a video, a CSS background): `https://` and a lowercase DNS name whose last
     // label starts with a letter, as every top-level domain does (never an IP literal, `0x` hex forms included, which
     // browsers read as IPv4; never a bare `localhost`, a port, user info or a trailing dot; no overlapping repeats, so
