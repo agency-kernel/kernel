@@ -257,6 +257,8 @@ reasons:
   - { code: board.not_allowed, status: 403 }
   - { code: call.control_off, status: 403 }
   - { code: call.already_rated, status: 409 }
+  - { code: call.chat_empty, status: 422 }
+  - { code: call.chat_too_long, status: 422, params: [max] }
   - { code: board.full, status: 409, params: [max] }
   - { code: board.stroke_invalid, status: 422, params: [max_points] }
   - { code: auth.missing_token, status: 401 }

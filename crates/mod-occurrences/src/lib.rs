@@ -8,6 +8,7 @@
 //! the blueprint's lifecycle. State names, rules and offsets come from the blueprint and declared config.
 pub mod board;
 pub mod booking;
+pub mod chat;
 pub mod checks;
 pub mod derived;
 pub mod groups;

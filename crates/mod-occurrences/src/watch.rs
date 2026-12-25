@@ -55,7 +55,7 @@ pub struct Watched {
 impl<R: Records, S: Settings> Derivation<R, S> {
     /// The session, when the person signed in behind `ctx` may watch it: a person, holding a watch role, who sees it
     /// under their own view. Anything else is `NotFound`.
-    async fn watchable(
+    pub(crate) async fn watchable(
         &self,
         ctx: &RequestCtx,
         occurrence: RecordId,

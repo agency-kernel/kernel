@@ -480,6 +480,44 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.rating.hours
+  - key: video.chat.enabled
+    owner: mod-occurrences
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.chat.enabled
+  - key: video.chat.max_chars
+    owner: mod-occurrences
+    type: int
+    default: 1000
+    min: 1
+    max: 4000
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.chat.max_chars
+  - key: video.chat.keep_days
+    owner: mod-occurrences
+    type: int
+    default: 30
+    min: 1
+    max: 365
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.chat.keep_days
+  # H11: the most messages one chat read returns (the newest, in sending order). At most the list cap
+  # (kernel.list_limit_max, 500), which bounds every read.
+  - key: video.chat.read_max
+    owner: mod-occurrences
+    type: int
+    default: 500
+    min: 1
+    max: 500
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.video.chat.read_max
   - key: api.page_size_max
     owner: server
     type: int

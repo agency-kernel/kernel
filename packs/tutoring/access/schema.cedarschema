@@ -76,6 +76,9 @@ entity OccurrenceWatch {
 entity CallRating {
   tenant: Tenant,
 };
+entity CallMessage {
+  tenant: Tenant,
+};
 entity Participation {
   booker?: User,
   party: User,
@@ -264,6 +267,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
   resource: [
     Assessment,
     Availability,
+    CallMessage,
     CallRating,
     Capacity,
     Classroom,
