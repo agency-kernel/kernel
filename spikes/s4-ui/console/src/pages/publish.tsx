@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import type { T } from '../i18n';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
+import { show } from '../value';
 import { FIXTURES, type Loaded } from '../source';
 import { failingSchemes, type ThemeConfig } from '../theme-model';
 import type { MessagesConfig } from './messages';
@@ -30,7 +31,8 @@ type Edit = {
 export type Sources = { settings: Loaded<Explain>; theme: Loaded<ThemeConfig>; modules: Loaded<ModulesConfig>; messages: Loaded<MessagesConfig> };
 
 const ok = <D,>(v: Loaded<D>): D | null => (v.state === 'ok' ? v.data : null);
-const show = (v: unknown) => (Array.isArray(v) ? v.join(', ') || '—' : v === null || v === undefined ? '—' : String(v));
+// an empty list reads '—' here, as before; anything else as on Settings (a map counted, never "[object Object]")
+const inWords = (t: T, v: unknown) => (Array.isArray(v) && !v.length ? '—' : show(t, v));
 const LIST_KEYS = ['modules.enabled', 'automations.paused', 'automations.shadow'] as const;
 
 /** One draft entry as a diff row: what it changes, its live value and the value after publish. */
@@ -46,7 +48,7 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       const ref = key.slice(THEME_DRAFT.length);
       const pack = theme?.pack.set?.[ref];
       const now = theme?.overlay.set?.[ref] ?? pack;
-      return { key, label: t('publish.row.theme'), detail: ref, now: show(now), after: value === null ? t('publish.pack_value', { value: show(pack) }) : show(value), link: agencyHash(tenant, 'theme') };
+      return { key, label: t('publish.row.theme'), detail: ref, now: inWords(t, now), after: value === null ? t('publish.pack_value', { value: inWords(t, pack) }) : inWords(t, value), link: agencyHash(tenant, 'theme') };
     }
     if (key.startsWith(MESSAGE_DRAFT)) {
       const [tpl, channel, locale] = key.slice(MESSAGE_DRAFT.length).split(':');
@@ -68,7 +70,7 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       // module and automation ids read as their names (an id the list does not know stays as it is)
       const names = key === 'modules.enabled' ? modules.modules : modules.automations;
       const named = (v: unknown) => (Array.isArray(v) ? v.map((id) => names.find((x) => x.id === id)?.label ?? id) : v);
-      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(named(now)), after: show(named(value)), link: agencyHash(tenant, 'modules'), big: off };
+      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: inWords(t, named(now)), after: inWords(t, named(value)), link: agencyHash(tenant, 'modules'), big: off };
     }
     const e = explain?.items.find((x) => x.key === key);
     const inherited = e ? inheritedValue(e) : undefined;
@@ -77,8 +79,8 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       label: e?.label ?? key,
       detail: key,
       // the effective value: a stored tenant value above the ceiling counts as the ceiling
-      now: show(e ? e.value : undefined),
-      after: value === null ? t('publish.inherited_value', { value: show(inherited) }) : show(value),
+      now: inWords(t, e ? e.value : undefined),
+      after: value === null ? t('publish.inherited_value', { value: inWords(t, inherited) }) : inWords(t, value),
       link: agencyHash(tenant, 'settings'),
       big: e?.risk === 'high',
     };
