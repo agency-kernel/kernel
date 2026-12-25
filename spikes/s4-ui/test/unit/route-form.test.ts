@@ -109,6 +109,17 @@ test('a call sends the inputs its route takes, a list as an array (G-PCW-33, G50
   assert.deepEqual(bodyOf(core.calls['pairs.extend_many'].input, { ids: 'p1, p2,', until_on: '2027-06-30' }), { ids: ['p1', 'p2'], until_on: '2027-06-30' });
 });
 
+test('a time of day is typed as a time and sent as its minutes (G-PCW-36)', () => {
+  const input = core.calls['matching.propose'].input.filter((i) => i.name.endsWith('_minute'));
+  assert.deepEqual(input.map((i) => [i.type, i.widget]), [['int', 'minutes'], ['int', 'minutes']]);
+  assert.deepEqual(bodyOf(input, { start_minute: '17:30', end_minute: '24:00' }), { start_minute: 1050, end_minute: 1440 }, 'ROUTE TIME: 17:30 IS NOT SENT AS 1050');
+  // not a time yet: sent as typed, so the route refuses it at its input (never a number that was not meant)
+  assert.deepEqual(bodyOf(input, { start_minute: '1050', end_minute: '' }), { start_minute: '1050' });
+  const dir = mkdtempSync(join(tmpdir(), 'calls-'));
+  writeFileSync(join(dir, 'calls.yaml'), `${CALL}:\n  method: POST\n  path: /v1/x\n  input: [{ name: at, type: text, widget: minutes }]\n`);
+  assert.throws(() => loadCalls(join(dir, 'calls.yaml')), /widget minutes is for an int input only/, 'ROUTE TIME: A WIDGET ON TEXT');
+});
+
 test('a pair the route refused is not counted as extended', () => {
   const many = core.calls['pairs.extend_many'];
   const refused = { outcome: 'refused', code: 'series.none_for_pair' };

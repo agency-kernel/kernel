@@ -244,8 +244,10 @@ function PlainField({ ctx, call, input: i, formId, label, value, set, errors }: 
         ))}
       </View>
     );
-  const numeric = i.type === 'int' ? { inputMode: 'numeric', keyboardType: 'number-pad' } : i.type === 'date' || i.type === 'time' ? { inputMode: 'numeric' } : {};
-  return <Box th={th} err={errors?.length} nativeID={`${formId}-${i.name}`} aria-label={label} aria-required={i.required || undefined} aria-invalid={errors?.length ? true : undefined} placeholder={PLACEHOLDER[i.type]} value={value} onChangeText={set} {...numeric} />;
+  // a time of day (G-PCW-36) is typed as HH:mm, its minutes sent
+  const time = i.type === 'time' || i.widget === 'minutes';
+  const numeric = i.type === 'int' && !time ? { inputMode: 'numeric', keyboardType: 'number-pad' } : i.type === 'date' || time ? { inputMode: 'numeric' } : {};
+  return <Box th={th} err={errors?.length} nativeID={`${formId}-${i.name}`} aria-label={label} aria-required={i.required || undefined} aria-invalid={errors?.length ? true : undefined} placeholder={PLACEHOLDER[i.widget === 'minutes' ? 'time' : i.type]} value={value} onChangeText={set} {...numeric} />;
 }
 
 /** A reference picked from its source's rows (none when the page gives no source, or Cedar removed it). */
