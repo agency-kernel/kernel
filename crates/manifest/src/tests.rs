@@ -3351,6 +3351,15 @@ fn record_rules_are_type_checked_and_their_codes_declared() {
             "  - { require: \"record.cancel_reason_label != 'Other'\", refused: occurrence.ends_before_start }",
             "record has no field `cancel_reason_label`",
         ),
+        // What the agency says of a value may change: read when the choice is made, by no other write.
+        (
+            "  - { require: \"record.cancel_reason_needs_detail != true\", refused: occurrence.ends_before_start }",
+            "needs on_set: [cancel_reason_id]",
+        ),
+        (
+            "  - { require: \"record.cancel_reason_needs_detail != true\", refused: occurrence.ends_before_start, on_set: [cancel_reason_id, title] }",
+            "needs on_set: [cancel_reason_id]",
+        ),
         (
             "  - { require: \"record.ends_at > record.title\", refused: occurrence.ends_before_start }",
             "timestamp",

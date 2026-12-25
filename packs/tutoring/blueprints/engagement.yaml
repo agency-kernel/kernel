@@ -25,6 +25,8 @@ fields:
   - { name: end_kind, type: text, nullable: true, label: field.engagement.end_kind, rules: { options: [completed, provider_left, beneficiary_left, reassigned, other] } }
   # ... or how it ended from the agency's own list. A pair holds this or the one above, never both.
   - { name: end_reason_id, type: uuid, nullable: true, label: field.engagement.end_reason_id, ref: option_value, ref_where: { list_code: pair_end }, source: { live: [active], code: end_reason_code, search: { labels: labels } } }
+  # Whether a detail came with that reason. The detail itself stays in the trail: the family reads the pair.
+  - { name: end_explained, type: bool, nullable: true, label: field.engagement.end_explained }
   - { name: ended_at, type: timestamp, nullable: true, label: field.engagement.ended_at }
   # Shared notes: everyone who may view the pair reads them, the family (parent, learner) included, because the
   # platform has no field-level read rules yet. Nothing private goes here; staff-only notes wait for field-level
@@ -70,6 +72,7 @@ commands:
     set:
       end_kind: "inputs.end_reason_id == null ? inputs.end_kind : null"
       end_reason_id: inputs.end_reason_id
+      end_explained: "inputs.end_reason_id == null ? null : inputs.detail != null"
       ended_at: now
   # A new referent for the pair, with why the previous one stopped (kept in the trail). The new referent must hold
   # a staff role (rule below), and must differ from the current one.
@@ -128,6 +131,7 @@ cascades:
   - { relation: provider_person, command: end_pair, clear: [managed_by], when: "record.status != 'archived'", run_as: pair_end }
   - { relation: beneficiary_person, command: end_pair, clear: [managed_by], when: "record.status != 'archived'", run_as: pair_end }
 rules:
+  - { require: "record.end_reason_needs_detail != true || record.end_explained == true", refused: engagement.end_detail_required, on_set: [end_reason_id] }
   - { require: "record.delivery_mode == 'remote' || record.site_id != null", refused: engagement.site_required, on_set: [site_id, delivery_mode] }
   - { require: "related.provider_roles.exists(m, m.role == 'tutor')", refused: engagement.provider_not_eligible, on_set: [provider_id] }
   - { require: "record.referent_id == null || related.referent_roles.exists(m, m.role in ['referent', 'coordinator', 'manager'])", refused: engagement.referent_not_eligible, on_set: [referent_id] }
@@ -144,6 +148,7 @@ read_model:
     - { name: service_type_label, of: service_type_id, label: field.engagement.service_type_label }
     - { name: end_reason_label, of: end_reason_id, label: field.engagement.end_reason_label }
     - { name: end_reason_code, of: end_reason_id, field: code, type: text, label: field.engagement.end_reason_code }
+    - { name: end_reason_needs_detail, of: end_reason_id, field: needs_detail, type: bool, label: field.engagement.end_reason_needs_detail }
   # The pair's provider and beneficiary by name (G3), under the reader's own view of people; its people
   # also read each other's names (`shown_to`, ADR 004), its referent as `names.supervisor_sees` says.
   lookups:

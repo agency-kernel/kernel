@@ -1773,6 +1773,7 @@ fn blueprint(
             rule_settings(m, b, r).map_err(|e| err(f, format!("{what}: {e}")))?,
         );
         crate::cel::check_bool(&r.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
+        crate::sources::check_rule(b, r).map_err(|e| err(f, format!("{what}: {e}")))?;
         // An invariant (no `on_set`) is checked again when a related record changes, found by the relation's `to`;
         // a relation through a list (G78) has no such key: only a rule checked on its own writes reads one.
         if r.on_set.is_empty()

@@ -19,6 +19,8 @@ fields:
   - { name: label, type: text, label: field.option_value.label, rules: { min_len: 1, max_len: 120 } }
   - { name: labels, type: json, nullable: true, schema: labels_by_language, label: field.option_value.labels }
   - { name: sort_order, type: int, default: 0, label: field.option_value.sort_order, rules: { min: 0, max: 100000 } }
+  # Chosen as the reason a pair ends or a session is cancelled, it asks for a detail ("other" says nothing by itself).
+  - { name: needs_detail, type: bool, default: false, label: field.option_value.needs_detail }
   - { name: status, type: text, label: field.common.status }
 indexes:
   - { name: option_values_code, columns: [tenant_id, list_id, code], unique: true }
@@ -37,9 +39,9 @@ commands:
 relations:
   list: { entity: option_list, on: list_id }
 create:
-  fields: [list_id, code, label, labels, sort_order]
+  fields: [list_id, code, label, labels, sort_order, needs_detail]
 update:
-  fields: [label, labels, sort_order]
+  fields: [label, labels, sort_order, needs_detail]
 read_model:
   labels:
     - { name: list_label, of: list_id, label: field.option_value.list_label }

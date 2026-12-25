@@ -333,3 +333,23 @@ fn loops(b: &Blueprint) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The yes/no fields of a chosen record that its reference carries (read-model labels copying a bool `field`): what the
+/// agency says of a value of its list, such as that it needs a detail.
+pub fn flags(b: &Blueprint) -> impl Iterator<Item = &crate::LabelDecl> {
+    let chosen = |of: &str| b.field(of).is_some_and(|f| f.source.is_some());
+    let labels = b.read_model.labels.iter();
+    labels.filter(move |l| l.ty == Some(FieldType::Bool) && chosen(&l.of))
+}
+
+/// A record rule reads such an answer only when the choice is made: the agency may change it later, and that refuses no
+/// record that already holds the choice.
+pub(crate) fn check_rule(b: &Blueprint, r: &crate::model::RuleDecl) -> Result<(), String> {
+    let read = crate::cel::selected(&r.require, "record");
+    for l in flags(b).filter(|l| read.contains(&l.name)) {
+        if r.on_set != [l.of.as_str()] {
+            return Err(format!("reads {}, so it needs on_set: [{}]", l.name, l.of));
+        }
+    }
+    Ok(())
+}

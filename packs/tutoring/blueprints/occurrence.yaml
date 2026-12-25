@@ -107,6 +107,7 @@ read_model:
     - { name: absence_reason_code, of: absence_reason_id, field: code, type: text, label: field.occurrence.absence_reason_code }
     - { name: cancel_reason_label, of: cancel_reason_id, label: field.occurrence.cancel_reason_label }
     - { name: cancel_reason_code, of: cancel_reason_id, field: code, type: text, label: field.occurrence.cancel_reason_code }
+    - { name: cancel_reason_needs_detail, of: cancel_reason_id, field: needs_detail, type: bool, label: field.occurrence.cancel_reason_needs_detail }
   computed:
     # Cents: other costs plus staff (FTE hundredths × unit cost ÷ 100, rounded down); null when no budget is given.
     - { name: budget_total, expr: "budget_other == null && staff_fte == null && staff_unit_cost == null ? null : (budget_other == null ? 0 : budget_other) + (staff_fte == null || staff_unit_cost == null ? 0 : staff_fte * staff_unit_cost / 100)", label: field.occurrence.budget_total }
@@ -499,7 +500,7 @@ commands:
       rejustify_allowed: "true"
   # Cancel is allowed until the occurrence starts (a remote one is under way from its join window on, before its
   # start); the roster freezes with it. One that started ends as its attendance says. A reason
-  # is required, from the agency's list or the closed one, and a detail when it is "other". The state lags the clock until the
+  # is required, from the agency's list or the closed one, and a detail when it asks for one. The state lags the clock until the
   # end-of-session timer has run, so the guard also refuses a session whose end has passed. A cancelled
   # occurrence no longer follows its series' rule (`overridden`).
   cancel:
@@ -584,8 +585,8 @@ locks:
 # Record rules hold on every create, update and command, whoever writes (a module route, a batch, a flow).
 rules:
   - { require: "record.ends_at > record.starts_at", refused: occurrence.ends_before_start }
-  # The agency's own "other" says nothing by itself, as the closed one.
-  - { require: "record.cancel_reason_code != 'other' || record.cancel_explained == true", refused: occurrence.cancel_detail_required, on_set: [cancel_reason_id] }
+  # The agency says which of its reasons need a detail (`needs_detail` of the value).
+  - { require: "record.cancel_reason_needs_detail != true || record.cancel_explained == true", refused: occurrence.cancel_detail_required, on_set: [cancel_reason_id] }
   # A meeting type is a meeting's (D12).
   - { require: "record.meeting_type == null || record.kind == 'meeting'", refused: occurrence.meeting_type_not_meeting, on_set: [meeting_type, kind] }
   # ... and each reference names an item of its own kind (D12, inbox #2).
