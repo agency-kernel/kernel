@@ -11,7 +11,7 @@
 //! - **Closed by default.** A list that was not read is empty, and an empty list reads nothing.
 use std::collections::BTreeMap;
 
-use kernel_api::{ConfigKey, Record, RequestCtx, TenantId, Uuid, Value};
+use kernel_api::{ConfigKey, Record, RecordId, RequestCtx, TenantId, Uuid, Value};
 
 use crate::access::{Residual, both, either, has_option, lacks_option, of_parent};
 use crate::catalog::{Readers, Table};
@@ -75,6 +75,24 @@ impl Kernel {
     pub(crate) fn all_read_scopes(&self) -> Result<BTreeMap<String, Vec<String>>, KernelError> {
         let all = self.decl(READ_SCOPES.0)?.1.allowed.clone();
         Ok(read_scopes(&Lists::from([(READ_SCOPES.0.into(), all)])))
+    }
+
+    /// Whether the caller reads this record without what the agency's list ([`READ_SCOPES`]) opens to their roles. What
+    /// a record gives besides itself (a session's call) stays with who does.
+    pub async fn reads_without_lists(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+    ) -> kernel_api::PortResult<bool> {
+        let mut s = self.open(ctx, false).await?;
+        s.principal.reads.clear();
+        let r = match self.s_get_in(&s, ctx, entity, id, false).await {
+            Ok(_) => Ok(true),
+            Err(KernelError::NotFound) => Ok(false),
+            Err(e) => Err(e),
+        };
+        Ok(self.finish(s, r).await?)
     }
 
     /// The reader lists of the tenant, in one query.

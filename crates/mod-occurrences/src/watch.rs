@@ -75,7 +75,12 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         }
         // always as themself, under their own view: their scope decides which sessions they may watch
         let own = RequestCtx::user(ctx.tenant, ctx.actor);
-        self.records.get(&own, ENTITY, occurrence).await
+        let o = self.records.get(&own, ENTITY, occurrence).await?;
+        // read only through the agency's list (`people.read_scopes`): a record to read, not a call to watch
+        if !who.in_scope {
+            return Err(PortError::NotFound);
+        }
+        Ok(o)
     }
 
     /// The watch answer of `occurrence` for the person signed in behind `ctx`: see the module doc. `usable` says

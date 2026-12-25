@@ -116,7 +116,7 @@ mutations:
   - id: kcw-board-under-join-rules
     rule: kcw-1
     file: crates/mod-occurrences/src/board.rs
-    search: "Err(PortError::NotFound) => self.after_call(ctx, occurrence, drawers).await,"
+    search: "Err(PortError::NotFound) => self.after_call(ctx, occurrence, drawers, who).await,"
     replace: "Err(PortError::NotFound) => Ok(self.shown(self.stored(ctx, occurrence).await?.as_ref(), drawers, ctx.actor.0, false, false)),"
     run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
     fails_with: "A SESSION ONE MAY NOT JOIN HAS A BOARD"
@@ -125,8 +125,8 @@ mutations:
   - id: kcw-kept-board-own-view
     rule: kcw-1
     file: crates/mod-occurrences/src/board.rs
-    search: "let o = self.records.get(&own, ENTITY, occurrence).await?;"
-    replace: "let o = self.records.get(&flow(ctx), ENTITY, occurrence).await?;"
+    search: "let o = self.records.get(&own, ENTITY, occurrence).await?;\n        // the board belongs to the call: not for who reads the session's record through the agency's list only\n        if !who.in_scope {\n            return Err(PortError::NotFound);\n        }\n"
+    replace: "let o = self.records.get(&flow(ctx), ENTITY, occurrence).await?;\n"
     run: cargo test -p server --all-features --test planning_server board_drawn_by_the_animator_and_the_one_they_let
     fails_with: "A KEPT BOARD IS READ BY SOMEONE WHO DOES NOT SEE THE SESSION"
     needs: [db]
@@ -335,8 +335,8 @@ mutations:
   - id: kcg-watch-own-scope
     rule: kcg-1
     file: crates/mod-occurrences/src/watch.rs
-    search: "self.records.get(&own, ENTITY, occurrence).await"
-    replace: "self.records.get(&flow(&own), ENTITY, occurrence).await"
+    search: "let o = self.records.get(&own, ENTITY, occurrence).await?;\n        // read only through the agency's list (`people.read_scopes`): a record to read, not a call to watch\n        if !who.in_scope {\n            return Err(PortError::NotFound);\n        }\n"
+    replace: "let o = self.records.get(&flow(&own), ENTITY, occurrence).await?;\n"
     run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
     fails_with: "A CALL IS WATCHED BY STAFF OUT OF SCOPE"
     needs: [db]

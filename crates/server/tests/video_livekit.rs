@@ -690,3 +690,245 @@ async fn staff_in_scope_watch_a_call_and_each_watch_is_recorded() {
         "A CANCELLED SESSION IS WATCHED"
     );
 }
+
+/// A session someone reads only because the agency lets their role read its programme beyond their site
+/// (`people.read_scopes`, k-read-scopes) is a record to read, the same on the list, its count, the export and the
+/// record: they do not change it, join or watch its call, read who watched it or its board. The site's staff do.
+#[tokio::test]
+async fn a_session_read_through_its_programme_is_a_record_and_never_a_call() {
+    let Some((db, w)) = world().await else {
+        return;
+    };
+    let t = w.tenant.0;
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let admin_ctx = RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    w.ok("/test/clock", json!({ "set": "2026-12-01T10:00:00Z" }))
+        .await;
+    let (reading, maths) = (Uuid::now_v7(), Uuid::now_v7());
+    let elsewhere = Uuid::new_v4();
+    db.add_org(w.tenant, &[(elsewhere, Some(w.net))]).await;
+    // under the network too, as the closure of a unit added later does not say
+    db.exec(&format!(
+        "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ('{t}', '{}', '{elsewhere}')",
+        w.net
+    ))
+    .await;
+    let person = |scenario: &'static str, key: &'static str| {
+        let w = &w;
+        async move {
+            let j = w
+                .ok(
+                    &format!("/test/scenarios/{scenario}"),
+                    json!({ "site": w.site }),
+                )
+                .await;
+            uuid(&j[key])
+        }
+    };
+    let tutor = person("provider_ready", "tutor").await;
+    let child = person("family_with_child", "child").await;
+    let mut meetings = vec![];
+    for (programme, h) in [(reading, 16), (maths, 18)] {
+        let label = if programme == reading {
+            "Reading"
+        } else {
+            "Maths"
+        };
+        db.exec(&format!(
+            "INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{t}', '{programme}', '{label}', 'active')"
+        ))
+        .await;
+        // In person, so that a remote coordinator does not read it anyway; a room all the same.
+        let body = json!({ "site_id": w.site, "provider_id": tutor, "beneficiary_id": child, "kind": "meeting",
+            "title": label, "programme_id": programme,
+            "starts_at": format!("2027-02-01T{h}:00:00Z"), "ends_at": format!("2027-02-01T{}:00:00Z", h + 1) });
+        let id = uuid(&w.ok("/v1/occurrences", body).await["id"]);
+        w.room(id, &format!("livekit:{}_{}", t.simple(), id.simple()))
+            .await;
+        meetings.push(id);
+    }
+    let (o, other) = (meetings[0], meetings[1]);
+    // An event of the same programme, with its budget.
+    let event = Uuid::now_v7();
+    db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, programme_id, kind, status, title, budget_other,
+           starts_at, ends_at)
+         VALUES ('{t}', '{event}', '{}', '{tutor}', '{child}', '{reading}', 'field_event', 'planned', 'Trip', 12345,
+           '2027-02-02T10:00:00Z', '2027-02-02T12:00:00Z')",
+        w.site
+    ))
+    .await;
+    let roles = ["coordinator", "remote_coordinator", "referent"];
+    let mut staff = vec![];
+    for role in roles {
+        let id = Uuid::new_v4();
+        db.bootstrap_member(w.tenant, ActorId(id), elsewhere, role, &[elsewhere])
+            .await;
+        db.exec(&format!(
+            "UPDATE memberships SET groups = '[\"{reading}\"]' WHERE tenant_id = '{t}' AND actor_id = '{id}'"
+        ))
+        .await;
+        staff.push(id);
+    }
+    w.s.kernel
+        .set_tenant_setting(&admin_ctx, "video.watch.roles", json!(roles))
+        .await
+        .unwrap();
+    let raw = |path: String, who: Uuid| {
+        let tok = tok(who);
+        let w = &w;
+        async move {
+            let b = Request::builder()
+                .uri(path)
+                .header("authorization", format!("Bearer {tok}"));
+            let resp = app(w.s.clone())
+                .oneshot(b.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let st = resp.status();
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            (st, String::from_utf8_lossy(&bytes).to_string())
+        }
+    };
+    let get = |path: String, who: Uuid| {
+        let raw = &raw;
+        async move {
+            let (st, j) = raw(path, who).await;
+            (st, serde_json::from_str::<J>(&j).unwrap_or(J::Null))
+        }
+    };
+    const SESSIONS: &str = "/v1/records/occurrence";
+    let (st, j) = get(format!("/v1/records/occurrence/{event}"), w.admin_id).await;
+    assert_eq!(
+        (st, &j["budget_other"]),
+        (StatusCode::OK, &json!(12345)),
+        "{j}"
+    );
+    // each role reads it once its entry is on the list, on every path, and never the other programme's
+    for (role, who) in roles.into_iter().zip(&staff) {
+        for (scope, sees) in [("managed", false), ("programmes", true)] {
+            let why = format!("{role}:{scope}");
+            w.s.kernel
+                .set_tenant_setting(&admin_ctx, "people.read_scopes", json!([why]))
+                .await
+                .unwrap();
+            let (st, j) = get(format!("/v1/records/occurrence/{event}"), *who).await;
+            assert_eq!(
+                st,
+                StatusCode::NOT_FOUND,
+                "A FIELD EVENT'S BUDGET: {why}: {j}"
+            );
+            let (st, j) = get(SESSIONS.into(), *who).await;
+            assert_eq!(st, StatusCode::OK, "{why}: {j}");
+            let ids: Vec<Uuid> = j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| uuid(&r["id"]))
+                .collect();
+            let want = if sees { vec![o] } else { vec![] };
+            assert_eq!(ids, want, "THE SESSIONS: {why} <{}>", ids.len());
+            let (_, j) = get(format!("{SESSIONS}/count"), *who).await;
+            assert_eq!(j["total"], json!(want.len()), "THE SESSIONS' COUNT: {why}");
+            let (st, csv) = raw(format!("{SESSIONS}/export.csv"), *who).await;
+            for (id, seen) in [(o, sees), (other, false)] {
+                if st == StatusCode::OK {
+                    assert_eq!(
+                        csv.contains(&id.to_string()),
+                        seen,
+                        "THE SESSIONS' EXPORT: {why}"
+                    );
+                }
+                let (st, j) = get(format!("/v1/occurrences/{id}"), *who).await;
+                assert_eq!(st == StatusCode::OK, seen, "THE SESSION: {why}: {j}");
+            }
+            assert!(
+                st == StatusCode::OK || role == "referent",
+                "THE SESSIONS' EXPORT: {why}: {st}"
+            );
+        }
+    }
+    let every: Vec<String> = roles.iter().map(|r| format!("{r}:programmes")).collect();
+    w.s.kernel
+        .set_tenant_setting(&admin_ctx, "people.read_scopes", json!(every))
+        .await
+        .unwrap();
+    // changed by nobody who only reads it, whoever is on it included
+    for (role, who) in roles.into_iter().zip(&staff) {
+        for (door, path, body) in [
+            (
+                "participants",
+                format!("/v1/occurrences/{o}/participants"),
+                json!({ "party_id": who, "role": "organiser" }),
+            ),
+            (
+                "cancel",
+                format!("/v1/commands/occurrences/{o}/cancel"),
+                json!({ "inputs": { "reason": "site_closed" } }),
+            ),
+        ] {
+            let (st, _, j) = w.req(&path, &tok(*who), Some(body)).await;
+            assert!(
+                st.is_client_error(),
+                "A SESSION READ BEYOND THE SITE IS CHANGED, {door}: {role}: {st} {j}"
+            );
+        }
+    }
+    // before the window, inside it, and after it: nothing of the call, though they read the session
+    for (now, doors) in [
+        ("2027-02-01T10:00:00Z", vec!["join", "watch", "watches"]),
+        (
+            "2027-02-01T16:10:00Z",
+            vec!["join", "watch", "watches", "board"],
+        ),
+        ("2027-02-01T19:00:00Z", vec!["watches", "board"]),
+    ] {
+        w.ok("/test/clock", json!({ "set": now })).await;
+        if now.contains("T16") {
+            // drawn on, so that the board stays with the session after the call
+            let path = format!("/v1/occurrences/{o}/board/strokes");
+            let stroke = json!({ "color": 2, "width": 1, "points": [10, 20, 30, 40] });
+            let (st, _, j) = w.req(&path, &tok(tutor), Some(stroke)).await;
+            assert!(st.is_success(), "{st} {j}");
+        }
+        for door in doors {
+            let path = format!("/v1/occurrences/{o}/{door}");
+            let (st, j) = get(path.clone(), w.admin_id).await;
+            assert_eq!(
+                st,
+                StatusCode::OK,
+                "the site's own staff, {door} at {now}: {j}"
+            );
+            for (role, who) in roles.into_iter().zip(&staff) {
+                let (st, j) = get(path.clone(), *who).await;
+                assert_eq!(
+                    st,
+                    StatusCode::NOT_FOUND,
+                    "A CALL BEYOND THE SITE, {door}: {role} at {now}: {j}"
+                );
+                let (st, j) = get(format!("/v1/occurrences/{o}"), *who).await;
+                assert_eq!(st, StatusCode::OK, "{role} still reads the session: {j}");
+            }
+        }
+        for (door, body) in [
+            (
+                "board/strokes",
+                json!({ "color": 2, "width": 1, "points": [10, 20, 30, 40] }),
+            ),
+            ("board/clear", json!({})),
+            ("board/drawer", json!({ "party_id": null })),
+            ("hand", json!({ "up": true })),
+            ("rating", json!({ "stars": 5 })),
+        ] {
+            for (role, who) in roles.into_iter().zip(&staff) {
+                let path = format!("/v1/occurrences/{o}/{door}");
+                let (st, _, j) = w.req(&path, &tok(*who), Some(body.clone())).await;
+                assert_eq!(
+                    st,
+                    StatusCode::NOT_FOUND,
+                    "ACTS IN A CALL BEYOND THE SITE, {door}: {role} at {now}: {j}"
+                );
+            }
+        }
+    }
+}

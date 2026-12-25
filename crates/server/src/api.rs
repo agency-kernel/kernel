@@ -337,9 +337,14 @@ pub(crate) async fn joiner(
     };
     // who the signed-in person is (their own memberships, never the person they act for)
     let signer = s.kernel.signer(c).await?;
+    let own = kernel_api::RequestCtx::user(c.tenant, c.actor);
     let who = mod_occurrences::join::Joiner {
         roles: signer.roles,
         children: signer.children,
+        in_scope: s
+            .kernel
+            .reads_without_lists(&own, mod_occurrences::ENTITY, occurrence)
+            .await?,
     };
     Ok((no_room, who))
 }

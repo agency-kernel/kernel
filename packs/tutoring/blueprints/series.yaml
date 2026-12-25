@@ -47,7 +47,8 @@ fields:
   # The pair it serves and how it is delivered (G60): with a pair, its delivery mode is the pair's; without one, the
   # creator's choice (in person by default). Every occurrence the series generates takes both, and neither changes
   # after creation (lock below), so an extension or a split generates the same.
-  - { name: engagement_id, type: uuid, nullable: true, label: field.occurrence.engagement, ref: engagement }
+  # Planning on a pair changes it, so the writer must be able to change that pair, not only see it (`ref_edit`).
+  - { name: engagement_id, type: uuid, nullable: true, label: field.occurrence.engagement, ref: engagement, ref_edit: true }
   - { name: delivery_mode, type: text, default: in_person, label: field.occurrence.delivery_mode, rules: { options: [in_person, remote] } }
   # Its teaching context (G-PCB-4): the programme, the levels, subjects and specialties it covers (reference items, each
   # of its own kind and checked where set) and the class it is for. Chosen with the series (`series.create`) and given to every occurrence it generates.

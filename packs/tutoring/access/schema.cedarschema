@@ -57,6 +57,7 @@ entity Occurrence {
   kind: String,
   mode: String,
   participants: People,
+  programme?: Group,
   provider: User,
   site: OrgUnit,
   starts_at: Long,

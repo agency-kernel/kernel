@@ -269,7 +269,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 let r = self.stored(ctx, occurrence).await?;
                 Ok(self.shown(r.as_ref(), drawers, ctx.actor.0, seat.animator, false))
             }
-            Err(PortError::NotFound) => self.after_call(ctx, occurrence, drawers).await,
+            Err(PortError::NotFound) => self.after_call(ctx, occurrence, drawers, who).await,
             Err(e) => Err(e),
         }
     }
@@ -280,9 +280,14 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         ctx: &RequestCtx,
         occurrence: RecordId,
         drawers: Drawers,
+        who: &Joiner,
     ) -> PortResult<Board> {
         let own = RequestCtx::user(ctx.tenant, ctx.actor);
         let o = self.records.get(&own, ENTITY, occurrence).await?;
+        // the board belongs to the call: not for who reads the session's record through the agency's list only
+        if !who.in_scope {
+            return Err(PortError::NotFound);
+        }
         let closes = instant_at(
             self.manifest,
             &self.settings,
