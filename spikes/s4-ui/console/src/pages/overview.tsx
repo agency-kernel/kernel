@@ -84,7 +84,7 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
         );
       }))}
       {card('messages', 'menu.agency.messages', summary(s.messages, t, (d) => {
-        const texts = d.templates.flatMap((tpl) => Object.values(tpl.texts).flatMap((byLocale) => Object.values(byLocale)));
+        const texts = d.templates.flatMap((tpl) => Object.values(tpl.texts ?? {}).flatMap((byLocale) => Object.values(byLocale)));
         return <p>{t('overview.messages', { n: texts.filter((x) => x.tenant !== null).length, total: texts.length })}</p>;
       }))}
     </div>

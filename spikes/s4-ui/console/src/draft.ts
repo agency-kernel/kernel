@@ -30,7 +30,7 @@ export async function call(method: string, path: string, token: string | undefin
   return j;
 }
 /** What failed, for `failed()` in pages/state.tsx: the status, and the server's reason when it gave one. */
-export const why = (e: unknown) => ({ state: 'error' as const, message: e instanceof Error ? e.message : String(e), status: (e as { status?: number }).status, code: (e as { code?: string }).code });
+export const why = (e: unknown) => ({ state: 'error' as const, message: e instanceof Error ? e.message : String(e), status: (e as { status?: number }).status, code: (e as { code?: string }).code, params: (e as { params?: Record<string, unknown> }).params });
 
 const storeKey = (tenant: string) => `console.draft.${tenant}`;
 const outKey = (tenant: string) => `console.left-out.${tenant}`;
