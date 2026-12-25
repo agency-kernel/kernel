@@ -763,3 +763,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 12:26 | `approved/kconn/ai-port-2/30ef72ccb8b6` | 1 | landed | in a batch of 4; main is now f8d0341b4ae3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51781330739 |
 | 2026-12-25 12:26 | `approved/kform/popup-flow/49903bf108c8` | 1 | landed | in a batch of 4; main is now f8d0341b4ae3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51781330739 |
 | 2026-12-25 12:26 | `approved/kgap/meta-lookup-ops/8f483b870cb8` | 1 | landed | in a batch of 4; main is now f8d0341b4ae3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51781330739 |
+| 2026-12-25 12:26 | `approved/kmsg/booker-sees-meeting/5c7c0c4ccbd8` | 1 | landed | in a batch of 4; main is now f8d0341b4ae3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51781330739 |
