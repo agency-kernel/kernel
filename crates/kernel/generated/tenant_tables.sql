@@ -238,6 +238,22 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE UNIQUE INDEX IF NOT EXISTS files_record_field ON files (tenant_id, entity, record_id, field);
 SELECT kernel_protect('files');
 
+CREATE TABLE IF NOT EXISTS popup_marks (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  actor_id uuid NOT NULL,
+  popup text NOT NULL,
+  revision int8 NOT NULL,
+  shown_at timestamptz,
+  closed_at timestamptz,
+  snoozed_until timestamptz,
+  snoozes int8 NOT NULL,
+  done_at timestamptz,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS popup_marks_once ON popup_marks (tenant_id, actor_id, popup, revision);
+SELECT kernel_protect('popup_marks');
+
 CREATE TABLE IF NOT EXISTS org_unit_config_values (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -1533,6 +1549,12 @@ BEGIN
     PERFORM kernel_protect(format('%I.files', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS files_record_field ON %I.files (tenant_id, entity, record_id, field)', s);
+  IF to_regclass(format('%I.popup_marks', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.popup_marks (LIKE public.popup_marks INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.popup_marks ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.popup_marks', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS popup_marks_once ON %I.popup_marks (tenant_id, actor_id, popup, revision)', s);
   IF to_regclass(format('%I.org_unit_config_values', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.org_unit_config_values (LIKE public.org_unit_config_values INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.org_unit_config_values ADD PRIMARY KEY (tenant_id, id)', s);
@@ -1900,7 +1922,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'org_unit_config_values', 'account_links', 'signup_codes', 'client_diagnostics', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popup_marks', 'org_unit_config_values', 'account_links', 'signup_codes', 'client_diagnostics', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

@@ -910,6 +910,30 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // Popup marks (ADR 036, `popups`): one row per person, popup and revision, written by that person only.
+        internal(
+            "popup_marks",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("actor_id", Uuid, false),
+                col("popup", Text, false),
+                col("revision", Int8, false),
+                col("shown_at", Timestamptz, true),
+                col("closed_at", Timestamptz, true),
+                col("snoozed_until", Timestamptz, true),
+                col("snoozes", Int8, false),
+                col("done_at", Timestamptz, true),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "popup_marks_once",
+                columns: vec!["tenant_id", "actor_id", "popup", "revision"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
         // branch of the org closure (`org_scope`). Its own table, so the tenant level's one-row-per-key read and
         // index are unchanged.

@@ -1170,6 +1170,23 @@ keys:
     min: 1
     max: 168
     label: config.connections.hold_max_hours
+  # Popups (ADR 036): the kill switch, and most banners shown at once.
+  - key: popups.enabled
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.popups.enabled
+  - key: popups.banner_max
+    owner: kernel
+    type: int
+    default: 2
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 10
+    label: config.popups.banner_max
   # Read when a pack loads, before any platform value: a pack is the only level.
   - key: forms.expression_max_length
     owner: kernel

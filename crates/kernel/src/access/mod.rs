@@ -64,6 +64,8 @@ pub const ACTIONS: [&str; 8] = [
 pub const SETTINGS: &str = "Settings";
 /// The signed-in person's inbox (`crate::inbox`): a kernel entity whose `owner` is the caller.
 pub const INBOX: &str = "Inbox";
+/// The signed-in person's popups (ADR 036), as [`INBOX`].
+pub const POPUP: &str = "Popup";
 /// The languages an agency offers in its apps (`crate::languages`): a kernel entity of the tenant.
 pub const LANGUAGES: &str = "Languages";
 /// Help (`crate::ui_overlays::help`): one per tenant; a pack says who reads it (`view`).
@@ -444,11 +446,24 @@ impl AccessEngine {
         decide().unwrap_or(false)
     }
 
-    /// The decision for `principal` doing `action` on their own inbox (the kernel entity `Inbox`, id the caller,
-    /// attributes the tenant and `owner`, the caller): a pack's policy says who has an inbox with
-    /// `resource.owner == principal`, as for a post-it. Anything but a clear allow is a deny: fail closed.
+    /// The decision for `principal` doing `action` on their own inbox: see [`Self::own_allowed`].
     pub(crate) fn inbox_allowed(
         &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+    ) -> bool {
+        self.own_allowed(INBOX, tenant, actor, p, action, now)
+    }
+
+    /// The decision for `principal` doing `action` on what is theirs alone (the kernel entities `Inbox` and `Popup`,
+    /// id the caller, attributes the tenant and `owner`, the caller): a pack's policy says who has one with
+    /// `resource.owner == principal`, as for a post-it. Anything but a clear allow is a deny: fail closed.
+    pub(crate) fn own_allowed(
+        &self,
+        kind: &str,
         tenant: TenantId,
         actor: ActorId,
         p: &PrincipalInfo,
@@ -468,7 +483,7 @@ impl AccessEngine {
             p,
             action,
             now,
-            INBOX,
+            kind,
             &actor.0.to_string(),
             attrs,
         )

@@ -106,6 +106,11 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
             .contains(&t.as_str())
         })
         .collect();
+    // `Popup` (ADR 036) is another; on its own lines, as the list above is one line that every new entity edits.
+    let mut kernel_types = kernel_types;
+    if cedar.contains("\nentity Popup ") {
+        kernel_types.insert("Popup".into());
+    }
     for section in [
         "routes",
         "test_api",

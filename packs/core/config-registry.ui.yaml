@@ -157,6 +157,8 @@ keys:
   popups.condition_max_length: { group: lists, order: 230, risk: low, help: registry.help.popups.condition_max_length }
   popups.counts_max: { group: lists, order: 240, risk: low, help: registry.help.popups.counts_max }
   popups.declared_max: { group: lists, order: 250, risk: low, help: registry.help.popups.declared_max }
+  popups.banner_max: { group: lists, order: 260, risk: low, help: registry.help.popups.banner_max }
+  popups.enabled: { group: lists, order: 270, risk: medium, help: registry.help.popups.enabled }
   edge.read_per_minute: { group: edge, order: 10, risk: medium, help: registry.help.edge.read_per_minute }
   edge.read_burst: { group: edge, order: 20, risk: medium, help: registry.help.edge.read_burst }
   edge.write_per_minute: { group: edge, order: 30, risk: medium, help: registry.help.edge.write_per_minute }

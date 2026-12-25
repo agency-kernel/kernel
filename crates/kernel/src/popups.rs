@@ -1,0 +1,461 @@
+//! Popups (ADR 036): which popup the caller gets at this moment, and their own marks on it (shown, closed, snoozed,
+//! done), kept on the server.
+//!
+//! The walls:
+//! - The audience is what the server knows: the resolved principal's roles, their own person record and counts. The
+//!   client names its moment, its platform and what it just closed, which only choose among, or drop from, the popups
+//!   already meant for the caller.
+//! - Never more than the reader may read: the person record is the caller's own, in their full view, and a field
+//!   hidden from them makes the popup absent; a count runs under their view of the entity, and an entity they may not
+//!   view makes the popup absent, never a zero. A condition that fails counts as false.
+//! - Own marks only: the account comes from the session. Someone acting for another person, and every cause but
+//!   `user`, sees no popup and sets no mark. Cedar decides who has popups at all (kernel entity `Popup`, like
+//!   `Inbox`).
+//! - An unknown popup, one for others, one outside its dates and the kill switch answer alike: not found.
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
+use cel_interpreter::Value as Cel;
+use chrono::{DateTime, NaiveDate, Utc};
+use kernel_api::targets::{Dimension, Targets};
+use kernel_api::{Cause, ConfigKey, ListQuery, PortResult, Record, RequestCtx, Value};
+use manifest::Manifest;
+use manifest::popups::{Moment, Popup, PopupAction, Shape, Show, placeholders};
+use serde_json::{Value as J, json};
+
+use crate::access::Residual;
+use crate::catalog::Table;
+use crate::command::{Env, record_cel, value_json};
+use crate::filter::{self, Calendar};
+use crate::{Kernel, KernelError, Session, db, query};
+
+const TABLE: &str = "popup_marks";
+const ENABLED: ConfigKey = ConfigKey("popups.enabled");
+/// What a client asks: its moment, its platform (a presentation choice) and the popups it closed at this moment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PopupAsk {
+    pub at: Moment,
+    pub platform: Option<String>,
+    pub seen: BTreeSet<String>,
+}
+
+/// One popup as the caller reads it: its text keys and the values of their placeholders.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PopupView {
+    pub popup: Popup,
+    pub params: BTreeMap<String, J>,
+    /// The caller may still put it off.
+    pub snooze: bool,
+}
+
+impl PopupView {
+    /// The answer, each text key read through `text` (the reader's language, its placeholders left in place).
+    pub fn json(&self, text: impl Fn(&str) -> String) -> J {
+        let p = &self.popup;
+        let actions: Vec<_> = p
+            .actions
+            .iter()
+            .map(|a| PopupAction {
+                label: a.label.as_deref().map(&text),
+                ..a.clone()
+            })
+            .collect();
+        json!({
+            "id": p.id, "revision": p.revision, "as": p.shape, "blocking": p.blocking,
+            "title": text(&p.title), "text": p.text.as_deref().map(&text), "params": self.params, "actions": actions,
+            "snooze": self.snooze,
+        })
+    }
+}
+
+/// At most one dialog, sheet or screen, and the banners.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PopupsNow {
+    pub popup: Option<PopupView>,
+    pub banners: Vec<PopupView>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Mark {
+    closed: Option<DateTime<Utc>>,
+    snoozed_until: Option<DateTime<Utc>>,
+    snoozes: i64,
+    done: Option<DateTime<Utc>>,
+}
+
+impl Mark {
+    fn of(r: &Record) -> Self {
+        let time = |k: &str| match r.get(k) {
+            Some(Value::Time(t)) => Some(*t),
+            _ => None,
+        };
+        Self {
+            closed: time("closed_at"),
+            snoozed_until: time("snoozed_until"),
+            snoozes: match r.get("snoozes") {
+                Some(Value::Int(n)) => *n,
+                _ => 0,
+            },
+            done: time("done_at"),
+        }
+    }
+}
+
+fn day(cal: &Calendar, at: DateTime<Utc>) -> NaiveDate {
+    at.with_timezone(&cal.zone).date_naive()
+}
+
+/// Whether `show` and the caller's own mark let `p` come back now.
+fn due(p: &Popup, m: &Mark, cal: &Calendar) -> bool {
+    if m.snoozed_until.is_some_and(|t| t > cal.now) {
+        return false;
+    }
+    match p.show {
+        Show::EveryTime => true,
+        Show::Once => m.closed.is_none() && m.done.is_none(),
+        Show::UntilDone => m.done.is_none(),
+        Show::Daily => {
+            let today = day(cal, cal.now);
+            [m.closed, m.done]
+                .iter()
+                .flatten()
+                .all(|t| day(cal, *t) != today)
+        }
+    }
+}
+
+fn in_dates(p: &Popup, today: NaiveDate) -> bool {
+    p.from.is_none_or(|d| d <= today) && p.until.is_none_or(|d| today <= d)
+}
+
+/// Whether `p` is for someone with `roles`. `platform` is the client's word: `None` (a mark) takes any.
+fn meant_for(p: &Popup, roles: &[String], platform: Option<&str>) -> bool {
+    p.audience.iter().any(|w| {
+        let mut t = Targets {
+            audience: roles.iter().cloned().collect(),
+            ..Targets::default()
+        };
+        if let Some(x) = platform.or(w.get(Dimension::Platform)) {
+            t.set(Dimension::Platform, x);
+        }
+        w.matches(&t)
+    })
+}
+
+/// The names the texts of `p` hold, in any language of the pack.
+fn text_names(m: &Manifest, p: &Popup) -> BTreeSet<String> {
+    manifest::popups::keys(p)
+        .flat_map(|k| {
+            std::iter::once(&m.labels)
+                .chain(m.translations.values())
+                .filter_map(|l| l.get(k))
+                .flat_map(|t| placeholders(t))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// What one answer reads once, whichever popups read it: the caller's own person record.
+#[derive(Default)]
+struct Reads {
+    person: Option<Option<Record>>,
+}
+
+impl Kernel {
+    /// Only a person signed in as themself has popups, and only if the policy set lets them `action` their own.
+    /// (The tutoring pack's policy `no-system-popups` refuses a system cause too; this holds under any policy set.)
+    fn popups_allowed(&self, s: &Session, ctx: &RequestCtx, action: &str) -> bool {
+        ctx.cause == Cause::User
+            && ctx.subject == ctx.actor
+            && s.engine.own_allowed(
+                crate::access::POPUP,
+                ctx.tenant,
+                ctx.actor,
+                &s.principal,
+                action,
+                self.clock.now(ctx.tenant).timestamp(),
+            )
+    }
+
+    async fn popups_on(&self, s: &Session, ctx: &RequestCtx) -> Result<bool, KernelError> {
+        Ok(self.setting_in(&s.tx, ctx.tenant, ENABLED).await? == J::Bool(true))
+    }
+
+    /// The caller's own marks on `popups`, by popup and revision.
+    async fn own_marks(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        popups: &[&Popup],
+    ) -> Result<HashMap<(String, i64), Mark>, KernelError> {
+        let t = self.internal(TABLE)?;
+        let ids: Vec<String> = popups.iter().map(|p| p.id.clone()).collect();
+        let mut out = HashMap::new();
+        for row in
+            s.tx.query(&query::select_popup_marks(
+                t,
+                ctx.tenant,
+                ctx.actor.0,
+                &ids,
+                None,
+            )?)
+            .await?
+        {
+            let r = db::decode(t, &row)?;
+            if let (Some(Value::Text(p)), Some(Value::Int(v))) = (r.get("popup"), r.get("revision"))
+            {
+                out.insert((p.clone(), *v), Mark::of(&r));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The caller's own person record in their full view (a row they read as a summary only is none), with
+    /// the fields hidden from them left out. Two such records are nobody's: none.
+    async fn own_person(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<Option<Record>, KernelError> {
+        if !self.module_on(&s.tx, ctx.tenant, t).await? {
+            return Ok(None);
+        }
+        let own = crate::self_edit::mine(t, ctx, self.residual(s, ctx, t, "view")?)?;
+        if own == Residual::Never {
+            return Ok(None);
+        }
+        let rows =
+            s.tx.query(&query::select_list(
+                t,
+                ctx.tenant,
+                &ListQuery::default().limit(2),
+                &own,
+                self.limits.list,
+            )?)
+            .await?;
+        let [row] = rows.as_slice() else {
+            return Ok(None);
+        };
+        let mut r = db::decode(t, row)?;
+        let Some(Value::Uuid(id)) = r.get(t.id_column).cloned() else {
+            return Ok(None);
+        };
+        // As every read masks them: an internal field shows under `view_internal`, or, for the `self_view` fields,
+        // under `view_self` (the row is already the caller's own).
+        if !self.internal_shown(s, ctx, t, id).await? {
+            let own = match (&t.self_view, self.residual(s, ctx, t, "view_self")?) {
+                (None, _) | (_, Residual::Never) => vec![],
+                (Some((_, fields)), view) => {
+                    let row = query::ids_matching(t, ctx.tenant, &[id], &view)?;
+                    if s.tx.query(&row).await?.is_empty() {
+                        vec![]
+                    } else {
+                        fields.clone()
+                    }
+                }
+            };
+            r.retain(|k, _| !t.internal.contains(&k.as_str()) || own.contains(&k.as_str()));
+        }
+        Ok(Some(r))
+    }
+
+    /// The records of `c` the caller may view, or `None` when the entity is not theirs to view at all. A row they
+    /// read as a summary only is not counted.
+    async fn popup_count(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        c: &manifest::popups::CountDecl,
+    ) -> Result<Option<i64>, KernelError> {
+        let t = self.exposed(count_table(m, c)?)?;
+        if !self.module_on(&s.tx, ctx.tenant, t).await? {
+            return Ok(None);
+        }
+        let view = self.residual(s, ctx, t, "view")?;
+        if view == Residual::Never {
+            return Ok(None);
+        }
+        let parts = count_filter(c)?;
+        let compiled = match filter::check_all(t, &parts, &self.limits.filter)? {
+            Some(p) => Some(self.compile_filter(s, ctx, t, p).await?),
+            None => None,
+        };
+        let counts = self.read_counts(s, ctx, t).await?;
+        let masks = self.label_masks(s, ctx, t)?;
+        let rows =
+            s.tx.query(&query::count_list_of(
+                t,
+                ctx.tenant,
+                &ListQuery::default(),
+                compiled.as_ref(),
+                &view,
+                &counts,
+                &masks,
+                None,
+            )?)
+            .await?;
+        Ok(rows.first().map(|r| r.get(0)))
+    }
+
+    /// `p` as the caller reads it, or `None` where its condition does not hold or something it shows or reads is
+    /// not theirs to read. The person is read before any count (the cheaper first).
+    async fn popup_view(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        p: &Popup,
+        cal: &Calendar,
+        reads: &mut Reads,
+    ) -> Result<Option<PopupView>, KernelError> {
+        let names = text_names(m, p);
+        let mut fields = p.person_reads();
+        fields.extend(names.iter().filter(|n| !p.counts.contains_key(*n)).cloned());
+        let mut env = Env::default()
+            .with("now", Cel::Timestamp(cal.now.fixed_offset()))
+            .with(
+                "today",
+                Cel::String(Arc::new(day(cal, cal.now).to_string())),
+            );
+        let mut params = BTreeMap::new();
+        if !fields.is_empty() {
+            let Some(b) = m.popups.person.as_deref().and_then(|e| m.blueprint(e)) else {
+                return Ok(None);
+            };
+            let t = self.exposed(&b.table)?;
+            if reads.person.is_none() {
+                reads.person = Some(self.own_person(s, ctx, t).await?);
+            }
+            let Some(Some(r)) = &reads.person else {
+                return Ok(None);
+            };
+            if fields.iter().any(|f| !r.contains_key(f)) {
+                return Ok(None);
+            }
+            for n in names.iter().filter(|n| !p.counts.contains_key(*n)) {
+                params.insert(n.clone(), r.get(n).map_or(J::Null, value_json));
+            }
+            env = env.with("person", record_cel(t, r));
+        }
+        let mut counts: HashMap<String, Cel> = HashMap::new();
+        for (name, c) in &p.counts {
+            let Some(n) = self.popup_count(s, ctx, m, c).await? else {
+                return Ok(None);
+            };
+            if names.contains(name) {
+                params.insert(name.clone(), n.into());
+            }
+            counts.insert(name.clone(), Cel::Int(n));
+        }
+        env = env.with("counts", counts.into());
+        if p.when.as_deref().is_some_and(|w| !env.holds(w)) {
+            return Ok(None);
+        }
+        Ok(Some(PopupView {
+            popup: p.clone(),
+            params,
+            snooze: false,
+        }))
+    }
+
+    /// `GET /v1/popups/now`: at most one dialog, sheet or screen (a blocking one first, then priority, then id) and
+    /// at most `popups.banner_max` banners. It writes nothing. The cheap checks come first: moment, dates, audience,
+    /// the caller's marks, then the person, then the counts.
+    pub async fn popups_now(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        ask: &PopupAsk,
+    ) -> PortResult<PopupsNow> {
+        let page = match &ask.at {
+            Moment::Page(p) => Some(p.as_str()),
+            _ => None,
+        };
+        let mut found: Vec<&Popup> = m
+            .popups
+            .popups
+            .iter()
+            .filter(|p| p.on.contains(&ask.at))
+            .filter(|p| p.blocking || !ask.seen.contains(&p.id))
+            .filter(|p| !(p.blocking && page.is_some_and(|r| p.leads_to(r))))
+            .collect();
+        if found.is_empty() {
+            return Ok(PopupsNow::default());
+        }
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let mut out = PopupsNow::default();
+            if !self.popups_allowed(&s, ctx, "view") || !self.popups_on(&s, ctx).await? {
+                return Ok(out);
+            }
+            let cal = self.calendar(&s.tx, ctx.tenant).await?;
+            let today = day(&cal, cal.now);
+            found.retain(|p| {
+                in_dates(p, today) && meant_for(p, &s.principal.roles, ask.platform.as_deref())
+            });
+            if found.is_empty() {
+                return Ok(out);
+            }
+            let marks = self.own_marks(&s, ctx, &found).await?;
+            found.sort_by(|a, b| {
+                let key = |p: &Popup| (Reverse(p.blocking), Reverse(p.priority), p.id.clone());
+                key(a).cmp(&key(b))
+            });
+            let banners = self.limits.popup_banners as usize;
+            let mut reads = Reads::default();
+            for p in found {
+                let banner = p.shape == Shape::Banner;
+                if (banner && out.banners.len() >= banners) || (!banner && out.popup.is_some()) {
+                    continue;
+                }
+                let mark = marks
+                    .get(&(p.id.clone(), p.revision.into()))
+                    .cloned()
+                    .unwrap_or_default();
+                if !due(p, &mark, &cal) {
+                    continue;
+                }
+                let Some(mut v) = self.popup_view(&s, ctx, m, p, &cal, &mut reads).await? else {
+                    continue;
+                };
+                v.snooze = p.snooze.is_some_and(|z| mark.snoozes < z.max.into());
+                if banner {
+                    out.banners.push(v);
+                } else {
+                    out.popup = Some(v);
+                }
+            }
+            Ok(out)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// The count filters of the pack's popups against the filter contract and its limits (host start): a filter that
+    /// could never run would only show as a popup nobody ever sees.
+    pub(crate) fn check_popups(&self, m: &Manifest) -> Result<(), KernelError> {
+        for p in &m.popups.popups {
+            for c in p.counts.values() {
+                let t = self.exposed(count_table(m, c)?)?;
+                filter::check_all(t, &count_filter(c)?, &self.limits.filter)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn count_table<'a>(
+    m: &'a Manifest,
+    c: &manifest::popups::CountDecl,
+) -> Result<&'a str, KernelError> {
+    m.blueprint(&c.entity)
+        .map(|b| b.table.as_str())
+        .ok_or_else(|| KernelError::Config(format!("popup count of {}", c.entity)))
+}
+
+fn count_filter(c: &manifest::popups::CountDecl) -> Result<Vec<filter::Filter>, KernelError> {
+    c.filter.iter().map(filter::parse).collect()
+}

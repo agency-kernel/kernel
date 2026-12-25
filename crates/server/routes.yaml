@@ -474,6 +474,9 @@ kernel:
   - { method: POST, path: "/v1/inbox/read-all", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }
+# Popups (ADR 036, `kernel::popups`): what the caller is shown at a moment, and their own marks. The kernel checks the
+# action on the caller's `Popup`; `crates/server/tests/popups.rs` probes them for another person and another tenant.
+  - { method: GET, path: "/v1/popups/now", action: view, resource: Popup, kind: read }
 # k-user-prefs: the signed-in person's own preferences (`crates/server/src/prefs.rs`, `kernel::user_prefs`): `Prefs` is
 # the caller's own (owner = principal), view to read, edit to change. `crates/server/tests/user_prefs.rs` probes these
 # for another person of the tenant and another tenant.
