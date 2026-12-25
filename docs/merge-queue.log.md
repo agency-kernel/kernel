@@ -774,3 +774,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 13:47 | `approved/kppl/contact-unique/dff3b732288d` | 1 | conflict | kppl/contact-unique does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51791292972 |
 | 2026-12-25 13:48 | `approved/ksrc/lookup-client/656759796429` | 1 | conflict | ksrc/lookup-client does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51791292972 |
 | 2026-12-25 13:49 | `approved/kppl/import-sheet/520e070c1c08` | 1 | conflict | kppl/import-sheet does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51791292972 |
+| 2026-12-25 13:49 | `approved/kppl/tutor-wishes/8878d44e2d7f` | 1 | conflict | kppl/tutor-wishes does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51791292972 |
