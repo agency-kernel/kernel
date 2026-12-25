@@ -3,6 +3,7 @@ import type { Key, T } from '../i18n';
 import type { Loaded } from '../source';
 import { AccessTab, type Grants } from './access';
 import { Activity } from './activity';
+import { Requests, type OperatorRequests } from './operator-requests';
 import type { TenantList } from './tenants';
 import { Resourced, SupportName } from './state';
 
@@ -25,7 +26,7 @@ const TAB: Record<Tab, Key> = { access: 'support.tab.access', activity: 'support
 /**
  * Support & team: support access to an agency's data, the platform's activity, and the team; the page opens on the team.
  */
-export function SupportPage({ team, grants, changed, t, locale, token, agencies }: { team: Loaded<OperatorList>; grants: Loaded<Grants>; changed: () => void; t: T; locale: string; token?: string; agencies: Loaded<TenantList> }) {
+export function SupportPage({ team, grants, requests, changed, t, locale, token, agencies }: { team: Loaded<OperatorList>; grants: Loaded<Grants>; requests: Loaded<OperatorRequests>; changed: () => void; t: T; locale: string; token?: string; agencies: Loaded<TenantList> }) {
   const [tab, setTab] = useState<Tab>('team');
   return (
     <div className="support-page">
@@ -39,6 +40,7 @@ export function SupportPage({ team, grants, changed, t, locale, token, agencies 
       {tab === 'access' && <AccessTab v={grants} t={t} locale={locale} token={token} agencies={agencies} team={team} changed={changed} />}
       {tab === 'activity' && <Activity t={t} locale={locale} token={token} agencies={agencies} />}
       {tab === 'team' && <Team v={team} t={t} locale={locale} />}
+      {tab === 'team' && <Requests v={requests} team={team} t={t} locale={locale} token={token} changed={changed} />}
     </div>
   );
 }
@@ -47,15 +49,7 @@ function Team({ v, t, locale }: { v: Loaded<OperatorList>; t: T; locale: string 
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
   return (
     <section className="card" data-section="team">
-      <div className="card-head">
-        <h2>{t('support.team.title')}</h2>
-        <button type="button" className="btn primary" disabled aria-describedby="invite-later">
-          {t('support.team.invite')}
-        </button>
-      </div>
-      <p className="muted" id="invite-later">
-        {t('support.team.invite_later')}
-      </p>
+      <h2>{t('support.team.title')}</h2>
       <Resourced v={v} t={t}>
         {(d) => (
           <div className="table-box">
