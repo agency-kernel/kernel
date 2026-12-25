@@ -38,6 +38,7 @@ test('each value with its default, bounds and ceiling; a secret shows none; for 
   await expect(row(page, 'files.max_bytes').locator('.chip')).toHaveText(['Set for the platform', 'Ceiling']);
   await expect(row(page, 'identity.self_signup').locator('td').first()).toHaveText('No');
   await expect(row(page, 'ai.simulator_key')).toContainText('Secret: never shown');
+  await expect(row(page, 'ai.simulator_key')).toContainText("Set in the servers' own configuration");
   await expect(row(page, 'identity.jwks_cache_seconds')).toContainText('Servers read this when they start');
   await expect(row(page, 'messaging.inbox_channels')).toContainText('This page cannot change this kind of value yet');
   expect(asks[0]).toEqual({ method: 'GET', body: null, auth: 'Bearer test-token', tenant: undefined });
@@ -57,10 +58,11 @@ test('a platform admin changes two values and takes one away, with a reason: one
   await expect(page.getByLabel("Reason (kept in the platform's activity)")).toHaveValue('');
 });
 
-test('what is not a value of its kind cannot be sent', async ({ page }) => {
+for (const typed of ['1.5', '5e'])
+test(`what is not a value of its kind cannot be sent: ${typed}`, async ({ page }) => {
   const asks = await serve(page, 'platform_admin');
   await open(page, LIVE, at, 1280);
-  await row(page, 'files.max_bytes').getByLabel('New value').fill('1.5');
+  await row(page, 'files.max_bytes').getByLabel('New value').fill(typed);
   await page.getByLabel("Reason (kept in the platform's activity)").fill('x');
   await expect(row(page, 'files.max_bytes')).toContainText('Not a value of this kind');
   await expect(save(page)).toBeDisabled();

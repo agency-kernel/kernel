@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { Key, T } from '../i18n';
 import type { Loaded } from '../source';
+import { AccessTab, type Grants } from './access';
 import { Activity } from './activity';
 import type { TenantList } from './tenants';
-import { NotConnected, Resourced, SupportName } from './state';
+import { Resourced, SupportName } from './state';
 
 /** `GET /v1/platform/operators` (crates/server/src/platform/mod.rs): the platform team, with who is asking (`you`). */
 export type OperatorList = { items: { id: string; email: string; role: string; created_at: string; you: boolean }[] };
@@ -22,10 +23,9 @@ type Tab = (typeof TABS)[number];
 const TAB: Record<Tab, Key> = { access: 'support.tab.access', activity: 'support.tab.activity', team: 'support.tab.team' };
 
 /**
- * Support & team: support access to an agency's data, the platform's activity, and the team. Support access has no
- * endpoint yet and says so; the page opens on the team.
+ * Support & team: support access to an agency's data, the platform's activity, and the team; the page opens on the team.
  */
-export function SupportPage({ team, t, locale, token, agencies }: { team: Loaded<OperatorList>; t: T; locale: string; token?: string; agencies: Loaded<TenantList> }) {
+export function SupportPage({ team, grants, changed, t, locale, token, agencies }: { team: Loaded<OperatorList>; grants: Loaded<Grants>; changed: () => void; t: T; locale: string; token?: string; agencies: Loaded<TenantList> }) {
   const [tab, setTab] = useState<Tab>('team');
   return (
     <div className="support-page">
@@ -36,7 +36,7 @@ export function SupportPage({ team, t, locale, token, agencies }: { team: Loaded
           </button>
         ))}
       </div>
-      {tab === 'access' && <NotConnected t={t} />}
+      {tab === 'access' && <AccessTab v={grants} t={t} locale={locale} token={token} agencies={agencies} team={team} changed={changed} />}
       {tab === 'activity' && <Activity t={t} locale={locale} token={token} agencies={agencies} />}
       {tab === 'team' && <Team v={team} t={t} locale={locale} />}
     </div>

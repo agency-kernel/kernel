@@ -112,7 +112,7 @@ export function LimitsPage({ v, t, token, admin, changed }: { v: Loaded<Platform
                                     {(x.type === 'bool' ? ['true', 'false'] : x.options).map((o) => <option key={o} value={o}>{x.type === 'bool' ? t(o === 'true' ? 'limits.yes' : 'limits.no') : o}</option>)}
                                   </select>
                                 ) : (
-                                  <input type={x.type === 'int' ? 'number' : 'text'} min={x.min ?? undefined} max={x.max ?? undefined} value={s === '\0default' ? '' : s} aria-invalid={bad} onChange={(e) => set(e.target.value)} />
+                                  <input type="text" inputMode={x.type === 'int' ? 'numeric' : undefined} value={s === '\0default' ? '' : s} aria-invalid={bad} onChange={(e) => set(e.target.value)} />
                                 )}
                               </label>
                               {bad && <p className="error">{t('limits.not_a_value')}</p>}

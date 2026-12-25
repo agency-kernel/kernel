@@ -803,6 +803,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "end_reason_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "weekly_hours": [
       "eq",
       "range",
@@ -1198,6 +1205,13 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "list_code": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "code": [
       "eq",

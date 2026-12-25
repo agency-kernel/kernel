@@ -122,6 +122,14 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
    A value has a code (fixed once created, as a list's), a label, a label per language, an order and a state. Retiring
    is the lifecycle's archive, never a delete; a field that takes only live values says so (`live`). The stored label
    copies of H8 hold the default label; the label per language is read from the value.
+   - **A pack's field names a list by its code**, since ids differ per agency: a value carries its list's code, copied
+     when it is created (`fill`), so `ref_where: { list_code: pair_end }` or a `depends` on `list_code` is enough.
+     An agency without that list is offered nothing, and the field stays empty.
+   - **A closed field that becomes an agency's list keeps its old field.** The choice is a new reference beside it; a
+     rule or a command that needs an answer takes either, and a write that gives the choice empties the old one where one
+     command writes both. Records from before keep their value and its label; nothing is rewritten.
+   - A command input that writes such a reference is served with its source, its dependencies on what the command itself
+     sets already resolved: the command for an absent provider offers the provider's reasons.
 9. **Connectors go through the server.** A port (ADR 010) `Lookup` in `kernel-api`: a query text in, at most a page of
    suggestions out, each a label and the connector's declared output fields. `fill` reads those outputs with the same
    operations.

@@ -12,11 +12,13 @@ use adapter_channels::CaptureChannels;
 use chrono::{DateTime, TimeDelta, Utc};
 use kernel_api::messaging::{Channels, DeliveryIntent, Environment, Targets};
 use kernel_api::{ActorId, Cause, Clock, RecordId, Records, RequestCtx, TenantId, Write};
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::connections::{ConnectionPut, Outcome, ProviderDecl};
 use crate::testkit::{ContactPoint, TestDb};
-use crate::{Dispatcher, Kernel};
+use crate::tests::settings::waiting_on_locks;
+use crate::{DispatchReport, Dispatcher, Kernel};
 
 struct MutClock(Mutex<DateTime<Utc>>);
 
@@ -303,6 +305,19 @@ async fn moving_to_another_provider_settles_held_messages() {
     w.db.drop_db().await;
 }
 
+/// Until the drain waits on the lock the test holds; one that ended without waiting is judged by what it did.
+async fn until_waiting(db: &TestDb, run: &JoinHandle<DispatchReport>) {
+    let ended = async {
+        while !run.is_finished() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        () = waiting_on_locks(db, 1) => {}
+        () = ended => {}
+    }
+}
+
 /// #91 (b): a row prepared while the connection was `on` meets the connection again under the lock its PUT takes;
 /// an `off` committed in between stops it.
 #[tokio::test]
@@ -322,7 +337,7 @@ async fn a_message_prepared_before_off_is_not_sent_after_it() {
     let tenant = w.tenant;
     let run = tokio::spawn(async move { d.drain(tenant).await.unwrap() });
     // The dispatcher prepares the row (connection `on`) and waits for the lock in reserve.
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    until_waiting(&w.db, &run).await;
     held.exec(&format!(
         "UPDATE tenant_connections SET state = 'off' WHERE tenant_id = '{}' AND kind = 'sms'",
         w.tenant.0
@@ -362,7 +377,7 @@ async fn a_hold_decided_before_a_move_is_not_written_after_it() {
     let tenant = w.tenant;
     let run = tokio::spawn(async move { d.drain(tenant).await.unwrap() });
     // The dispatcher decides to hold (proven, in testing) and waits for the lock to write it.
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    until_waiting(&w.db, &run).await;
     // What a move commits under the lock: a new version, not proven.
     held.exec(&format!(
         "UPDATE tenant_connections SET version = version + 1, proven = false \

@@ -10,7 +10,10 @@ display: "{label}"
 fields:
   - { name: id, type: uuid, label: field.common.id }
   # Fixed at creation. A retired list takes no new value.
-  - { name: list_id, type: uuid, label: field.option_value.list_id, ref: option_list, source: { live: [active], code: list_code } }
+  - { name: list_id, type: uuid, label: field.option_value.list_id, ref: option_list, source: { live: [active], fill: [{ to: list_code, pick: code }] } }
+  # The list's code, copied by the kernel when the value is created (neither changes later): a field of another record
+  # names its list by it, because ids differ per agency (`ref_where: { list_code: ... }`, or a `depends`).
+  - { name: list_code, type: text, nullable: true, label: field.option_value.list_code }
   # The stable key within its list, fixed at creation.
   - { name: code, type: text, label: field.option_value.code, rules: { min_len: 1, max_len: 40, format: code } }
   - { name: label, type: text, label: field.option_value.label, rules: { min_len: 1, max_len: 120 } }
@@ -40,10 +43,9 @@ update:
 read_model:
   labels:
     - { name: list_label, of: list_id, label: field.option_value.list_label }
-    - { name: list_code, of: list_id, field: code, type: text, label: field.option_value.list_code }
 list:
   search: [label, code]
-  filter: [list_id, status, code]
+  filter: [list_id, list_code, status, code]
   sort: [sort_order, label, code]
   default_sort: sort_order
 access:

@@ -23,6 +23,8 @@ fields:
   # The provider's commitment end: the horizon of the pair's series (step 7 extends series up to it).
   - { name: commitment_ends_on, type: date, nullable: true, label: field.engagement.commitment_ends_on }
   - { name: end_kind, type: text, nullable: true, label: field.engagement.end_kind, rules: { options: [completed, provider_left, beneficiary_left, reassigned, other] } }
+  # ... or how it ended from the agency's own list. A pair holds this or the one above, never both.
+  - { name: end_reason_id, type: uuid, nullable: true, label: field.engagement.end_reason_id, ref: option_value, ref_where: { list_code: pair_end }, source: { live: [active], code: end_reason_code, search: { labels: labels } } }
   - { name: ended_at, type: timestamp, nullable: true, label: field.engagement.ended_at }
   # Shared notes: everyone who may view the pair reads them, the family (parent, learner) included, because the
   # platform has no field-level read rules yet. Nothing private goes here; staff-only notes wait for field-level
@@ -56,16 +58,18 @@ commands:
     inputs:
       - name: end_kind
         type: text
-        required: true
+        required_when: "inputs.end_reason_id == null"
         options: [completed, provider_left, beneficiary_left, reassigned, other]
         label: input.engagement.end_pair.end_kind
+      - { name: end_reason_id, type: uuid, label: input.engagement.end_pair.end_reason_id }
       - name: detail
         type: text
         max: 500
         required_when: "inputs.end_kind == 'other'"
         label: input.engagement.end_pair.detail
     set:
-      end_kind: inputs.end_kind
+      end_kind: "inputs.end_reason_id == null ? inputs.end_kind : null"
+      end_reason_id: inputs.end_reason_id
       ended_at: now
   # A new referent for the pair, with why the previous one stopped (kept in the trail). The new referent must hold
   # a staff role (rule below), and must differ from the current one.
@@ -138,6 +142,8 @@ read_model:
     # deliver without reading the school's own record (its name is in the unit's summary).
     - { name: site_label, of: site_id, read: kernel, label: field.engagement.site_label }
     - { name: service_type_label, of: service_type_id, label: field.engagement.service_type_label }
+    - { name: end_reason_label, of: end_reason_id, label: field.engagement.end_reason_label }
+    - { name: end_reason_code, of: end_reason_id, field: code, type: text, label: field.engagement.end_reason_code }
   # The pair's provider and beneficiary by name (G3), under the reader's own view of people; its people
   # also read each other's names (`shown_to`, ADR 004), its referent as `names.supervisor_sees` says.
   lookups:
@@ -151,7 +157,7 @@ read_model:
     - { name: report_count, entity: report, by: engagement_id, label: field.engagement.report_count }
 list:
   search: [title]
-  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, weekly_hours, legacy_id]
+  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, end_reason_id, weekly_hours, legacy_id]
   sort: [title, starts_on, commitment_ends_on, weekly_hours, site_label, service_type_label, sessions_done, sessions_planned, report_count]
   default_sort: title
 access:

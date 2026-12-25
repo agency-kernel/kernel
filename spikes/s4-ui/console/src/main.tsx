@@ -16,6 +16,7 @@ import { TenantsPage, type Added, type TenantList, type TenantRow } from './page
 import { SupportPage, type OperatorList } from './pages/support';
 import { LimitsPage, type PlatformValues } from './pages/limits';
 import { ConnectionsPage, type Connections, type Secrets } from './pages/connections';
+import type { Grants } from './pages/access';
 import { useDraft } from './draft';
 import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
@@ -211,7 +212,9 @@ function Support({ list }: { list: Loaded<TenantList> }) {
   const { t, locale } = useLang();
   // the platform team's own list: no agency, so no X-Tenant
   const v = useResource<OperatorList>('operators', token, '', locale);
-  return <SupportPage team={v} t={t} locale={locale} token={token} agencies={list} />;
+  const [again, setAgain] = useState(0);
+  const grants = useResource<Grants>('support', token, '', locale, true, again);
+  return <SupportPage team={v} grants={grants} changed={() => setAgain((n) => n + 1)} t={t} locale={locale} token={token} agencies={list} />;
 }
 
 function AgencyConnections({ tenant }: { tenant: string }) {

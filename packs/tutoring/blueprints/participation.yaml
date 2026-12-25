@@ -24,6 +24,14 @@ fields:
   # validated are record rules and cross-record guards (step 3b).
   - { name: attendance, type: text, nullable: true, label: field.participation.attendance, rules: { options: [present, late, absent_excused, absent_unexcused] } }
   - { name: absence_reason, type: text, nullable: true, label: field.participation.absence_reason, rules: { options: [illness, family, transport, school, other] } }
+  # ... or the reason from the agency's own list for a participant; either one is a reason.
+  - name: absence_reason_id
+    type: uuid
+    nullable: true
+    label: field.participation.absence_reason_id
+    ref: option_value
+    ref_where: { list_code: participant_absence }
+    source: { live: [active], code: absence_reason_code, search: { labels: labels } }
   - { name: attendance_note, type: text, nullable: true, label: field.participation.attendance_note, rules: { max_len: 500 } }
   # The session's provider, copied from it at create by every writer (a1-4, G18): the provider reads and records the
   # attendance of the sessions they deliver. Null on a row written before it was copied (no provider access to it);
@@ -83,12 +91,15 @@ commands:
 # create (the provider attribute cannot be rewritten). The edge sets the attendance only; presence is the join
 # derivation's.
 update:
-  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]
-  edge_fields: [attendance, absence_reason, attendance_note]
+  fields: [joined_at, left_at, attendance, absence_reason, absence_reason_id, attendance_note]
+  edge_fields: [attendance, absence_reason, absence_reason_id, attendance_note]
 # Who takes part and in which session, on a list (G130): the participant's name (their directory record, through their
 # user id) and the session's title and start, each read under the reader's own view of the person and the session,
 # nothing stored. Sortable, never filtered or searched (the list filters by `occurrence_id` and `party_id`).
 read_model:
+  labels:
+    - { name: absence_reason_label, of: absence_reason_id, label: field.participation.absence_reason_label }
+    - { name: absence_reason_code, of: absence_reason_id, field: code, type: text, label: field.participation.absence_reason_code }
   lookups:
     # The name reads for whoever reads the participation (`read: kernel`, G-PCB-15): a session's provider names each
     # participant of the sessions they deliver without reading their directory record (its display is in the
@@ -112,8 +123,8 @@ cascades:
   - { relation: scores, fields: [removed_at], run_as: session_roster }
 # An absence carries its reason; a reason goes with an absence only (every writer).
 rules:
-  - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason] }
-  - { require: "record.absence_reason == null || record.attendance in ['absent_excused', 'absent_unexcused']", refused: participation.reason_without_absence, on_set: [attendance, absence_reason] }
+  - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null || record.absence_reason_id != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason, absence_reason_id] }
+  - { require: "(record.absence_reason == null && record.absence_reason_id == null) || record.attendance in ['absent_excused', 'absent_unexcused']", refused: participation.reason_without_absence, on_set: [attendance, absence_reason, absence_reason_id] }
   # The provider copied is the session's: the attribute grants the provider's reads and writes (G18, a1-4).
   - { require: "record.provider_id == null || related.occurrence.provider_id == record.provider_id", refused: participation.provider_not_the_session, on_set: [occurrence_id, provider_id] }
 access:

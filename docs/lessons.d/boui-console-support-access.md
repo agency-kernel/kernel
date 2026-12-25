@@ -1,0 +1,1 @@
+| boui-49 | A label that wraps its select counts the options in its text: find a select by role and name (`getByRole('combobox', { name, exact: true })`), not `getByLabel(..., { exact: true })`, which never matches, nor `getByLabel` without it, which also matches any other label holding the word. | `access.spec.ts` | console-support-access |

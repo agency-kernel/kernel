@@ -812,14 +812,17 @@ async fn meta(
                 n.as_str(),
                 json!({
                     "label": label(&c.label), "from": c.from, "fields": c.fields,
-                    "inputs": c.inputs.iter().map(|i| json!({
+                    "inputs": c.inputs.iter().map(|i| { let chosen = kernel::input_source(b, c, &i.name, &sources); json!({
                         "name": i.name, "type": format!("{:?}", i.ty).to_lowercase(), "label": label(&i.label), "required": i.required,
                         "required_when": i.required_when, "min": i.min, "max": i.max,
                         "options": i.options.iter().map(|o| json!({ "value": o, "label": label(&format!("{}.{o}", i.label)) })).collect::<Vec<_>>(),
                         "format": i.format.map(|f| f.as_str()),
                         "form": forms.inputs.get(n).and_then(|c| c.get(&i.name)),
                         "choices": i.choices.as_ref().map(|ch| json!({ "by": ch.by, "lists": lists.get(&(n.as_str(), i.name.as_str())) })),
-                    })).collect::<Vec<_>>(),
+                        // An input that writes a reference with a source (ADR 035): its target and what it offers.
+                        "ref": chosen.as_ref().and_then(|(f, _)| f.ref_to.as_ref()),
+                        "source": chosen.as_ref().map(|(_, j)| j),
+                    }) }).collect::<Vec<_>>(),
                 }),
             )
         })

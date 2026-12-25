@@ -4227,7 +4227,12 @@ fn edge_fields_are_an_update_the_edge_offers() {
     let u = p.update.as_ref().unwrap();
     assert_eq!(
         u.edge_list().unwrap(),
-        &["attendance", "absence_reason", "attendance_note"]
+        &[
+            "attendance",
+            "absence_reason",
+            "absence_reason_id",
+            "attendance_note"
+        ]
     );
     assert!(
         !u.module_only
@@ -4236,7 +4241,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
                 .unwrap()
                 .contains(&"joined_at".to_string())
     );
-    let from = "  edge_fields: [attendance, absence_reason, attendance_note]\n";
+    let from = "  edge_fields: [attendance, absence_reason, absence_reason_id, attendance_note]\n";
     for (to, needle) in [
         (
             "  edge_fields: [attendance, party_id]\n",
@@ -4254,7 +4259,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
         refused(PART, from, to, needle);
     }
     // With no `fields`, the edge's own list alone declares the update; its fields are checked the same way.
-    let fields = "  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]\n";
+    let fields = "  fields: [joined_at, left_at, attendance, absence_reason, absence_reason_id, attendance_note]\n";
     // (The overlap rule's roster and the cascade onto score rows ask for a closed list, so they are taken out here,
     // with the relation only that cascade reads.)
     let scores = "  - { relation: scores, fields: [removed_at], run_as: session_roster }\n";
