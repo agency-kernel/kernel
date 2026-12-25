@@ -90,6 +90,7 @@ keys:
   booking.default_places: { group: sessions, order: 81, risk: low, help: registry.help.booking.default_places, level: advanced }
   booking.slots_max: { group: sessions, order: 83, risk: low, help: registry.help.booking.slots_max, level: advanced }
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds, level: advanced }
+  series.follow_engagement: { group: sessions, order: 84, risk: high, help: registry.help.series.follow_engagement, level: advanced }
   occurrence.organiser_required_for: { group: sessions, order: 90, risk: medium, help: registry.help.occurrence.organiser_required_for, level: advanced }
   period.list_max: { group: sessions, order: 100, risk: low, help: registry.help.period.list_max, level: advanced }
   period.terms: { group: organisation, order: 200, risk: low, help: registry.help.period.terms, level: advanced }

@@ -63,6 +63,7 @@ provides:
     - occurrence.provider_removes_people
     - series.extend_max_pairs
     - occurrence.justify_window_minutes
+    - series.follow_engagement
     - booking.types
     - booking.audience_roles
     - booking.single_types
@@ -86,6 +87,7 @@ provides:
     - series.after_period_end
     - series.before_period_start
     - series.not_in_series
+    - series.cancels_changed
     - series.none_for_pair
     - series.scope_this_only
     - series.edit_past

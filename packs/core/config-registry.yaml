@@ -196,6 +196,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.booking.slots_max
+  # What a change of a tutor's commitment dates (`POST /v1/people/{id}/engagement`) does to their series: nothing, nothing
+  # until staff confirm what they are shown, or all of it at once.
+  - key: series.follow_engagement
+    owner: mod-occurrences
+    type: text
+    default: propose
+    allowed: ["off", propose, apply]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.series.follow_engagement
   # Occurrence kinds that are groups with children (a joint session): a series edit that changes the slot of one
   # moves it by the module's bound move command, so its children follow with their own guards and messages.
   - key: series.group_kinds

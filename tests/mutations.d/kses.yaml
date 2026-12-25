@@ -468,7 +468,7 @@ mutations:
     search: "        self.records.dry_run(ctx, vec![write.clone()]).await?;"
     replace: "        let _ = self.records.dry_run(ctx, vec![write.clone()]).await;"
     run: cargo test -p server --all-features --test pair_extend a_refused_extension_changes_nothing
-    fails_with: "its pupil"
+    fails_with: "who may not change a pair learns that it has no series"
     needs: [db]
 
   # The pair is written with its sessions.
@@ -1657,4 +1657,148 @@ mutations:
     replace: "let last = true;"
     run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
     fails_with: "a holiday of the school's zone is worked"
+    needs: [db]
+
+  - id: follow-cuts
+    rule: foll-1
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "out.push(self.void(o.id));"
+    replace: "let _ = o.id;"
+    run: cargo test -p server --all-features --test pair_extend series_follow_the_commitment_both_ways
+    fails_with: "sessions past the commitment stay planned"
+    needs: [db]
+
+  - id: follow-keeps-past
+    rule: foll-1
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "o.starts_at < after || o.starts_at <= now || !open"
+    replace: "o.starts_at < after || (o.starts_at <= now && !open)"
+    run: cargo test -p server --all-features --test pair_extend series_follow_the_commitment_both_ways
+    fails_with: "a session that took place is cancelled"
+    needs: [db]
+
+  - id: follow-gives-date-back
+    rule: foll-2
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "out.push(update(crate::ENTITY, o.id, o.version, free));"
+    replace: "let _ = free;"
+    run: cargo test -p server --all-features --test pair_extend series_follow_the_commitment_both_ways
+    fails_with: "a date cut before is not planned again"
+    needs: [db]
+
+  - id: follow-own-end
+    rule: foll-1
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "d.is_some() && d == before && d < Some(end)"
+    replace: "d.is_some() && d < Some(end)"
+    run: cargo test -p server --all-features --test pair_extend a_series_with_its_own_end_keeps_it
+    fails_with: "a series with its own end runs on"
+    needs: [db]
+
+  - id: follow-proposal-writes-nothing
+    rule: foll-3
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "let done = if out.applied {"
+    replace: "let done = if out.applied || mode == \"propose\" {"
+    run: cargo test -p server --all-features --test pair_extend a_change_waits_for_staff_where_the_agency_says_so
+    fails_with: "a proposal is written"
+    needs: [db]
+
+  - id: follow-off
+    rule: foll-3
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "mode != \"off\")"
+    replace: "mode != \"none\")"
+    run: cargo test -p server --all-features --test pair_extend a_change_waits_for_staff_where_the_agency_says_so
+    fails_with: "a series follows where the agency says off"
+    needs: [db]
+
+  - id: follow-agreed-end
+    rule: foll-4
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "Some(r) => opt_date(r, ENDS)?,"
+    replace: "Some(_) => dates.starts_on.zip(dates.months).and_then(|(d, m)| d.checked_add_months(chrono::Months::new(m))),"
+    run: cargo test -p server --all-features --test pair_extend an_agreed_end_wins_over_the_months
+    fails_with: "sessions inside an agreed commitment are cancelled"
+    needs: [db]
+
+  - id: follow-agreed-end-before
+    rule: foll-4
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "let before = opt_date(&row, ENDS)?;"
+    replace: "let before = opt_date(&row, STARTS)?;"
+    run: cargo test -p server --all-features --test pair_extend an_agreed_end_wins_over_the_months
+    fails_with: "an agreed end moves no series"
+    needs: [db]
+
+  - id: follow-cut-restored
+    rule: foll-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "occ.iter().filter(|o| o.original_start.is_some()).count()"
+    replace: "occ.len()"
+    run: cargo test -p server --all-features --test pair_extend a_cut_commitment_can_be_restored
+    fails_with: "a cut commitment cannot be restored"
+    needs: [db]
+
+  - id: follow-cut-restored-split
+    rule: foll-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "n += planned(&of_series(&self.records, &self.settings, ctx, a.id.0).await?);"
+    replace: "n += of_series(&self.records, &self.settings, ctx, a.id.0).await?.len();"
+    run: cargo test -p server --all-features --test pair_extend a_cut_commitment_can_be_restored
+    fails_with: "the earlier part's cancelled sessions count"
+    needs: [db]
+
+  - id: follow-ended-pair-left
+    rule: foll-1
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "is_ok_and(|s| !l.read_only.contains(&s))"
+    replace: "is_ok_and(|s| !s.is_empty())"
+    run: cargo test -p server --all-features --test pair_extend ended_pairs_stay_and_open_series_stop
+    fails_with: "an ended pair refuses the whole change"
+    needs: [db]
+
+  - id: follow-open-series-stops
+    rule: foll-1
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "s.until_on.unwrap_or(period.ends_on) <= end"
+    replace: "s.until_on.unwrap_or(end).min(period.ends_on) <= end"
+    run: cargo test -p server --all-features --test pair_extend ended_pairs_stay_and_open_series_stop
+    fails_with: "a series with no last day runs past the commitment"
+    needs: [db]
+
+  - id: follow-refused-first
+    rule: foll-3
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "let new = self.records.dry_run(ctx, writes.clone()).await?;"
+    replace: "let new = self.records.dry_run(ctx, writes.clone()).await.unwrap_or_else(|_| vec![Record::from([(ENDS.to_string(), Value::Date(NaiveDate::MAX))])]);"
+    run: cargo test -p server --all-features --test pair_extend a_change_is_refused_before_anything_is_told
+    fails_with: "someone who may not change the record hears of its sessions"
+    needs: [db]
+
+  - id: follow-confirms-what-was-shown
+    rule: foll-3
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "is_some_and(|n| n != gone.len())"
+    replace: "is_some_and(|n| n > gone.len())"
+    run: cargo test -p server --all-features --test pair_extend a_change_is_refused_before_anything_is_told
+    fails_with: "more is cancelled than was shown"
+    needs: [db]
+
+  - id: follow-dates-all-sent
+    rule: foll-4
+    file: crates/server/src/pairs.rs
+    search: "    #[serde(deserialize_with = \"Option::deserialize\")]\n    agreed_end_on"
+    replace: "    agreed_end_on"
+    run: cargo test -p server --all-features --test pair_extend a_date_left_out_is_refused
+    fails_with: "agreed_end_on left out is read as none"
+    needs: [db]
+
+  - id: follow-cut-restored-series
+    rule: foll-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "            let used = self.lineage_count(ctx, &s).await? + planned(&occ);\n            let next"
+    replace: "            let used = self.lineage_count(ctx, &s).await? + occ.len();\n            let next"
+    run: cargo test -p server --all-features --test pair_extend a_cut_commitment_can_be_restored
+    fails_with: "a series cut cannot be extended"
     needs: [db]

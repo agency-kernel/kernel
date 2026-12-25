@@ -14,15 +14,17 @@ use kernel_api::{
     RequestCtx, Settings, Uuid, Value, Write, read,
 };
 
+use manifest::Blueprint;
+
 use crate::checks::opt_date;
-use crate::series::{ENTITY, Planner, Series, create_occurrence, update, with_roster};
+use crate::series::{ENTITY, Planner, Series, create_occurrence, planned, update, with_roster};
 use crate::{Occurrence, Run, SERIES_READ_MAX, of_series, settings};
 
 /// Pairs one request may extend.
 const MAX_PAIRS: ConfigKey = ConfigKey("series.extend_max_pairs");
-const COMMITMENT_END: &str = "commitment_ends_on";
+pub(crate) const COMMITMENT_END: &str = "commitment_ends_on";
 /// Rounds of finding the taken slots before the last refusal is answered (a slot taken, or a row changed, meanwhile).
-const ROUNDS: usize = 3;
+pub(crate) const ROUNDS: usize = 3;
 
 /// A date left out because its slot is taken.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +40,13 @@ pub struct Extended {
     pub added: Vec<Occurrence>,
     pub blocked: Vec<Blocked>,
     /// The series whose period ends before the day asked, with the period's last day: nothing is planned past it.
+    pub stopped: Vec<(Uuid, NaiveDate)>,
+}
+
+/// What running series on takes ([`Planner::run_on`]).
+pub(crate) struct RunOn {
+    pub writes: Vec<Write>,
+    pub blocked: Vec<Blocked>,
     pub stopped: Vec<(Uuid, NaiveDate)>,
 }
 
@@ -69,7 +78,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
     /// Whether a refusal says that another write came in between: a stale row, a session made meanwhile, or a slot
     /// taken since the clashes were listed. The first refusal is the cause; the ones after it may only follow from it
     /// (the roster of a session that was not created).
-    fn moved_on(&self, r: &Reason) -> bool {
+    pub(crate) fn moved_on(&self, r: &Reason) -> bool {
         ["record.stale", "record.duplicate"].contains(&r.code.as_str())
             || Some(r.code.as_str()) == self.overlap()
     }
@@ -86,12 +95,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         pair: RecordId,
         until_on: NaiveDate,
     ) -> PortResult<Extended> {
-        let target = self
-            .manifest
-            .blueprint(crate::BLUEPRINT)
-            .and_then(|b| b.field(crate::PAIR_FIELD)?.ref_to.as_deref())
-            .and_then(|e| self.manifest.blueprint(e))
-            .ok_or_else(|| PortError::Internal("sessions name no pair".into()))?;
+        let target = self.pairs_blueprint()?;
         let row = self.records.get(ctx, &target.table, pair).await?;
         let ends = opt_date(&row, COMMITMENT_END)?;
         let later = ends.is_some_and(|e| e < until_on);
@@ -109,17 +113,39 @@ impl<R: Records, S: Settings> Planner<R, S> {
         );
         self.records.dry_run(ctx, vec![write.clone()]).await?;
         // Nothing to extend, or nothing the caller may see (told alike): the pair's end does not move on its own.
-        let series = self.series_of(ctx, pair).await?;
+        let series = self.series_by(ctx, crate::PAIR_FIELD, pair.0).await?;
         if series.is_empty() {
             return Err(PortError::refused("series.none_for_pair"));
         }
+        let on = self.run_on(ctx, &series, until_on).await?;
+        let mut done = Extended {
+            added: vec![],
+            blocked: on.blocked,
+            stopped: on.stopped,
+        };
+        if !on.writes.is_empty() || later {
+            // Again with the rest: a pair ended or changed since refuses the whole extension.
+            let mut writes = vec![write];
+            writes.extend(on.writes);
+            done.added = self.commit(ctx, writes).await?;
+        }
+        Ok(done)
+    }
+
+    /// The writes that run `series` on to `until_on`: their last day and the sessions missing, the taken slots left out.
+    pub(crate) async fn run_on(
+        &self,
+        ctx: &RequestCtx,
+        series: &[Series],
+        until_on: NaiveDate,
+    ) -> PortResult<RunOn> {
         let mut moved = vec![];
         let mut plan = vec![];
         let mut stopped = vec![];
         for (i, s) in series.iter().enumerate() {
             let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
             let have = occ.iter().filter_map(|o| o.original_start).collect();
-            let used = self.lineage_count(ctx, s).await? + occ.len();
+            let used = self.lineage_count(ctx, s).await? + planned(&occ);
             let next = Series {
                 until_on: Some(until_on),
                 ..s.clone()
@@ -147,33 +173,38 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 moved.push(update(ENTITY, s.id, s.version, r));
             }
         }
-        let blocked = self.blocked(ctx, &series, &mut plan).await?;
-        if plan.is_empty() && moved.is_empty() && !later {
-            return Ok(Extended {
-                added: vec![],
-                blocked,
-                stopped,
-            });
-        }
-        // Again with the rest: a pair ended or changed since refuses the whole extension.
-        let mut writes = vec![write];
-        writes.extend(moved);
+        let blocked = self.blocked(ctx, series, &mut plan).await?;
+        let mut writes = moved;
         for p in plan {
             writes.extend(with_roster(&series[p.series], vec![p.fields]));
         }
-        Ok(Extended {
-            added: self.commit(ctx, writes).await?,
+        Ok(RunOn {
+            writes,
             blocked,
             stopped,
         })
     }
 
-    /// The pair's series still generating, under the caller's view of them. The earlier part of a split stops where the
+    /// The blueprint of the pairs sessions serve.
+    pub(crate) fn pairs_blueprint(&self) -> PortResult<&'static Blueprint> {
+        self.manifest
+            .blueprint(crate::BLUEPRINT)
+            .and_then(|b| b.field(crate::PAIR_FIELD)?.ref_to.as_deref())
+            .and_then(|e| self.manifest.blueprint(e))
+            .ok_or_else(|| PortError::Internal("sessions name no pair".into()))
+    }
+
+    /// The series still generating whose `field` is `of` (a pair's, a tutor's), under the caller's view of them. The earlier part of a split stops where the
     /// next one starts, whatever its last day.
-    async fn series_of(&self, ctx: &RequestCtx, pair: RecordId) -> PortResult<Vec<Series>> {
+    pub(crate) async fn series_by(
+        &self,
+        ctx: &RequestCtx,
+        field: &str,
+        of: Uuid,
+    ) -> PortResult<Vec<Series>> {
         let max = settings::int(&self.settings, ctx, SERIES_READ_MAX).await?;
         let mut q = ListQuery::default()
-            .filter(crate::PAIR_FIELD, Op::Eq, Value::Uuid(pair.0))
+            .filter(field, Op::Eq, Value::Uuid(of))
             .order("starts_at", Dir::Asc)
             .limit(u32::try_from(max).unwrap_or(u32::MAX));
         if let Some(initial) = self.blueprint_series_initial() {

@@ -221,6 +221,7 @@ registry.help.occurrence.room_seats_policy: "Si une séance avec plus de personn
 registry.help.occurrence.provider_adds_people: "Si le tuteur d'une séance en présentiel peut y ajouter lui-même des personnes."
 registry.help.occurrence.provider_removes_people: "Si le tuteur d'une séance en présentiel peut en retirer lui-même des personnes."
 registry.help.series.extend_max_pairs: "Combien de binômes le personnel peut prolonger en une fois. Plafonné par la valeur de la plateforme."
+registry.help.series.follow_engagement: "Ce que deviennent les séries d'un tuteur quand ses dates d'engagement changent : off (rien), propose (montré à l'équipe, appliqué après confirmation) ou apply (tout de suite)."
 registry.help.booking.types: "Les types de réunion que chacun réserve pour soi, comme une réunion d'information."
 registry.help.booking.audience_roles: "Qui voit les créneaux d'une réunion : chaque public avec un rôle admis. Une étoile : seulement quand un parent réserve pour lui."
 registry.help.booking.single_types: "Les types de réunion pour une seule famille, sauf si la réunion indique un nombre de places."

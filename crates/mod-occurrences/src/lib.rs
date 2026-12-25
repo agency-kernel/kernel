@@ -10,6 +10,7 @@ pub mod board;
 pub mod booking;
 pub mod checks;
 pub mod derived;
+pub mod engagement;
 pub mod groups;
 pub mod holidays;
 pub mod join;

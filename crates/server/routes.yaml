@@ -219,6 +219,21 @@ routes:
     input:
       - { name: ids, type: list, items: ref, required: true }
       - { name: until_on, type: date, required: true, field: commitment_ends_on }
+  # k-series-follow-engagement (crates/server/src/pairs.rs): a tutor's commitment dates, and their series follow. The series,
+  # pairs and sessions it moves are each held to the caller's own rights by the kernel.
+  - method: POST
+    path: "/v1/people/{id}/engagement"
+    action: edit
+    entity: individual
+    kind: write
+    preview: true
+    probe_body: { starts_on: "2027-01-01", months: 6, agreed_end_on: null }
+    input:
+      - { name: starts_on, type: date, required: true, field: engagement_starts_on }
+      - { name: months, type: int, required: true, field: engagement_months }
+      - { name: agreed_end_on, type: date, required: true, field: engagement_custom_end_on }
+      - { name: confirm, type: bool }
+      - { name: cancelled, type: int }
   # k-meeting-booking (crates/server/src/booking.rs): the caller's own meeting, or that of the child they act for. The
   # id is a meeting's; who may book it is the module's answer (audience, site, places), so none of these asks for a
   # right on the session itself.

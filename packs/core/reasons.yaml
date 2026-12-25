@@ -238,6 +238,7 @@ reasons:
   - { code: series.before_period_start, status: 422, params: [period_start] }
   - { code: series.not_in_series, status: 409 }
   - { code: series.scope_this_only, status: 409 }
+  - { code: series.cancels_changed, status: 409, params: [count] }
   - { code: series.none_for_pair, status: 409 }
   - { code: series.too_long, status: 409, params: [max] }
   - { code: booking.already_booked, status: 409 }
