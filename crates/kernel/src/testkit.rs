@@ -481,9 +481,18 @@ impl TestDb {
 
     /// A kernel on the tutoring pack with roles and policies as tenant data.
     pub fn kernel(&self, clock: Arc<dyn Clock>) -> Kernel {
+        self.kernel_with(clock, BTreeMap::new())
+    }
+
+    /// [`TestDb::kernel`] with the addresses of tenants' own databases, by database key.
+    pub fn kernel_with(
+        &self,
+        clock: Arc<dyn Clock>,
+        databases: BTreeMap<String, String>,
+    ) -> Kernel {
         let cfg = KernelConfig {
             shared_url: self.app_url(),
-            databases: BTreeMap::new(),
+            databases,
             pool_size: 4,
             placement_ttl: Duration::from_secs(60),
         };
