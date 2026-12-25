@@ -158,6 +158,13 @@ keys:
   admin.roles: { group: access, order: 10, risk: high, help: registry.help.admin.roles, level: advanced }
   access.role_order: { group: access, order: 20, risk: high, help: registry.help.access.role_order, level: advanced }
   access.children_roles: { group: access, order: 30, risk: high, help: registry.help.access.children_roles, level: advanced }
+  assisted.roles: { group: access, order: 100, risk: high, help: registry.help.assisted.roles, level: advanced }
+  assisted.max_minutes: { group: access, order: 110, risk: high, help: registry.help.assisted.max_minutes, level: advanced }
+  assisted.answer_minutes: { group: access, order: 120, risk: medium, help: registry.help.assisted.answer_minutes, level: advanced }
+  assisted.pause_after_refusal_hours: { group: access, order: 130, risk: medium, help: registry.help.assisted.pause_after_refusal_hours, level: advanced }
+  assisted.max_unanswered: { group: access, order: 135, risk: medium, help: registry.help.assisted.max_unanswered, level: advanced }
+  assisted.adult_age: { group: access, order: 140, risk: high, help: registry.help.assisted.adult_age, level: advanced }
+  assisted.birth_dates: { group: access, order: 150, risk: high, help: registry.help.assisted.birth_dates, level: advanced }
   support.role: { group: access, order: 60, risk: high, help: registry.help.support.role, level: platform }
   support.grant_max_minutes: { group: access, order: 70, risk: high, help: registry.help.support.grant_max_minutes, level: platform }
   operators.request_hours: { group: access, order: 90, risk: high, help: registry.help.operators.request_hours, level: platform }

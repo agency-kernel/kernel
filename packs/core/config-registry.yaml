@@ -276,6 +276,73 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.access.children_roles
+  # Assisted access (docs/assisted-access.md): the roles whose holders may ask a person to let them see that person's
+  # account. The tenant names them; empty: nobody asks.
+  - key: assisted.roles
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.assisted.roles
+  # Longest look; a tenant may only shorten it.
+  - key: assisted.max_minutes
+    owner: kernel
+    type: int
+    default: 30
+    min: 1
+    max: 30
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.assisted.max_minutes
+  - key: assisted.answer_minutes
+    owner: kernel
+    type: int
+    default: 60
+    min: 5
+    max: 1440
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.assisted.answer_minutes
+  - key: assisted.pause_after_refusal_hours
+    owner: kernel
+    type: int
+    default: 24
+    min: 1
+    max: 720
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.assisted.pause_after_refusal_hours
+  # Requests taken back or not answered, by one member about one person, within the pause above.
+  - key: assisted.max_unanswered
+    owner: kernel
+    type: int
+    default: 3
+    min: 1
+    max: 10
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.assisted.max_unanswered
+  # Younger people's accounts are never opened. May be raised where the law says so, never lowered.
+  - key: assisted.adult_age
+    owner: kernel
+    type: int
+    default: 18
+    min: 18
+    max: 25
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.assisted.adult_age
+  # Where the pack keeps birth dates, as `table.date column.person column`. A person with none is taken for a minor; the
+  # first table also names people. Empty: nobody's account can be opened. Checked when the kernel is built.
+  - key: assisted.birth_dates
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [pack]
+    consumers: [kernel]
+    label: config.assisted.birth_dates
   # The role an operator reads records in under a support grant (ADR 029): pack level only, so neither a tenant nor the
   # platform can name a wider one. Checked when the kernel is built: it reads, and nothing else. Empty: no support access.
   - key: support.role

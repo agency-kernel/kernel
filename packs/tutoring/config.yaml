@@ -18,6 +18,8 @@ values:
   access.role_order: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
   # What the platform's support reads in, under a time-boxed grant (access/policies.d/support.cedar).
   support.role: support_reader
+  # Whose account may be looked at with their yes: adults only, by these birth dates (docs/assisted-access.md).
+  assisted.birth_dates: [individuals.birth_date.actor_id, learners.birth_date.person_id]
   # Who may hold guardian authority over children (a membership's `children`).
   access.children_roles: [parent]
   # A parent adds their own child, who gets a learner membership (f-guardian-child).

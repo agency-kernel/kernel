@@ -3,6 +3,7 @@
 mod access_lists;
 mod access_shapes;
 mod app_role;
+mod assisted;
 mod automations;
 mod catalogue;
 mod cedar_property;

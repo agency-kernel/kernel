@@ -322,6 +322,12 @@ reasons:
   - { code: identity.code_limit, status: 429 }
   - { code: platform.unknown_tenant, status: 404 }
   - { code: diagnostics.invalid, status: 422, params: [field] }
+  - { code: assisted.not_possible, status: 403 }
+  - { code: assisted.already_asked, status: 409 }
+  - { code: assisted.refused_recently, status: 409 }
+  - { code: assisted.asked_often, status: 409 }
+  - { code: assisted.not_yours, status: 403 }
+  - { code: assisted.not_open, status: 409 }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }
   - { code: test_api.unknown_scenario, status: 422, params: [name] }
