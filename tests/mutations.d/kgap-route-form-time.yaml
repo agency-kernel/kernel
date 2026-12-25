@@ -1,0 +1,31 @@
+# Mutation checks of a module route's time of day (k-route-form-time, G-PCW-36; rules:
+# docs/lessons.d/kgap-route-form-time.md).
+format: mutations/1
+mutations:
+  # The time typed goes out as text read as a number: 17:30 becomes NaN, and staff are back to typing 1050.
+  - id: kgap-route-form-time-sent
+    rule: kgap-route-form-time-1
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "    out[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int'"
+    replace: "    out[i.name] = i.type === 'int'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "ROUTE TIME: 17:30 IS NOT SENT AS 1050"
+  # The web form draws the minutes as a number box again.
+  - id: kgap-route-form-time-field
+    rule: kgap-route-form-time-1
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "  const type = i.widget === 'minutes' ? 'time' : i.type === 'int'"
+    replace: "  const type = i.type === 'int'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-time.spec.ts -g web'
+    fails_with: "ROUTE TIME: NOT A TIME FIELD"
+  # A widget on an input that is not an int loads: the form would send minutes the route does not read.
+  - id: kgap-route-form-time-int-only
+    rule: kgap-route-form-time-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "    for (const i of d.input ?? []) if (i.widget !== undefined && (i.widget !== MINUTES_WIDGET || i.type !== 'int')) throw"
+    replace: "    for (const i of d.input ?? []) if (false) throw"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "ROUTE TIME: A WIDGET ON TEXT"

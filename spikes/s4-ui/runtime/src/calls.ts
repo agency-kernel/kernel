@@ -1,5 +1,6 @@
 // What a form posting to a declared module route shows and sends (`route-form@1`, `@2`). Pure: the block renders it.
 import type { CallInput, DocCall } from '@s4/schema';
+import { minutesInput } from './minutes.ts';
 
 type Values = Record<string, string>;
 
@@ -10,13 +11,14 @@ export function shownInputs(decl: DocCall, layout: string[] | undefined, values:
 }
 
 /** The request body: every shown input with a value, typed as the route reads it (an int as a number, a time with
- * seconds, a list as an array). An emptied input is left out: the route keeps what is stored. */
+ * seconds, a time of day as its minutes, a list as an array). An emptied input is left out: the route keeps what is
+ * stored. A time of day that does not read as one goes as typed, and the route refuses it at the input. */
 export function bodyOf(inputs: CallInput[], values: Values): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const i of inputs) {
     const v = (values[i.name] ?? '').trim();
     if (v === '') continue;
-    out[i.name] = i.type === 'int' ? Number(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : i.type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
+    out[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int' ? Number(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : i.type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
   }
   return out;
 }

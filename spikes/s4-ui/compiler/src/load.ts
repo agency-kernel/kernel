@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
 import { parse } from 'yaml';
-import type { CallInput, ClientManifest, ReasonCode } from '@s4/schema';
+import { MINUTES_WIDGET, type CallInput, type ClientManifest, type ReasonCode } from '@s4/schema';
 import type { CedarFixture } from '@s4/runtime';
 import { decimalScale } from '@s4/runtime';
 import { patchNavigation, patchScreens } from './overlay.ts';
@@ -43,6 +43,8 @@ export function loadCalls(file = join(FIXTURES, 'core', 'calls.yaml'), routes = 
   const out: Record<string, CallDecl> = {};
   for (const [id, d] of Object.entries(decls)) {
     const r = reg.find((x) => x.method === d.method && x.path === d.path);
+    // a time of day is an int the route reads (G-PCW-36): any other widget, or one on another type, is refused here
+    for (const i of d.input ?? []) if (i.widget !== undefined && (i.widget !== MINUTES_WIDGET || i.type !== 'int')) throw new Error(`calls.yaml ${id}.${i.name}: widget ${i.widget} is for an int input only (minutes)`);
     out[id] = { method: String(d.method), path: String(d.path), input: d.input ?? [], at: d.at ?? {}, preview: r?.preview === true, ...(d.affects ? { affects: String(d.affects) } : {}), ...(d.conflicts ? { conflicts: String(d.conflicts) } : {}), action: r?.action ?? r?.command ?? null, entity: r?.entity ?? null, declared: !!r && !!(r.action ?? r.command) && !!r.entity };
   }
   return out;

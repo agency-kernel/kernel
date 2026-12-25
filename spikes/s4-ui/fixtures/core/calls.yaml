@@ -2,7 +2,8 @@
 # (contracts/v<n>/http-modules.json). `method` and `path` name the route in crates/server/routes.yaml, which gives its
 # action and entity: one source with the kernel, and a route the manifest does not declare is refused at validation
 # and never sent. `input` is the request body, declared here until the routes manifest carries it (each name is a
-# field of the handler's body; `only_if`: shown and sent only while another input has one of these values). `at`: the
+# field of the handler's body; `only_if`: shown and sent only while another input has one of these values;
+# `widget: minutes` on an int: minutes after midnight, drawn as a time of day, G-PCW-36). `at`: the
 # input a refusal is about, for the reasons that name none (the rest show above the form). `affects`: the key of the
 # answer's list of what the write makes or changes; `conflicts`: the reason code listing the clashes it would make
 # (visible ones, and a count of the others). Whether a route previews (`?dry_run=true`) is the manifest's `preview`.
@@ -131,8 +132,8 @@ matching.propose:
     - { name: beneficiary_id, type: ref, required: true }
     - { name: provider_id, type: ref }
     - { name: weekday, type: choice, required: true, options: [mon, tue, wed, thu, fri, sat, sun] }
-    - { name: start_minute, type: int, required: true }
-    - { name: end_minute, type: int, required: true }
+    - { name: start_minute, type: int, widget: minutes, required: true }
+    - { name: end_minute, type: int, widget: minutes, required: true }
     - { name: starts_on, type: date, required: true }
   at:
     proposal.site_required: site_id

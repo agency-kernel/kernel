@@ -309,13 +309,14 @@ function PlainInput({ ctx, call, input: i, source, formId, label, value, set, er
         {err}
       </div>
     );
-  const type = i.type === 'int' ? 'number' : i.type === 'text' ? 'text' : i.type === 'datetime' ? 'datetime-local' : i.type;
+  // a time of day (G-PCW-36): the browser's time input, minutes sent
+  const type = i.widget === 'minutes' ? 'time' : i.type === 'int' ? 'number' : i.type === 'text' ? 'text' : i.type === 'datetime' ? 'datetime-local' : i.type;
   return (
     <div className="ff" data-input={i.name}>
       <label htmlFor={id} className="ff-label">
         {label}
       </label>
-      <input id={id} type={type} step={i.type === 'int' ? 1 : undefined} value={value} required={i.required} aria-invalid={errors?.length ? true : undefined} aria-describedby={described} onChange={(e) => set(e.target.value)} />
+      <input id={id} type={type} step={i.widget === 'minutes' ? 60 : i.type === 'int' ? 1 : undefined} value={value} required={i.required} aria-invalid={errors?.length ? true : undefined} aria-describedby={described} onChange={(e) => set(e.target.value)} />
       {err}
     </div>
   );
