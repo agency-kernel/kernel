@@ -12,7 +12,7 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
     'occurrence.join_window_minutes': 20,
     'matching.proposals_max': null,
     'theme:ref.color.primary.600': '#7a2a10',
-    'message:message.occurrence.moved:sms:en': 'Moved: {title}',
+    'messaging.texts': { 'message.occurrence.reminder': { default: { sms: { en: 'Hi! {title} starts at {starts_at}. Reply STOP to opt out.' } } }, 'message.occurrence.moved': { for_guardian: { sms: { en: "Your child's {title} now starts at {starts_at}" } }, default: { sms: { en: 'Moved: {title}' } } } },
     'automations.paused': ['session_moved'],
   });
   await open(page, FIXTURES, at('publish'), 1280);
@@ -21,7 +21,10 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
   await expect(row('occurrence.join_window_minutes').locator('td.val')).toHaveText(['15', '20']);
   await expect(row('matching.proposals_max').locator('td.val')).toHaveText(['3', 'Inherited value (4)']);
   await expect(row('theme:ref.color.primary.600').locator('td.val')).toHaveText(['#9c3a1a', '#7a2a10']);
-  await expect(row('message:message.occurrence.moved:sms:en').locator('td.val')).toHaveText(['Standard wording', 'New wording']);
+  // one row for every text, naming the one it changes
+  await expect(row('messaging.texts').locator('td.val')).toHaveText(['2 of its own', '3 of its own']);
+  await expect(row('messaging.texts')).toContainText('Session moved · SMS · EN');
+  await expect(row('messaging.texts')).not.toContainText('Session reminder');
   await expect(row('automations.paused').locator('td.val')).toHaveText(['—', 'Session moved']);
   await row('matching.proposals_max').getByRole('button', { name: 'Leave out Proposals shown' }).click();
   await expect(page.getByRole('heading', { name: 'Not live yet · 4 changes' })).toBeVisible();
@@ -141,7 +144,7 @@ test('product build: the history comes from GET /v1/settings/versions; publishin
 
 for (const width of WIDTHS)
   test(`publish at ${width} px: no sideways scroll`, async ({ page }) => {
-    await seed(page, { 'occurrence.join_window_minutes': 20, 'message:message.occurrence.moved:sms:en': 'Moved: {title}' });
+    await seed(page, { 'occurrence.join_window_minutes': 20, 'messaging.texts': { 'message.occurrence.reminder': { default: { sms: { en: 'Hi! {title} starts at {starts_at}. Reply STOP to opt out.' } } }, 'message.occurrence.moved': { for_guardian: { sms: { en: "Your child's {title} now starts at {starts_at}" } }, default: { sms: { en: 'Moved: {title}' } } } } });
     await open(page, FIXTURES, at('publish'), width);
     // the draft's diff, not the agency's activity below it
     await expect(page.locator('.publish-main').getByRole('table')).toBeVisible();
@@ -190,11 +193,24 @@ test('the range check does not pass while settings have not loaded', async ({ pa
 
 test('the variables check does not pass while messages have not loaded', async ({ page }) => {
   await refuse(page, 'config-messages');
-  await seed(page, { 'message:message.occurrence.moved:sms:en': 'Moved: {title}' });
+  await seed(page, { 'messaging.texts': { 'message.occurrence.reminder': { default: { sms: { en: 'Hi! {title} starts at {starts_at}. Reply STOP to opt out.' } } }, 'message.occurrence.moved': { for_guardian: { sms: { en: "Your child's {title} now starts at {starts_at}" } }, default: { sms: { en: 'Moved: {title}' } } } } });
   await open(page, FIXTURES, at('publish'), 1280);
   await expect(page.locator('[data-check="variables"]')).toHaveAttribute('data-ok', 'false');
   await page.getByRole('textbox', { name: /^Reason/ }).fill('Shorter');
   await expect(page.getByRole('button', { name: 'Publish version 8' })).toBeDisabled();
+});
+
+test('a drafted text naming a variable its template lacks fails the variables check', async ({ page }) => {
+  await seed(page, { 'messaging.texts': { 'message.occurrence.moved': { default: { sms: { en: 'Moved: {nope}' } } } } });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('[data-check="variables"]')).toHaveAttribute('data-ok', 'false');
+  await expect(page.locator('[data-check="variables"]')).toContainText('A message names a variable its template does not have');
+});
+
+test('the variables check reads every drafted text: a bad one in a second template, second channel, second language fails it', async ({ page }) => {
+  await seed(page, { 'messaging.texts': { 'message.occurrence.reminder': { default: { sms: { en: 'At {starts_at}' } } }, 'message.occurrence.moved': { default: { sms: { en: 'Moved: {title}' }, email: { en: 'Moved: {title}', fr: 'Déplacé : {nope}' } } } } });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('[data-check="variables"]')).toHaveAttribute('data-ok', 'false');
 });
 
 test('a fixture that cannot load shows an error, not a page stuck loading', async ({ page }) => {

@@ -84,17 +84,18 @@ test('a tenant the list does not name is shown by id, never with an invented nam
   await expect(card(page, 'home')).toHaveText(/The agency list does not name 00000000-0000-4000-8000-00000000ffff\./);
 });
 
-test('product build: the live settings endpoint is summed up, every other card is not connected', async ({ page }) => {
+test('product build: the live settings and messages endpoints are summed up, every other card is not connected', async ({ page }) => {
   const explain = fixture('settings-explain');
   await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: explain }));
   await page.route('**/v1/platform/tenants', (r) => r.fulfill({ json: fixture('platform-tenants') }));
+  await page.route('**/v1/config/messages**', (r) => r.fulfill({ json: fixture('config-messages') }));
   await open(page, LIVE, at(), 1280);
   await expect(card(page, 'settings')).toContainText('6 of 17 settings set for your agency');
+  await expect(card(page, 'messages')).toContainText('1 of 48 texts changed for your agency');
   await expect(card(page, 'home')).toContainText('Example Tutoring North');
   await expect(card(page, 'home')).toContainText('Production · Shared database');
   for (const [id, endpoint] of [
     ['modules', '/v1/config/modules'],
-    ['messages', '/v1/config/messages'],
   ]) {
     await expect(card(page, id).locator('[data-state="not-connected"]')).toContainText(endpoint);
     await expect(card(page, id)).not.toContainText(/\d+ of \d+/);

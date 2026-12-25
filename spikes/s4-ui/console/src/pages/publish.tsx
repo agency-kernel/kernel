@@ -6,7 +6,7 @@ import { show } from '../value';
 import { FIXTURES, type Loaded } from '../source';
 import { failingSchemes, type ThemeConfig } from '../theme-model';
 import type { MessagesConfig } from './messages';
-import { MESSAGE_DRAFT } from './messages';
+import { changedTexts, draftedTexts, ownTexts, TEXTS_KEY, type OwnTexts } from './messages';
 import type { ModulesConfig } from './modules';
 import { inheritedValue, type Explain } from './settings';
 import { failed, refused, Resourced, SupportName } from './state';
@@ -50,18 +50,15 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       const now = theme?.overlay.set?.[ref] ?? pack;
       return { key, label: t('publish.row.theme'), detail: ref, now: inWords(t, now), after: value === null ? t('publish.pack_value', { value: inWords(t, pack) }) : inWords(t, value), link: agencyHash(tenant, 'theme') };
     }
-    if (key.startsWith(MESSAGE_DRAFT)) {
-      const [tpl, channel, locale] = key.slice(MESSAGE_DRAFT.length).split(':');
-      const m = messages?.templates.find((x) => x.key === tpl);
-      const live = m?.texts[channel]?.[locale];
-      return {
-        key,
-        label: `${m?.label ?? tpl} · ${channel.toUpperCase()} · ${locale.toUpperCase()}`,
-        detail: tpl,
-        now: live?.tenant ? t('publish.tenant_wording') : t('publish.pack_wording'),
-        after: value === null ? t('publish.pack_wording') : t('publish.new_wording'),
-        link: agencyHash(tenant, 'messages'),
-      };
+    const setting = explain?.items.find((x) => x.key === TEXTS_KEY);
+    if (key === TEXTS_KEY && (setting || messages)) {
+      // one setting holds every text: one row, naming each text it changes. Now is the setting's value when the
+      // settings are read, else the agency's texts the messages answer marks; after is the draft, a reset is none
+      const live = (setting ? setting.value ?? {} : ownTexts(messages!)) as OwnTexts;
+      const after = draftedTexts(draft, live);
+      const name = (tpl: string) => messages?.templates.find((x) => x.key === tpl)?.label ?? tpl;
+      const named = changedTexts(live, after).map(([tpl, , channel, locale]) => `${name(tpl)} · ${channel.toUpperCase()} · ${locale.toUpperCase()}`);
+      return { key, label: t('publish.row.messages'), detail: [...new Set(named)].join(', '), now: inWords(t, live), after: inWords(t, after), link: agencyHash(tenant, 'messages') };
     }
     if ((LIST_KEYS as readonly string[]).includes(key) && modules) {
       const now = key === 'modules.enabled' ? modules.enabled.tenant ?? modules.enabled.pack : key === 'automations.paused' ? modules.paused.tenant : modules.shadow.tenant;
@@ -90,7 +87,7 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
 type Check = { id: string; ok: boolean; text: string };
 
 /** Which check a draft key needs: a theme token, a message wording, a module list, or a setting. */
-const isSetting = (k: string) => !k.startsWith(THEME_DRAFT) && !k.startsWith(MESSAGE_DRAFT) && !(LIST_KEYS as readonly string[]).includes(k);
+const isSetting = (k: string) => !k.startsWith(THEME_DRAFT) && k !== TEXTS_KEY && !(LIST_KEYS as readonly string[]).includes(k);
 
 /**
  * The checks publish runs, computed here the same way (the server runs them again and has the last word). A check
@@ -107,7 +104,7 @@ function checks(draft: Draft, s: Sources, t: T): Check[] {
     if (keys.some(needs)) out.push({ id, ok: false, text: t('publish.check.unchecked', { check: label }) });
   };
   if (!explain) unchecked('range', t('publish.check.range'), isSetting);
-  if (!messages) unchecked('variables', t('publish.check.variables'), (k) => k.startsWith(MESSAGE_DRAFT));
+  if (!messages) unchecked('variables', t('publish.check.variables'), (k) => k === TEXTS_KEY);
   if (!theme) unchecked('contrast', t('publish.check.contrast'), (k) => k.startsWith(THEME_DRAFT));
   if (explain) {
     const bad = Object.entries(draft).filter(([k, v]) => {
@@ -117,10 +114,12 @@ function checks(draft: Draft, s: Sources, t: T): Check[] {
     out.push({ id: 'range', ok: bad.length === 0, text: bad.length ? t('publish.check.range_bad', { keys: bad.map(([k]) => explain.items.find((x) => x.key === k)?.label ?? k).join(', ') }) : t('publish.check.range') });
   }
   if (messages) {
-    const bad = Object.entries(draft).filter(([k, v]) => {
-      if (!k.startsWith(MESSAGE_DRAFT) || typeof v !== 'string') return false;
-      const m = messages.templates.find((x) => x.key === k.slice(MESSAGE_DRAFT.length).split(':')[0]);
-      return [...v.matchAll(/\{([a-z_][a-z0-9_]*)\}/gi)].some((p) => !m || !(p[1] in m.variables));
+    // each text of the drafted map uses only its template's variables
+    const own = (draft[TEXTS_KEY] ?? {}) as OwnTexts;
+    const bad = Object.entries(own).flatMap(([tpl, byVariant]) => {
+      const m = messages.templates.find((x) => x.key === tpl);
+      return Object.values(byVariant).flatMap((byChannel) => Object.values(byChannel).flatMap((byLocale) => Object.values(byLocale)))
+        .filter((v) => [...String(v).matchAll(/\{([a-z_][a-z0-9_]*)\}/gi)].some((p) => !m || !(p[1] in m.variables)));
     });
     out.push({ id: 'variables', ok: bad.length === 0, text: t(bad.length ? 'publish.check.variables_bad' : 'publish.check.variables') });
   }

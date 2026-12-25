@@ -22,7 +22,7 @@ export const RESOURCES = {
   settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },
   theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },
   modules: { path: '/v1/config/modules', live: false, fixture: 'config-modules' },
-  messages: { path: '/v1/config/messages', live: false, fixture: 'config-messages' },
+  messages: { path: '/v1/config/messages', live: true, fixture: 'config-messages' },
   versions: { path: '/v1/settings/versions', live: true, fixture: 'config-versions', adapt: versionsFrom },
   connections: { path: '/v1/settings/connections', live: true, fixture: 'settings-connections' },
   secrets: { path: '/v1/settings/secrets', live: true, fixture: 'settings-secrets' },

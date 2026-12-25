@@ -18,8 +18,9 @@ function shape(v: unknown, path = ''): Shape {
   if (typeof v === 'object') return Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, shape(x, `${path}.${k}`)]));
   return typeof v;
 }
-/** Objects keyed by data, not by field names: a version's overlay holds a value per setting key. */
-const MAPS = ['.items[].overlay'];
+/** Objects keyed by data, not by field names: a version's overlay holds a value per setting key; a message
+ *  template's variables and its variants are keyed by their names. */
+const MAPS = ['.items[].overlay', '.templates[].variables', '.templates[].variants'];
 const kinds = (x: Shape): string[] => (typeof x === 'string' ? x.split('|') : [Array.isArray(x) ? 'array' : 'object']);
 function merge(a: Shape, b: Shape): Shape {
   if (a === 'null') return b;
@@ -88,6 +89,15 @@ test('fixture settings-explain: each setting it holds is one the server has, wit
 test('fixtures settings-connections and settings-secrets have the shape of the served lists', async ({ request }) => {
   for (const [f, path] of [['settings-connections', '/v1/settings/connections'], ['settings-secrets', '/v1/settings/secrets']])
     expect(differ(shape(fixture(f)), shape(await answer(request, path))), f).toEqual([]);
+});
+
+test('fixture config-messages has the shape of /v1/config/messages', async ({ request }) => {
+  const live = (await answer(request, '/v1/config/messages')) as { templates: { variants: Record<string, unknown> }[] };
+  expect(differ(shape(fixture('config-messages')), shape(live))).toEqual([]);
+  // a variant's texts have the shape of the texts without a condition
+  const variant = live.templates.flatMap((x) => Object.values(x.variants))[0];
+  expect(variant).toBeTruthy();
+  expect(differ(shape(fixture('config-messages').templates[0].variants.for_guardian), shape(variant))).toEqual([]);
 });
 
 test('fixture config-versions has the shape of /v1/settings/versions', async ({ request }) => {
