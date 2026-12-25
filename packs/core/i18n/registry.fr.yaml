@@ -17,6 +17,7 @@ registry.help.access.children_roles: "Rôles qui donnent autorité sur les enfan
 registry.help.access.role_order: "Rôles du plus bas au plus haut. Une personne ne peut donner que des rôles inférieurs au sien."
 registry.help.support.role: "Rôle avec lequel le support de la plateforme lit les fiches, une fois l'accès accordé. Il ne fait que lire."
 registry.help.support.grant_max_minutes: "Durée la plus longue qu'un opérateur peut demander. Une demande sans réponse expire après la même durée."
+registry.help.operators.request_hours: "Durée pendant laquelle une demande d'ajout ou de retrait d'un opérateur attend un second administrateur, puis durée laissée à la personne invitée pour se connecter."
 registry.help.support.single_approval_max_minutes: "Un accès plus long demande un second opérateur. 0 : toujours."
 registry.help.admin.roles: "Rôles qui peuvent changer les réglages et les règles d'accès. Retirer un rôle ici enlève ces droits à tous ceux qui l'ont."
 registry.help.api.page_size_max: "La plus grande page qu'une liste renvoie à une requête."

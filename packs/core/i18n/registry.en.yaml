@@ -17,6 +17,7 @@ registry.help.access.children_roles: "Roles that give authority over the childre
 registry.help.access.role_order: "Roles from lowest to highest. A person can only give roles below their own."
 registry.help.support.role: "Role the platform's support reads records in, once granted access. It may only read."
 registry.help.support.grant_max_minutes: "The longest support access an operator may ask for. A request nobody approves lapses after the same time."
+registry.help.operators.request_hours: "How long a request to add or remove an operator waits for a second platform admin, and then how long the invited person has to sign in."
 registry.help.support.single_approval_max_minutes: "Longer support access needs a second operator. 0: always."
 registry.help.admin.roles: "Roles that may change settings and access rules. Removing a role here takes those rights away from everyone who holds it."
 registry.help.api.page_size_max: "The largest page a list returns to one request."

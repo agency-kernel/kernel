@@ -73,6 +73,7 @@ pub const VERSION: &str = "version";
 pub const KERNEL_TABLES: &[&str] = &[
     "accounts",
     "platform_operators",
+    "operator_requests",
     "platform_values",
     "audit_log",
     "support_grants",

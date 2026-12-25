@@ -119,7 +119,7 @@ impl Kernel {
         Ok(self.tenant_items().await?)
     }
 
-    async fn tenant_items(&self) -> Result<Vec<TenantItem>, KernelError> {
+    pub(super) async fn tenant_items(&self) -> Result<Vec<TenantItem>, KernelError> {
         let tx = PlatformTx::read(self.router.shared()).await?;
         let rows = tx.query(LIST_TENANTS, &[]).await?;
         tx.commit().await?;

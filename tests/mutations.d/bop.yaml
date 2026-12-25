@@ -42,7 +42,7 @@ mutations:
     file: crates/kernel/migrations/0049_platform_operators.sql
     search: "GRANT SELECT ON platform_operators TO kernel_app;"
     replace: "GRANT SELECT, INSERT, UPDATE ON platform_operators TO kernel_app;"
-    run: cargo test -p kernel --all-features --lib platform::tests::the_app_role_only_reads_operators
+    run: cargo test -p kernel --all-features --lib platform::tests::the_app_role_has_no_free_write_on_operators
     fails_with: "app role privileges on the operators table"
     needs: [db]
 
@@ -635,4 +635,331 @@ mutations:
     replace: "default: \"\"\n    scopes: [platform, pack]"
     run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_role_that_does_more_than_read_stops_start_up
     fails_with: "THE PLATFORM NAMED the support role"
+    needs: [db]
+
+  # Operators invited and removed (ADR 029 item 1).
+  - id: bop-operator-requests-own-request-refused
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        if asked.requested_by == by.id() {"
+    replace: "        if false {"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_operator_joins_by_an_invitation_two_admins_stand_behind
+    fails_with: "AN ADMIN CONFIRMED their own request"
+    needs: [db]
+
+  - id: bop-operator-requests-invitation-is-for-one-address
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        if verified_email.map(address).as_deref() != Some(email.as_str()) {"
+    replace: "        if false {"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_operator_joins_by_an_invitation_two_admins_stand_behind
+    fails_with: "SOMEONE NOT INVITED joined"
+    needs: [db]
+
+  - id: bop-operator-requests-list-asks-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        by.require(access::VIEW, access::OPERATORS)?;"
+    replace: "        // no policy asked"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::only_a_platform_admin_changes_the_operators
+    fails_with: "AN UNKNOWN ROLE lists the requests"
+    needs: [db]
+
+  - id: bop-operator-requests-admins-only
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/operators.cedar
+    search: "resource is Operators)\nwhen { principal.role == OperatorRole::\"platform_admin\" };"
+    replace: "resource is Operators);"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::only_a_platform_admin_changes_the_operators
+    fails_with: "NO ADMIN asks"
+    needs: [db]
+
+  - id: bop-operator-requests-remove-asks-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "reason: &str,\n    ) -> PortResult<OperatorRequest> {\n        by.require(access::REQUEST, access::OPERATORS)?;\n        let why = Why::typed(reason)?;\n        let hours = self.request_hours().await?;"
+    replace: "reason: &str,\n    ) -> PortResult<OperatorRequest> {\n        let why = Why::typed(reason)?;\n        let hours = self.request_hours().await?;"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::only_a_platform_admin_changes_the_operators
+    fails_with: "NO ADMIN removes"
+    needs: [db]
+
+  - id: bop-operator-requests-confirm-asks-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        by.require(access::COUNTERSIGN, access::OPERATORS)?;"
+    replace: "        // no policy asked"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::only_a_platform_admin_changes_the_operators
+    fails_with: "NO ADMIN confirms"
+    needs: [db]
+
+  - id: bop-operator-requests-end-asks-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        by.require(access::END, access::OPERATORS)?;"
+    replace: "        // no policy asked"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::only_a_platform_admin_changes_the_operators
+    fails_with: "NO ADMIN ends"
+    needs: [db]
+
+  - id: bop-operator-requests-admin-removal-waits
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        if role != ADMIN {"
+    replace: "        if !role.is_empty() {"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_operator_is_removed_and_two_admins_remain
+    fails_with: "AN ADMIN'S REMOVAL did not wait"
+    needs: [db]
+
+  - id: bop-operator-requests-two-admins-remain-on-asking
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        if role == ADMIN {\n            admins_remain(&tx, operator).await?;\n        }"
+    replace: "        // not counted"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_operator_is_removed_and_two_admins_remain
+    fails_with: "ONE ADMIN was left"
+    needs: [db]
+
+  - id: bop-operator-requests-removed-admins-request-is-void
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "lapses_at > now() \\\n     AND EXISTS (SELECT 1 FROM public.platform_operators o WHERE o.id = requested_by AND o.removed_at IS NULL \\\n     AND o.role = 'platform_admin') RETURNING"
+    replace: "lapses_at > now() RETURNING"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_invitation_dies_with_time_an_admin_or_a_word
+    fails_with: "A REMOVED ADMIN'S REQUEST was confirmed"
+    needs: [db]
+
+  - id: bop-operator-requests-removal-is-logged
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "    append_platform(\n        tx,\n        by,\n        \"operators.remove\",\n        &object,\n        shown(q),\n        shown(&used),\n        why,\n    )\n    .await?;"
+    replace: "    let _ = (object, by, why, q);"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_operator_is_removed_and_two_admins_remain
+    fails_with: "A REMOVAL left no row"
+    needs: [db]
+
+  - id: bop-operator-requests-join-is-logged
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        append_platform(\n            &tx,\n            &o,\n            \"operators.join\",\n            &object(id),\n            None,\n            shown(&q),\n            &why,\n        )\n        .await?;"
+    replace: "        let _ = (q, why);"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_operator_joins_by_an_invitation_two_admins_stand_behind
+    fails_with: "THE LOG MISSES a change of the operators"
+    needs: [db]
+
+  - id: bop-operator-requests-database-needs-the-invited-role
+    rule: ADR-029-1
+    file: crates/kernel/migrations/NEXT_platform_operators_requests.sql
+    search: "      AND email = NEW.email AND role = NEW.role;"
+    replace: "      AND email = NEW.email;"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::the_database_adds_and_removes_no_operator_without_a_confirmed_request
+    fails_with: "THE DATABASE TOOK another role than the invited one"
+    needs: [db]
+
+  - id: bop-operator-requests-database-needs-a-second-admin
+    rule: ADR-029-1
+    file: crates/kernel/migrations/NEXT_platform_operators_requests.sql
+    search: "  IF (TG_OP = 'INSERT' OR NEW.role = 'platform_admin')\n    AND"
+    replace: "  IF TG_OP = 'UPDATE' AND NEW.role = 'platform_admin'\n    AND"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::the_database_adds_and_removes_no_operator_without_a_confirmed_request
+    fails_with: "THE DATABASE TOOK an unconfirmed operator"
+    needs: [db]
+
+  - id: bop-operator-requests-database-admin-removal-needs-a-second
+    rule: ADR-029-1
+    file: crates/kernel/migrations/NEXT_platform_operators_requests.sql
+    search: "  IF (TG_OP = 'INSERT' OR NEW.role = 'platform_admin')\n    AND"
+    replace: "  IF TG_OP = 'INSERT'\n    AND"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::the_database_adds_and_removes_no_operator_without_a_confirmed_request
+    fails_with: "THE DATABASE REMOVED an admin on one word"
+    needs: [db]
+
+  - id: bop-operator-requests-database-refuses-own-confirmation
+    rule: ADR-029-1
+    file: crates/kernel/migrations/NEXT_platform_operators_requests.sql
+    search: "CHECK (approved_by IS NULL OR approved_by <> requested_by)"
+    replace: "CHECK (true)"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::the_database_adds_and_removes_no_operator_without_a_confirmed_request
+    fails_with: "THE DATABASE TOOK an admin's own confirmation"
+    needs: [db]
+
+  - id: bop-operator-requests-database-removal-needs-a-request
+    rule: ADR-029-1
+    file: crates/kernel/migrations/NEXT_platform_operators_requests.sql
+    search: "WHERE operator_id = NEW.id AND OLD.removed_at IS NULL"
+    replace: "WHERE operator_id IS NULL AND OLD.removed_at IS NULL"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::the_database_adds_and_removes_no_operator_without_a_confirmed_request
+    fails_with: "THE DATABASE REMOVED an operator nobody asked to remove"
+    needs: [db]
+
+  - id: bop-operator-requests-database-keeps-two-admins
+    rule: ADR-029-1
+    file: crates/kernel/migrations/NEXT_platform_operators_requests.sql
+    search: "AND o.role = 'platform_admin') < 2 THEN"
+    replace: "AND o.role = 'platform_admin') < 1 THEN"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::the_database_adds_and_removes_no_operator_without_a_confirmed_request
+    fails_with: "THE DATABASE LEFT one platform admin"
+    needs: [db]
+
+  - id: bop-operator-requests-the-one-who-confirmed-stands-behind-it
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "WHERE o.id IN (r.requested_by, r.approved_by) AND o.removed_at IS NULL AND o.role = 'platform_admin') = 2"
+    replace: "WHERE o.id = r.requested_by AND o.removed_at IS NULL AND o.role = 'platform_admin') = 1"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_invitation_dies_with_time_an_admin_or_a_word
+    fails_with: "A REMOVED CONFIRMER'S INVITATION opens"
+    needs: [db]
+
+  - id: bop-operator-requests-database-needs-the-second-admin-still
+    rule: ADR-029-1
+    file: crates/kernel/migrations/NEXT_platform_operators_requests.sql
+    search: "WHERE o.id = r.approved_by AND o.removed_at IS NULL\n"
+    replace: "WHERE o.id = r.approved_by\n"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::the_database_adds_and_removes_no_operator_without_a_confirmed_request
+    fails_with: "THE DATABASE TOOK a removed admin's confirmation"
+    needs: [db]
+
+  - id: bop-operator-requests-one-address-one-operator
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        if !tx\n            .query(TAKEN, &[&email, &issuer, &subject])"
+    replace: "        if false && !tx\n            .query(TAKEN, &[&email, &issuer, &subject])"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_invitation_dies_with_time_an_admin_or_a_word
+    fails_with: "ONE ADDRESS joined twice"
+    needs: [db]
+
+  - id: bop-operator-requests-nobody-ends-their-own-removal
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        if asked.operator == Some(by.id()) &&"
+    replace: "        if false && asked.operator == Some(by.id()) &&"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::an_operator_is_removed_and_two_admins_remain
+    fails_with: "AN ADMIN ENDED their own removal"
+    needs: [db]
+
+  - id: bop-operator-requests-time-is-read-anew
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/requests.rs
+    search: "        self.refresh_platform_values(std::time::Duration::ZERO)\n            .await?;\n"
+    replace: "        // no refresh\n"
+    run: cargo test -p kernel --all-features --lib tests::platform_operators::a_changed_request_time_holds_at_once_on_every_server
+    fails_with: "THE OLD TIME still holds"
+    needs: [db]
+
+  - id: bop-operator-requests-join-needs-a-verified-address
+    rule: ADR-029-1
+    file: crates/server/src/platform/requests.rs
+    search: "    let (who, email) = door.joining_operator(&h).await?;"
+    replace: "    let (who, _) = door.joining_operator(&h).await?;\n    let email = Some(format!(\"{}@example.test\", who.subject));"
+    run: cargo test -p server --all-features --test platform an_operator_is_invited_joins_and_is_removed_over_http
+    fails_with: "JOINED: an address the provider did not verify"
+    needs: [db]
+
+  - id: bop-operator-requests-join-attempts-limited
+    rule: ADR-029-1
+    file: crates/server/src/auth.rs
+    search: "        let (token, id) = self.take_subject(h, door).await?;"
+    replace: "        let token = crate::oidc::bearer(header(h, \"authorization\")).ok_or_else(crate::oidc::missing_token)?;\n        let id = door.verify_token(token).await?;"
+    run: cargo test -p server --all-features --test platform joining_is_limited_per_subject
+    fails_with: "JOIN ATTEMPTS NOT LIMITED"
+    needs: [db]
+
+  # Provider connections, state only (ADR 037 decision 3).
+  - id: bop-connections-ask-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/connections.rs
+    search: "        by.require(access::VIEW, access::HEALTH)?;"
+    replace: "        // no view check"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::operators_see_the_state_of_every_tenants_connections_and_no_more
+    fails_with: "the connections answered a role without the view action"
+    needs: [db]
+
+  - id: bop-connections-show-the-state-only
+    rule: ADR-037-3
+    file: crates/server/src/platform/connections.rs
+    search: "\"last_failure\": c.last_failure, \"changed_at\": c.changed_at,"
+    replace: "\"last_failure\": c.last_failure, \"changed_at\": c.changed_at, \"settings\": {},"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_state_of_the_connections
+    fails_with: "MORE THAN THE STATE of a connection"
+    needs: [db]
+
+  - id: bop-connections-one-database-down-hides-no-other
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/across.rs
+    search: "            if let Ok((_, place)) = self.router.route(TenantId(t.id)).await {"
+    replace: "            let (_, place) = self.router.route(TenantId(t.id)).await?;\n            {"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::a_tenant_whose_database_is_down_hides_no_other
+    fails_with: "ONE DATABASE DOWN hid every tenant"
+    needs: [db]
+
+  - id: bop-connections-a-silent-database-is-not-waited-for
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/across.rs
+    search: "const WAIT: Duration = Duration::from_secs(2);"
+    replace: "const WAIT: Duration = Duration::from_secs(3600);"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::a_database_that_never_answers_stalls_no_list
+    fails_with: "A SILENT DATABASE stalled the whole list"
+    needs: [db]
+
+  - id: bop-connections-a-silent-database-is-waited-for-twice
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/across.rs
+    search: "        if silent == DOWN_AFTER {"
+    replace: "        if silent > 99 {"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::a_database_that_never_answers_stalls_no_list
+    fails_with: "A DATABASE THAT IS DOWN was waited for once per tenant"
+    needs: [db]
+
+  - id: bop-connections-say-who-is-down
+    rule: ADR-029-2
+    file: crates/server/src/platform/connections.rs
+    search: "\"reachable\": h.connections.is_some(),"
+    replace: "\"reachable\": true,"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_state_of_the_connections
+    fails_with: "A DATABASE THAT IS DOWN shown as reachable"
+    needs: [db]
+
+  # The home page: counts only (ADR 029).
+  - id: bop-overview-asks-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/overview.rs
+    search: "            by.require(access::VIEW, area)?;"
+    replace: "            let _ = area; // no view check"
+    run: cargo test -p kernel --all-features --lib tests::platform_overview::the_overview_counts_what_the_lists_show
+    fails_with: "the overview answered a role without the view action"
+    needs: [db]
+
+  - id: bop-overview-says-whom-it-could-not-count
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/overview.rs
+    search: "                None => o.unreachable += 1,"
+    replace: "                None => {}"
+    run: cargo test -p kernel --all-features --lib tests::platform_overview::a_tenant_whose_database_is_down_is_said_and_hides_no_count
+    fails_with: "A TENANT LEFT OUT and nothing says so"
+    needs: [db]
+
+  - id: bop-overview-one-database-down-hides-no-count
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/overview.rs
+    search: "                None => o.unreachable += 1,\n            }"
+    replace: "                None => return Err(crate::KernelError::UnknownTenant.into()),\n            }"
+    run: cargo test -p kernel --all-features --lib tests::platform_overview::a_tenant_whose_database_is_down_is_said_and_hides_no_count
+    fails_with: "ONE DATABASE DOWN hid every number"
+    needs: [db]
+
+  - id: bop-overview-tells-the-page-too
+    rule: ADR-029-2
+    file: crates/server/src/platform/overview.rs
+    search: "\"unreachable\": n.unreachable,"
+    replace: "\"unreachable\": 0,"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_overview
+    fails_with: "A TENANT NOT COUNTED and the page is not told"
+    needs: [db]
+
+  - id: bop-overview-counts-an-ended-grant
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "FROM public.support_grants WHERE tenant_id = $1 AND ended_at IS NULL\";"
+    replace: "FROM public.support_grants WHERE tenant_id = $1\";"
+    run: cargo test -p kernel --all-features --lib tests::platform_overview::the_overview_counts_what_the_lists_show
+    fails_with: "THE COUNTS are wrong"
     needs: [db]

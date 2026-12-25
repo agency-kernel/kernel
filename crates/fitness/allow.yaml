@@ -65,6 +65,8 @@ allow:
   - { rule: H1, file: crates/kernel/src/connections/store.rs, what: provider, max: 4, reason: "the connection store: the outside service a tenant connects (ADR 037 connection provider), the same word as the matching relationship but not the pack's" }
   - { rule: H1, file: crates/kernel/src/host.rs, what: provider, max: 1, reason: "the start-up error of Kernel::with_providers: the outside service a tenant connects (ADR 037 connection provider), the same word as the matching relationship but not the pack's" }
   - { rule: H1, file: crates/server/src/settings_connections.rs, what: provider, max: 6, reason: "the connections route body and answer (ADR 037 wire field): the outside service a tenant connects (ADR 037 connection provider), the same word as the matching relationship but not the pack's" }
+  - { rule: H1, file: crates/kernel/src/platform/connections.rs, what: provider, max: 1, reason: "the operators' list of connections: the outside service a tenant connects (ADR 037 connection provider), the same word as the matching relationship but not the pack's" }
+  - { rule: H1, file: crates/server/src/platform/connections.rs, what: provider, max: 1, reason: "the operators' list of connections (ADR 037 wire field): the outside service a tenant connects (ADR 037 connection provider), the same word as the matching relationship but not the pack's" }
   - { rule: H1, file: crates/kernel/src/catalog.rs, what: draft, reason: "the ui_overlays column `draft`: a tenant's unpublished screen overlay document (ADR 030), the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/ui_overlays/mod.rs, what: draft, max: 3, reason: "the ui_overlays column `draft` (ADR 030): the unpublished overlay document, the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/server/src/api.rs, what: learners, reason: "a provider adding a person names one of their own learners: read through the caller's own access (debt H4)" }
@@ -183,7 +185,8 @@ allow:
 platform_tables:
   - { table: tenants, reason: "control plane: where each tenant lives (placement); read-only to the app role (ADR 003)" }
   - { table: accounts, reason: "one global sign-in per identity-provider subject (ADR 006, 018); where it is a member lives in each tenant's account_links, under RLS. The app role reads and inserts, never updates or deletes" }
-  - { table: platform_operators, reason: "who runs the platform (ADR 029): accounts of the operator identity project, never a member of a tenant. The app role only reads it" }
+  - { table: platform_operators, reason: "who runs the platform (ADR 029): accounts of the operator identity project, never a member of a tenant. The app role adds and removes one only through a confirmed request (the table's trigger)" }
+  - { table: operator_requests, reason: "requests to add or remove a platform operator (ADR 029 item 1): about the platform's own people, never a tenant's. The app role never deletes one" }
   - { table: platform_values, reason: "the platform's values of the declared config keys (ADR 029 item 5), one versioned document for every tenant. The app role appends and reads, never updates or deletes" }
   - { table: audit_log, reason: "the audit log (ADR 029): tenant_id is empty on the platform's own rows, so it is not a tenant table by its key; forced RLS and the exact tenant policy hold (kernel platform::tests). The app role appends and reads, never updates or deletes" }
   - { table: kernel_migrations, reason: "migration record of the migrate role (ADR 027): written by the owner, read-only to the app role for /readyz" }

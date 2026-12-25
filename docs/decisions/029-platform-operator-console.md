@@ -27,6 +27,13 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
    two audiences must differ (a startup check refuses equal values). Operator routes live under `/v1/platform/*`,
    declared in `routes.yaml` like every route, with their own Cedar policy set (operator roles are platform data,
    not tenant roles). A person who is both an operator and a tenant member holds two separate sessions.
+   - **As built (22 Dec 2026), who becomes an operator.** One platform admin asks and a second one confirms: always for
+     an invitation, and for the removal of a platform admin; any other removal takes effect at once, since it only takes
+     away. An invited person joins with an operator token and the provider-verified address that was invited, once,
+     within `operators.request_hours`. At least two platform admins remain. An admin cannot end a request to remove them. The app role may write the table now, held by
+     a trigger that asks for the same confirmed request, so code that forgets a rule cannot add an operator. It is no
+     defence against someone who runs their own SQL as the app role: they could write both names of a request. Nothing
+     is emailed yet: the admin hands over the link.
 2. **Config and metadata, never records.** An operator reads and changes tenant metadata (name, status, placement,
    pack and version, domains) and tenant config (values, overlay, versions). An operator never reads tenant records.
    **There is no RLS bypass**: no role with `BYPASSRLS`, no `SET row_security = off`, no query outside the tenant-bound
@@ -68,6 +75,8 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      The audit row (the path, never the filters) is committed before the read. The tenant's admins list and end grants at
      `/v1/support-grants`; nobody is notified yet. They see the work address of the
      operator who asked and of the one who approved, so they know who reads.
+     Accepted limit: nothing counts one operator's short grants on a tenant, so a second one can follow the first without
+     a second operator. Each has its reason and its rows in the log, and the tenant's admins see and end it.
 4. **One audit table.** Every operator action and every tenant-admin config change lands in one append-only audit
    table: who (operator or tenant principal), which tenant (`tenant_id`, NULL for a platform-only change), what (key
    or object, from and to), when, and a reason (required, non-empty). Reads under a support grant are audited too:
@@ -100,6 +109,14 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      kind, not even the first one: their value is the host's, whatever the version. A key that becomes one of them later
      leaves the next version; older versions keep what they held. For the other keys, a host value changed after the
      first version has no effect.
+   - **Provider connections (24 Dec 2026, ADR 037 decision 3).** `GET /v1/platform/connections` lists every tenant with
+     each connection's kind, provider, state, last coded failure and time of change, for the three operator roles. No
+     setting, secret, author, message or recipient. A tenant whose database does not answer is listed as not reachable,
+     after 2 s; a database silent twice in a row is not asked again for its other tenants.
+   - **Overview (25 Dec 2026).** `GET /v1/platform/overview` answers counts only: tenants active and suspended, support
+     grants live and waiting, operator requests waiting for a second admin. Each number needs the view action of its own
+     area, all of them or no answer. It names no tenant and no person. A tenant whose database does not answer still
+     counts as a tenant, and `unreachable` says how many the support numbers leave out.
 6. **Tenant config versions.** Each tenant has at most one draft of its config overlay. Publishing a draft writes one
    new version in one transaction, with a reason, after the publish checks (range, ceiling, theme contrast, template
    variables) and the existing optimistic version check of the tenant overlay: a stale draft is refused, never

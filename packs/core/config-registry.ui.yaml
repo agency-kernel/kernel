@@ -141,6 +141,7 @@ keys:
   access.children_roles: { group: access, order: 30, risk: high, help: registry.help.access.children_roles }
   support.role: { group: access, order: 60, risk: high, help: registry.help.support.role }
   support.grant_max_minutes: { group: access, order: 70, risk: high, help: registry.help.support.grant_max_minutes }
+  operators.request_hours: { group: access, order: 90, risk: high, help: registry.help.operators.request_hours }
   support.single_approval_max_minutes: { group: access, order: 80, risk: high, help: registry.help.support.single_approval_max_minutes }
   test_api.roles: { group: access, order: 40, risk: high, help: registry.help.test_api.roles }
   ai.features: { group: ai, order: 10, risk: high, help: registry.help.ai.features }

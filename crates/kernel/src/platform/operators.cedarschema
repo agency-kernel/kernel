@@ -14,10 +14,12 @@ entity Tenants;
 entity Values;
 // Support grants: time-boxed, read-only looks into one tenant.
 entity Grants;
+// Every tenant's provider connections: their state, never their settings.
+entity Health;
 
 action "view" appliesTo {
   principal: [Operator],
-  resource: [Operators, Audit, Tenants, Values, Grants],
+  resource: [Operators, Audit, Tenants, Values, Grants, Health],
 };
 // Changes a platform value, for every tenant.
 action "edit" appliesTo {
@@ -34,20 +36,25 @@ action "set_status" appliesTo {
   principal: [Operator],
   resource: [Tenants],
 };
-// Asks for a grant, countersigns another operator's, ends one, reads a tenant's records under one's own.
+// Asks for a grant or for a change of the operators, countersigns another operator's request, ends one, reads a tenant's records under one's own.
 action "request" appliesTo {
   principal: [Operator],
-  resource: [Grants],
+  resource: [Grants, Operators],
 };
 action "countersign" appliesTo {
   principal: [Operator],
-  resource: [Grants],
+  resource: [Grants, Operators],
 };
 action "end" appliesTo {
   principal: [Operator],
-  resource: [Grants],
+  resource: [Grants, Operators],
 };
 action "read" appliesTo {
   principal: [Operator],
   resource: [Grants],
+};
+// Becomes an operator by an invitation. No role holds it: whoever joins has none yet, and the invitation decides.
+action "join" appliesTo {
+  principal: [Operator],
+  resource: [Operators],
 };

@@ -6,6 +6,9 @@
 //! request) and applies the platform's edge limits, before the handler. A handler takes the [`Operator`] the guard
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
 mod audit;
+mod connections;
+mod overview;
+mod requests;
 mod support;
 mod tenants;
 mod values;
@@ -59,12 +62,26 @@ impl SignIn {
     }
 }
 
-/// The platform routes, each behind [`guard`], and the tenant admin's `/v1/audit` and `/v1/support-grants`.
+/// The platform routes, each behind [`guard`] but the invited person's `join`, and the tenant admin's `/v1/audit` and `/v1/support-grants`.
 pub fn routes(state: Shared) -> Router<Shared> {
     Router::new()
         .route("/v1/platform/me", get(me))
         .route("/v1/platform/operators", get(operators))
+        .route(
+            "/v1/platform/operator-requests",
+            get(requests::list).post(requests::request),
+        )
+        .route(
+            "/v1/platform/operator-requests/{id}/countersign",
+            post(requests::countersign),
+        )
+        .route(
+            "/v1/platform/operator-requests/{id}/end",
+            post(requests::end),
+        )
         .route("/v1/platform/audit", get(audit::of_platform))
+        .route("/v1/platform/connections", get(connections::list))
+        .route("/v1/platform/overview", get(overview::read))
         .route(
             "/v1/platform/values",
             get(values::list).patch(values::change),
@@ -93,6 +110,11 @@ pub fn routes(state: Shared) -> Router<Shared> {
             get(support::record),
         )
         .route_layer(axum::middleware::from_fn_with_state(state, guard))
+        // Outside the guard: whoever joins is no operator yet. It verifies the operator token itself.
+        .route(
+            "/v1/platform/operator-requests/{id}/join",
+            post(requests::join),
+        )
         // The tenant's own side of the log: a tenant route, outside the guard.
         .route("/v1/audit", get(audit::of_tenant))
         .route("/v1/support-grants", get(support::of_tenant))
