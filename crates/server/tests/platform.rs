@@ -227,7 +227,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Audit": ["view"], "Grants": ["countersign", "end", "read", "request", "view"], "Operators": ["countersign", "end", "request", "view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
+            &json!({ "Audit": ["view"], "Grants": ["countersign", "end", "read", "request", "view"], "Health": ["view"], "Operators": ["countersign", "end", "request", "view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -566,6 +566,56 @@ async fn an_operator_adds_a_tenant() {
         let (st, b) = w.send(&s, "POST", path, Some(&op), bad).await;
         assert_eq!((st, &b["code"]), (422, &json!("field.missing")), "{field}");
     }
+    w.db.drop_db().await;
+}
+
+/// The state of every tenant's provider connections: exactly these fields, whatever the row holds.
+#[tokio::test]
+async fn an_operator_reads_the_state_of_the_connections() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    w.db.exec(&format!(
+        "INSERT INTO tenant_connections (tenant_id, id, kind, provider, state, settings, version, proven, last_failure, changed_by)
+         VALUES ('{}', gen_random_uuid(), 'email', 'smtp', 'failing', '{{\"host\": \"mail.example.test\"}}', 7, true,          'connection.refused', gen_random_uuid())",
+        w.tenant.0
+    ))
+    .await;
+    let away = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO tenants (id, name, environment, placement, database_key) VALUES ('{away}', 'away', 'test', 'own_database', 'away')"
+    ))
+    .await;
+    let path = "/v1/platform/connections";
+    let op = token("op-1", json!([OPERATORS]));
+    let (st, b) = w.call(&s, "GET", path, Some(&op)).await;
+    assert_eq!(st, 200, "{b}");
+    let l = b["items"].as_array().unwrap();
+    let mut t = l
+        .iter()
+        .find(|t| t["id"] == json!(w.tenant.0))
+        .expect("the tenant")
+        .clone();
+    let c = &mut t["connections"][0];
+    assert!(c["changed_at"].is_string());
+    c["changed_at"] = J::Null;
+    let want = json!({
+        "id": w.tenant.0, "name": t["name"], "environment": t["environment"], "suspended_at": null, "reachable": true,
+        "connections": [{
+            "kind": "email", "provider": "smtp", "state": "failing", "last_failure": "connection.refused",
+            "changed_at": null,
+        }],
+    });
+    assert_eq!(t, want, "MORE THAN THE STATE of a connection");
+    let down = l.iter().find(|t| t["id"] == json!(away));
+    let want = json!({
+        "id": away, "name": "away", "environment": "test", "suspended_at": null, "reachable": false,
+        "connections": [],
+    });
+    assert_eq!(
+        down,
+        Some(&want),
+        "A DATABASE THAT IS DOWN shown as reachable"
+    );
     w.db.drop_db().await;
 }
 

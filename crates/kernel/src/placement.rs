@@ -51,7 +51,7 @@ impl Place {
             _ => "public".into(),
         }
     }
-    fn pool_key(&self) -> &str {
+    pub(crate) fn pool_key(&self) -> &str {
         match &self.location {
             Location::Database { key, .. } => key,
             _ => SHARED,

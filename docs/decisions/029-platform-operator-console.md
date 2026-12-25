@@ -75,6 +75,8 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      The audit row (the path, never the filters) is committed before the read. The tenant's admins list and end grants at
      `/v1/support-grants`; nobody is notified yet. They see the work address of the
      operator who asked and of the one who approved, so they know who reads.
+     Accepted limit: nothing counts one operator's short grants on a tenant, so a second one can follow the first without
+     a second operator. Each has its reason and its rows in the log, and the tenant's admins see and end it.
 4. **One audit table.** Every operator action and every tenant-admin config change lands in one append-only audit
    table: who (operator or tenant principal), which tenant (`tenant_id`, NULL for a platform-only change), what (key
    or object, from and to), when, and a reason (required, non-empty; typed, or generated for a low- and medium-risk
@@ -108,6 +110,10 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      kind, not even the first one: their value is the host's, whatever the version. A key that becomes one of them later
      leaves the next version; older versions keep what they held. For the other keys, a host value changed after the
      first version has no effect.
+   - **Provider connections (24 Dec 2026, ADR 037 decision 3).** `GET /v1/platform/connections` lists every tenant with
+     each connection's kind, provider, state, last coded failure and time of change, for the three operator roles. No
+     setting, secret, author, message or recipient. A tenant whose database does not answer is listed as not reachable,
+     after 2 s; a database silent twice in a row is not asked again for its other tenants.
 6. **Tenant config versions.** Each tenant has at most one draft of its config overlay. Publishing a draft writes one
    new version in one transaction, with a reason (typed, or generated when every change is low or medium risk:
    amendment of 23 Dec below), after the publish checks (range, ceiling, theme contrast, template

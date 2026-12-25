@@ -862,3 +862,58 @@ mutations:
     run: cargo test -p server --all-features --test platform joining_is_limited_per_subject
     fails_with: "JOIN ATTEMPTS NOT LIMITED"
     needs: [db]
+
+  # Provider connections, state only (ADR 037 decision 3).
+  - id: bop-connections-ask-the-policies
+    rule: ADR-029-1
+    file: crates/kernel/src/platform/connections.rs
+    search: "        by.require(access::VIEW, access::HEALTH)?;"
+    replace: "        // no view check"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::operators_see_the_state_of_every_tenants_connections_and_no_more
+    fails_with: "the connections answered a role without the view action"
+    needs: [db]
+
+  - id: bop-connections-show-the-state-only
+    rule: ADR-037-3
+    file: crates/server/src/platform/connections.rs
+    search: "\"last_failure\": c.last_failure, \"changed_at\": c.changed_at,"
+    replace: "\"last_failure\": c.last_failure, \"changed_at\": c.changed_at, \"settings\": {},"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_state_of_the_connections
+    fails_with: "MORE THAN THE STATE of a connection"
+    needs: [db]
+
+  - id: bop-connections-one-database-down-hides-no-other
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/across.rs
+    search: "            if let Ok((_, place)) = self.router.route(TenantId(t.id)).await {"
+    replace: "            let (_, place) = self.router.route(TenantId(t.id)).await?;\n            {"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::a_tenant_whose_database_is_down_hides_no_other
+    fails_with: "ONE DATABASE DOWN hid every tenant"
+    needs: [db]
+
+  - id: bop-connections-a-silent-database-is-not-waited-for
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/across.rs
+    search: "const WAIT: Duration = Duration::from_secs(2);"
+    replace: "const WAIT: Duration = Duration::from_secs(3600);"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::a_database_that_never_answers_stalls_no_list
+    fails_with: "A SILENT DATABASE stalled the whole list"
+    needs: [db]
+
+  - id: bop-connections-a-silent-database-is-waited-for-twice
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/across.rs
+    search: "        if silent == DOWN_AFTER {"
+    replace: "        if silent > 99 {"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::a_database_that_never_answers_stalls_no_list
+    fails_with: "A DATABASE THAT IS DOWN was waited for once per tenant"
+    needs: [db]
+
+  - id: bop-connections-say-who-is-down
+    rule: ADR-029-2
+    file: crates/server/src/platform/connections.rs
+    search: "\"reachable\": h.connections.is_some(),"
+    replace: "\"reachable\": true,"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_state_of_the_connections
+    fails_with: "A DATABASE THAT IS DOWN shown as reachable"
+    needs: [db]

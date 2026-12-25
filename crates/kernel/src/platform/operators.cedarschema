@@ -14,10 +14,12 @@ entity Tenants;
 entity Values;
 // Support grants: time-boxed, read-only looks into one tenant.
 entity Grants;
+// Every tenant's provider connections: their state, never their settings.
+entity Health;
 
 action "view" appliesTo {
   principal: [Operator],
-  resource: [Operators, Audit, Tenants, Values, Grants],
+  resource: [Operators, Audit, Tenants, Values, Grants, Health],
 };
 // Changes a platform value, for every tenant.
 action "edit" appliesTo {
