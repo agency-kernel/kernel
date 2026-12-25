@@ -40,7 +40,10 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | read-model lookup (`read_model.lookups`) | as its `field`'s type above, plus `is_empty`, `is_not_empty` (it reads null where the reader sees no target); the display, and a timestamp field (RFC 3339 text), as text: `eq`, `in`, `not_in` (G-PCC-PW1: a unit by its site profile's city, its rooms by `range`) |
 
 - `range`: `from` inclusive, `to` exclusive, either may be absent. Dates `YYYY-MM-DD`, timestamps RFC 3339.
-- `relative`: `span` is `today`, `this_week`, `this_month`, `last_days` or `next_days` (the last two with `n` ≥ 1).
+- `relative`: `span` is `today`, `this_week`, `this_month`, `last_3_months` (the three calendar months ending with this
+  one), `this_year`, `last_days` or `next_days` (the last two with `n` ≥ 1). A calendar span (all but the last two)
+  takes an optional `back`, 0 to `records.filter_max_back` (12 by default): the same span that many periods earlier (`this_month` with `back: 1` is last
+  month), what a dashboard compares the current period with. Bounds are local days in the tenant's zone.
   Bounds are local midnights in the tenant's zone (`tenant.time_zone`), so a week across a daylight-saving change is
   167 or 169 hours. Weeks start on `tenant.week_starts_on`. `last_days n` is the n days ending today (today
   included), `next_days n` the n days starting today.

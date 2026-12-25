@@ -169,6 +169,19 @@ fn the_contract_refuses_what_it_does_not_declare() {
             json!({"field": "created_at", "op": "relative", "span": "today", "n": 3}),
             "filter.malformed",
         ),
+        // f-stats-period: `back` moves a calendar span by whole periods, 0 to 12; a day count takes none.
+        (
+            json!({"field": "created_at", "op": "relative", "span": "this_month", "back": 13}),
+            "filter.bad_value",
+        ),
+        (
+            json!({"field": "created_at", "op": "relative", "span": "this_year", "back": -1}),
+            "filter.bad_value",
+        ),
+        (
+            json!({"field": "created_at", "op": "relative", "span": "last_days", "n": 7, "back": 1}),
+            "filter.malformed",
+        ),
         (
             json!({"field": "level", "op": "eq", "value": "high", "extra": 1}),
             "filter.malformed",
@@ -194,6 +207,7 @@ fn the_contract_refuses_what_it_does_not_declare() {
         {"field": "birth_date", "op": "range", "from": "2010-01-01"},
         {"field": "created_at", "op": "relative", "span": "last_days", "n": 30},
         {"field": "last_name", "op": "contains", "value": "dup"},
+        {"field": "created_at", "op": "relative", "span": "last_3_months", "back": 12},
         {"field": "status", "op": "not_in", "values": ["archived"]},
     ]});
     assert!(check(&t, ok).is_ok());
@@ -557,6 +571,69 @@ fn relative_periods_follow_the_tenant_zone_across_dst() {
         period_days(Period::NextDays(u32::MAX), today, Weekday::Mon).is_none(),
         "overflow is refused"
     );
+}
+
+/// f-stats-period: the year, the three calendar months ending this one, and a calendar span moved back by whole
+/// periods (what a dashboard compares the current period with), in local days; `back` survives a round trip.
+#[test]
+fn calendar_spans_and_the_periods_before_them() {
+    let d = |y, m, dd| NaiveDate::from_ymd_opt(y, m, dd).unwrap();
+    let span = |p| period_days(p, d(2026, 3, 31), Weekday::Mon).unwrap();
+    use filter::CalendarSpan as C;
+    assert_eq!(
+        span(Period::ThisYear),
+        (d(2026, 1, 1), d(2027, 1, 1)),
+        "PERIODS: THIS YEAR"
+    );
+    assert_eq!(
+        span(Period::Last3Months),
+        (d(2026, 1, 1), d(2026, 4, 1)),
+        "PERIODS: LAST 3 MONTHS"
+    );
+    // A month back from March is February, whatever its length; three months back from Jan-Mar is Oct-Dec.
+    assert_eq!(
+        span(Period::Earlier(C::Month, 1)),
+        (d(2026, 2, 1), d(2026, 3, 1)),
+        "PERIODS: MONTH BACK"
+    );
+    assert_eq!(
+        span(Period::Earlier(C::ThreeMonths, 1)),
+        (d(2025, 10, 1), d(2026, 1, 1)),
+        "PERIODS: 3 MONTHS BACK"
+    );
+    assert_eq!(
+        span(Period::Earlier(C::Year, 2)),
+        (d(2024, 1, 1), d(2025, 1, 1)),
+        "PERIODS: YEAR BACK"
+    );
+    // Tuesday 31 Mar 2026: this week is Mon 30 Mar; the week before starts Mon 23 Mar.
+    assert_eq!(
+        span(Period::Earlier(C::Week, 1)),
+        (d(2026, 3, 23), d(2026, 3, 30)),
+        "PERIODS: WEEK BACK"
+    );
+    assert_eq!(
+        span(Period::Earlier(C::Day, 1)),
+        (d(2026, 3, 30), d(2026, 3, 31)),
+        "PERIODS: DAY BACK"
+    );
+    // In the tenant's zone: late on 31 Dec UTC it is already the new year in Tokyo.
+    let (a, z) = bounds(
+        "Asia/Tokyo",
+        "2026-12-31T20:00:00Z",
+        Period::Earlier(C::Year, 1),
+    );
+    assert_eq!(
+        (a, z),
+        (utc("2025-12-31T15:00:00Z"), utc("2026-12-31T15:00:00Z")),
+        "PERIODS: ZONE"
+    );
+    // `back` is written back as sent, and 0 is the current span.
+    let j = json!({"field": "created_at", "op": "relative", "span": "this_week", "back": 3});
+    assert_eq!(filter::to_json(&filter::parse(&j).unwrap()), j);
+    let now = json!({"field": "created_at", "op": "relative", "span": "this_week", "back": 0});
+    let plain = json!({"field": "created_at", "op": "relative", "span": "this_week"});
+    assert_eq!(filter::to_json(&filter::parse(&now).unwrap()), plain);
 }
 
 /// A stored filter read against a changed contract keeps what still applies and says what it dropped.

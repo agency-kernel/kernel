@@ -2065,6 +2065,22 @@ async fn series_rule_sets_split_without_duplicates_and_carry_the_roster() {
     let period = w.school_year(&[]).await;
     let (tutor, _) = w.tutor().await;
     let (parent, child, _) = w.family().await;
+    // Nobody is on a session as something it has no word for.
+    let (st, j) = w
+        .create_series(json!({
+            "provider_id": tutor, "beneficiary_id": child, "period_id": period,
+            "starts_at": "2026-11-02T16:00:00Z", "rrule": "FREQ=WEEKLY;BYDAY=MO", "until_on": "2026-11-30",
+            "roster": [{ "party_id": parent, "role": "coach" }],
+        }))
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("field.not_an_option")
+        ),
+        "a role without words is written: {j}"
+    );
     let (st, j) = w
         .create_series(json!({
             "provider_id": tutor, "beneficiary_id": child, "period_id": period,

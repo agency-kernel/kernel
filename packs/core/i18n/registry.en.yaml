@@ -149,6 +149,7 @@ registry.help.records.export_max_rows: "The most rows one CSV export writes. A l
 registry.help.records.filter_max_depth: "The most nested AND / OR groups in one list filter."
 registry.help.records.filter_max_terms: "The most conditions in one list filter."
 registry.help.records.filter_max_value_length: "The longest text value in one filter condition."
+registry.help.records.filter_max_back: "The most periods (weeks, months, years) a relative filter condition may go back, as a dashboard comparing with an earlier period does."
 registry.help.records.filter_max_values: "The most values one filter condition may list."
 registry.help.records.membership_children_max: "The most children one membership may list."
 registry.help.report.digest_read_max: "The most report sections the daily staff report reads per list."

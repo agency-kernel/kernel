@@ -429,6 +429,7 @@ reason.config.target_not_allowed: "Le réglage {key} ne peut pas varier selon {d
 # Filtres riches et vues enregistrées (docs/filters.md).
 config.records.filter_max_depth: "Nombre maximal de groupes ET / OU imbriqués dans un filtre de liste"
 config.records.filter_max_terms: "Nombre maximal de conditions dans un filtre de liste"
+config.records.filter_max_back: "Nombre maximal de périodes en arrière d'un filtre"
 config.records.filter_max_values: "Nombre maximal de valeurs qu'une condition de filtre liste"
 config.records.filter_max_value_length: "Plus longue valeur texte dans une condition de filtre"
 config.screens.label_max_length: "Plus long texte qu'un client donne à un libellé d'écran"

@@ -1,0 +1,27 @@
+# f-stats-period part A (docs/lessons.d/kgap-period-spans.md): calendar spans and `back` on `relative` filter terms.
+format: mutations/1
+mutations:
+  # `back` above `records.filter_max_back` is taken: a filter reaches further back than the platform allows.
+  - id: kgap-period-back-max
+    rule: kgap-period-spans
+    file: crates/kernel/src/filter.rs
+    search: "        && u32::from(back) > lim.back\n"
+    replace: "        && u32::from(back) > u32::MAX\n"
+    run: cargo test -p kernel --lib tests::filters::the_contract_refuses_what_it_does_not_declare
+    fails_with: "\"back\":13"
+  # `back` on a day count is taken (and dropped): the counted span is not the one asked for.
+  - id: kgap-period-back-calendar-only
+    rule: kgap-period-spans
+    file: crates/kernel/src/filter.rs
+    search: "            | Period::Earlier(..)\n            | Period::Calendar(_) => {\n                return None;\n            }"
+    replace: "            | Period::Earlier(..) => Self::Day,\n            Period::Calendar(_) => return None,"
+    run: cargo test -p kernel --lib tests::filters::the_contract_refuses_what_it_does_not_declare
+    fails_with: "\"back\":1"
+  # Three months back moves one month only: the comparison is against an overlapping span.
+  - id: kgap-period-three-months-back
+    rule: kgap-period-spans
+    file: crates/kernel/src/filter.rs
+    search: "                CalendarSpan::ThreeMonths => (months(from, 3 * b)?, months(to, 3 * b)?),"
+    replace: "                CalendarSpan::ThreeMonths => (months(from, b)?, months(to, b)?),"
+    run: cargo test -p kernel --lib tests::filters::calendar_spans_and_the_periods_before_them
+    fails_with: "PERIODS: 3 MONTHS BACK"

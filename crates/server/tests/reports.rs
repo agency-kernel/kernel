@@ -730,7 +730,7 @@ async fn sections_per_participant_with_score_rows() {
         .await
         .unwrap();
     w.part(occ, w.site_a, "referent", "provider").await;
-    w.part(occ, w.site_a, "parent", "guardian").await;
+    w.part(occ, w.site_a, "parent", "observer").await;
     assert_eq!(w.open(rep, "coord_a").await.0, StatusCode::OK);
     let now = w.sections(rep, "coord_a").await;
     assert_eq!(
