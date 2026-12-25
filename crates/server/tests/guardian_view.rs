@@ -11,8 +11,8 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
-use serde_json::Value as J;
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
+use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, app};
 use tower::ServiceExt;
 
@@ -22,6 +22,10 @@ struct W {
     /// The parent's child's record, and another learner's of the same site.
     ci: Uuid,
     oi: Uuid,
+    /// The child's own user id (the record `ci`'s actor).
+    child: Uuid,
+    tenant: TenantId,
+    site: Uuid,
     _db: TestDb,
 }
 
@@ -121,6 +125,9 @@ async fn world(remote: bool) -> Option<W> {
         tok,
         ci,
         oi,
+        child,
+        tenant,
+        site,
         _db: db,
     })
 }
@@ -197,5 +204,192 @@ async fn a_guardian_who_reads_records_in_full_reads_only_their_childs_contacts()
         w.addresses().await,
         vec![J::from("1 rue Neuve"), J::Null],
         "another learner's contacts stay hidden from a remote coordinator who is a parent"
+    );
+}
+
+impl W {
+    async fn post(&self, path: &str, body: J) -> (StatusCode, J) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let b = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice::<J>(&b).unwrap_or(J::Null))
+    }
+}
+
+/// A parent creates the record of a child of theirs and writes its `guardian_view` fields, as they read them; a
+/// staff-only internal field is refused, and so is a record whose person is not their child.
+#[tokio::test]
+async fn a_parent_writes_their_childs_guardian_fields_and_nothing_staff_only() {
+    let Some(w) = world(false).await else { return };
+    let (t, site) = (w.tenant.0, w.site);
+    let (kid, stranger) = (Uuid::new_v4(), Uuid::new_v4());
+    w._db
+        .exec(&format!(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role) VALUES \
+             ('{t}', '{}', '{kid}', '{site}', 'learner'), ('{t}', '{}', '{stranger}', '{site}', 'learner');
+             UPDATE memberships SET children = children || '[\"{kid}\"]'::jsonb \
+             WHERE tenant_id = '{t}' AND role = 'parent'",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ))
+        .await;
+    let rec = |actor: Uuid, extra: J| {
+        let mut r = json!({
+            "site_id": site, "first_name": "Noa", "last_name": "Martin", "kind": "learner", "actor_id": actor,
+            "birth_date": "2016-05-04", "address_line": "1 rue Neuve", "city": "Lyon"
+        });
+        r.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        r
+    };
+    let (st, j) = w
+        .post("/v1/records/individual", rec(kid, json!({ "notes": "x" })))
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("field.hidden")),
+        "a parent never writes a staff-only field: {j}"
+    );
+    // Nor one a record rule reads (the exit reason's comment, k-person-rules): naming it still counts.
+    let (st, j) = w
+        .post(
+            "/v1/records/individual",
+            rec(kid, json!({ "exit_reason": "moved" })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("field.hidden")),
+        "a parent never names a field a person rule reads: {j}"
+    );
+    // A person who is not their child is not theirs to add: refused by the policy and, since a create writes every
+    // field, by the kernel binding guardian fields to the caller's own children.
+    let plain = json!({
+        "site_id": site, "first_name": "Ana", "last_name": "Roy", "kind": "learner", "actor_id": stranger
+    });
+    let (st, j) = w.post("/v1/records/individual", plain).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "nobody else's record: {j}");
+    let (st, j) = w.post("/v1/records/individual", rec(kid, json!({}))).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "a parent writes their child's guardian fields: {j}"
+    );
+    assert_eq!(
+        (j["birth_date"].as_str(), j["city"].as_str()),
+        (Some("2016-05-04"), Some("Lyon")),
+        "the answer shows them as a read does: {j}"
+    );
+}
+
+/// A parent never reopens their child's access by adding a record (k-access-end): staff suspend the child's learner
+/// record, and the parent's create of another learner record for that child is refused `identity.kind_held`, as is a
+/// create for a child who already has one; and no create by a parent starts suspended or archived.
+#[tokio::test]
+async fn a_parent_adds_no_second_record_of_a_kind_and_none_closed() {
+    let Some(w) = world(false).await else { return };
+    let child = w.child;
+    let rec = |status: &str| {
+        json!({
+            "site_id": w.site, "first_name": "Lea", "last_name": "Martin", "kind": "learner",
+            "actor_id": child, "status": status
+        })
+    };
+    let (st, j) = w.post("/v1/records/individual", rec("active")).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("identity.kind_held")),
+        "a second learner record for a child who has one: {j}"
+    );
+    w._db
+        .exec(&format!(
+            "UPDATE individuals SET status = 'suspended' WHERE id = '{}'",
+            w.ci
+        ))
+        .await;
+    let (st, j) = w.post("/v1/records/individual", rec("active")).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("identity.kind_held")),
+        "a parent reopens nothing staff closed: {j}"
+    );
+    let n = w
+        ._db
+        .scalar(&format!(
+            "SELECT count(*) FROM individuals WHERE actor_id = '{child}'"
+        ))
+        .await;
+    assert_eq!(n, 1, "nothing kept");
+    // A new child of theirs, created closed: not theirs to decide.
+    let (t, site, kid) = (w.tenant.0, w.site, Uuid::new_v4());
+    w._db
+        .exec(&format!(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role) VALUES \
+             ('{t}', '{}', '{kid}', '{site}', 'learner');
+             UPDATE memberships SET children = children || '[\"{kid}\"]'::jsonb \
+             WHERE tenant_id = '{t}' AND role = 'parent'",
+            Uuid::now_v7()
+        ))
+        .await;
+    for status in ["suspended", "archived"] {
+        let mut r = rec(status);
+        r["actor_id"] = json!(kid);
+        let (st, j) = w.post("/v1/records/individual", r).await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "a parent creates a {status} record: {j}"
+        );
+    }
+}
+
+/// A parent adds their child's record on the pack's own list of who creates a pupil (`people.create_pupil_roles`),
+/// and is refused once the agency's list leaves the parent out (k-create-roles): the list is the agency's.
+#[tokio::test]
+async fn a_parent_adds_a_child_only_while_the_agency_lists_parents() {
+    let Some(w) = world(false).await else { return };
+    let (t, site) = (w.tenant.0, w.site);
+    let (kid, sib, admin) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w._db
+        .bootstrap_member(w.tenant, ActorId(admin), site, "coordinator", &[site])
+        .await;
+    w._db
+        .exec(&format!(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role) VALUES \
+             ('{t}', '{}', '{kid}', '{site}', 'learner'), ('{t}', '{}', '{sib}', '{site}', 'learner');
+             UPDATE memberships SET children = children || '[\"{kid}\", \"{sib}\"]'::jsonb \
+             WHERE tenant_id = '{t}' AND role = 'parent'",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ))
+        .await;
+    let rec = |actor: Uuid| {
+        json!({
+            "site_id": site, "first_name": "Noa", "last_name": "Martin", "kind": "learner", "actor_id": actor
+        })
+    };
+    let (st, j) = w.post("/v1/records/individual", rec(kid)).await;
+    assert_eq!(st, StatusCode::CREATED, "the pack lists parents: {j}");
+    w.s.kernel
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, ActorId(admin)),
+            "people.create_pupil_roles",
+            json!(["manager"]),
+        )
+        .await
+        .unwrap();
+    let (st, j) = w.post("/v1/records/individual", rec(sib)).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("access.forbidden")),
+        "an agency that lists no parent: {j}"
     );
 }

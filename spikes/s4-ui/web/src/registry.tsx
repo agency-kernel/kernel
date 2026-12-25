@@ -6,7 +6,7 @@ import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOption
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
-import { sectionCount, type Row } from '@s4/runtime';
+import { reportCrash, sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { foldOnPhone } from './blocks/filter-sheet/web.tsx';
@@ -662,6 +662,10 @@ class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, 
   }
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  /** The safety net hides the crash from the window: it is reported here (k-client-diagnostics, rev6 kmob #265). */
+  componentDidCatch(e: unknown) {
+    reportCrash(e);
   }
   render() {
     const { C, props } = this.props;

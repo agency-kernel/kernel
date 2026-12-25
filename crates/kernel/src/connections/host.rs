@@ -1,5 +1,6 @@
 //! A host that is tenant input (ADR 037 decision 5): private, loopback, link-local and internal addresses are
-//! refused when the setting is written. The adapter checks again when it resolves the name at send.
+//! refused when the setting is written. The adapter checks again when it resolves the name at send. The ranges of a host the server
+//! itself calls are in `adapter_lookup::net`: a range added to one list belongs in the other.
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// The longest DNS name (RFC 1035).

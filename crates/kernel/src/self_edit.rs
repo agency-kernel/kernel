@@ -77,6 +77,55 @@ pub(crate) fn mine(t: &Table, ctx: &RequestCtx, view: Residual) -> Result<Residu
 }
 
 impl Kernel {
+    /// A person's records of one kind (`access.person_status`) close their access together: a new one would reopen
+    /// what staff closed. So a create that gives a person another record of a kind they hold is kept only where the
+    /// caller may `edit` every one they hold, as they could reopen those anyway; otherwise 409 `identity.kind_held`
+    /// (the caller may read them, as a guardian reads their child's summary, so it is no "not found").
+    pub(crate) async fn check_kind_held(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        rec: &Record,
+        id: Uuid,
+    ) -> Result<(), KernelError> {
+        let Some(ps) = &t.person_status else {
+            return Ok(());
+        };
+        let (Some(Value::Uuid(person)), Some(Value::Text(kind))) =
+            (rec.get(ps.by), rec.get(ps.kind))
+        else {
+            return Ok(());
+        };
+        let held: Vec<Uuid> =
+            s.tx.query(&query::person_kind_others(
+                t, ctx.tenant, *person, kind, id,
+            )?)
+            .await?
+            .iter()
+            .map(|r| r.get::<_, Uuid>(0))
+            .collect();
+        if held.is_empty() {
+            return Ok(());
+        }
+        let edit = self.residual(s, ctx, t, "edit")?;
+        let editable = match &edit {
+            Residual::Always => held.len(),
+            Residual::Never => 0,
+            r => {
+                s.tx.query(&query::ids_matching(t, ctx.tenant, &held, r)?)
+                    .await?
+                    .len()
+            }
+        };
+        if editable < held.len() {
+            return Err(KernelError::Refused(
+                Reason::new("identity.kind_held").with("entity", t.name),
+            ));
+        }
+        Ok(())
+    }
+
     /// The residual an update of `fields` runs under: `edit`, or, when every field is a `self_update` field and the
     /// caller acts as themself, `edit` OR (`self_update` AND the row's person is the caller). `module` is a
     /// module-only command's write: its `module_fields` count as the person's own too (ADR 032), on no other path.
@@ -142,9 +191,10 @@ impl Kernel {
         )?))
     }
 
-    /// Whether the internal fields `touched` of row `id` are all `self_view` fields the caller reads as the row's
-    /// own person (`view_internal`, or `view_self` and its `by` is the caller): they write only what they read. False
-    /// when any is not a `self_view` field (the plain `view_internal` check decides then).
+    /// Whether the internal fields `touched` of row `id` are all fields of one view the caller reads on it: the
+    /// `self_view` ones as the row's own person (`view_self`, its `by` is the caller), or the `guardian_view` ones as
+    /// a guardian of that person (`view_guardian`, its `by` is one of the caller's children). They write only what they
+    /// read. False when no view holds them all (the plain `view_internal` check decides then).
     pub(crate) async fn own_fields_shown(
         &self,
         s: &Session,
@@ -157,11 +207,19 @@ impl Kernel {
             v.as_ref()
                 .is_some_and(|(_, fields)| touched.iter().all(|f| fields.contains(f)))
         };
-        let own = if all_in(&t.self_view) {
-            self.self_mask(s, ctx, t)?
-        } else {
-            None
-        };
+        // Either view may show them all: the row's own person's, or a guardian's of that person (f-guardian-child).
+        let mut own = None;
+        if all_in(&t.self_view) {
+            own = self.self_mask(s, ctx, t)?;
+        }
+        if all_in(&t.guardian_view)
+            && let Some(g) = self.guardian_mask(s, ctx, t)?
+        {
+            own = Some(match own {
+                Some(o) => crate::access::either(o, g),
+                None => g,
+            });
+        }
         let Some(own) = own else {
             return Ok(false);
         };

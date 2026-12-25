@@ -1,0 +1,13 @@
+# Mutation checks of a person's level and programme names (k-people-list-fields, G-PCW-26; rules:
+# docs/lessons.d/kgap-person-level-labels.md).
+format: mutations/1
+mutations:
+  # A lookup's name is read for a reader whose view of the target table is none (the kernel's lookup view clause).
+  - id: kgap-person-labels-reader-view
+    rule: kgap-person-level-labels-1
+    file: crates/kernel/src/query.rs
+    search: "        Residual::Never if c.named.is_empty() => return Ok(format!(\"NULL::{}\", c.ty.sql())),\n        Residual::Always => String::new(),"
+    replace: "        Residual::Always | Residual::Never => String::new(),"
+    run: cargo test -p server --all-features --test ref_lists a_person_s_level_and_programme
+    fails_with: "PERSON LABELS: a level named to a reader who sees no reference item"
+    needs: [db]

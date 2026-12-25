@@ -50,8 +50,9 @@ test('each request: what it changes, its state, why, who asked, and when it laps
   await expect(row(page, 'r-mine')).toContainText('Yours: another operator must approve it');
   await expect(row(page, 'r-mine').getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await expect(row(page, 'r-mine').getByRole('button', { name: 'Take it back' })).toBeVisible();
-  // joining is not in the console yet, and the note says so
-  await expect(card(page)).toContainText('Someone invited cannot join from the console yet: the invitation lapses unused.');
+  // an approved invitation carries the link to hand over; nothing else does
+  await expect(row(page, 'r-live').getByLabel('The link to hand to joining@example.test')).toHaveValue(/#\/platform\/join\/r-live$/);
+  await expect(page.getByLabel(/The link to hand to/)).toHaveCount(1);
 });
 
 test('an admin invites, removes, approves and takes back, each with a reason, with no X-Tenant; then both lists are read again', async ({ page }) => {
@@ -138,7 +139,7 @@ test('the fixtures build asks on the page only and calls no server', async ({ pa
   page.on('request', (r) => { if (new URL(r.url()).pathname.startsWith('/v1/')) asked.push(r.url()); });
   await open(page, FIXTURES, at, 1280);
   const c = card(page);
-  await expect(c.locator('tbody tr')).toHaveCount(3);
+  await expect(c.locator('tbody tr')).toHaveCount(4);
   await c.getByLabel('Their address').fill('new3@example.test');
   await c.getByRole('combobox', { name: 'Role', exact: true }).selectOption('support');
   await c.locator('form').nth(0).getByLabel('Why').fill('Evenings');

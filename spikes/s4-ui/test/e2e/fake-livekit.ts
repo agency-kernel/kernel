@@ -7,7 +7,8 @@
 // attributes (a watcher's `role: watcher`, row k-call-guests) and leave again. Only what the call page uses is here.
 export const FAKE_LIVEKIT = String.raw`
 const real = await import(new URL(import.meta.url).pathname + '?real');
-const lk = (window.__lk ??= { calls: [], rooms: [], failing: new Set() });
+// \`refuse\`: so many next connections are refused, as LiveKit refuses one, with its reason (k-client-diagnostics)
+const lk = (window.__lk ??= { calls: [], rooms: [], failing: new Set(), refuse: 0 });
 const log = (...a) => lk.calls.push(JSON.parse(JSON.stringify(a ?? null)));
 // a device the test made fail: asking for it (the exact id) is refused as a browser refuses a busy device, after
 // \`lk.failAfterMs\` (a refusal that comes late)
@@ -53,7 +54,11 @@ class LocalParticipant {
 }
 export class Room extends Emitter {
   constructor() { super(); this.remoteParticipants = new Map(); lk.rooms.push(this); }
-  async connect(url, token) { log('connect', url, token); this.localParticipant = new LocalParticipant(this, token.split('-')[0]); }
+  async connect(url, token) {
+    log('connect', url, token);
+    if (lk.refuse > 0 && lk.refuse--) throw Object.assign(new Error('could not establish signal connection'), { reasonName: 'ServerUnreachable' });
+    this.localParticipant = new LocalParticipant(this, token.split('-')[0]);
+  }
   async disconnect() {
     log('disconnect');
     for (const p of this.localParticipant?.pubs.values() ?? []) p.track.stop();

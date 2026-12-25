@@ -179,8 +179,11 @@ impl Kernel {
         {
             return Err(KernelError::Forbidden);
         }
-        // Otherwise decided on the new row: one refusal, before any rule reads the stored values.
-        if !touched.is_empty() {
+        // Otherwise decided on the new row: one refusal, before any rule reads the stored values. A caller writes the
+        // `self_view` or `guardian_view` fields they read on that row (G6, f-guardian-child); anything else needs
+        // `view_internal`.
+        let list: Vec<&str> = touched.iter().copied().collect();
+        if !touched.is_empty() && !self.own_fields_shown(s, ctx, t, id, &list).await? {
             crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id).await?, touched)?;
         }
         let rec = rows

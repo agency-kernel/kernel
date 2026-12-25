@@ -766,3 +766,107 @@ mutations:
     dir: spikes/s4-ui
     run: 'npx playwright test -c test/live.config.ts --trace off access-closed -g "suspended guardian"'
     fails_with: "guardian: THE CLOSED PAGE SHOWS"
+  - id: kmob-diag-apps-once
+    rule: kmob-19
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  if (!sink || count >= MAX_REPORTS || seen.has(key)) return;"
+    replace: "  if (!sink || count >= MAX_REPORTS) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: THE SAME CRASH IS SENT ONCE"
+  - id: kmob-diag-apps-max
+    rule: kmob-19
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  if (!sink || count >= MAX_REPORTS || seen.has(key)) return;"
+    replace: "  if (!sink || seen.has(key)) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: NO MORE THAN MAX_REPORTS A PAGE LOAD"
+  - id: kmob-diag-apps-web
+    rule: kmob-19
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "    listenForCrashes(window);\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics -g "web:"'
+    fails_with: "web: EACH CRASH IS REPORTED ONCE"
+  - id: kmob-diag-apps-native
+    rule: kmob-19
+    file: spikes/s4-ui/native/src/shell/crashes.web.ts
+    search: "  return listenForCrashes(window);"
+    replace: "  return () => listenForCrashes;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics -g "native:"'
+    fails_with: "native: EACH CRASH IS REPORTED ONCE"
+  - id: kmob-diag-apps-call
+    rule: kmob-19
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        if (x.state === 'failed') reportCall(x.error, 'join');\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call -g "a LiveKit room is joined in the page"'
+    fails_with: "DIAGNOSTICS: A FAILED JOIN IS REPORTED"
+  - id: kmob-diag-apps-block-web
+    rule: kmob-19
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "  componentDidCatch(e: unknown) {\n    reportCrash(e);\n  }"
+    replace: "  componentDidCatch(e: unknown) {\n    void e;\n  }"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics -g \"web: a block\""
+    fails_with: "web: A BLOCK'S CRASH IS REPORTED"
+  - id: kmob-diag-apps-block-native
+    rule: kmob-19
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "  componentDidCatch(e: unknown) {\n    reportCrash(e);\n  }"
+    replace: "  componentDidCatch(e: unknown) {\n    void e;\n  }"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics -g \"native: a block\""
+    fails_with: "native: A BLOCK'S CRASH IS REPORTED"
+  - id: kmob-diag-apps-device-handler
+    rule: kmob-19
+    file: spikes/s4-ui/native/src/shell/crashes.ts
+    search: "  eu.setGlobalHandler((e, fatal) => (reportCrash(e), before?.(e, fatal)));"
+    replace: "  void reportCrash;"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/diagnostics.test.ts"
+    fails_with: "DIAGNOSTICS: A DEVICE CRASH IS NOT REPORTED"
+  - id: kmob-diag-apps-device-before
+    rule: kmob-19
+    file: spikes/s4-ui/native/src/shell/crashes.ts
+    search: "  eu.setGlobalHandler((e, fatal) => (reportCrash(e), before?.(e, fatal)));"
+    replace: "  eu.setGlobalHandler((e) => reportCrash(e));"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/diagnostics.test.ts"
+    fails_with: "DIAGNOSTICS: THE DEVICE'S OWN HANDLER NO LONGER RUNS"
+  - id: kmob-diag-apps-rejoin
+    rule: kmob-19
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        if (x.state === 'dropped') reportCall(x.error, 'rejoin');\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g \"cannot be joined again\""
+    fails_with: "DIAGNOSTICS: A LINE LOST FOR GOOD IS REPORTED"
+  - id: kmob-diag-apps-error-failed
+    rule: kmob-19
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "tell({ state: 'failed', error })"
+    replace: "tell({ state: 'failed' })"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/video-call-reconnect.test.ts"
+    fails_with: "THE FAILED JOIN DOES NOT CARRY ITS ERROR"
+  - id: kmob-diag-apps-error-dropped
+    rule: kmob-19
+    file: spikes/s4-ui/web/src/blocks/video-call/reconnect.ts
+    search: "    if (attempt > of) return tell({ state: 'dropped', error });"
+    replace: "    if (attempt > of) return tell({ state: 'dropped' });"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/video-call-reconnect.test.ts"
+    fails_with: "THE DROPPED LINE DOES NOT CARRY THE LAST ATTEMPT"
+  - id: kmob-diag-apps-signout
+    rule: kmob-19
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  setReportSink(null); // k-client-diagnostics"
+    replace: "  // k-client-diagnostics"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/diagnostics.test.ts"
+    fails_with: "DIAGNOSTICS: A REPORT LEAVES AFTER THE SIGN-OUT"

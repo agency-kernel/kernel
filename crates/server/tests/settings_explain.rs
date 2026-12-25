@@ -248,6 +248,39 @@ async fn explain_answers_every_level_the_ceiling_the_overrides_and_the_presentat
         "{zone_fr}"
     );
     assert_eq!(zone_fr["group"]["label"], json!("Organisation"));
+
+    // The registry's words (bo-ux-registry-words): level, the sentence with its slot, the effect and search words,
+    // in the reader's language; a key without them answers null.
+    assert_eq!(
+        (&zone["level"], &zone["sentence"], &zone_fr["sentence"]),
+        (
+            &json!("simple"),
+            &json!("Times are read in the {value} time zone."),
+            &json!("Les heures sont lues dans le fuseau {value}.")
+        ),
+        "REGISTRY SENTENCE NOT ANSWERED: {zone}"
+    );
+    assert!(
+        zone["effect"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("With Europe/Paris")),
+        "{zone}"
+    );
+    assert_eq!(
+        zone_fr["words"],
+        json!(["fuseau horaire", "heure locale", "horloge", "heure"]),
+        "REGISTRY WORDS NOT A LIST: {zone_fr}"
+    );
+    let edge_read = item(&d, "edge.read_per_minute");
+    assert_eq!(
+        (
+            &edge_read["level"],
+            &edge_read["sentence"],
+            &edge_read["words"]
+        ),
+        (&json!("advanced"), &J::Null, &J::Null),
+        "{edge_read}"
+    );
 }
 
 #[tokio::test]
@@ -307,9 +340,12 @@ async fn explain_never_answers_a_secret_value() {
         values.iter().all(|v| v.is_null()) && x["levels"]["targeted"] == json!([]),
         "SECRET VALUE ANSWERED by explain: {x}"
     );
-    // Allowed values are the key's declared shape, not its value: everything else of the item is searched.
+    // Allowed values and the registry's fixed texts (help, sentence, effect, words: written in the pack, they may
+    // name an example value) are the key's declared shape, not its value: everything else of the item is searched.
     let mut rest = x.clone();
-    rest["options"] = json!([]);
+    for k in ["options", "help", "sentence", "effect", "words"] {
+        rest[k] = J::Null;
+    }
     let rest = rest.to_string();
     assert!(
         !rest.contains(SECRET_VALUE) && !rest.contains("monday"),

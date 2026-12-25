@@ -25,8 +25,9 @@ export type Line =
   | { state: 'joining' }
   | { state: 'joined' }
   | { state: 'reconnecting'; attempt: number; of: number }
-  | { state: 'failed' }
-  | { state: 'dropped' }
+  // `error`: the provider's, from the join that failed or the last rejoin tried (k-client-diagnostics reports it)
+  | { state: 'failed'; error?: unknown }
+  | { state: 'dropped'; error?: unknown }
   | { state: 'taken_over' };
 
 export type Timers = { set(fn: () => void, ms: number): unknown; clear(id: unknown): void; now(): number };
@@ -106,9 +107,9 @@ export function createLine(opts: {
     });
   };
 
-  const rejoin = (attempt: number) => {
+  const rejoin = (attempt: number, error?: unknown) => {
     const of = room.attempts;
-    if (attempt > of) return tell({ state: 'dropped' });
+    if (attempt > of) return tell({ state: 'dropped', error });
     const mine = ++round;
     tell({ state: 'reconnecting', attempt, of });
     wait = t.set(async () => {
@@ -123,8 +124,8 @@ export function createLine(opts: {
         attach(c, mine);
         scheduleRenewal();
         tell({ state: 'joined' });
-      } catch {
-        if (!stopped && mine === round) rejoin(attempt + 1);
+      } catch (e) {
+        if (!stopped && mine === round) rejoin(attempt + 1, e);
       }
     }, backoff(attempt));
   };
@@ -144,7 +145,7 @@ export function createLine(opts: {
           scheduleRenewal();
           tell({ state: 'joined' });
         },
-        () => !stopped && mine === round && tell({ state: 'failed' }),
+        (error) => !stopped && mine === round && tell({ state: 'failed', error }),
       );
     },
     leave() {

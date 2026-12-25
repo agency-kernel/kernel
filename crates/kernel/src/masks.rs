@@ -13,20 +13,28 @@ use crate::access::Residual;
 use crate::catalog::Table;
 use crate::{Kernel, KernelError, Session, query};
 
+/// Every field of `t` the expression `src` reads, internal or not: as `record.<field>` or `before.<field>`, or as the
+/// key of a relation it reads (`related.<rel>` follows the field).
+fn fields_read(t: &Table, src: &str) -> BTreeSet<String> {
+    let mut read: BTreeSet<String> = BTreeSet::new();
+    read.extend(manifest::cel::selected(src, "record"));
+    // `before` (G78, record rules): the same record before the write.
+    read.extend(manifest::cel::selected(src, "before"));
+    for rel in manifest::cel::selected(src, "related") {
+        if let Some(r) = t.relations.get(&rel) {
+            read.insert(r.on.to_string());
+            read.extend(r.also.iter().map(|(_, own)| own.to_string()));
+        }
+    }
+    read
+}
+
 /// The internal fields of `t` that the expressions read: as `record.<field>` (or `before.<field>`), or as the key of a relation they
 /// read (`related.<rel>` follows the field: which record it finds tells what the field holds).
 fn record_reads<'a>(t: &Table, srcs: impl Iterator<Item = &'a str>) -> BTreeSet<&'static str> {
     let mut read: BTreeSet<String> = BTreeSet::new();
     for src in srcs {
-        read.extend(manifest::cel::selected(src, "record"));
-        // `before` (G78, record rules): the same record before the write.
-        read.extend(manifest::cel::selected(src, "before"));
-        for rel in manifest::cel::selected(src, "related") {
-            if let Some(r) = t.relations.get(&rel) {
-                read.insert(r.on.to_string());
-                read.extend(r.also.iter().map(|(_, own)| own.to_string()));
-            }
-        }
+        read.extend(fields_read(t, src));
     }
     t.internal
         .iter()
@@ -95,13 +103,43 @@ fn row_checks(t: &Table, written: Option<&BTreeSet<&str>>) -> BTreeSet<&'static 
     out
 }
 
-/// The internal fields a create of `fields` sets or checks.
+/// The fields a create of `fields` gives a value: those it names (the caller's, and those stamped from settings or
+/// copied from a parent before the insert), the lifecycle field (its initial state), every column with a default or
+/// that the kernel sets (a stamp, a label), and, through `row_checks`, what the write may change with them. Any other
+/// field is empty on the new row, as the caller knows.
+fn create_given<'a>(t: &'a Table, fields: &'a Record) -> BTreeSet<&'a str> {
+    let mut given: BTreeSet<&str> = fields.keys().map(String::as_str).collect();
+    let set = t
+        .columns
+        .iter()
+        .filter(|c| c.default.is_some() || c.kernel_owned);
+    given.extend(set.map(|c| c.name));
+    given.extend(t.lifecycle.as_ref().map(|l| l.field.as_str()));
+    given
+}
+
+/// The internal fields a create of `fields` sets or checks. A record rule with `on_set` that reads no field the create
+/// gives a value (`create_given`, through `may_change`), on the row or as a relation's key, reads only empty fields of
+/// the new row: it still runs, but tells nothing, so it adds nothing to the fields a caller must see (k-person-rules,
+/// f-guardian-child). Decided on what the rule reads, not on its `on_set`. Every other rule counts, and the related
+/// reads after the insert are checked for every rule (`create_srcs`).
 pub(crate) fn create_touches(t: &Table, fields: &Record) -> BTreeSet<&'static str> {
     if t.internal.is_empty() {
         return BTreeSet::new();
     }
     let mut out = among(t, fields.keys().map(String::as_str));
-    out.extend(row_checks(t, None));
+    let given = may_change(t, &create_given(t, fields));
+    let counts = |r: &&crate::catalog::RecordRule| {
+        r.on_set.is_empty() || fields_read(t, &r.require).iter().any(|f| given.contains(f))
+    };
+    let rules = t.record_rules.iter().filter(counts);
+    out.extend(record_reads(t, rules.map(|r| r.require.as_str())));
+    if let Some(c) = &t.conflicts {
+        out.extend(among(
+            t,
+            [c.starts, c.ends].into_iter().chain(c.over.iter().copied()),
+        ));
+    }
     out.extend(form_touches(
         t,
         &fields.keys().map(String::as_str).collect(),
@@ -233,7 +271,7 @@ pub(crate) fn command_srcs<'a>(t: &'a Table, c: &'a CommandDecl) -> Vec<&'a str>
     out
 }
 
-/// The expressions a create checks: the row's rules.
+/// The expressions a create checks: the row's rules, every one (each runs on a create, `RecordRule::applies`).
 pub(crate) fn create_srcs(t: &Table) -> Vec<&str> {
     t.record_rules.iter().map(|r| r.require.as_str()).collect()
 }
@@ -544,15 +582,16 @@ impl Kernel {
             None => false,
         };
         if !shown {
-            // The `self_view` fields show to the row's own person as a read shows them (G6), the rest stays null.
-            let own: Vec<&str> = match (&t.self_view, id) {
-                (Some((_, fields)), Some(id))
-                    if self.own_fields_shown(s, ctx, t, id, fields).await? =>
+            // The `self_view` fields show to the row's own person as a read shows them (G6), and the `guardian_view`
+            // fields to a guardian of its person (f-guardian-child); the rest stays null.
+            let mut own: Vec<&str> = vec![];
+            for v in [&t.self_view, &t.guardian_view] {
+                if let (Some((_, fields)), Some(id)) = (v, id)
+                    && self.own_fields_shown(s, ctx, t, id, fields).await?
                 {
-                    fields.clone()
+                    own.extend(fields.iter().copied());
                 }
-                _ => vec![],
-            };
+            }
             for f in &t.internal {
                 if own.contains(f) {
                     continue;
@@ -759,8 +798,8 @@ mod tests {
 
     /// An `on_set` rule runs only on a write that changes one of its fields (`RecordRule::applies`), so it reads its
     /// internal fields only then: a write naming none of them is not refused for what the rule would read, one naming
-    /// one is (a patched pack: a rule set off by `advice_to_pupil` reads the internal `summary`). A create sets every
-    /// field: every rule counts.
+    /// one is (a patched pack: a rule set off by `advice_to_pupil` reads it and the internal `summary`). A create counts the
+    /// rules of the fields it gives a value, asked or not (`create_given`): an empty field tells nothing.
     #[test]
     fn an_on_set_rule_reads_only_on_the_writes_that_set_its_fields() {
         let src = manifest::tutoring_sources();
@@ -773,7 +812,7 @@ mod tests {
                 if *p == SECTION {
                     text = text.replacen(
                         "# Handed in or validated:",
-                        "  - { require: \"record.summary != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n  - { require: \"record.homework != 'x'\", refused: report_section.subject_invalid, on_set: [status] }\n# Handed in or validated:",
+                        "  - { require: \"record.advice_to_pupil == 'y' || record.summary != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n  - { require: \"record.status == 'y' || record.homework != 'x'\", refused: report_section.subject_invalid, on_set: [status] }\n  - { require: \"record.status == 'x' || record.next_steps != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n# Handed in or validated:",
                         1,
                     );
                 }
@@ -799,9 +838,25 @@ mod tests {
             !update_touches(t, &write("message_to_pupil")).contains("summary"),
             "an on_set rule reads nothing on a write that names none of its fields"
         );
+        // A create counts a rule whose fields it gives a value: one it names, or a field the caller did not send
+        // that the row gets anyway (the initial state here; a default, a stamp, a copy).
         assert!(
-            create_touches(t, &Record::new()).contains("summary"),
-            "a create checks every rule"
+            create_touches(t, &write("advice_to_pupil")).contains("summary"),
+            "a create that names an on_set field reads its rule"
+        );
+        assert!(
+            create_touches(t, &Record::new()).contains("homework"),
+            "a create reads the rule of a field it gives a value unasked"
+        );
+        assert!(
+            !create_touches(t, &Record::new()).contains("summary"),
+            "a create reads nothing for an on_set rule whose fields it leaves empty"
+        );
+        // Decided on what the rule reads, not on its on_set: one that reads a field the create gives (the state)
+        // still counts, though the create leaves its on_set empty.
+        assert!(
+            create_touches(t, &Record::new()).contains("next_steps"),
+            "a create reads a rule that reads a field it gives a value, whatever its on_set"
         );
         // A command's own writes (its lifecycle field) bring in the rules set off by them.
         let hand_in = &t.commands["hand_in"];

@@ -14,6 +14,7 @@ import type { ThemeConfig } from './theme-model';
 import { Activity } from './pages/activity';
 import { TenantsPage, type Added, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
+import { JoinPage, joining } from './pages/join';
 import type { OperatorRequests } from './pages/operator-requests';
 import { LimitsPage, type PlatformValues } from './pages/limits';
 import { AgencySupportPage, type AgencyGrants } from './pages/agency-support';
@@ -283,7 +284,15 @@ function App() {
     setLocaleNow(code);
   }, []);
   const lang = useMemo(() => ({ t: strings(locale), locale, setLocale }), [locale, setLocale]);
-  return <LangContext.Provider value={lang}>{token ? <Console token={token} /> : <SignedOut />}</LangContext.Provider>;
+  // an invitation's link: the invited person is no operator yet, so it opens outside the console; followed on each
+  // hash change, so the link to the console after joining opens it
+  const [invitation, setInvitation] = useState(() => joining(location.hash));
+  useEffect(() => {
+    const on = () => setInvitation(joining(location.hash));
+    addEventListener('hashchange', on);
+    return () => removeEventListener('hashchange', on);
+  }, []);
+  return <LangContext.Provider value={lang}>{!token ? <SignedOut /> : invitation ? <JoinPage id={invitation} token={token} t={lang.t} /> : <Console token={token} />}</LangContext.Provider>;
 }
 
 createRoot(document.getElementById('root')!).render(

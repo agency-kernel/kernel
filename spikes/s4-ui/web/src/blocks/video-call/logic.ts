@@ -108,6 +108,8 @@ export type LiveRoom = {
   controls: readonly Control[];
   backgrounds: readonly string[];
   hands: HandList;
+  /** Whether to ask this person, after hanging up, how the call went (row k-call-rating): never a watcher. */
+  rating: boolean;
 };
 
 /** The hands raised on a call, in raising order, with the version of the server's record they were read at. */
@@ -156,7 +158,7 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
   if (!ok || !body || typeof body !== 'object') return null;
   const room = (body as Record<string, unknown>).room;
   if (!room || typeof room !== 'object') return null;
-  const { service, url, token, screen_share, reconnect, expires_at, controls, backgrounds, hands, hands_version, watcher, shown } = room as Record<string, unknown>;
+  const { service, url, token, screen_share, reconnect, expires_at, controls, backgrounds, hands, hands_version, watcher, shown, rating } = room as Record<string, unknown>;
   if (service !== 'livekit' || typeof url !== 'string' || typeof token !== 'string' || token === '') return null;
   let u: URL;
   try {
@@ -183,6 +185,7 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
     controls: watching ? [] : strings(controls, isControl),
     backgrounds: strings(backgrounds),
     hands: handList(hands_version, hands) ?? { hands: [], version: 0 },
+    rating: !watching && rating === true,
   };
 }
 

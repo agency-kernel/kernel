@@ -56,7 +56,11 @@ dependencies = [
 name = "adapter-lookup"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "kernel-api",
+ "reqwest",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

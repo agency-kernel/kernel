@@ -553,4 +553,81 @@ mutations:
     replace: "            Err(KernelError::Refused(r)) if r.code == crate::principal::ACCESS_CLOSED && false => {"
     run: cargo test -p kernel --all-features --lib tests::message_names::a_reader_whose_access_is_closed_reads_no_name
     fails_with: "a reader whose access is closed reads the pack's word"
+
+  # f-guardian-child part 1: a guardian writes their child's guardian_view fields.
+  - id: kid-kind-held
+    rule: kid-1
+    file: crates/kernel/src/self_edit.rs
+    search: "        if editable < held.len() {"
+    replace: "        if editable < held.len() && false {"
+    run: cargo test -p server --all-features --test guardian_view a_parent_adds_no_second_record_of_a_kind_and_none_closed
+    fails_with: "a second learner record for a child who has one"
+    needs: [db]
+
+  - id: kid-parent-creates-no-closed-record
+    rule: kid-1
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: " && resource.status != \"suspended\" && resource.status != \"archived\" };"
+    replace: " };"
+    run: cargo test -p server --all-features --test guardian_view a_parent_adds_no_second_record_of_a_kind_and_none_closed
+    fails_with: "a parent creates a suspended record"
+    needs: [db]
+
+  - id: kid-guardian-write-fields
+    rule: kid-1
+    file: crates/kernel/src/self_edit.rs
+    search: "        if all_in(&t.guardian_view)\n"
+    replace: "        if t.guardian_view.is_some()\n"
+    run: cargo test -p server --all-features --test guardian_view a_parent_writes_their_childs_guardian_fields_and_nothing_staff_only
+    fails_with: "a parent never writes a staff-only field"
+    needs: [db]
+
+  - id: kid-pack-lists-parents
+    rule: kid-1
+    file: packs/tutoring/config.yaml
+    search: "  people.create_pupil_roles: [manager, parent]\n"
+    replace: "  people.create_pupil_roles: [manager]\n"
+    run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_only_while_the_agency_lists_parents
+    fails_with: "the pack lists parents"
+    needs: [db]
+
+  - id: kid-create-names-count
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "    let mut given: BTreeSet<&str> = fields.keys().map(String::as_str).collect();\n"
+    replace: "    let mut given: BTreeSet<&str> = BTreeSet::new();\n"
+    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
+    fails_with: "a create that names an on_set field reads its rule"
+
+  - id: kid-create-unasked-counts
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "    given.extend(t.lifecycle.as_ref().map(|l| l.field.as_str()));\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
+    fails_with: "a create reads the rule of a field it gives a value unasked"
+
+  - id: kid-create-empty-rule-tells-nothing
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "        r.on_set.is_empty() || fields_read(t, &r.require).iter().any(|f| given.contains(f))\n"
+    replace: "        r.on_set.is_empty() || !given.is_empty()\n"
+    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
+    fails_with: "a create reads nothing for an on_set rule whose fields it leaves empty"
+
+  - id: kid-create-rule-reads-decide
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "        r.on_set.is_empty() || fields_read(t, &r.require).iter().any(|f| given.contains(f))\n"
+    replace: "        r.on_set.is_empty() || r.on_set.iter().any(|f| given.contains(f.as_str()))\n"
+    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
+    fails_with: "a create reads a rule that reads a field it gives a value, whatever its on_set"
+
+  - id: kid-create-related-every-rule
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "    t.record_rules.iter().map(|r| r.require.as_str()).collect()\n"
+    replace: "    t.record_rules.iter().filter(|r| r.on_set.is_empty()).map(|r| r.require.as_str()).collect()\n"
+    run: cargo test -p kernel --all-features --lib a_create_checks_the_related_reads_of_every_rule
+    fails_with: "a create checks the related reads of a rule whose on_set it leaves empty"
     needs: [db]

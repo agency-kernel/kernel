@@ -192,3 +192,10 @@ occurrences.hand:
 occurrences.watch:
   method: GET
   path: /v1/occurrences/{id}/watch
+# Row k-call-rating: how the call went, 1 to 5 or none for "not now", once per person per session, for the people the
+# join answer says to ask (anyone else: not found). The call posts its own body.
+occurrences.rating:
+  method: POST
+  path: /v1/occurrences/{id}/rating
+  input:
+    - { name: stars, type: int }

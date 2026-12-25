@@ -9,3 +9,91 @@ mutations:
     replace: "        let _ = tenant;\n        let (_, (at, found)) = kept.iter().find(|((_, k, x), _)| *k == kind && *x == key(text))?;"
     run: cargo test -p adapter-lookup an_answer_is_kept
     fails_with: "another tenant"
+
+  - id: lookup-private-v4
+    rule: S66
+    file: crates/adapter-lookup/src/net.rs
+    search: "        || a.is_private()\n"
+    replace: "\n"
+    run: cargo test -p adapter-lookup only_public_addresses
+    fails_with: "10.1.2.3 is not public"
+
+  - id: lookup-mapped-v6
+    rule: S66
+    file: crates/adapter-lookup/src/net.rs
+    search: "    s[0] & 0xe000 == 0x2000 && !special"
+    replace: "    !a.is_loopback() && !special"
+    run: cargo test -p adapter-lookup only_public_addresses
+    fails_with: "is not public"
+
+  - id: lookup-mixed-answer
+    rule: S66
+    file: crates/adapter-lookup/src/net.rs
+    search: "    if addrs.is_empty() || addrs.iter().any(|a| !public(a.ip())) {"
+    replace: "    if addrs.is_empty() || addrs.iter().all(|a| !public(a.ip())) {"
+    run: cargo test -p adapter-lookup one_internal_address
+    fails_with: "a mixed answer"
+
+  - id: lookup-resolver-checked
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "        .dns_resolver(Arc::new(crate::net::PublicOnly))\n"
+    replace: "\n"
+    run: cargo test -p adapter-lookup the_guarded_client
+    fails_with: "a name of this machine"
+
+  - id: lookup-host-allowed
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "        if !ALLOWED_HOSTS.contains(&host) {"
+    replace: "        if false {"
+    run: cargo test -p adapter-lookup no_host_is_allowed
+    fails_with: "is not refused"
+
+  - id: lookup-no-redirect
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "        .redirect(redirect::Policy::none())\n"
+    replace: "\n"
+    run: cargo test -p adapter-lookup an_answer_is_read
+    fails_with: "moved: "
+
+  - id: lookup-no-proxy
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "        .no_proxy()\n"
+    replace: "\n"
+    run: cargo test -p adapter-lookup an_answer_is_read
+    fails_with: "through no proxy"
+
+  - id: lookup-deadline
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "            .timeout(q.timeout)\n"
+    replace: "\n"
+    run: cargo test -p adapter-lookup an_answer_is_read
+    fails_with: "slow: "
+
+  - id: lookup-status
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "        if res.status() != reqwest::StatusCode::OK {"
+    replace: "        if false {"
+    run: cargo test -p adapter-lookup an_answer_is_read
+    fails_with: "down: "
+
+  - id: lookup-answer-size
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "            if body.len() + chunk.len() > q.max_bytes {"
+    replace: "            if false {"
+    run: cargo test -p adapter-lookup an_answer_is_read
+    fails_with: "long: "
+
+  - id: lookup-https-only
+    rule: S66
+    file: crates/adapter-lookup/src/http.rs
+    search: "        .https_only(true)\n"
+    replace: "\n"
+    run: cargo test -p adapter-lookup the_guarded_client
+    fails_with: "plain http"

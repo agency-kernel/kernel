@@ -485,6 +485,8 @@ impl Kernel {
         // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
         let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
         form.map_or(Ok(()), Err)?;
+        // A person's second record of a kind only by who may change their first (k-access-end, f-guardian-child).
+        self.check_kind_held(s, ctx, t, &rec, id).await?;
         // A `ref_covers` reference stays in its target's branch: after the create condition, so a unit outside the
         // caller's reach answers like any create there, never with this reason (a refusal rolls the insert back).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;

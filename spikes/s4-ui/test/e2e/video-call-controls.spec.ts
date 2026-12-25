@@ -31,7 +31,7 @@ async function joined(
 ) {
   // `version` is the board record's, raised by each write; `contended`: so many first posts are refused as the
   // server refuses a write that lost to others every time
-  const state = { hands: [...(opts.hands ?? [])], version: 5, posted: [] as unknown[], contended: opts.contended ?? 0 };
+  const state = { hands: [...(opts.hands ?? [])], version: 5, posted: [] as unknown[], contended: opts.contended ?? 0, reports: [] as Record<string, unknown>[] };
   const files: any = addCallPage(structuredClone(loadTenant(TENANT)));
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
@@ -70,6 +70,7 @@ async function joined(
       return new Promise<void>((done) => setTimeout(() => void json(route, 200, answer).then(done), opts.holdAnswerMs));
     }
     if (kind === 'occurrences' && id === 'board') return json(route, 404, { code: 'record.not_found' });
+    if (kind === 'diagnostics') return (state.reports.push(route.request().postDataJSON()), json(route, 200, { kept: true }));
     if (kind === 'meta') return json(route, 200, meta(entity));
     if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
     return json(route, 404, { code: 'record.not_found' });
@@ -213,6 +214,18 @@ test('the usual device again keeps the microphone and camera on; a device that f
   await expect.poll(async () => (await own(page, 'microphone'))?.live, { message: 'A FAILED DEVICE CHANGE LEAVES NO MICROPHONE' }).toBe(true);
   expect((await own(page, 'microphone')).deviceId).toBe(usual);
   await expect(mic).toHaveValue('');
+  expect(errors).toEqual([]);
+});
+
+// k-client-diagnostics: a line lost for good is reported once, with LiveKit's reason and the step, never the token.
+test('a line that cannot be joined again is reported once, with the reason the provider gave', async ({ page }) => {
+  const { dock, state, errors } = await joined(page, 'tutor');
+  await page.evaluate(() => ((window as any).__lk.refuse = 99));
+  await page.evaluate(() => (window as any).__lk.drop());
+  await expect(dock.getByText('The call was cut off.')).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => state.reports.length, 'DIAGNOSTICS: A LINE LOST FOR GOOD IS REPORTED').toBe(1);
+  expect(state.reports[0], 'DIAGNOSTICS: A LINE LOST FOR GOOD IS REPORTED').toMatchObject({ kind: 'call', client: 'web', call_step: 'rejoin', call_code: 'serverunreachable' });
+  expect(JSON.stringify(state.reports[0]), 'DIAGNOSTICS: NO TOKEN IN A REPORT').not.toMatch(/tutor-\d/);
   expect(errors).toEqual([]);
 });
 

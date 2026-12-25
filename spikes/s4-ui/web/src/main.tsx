@@ -3,8 +3,8 @@ import './no-eval.ts';
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { hashLocation, isSignedOut, keepWayBack, readSelection, signedOutAddress, signInAgainAddress, signOut, takeToken, toHash, useAppLanguages, useScreenHost, WAY_BACK_KEY, wayBackRoles } from '@s4/runtime/host';
-import { languageName, openingHeader, principalOf, shellText } from '@s4/runtime';
+import { hashLocation, isSignedOut, keepWayBack, readSelection, signedOutAddress, signInAgainAddress, signOut, takeToken, toHash, useAppLanguages, useReports, useScreenHost, WAY_BACK_KEY, wayBackRoles } from '@s4/runtime/host';
+import { languageName, listenForCrashes, openingHeader, principalOf, shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
@@ -160,6 +160,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const [moreOpen, setMoreOpen] = useState(false);
   // f-app-language: the agency's languages, the one shown settled among them once read
   const langs = useAppLanguages(st.status === 'ready' ? (st.ctx.api as any) : undefined);
+  // k-client-diagnostics: what breaks is reported to our own server, naming the page shown, never the person
+  useReports(st.status === 'ready' ? (st.ctx.api as any) : undefined, { client: 'web', app_version: manifest.app_version, platform: 'web' }, st.status === 'ready' ? st.doc.page : undefined);
   useEffect(() => {
     if (langs) settleLanguage(window, langs, asked, sel.locale);
   }, [langs]);
@@ -434,6 +436,8 @@ loadSettings(window)
     const manifest = clients.find((c) => c.id === sel.client) ?? clients.find((c) => c.id === 'web-1')!;
     document.documentElement.lang = sel.locale;
     installApp(sel.tenant);
+    // what nobody caught, a render's crash outside the blocks among them (React reports those on the window; a block's own is reported by its safety net, registry `Safe`), once the app can send it
+    listenForCrashes(window);
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
         <App manifest={manifest} />

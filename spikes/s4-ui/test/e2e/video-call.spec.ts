@@ -59,9 +59,12 @@ async function setUp(page: Page, join: { status: number; body: unknown | ((id: s
   });
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const asked: string[] = [];
+  // k-client-diagnostics: what the page reports (a call that failed), kept apart from what it asks
+  const reports: Record<string, unknown>[] = [];
   await page.route('**/v1/**', (route) => {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
+    if (kind === 'diagnostics') return (reports.push(route.request().postDataJSON()), json(route, 200, { kept: true }));
     if (kind === 'occurrences' && id === 'join')
       return (asked.push(`${route.request().method()} ${u.pathname}`), json(route, join.status, typeof join.body === 'function' ? join.body(entity) : join.body));
     if (kind === 'meta') return json(route, 200, meta(entity));
@@ -75,7 +78,7 @@ async function setUp(page: Page, join: { status: number; body: unknown | ((id: s
       body: '<!doctype html><title>Video room</title><h1>Fake video room</h1>',
     }),
   );
-  return asked;
+  return Object.assign(asked, { reports });
 }
 
 async function open(page: Page, base = WEB) {
@@ -207,6 +210,12 @@ test('a LiveKit room is joined in the page, at the server the join route named, 
     await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'failed', { timeout: 30_000 });
     await expect(dock.getByText('The call could not be joined.')).toBeVisible();
     await expect(dock.getByRole('button', { name: 'Try again' })).toBeVisible();
+    // k-client-diagnostics: the failed join is reported once, with the provider's code, never the room's token
+    await expect.poll(() => asked.reports.length, 'DIAGNOSTICS: A FAILED JOIN IS REPORTED').toBe(1);
+    const [report] = asked.reports;
+    expect(report, 'DIAGNOSTICS: A FAILED JOIN IS REPORTED').toMatchObject({ kind: 'call', client: 'web', call_step: 'join', route: CALL_PAGE_ID.replace(/_/g, '-') });
+    expect(report.call_code, 'DIAGNOSTICS: THE PROVIDER\'S REASON IS REPORTED').toBe('serverunreachable');
+    expect(JSON.stringify(report), 'DIAGNOSTICS: NO TOKEN IN A REPORT').not.toContain(token);
     await dock.getByRole('button', { name: 'Leave the call' }).click();
     await expect(dock).toHaveCount(0);
     await expect(r.getByText('How did it go?')).toBeVisible();
