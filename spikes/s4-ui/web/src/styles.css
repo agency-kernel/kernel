@@ -205,6 +205,9 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 .ff { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ff-check { flex-direction: row; align-items: center; min-height: var(--target-min-touch); }
 .ff-check input { width: 24px; height: 24px; }
+/* a bulk selection box (G-PCW-5): a 24px box in a touch-size hit area, in a table cell and on a card */
+.select-hit { display: inline-flex; align-items: center; justify-content: center; min-width: var(--target-min-touch); min-height: var(--target-min-touch); cursor: pointer; }
+.select-hit input { width: 24px; height: 24px; margin: 0; }
 /* every form input reads the field tokens (height, padding, frame, fill), so a tenant restyles them all at once */
 .app :is(input, select, textarea):not([type='checkbox']):not([type='radio']) {
   font: inherit; color: var(--color-text-default); background: var(--field-background); padding: var(--field-paddingY) var(--field-paddingX);

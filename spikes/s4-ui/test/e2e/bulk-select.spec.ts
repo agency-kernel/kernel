@@ -82,6 +82,40 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
   });
 }
 
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  // rev8 #432 SHOULD 1: rows picked before a search may be out of sight after it; no action may reach them
+  test(`${name}: a search clears the picked rows`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await setUp(page);
+    const errors = await open(page, base);
+    const bar = page.getByRole('region', { name: 'Selected rows' });
+    await page.getByRole('checkbox', { name: 'Select Adams' }).click();
+    await expect(bar.getByText('1 selected')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search by name or email' }).fill('Brown');
+    await expect(bar, 'BULK SELECT: PICKS OUTLIVE A SEARCH').toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: 'Select Adams' })).not.toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
+  // rev8 #432 SHOULD 2 and NIT 3: cards pick rows too, each box in a touch-size hit area
+  test(`${name}: rows picked on cards reach the bulk bar`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const sent = await setUp(page);
+    const errors = await open(page, base);
+    await expect(page.getByRole('table'), 'a phone draws cards').toHaveCount(0);
+    const box = page.getByRole('checkbox', { name: 'Select Clark' });
+    await box.click();
+    const bar = page.getByRole('region', { name: 'Selected rows' });
+    await expect(bar.getByText('1 selected'), 'BULK SELECT: A CARD BOX DOES NOT PICK').toBeVisible();
+    const hit = name === 'web' ? page.locator('label.select-hit').filter({ has: box }) : box;
+    const r = await hit.boundingBox();
+    expect(Math.min(r!.width, r!.height), 'BULK SELECT: A CARD BOX UNDER THE TOUCH SIZE').toBeGreaterThanOrEqual(44);
+    await bar.getByRole('button', { name: 'Archive' }).click();
+    await expect.poll(() => sent).toEqual([[{ id: ROWS[2].id }]]);
+    expect(errors).toEqual([]);
+  });
+}
+
 test('web: a table no bulk bar targets has no selection column', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await setUp(page, false);

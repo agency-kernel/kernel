@@ -35,7 +35,7 @@ import { edited, filledBy, newEdit, optionText, pickerArgs, sourceOf } from './b
 import { useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
-import { useSelection } from './blocks/bulk-bar/hooks.ts';
+import { selectionScope, useSelection } from './blocks/bulk-bar/hooks.ts';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
 
@@ -469,9 +469,12 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const toggleRow = (id: string) => setOpenRows((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
   // G-PCW-5: the rows a bulk bar on the page acts on, picked here
-  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)));
+  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)), selectionScope(dq, filter, filters));
+  // a touch-size hit area around the box (--target-min-touch), in the table and on a card
   const pick = (row: Row) => (
-    <input type="checkbox" data-select={String(row.id)} checked={sel.has(String(row.id))} aria-label={interpolate(ctx.s('table.select_row', 'Select {name}'), { name: rowName(row) || String(row.id) })} onChange={(e) => sel.set(String(row.id), e.target.checked)} />
+    <label className="select-hit">
+      <input type="checkbox" data-select={String(row.id)} checked={sel.has(String(row.id))} aria-label={interpolate(ctx.s('table.select_row', 'Select {name}'), { name: rowName(row) || String(row.id) })} onChange={(e) => sel.set(String(row.id), e.target.checked)} />
+    </label>
   );
   const detailSpan = shown.length + (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0) + (sel.on ? 1 : 0) + 1;
   const [exportError, setExportError] = useState('');
@@ -588,7 +591,9 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
               <tr>
                 {sel.on && (
                   <th scope="col" className="col-select">
-                    <input type="checkbox" data-select-page checked={sel.all === 'all'} ref={(el) => { if (el) el.indeterminate = sel.all === 'some'; }} aria-label={ctx.s('table.select_page', 'Select the rows on this page')} onChange={(e) => sel.setAll(e.target.checked)} />
+                    <label className="select-hit">
+                      <input type="checkbox" data-select-page checked={sel.all === 'all'} ref={(el) => { if (el) el.indeterminate = sel.all === 'some'; }} aria-label={ctx.s('table.select_page', 'Select the rows on this page')} onChange={(e) => sel.setAll(e.target.checked)} />
+                    </label>
                   </th>
                 )}
                 {p.row_detail && <th scope="col"><span className="row-detail-sr">{p.row_detail.label ?? ctx.s('table.details', 'Details')}</span></th>}

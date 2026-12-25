@@ -19,3 +19,30 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-select.spec.ts -g "web: rows picked"'
     fails_with: "BULK SELECT: THE BAR DOES NOT SEE THE PICKED ROWS"
+  # A search or a filter keeps the rows picked before it: a bulk action reaches rows out of sight (rev8 #432).
+  - id: kgap-bulk-select-scope
+    rule: kgap-bulk-select-2
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "    if (on && ids.length > 0) put([]);"
+    replace: "    if (on && ids.length < 0) put([]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-select.spec.ts -g "web: a search clears"'
+    fails_with: "BULK SELECT: PICKS OUTLIVE A SEARCH"
+  # The scope ignores the search.
+  - id: kgap-bulk-select-scope-search
+    rule: kgap-bulk-select-2
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  return JSON.stringify([q.trim(), filter, set]);"
+    replace: "  return JSON.stringify([filter, set]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK SELECT: A SEARCH KEEPS THE PICKS"
+  # A card's box is the browser's bare 13px checkbox, under the touch size.
+  - id: kgap-bulk-select-hit
+    rule: kgap-bulk-select-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".select-hit { display: inline-flex; align-items: center; justify-content: center; min-width: var(--target-min-touch); min-height: var(--target-min-touch); cursor: pointer; }"
+    replace: ".select-hit { display: inline-flex; cursor: pointer; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-select.spec.ts -g "web: rows picked on cards"'
+    fails_with: "BULK SELECT: A CARD BOX UNDER THE TOUCH SIZE"

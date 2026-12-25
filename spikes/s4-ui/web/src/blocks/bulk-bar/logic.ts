@@ -36,6 +36,14 @@ export function bulkTargeted(root: unknown, table: string): boolean {
   return hit;
 }
 
+/** What a selection was picked under: the list's search and filters, never its page or sort. When it changes, rows
+ * picked before may be out of sight, and a bulk action would reach rows the reader no longer sees: the selection is
+ * cleared then (rev8 #432 SHOULD 1). */
+export function selectionScope(q: string, filter: string, filters: Readonly<Record<string, string>>): string {
+  const set = Object.entries(filters).filter(([, v]) => v).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([q.trim(), filter, set]);
+}
+
 /** The header checkbox of a page of rows: all of them selected, some, or none. */
 export function pageState(ids: readonly string[], page: readonly string[]): 'all' | 'some' | 'none' {
   const n = page.filter((x) => ids.includes(x)).length;
