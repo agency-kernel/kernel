@@ -699,3 +699,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 04:53 | `approved/krpt/report-cancelled/5654db5ce411` | 1 | landed | in a batch of 9; main is now 5bde99caf9f2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51723241135 |
 | 2026-12-25 04:53 | `approved/kppl/create-roles/ae670b7c3ce9` | 1 | landed | in a batch of 9; main is now 5bde99caf9f2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51723241135 |
 | 2026-12-25 04:54 | `approved/bok/kernel-tables-slice/b8501989c270` | 1 | landed | in a batch of 9; main is now 5bde99caf9f2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51723241135 |
+| 2026-12-25 04:57 | `approved/kppl/health-readers/e8e1009abb4d` | 1 | conflict | kppl/health-readers does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51723241135 |
