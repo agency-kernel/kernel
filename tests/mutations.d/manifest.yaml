@@ -313,7 +313,7 @@ mutations:
   - id: field-mask-validate-automation
     rule: S66
     file: crates/manifest/src/validate.rs
-    search: '        hidden_run(b, a).map_err(|e| err(f, format!("{what}: {e}")))?;'
+    search: '        hidden_run(m, b, a).map_err(|e| err(f, format!("{what}: {e}")))?;'
     replace: '        let _ = hidden_run;'
     run: cargo test -p manifest --lib automations_follow_no_internal_field
     fails_with: "no refusal: relative_time on internal field returned_at"

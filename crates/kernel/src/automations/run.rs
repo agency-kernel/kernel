@@ -562,7 +562,11 @@ impl<H: TimerHandler> Automations<H> {
             }
         }
         if let Some(w) = &spec.when {
-            match cel::holds(w, &rec, &job.event.json(), k.clock.now(ctx.tenant)) {
+            // The parents it reads (checked at load: `read: kernel` links only), as guards read them.
+            let names = crate::command::relations_read(std::iter::once(w.as_str()));
+            let related = k.related(s, ctx, t, &rec, &names, false).await?;
+            let now = k.clock.now(ctx.tenant);
+            match cel::holds_with(w, &rec, related, &job.event.json(), now) {
                 Ok(true) => {}
                 Ok(false) => return Ok(skipped("automation.condition_false")),
                 Err(e) => {

@@ -67,11 +67,12 @@ fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect();
     // These tests count the jobs of the engine: the message each planned session sends is left out (its own test is
-    // `message_names`), the last automation of the file.
+    // `message_names`), and that one alone.
     let autos = owned.iter_mut().find(|(p, _)| p == AUTO).unwrap();
     let planned = autos.1.find("  - id: session_planned\n").unwrap();
-    assert_eq!(autos.1[planned..].matches("  - id: ").count(), 1);
-    autos.1.truncate(planned);
+    let next = autos.1[planned + 1..].find("  - id: ");
+    let end = next.map_or(autos.1.len(), |n| planned + 1 + n);
+    autos.1.replace_range(planned..end, "");
     for (path, from, to) in edits {
         let f = owned.iter_mut().find(|(p, _)| p == path).unwrap();
         assert!(f.1.contains(from), "{path} does not contain {from:?}");

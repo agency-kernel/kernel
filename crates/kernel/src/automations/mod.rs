@@ -888,9 +888,21 @@ pub(crate) mod cel {
 
     /// Evaluates a condition over `record`, `event` and `now`. Anything but a boolean is an error, never a silent
     /// false; a panic of the interpreter is an error too.
+    #[cfg(test)]
     pub(crate) fn holds(
         src: &str,
         record: &Record,
+        event: &serde_json::Value,
+        now: DateTime<Utc>,
+    ) -> Result<bool, String> {
+        holds_with(src, record, Cel::Null, event, now)
+    }
+
+    /// The same, with the parent records the condition reads (`related`).
+    pub(crate) fn holds_with(
+        src: &str,
+        record: &Record,
+        related: Cel,
         event: &serde_json::Value,
         now: DateTime<Utc>,
     ) -> Result<bool, String> {
@@ -900,6 +912,7 @@ pub(crate) mod cel {
             let p = Program::compile(&src).map_err(|e| e.to_string())?;
             let mut c = Context::default();
             c.add_variable_from_value("record", rec);
+            c.add_variable_from_value("related", related);
             c.add_variable_from_value("event", event);
             c.add_variable_from_value("now", Cel::Timestamp(now.fixed_offset()));
             match p.execute(&c) {

@@ -376,8 +376,8 @@ async fn a_report_opens_for_the_kinds_the_agency_lists() {
 }
 
 /// A cancelled session opens no report, whatever the agency lists, and its state cannot be listed. One cancelled
-/// after its report opened leaves that report as it was: nothing more is written, scored, handed in, signed, or
-/// opened, and a list can leave it out.
+/// after its report opened leaves that report as it was: nothing more is written, scored, handed in, signed, opened
+/// or asked for, and a list can leave it out.
 #[tokio::test]
 async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
     let Some(w) = world().await else { return };
@@ -527,7 +527,7 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         2,
         "a list tells them apart: {j}"
     );
-    // Long after: no second report.
+    // Long after: no second report, and nobody is reminded of the one that was open.
     w.at("2027-01-20T10:00:00Z").await;
     assert_eq!(w.state(early).await, "cancelled");
     assert_eq!(
@@ -548,4 +548,8 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         1,
         "the other one is waited for: {j}"
     );
+    let j = w.ok("GET", "/test/messages", None).await;
+    let of = |m: &&J| m["template"] == json!("message.report.section_overdue");
+    let late = j["items"].as_array().unwrap().iter().filter(of).count();
+    assert_eq!(late, 0, "NO REMINDER for a cancelled session: {j}");
 }

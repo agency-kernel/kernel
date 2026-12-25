@@ -873,7 +873,7 @@ fn automations(
                 }
             }
         }
-        hidden_run(b, a).map_err(|e| err(f, format!("{what}: {e}")))?;
+        hidden_run(m, b, a).map_err(|e| err(f, format!("{what}: {e}")))?;
         if a.actions.is_empty() {
             return Err(err(f, format!("{what}: no action")));
         }
@@ -3421,7 +3421,28 @@ fn hidden_cascade(
 /// record. A run that follows an internal field (fires on its change, at an instant from it, after a write that may
 /// set one, or by a condition or a fan-out filter reading it) would time or reveal what a reader without
 /// `view_internal` may not see, so such a shape is refused at load (as a payload carrying one is).
-fn hidden_run(b: &Blueprint, a: &crate::model::AutomationDecl) -> Result<(), String> {
+fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> Result<(), String> {
+    // A condition may read a parent of the record through a fixed link only (`read: kernel`), so its answer never
+    // depends on what the principal may see, and none of the parent's internal fields.
+    if let Some(w) = &a.when {
+        for name in crate::cel::selected(w, "related") {
+            let kernel = |r: &RelationDecl| r.read == RelationRead::Kernel && !r.many;
+            if !b.relations.get(&name).is_some_and(kernel) {
+                return Err(format!("when: {name} is no single read: kernel relation"));
+            }
+        }
+        for (name, field) in crate::cel::selected_paths(w, "related") {
+            let target = b.relations.get(&name).and_then(|r| m.blueprint(&r.entity));
+            let known = |x: &Blueprint| field.as_ref().is_some_and(|f| x.field(f).is_some());
+            if !target.is_some_and(known) {
+                let f = field.as_deref().unwrap_or("the whole record");
+                return Err(format!("when: {f} is not a field of {name}"));
+            }
+        }
+        if let Some(n) = related_internal(m, b, w) {
+            return Err(format!("when reads internal field {n}"));
+        }
+    }
     let Some(internal) = b
         .access
         .as_ref()

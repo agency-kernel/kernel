@@ -1210,6 +1210,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
             "automation.session_planned/v1.tell",
+            "automation.report_section_overdue/v2.tell_author",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -3975,6 +3976,61 @@ fn instants_are_a_timestamp_plus_a_declared_offset() {
         "at: [starts_at, closes_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at\"",
         "at: [starts_at, later_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at\"",
         "later_at is neither a timestamp field nor a declared instant",
+    );
+}
+
+/// An automation's condition reads a parent of its record through a fixed link, one of its plain fields: never a list
+/// or a link read as the principal, whose answer would depend on what it may see, nor an internal field.
+#[test]
+fn an_automation_condition_reads_a_fixed_parent_only() {
+    const FILE: &str = "packs/tutoring/automations.yaml";
+    let of = "related.occurrence.status != 'cancelled'";
+    for (to, needle) in [
+        (
+            "related.scores.exists(s, s.score != null)",
+            "when: scores is no single read: kernel relation",
+        ),
+        (
+            "related.subject_1.status == 'active'",
+            "when: subject_1 is no single read: kernel relation",
+        ),
+        (
+            "related.session.status == 'planned'",
+            "when: session is no single read: kernel relation",
+        ),
+        (
+            "related.occurrence.stat == 'x'",
+            "when: stat is not a field of occurrence",
+        ),
+        (
+            "related.occurrence != null",
+            "when: the whole record is not a field of occurrence",
+        ),
+    ] {
+        refused(FILE, of, to, needle);
+    }
+    // A parent's internal field: its reader could tell it from whether the run is on the trail.
+    let src = tutoring_sources();
+    let patched = src.files.iter().map(|(p, t)| {
+        let t = match *p {
+            FILE => t.replace(of, "related.report.homework != null"),
+            "packs/tutoring/blueprints/report.yaml" => t.replace(
+                "    status: { field: status, kind: string }\n",
+                "    status: { field: status, kind: string }\n  internal: [homework]\n",
+            ),
+            _ => t.to_string(),
+        };
+        (*p, t)
+    });
+    let files: Vec<(&str, String)> = patched.collect();
+    let e = Manifest::from_sources(&Sources {
+        files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+    })
+    .expect_err("no refusal: a parent's internal field")
+    .to_string();
+    assert!(
+        e.contains("when reads internal field report.homework"),
+        "{e}"
     );
 }
 
