@@ -29,7 +29,7 @@ use crate::query::Built;
 use crate::session::{CONTENDED_RETRIES, Session, unit};
 use crate::{Kernel, KernelError, db, query, text_of};
 
-mod codes;
+pub(crate) mod codes;
 mod ends;
 pub(crate) use ends::ends_at_unchanged;
 mod signup;
@@ -113,7 +113,7 @@ fn fixed(tenant: TenantId, sql: &str, rest: Vec<Param>) -> Built {
     }
 }
 
-fn refusal(code: &str) -> KernelError {
+pub(crate) fn refusal(code: &str) -> KernelError {
     KernelError::Refused(refused(code))
 }
 

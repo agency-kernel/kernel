@@ -115,6 +115,10 @@ fields:
   # `provider_email`). Off until they say so, and theirs alone to change (`access.own_only`).
   - { name: share_phone, type: bool, default: false, label: field.individual.share_phone }
   - { name: share_email, type: bool, default: false, label: field.individual.share_email }
+  # When the person proved the contact stored now with a code sent to it (`unique_contacts.proven`). The kernel alone
+  # writes them; null: not proved, or changed since.
+  - { name: email_proven_at, type: timestamp, nullable: true, label: field.individual.email_proven_at }
+  - { name: phone_proven_at, type: timestamp, nullable: true, label: field.individual.phone_proven_at }
   # Someone else to call. Internal, like the person's own contacts: it names a third person.
   - { name: second_contact_name, type: text, nullable: true, label: field.individual.second_contact_name, rules: { min_len: 1, max_len: 120 } }
   - { name: second_contact_link, type: text, nullable: true, label: field.individual.second_contact_link, rules: { max_len: 80 } }
@@ -136,6 +140,7 @@ shorten:
 # is kept without a word, and counts only once a code proves it. A guardian and their children may share.
 unique_contacts:
   fields: { email: email, phone: phone }
+  proven: { email: email_proven_at, phone: phone_proven_at }
   setting: person.unique_contacts
   shared_by: { on: actor_id, entity: membership, by: actor_id, list: children, where: { role: parent } }
   refused: individual.contact_taken
@@ -296,14 +301,14 @@ access:
     status: { field: status, kind: string }
     # The user this person is (`actor_id`): the self profile reads the individual whose actor is the caller (G6).
     actor: { field: actor_id, ref: User }
-  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone]
+  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.
-  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone] }
+  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone, email_proven_at, phone_proven_at] }
   # A guardian reads the same fields of each child they have legal authority for (f-guardian-child,
   # access/policies.d/individual.cedar `parent-children-contacts`), next to the child's summary. Never the notes,
   # the exit reason or the profile flags, which stay with staff, nor the second contact.
-  guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }
+  guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, email_proven_at, phone_proven_at] }
   # The person changes their own first and last name, phone and time zone themself (G6 self edit, D49;
   # k-reader-time-zone): where they may view the row, may `self_update` it (the self-edit policies) and are its
   # `actor`, acting as themself. Anything else, and anyone else's record, stays with staff. Their onboarding

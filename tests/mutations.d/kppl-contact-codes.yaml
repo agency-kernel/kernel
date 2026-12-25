@@ -1,0 +1,81 @@
+# Lane K-PPL, k-contact-unique part 2: a contact counts once its person proves it with a code (kernel `contact_codes`).
+format: mutations/1
+mutations:
+  # Staff who may edit the record do not prove its contacts.
+  - id: kppl-proof-own-person
+    rule: ADR-006
+    file: crates/kernel/src/contact_codes.rs
+    search: "if !crate::self_edit::is_own_person(t, ctx, &cur) {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test contacts only_the_person_proves_their_contact
+    fails_with: "SOMEONE ELSE"
+    needs: [db]
+
+  # One holder: a contact someone else proved is not proved again.
+  - id: kppl-proof-one-holder
+    rule: ADR-006
+    file: crates/kernel/src/contact_codes.rs
+    search: "if self.proved_by_another(s, ctx, &own, id).await? {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test contacts a_contact_proved_by_someone_hidden
+    fails_with: "HIDDEN PROOF"
+    needs: [db]
+
+  # ... and the answer never says so.
+  - id: kppl-proof-says-nothing
+    rule: ADR-004
+    file: crates/kernel/src/contact_codes.rs
+    search: 'crate::identity::refusal("identity.code_invalid")'
+    replace: 'crate::identity::refusal("individual.contact_taken")'
+    run: cargo test -p server --all-features --test contacts a_contact_proved_by_someone_hidden
+    fails_with: "HIDDEN PROOF: told apart"
+    needs: [db]
+
+  # A changed contact is to be proved again.
+  - id: kppl-proof-ends-with-change
+    rule: ADR-006
+    file: crates/kernel/src/integrity.rs
+    search: "derived.extend(crate::contacts::unproved(t, cur, fields));"
+    replace: "let _ = crate::contacts::unproved(t, cur, fields);"
+    run: cargo test -p server --all-features --test contacts a_contact_counts_once_its_person_proves_it
+    fails_with: "CHANGED: still proved"
+    needs: [db]
+
+  # The proof is the account's: another one proves again.
+  - id: kppl-proof-of-its-account
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: ".filter(|(on, f, _)| changed(on) || changed(f))"
+    replace: ".filter(|(_, f, _)| changed(f))"
+    run: cargo test -p server --all-features --test contacts a_record_given_to_another_account_keeps_no_proof
+    fails_with: "NEW ACCOUNT: still proved"
+    needs: [db]
+
+  # A code serves the record it was asked for.
+  - id: kppl-proof-of-its-record
+    rule: ADR-006
+    file: crates/kernel/src/contact_codes.rs
+    search: 'codes::digest(&["record", t.name, &id.0.to_string()])'
+    replace: 'codes::digest(&["record", t.name])'
+    run: cargo test -p server --all-features --test contacts a_contact_proved_by_someone_hidden
+    fails_with: "CODE REFUSED: a code of another record"
+    needs: [db]
+
+  # Changing the number again and again does not write to more people.
+  - id: kppl-proof-many-addresses
+    rule: ADR-006
+    file: crates/kernel/src/contact_codes.rs
+    search: "if sent >= self.code_sends(s, ctx.tenant).await? {"
+    replace: "if sent >= i64::MAX {"
+    run: cargo test -p server --all-features --test contacts a_record_does_not_write_to_many_addresses
+    fails_with: "MANY ADDRESSES"
+    needs: [db]
+
+  # A pack that lets anyone type a proof does not load.
+  - id: kppl-proof-load
+    rule: gc-1
+    file: crates/manifest/src/model/contacts.rs
+    search: "if !stamp || set {"
+    replace: "if !stamp || (set && false) {"
+    run: cargo test -p manifest unique_contacts_are_checked
+    fails_with: "UNIQUE CONTACTS: no refusal: no create, update or command sets"
