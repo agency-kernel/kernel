@@ -102,6 +102,7 @@ pub use popups::{PopupAsk, PopupMark, PopupView, PopupsNow};
 pub use principal::Signer;
 pub use replay::Once;
 pub use settings::{SETTINGS_ENTITY, SettingItem, SettingSource, SettingsChange, SettingsDoc};
+pub use sources::input_source;
 pub use views::{SavedView, ViewChange};
 
 // Crate-internal names other modules reach as `crate::...` (the split keeps their paths).

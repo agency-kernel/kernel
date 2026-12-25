@@ -1,0 +1,468 @@
+//! Fields that take their value from an agency's own option lists (ADR 035 decision 8, G-PCC-OPTION-FIELDS): why a
+//! session or a participant was absent, how a pair ended. A field offers its own list, the one of the absent side
+//! where it has a side; a record that holds an answer of the old closed list keeps it.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use chrono::{TimeDelta, Utc};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, Uuid, Value};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+const PEOPLE: [(&str, &str); 4] = [
+    ("manager", "manager"),
+    ("coord", "coordinator"),
+    ("tutor", "tutor"),
+    ("child", "learner"),
+];
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    site: Uuid,
+    id: BTreeMap<&'static str, Uuid>,
+    tok: BTreeMap<&'static str, String>,
+    /// The values of the agency's lists, by code.
+    value: BTreeMap<&'static str, String>,
+    /// Sessions made so far: each one ends a day before the last.
+    made: std::sync::atomic::AtomicI64,
+}
+
+/// An agency with a list for each side of an absence and one for the end of a pair, two values each.
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
+    let units = [(net, None, "Network"), (site, Some(net), "North site")];
+    db.add_org_named(tenant, &units).await;
+    let id: BTreeMap<_, _> = PEOPLE.iter().map(|(k, _)| (*k, Uuid::new_v4())).collect();
+    for (who, role) in PEOPLE {
+        let (unit, scope) = match who {
+            "manager" => (net, vec![]),
+            "coord" => (site, vec![site]),
+            _ => (site, vec![]),
+        };
+        db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)
+            .await;
+    }
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone())),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let tok = PEOPLE
+        .iter()
+        .map(|(w, _)| (*w, s.auth.issue(tenant, ActorId(id[w]), 3600).unwrap()))
+        .collect();
+    let mut w = W {
+        s,
+        db,
+        tenant,
+        site,
+        id,
+        tok,
+        value: BTreeMap::new(),
+        made: Default::default(),
+    };
+    for (list, codes) in [
+        ("absence_beneficiary", ["exam", "strike"]),
+        ("absence_provider", ["training", "leave"]),
+        ("absence_both", ["storm", "outage"]),
+        ("participant_absence", ["concert", "clinic"]),
+        ("pair_end", ["moved", "goal_met"]),
+    ] {
+        let body = json!({ "code": list, "label": list });
+        let on = w.create("manager", "option_list", body).await;
+        for code in codes {
+            let body = json!({ "list_id": on, "code": code, "label": code.to_uppercase() });
+            let v = w.create("manager", "option_value", body).await;
+            w.value.insert(code, v);
+        }
+    }
+    Some(w)
+}
+
+/// `field` equals `value`, as the `filter` query parameter.
+fn fq(field: &str, value: &str) -> String {
+    format!("filter=%7B%22field%22:%22{field}%22,%22op%22:%22eq%22,%22value%22:%22{value}%22%7D")
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (u16, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]))
+            .header("content-type", "application/json");
+        let body = body.map_or(Body::empty(), |j| Body::from(j.to_string()));
+        let resp = app(self.s.clone())
+            .oneshot(b.body(body).unwrap())
+            .await
+            .unwrap();
+        let st = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn create(&self, who: &str, entity: &str, body: J) -> String {
+        let path = format!("/v1/records/{entity}");
+        let (st, j) = self.call("POST", &path, who, Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED.as_u16(), "{entity}: {j}");
+        j["id"].as_str().expect("id").to_string()
+    }
+
+    /// Runs `command` as the coordinator: 200 and the record, or the status and the refusal's code.
+    async fn run(&self, entity: &str, id: &str, command: &str, inputs: J) -> (u16, J) {
+        let path = format!("/v1/records/{entity}/{id}/{command}");
+        let body = json!({ "inputs": inputs });
+        let (st, j) = self.call("POST", &path, "coord", Some(body)).await;
+        let (_, now) = self
+            .call("GET", &format!("/v1/records/{entity}/{id}"), "coord", None)
+            .await;
+        (st, if st == 200 { now } else { j["code"].clone() })
+    }
+
+    async fn kernel_create(&self, table: &str, fields: &[(&str, Value)]) -> String {
+        let ctx = RequestCtx::user(self.tenant, ActorId(self.id["coord"]));
+        let rec: Record = (fields.iter())
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
+        let rec = self.s.kernel.create(&ctx, table, rec).await.expect(table);
+        let Value::Uuid(id) = rec["id"] else {
+            unreachable!()
+        };
+        id.to_string()
+    }
+
+    /// A remote tutorial that has ended, with nobody there.
+    async fn session(&self) -> String {
+        let n = self.made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let ends = Utc::now() - TimeDelta::hours(2) - TimeDelta::days(n);
+        let id = self
+            .kernel_create(
+                "occurrences",
+                &[
+                    ("site_id", Value::Uuid(self.site)),
+                    ("provider_id", Value::Uuid(self.id["tutor"])),
+                    ("beneficiary_id", Value::Uuid(self.id["child"])),
+                    ("title", Value::Text("Maths".into())),
+                    ("delivery_mode", Value::Text("remote".into())),
+                    ("starts_at", Value::Time(ends - TimeDelta::hours(1))),
+                    ("ends_at", Value::Time(ends)),
+                    ("time_zone", Value::Text("Europe/Paris".into())),
+                ],
+            )
+            .await;
+        self.db
+            .exec(&format!(
+                "UPDATE occurrences SET status = 'missed' WHERE id = '{id}'"
+            ))
+            .await;
+        id
+    }
+
+    async fn pair(&self) -> String {
+        let kind = json!({ "name": "Homework help" });
+        let st = self.create("manager", "service_type", kind).await;
+        let pair = json!({ "site_id": self.site, "title": "Maths", "service_type_id": st, "provider_id": self.id["tutor"],
+            "beneficiary_id": self.id["child"], "starts_on": "2026-09-01" });
+        self.create("coord", "engagement", pair).await
+    }
+
+    /// The pupil on the list of a session that has ended.
+    async fn participant(&self) -> String {
+        let occ = self.session().await;
+        let fields = [
+            ("occurrence_id", Value::Uuid(occ.parse().unwrap())),
+            ("site_id", Value::Uuid(self.site)),
+            ("party_id", Value::Uuid(self.id["child"])),
+            ("role", Value::Text("beneficiary".into())),
+        ];
+        self.kernel_create("participations", &fields).await
+    }
+
+    /// The agency retires a value of its list.
+    async fn retire(&self, code: &str) {
+        let path = format!("/v1/commands/option_values/{}/archive", self.value[code]);
+        let (st, j) = self
+            .call("POST", &path, "manager", Some(json!({ "inputs": {} })))
+            .await;
+        assert_eq!(st, 200, "{code}: {j}");
+    }
+
+    async fn meta(&self, entity: &str) -> J {
+        let (st, j) = self
+            .call("GET", &format!("/v1/meta/{entity}"), "coord", None)
+            .await;
+        assert_eq!(st, 200, "{j}");
+        j
+    }
+}
+
+/// The `depends` a command's input `name` is served with.
+fn asked(meta: &J, command: &str, name: &str) -> J {
+    let inputs = meta["commands"][command]["inputs"]
+        .as_array()
+        .expect("inputs");
+    let i = inputs.iter().find(|i| i["name"] == name).expect(name);
+    assert_eq!(i["ref"], "option_value", "{i}");
+    i["source"]["depends"].clone()
+}
+
+/// The absent side's list, and no other: what the form is told.
+#[tokio::test]
+async fn a_form_is_told_the_list_of_the_absent_side() {
+    let Some(w) = world().await else { return };
+    let meta = w.meta("occurrence").await;
+    for (command, lists) in [
+        ("absent_beneficiary", json!(["absence_beneficiary"])),
+        ("absent_provider", json!(["absence_provider"])),
+        ("absent_both", json!(["absence_both"])),
+    ] {
+        let want = json!([{ "match": "list_code", "values": lists, "or_empty": false }]);
+        assert_eq!(
+            asked(&meta, command, "reason_id"),
+            want,
+            "{command} is told its side"
+        );
+    }
+}
+
+/// ... and what the server takes.
+#[tokio::test]
+async fn an_absent_session_takes_a_reason_of_the_absent_side() {
+    let Some(w) = world().await else { return };
+    for (command, takes, refuses) in [
+        (
+            "absent_beneficiary",
+            vec!["exam"],
+            vec!["training", "moved"],
+        ),
+        ("absent_provider", vec!["training"], vec!["exam", "moved"]),
+        ("absent_both", vec!["storm"], vec!["exam", "training"]),
+    ] {
+        for code in takes {
+            let inputs = json!({ "reason_id": w.value[code] });
+            let (st, r) = w
+                .run("occurrence", &w.session().await, command, inputs)
+                .await;
+            assert_eq!(st, 200, "{command} {code}: {r}");
+            assert_eq!(
+                (
+                    &r["absence_reason_code"],
+                    &r["absence_reason_label"],
+                    &r["absence_reason"]
+                ),
+                (&json!(code), &json!(code.to_uppercase()), &J::Null)
+            );
+        }
+        for code in refuses {
+            let inputs = json!({ "reason_id": w.value[code] });
+            let out = w
+                .run("occurrence", &w.session().await, command, inputs)
+                .await;
+            assert_eq!(
+                out,
+                (404, json!("field.ref_not_found")),
+                "{command} takes {code} of another list"
+            );
+        }
+    }
+}
+
+/// An answer is one of the two: the old closed list still answers, a new answer replaces it whole, none is refused.
+#[tokio::test]
+async fn an_old_reason_stays_until_a_new_answer_replaces_it() {
+    let Some(w) = world().await else { return };
+    let id = w.session().await;
+    let none = w.run("occurrence", &id, "absent_provider", json!({})).await;
+    assert_eq!(none, (422, json!("command.input_required")));
+    let old = json!({ "reason": "technical" });
+    let (st, r) = w.run("occurrence", &id, "absent_provider", old).await;
+    assert_eq!((st, &r["absence_reason"]), (200, &json!("technical")));
+    let new = json!({ "reason_id": w.value["leave"], "reason": "technical" });
+    let (st, r) = w.run("occurrence", &id, "absent_provider", new).await;
+    assert_eq!(
+        (st, &r["absence_reason_code"], &r["absence_reason"]),
+        (200, &json!("leave"), &J::Null),
+        "an answer holds two reasons: {r}"
+    );
+    let old = json!({ "reason": "illness" });
+    let (st, r) = w.run("occurrence", &id, "absent_beneficiary", old).await;
+    assert_eq!(
+        (st, &r["absence_reason"], &r["absence_reason_id"]),
+        (200, &json!("illness"), &J::Null),
+        "the first reason is left behind: {r}"
+    );
+    let (st, r) = w.run("occurrence", &id, "confirm_held", json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(
+        (&r["absence_reason"], &r["absence_reason_id"]),
+        (&J::Null, &J::Null)
+    );
+}
+
+/// Whatever the command, an answer from the list leaves the closed one empty, even when both are sent; a session
+/// held after all keeps neither.
+#[tokio::test]
+async fn an_answer_from_the_list_stands_alone() {
+    let Some(w) = world().await else { return };
+    for (command, code) in [("absent_beneficiary", "exam"), ("absent_both", "storm")] {
+        let id = w.session().await;
+        let both = json!({ "reason_id": w.value[code], "reason": "technical" });
+        let (st, r) = w.run("occurrence", &id, command, both).await;
+        assert_eq!(
+            (st, &r["absence_reason_code"], &r["absence_reason"]),
+            (200, &json!(code), &J::Null),
+            "{command} holds two reasons: {r}"
+        );
+        let (st, r) = w.run("occurrence", &id, "confirm_held", json!({})).await;
+        assert_eq!(
+            (st, &r["absence_reason_id"]),
+            (200, &J::Null),
+            "a session held keeps its reason: {r}"
+        );
+    }
+    let id = w.pair().await;
+    let both = json!({ "end_reason_id": w.value["moved"], "end_kind": "completed" });
+    let (st, r) = w.run("engagement", &id, "end_pair", both).await;
+    assert_eq!(
+        (st, &r["end_reason_code"], &r["end_kind"]),
+        (200, &json!("moved"), &J::Null),
+        "a pair holds two reasons: {r}"
+    );
+}
+
+/// A value the agency retired is taken by none of the fields.
+#[tokio::test]
+async fn a_retired_value_is_taken_no_more() {
+    let Some(w) = world().await else { return };
+    for code in ["exam", "moved", "concert"] {
+        w.retire(code).await;
+    }
+    let gone = (404, json!("field.ref_not_found"));
+    let sent = json!({ "reason_id": w.value["exam"] });
+    let id = w.session().await;
+    let out = w.run("occurrence", &id, "absent_beneficiary", sent).await;
+    assert_eq!(out, gone, "a session takes a retired reason");
+    let sent = json!({ "end_reason_id": w.value["moved"] });
+    let out = w.run("engagement", &w.pair().await, "end_pair", sent).await;
+    assert_eq!(out, gone, "a pair takes a retired reason");
+    let id = w.participant().await;
+    let sent = json!({ "attendance": "absent_excused", "absence_reason_id": w.value["concert"], "version": 1 });
+    let path = format!("/v1/records/participation/{id}");
+    let (st, j) = w.call("PATCH", &path, "coord", Some(sent)).await;
+    let out = (st, j["code"].clone());
+    assert_eq!(out, gone, "a participant takes a retired reason");
+}
+
+/// How a pair ended, from the agency's list or the old one.
+#[tokio::test]
+async fn a_pair_ends_with_a_reason_of_the_agency() {
+    let Some(w) = world().await else { return };
+    let id = w.pair().await;
+    let end = |j: J| w.run("engagement", &id, "end_pair", j);
+    assert_eq!(end(json!({})).await, (422, json!("command.input_required")));
+    let wrong = end(json!({ "end_reason_id": w.value["exam"] })).await;
+    let want = (404, json!("field.ref_not_found"));
+    assert_eq!(wrong, want, "a pair takes exam of another list");
+    let (st, r) = end(json!({ "end_reason_id": w.value["goal_met"] })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(
+        (&r["status"], &r["end_reason_label"], &r["end_kind"]),
+        (&json!("ended"), &json!("GOAL_MET"), &J::Null)
+    );
+    // Its list filters by the reason.
+    let q = fq("end_reason_id", &w.value["goal_met"]);
+    let (_, j) = w
+        .call("GET", &format!("/v1/records/engagement?{q}"), "coord", None)
+        .await;
+    assert_eq!(j["items"].as_array().map(Vec::len), Some(1), "{j}");
+}
+
+/// A participant's absence takes a reason of the participants' list in place of the old one; a reason still needs one.
+#[tokio::test]
+async fn a_participant_is_absent_for_a_reason_of_their_list() {
+    let Some(w) = world().await else { return };
+    let id = w.participant().await;
+    let path = format!("/v1/records/participation/{id}");
+    let mut version = 1;
+    for (body, want) in [
+        (
+            json!({ "attendance": "absent_excused" }),
+            Some("participation.absence_reason_required"),
+        ),
+        (
+            json!({ "attendance": "absent_excused", "absence_reason_id": w.value["exam"] }),
+            Some("field.ref_not_found"),
+        ),
+        (
+            json!({ "attendance": "present", "absence_reason_id": w.value["concert"] }),
+            Some("participation.reason_without_absence"),
+        ),
+        (
+            json!({ "attendance": "absent_excused", "absence_reason_id": w.value["concert"] }),
+            None,
+        ),
+        (
+            json!({ "attendance": "absent_excused", "absence_reason_id": null, "absence_reason": "illness" }),
+            None,
+        ),
+    ] {
+        let mut sent = body.clone();
+        sent["version"] = json!(version);
+        let (st, j) = w.call("PATCH", &path, "coord", Some(sent)).await;
+        match want {
+            Some(code) => assert_eq!(j["code"], code, "a participant's {body}: {st} {j}"),
+            None => {
+                assert_eq!(st, 200, "{body}: {j}");
+                version += 1;
+            }
+        }
+    }
+}
+
+/// A value names its list by code, written by the kernel and nobody else, so a field can ask for it.
+#[tokio::test]
+async fn a_value_carries_its_lists_code() {
+    let Some(w) = world().await else { return };
+    let path = format!("/v1/records/option_value/{}", w.value["exam"]);
+    let (_, v) = w.call("GET", &path, "tutor", None).await;
+    assert_eq!(v["list_code"], "absence_beneficiary", "{v}");
+    let body =
+        json!({ "list_id": v["list_id"], "code": "x", "label": "X", "list_code": "pair_end" });
+    let (st, j) = w
+        .call("POST", "/v1/records/option_value", "manager", Some(body))
+        .await;
+    let want = (422, &json!("field.not_creatable"));
+    assert_eq!((st, &j["code"]), want, "a caller names the list code");
+    let q = fq("list_code", "pair_end");
+    let (_, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/option_value?{q}"),
+            "tutor",
+            None,
+        )
+        .await;
+    assert_eq!(j["items"].as_array().map(Vec::len), Some(2), "{j}");
+}

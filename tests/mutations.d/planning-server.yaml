@@ -281,7 +281,7 @@ mutations:
   - id: participation-absence-needs-reason
     rule: a1-3
     file: packs/tutoring/blueprints/participation.yaml
-    search: "  - { require: \"record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null\""
+    search: "  - { require: \"record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null || record.absence_reason_id != null\""
     replace: "  - { require: \"true\""
     run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
     fails_with: "an absence without its reason"
@@ -291,7 +291,7 @@ mutations:
   - id: participation-edge-update-module-only
     rule: a1-4
     file: packs/tutoring/blueprints/participation.yaml
-    search: "  edge_fields: [attendance, absence_reason, attendance_note]\n"
+    search: "  edge_fields: [attendance, absence_reason, absence_reason_id, attendance_note]\n"
     replace: "\n"
     run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
     fails_with: "presence written on the edge"
@@ -311,7 +311,7 @@ mutations:
   - id: participation-reason-needs-absence
     rule: a1-3
     file: packs/tutoring/blueprints/participation.yaml
-    search: "  - { require: \"record.absence_reason == null || record.attendance in ['absent_excused', 'absent_unexcused']\""
+    search: "  - { require: \"(record.absence_reason == null && record.absence_reason_id == null) || record.attendance in ['absent_excused', 'absent_unexcused']\""
     replace: "  - { require: \"true\""
     run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
     fails_with: "a reason without an absence"
@@ -441,7 +441,7 @@ mutations:
   - id: participation-provider-not-updatable
     rule: a1-4
     file: packs/tutoring/blueprints/participation.yaml
-    search: "  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]\n"
+    search: "  fields: [joined_at, left_at, attendance, absence_reason, absence_reason_id, attendance_note]\n"
     replace: "\n"
     run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
     fails_with: "field.not_updatable"

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use kernel_api::{PortResult, Reason, Record, RequestCtx, Value};
-use manifest::{Blueprint, DependsDecl, Field, ROLES, WhenEmpty};
+use manifest::{Blueprint, CommandDecl, DependsDecl, Field, ROLES, WhenEmpty};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -261,4 +261,34 @@ impl Kernel {
             })
             .collect())
     }
+}
+
+/// The field with a source that input `input` of `c` writes (`set: { <field>: inputs.<input> }`), and that source as
+/// `/v1/meta` serves it for this command: a dependency on a field the command itself sets to a text is resolved to
+/// the values it allows, so the form offers that list and no other. `served` is [`Kernel::source_meta`]'s answer.
+pub fn input_source<'a>(
+    b: &'a Blueprint,
+    c: &CommandDecl,
+    input: &str,
+    served: &BTreeMap<String, serde_json::Value>,
+) -> Option<(&'a Field, serde_json::Value)> {
+    let from = format!("inputs.{input}");
+    let (name, _) = c.set.iter().find(|(_, src)| src.trim() == from)?;
+    let f = b.field(name)?;
+    let s = f.source.as_ref()?;
+    let mut j = served.get(name)?.clone();
+    for (i, d) in s.depends.iter().enumerate() {
+        let set = c.set.get(&d.on).map(|src| src.trim());
+        let text = set.and_then(|x| x.strip_prefix('\'')?.strip_suffix('\''));
+        if let Some(v) = text {
+            let values = if d.map.is_empty() {
+                vec![v.to_string()]
+            } else {
+                d.map.get(v).cloned().unwrap_or_default()
+            };
+            j["depends"][i] =
+                json!({ "match": d.match_field, "values": values, "or_empty": d.or_empty });
+        }
+    }
+    Some((f, j))
 }

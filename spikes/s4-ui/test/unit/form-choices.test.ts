@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { BLOCK_PROPS } from '@s4/schema';
 import { DOWNGRADERS } from '@s4/compiler';
 import { formFieldMeta, offered, requiredIf, type EntityMeta } from '@s4/runtime';
+import { pickerArgs, sourceOf } from '../../web/src/blocks/picker/logic.ts';
 
 const reason = {
   name: 'reason',
@@ -24,6 +25,17 @@ test('an input with choices offers the list of the record value, and none while 
   assert.deepEqual(values({ delivery_mode: 'hybrid' }), []);
   // an input without choices offers all its options
   assert.equal(offered({ ...reason, choices: null }, { delivery_mode: 'remote' }).length, 3);
+});
+
+test('an input that writes a reference with a source offers what the server says for this command', () => {
+  const source = { where: {}, live: ['active'], depends: [{ match: 'list_code', values: ['absence_provider'], or_empty: false }], code: null };
+  const input = { name: 'reason_id', type: 'uuid', label: 'Reason', required: false, options: [], ref: 'option_value', source };
+  const m = { ...meta, commands: { absent: { label: 'Absent', from: [], fields: [], inputs: [input, reason] } } } as unknown as EntityMeta;
+  const f = formFieldMeta(m, 'occurrence.absent', 'reason_id');
+  assert.deepEqual([f?.ref, sourceOf(f)], ['option_value', source]);
+  const target = { entity: 'option_value', fields: [{ name: 'list_code', type: 'text', rules: {} }], status_field: 'status', list: { filter: ['list_code', 'status'] } } as unknown as EntityMeta;
+  assert.match(JSON.stringify(pickerArgs(sourceOf(f), {}, target, '')), /list_code.*absence_provider/, 'the picker asks that list and waits for no field');
+  assert.equal(sourceOf(formFieldMeta(m, 'occurrence.absent', 'reason')), undefined);
 });
 
 test('required_if holds only while the other field has the value', () => {

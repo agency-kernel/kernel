@@ -15,8 +15,9 @@ export type WriteOutcome = { ok: true } | { ok: false; error: ReasonCode; errors
 
 /** A command's declared input as the meta endpoint serves it. */
 /** `choices` (G66): the options of the input offered for each value of the record's `by` field (a session's mode),
- *  as the tenant holds them; the server refuses one outside the record's list. */
-export type InputMeta = { name: string; type: string; label: string; required: boolean; options: { value: string; label: string }[]; choices?: { by: string; lists: Record<string, string[]> | null } | null };
+ *  as the tenant holds them; the server refuses one outside the record's list. `ref` and `source` (ADR 035): the input
+ *  writes a reference, and this is its target and what it offers for this command, as a field's are served. */
+export type InputMeta = { name: string; type: string; label: string; required: boolean; options: { value: string; label: string }[]; choices?: { by: string; lists: Record<string, string[]> | null } | null; ref?: string | null; source?: unknown };
 
 /** The blueprint command a form runs (`<entity>.<name>`), or null for a plain create or update. */
 export function commandOf(meta: EntityMeta | null, command: string | undefined): (EntityMeta['commands'][string] & { inputs?: InputMeta[] }) | null {
@@ -28,7 +29,7 @@ export function commandOf(meta: EntityMeta | null, command: string | undefined):
 /** What a form field is: a blueprint field, or one of the command's declared inputs (shown with the same widgets). */
 export function formFieldMeta(meta: EntityMeta | null, command: string | undefined, name: string, row?: Record<string, unknown>): FieldMeta | undefined {
   const input = commandOf(meta, command)?.inputs?.find((i) => i.name === name);
-  if (input) return { name, type: input.type, nullable: !input.required, required: input.required, label: input.label, rules: {}, options: offered(input, row) };
+  if (input) return { name, type: input.type, nullable: !input.required, required: input.required, label: input.label, rules: {}, options: offered(input, row), ...(input.source ? { ref: input.ref, source: input.source } : {}) } as FieldMeta;
   return meta?.fields.find((f) => f.name === name);
 }
 

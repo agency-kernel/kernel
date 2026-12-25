@@ -4548,7 +4548,12 @@ async fn attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider() 
     assert_eq!(st, StatusCode::OK, "{meta}");
     assert_eq!(
         meta["update_fields"],
-        json!(["attendance", "absence_reason", "attendance_note"]),
+        json!([
+            "attendance",
+            "absence_reason",
+            "absence_reason_id",
+            "attendance_note"
+        ]),
         "{meta}"
     );
     let patch = |t: String, body: J| {

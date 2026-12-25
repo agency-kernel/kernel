@@ -104,8 +104,8 @@ mutations:
   - id: option-list-retired
     rule: S64
     file: packs/tutoring/blueprints/option_value.yaml
-    search: "source: { live: [active], code: list_code }"
-    replace: "source: { code: list_code }"
+    search: "source: { live: [active], fill: [{ to: list_code, pick: code }] }"
+    replace: "source: { fill: [{ to: list_code, pick: code }] }"
     run: cargo test -p server --all-features --test option_lists a_retired_choice_is_kept
     fails_with: "a value of a retired list"
     needs: [db]

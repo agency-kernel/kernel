@@ -1,0 +1,129 @@
+# Mutation checks of lane K-SRC: fields that take an agency's option list (ADR 035 decision 8). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: option-side-of-absence
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "map: { beneficiary: [absence_beneficiary], provider: [absence_provider], both:"
+    replace: "map: { beneficiary: [absence_beneficiary, absence_provider], provider: [absence_provider], both:"
+    run: cargo test -p server --all-features --test option_fields an_absent_session
+    fails_with: "takes training of another list"
+    needs: [db]
+
+  - id: option-input-resolved
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "        if let Some(v) = text {\n"
+    replace: "        if let Some(v) = text.filter(|_| false) {\n"
+    run: cargo test -p server --all-features --test option_fields a_form_is_told
+    fails_with: "absent_beneficiary is told its side"
+    needs: [db]
+
+  - id: option-one-reason
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "      absent_party: \"'provider'\"\n      absence_reason: \"inputs.reason_id == null ? inputs.reason : null\""
+    replace: "      absent_party: \"'provider'\"\n      absence_reason: inputs.reason"
+    run: cargo test -p server --all-features --test option_fields an_old_reason
+    fails_with: "an answer holds two reasons"
+    needs: [db]
+
+  - id: option-list-of-both
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "both: [absence_both] }"
+    replace: "both: [absence_both, absence_beneficiary] }"
+    run: cargo test -p server --all-features --test option_fields an_absent_session
+    fails_with: "absent_both takes exam of another list"
+    needs: [db]
+
+  - id: option-one-reason-beneficiary
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "      absent_party: \"'beneficiary'\"\n      absence_reason: \"inputs.reason_id == null ? inputs.reason : null\""
+    replace: "      absent_party: \"'beneficiary'\"\n      absence_reason: inputs.reason"
+    run: cargo test -p server --all-features --test option_fields an_answer_from_the_list
+    fails_with: "absent_beneficiary holds two reasons"
+    needs: [db]
+
+  - id: option-one-reason-both
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "      absent_party: \"'both'\"\n      absence_reason: \"inputs.reason_id == null ? inputs.reason : null\""
+    replace: "      absent_party: \"'both'\"\n      absence_reason: inputs.reason"
+    run: cargo test -p server --all-features --test option_fields an_answer_from_the_list
+    fails_with: "absent_both holds two reasons"
+    needs: [db]
+
+  - id: option-one-reason-pair
+    rule: S64
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "end_kind: \"inputs.end_reason_id == null ? inputs.end_kind : null\""
+    replace: "end_kind: inputs.end_kind"
+    run: cargo test -p server --all-features --test option_fields an_answer_from_the_list
+    fails_with: "a pair holds two reasons"
+    needs: [db]
+
+  - id: option-held-clears-reason
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "      absence_reason_id: \"null\"\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test option_fields an_answer_from_the_list
+    fails_with: "a session held keeps its reason"
+    needs: [db]
+
+  - id: option-retired-absence
+    rule: S64
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "      live: [active]\n      depends:\n        - { on: absent_party,"
+    replace: "      depends:\n        - { on: absent_party,"
+    run: cargo test -p server --all-features --test option_fields a_retired_value
+    fails_with: "a session takes a retired reason"
+    needs: [db]
+
+  - id: option-retired-pair
+    rule: S64
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "source: { live: [active], code: end_reason_code"
+    replace: "source: { code: end_reason_code"
+    run: cargo test -p server --all-features --test option_fields a_retired_value
+    fails_with: "a pair takes a retired reason"
+    needs: [db]
+
+  - id: option-retired-participant
+    rule: S64
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "source: { live: [active], code: absence_reason_code"
+    replace: "source: { code: absence_reason_code"
+    run: cargo test -p server --all-features --test option_fields a_retired_value
+    fails_with: "a participant takes a retired reason"
+    needs: [db]
+
+  - id: option-list-pair-end
+    rule: S64
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "ref: option_value, ref_where: { list_code: pair_end }, "
+    replace: "ref: option_value, "
+    run: cargo test -p server --all-features --test option_fields a_pair_ends
+    fails_with: "a pair takes exam of another list"
+    needs: [db]
+
+  - id: option-list-participant
+    rule: S64
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "    ref_where: { list_code: participant_absence }\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test option_fields a_participant_is_absent
+    fails_with: "a participant's"
+    needs: [db]
+
+  - id: option-list-code-given
+    rule: S64
+    file: packs/tutoring/blueprints/option_value.yaml
+    search: "  fields: [list_id, code, label, labels, sort_order]\n"
+    replace: "  fields: [list_id, list_code, code, label, labels, sort_order]\n"
+    run: cargo test -p server --all-features --test option_fields a_value_carries
+    fails_with: "a caller names the list code"
+    needs: [db]
