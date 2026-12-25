@@ -125,6 +125,9 @@ test('a time the page fixes is sent as the minutes it holds, beside a typed one 
   const { body } = fixedForm(decl, undefined, { end_minute: '18:45' }, { start_minute: '1050' });
   assert.equal(body.start_minute, 1050, 'ROUTE TIME: A FIXED START IS NOT SENT AS ITS MINUTES');
   assert.equal(body.end_minute, 1125);
+  // written as a time of day, or not a time: the widget reads it, never a null (rev5 #461)
+  assert.equal(fixedForm(decl, undefined, {}, { start_minute: '17:30' }).body.start_minute, 1050, 'ROUTE TIME: A FIXED 17:30 IS NOT SENT AS 1050');
+  assert.equal(fixedForm(decl, undefined, {}, { start_minute: 'abc' }).body.start_minute, 'abc');
 });
 
 test('a pair the route refused is not counted as extended', () => {
