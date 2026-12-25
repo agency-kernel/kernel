@@ -24,9 +24,12 @@ pub(super) async fn list(State(s): State<Shared>, Extension(o): By) -> Result<Js
                     })
                 })
                 .collect();
+            if let Err(why) = &h.connections {
+                eprintln!("connection health: tenant {} not read: {why}", h.tenant.id);
+            }
             json!({
                 "id": h.tenant.id, "name": h.tenant.name, "environment": h.tenant.environment,
-                "suspended_at": h.tenant.suspended_at, "reachable": h.connections.is_some(),
+                "suspended_at": h.tenant.suspended_at, "reachable": h.connections.is_ok(),
                 "connections": connections,
             })
         })

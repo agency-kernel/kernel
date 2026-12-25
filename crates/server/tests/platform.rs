@@ -619,6 +619,40 @@ async fn an_operator_reads_the_state_of_the_connections() {
     w.db.drop_db().await;
 }
 
+/// The numbers of the home page: exactly these, and no name.
+#[tokio::test]
+async fn an_operator_reads_the_overview() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let op = token("op-1", json!([OPERATORS]));
+    w.db.exec(
+        "INSERT INTO tenants (id, name, environment, placement, database_key)
+         VALUES (gen_random_uuid(), 'away', 'test', 'own_database', 'away')",
+    )
+    .await;
+    let path = "/v1/platform/overview";
+    let (st, before) = w.call(&s, "GET", path, Some(&op)).await;
+    assert_eq!(st, 200, "{before}");
+    let ask = format!("/v1/platform/tenants/{}/support", w.tenant.0);
+    let body = json!({ "minutes": 10, "reason": "a wrong total" });
+    let (st, b) = w.send(&s, "POST", &ask, Some(&op), body).await;
+    assert_eq!(st, 201, "{b}");
+    let (_, after) = w.call(&s, "GET", path, Some(&op)).await;
+    let mut want = before.clone();
+    want["support_live"] = json!(before["support_live"].as_i64().unwrap() + 1);
+    assert_eq!(after, want);
+    let shape = json!({
+        "tenants_active": after["tenants_active"], "tenants_suspended": 0, "support_live": 1,
+        "support_waiting": 0, "operator_requests_waiting": 0, "unreachable": 1,
+    });
+    assert_eq!(
+        after["unreachable"], 1,
+        "A TENANT NOT COUNTED and the page is not told"
+    );
+    assert_eq!(after, shape, "MORE THAN COUNTS in the overview");
+    w.db.drop_db().await;
+}
+
 /// Platform values over HTTP: the list, a change with a reason, and taking it back.
 #[tokio::test]
 async fn an_operator_changes_a_platform_value() {

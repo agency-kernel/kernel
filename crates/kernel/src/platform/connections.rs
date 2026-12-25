@@ -27,7 +27,8 @@ pub struct ConnectionHealth {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TenantHealth {
     pub tenant: TenantItem,
-    pub connections: Option<BTreeMap<String, ConnectionHealth>>,
+    /// Or why its database gave no answer: for the server's log, not for the page.
+    pub connections: Result<BTreeMap<String, ConnectionHealth>, String>,
 }
 
 impl Kernel {
@@ -36,9 +37,9 @@ impl Kernel {
         by.require(access::VIEW, access::HEALTH)?;
         // One tenant's database being down is what this list is read for: it never hides the others.
         let all = self.across_tenants(|t| self.connection_health(t)).await?;
-        let health = |(tenant, connections)| TenantHealth {
+        let health = |(tenant, r): (_, Result<_, KernelError>)| TenantHealth {
             tenant,
-            connections,
+            connections: r.map_err(|e| e.to_string()),
         };
         Ok(all.into_iter().map(health).collect())
     }

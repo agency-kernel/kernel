@@ -17,25 +17,29 @@ const DOWN_AFTER: u32 = 2;
 const DATABASES: usize = 8;
 
 impl Kernel {
-    /// Every tenant, in the list's order, with what `read` answers for it: `None` when its database did not.
+    /// Every tenant, in the list's order, with what `read` answers for it, or why there is no answer.
     pub(super) async fn across_tenants<T, F>(
         &self,
         read: impl Fn(TenantId) -> F,
-    ) -> Result<Vec<(TenantItem, Option<T>)>, KernelError>
+    ) -> Result<Vec<(TenantItem, Result<T, KernelError>)>, KernelError>
     where
         F: Future<Output = Result<T, KernelError>>,
     {
         self.router.refresh().await?;
         let tenants = self.tenant_items().await?;
         let mut databases: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut out: Vec<Result<T, KernelError>> = vec![];
         for (i, t) in tenants.iter().enumerate() {
             // A tenant whose database this server has no address for has no answer either.
-            if let Ok((_, place)) = self.router.route(TenantId(t.id)).await {
-                let key = place.pool_key().to_string();
-                databases.entry(key).or_default().push(i);
-            }
+            out.push(match self.router.route(TenantId(t.id)).await {
+                Ok((_, place)) => {
+                    let key = place.pool_key().to_string();
+                    databases.entry(key).or_default().push(i);
+                    Err(KernelError::Db("its database was silent before".into()))
+                }
+                Err(e) => Err(e),
+            });
         }
-        let mut out: Vec<Option<T>> = tenants.iter().map(|_| None).collect();
         let of_one = databases.into_values().map(|of| {
             let of: Vec<_> = of.into_iter().map(|i| (i, tenants[i].id)).collect();
             in_turn(of, &read)
@@ -43,7 +47,7 @@ impl Kernel {
         let mut done = futures_util::stream::iter(of_one).buffer_unordered(DATABASES);
         while let Some(answers) = done.next().await {
             for (i, a) in answers {
-                out[i] = Some(a);
+                out[i] = a;
             }
         }
         drop(done);
@@ -55,7 +59,7 @@ impl Kernel {
 async fn in_turn<T, F>(
     of: Vec<(usize, uuid::Uuid)>,
     read: &impl Fn(TenantId) -> F,
-) -> Vec<(usize, T)>
+) -> Vec<(usize, Result<T, KernelError>)>
 where
     F: Future<Output = Result<T, KernelError>>,
 {
@@ -65,10 +69,13 @@ where
             break;
         }
         match tokio::time::timeout(WAIT, read(TenantId(id))).await {
-            Err(_) => silent += 1,
+            Err(_) => {
+                silent += 1;
+                out.push((i, Err(KernelError::Db("no answer in time".into()))));
+            }
             Ok(r) => {
                 silent = 0;
-                out.extend(r.ok().map(|a| (i, a)));
+                out.push((i, r));
             }
         }
     }
