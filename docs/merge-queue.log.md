@@ -756,3 +756,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 11:05 | `approved/kmob/access-closed-live/a55011ced3f1` | 1 | conflict | kmob/access-closed-live does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51771599665 |
 | 2026-12-25 11:31 | `approved/kresp/k-list-remember-filters/aeaabe441c57` | 1 | landed | in a batch of 3; main is now 1bfd75f09916; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51774909928 |
 | 2026-12-25 11:31 | `approved/krpt/feedback-form/524ca83e3d09` | 1 | landed | in a batch of 3; main is now 1bfd75f09916; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51774909928 |
+| 2026-12-25 11:31 | `approved/ksrc/option-answers/dfc7d2dc95c6` | 1 | landed | in a batch of 3; main is now 1bfd75f09916; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51774909928 |
