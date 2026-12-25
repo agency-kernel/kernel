@@ -226,3 +226,67 @@ mutations:
     run: cargo test -p server --all-features --test field_sources a_parent_changed_under_a_kept_choice
     fails_with: "names the parent that no longer fits"
     needs: [db]
+  - id: usage-value-in-condition
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "    let with = |src: &str| value.is_none_or(|v| holds(src, v));"
+    replace: "    let with = |_: &str| true;"
+    run: cargo test -p manifest --lib the_uses_of_a_field
+    fails_with: "another value"
+
+  - id: usage-recipient-set
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        || n.recipients.iter().chain(&n.reply_to).any(set)"
+    replace: "        || n.recipients.iter().chain(&n.reply_to).any(|r| set(r) && false)"
+    run: cargo test -p manifest --lib the_uses_of_a_field
+    fails_with: "a set's field"
+
+  - id: usage-form-rule
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "            if value.is_none() && r.fields.iter().any(|f| f == field) {"
+    replace: "            if false {"
+    run: cargo test -p manifest --lib the_uses_of_a_field
+    fails_with: "a field a form rule covers"
+
+  - id: label-compared
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "            if args.iter().any(|a| text(a)) {"
+    replace: "            if false {"
+    run: cargo test -p fitness --test labels a_compared_label
+    fails_with: "option_value.label"
+
+  # A cascade and a matcher's compatibility rule use fields too.
+  - id: usage-cascade
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "            if target.is_some_and(|t| cascades(&b.entity, t, c, entity, field, value)) {"
+    replace: "            if target.is_none() {"
+    run: cargo test -p manifest --lib the_uses_of_a_field
+    fails_with: "its when"
+
+  - id: usage-compatibility
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "    if let Some(k) = &x.compatibility {"
+    replace: "    if let Some(k) = x.compatibility.as_ref().filter(|_| false) {"
+    run: cargo test -p manifest --lib the_uses_of_a_field
+    fails_with: "a compatibility rule"
+
+  - id: usage-input-rules
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "    for (c, r) in b.form_rules.iter().map(|r| (None, r)).chain(asked) {"
+    replace: "    for (c, r) in b.form_rules.iter().map(|r| (None, r)).chain(asked.take(0)) {"
+    run: cargo test -p manifest --lib the_uses_of_a_field
+    fails_with: "a rule on an input"
+
+  - id: usage-calendar
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "            if named || c.spans.values().any(held) {"
+    replace: "            if named || (c.spans.values().any(held) && false) {"
+    run: cargo test -p manifest --lib the_uses_of_a_field
+    fails_with: "the calendar"

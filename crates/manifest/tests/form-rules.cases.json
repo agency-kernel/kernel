@@ -33,5 +33,13 @@
   {"name": "today itself", "expr": "record.day < today", "record": {"day": "2026-01-05"}, "holds": false},
   {"name": "a whole number and a decimal", "expr": "record.d == 2", "record": {"d": 2.0}, "holds": true},
   {"name": "a decimal", "expr": "record.d > 1.5", "record": {"d": 1.75}, "holds": true},
-  {"name": "escaped quote", "expr": "record.kind == 'l\\'a'", "record": {"kind": "l'a"}, "holds": true}
+  {"name": "escaped quote", "expr": "record.kind == 'l\\'a'", "record": {"kind": "l'a"}, "holds": true},
+  {"name": "a number setting", "expr": "record.n > settings.most", "record": {"n": 3}, "settings": {"most": 2}, "holds": true},
+  {"name": "a number setting not passed", "expr": "record.n > settings.most", "record": {"n": 2}, "settings": {"most": 2}, "holds": false},
+  {"name": "a switch setting", "expr": "settings.on && record.kind == 'a'", "record": {"kind": "a"}, "settings": {"on": false}, "holds": false},
+  {"name": "a text setting", "expr": "record.kind == settings.kind", "record": {"kind": "a"}, "settings": {"kind": "a"}, "holds": true},
+  {"name": "in a list setting", "expr": "record.kind in settings.kinds", "record": {"kind": "b"}, "settings": {"kinds": ["a", "b"]}, "holds": true},
+  {"name": "not in a list setting", "expr": "record.kind in settings.kinds", "record": {"kind": "c"}, "settings": {"kinds": ["a", "b"]}, "holds": false},
+  {"name": "in an empty list setting", "expr": "record.kind in settings.kinds", "record": {"kind": "c"}, "settings": {"kinds": []}, "holds": false},
+  {"name": "nothing against a number setting", "expr": "record.n > settings.most", "record": {"n": null}, "settings": {"most": 2}, "holds": true}
 ]}

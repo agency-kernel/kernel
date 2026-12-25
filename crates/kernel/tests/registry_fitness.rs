@@ -171,6 +171,17 @@ fn config_keys_are_declared_and_consumed() {
             e.states_key.as_deref().into_iter().chain(listed)
         })
         .collect();
+    // Named by a form rule's `settings`, read by the kernel's `form_setting`.
+    let form_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| {
+            let inputs = b.commands.values().flat_map(|c| &c.form_rules);
+            b.form_rules.iter().chain(inputs)
+        })
+        .flat_map(|r| r.settings.values())
+        .map(String::as_str)
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -192,6 +203,8 @@ fn config_keys_are_declared_and_consumed() {
             let via_spans = span_keys.contains(k.key.as_str()) && src.contains("&x.setting");
             let via_roles = role_keys.contains(k.key.as_str()) && src.contains("&t.set_by");
             let via_effect = effect_keys.contains(k.key.as_str()) && src.contains("states_key");
+            let via_form =
+                form_keys.contains(k.key.as_str()) && src.contains("rules.settings.get(name)");
             assert!(
                 literal
                     || via_timer
@@ -203,7 +216,8 @@ fn config_keys_are_declared_and_consumed() {
                     || via_named
                     || via_spans
                     || via_roles
-                    || via_effect,
+                    || via_effect
+                    || via_form,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

@@ -22,6 +22,8 @@ config.video.controls.devices: "Qui peut changer de caméra ou de micro dans un 
 config.video.controls.background: "Qui peut mettre une image derrière soi dans un appel"
 config.video.controls.mic_boost: "Qui peut rendre plus fort un micro faible dans un appel"
 config.video.backgrounds: "Images d'arrière-plan proposées dans les appels"
+config.video.watch.roles: "Qui peut observer un appel"
+config.video.watch.shown: "Montrer les observateurs aux personnes de l'appel"
 config.video.board.enabled: "Tableau blanc partagé dans les séances en ligne"
 config.video.board.drawers: "Qui peut dessiner sur le tableau : l'animateur, l'animateur et un élève qu'il autorise, ou tout le monde"
 config.video.board.keep: "Garder le tableau avec la séance après l'appel"

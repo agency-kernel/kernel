@@ -1,0 +1,23 @@
+# One time staff watched an online session's call (row k-call-guests, G-TRI-LK-5): who, when, and whether the people
+# in the call were shown the watcher. Written by the scheduling module's flow principal before the watcher's token is
+# given (no watch without its trace), never changed. A record of its own, like the room: no person reads it directly
+# (policies.d/occurrence_watch.cedar); staff who may watch read a session's watches through the module's route.
+format: blueprint/1
+entity: occurrence_watch
+table: occurrence_watches
+label: entity.occurrence_watch
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.occurrence_watch.occurrence, ref: occurrence }
+  - { name: watcher_id, type: uuid, label: field.occurrence_watch.watcher }
+  - { name: watched_at, type: timestamp, label: field.occurrence_watch.watched_at }
+  # Whether the people in the call were shown this watcher (`video.watch.shown` when the token was given).
+  - { name: shown, type: bool, default: true, label: field.occurrence_watch.shown }
+indexes:
+  - { name: occurrence_watches_occurrence, columns: [tenant_id, occurrence_id, watched_at] }
+create:
+  fields: [occurrence_id, watcher_id, watched_at, shown]
+access:
+  entity_type: OccurrenceWatch
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

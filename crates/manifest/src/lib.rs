@@ -29,6 +29,7 @@ mod sources_fill;
 pub mod targets;
 mod tree;
 pub mod ui;
+pub mod usage;
 mod validate;
 mod variants;
 mod visible;

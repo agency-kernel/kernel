@@ -302,9 +302,11 @@ fn demo_join_page() -> Option<&'static str> {
 }
 
 /// How many times the page joins a LiveKit room again after the line is lost (row k-call-reconnect).
-const RECONNECT_ATTEMPTS: kernel_api::ConfigKey = kernel_api::ConfigKey("video.reconnect_attempts");
+pub(crate) const RECONNECT_ATTEMPTS: kernel_api::ConfigKey =
+    kernel_api::ConfigKey("video.reconnect_attempts");
 /// How long a staff member's token to a meeting they take no part in lasts (row k-video-join-who).
-const STAFF_PASS_MINUTES: kernel_api::ConfigKey = kernel_api::ConfigKey("video.staff_pass_minutes");
+pub(crate) const STAFF_PASS_MINUTES: kernel_api::ConfigKey =
+    kernel_api::ConfigKey("video.staff_pass_minutes");
 
 /// What the join rules take at the edge: a link of the demo join page for a test tenant's session without a room,
 /// and who the signed-in person is (their own memberships, never the person they act for). The board's routes take
@@ -404,7 +406,7 @@ async fn join_occurrence(
 }
 
 /// A join answer: a credential (or as good as one), never kept by a cache.
-fn credential(body: J) -> axum::response::Response {
+pub(crate) fn credential(body: J) -> axum::response::Response {
     (
         [(
             axum::http::header::CACHE_CONTROL,

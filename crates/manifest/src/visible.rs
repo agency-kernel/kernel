@@ -15,7 +15,7 @@ use cel_parser::reference::Val;
 use crate::model::Blueprint;
 
 /// Every expression of `b` other than its record rules, with where it is.
-fn other_expressions(b: &Blueprint) -> Vec<(String, &str)> {
+pub(crate) fn other_expressions(b: &Blueprint) -> Vec<(String, &str)> {
     let mut out: Vec<(String, &str)> = vec![];
     for (name, c) in &b.commands {
         for g in &c.guards {
@@ -88,7 +88,7 @@ fn names(e: &IdedExpr, rel: &str) -> Result<bool, String> {
 
 /// Visits every node of `e` (fail closed: an expression kind this module does not list is refused). The flag tells
 /// whether the node is the operand of a field selection.
-fn visit(
+pub(crate) fn visit(
     e: &IdedExpr,
     f: &mut dyn FnMut(&IdedExpr, bool) -> Result<(), String>,
 ) -> Result<(), String> {

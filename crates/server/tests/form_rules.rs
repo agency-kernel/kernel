@@ -19,14 +19,15 @@ const RULES: &str = "form_rules:
   - { id: support, fields: [support_kind], visible: \"record.kind == 'learner' && record.status != 'archived'\" }
   - { id: entry, fields: [entered_on], required: \"related.manager.kind == 'staff'\" }
   - { id: months, fields: [engagement_months], applies_when: { audience: [coordinator] }, read_only: \"true\" }
-  - { id: note, fields: [notes], required: \"record.last_name == 'x'\" }
+  - { id: note, fields: [notes], required: \"record.last_name == 'x' && settings.wide\", settings: { wide: tenant.show_both_times } }
+  - { id: start, fields: [engagement_starts_on], applies_when: { audience: [coordinator] }, settings: { most: report.section_due_days }, required: \"record.engagement_months > settings.most\" }
 relations:
 ";
 /// A condition on an input of the occurrence's cancel.
 const DETAIL: &str = "        required_when: \"inputs.reason == 'other'\"\n        label: input.occurrence.cancel.detail\n";
 const ASKED: &str = "        label: input.occurrence.cancel.detail
     form_rules:
-      - { id: detail, fields: [detail], visible: \"inputs.reason == 'other' && related.parent != null\" }
+      - { id: detail, fields: [detail], visible: \"inputs.reason == 'other' && related.parent != null && !settings.both\", settings: { both: tenant.show_both_times } }
       - { id: office, fields: [detail], applies_when: { audience: [coordinator] }, required: \"true\" }
 ";
 
@@ -70,7 +71,7 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
         test_clock,
     });
     let (mut seen, mut commands) = (vec![], vec![]);
-    for role in ["manager", "coordinator", "tutor"] {
+    for role in ["manager", "coordinator", "tutor", "learner"] {
         let who = ActorId(Uuid::new_v4());
         db.bootstrap_member(tenant, who, net, role, &[]).await;
         let token = s.auth.issue(tenant, who, 3600).unwrap();
@@ -93,19 +94,23 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
     // What decides a field they never see is theirs to know no more than the field.
     assert_eq!(
         form(&seen[0], "notes")["required"],
-        "record.last_name == 'x'"
+        "record.last_name == 'x' && settings.wide"
     );
     assert_eq!(
         form(&seen[2], "notes"),
         J::Null,
         "FORM META INTERNAL: the rule of a field they may not see is served"
     );
-    for j in &seen {
+    for j in &seen[..3] {
         assert_eq!(
             form(j, "support_kind"),
             json!({ "visible": "record.kind == 'learner' && record.status != 'archived'", "when_hidden": "clear" })
         );
-        assert_eq!(form(j, "city"), J::Null, "a field without a rule has none");
+        assert_eq!(
+            form(j, "first_name"),
+            J::Null,
+            "a field without a rule has none"
+        );
         assert_eq!(
             j["form"]["relations"],
             json!([{ "name": "manager", "entity": "individual", "on": "managed_by", "to": "id", "where": {}, "also": {} }])
@@ -121,6 +126,15 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
             "no role list is sent"
         );
     }
+    // A setting is told only to a caller whose own conditions read it: a manager has no rule on `most`, a coordinator
+    // never sees the notes, a tutor has neither.
+    let settings =
+        |js: &[J]| -> Vec<J> { js.iter().map(|j| j["form"]["settings"].clone()).collect() };
+    assert_eq!(
+        settings(&seen[..3]),
+        [json!({ "wide": true }), json!({ "most": 2 }), json!({})],
+        "FORM META SETTINGS: a value no condition of the caller reads is served"
+    );
     assert_eq!(form(&seen[0], "engagement_months"), J::Null);
     assert_eq!(
         form(&seen[1], "engagement_months")["read_only"],
@@ -128,7 +142,7 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
         "FORM META ROLE: the rule of the caller's own role is served"
     );
     // A command's input carries its conditions too, and the entity says which relations they read.
-    let shown = "inputs.reason == 'other' && related.parent != null";
+    let shown = "inputs.reason == 'other' && related.parent != null && !settings.both";
     for (j, required) in commands.iter().zip([J::Null, json!("true")]) {
         let all = j["commands"]["cancel"]["inputs"].as_array().unwrap();
         let of = |n: &str| all.iter().find(|x| x["name"] == n).unwrap()["form"].clone();
@@ -137,4 +151,12 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
         assert_eq!(of("reason"), J::Null);
         assert_eq!(j["form"]["relations"][0]["name"], "parent");
     }
+    // The rule names no audience, so it is everyone's; its setting is for those who may run the command: in this pack a
+    // tutor. A manager and a learner only view sessions, and this coordinator has no unit whose sessions to edit.
+    let both = json!({ "both": true });
+    assert_eq!(
+        settings(&commands),
+        [json!({}), json!({}), both, json!({})],
+        "FORM META COMMAND: a setting only a command reads is served to who can never run it"
+    );
 }

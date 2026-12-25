@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cel_parser::ast::{EntryExpr, Expr, IdedEntryExpr, IdedExpr};
 use cel_parser::reference::Val;
 
-use crate::model::{Blueprint, CommandDecl, FieldType, Manifest};
+use crate::model::{Blueprint, CommandDecl, FieldType, KeyType, Manifest};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
@@ -145,6 +145,17 @@ pub fn rule_env(m: &Manifest, b: &Blueprint) -> Env {
     let mut e = base_env(m, b);
     e.insert("before".into(), record_ty("before", b));
     e
+}
+
+/// The type of a setting a record rule reads (`RuleDecl::settings`); none for a kind a condition cannot use.
+pub fn setting_ty(t: KeyType) -> Option<Ty> {
+    match t {
+        KeyType::Int => Some(Ty::Int),
+        KeyType::Bool => Some(Ty::Bool),
+        KeyType::Text => Some(Ty::String),
+        KeyType::TextList => Some(Ty::List(Box::new(Ty::String))),
+        _ => None,
+    }
 }
 
 /// Name of the variable listing a record's participations in derived rules and timers.

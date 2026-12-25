@@ -835,7 +835,7 @@ async fn meta(
             }).collect::<Vec<_>>(),
         },
         "commands": commands,
-        "form": forms.time_zone.as_ref().map(|z| json!({ "relations": form_relations, "defaults": forms.defaults, "time_zone": z })),
+        "form": forms.time_zone.as_ref().map(|z| json!({ "relations": form_relations, "defaults": forms.defaults, "time_zone": z, "settings": forms.settings })),
         "update_fields": b.update.as_ref().and_then(|u| u.edge_list().cloned()),
         "create_fields": b.create.as_ref().and_then(|u| u.fields.clone()),
         // One-to-one children a create may carry under their entity's name (`create.with`), with the link the kernel sets.

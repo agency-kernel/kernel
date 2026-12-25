@@ -27,6 +27,8 @@ registry.help.video.controls.devices: "Roles that may pick another camera or mic
 registry.help.video.controls.background: "Roles that may blur their background or put one of the agency's pictures behind them. The picture is made in their browser; no image leaves it but the call's own video."
 registry.help.video.controls.mic_boost: "Roles that may turn on automatic gain and make their microphone louder."
 registry.help.video.backgrounds: "Names of the agency's theme pictures a person may put behind them (with the background control)."
+registry.help.video.watch.roles: "Roles that may watch the call of a session they see, without taking part: they see and hear it and cannot speak or show anything. Each watch is recorded. Empty: nobody watches."
+registry.help.video.watch.shown: "On: the people in the call see that someone is watching. Off: the watcher is not shown in the call; the watch is still recorded."
 registry.help.video.board.enabled: "A whiteboard everyone in an online session sees. Off: the call has no whiteboard."
 registry.help.video.board.drawers: "The animator always draws. With 'the animator and one pupil', the animator lets one pupil at a time draw; with 'everyone', anyone in the call may."
 registry.help.video.board.keep: "On: after the call, the board stays with the session for whoever sees it, pupils' drawings included: keeping them is a data choice the agency makes. Off: it is emptied when the join window closes."

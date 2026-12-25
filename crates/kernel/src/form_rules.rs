@@ -39,6 +39,8 @@ pub struct EntityForms {
     pub defaults: BTreeMap<String, serde_json::Value>,
     /// The tenant's time zone, which decides `today`. None without rules.
     pub time_zone: Option<String>,
+    /// The tenant's value of each setting those conditions read, by the name they read it under.
+    pub settings: BTreeMap<String, serde_json::Value>,
 }
 
 impl Form {
@@ -92,6 +94,7 @@ struct Reads<'a> {
     t: &'a Table,
     cal: Calendar,
     related: BTreeMap<String, (Vec<Option<Value>>, Cel)>,
+    settings: BTreeMap<String, Cel>,
 }
 
 impl Reads<'_> {
@@ -137,6 +140,18 @@ impl Reads<'_> {
         Ok(v)
     }
 
+    /// The tenant's value a condition reads as `settings.<name>`: in the write's transaction, so a value just saved
+    /// counts at once.
+    async fn setting(&mut self, name: &str) -> Result<Cel, KernelError> {
+        if let Some(v) = self.settings.get(name) {
+            return Ok(v.clone());
+        }
+        let v = self.k.form_setting(self.s, self.ctx, self.t, name).await?;
+        let v = command::cel_of(&Value::Json(v));
+        self.settings.insert(name.to_string(), v.clone());
+        Ok(v)
+    }
+
     /// Does the condition hold on `row`? An error counts as true (decision 11).
     async fn holds(&mut self, src: &str, row: &Record) -> Result<bool, KernelError> {
         self.holds_with(src, row, None).await
@@ -154,6 +169,11 @@ impl Reads<'_> {
             let v = self.related(&name, row).await?;
             related.insert(name, v);
         }
+        let mut settings = std::collections::HashMap::new();
+        for name in manifest::cel::selected(src, "settings") {
+            let v = self.setting(&name).await?;
+            settings.insert(name, v);
+        }
         let today = self.cal.now.with_timezone(&self.cal.zone).date_naive();
         let env = match inputs {
             Some(i) => Env::default().with("inputs", i),
@@ -162,6 +182,7 @@ impl Reads<'_> {
         Ok(env
             .with("record", command::record_cel(self.t, row))
             .with("related", related.into())
+            .with("settings", settings.into())
             .with("now", Cel::Timestamp(self.cal.now.fixed_offset()))
             .with("today", Cel::String(today.to_string().into()))
             .form_holds(src))
@@ -178,7 +199,8 @@ impl Kernel {
     ) -> kernel_api::PortResult<EntityForms> {
         let t = self.exposed(table)?;
         let asks = |c: &CommandDecl| !c.form_rules.is_empty();
-        if t.form.rules.is_empty() && !t.commands.values().any(asks) {
+        let asks_inputs = t.commands.values().any(asks);
+        if t.form.rules.is_empty() && !asks_inputs {
             return Ok(EntityForms::default());
         }
         let s = self.open(ctx, false).await?;
@@ -202,6 +224,20 @@ impl Kernel {
                 let forms = resolve_inputs(c, &roles).map_err(KernelError::Config)?;
                 inputs.insert(name.clone(), forms.into_iter().collect());
             }
+            // Only what the caller's own conditions read: a setting decides, it is not published. Every command writes
+            // the record, so whoever may never edit one runs none of them, and is told nothing its inputs read.
+            let runs = asks_inputs && self.residual(&s, ctx, t, "edit")? != Residual::Never;
+            let named: BTreeSet<String> = fields
+                .values()
+                .chain(inputs.values().filter(|_| runs).flat_map(BTreeMap::values))
+                .flat_map(FieldForm::exprs)
+                .flat_map(|e| manifest::cel::selected(e, "settings"))
+                .collect();
+            let mut settings = BTreeMap::new();
+            for name in named {
+                let v = self.form_setting(&s, ctx, t, &name).await?;
+                settings.insert(name, v);
+            }
             let given = t.form.defaults.iter().map(|(f, (_, v))| (f, v.clone()));
             let now = t.form.now.iter().map(|f| (f, "now".into()));
             Ok(EntityForms {
@@ -219,10 +255,25 @@ impl Kernel {
                 ),
                 fields,
                 inputs,
+                settings,
             })
         }
         .await;
         Ok(self.finish(s, r).await?)
+    }
+
+    /// The tenant's value of the setting the form rules of `t` read as `settings.<name>`.
+    async fn form_setting(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        name: &str,
+    ) -> Result<serde_json::Value, KernelError> {
+        let key = t.form.rules.settings.get(name).ok_or_else(|| {
+            KernelError::Config(format!("{}: no setting {name} in its form rules", t.name))
+        })?;
+        self.setting_in_str(&s.tx, ctx.tenant, key).await
     }
 
     /// Applies the form rules of `t` to a write: `cur` the stored row (`None` for a create), `given` the caller's own
@@ -268,6 +319,7 @@ impl Kernel {
             t,
             cal,
             related: BTreeMap::new(),
+            settings: BTreeMap::new(),
         };
         let reads_written = |src: &Option<String>, written: &BTreeSet<String>| {
             src.as_deref()
@@ -376,6 +428,7 @@ impl Kernel {
             t,
             cal: self.calendar(&s.tx, ctx.tenant).await?,
             related: BTreeMap::new(),
+            settings: BTreeMap::new(),
         };
         let mut invalid = vec![];
         let mut hidden = BTreeSet::new();

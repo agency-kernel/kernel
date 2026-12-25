@@ -321,3 +321,131 @@ mutations:
     run: cargo test -p server --all-features --test planning_server board_for_everyone_not_kept_and_bounded
     fails_with: "A BOARD WITH ONLY A HAND UP KEEPS IT AFTER THE CALL"
     needs: [db]
+  # kcg-1: staff watch a session's call only with a watch role the agency gave (none by default), only a session in
+  # their own scope, only live and inside the window; the token publishes nothing and says it is a watcher (hidden when
+  # the agency says so), and is a short pass; every token is recorded first, with whether the call was shown.
+  - id: kcg-watch-role-needed
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "        if !holds {"
+    replace: "        if false && !holds {"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "A CALL IS WATCHED WITHOUT A WATCH ROLE SET"
+    needs: [db]
+  - id: kcg-watch-own-scope
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "self.records.get(&own, ENTITY, occurrence).await"
+    replace: "self.records.get(&flow(&own), ENTITY, occurrence).await"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "A CALL IS WATCHED BY STAFF OUT OF SCOPE"
+    needs: [db]
+  - id: kcg-watches-read-by-watchers-only
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "        self.watchable(ctx, occurrence, who).await?;\n"
+    replace: "        let _ = who;\n"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "WITHOUT A WATCH ROLE SET: traces"
+    needs: [db]
+  - id: kcg-watch-not-cancelled
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "if state.is_some_and(|st| c.ignore_states.contains(&st)) {"
+    replace: "if state.is_some_and(|st| c.ignore_states.contains(&st)) && false {"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "A CANCELLED SESSION IS WATCHED"
+    needs: [db]
+  - id: kcg-watch-not-before-window
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "        if now < opens {"
+    replace: "        if false && now < opens {"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "WATCHED BEFORE THE WINDOW"
+    needs: [db]
+  - id: kcg-watch-not-after-window
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "        if now >= closes {"
+    replace: "        if now == closes {"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "WATCHED AFTER THE WINDOW"
+    needs: [db]
+  - id: kcg-watch-not-at-window-end
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "        if now >= closes {"
+    replace: "        if now > closes {"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "A WATCH AT THE END OF THE WINDOW LEFT A TRACE"
+    needs: [db]
+  - id: kcg-watch-token-as-themself
+    rule: kcg-1
+    file: crates/server/src/watch.rs
+    search: "&c.actor.0.to_string(), l.shown"
+    replace: "&c.subject.0.to_string(), l.shown"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "WATCH TOKEN NOT THE SIGNED-IN PERSON'S, acting for the pupil"
+    needs: [db]
+  - id: kcg-watch-trace-as-themself
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "f.insert(\"watcher_id\".into(), Value::Uuid(ctx.actor.0));"
+    replace: "f.insert(\"watcher_id\".into(), Value::Uuid(ctx.subject.0));"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "WATCH TRACE NOT THE SIGNED-IN PERSON'S, acting for the pupil"
+    needs: [db]
+  - id: kcg-watch-recorded
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "        self.records.create(&flow(ctx), WATCHES, f).await?;"
+    replace: "        let _ = f;"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "A WATCH LEFT NO TRACE"
+    needs: [db]
+  - id: kcg-watch-no-trace-without-token
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: ".filter(|l| usable(l))"
+    replace: ".filter(|l| usable(l) || true)"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "A WATCH WITHOUT A TOKEN LEFT A TRACE"
+    needs: [db]
+  - id: kcg-watch-shown-recorded
+    rule: kcg-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "f.insert(\"shown\".into(), Value::Bool(shown));"
+    replace: "f.insert(\"shown\".into(), Value::Bool(true));"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "A HIDDEN WATCH IS NOT RECORDED AS HIDDEN"
+    needs: [db]
+  - id: kcg-watch-pass-short
+    rule: kcg-1
+    file: crates/server/src/watch.rs
+    search: "let until = l.closes_at.min(now + chrono::TimeDelta::minutes(m));"
+    replace: "let until = l.closes_at.max(now + chrono::TimeDelta::minutes(m));"
+    run: cargo test -p server --all-features --test video_livekit staff_in_scope_watch_a_call_and_each_watch_is_recorded
+    fails_with: "WATCH PASS NOT SHORT"
+    needs: [db]
+  - id: kcg-watcher-publishes-nothing
+    rule: kcg-1
+    file: crates/adapter-video/src/livekit.rs
+    search: "video.can_publish = Some(false);"
+    replace: "video.can_publish = Some(true);"
+    run: cargo test -p adapter-video --test livekit a_watcher_token_sees_the_call_and_publishes_nothing
+    fails_with: "A WATCHER CAN PUBLISH IN THE CALL"
+  - id: kcg-watcher-marked
+    rule: kcg-1
+    file: crates/adapter-video/src/livekit.rs
+    search: "            attributes: Some(BTreeMap::from([(WATCHER_ATTRIBUTE, WATCHER)])),"
+    replace: "            attributes: None,"
+    run: cargo test -p adapter-video --test livekit a_watcher_token_sees_the_call_and_publishes_nothing
+    fails_with: "A WATCHER IS NOT MARKED AS ONE IN THE CALL"
+  - id: kcg-watcher-hidden
+    rule: kcg-1
+    file: crates/adapter-video/src/livekit.rs
+    search: "video.hidden = !shown;"
+    replace: "video.hidden = false;"
+    run: cargo test -p adapter-video --test livekit a_watcher_token_sees_the_call_and_publishes_nothing
+    fails_with: "A HIDDEN WATCHER IS LISTED"

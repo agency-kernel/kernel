@@ -42,6 +42,11 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
    - `record.<code column>`: the stable code of a chosen record, where the field's source declares one (`source.code`,
      ADR 035). The server reads it for the record as written, before the write stores it;
    - `now` (a timestamp) and `today` (a `YYYY-MM-DD` text in the tenant's `tenant.time_zone`);
+   - `settings.<name>`: the tenant's own value of a declared setting, named in the rule (`settings: { <name>: <key> }`),
+     so each agency decides what is asked without a pack of its own. Load takes an int, bool, text or text_list key
+     that holds one value for the whole tenant (no org-unit scope, no targets) and is not secret, one name for one key
+     in the blueprint, and refuses a name no condition of the rule reads. A write reads it in its own transaction; a
+     changed setting, like a changed related record, refuses nothing until the next write that touches the field;
    - the caller's role, through `applies_when: { audience: [...] }` only (decision 3), never as a CEL variable.
      `platform` and every other caller-supplied target is refused in a form rule: a client could pick its way out.
 3. **Several rules on one field.** Each property of a field is a slot of ADR 011: the matching rule with the most
@@ -108,8 +113,11 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
     the renderer does the same.
 12. **Served, and evaluated as the person types.** `/v1/meta` carries, per field and per command input, `form: {
     visible, required, read_only, when_hidden }` already resolved for the caller's roles (no role list is sent), and
-    once per entity `form: { relations, defaults, time_zone }`: the relations and code columns those expressions
-    read (`{ name, entity, on, to }`, `{ name, of, field }`), the defaults a create starts from, and the zone of `today`. The
+    once per entity `form: { relations, defaults, time_zone, settings }`: the relations and code columns those expressions
+    read (`{ name, entity, on, to }`, `{ name, of, field }`), the defaults a create starts from, the zone of `today`, and
+    the value of each setting that the caller's own conditions read, no other. A rule without an audience is everyone's,
+    so its settings are told to every reader of the entity's form, except those that only a command's inputs read: they
+    go to nobody who may never edit such a record, so can run none of its commands. The
     renderer evaluates them over the form's values laid over its record, and reads the chosen related record through
     the ordinary records API, so it knows only what the caller may read. A read-only field is not sent and shows its
     stored value (a create's: the default), which the other conditions read too: what was typed before it locked comes

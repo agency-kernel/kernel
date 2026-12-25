@@ -46,6 +46,8 @@ keys:
   video.controls.background: { group: sessions, order: 48, risk: low, help: registry.help.video.controls.background }
   video.controls.mic_boost: { group: sessions, order: 49, risk: low, help: registry.help.video.controls.mic_boost }
   video.backgrounds: { group: sessions, order: 51, risk: low, help: registry.help.video.backgrounds }
+  video.watch.roles: { group: sessions, order: 52, risk: high, help: registry.help.video.watch.roles }
+  video.watch.shown: { group: sessions, order: 53, risk: high, help: registry.help.video.watch.shown }
   video.board.enabled: { group: sessions, order: 37, risk: low, help: registry.help.video.board.enabled }
   video.board.drawers: { group: sessions, order: 38, risk: medium, help: registry.help.video.board.drawers }
   video.board.keep: { group: sessions, order: 39, risk: medium, help: registry.help.video.board.keep }

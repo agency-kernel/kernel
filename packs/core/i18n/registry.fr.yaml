@@ -27,6 +27,8 @@ registry.help.video.controls.devices: "Rôles qui peuvent choisir une autre cam�
 registry.help.video.controls.background: "Rôles qui peuvent flouter leur arrière-plan ou mettre une image de la structure derrière eux. L'image est faite dans leur navigateur ; aucune image n'en sort sauf la vidéo de l'appel."
 registry.help.video.controls.mic_boost: "Rôles qui peuvent activer le gain automatique et rendre leur micro plus fort."
 registry.help.video.backgrounds: "Noms des images du thème de la structure qu'une personne peut mettre derrière elle (avec le contrôle d'arrière-plan)."
+registry.help.video.watch.roles: "Rôles qui peuvent observer l'appel d'une séance qu'ils voient, sans y participer : ils voient et entendent, sans parler ni rien montrer. Chaque observation est enregistrée. Vide : personne n'observe."
+registry.help.video.watch.shown: "Activé : les personnes de l'appel voient que quelqu'un observe. Désactivé : l'observateur n'est pas montré dans l'appel ; l'observation est enregistrée quand même."
 registry.help.video.board.enabled: "Un tableau que tous voient pendant une séance en ligne. Désactivé : l'appel n'a pas de tableau."
 registry.help.video.board.drawers: "L'animateur dessine toujours. Avec « l'animateur et un élève », l'animateur autorise un élève à la fois ; avec « tout le monde », chacun dans l'appel peut dessiner."
 registry.help.video.board.keep: "Activé : après l'appel, le tableau reste avec la séance pour ceux qui la voient, dessins des élèves compris : les garder est un choix de données que fait la structure. Désactivé : il est vidé à la fermeture de la fenêtre."

@@ -330,6 +330,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.backgrounds
+  # Row k-call-guests: staff in scope watching a session's call (G-TRI-LK-5). The roles that may watch (a holder who
+  # sees the session under their own view, inside its join window); none by default, so nobody watches until an agency
+  # says who. The watcher sees and hears the call and publishes nothing; each watch is recorded before the token is
+  # given. Whether the people in the call are shown the watcher: on by default (an agency may hide them, the watch is
+  # recorded either way).
+  - key: video.watch.roles
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.watch.roles
+  - key: video.watch.shown
+    owner: mod-occurrences
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.watch.shown
   # Row k-call-whiteboard: the shared whiteboard of an online session (the scheduling module's board route). On or
   # off; who draws (the animator only, the animator and the one pupil they allow at a time, or everyone in the call);
   # whether the board is kept with the session after the call (else it is emptied when the join window closes); and

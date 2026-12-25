@@ -10,7 +10,7 @@ const CASES = new URL('../../../../crates/manifest/tests/form-rules.cases.json',
 test('the shared cases hold in the renderer', () => {
   const file = JSON.parse(readFileSync(CASES, 'utf8'));
   assert.ok(file.cases.length > 30);
-  const wrong = file.cases.filter((c: any) => ruleHolds(c.expr, { record: c.record, related: c.related ?? {}, today: file.today }) !== c.holds).map((c: any) => c.name);
+  const wrong = file.cases.filter((c: any) => ruleHolds(c.expr, { record: c.record, related: c.related ?? {}, settings: c.settings ?? {}, today: file.today }) !== c.holds).map((c: any) => c.name);
   assert.deepEqual(wrong, [], 'FORM CASES UI: the renderer decides a shared case differently');
 });
 
@@ -43,6 +43,13 @@ test('a field hidden by a cleared one is hidden too, and neither is asked nor se
   const off = formStates(META, { kind: 'k', b: 'x', c: '1' }, at);
   assert.deepEqual([off.b.visible, off.c.visible, off.c.required], [false, false, false], 'FORM UI CHAIN: a field followed a value the write clears');
   assert.deepEqual([shownFields(['kind', 'b', 'c'], off), sentBody({ kind: 'k', b: 'x', inputs: {} }, off)], [['kind'], { kind: 'k', inputs: {} }], 'FORM UI SENT: a hidden field was sent');
+});
+
+test("a condition reads the agency's own setting", () => {
+  const meta: EntityMeta = { ...META, fields: [field('kind', 'text'), field('town', 'text', { visible: 'record.kind in settings.kinds', required: 'settings.strict' })] };
+  const of = (settings: Record<string, unknown>) => formStates({ ...meta, form: { ...META.form!, settings } }, { kind: 'a' }, at).town;
+  assert.deepEqual([of({ kinds: ['a'], strict: true }).visible, of({ kinds: ['b'], strict: true }).visible], [true, false], 'FORM UI SETTING: the agency\'s list did not decide');
+  assert.equal(of({ kinds: ['a'], strict: false }).required, false);
 });
 
 test('required and read-only follow the values as typed, and an error never opens', () => {

@@ -1,0 +1,115 @@
+# Mutation checks of lane K-SRC: every kind of use of a field (k-value-usage). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: usage-automation-condition
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        if tells || named || conditions.into_iter().flatten().any(read) {"
+    replace: "        if tells || named || (conditions.into_iter().flatten().any(read) && false) {"
+    run: cargo test -p manifest --test usage an_automation_uses
+    fails_with: "the condition of an automation"
+
+  - id: usage-automation-trigger
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        if tells || named || conditions"
+    replace: "        if tells || (named && false) || conditions"
+    run: cargo test -p manifest --test usage an_automation_uses
+    fails_with: "the instant it is planned by"
+
+  - id: usage-told-value
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        || n.payload.values().any(|f| here(f))"
+    replace: "        || (n.payload.values().any(|f| here(f)) && false)"
+    run: cargo test -p manifest --test usage an_automation_uses
+    fails_with: "a value told"
+
+  - id: usage-timer
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "            if due || t.notify"
+    replace: "            if (due && false) || t.notify"
+    run: cargo test -p manifest --test usage a_blueprint_uses
+    fails_with: "the instant of a timer"
+
+  - id: usage-bare-name
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        && (reads(src, &[\"record\", \"before\"], field) || crate::cel::idents(src).contains(field));"
+    replace: "        && reads(src, &[\"record\", \"before\"], field);"
+    run: cargo test -p manifest --test usage a_blueprint_uses
+    fails_with: "a timer's own condition"
+
+  - id: usage-rows-by-table
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "crate::cel::idents(src).contains(table) && (found || walked.is_err())"
+    replace: "crate::cel::idents(src).contains(table) && walked.is_err()"
+    run: cargo test -p manifest --test usage a_blueprint_uses
+    fails_with: "a row a timer looks through"
+
+  - id: usage-cascade-clear
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "(both || when || has(&c.clear) || each"
+    replace: "(both || when || each"
+    run: cargo test -p manifest --test usage a_blueprint_uses
+    fails_with: "a field a cascade clears"
+
+  - id: usage-source-depends
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "                    on || to\n"
+    replace: "                    (on && false) || to\n"
+    run: cargo test -p manifest --test usage a_blueprint_uses
+    fails_with: "the field a choice depends on"
+
+  - id: usage-source-fill
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "target && s.fill.iter().any("
+    replace: "target && false && s.fill.iter().any("
+    run: cargo test -p manifest --test usage a_blueprint_uses
+    fails_with: "a field a choice copies"
+
+  - id: usage-matcher-scoring
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        x.scoring\n            .iter()\n"
+    replace: "        x.scoring\n            .iter()\n            .take(0)\n"
+    run: cargo test -p manifest --test usage a_matcher_uses
+    fails_with: "a scoring rule"
+
+  - id: usage-matcher-group
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "if let Some(g) = x.group.as_ref().and_then(|g| g.allowed.as_ref()) {"
+    replace: "if let Some(g) = x.group.as_ref().and_then(|g| g.allowed.as_ref()).filter(|_| false) {"
+    run: cargo test -p manifest --test usage a_matcher_uses
+    fails_with: "what allows a group"
+
+  - id: usage-matcher-written
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "if asked || paired || written {"
+    replace: "if asked || paired || (written && false) {"
+    run: cargo test -p manifest --test usage a_matcher_uses
+    fails_with: "a field of the proposal"
+
+  - id: label-through-a-choice
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        Expr::Call(c) if c.func_name == operators::CONDITIONAL => {"
+    replace: "        Expr::Call(c) if false && c.func_name == operators::CONDITIONAL => {"
+    run: cargo test -p fitness --test labels a_compared_label
+    fails_with: "through a choice"
+
+  - id: label-in-a-matcher
+    rule: S64
+    file: crates/manifest/src/usage.rs
+    search: "        for (what, src, names) in matcher_conditions(x) {"
+    replace: "        for (what, src, names) in matcher_conditions(x).into_iter().take(0) {"
+    run: cargo test -p fitness --test labels a_label_compared_by
+    fails_with: "capacity.site_label"
