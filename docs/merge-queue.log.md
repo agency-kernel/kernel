@@ -834,3 +834,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 21:26 | `approved/ksrc/lookup-address-ui/9a71cde88b68` | 1 | landed | main is now 0b0fc1cc5d2c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51846979967 |
 | 2026-12-25 21:27 | `approved/ksrc/lookup-other/26326e29a0db` | 1 | conflict | ksrc/lookup-other does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51846979967 |
 | 2026-12-25 21:28 | `approved/kmob/push-devices/8c2134d1d084` | 1 | conflict | kmob/push-devices does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51846979967 |
+| 2026-12-25 21:28 | `approved/krpt/feedback-correct/81acc7575c0a` | 1 | conflict | krpt/feedback-correct does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51846979967 |
