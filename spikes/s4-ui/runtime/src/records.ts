@@ -211,6 +211,9 @@ function within<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
   const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), ms)));
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
+/** One suggestion of an outside lookup: what the person reads, and the parts a form may fill. */
+export type Suggestion = { label: string; street?: string | null; postcode?: string | null; town?: string | null };
+
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
@@ -299,6 +302,12 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     queries: t.queries,
     principal: principalFor(t.cedar ?? { roles: {} }, roles),
     decide: (kind: 'query' | 'command' | 'call', id: string) => decide(t.cedar, roles, kind, id),
+    /** Suggestions of an outside lookup for a text typed in a form (ADR 035). Never an error: a form goes on without. */
+    async lookup(kind: string, text: string): Promise<Suggestion[]> {
+      const r = await fetch(`${base}/v1/lookups/${encodeURIComponent(kind)}`, { method: 'POST', headers: headers(), body: JSON.stringify({ text }) }).catch(() => null);
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      return Array.isArray(j?.items) ? j.items.filter((x: any) => typeof x?.label === 'string') : [];
+    },
     /**
      * Posts to a declared module route (`call`, as the screen document describes it): the path's `{name}` placeholders
      * from `args`, `body` as the request body (none for a GET). Refusals as problem documents, each with the input it names, if any.

@@ -1,8 +1,8 @@
 // What a picker with a declared source does by itself (ADR 035), on both renderers: it chooses the only option left once
 // its parents are set, and drops from a list what no longer fits a changed parent. Each is asked once per state of the
 // parents; the answer of an earlier state is ignored.
-import { useEffect, useRef } from 'react';
-import type { EntityMeta, RecordsApi, Row } from '@s4/runtime';
+import { useEffect, useRef, useState } from 'react';
+import type { EntityMeta, RecordsApi, Row, Suggestion } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { keptArgs, onlyArgs, sourceOf } from './logic.ts';
 
@@ -61,4 +61,24 @@ export function usePruned(g: Given, ids: string[], keep: (ids: string[]) => void
     const left = ids.filter((x) => fit.has(x) || !asked.current.includes(x));
     if (left.length !== ids.length) keep(left);
   });
+}
+
+/** Wait after the last letter before an outside lookup is asked (each one counts against the person's limit). */
+const LOOKUP_DEBOUNCE_MS = 300;
+
+/** The suggestions for `text` while `asking`; the answer for an earlier text is dropped. The server decides whether the
+ *  text is long enough and the lookup on: without an answer the field is a plain text field. */
+export function useSuggestions(ctx: RenderCtx, connector: string | undefined, text: string, asking: boolean): Suggestion[] {
+  const [items, setItems] = useState<Suggestion[]>([]);
+  useEffect(() => {
+    setItems([]);
+    if (!connector || !asking || !text.trim() || ctx.api.kind !== 'records') return;
+    let on = true;
+    const t = setTimeout(() => void (ctx.api as RecordsApi).lookup(connector, text).then((r) => on && setItems(r)), LOOKUP_DEBOUNCE_MS);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [connector, text, asking]);
+  return items;
 }

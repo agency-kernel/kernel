@@ -1,7 +1,7 @@
 // The picker of a field with a declared source (ADR 035), shared by the web and native renderers: which records it asks
 // the target's list for, whether it is open for a choice yet, and what a changed parent clears. The server checks every
 // write again, so this decides only what is offered. Generic: no entity, field or value is named here.
-import { displayOf, type EntityMeta, type FilterNode } from '@s4/runtime';
+import { displayOf, type EntityMeta, type FilterNode, type Suggestion } from '@s4/runtime';
 
 /** `source` of a field, as `/v1/meta` serves it. A dependency without `on` comes from the caller's roles, resolved. */
 export type Depends = { on?: string; match: string; map?: Record<string, string[]>; values?: string[]; or_empty?: boolean; when_empty?: 'none' | 'any' };
@@ -11,6 +11,8 @@ export type Fill =
   | { join: string[]; with: string; to: string }
   | { split: string; on: string; to: string[] };
 export type Source = {
+  /** Suggestions of an outside lookup for this text field: the value is the text, never checked against them. */
+  connector?: string;
   where: Record<string, string>;
   live: string[];
   depends: Depends[];
@@ -124,6 +126,12 @@ export function filledBy(s: Source | undefined, target: EntityMeta | null, row: 
   return out;
 }
 
+/** What a chosen suggestion puts in a connector's field `n` (its label, or the part `fill` gives it) and in others. */
+export function suggested(s: Source, n: string, item: Suggestion): { text: string; rest: Values } {
+  const rest = filledBy(s, { display: '{label}' } as EntityMeta, item as Values);
+  return { text: typeof rest[n] === 'string' ? (rest[n] as string) : item.label, rest };
+}
+
 /** `byHand`: the fields whose value the person gave, not a choice. */
 export type Edit = { values: Record<string, any>; labels: Record<string, string>; touched: Set<string>; byHand: Set<string> };
 export const newEdit = (given: Record<string, any>): Edit => ({ values: { ...given }, labels: {}, touched: new Set(), byHand: new Set() });
@@ -132,7 +140,9 @@ export const newEdit = (given: Record<string, any>): Edit => ({ values: { ...giv
  *  of them. All are sent as edits: the server clears none by itself. The same choice again fills nothing, and one the
  *  form made by itself (`auto`) leaves what the person wrote. */
 export function edited(meta: EntityMeta | null, cur: Edit, shown: string[], n: string, v: unknown, label?: string, filled: Values = {}, auto = false): Edit {
-  const fills = (k: string) => v !== cur.values[n] && k !== n && shown.includes(k) && !(auto && cur.byHand.has(k));
+  // A suggestion fills even when its text is what was typed already; typing passes no `filled`.
+  const suggestion = !!sourceOf(meta?.fields.find((f) => f.name === n))?.connector;
+  const fills = (k: string) => (suggestion || v !== cur.values[n]) && k !== n && shown.includes(k) && !(auto && cur.byHand.has(k));
   const next: Values = { ...Object.fromEntries(Object.entries(filled).filter(([k]) => fills(k))), [n]: v };
   const moved = Object.keys(next).filter((k) => next[k] !== cur.values[k]);
   const cleared = [...new Set(moved.flatMap((k) => clearedBy(meta, k, shown)))].filter((k) => !(k in next));

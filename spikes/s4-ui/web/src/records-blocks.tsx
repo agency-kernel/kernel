@@ -31,6 +31,7 @@ import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, keptLayout, layoutKey, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
+import { LookupInput } from './blocks/picker/lookup.tsx';
 import { edited, filledBy, newEdit, optionText, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
@@ -1180,6 +1181,8 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                         err={errors[n]}
                         set={(v, l, filled, auto) => change(n, v, l ?? '', filled, auto)}
                       />
+                    ) : sourceOf(m)?.connector ? (
+                      <LookupInput m={m!} n={n} id={id} ctx={ctx} value={drawn[n]} err={errors[n]} set={(v, filled) => change(n, v, undefined, filled)} />
                     ) : (
                       <Input m={m} f={f} id={id} value={drawn[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} ctx={ctx} set={(v) => change(n, v)} />
                     )}
