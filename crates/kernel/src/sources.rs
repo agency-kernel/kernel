@@ -149,12 +149,23 @@ fn ids_of(v: Option<&Value>) -> Vec<Uuid> {
     }
 }
 
+/// The choices `rec` holds through the sources of `t`: the target table and the id of each.
+pub(crate) fn choices(t: &Table, rec: &Record) -> Vec<(&'static str, Uuid)> {
+    let ids = |f: &str, target| ids_of(rec.get(f)).into_iter().map(move |id| (target, id));
+    t.sources
+        .iter()
+        .flat_map(|(f, src)| ids(f, src.target))
+        .collect()
+}
+
 impl Kernel {
     /// Checks every source of `t` on `rec`, the row as this write stored it (`before`: the row it replaced, none for a
     /// create); a refusal rolls the write back. An id the record did not hold must be visible to the writer, live and
     /// fit every condition, else `field.ref_not_found`, the answer for an id nobody holds. An id it already held is
     /// asked again only when a field it depends on changed, and then only that it is visible and fits the record's own
-    /// fields: `field.choice_outdated` otherwise, for a hidden target and a wrong one alike.
+    /// fields: `field.choice_outdated` otherwise, for a hidden target and a wrong one alike. An id a command's cascade
+    /// hands on fitted the first record: here it must be visible, live and of the declared list, whatever this record's
+    /// own fields ask.
     pub(crate) async fn check_sources(
         &self,
         s: &Session,
@@ -163,6 +174,7 @@ impl Kernel {
         before: Option<&Record>,
         rec: &Record,
     ) -> Result<(), KernelError> {
+        let given = s.handed.lock().map(|h| h.clone()).unwrap_or_default();
         for (f, src) in &t.sources {
             let held = ids_of(before.and_then(|b| b.get(*f)));
             let (kept, new): (Vec<Uuid>, Vec<Uuid>) = ids_of(rec.get(*f))
@@ -195,9 +207,16 @@ impl Kernel {
                         .with("on", d.on.as_str()),
                 ));
             }
-            conds.extend(src.live(before, rec));
-            conds.extend(src.by_roles(&s.principal.roles));
-            if !self.all_fit(s, ctx, src, &new, &conds).await? {
+            let (handed, new): (Vec<Uuid>, Vec<Uuid>) = new
+                .into_iter()
+                .partition(|id| given.contains(&(src.target, *id)));
+            let mut rest = Vec::from_iter(src.live(before, rec));
+            rest.extend(src.by_roles(&s.principal.roles));
+            conds.extend(rest.clone());
+            rest.extend(src.fixed.clone());
+            if !self.all_fit(s, ctx, src, &new, &conds).await?
+                || !self.all_fit(s, ctx, src, &handed, &rest).await?
+            {
                 return Err(KernelError::Invalid(
                     Reason::new("field.ref_not_found").with("field", *f),
                 ));

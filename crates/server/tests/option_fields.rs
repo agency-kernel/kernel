@@ -9,7 +9,7 @@ use std::sync::Arc;
 use adapter_channels::CaptureChannels;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::{TimeDelta, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
@@ -88,6 +88,8 @@ async fn world() -> Option<W> {
         ("absence_provider", ["training", "leave"]),
         ("absence_both", ["storm", "outage"]),
         ("participant_absence", ["concert", "clinic"]),
+        ("cancel_remote", ["connection", "other"]),
+        ("cancel_in_person", ["room", "snow"]),
         ("pair_end", ["moved", "goal_met"]),
         ("site_relationship", ["close", "distant"]),
     ] {
@@ -223,6 +225,34 @@ impl W {
             .call("POST", &path, "manager", Some(json!({ "inputs": {} })))
             .await;
         assert_eq!(st, 200, "{code}: {j}");
+    }
+
+    /// A session of tomorrow, in this mode.
+    async fn planned(&self, mode: &str) -> String {
+        let n = self.made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let starts = Utc::now() + TimeDelta::days(n + 1);
+        self.planned_as(mode, starts, &[]).await
+    }
+
+    /// A session at `starts`, with these fields besides.
+    async fn planned_as(
+        &self,
+        mode: &str,
+        starts: DateTime<Utc>,
+        more: &[(&str, Value)],
+    ) -> String {
+        let mut fields = vec![
+            ("site_id", Value::Uuid(self.site)),
+            ("provider_id", Value::Uuid(self.id["tutor"])),
+            ("beneficiary_id", Value::Uuid(self.id["child"])),
+            ("title", Value::Text("Maths".into())),
+            ("delivery_mode", Value::Text(mode.into())),
+            ("starts_at", Value::Time(starts)),
+            ("ends_at", Value::Time(starts + TimeDelta::hours(1))),
+            ("time_zone", Value::Text("Europe/Paris".into())),
+        ];
+        fields.extend(more.iter().cloned());
+        self.kernel_create("occurrences", &fields).await
     }
 
     async fn meta(&self, entity: &str) -> J {
@@ -510,4 +540,103 @@ async fn a_school_takes_a_relationship_of_the_agency() {
         (&json!("close"), &json!("good")),
         "{r}"
     );
+}
+
+/// Why a session is cancelled comes from the list of its mode and stays on the session; "other" still needs a
+/// detail, which is told to nobody who only reads the session. The closed answer works as before.
+#[tokio::test]
+async fn a_session_is_cancelled_for_a_reason_of_its_mode() {
+    let Some(w) = world().await else { return };
+    for (mode, takes, refuses) in [
+        ("remote", "connection", "room"),
+        ("in_person", "room", "connection"),
+    ] {
+        let id = w.planned(mode).await;
+        let cancel = |j: J| w.run("occurrence", &id, "cancel", j);
+        let none = cancel(json!({})).await;
+        assert_eq!(none, (422, json!("command.input_required")));
+        let wrong = cancel(json!({ "reason_id": w.value[refuses] })).await;
+        let want = (404, json!("field.ref_not_found"));
+        assert_eq!(wrong, want, "{mode} takes {refuses} of the other mode");
+        let (st, r) = cancel(json!({ "reason_id": w.value[takes] })).await;
+        assert_eq!(st, 200, "{mode}: {r}");
+        assert_eq!(
+            (
+                &r["status"],
+                &r["cancel_reason_code"],
+                &r["cancel_reason_label"]
+            ),
+            (
+                &json!("cancelled"),
+                &json!(takes),
+                &json!(takes.to_uppercase())
+            )
+        );
+    }
+    w.retire("snow").await;
+    let snow = json!({ "reason_id": w.value["snow"] });
+    let id = w.planned("in_person").await;
+    let out = w.run("occurrence", &id, "cancel", snow).await;
+    let gone = (404, json!("field.ref_not_found"));
+    assert_eq!(out, gone, "a cancellation takes a retired reason");
+
+    let id = w.planned("remote").await;
+    let cancel = |j: J| w.run("occurrence", &id, "cancel", j);
+    let other = json!({ "reason_id": w.value["other"] });
+    let bare = cancel(other.clone()).await;
+    let want = (422, json!("occurrence.cancel_detail_required"));
+    assert_eq!(bare, want, "other without a detail");
+    let mut told = other;
+    for blank in ["", "   "] {
+        told["detail"] = json!(blank);
+        assert_eq!(cancel(told.clone()).await, want, "a blank detail passes");
+    }
+    told["detail"] = json!("A private matter");
+    let (st, r) = cancel(told).await;
+    assert_eq!(
+        (st, &r["cancel_reason_code"]),
+        (200, &json!("other")),
+        "{r}"
+    );
+    assert!(
+        !r.to_string().contains("private matter"),
+        "the detail is on the session: {r}"
+    );
+
+    let id = w.planned("in_person").await;
+    let old = json!({ "reason": "site_closed" });
+    let (st, r) = w.run("occurrence", &id, "cancel", old).await;
+    assert_eq!((st, &r["cancel_reason_id"]), (200, &J::Null), "{r}");
+}
+
+/// A cancelled group cancels its open children with its own reason, whatever their mode; the reason itself is checked on
+/// the group.
+#[tokio::test]
+async fn a_group_hands_its_reason_to_children_of_the_other_mode() {
+    let Some(w) = world().await else { return };
+    for (days, mode, other_mode, takes, refuses) in [
+        (100, "in_person", "remote", "room", "connection"),
+        (200, "remote", "in_person", "connection", "room"),
+    ] {
+        let starts = Utc::now() + TimeDelta::days(days);
+        let joint = [("kind", Value::Text("joint".into()))];
+        let group = w.planned_as(mode, starts, &joint).await;
+        let of_group = [("parent_id", Value::Uuid(group.parse().unwrap()))];
+        let child = w.planned_as(other_mode, starts, &of_group).await;
+        let cancel = |j: J| w.run("occurrence", &group, "cancel", j);
+
+        let wrong = cancel(json!({ "reason_id": w.value[refuses] })).await;
+        let gone = (404, json!("field.ref_not_found"));
+        assert_eq!(wrong, gone, "the {mode} group takes a reason of its child");
+
+        let (st, r) = cancel(json!({ "reason_id": w.value[takes] })).await;
+        assert_eq!(st, 200, "a {mode} group with a {other_mode} child: {r}");
+        let path = format!("/v1/records/occurrence/{child}");
+        let (_, c) = w.call("GET", &path, "coord", None).await;
+        assert_eq!(
+            (&c["status"], &c["cancel_reason_code"]),
+            (&json!("cancelled"), &json!(takes)),
+            "{c}"
+        );
+    }
 }

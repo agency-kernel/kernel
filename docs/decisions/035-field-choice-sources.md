@@ -135,6 +135,12 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
      command writes both. Records from before keep their value and its label; nothing is rewritten.
    - A command input that writes such a reference is served with its source, its dependencies on what the command itself
      sets already resolved: the command for an absent provider offers the provider's reasons.
+   - A command that cascades hands its choice on: a cancelled group gives its children its own reason, checked on the
+     group. A child takes it even when its own fields would offer another list (a remote child of a group in person);
+     the value must still be live and visible.
+   - A record rule reads the chosen record's `code` column (`record.cancel_reason_code != 'other' || ...`), stored with
+     the choice, and no other copied label (refused at load). A field hidden from some readers has no such column, so
+     "other" there is a text field of its own (decision 7), never a value of the list.
 9. **Connectors go through the server.** A port (ADR 010) `Lookup` in `kernel-api`: a query text in, at most a page of
    suggestions out, each a label and the connector's declared output fields. `fill` reads those outputs with the same
    operations.

@@ -284,6 +284,8 @@ reason.individual.engagement_months_not_offered: "An engagement runs 3, 6 or 12 
 reason.individual.exit_before_entry: "The exit date cannot be before the entry date"
 reason.individual.other_with_choice: "Choose from the list or type another value, not both"
 reason.individual.too_many_wishes: "At most three preferred schools"
+reason.occurrence.cancel_detail_required: "Say why the session is cancelled"
+reason.session_feedback.too_many_useful: "Three answers at most"
 reason.individual.tutor_too_young: "This person is below the minimum age for a tutor"
 reason.individual.engagement_start_past: "The engagement cannot start in the past"
 reason.individual.engagement_too_short: "The agreed end is too close to the start of the engagement"

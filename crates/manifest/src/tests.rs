@@ -726,10 +726,14 @@ const GUARD: &str = "{ require: \"now < record.ends_at\", refused: occurrence.al
 fn tutoring_commands_declare_inputs_guards_and_set() {
     let occ = tutoring().blueprint("occurrence").unwrap();
     let c = &occ.commands["cancel"];
-    assert_eq!(c.inputs.len(), 2);
-    assert!(c.inputs[0].required && c.inputs[0].options.contains(&"other".into()));
+    assert_eq!(c.inputs.len(), 3);
+    assert!(c.inputs[0].options.contains(&"other".into()));
     assert_eq!(
-        c.inputs[1].required_when.as_deref(),
+        c.inputs[0].required_when.as_deref(),
+        Some("inputs.reason_id == null")
+    );
+    assert_eq!(
+        c.inputs[2].required_when.as_deref(),
         Some("inputs.reason == 'other'")
     );
     assert_eq!(c.guards[0].refused, "occurrence.already_ended");
@@ -3273,6 +3277,11 @@ fn record_rules_are_type_checked_and_their_codes_declared() {
             "  - { require: \"record.ends_att > record.starts_at\", refused: occurrence.ends_before_start }",
             "record has no field `ends_att`",
         ),
+        // The code of a choice is read, its label never: a rename would change the answer.
+        (
+            "  - { require: \"record.cancel_reason_label != 'Other'\", refused: occurrence.ends_before_start }",
+            "record has no field `cancel_reason_label`",
+        ),
         (
             "  - { require: \"record.ends_at > record.title\", refused: occurrence.ends_before_start }",
             "timestamp",
@@ -4450,10 +4459,10 @@ fn conflicts_and_payloads_read_no_internal_field() {
     // A payload reading an internal field (the overlap rule is left as it is: it reads none; the cascades are left
     // out as above).
     let patched = format!("{}{}", &occ[..a], &occ[z..])
-        .replacen(attrs, &format!("{attrs}  internal: [delivery_mode]\n"), 1)
+        .replacen(attrs, &format!("{attrs}  internal: [has_report]\n"), 1)
         .replacen(
             "payload: { starts_at: starts_at }",
-            "payload: { starts_at: starts_at, mode: delivery_mode }",
+            "payload: { starts_at: starts_at, mode: has_report }",
             1,
         );
     let files: Vec<(&str, &str)> = sources
@@ -4462,11 +4471,11 @@ fn conflicts_and_payloads_read_no_internal_field() {
         .map(|(p, t)| (*p, if *p == OCC { patched.as_str() } else { *t }))
         .collect();
     let e = Manifest::from_sources(&Sources { files })
-        .expect_err("no refusal: payload mode reads internal field delivery_mode");
+        .expect_err("no refusal: payload mode reads internal field has_report");
     assert!(
         e.to_string()
-            .contains("payload mode reads internal field delivery_mode"),
-        "{e} does not refuse the payload mode reads internal field delivery_mode"
+            .contains("payload mode reads internal field has_report"),
+        "{e} does not refuse the payload mode reads internal field has_report"
     );
 }
 

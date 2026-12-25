@@ -191,11 +191,16 @@ impl CascadeDecl {
             if self.run_as.is_some() && !run.by.contains(&CauseName::Flow) {
                 return Err(format!("{what}: {r} cannot be run by a flow"));
             }
-            if let Some(i) = run.inputs.iter().find(|i| {
-                i.required
-                    && !self.inputs.contains_key(&i.name)
-                    && !own.inputs.iter().any(|o| o.name == i.name && o.ty == i.ty)
-            }) {
+            let typed = |n: &str, ty| run.inputs.iter().any(|i| i.name == n && i.ty == ty);
+            let given = |n: &str| {
+                self.inputs.contains_key(n)
+                    || own.inputs.iter().any(|o| o.name == n && typed(n, o.ty))
+            };
+            if let Some(i) = run
+                .inputs
+                .iter()
+                .find(|i| crate::action_inputs::needed(i, given))
+            {
                 return Err(format!(
                     "{what}: {r} requires input {} that {c} lacks",
                     i.name

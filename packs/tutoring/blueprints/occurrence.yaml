@@ -80,6 +80,20 @@ fields:
         - { on: absent_party, match: list_code, map: { beneficiary: [absence_beneficiary], provider: [absence_provider], both: [absence_both] } }
       code: absence_reason_code
       search: { labels: labels }
+  # Why it was cancelled, from the agency's own list for its mode (the old closed answer stays an input, kept in the
+  # trail alone). Whether a detail was given is kept, never the detail: everyone who sees a session reads its fields.
+  - name: cancel_reason_id
+    type: uuid
+    nullable: true
+    label: field.occurrence.cancel_reason_id
+    ref: option_value
+    source:
+      live: [active]
+      depends:
+        - { on: delivery_mode, match: list_code, map: { remote: [cancel_remote], in_person: [cancel_in_person] } }
+      code: cancel_reason_code
+      search: { labels: labels }
+  - { name: cancel_explained, type: bool, nullable: true, label: field.occurrence.cancel_explained }
   - { name: justified_at, type: timestamp, nullable: true, label: field.occurrence.justified_at }
   - { name: rejustify_allowed, type: bool, default: false, label: field.occurrence.rejustify_allowed }
   # Set once it is over and has a report (null: neither yet, or none): its tutor is asked for the report then.
@@ -91,6 +105,8 @@ read_model:
     - { name: activity_label, of: activity_id, label: field.occurrence.activity_label }
     - { name: absence_reason_label, of: absence_reason_id, label: field.occurrence.absence_reason_label }
     - { name: absence_reason_code, of: absence_reason_id, field: code, type: text, label: field.occurrence.absence_reason_code }
+    - { name: cancel_reason_label, of: cancel_reason_id, label: field.occurrence.cancel_reason_label }
+    - { name: cancel_reason_code, of: cancel_reason_id, field: code, type: text, label: field.occurrence.cancel_reason_code }
   computed:
     # Cents: other costs plus staff (FTE hundredths × unit cost ÷ 100, rounded down); null when no budget is given.
     - { name: budget_total, expr: "budget_other == null && staff_fte == null && staff_unit_cost == null ? null : (budget_other == null ? 0 : budget_other) + (staff_fte == null || staff_unit_cost == null ? 0 : staff_fte * staff_unit_cost / 100)", label: field.occurrence.budget_total }
@@ -134,7 +150,7 @@ indexes:
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
   search: [title]
-  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, legacy_id, justification]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, legacy_id, justification, cancel_reason_id]
   sort: [starts_at, title, status]
   default_sort: starts_at
   measure:
@@ -483,7 +499,7 @@ commands:
       rejustify_allowed: "true"
   # Cancel is allowed until the occurrence starts (a remote one is under way from its join window on, before its
   # start); the roster freezes with it. One that started ends as its attendance says. A reason
-  # from the list is required, and a detail when the reason is "other". The state lags the clock until the
+  # is required, from the agency's list or the closed one, and a detail when it is "other". The state lags the clock until the
   # end-of-session timer has run, so the guard also refuses a session whose end has passed. A cancelled
   # occurrence no longer follows its series' rule (`overridden`).
   cancel:
@@ -494,9 +510,10 @@ commands:
     inputs:
       - name: reason
         type: text
-        required: true
+        required_when: "inputs.reason_id == null"
         options: [provider_unavailable, beneficiary_unavailable, site_closed, other]
         label: input.occurrence.cancel.reason
+      - { name: reason_id, type: uuid, label: input.occurrence.cancel.reason_id }
       - name: detail
         type: text
         max: 500
@@ -507,6 +524,8 @@ commands:
       - { require: "now < record.starts_at || now >= record.ends_at", refused: occurrence.already_started }
     set:
       overridden: "true"
+      cancel_reason_id: inputs.reason_id
+      cancel_explained: "inputs.reason_id == null ? null : inputs.detail != null"
   # Extends a session under way by 15 minutes (f-video-extend), in its last 10 minutes, in person and remote alike
   # (a remote session is settled at its end): by who may edit it (its provider, staff), while it lasts at most
   # 3 hours. Its end moves, so its end-of-session timer and status follow; the declared conflicts hold, so a room
@@ -565,6 +584,8 @@ locks:
 # Record rules hold on every create, update and command, whoever writes (a module route, a batch, a flow).
 rules:
   - { require: "record.ends_at > record.starts_at", refused: occurrence.ends_before_start }
+  # The agency's own "other" says nothing by itself, as the closed one.
+  - { require: "record.cancel_reason_code != 'other' || record.cancel_explained == true", refused: occurrence.cancel_detail_required, on_set: [cancel_reason_id] }
   # A meeting type is a meeting's (D12).
   - { require: "record.meeting_type == null || record.kind == 'meeting'", refused: occurrence.meeting_type_not_meeting, on_set: [meeting_type, kind] }
   # ... and each reference names an item of its own kind (D12, inbox #2).

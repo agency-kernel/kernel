@@ -550,6 +550,7 @@ impl Kernel {
             write: false,
             cascading: Default::default(),
             cascade_of: Default::default(),
+            handed: Default::default(),
             support: true,
         };
         Ok((s, RequestCtx::user(tenant, ActorId(by.id()))))

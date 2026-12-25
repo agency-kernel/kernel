@@ -6,7 +6,8 @@
 //!   through the one command path (inputs, guards, locks, record rules, access, trail, automations). A related
 //!   record in another state is left alone, so replaying the triggering command changes nothing more. A related
 //!   record the caller may not see or change refuses the whole write with `cascade.refused`, never naming it.
-//!   The declaration may give the command fixed inputs.
+//!   The declaration may give the command fixed inputs. A choice handed on (a field with a `source`) was checked on
+//!   the first record: a related record takes it even where its own fields would offer another list.
 //! - **Clear cascades** empty the declared fields of each related record when the command runs, by the one update
 //!   path.
 //! - **Field cascades** copy the fields a write set to each related record in the declared states, by the one
@@ -52,6 +53,9 @@ impl Drop for Level<'_> {
         self.0.cascading.store(false, Ordering::SeqCst);
         if let Ok(mut of) = self.0.cascade_of.lock() {
             *of = None;
+        }
+        if let Ok(mut h) = self.0.handed.lock() {
+            h.clear();
         }
     }
 }
@@ -137,6 +141,9 @@ impl Kernel {
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 pass.extend(automations::typed_inputs(cmd, &c.inputs)?);
+                if let Ok(mut h) = s.handed.lock() {
+                    *h = crate::sources::choices(t, w.rec);
+                }
                 let rows = self
                     .linked(s, ctx, target, rel, w.rec, Some(&cmd.from))
                     .await
@@ -155,6 +162,9 @@ impl Kernel {
                     ))
                     .await
                     .map_err(|e| hidden(c, e))?;
+                }
+                if let Ok(mut h) = s.handed.lock() {
+                    h.clear();
                 }
             }
             let set: Record = c

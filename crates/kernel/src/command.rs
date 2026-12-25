@@ -509,12 +509,13 @@ pub(crate) fn check_choices(
     }
 }
 
-/// `inputs`: every declared input, null when not given.
+/// `inputs`: every declared input, null when not given. A blank text is not given, as for a required input.
 pub(crate) fn inputs_cel(c: &CommandDecl, typed: &Record) -> Cel {
+    let given = |d: &str| typed.get(d).filter(|v| !blank(Some(*v)));
     let m: HashMap<String, Cel> = c
         .inputs
         .iter()
-        .map(|d| (d.name.clone(), typed.get(&d.name).map_or(Cel::Null, cel_of)))
+        .map(|d| (d.name.clone(), given(&d.name).map_or(Cel::Null, cel_of)))
         .collect();
     m.into()
 }
@@ -879,7 +880,11 @@ mod tests {
         assert_eq!(k, "occurrence.already_ended");
         assert_eq!(
             set_fields(t, &c, &env(start)).unwrap(),
-            Record::from([("overridden".into(), Value::Bool(true))])
+            Record::from([
+                ("overridden".into(), Value::Bool(true)),
+                ("cancel_reason_id".into(), Value::Null),
+                ("cancel_explained".into(), Value::Null),
+            ])
         );
         // A guard that errors (a null read) does not hold; a lock that errors is locked.
         let e = env(start);
