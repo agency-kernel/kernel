@@ -56,6 +56,7 @@ mod popups;
 mod principal;
 mod query;
 mod reach;
+mod readers;
 mod records;
 mod refs;
 mod replay;

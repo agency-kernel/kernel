@@ -461,6 +461,7 @@ impl Kernel {
         }
         self.check_set_by(s, ctx, t, None, &fields).await?;
         self.check_refs(s, ctx, t, None, &fields).await?;
+        self.check_reader_of(s, ctx, t, &fields).await?;
         // What the caller gave, for the form rules: not what is stamped or copied below.
         let given = fields.clone();
         // The tenant's own values the row is stamped with (`create.from_settings`), never the client's.

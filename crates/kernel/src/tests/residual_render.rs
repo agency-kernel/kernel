@@ -269,3 +269,27 @@ fn text_shows_what_the_residual_asks() {
     let r = residual(r#"permit (principal, action, resource) when { resource.status == "a\"b" };"#);
     assert!(r.to_text().contains(r#""a\"b""#), "{}", r.to_text());
 }
+
+/// A condition on another record (blueprint `access.readers`) belongs to the kernel's own queries: another renderer has
+/// no such table, and refuses instead of leaving the condition out.
+#[test]
+fn a_condition_on_another_record_is_refused_outside_the_kernel() {
+    use crate::access::Cond;
+    let has = Cond::Option {
+        column: "modes",
+        value: "remote".into(),
+        unset: true,
+    };
+    let c = Residual::Conditional(Cond::Parent {
+        column: "person_id",
+        table: "individuals",
+        id: "id",
+        tenant: "tenant_id",
+        inner: Box::new(has.clone()),
+    });
+    for r in [c, Residual::Conditional(has)] {
+        let res = r.to_sql(&target("$1", 1));
+        let refused = matches!(res, Err(KernelError::AccessShape(_)));
+        assert!(refused, "a condition LEFT OUT: {res:?}");
+    }
+}

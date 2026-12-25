@@ -2085,6 +2085,10 @@ fn blueprint(
         by.check(m, b)
             .map_err(|e| err(f, format!("create.by_role: {e}")))?;
     }
+    if let Some(r) = b.access.as_ref().and_then(|a| a.readers.as_ref()) {
+        r.check(m, b)
+            .map_err(|e| err(f, format!("access.readers: {e}")))?;
+    }
     if b.update.as_ref().is_some_and(|u| u.by_role.is_some()) {
         return Err(err(f, "update.by_role: only a create has it"));
     }

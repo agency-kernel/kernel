@@ -1847,6 +1847,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/special_need.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -6802,6 +6807,65 @@ fn a_self_update_names_a_person_and_their_own_plain_fields() {
                 "self update case {to}: {e} does not mention {needle}"
             ),
         }
+    }
+}
+
+/// Who reads a record about a person (`access.readers`): the person never changes, every mode has a known name, and the
+/// settings hold nothing else.
+#[test]
+fn readers_are_checked() {
+    const NEED: &str = "packs/tutoring/blueprints/special_need.yaml";
+    const REGISTRY: &str = "packs/core/config-registry.yaml";
+    for (file, from, to, needle) in [
+        (NEED, "of: person_id", "of: nosuch", "unknown field nosuch"),
+        (
+            NEED,
+            "of: person_id",
+            "of: support_note",
+            "not a required reference",
+        ),
+        (
+            NEED,
+            "update:\n  fields: [declared",
+            "update:\n  fields: [person_id, declared",
+            "an update may change person_id",
+        ),
+        (
+            NEED,
+            "  readers:\n",
+            "  summary: [declared]\n  readers:\n",
+            "a record with a summary has none",
+        ),
+        (NEED, "by: modes", "by: kind", "is not a multiple choice"),
+        (
+            NEED,
+            "unset: remote",
+            "unset: nosuch",
+            "nosuch is no option",
+        ),
+        (
+            NEED,
+            "roles: health.readers",
+            "roles: health.nosuch",
+            "no text_list key",
+        ),
+        (
+            NEED,
+            "lists: health.list_badge",
+            "lists: person.surname_letters",
+            "no text_list key",
+        ),
+        (
+            REGISTRY,
+            "\"remote:manager\"",
+            "\"far:manager\", \"remote:manager\"",
+            "far:manager is no modes:role",
+        ),
+    ] {
+        let e = tutoring_with(file, from, to)
+            .expect_err(&format!("READERS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "READERS: {e} lacks {needle}");
     }
 }
 

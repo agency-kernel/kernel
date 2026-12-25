@@ -88,7 +88,7 @@ fields:
   # support they get and the programme they follow. Not internal: lists filter on them.
   - { name: level_id, type: uuid, nullable: true, label: field.individual.level_id, ref: ref_item, ref_where: { kind: level }, source: { live: [active], search: { labels: labels } } }
   # Personal data of minors (G88 review): internal, like the birth date; the pupil's staff read and filter it.
-  - { name: profile_flags, type: json, nullable: true, label: field.individual.profile_flags, rules: { multiple: true, options: [minor, special_needs] } }
+  - { name: profile_flags, type: json, nullable: true, label: field.individual.profile_flags, rules: { multiple: true, options: [minor] } }
   - { name: support_kind, type: text, nullable: true, label: field.individual.support_kind, rules: { options: [individual, collective] } }
   - { name: programme_id, type: uuid, nullable: true, label: field.individual.programme_id, ref: programme }
   # What the person answers when they join (k-person-profile-fields). The lists are the agency's own: reference items,
@@ -244,6 +244,8 @@ read_model:
   # Their id in the agency's previous software (legacy_ref), for who reads those.
   lookups:
     - { name: legacy_id, entity: legacy_ref, by: person_id, on: id, field: old_id, label: field.legacy_ref.old_id }
+    # Declared special needs, for who reads the answer, on the lists the agency shows it on (special_need).
+    - { name: special_needs, entity: special_need, by: person_id, on: id, field: declared, label: field.individual.special_needs }
   # The names of the subjects and levels (G-PCA-6): `[{id, label}]` in the list's order, each label under the reader's
   # own view of reference items (null for one they cannot see), read with the list rows, nothing stored.
   list_labels:

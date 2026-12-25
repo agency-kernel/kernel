@@ -105,6 +105,8 @@ config.person.engagement_past_start: "Un engagement peut commencer dans le pass�
 config.person.engagement_min_months: "Durée minimum d'un engagement avec une fin convenue, en mois"
 config.person.postal_code_digits: "Nombre de chiffres du code postal d'une personne"
 config.person.department_roles: "Rôles dont les personnes doivent avoir un département"
+config.health.readers: "Qui lit les réponses sur les besoins particuliers, selon la façon de suivre"
+config.health.list_badge: "Listes qui affichent les besoins particuliers"
 config.person.surname_short_modes: "Modalités qui abrègent le nom de famille d'un élève"
 config.names.provider_past_days: "Nombre de jours pendant lesquels un tuteur lit encore le nom d'un élève sur une séance ou un binôme après sa fin"
 config.names.supervisor_sees: "Noms que le référent d'un binôme y lit"

@@ -68,7 +68,8 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
    - a value the write did not send, whose parent it changed, is `field.choice_outdated` (422, params `field`, `on`)
      when the same query does not find it. Hidden and no longer matching give this one answer. The server never
      clears a value silently: the form clears it and sends the null.
-   - A list of references is checked as one list: every id must pass.
+   - A list of references with a source is checked as one list: every id must pass. A plain list, without one, keeps
+     the ids the record already holds, seen by the writer or not, and only an id it adds is checked.
    - `live` applies only to an id the record did not hold before the write: a retired target stays readable and
      stays valid on the records that hold it, and is refused to new ones. `depends` applies to every id checked.
    - `$roles` entries also apply only to an id the write adds: another person's later edit does not undo a choice.

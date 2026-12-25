@@ -48,6 +48,21 @@ pub enum Cond {
     /// One policy's condition: true only when it evaluates to true without an error (Cedar skips a policy whose
     /// condition errors, permit or forbid). Every residual policy is wrapped in one.
     Applies(Box<Cond>),
+    /// The row's `column` names a row of `table` (its `id`) that `inner` holds on (blueprint `access.readers`): read
+    /// where it is, in the kernel's own queries only.
+    Parent {
+        column: &'static str,
+        table: &'static str,
+        id: &'static str,
+        tenant: &'static str,
+        inner: Box<Cond>,
+    },
+    /// The multiple choice `column` holds `value`, or nothing at all when `unset`.
+    Option {
+        column: &'static str,
+        value: String,
+        unset: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

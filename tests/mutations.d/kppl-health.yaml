@@ -1,0 +1,103 @@
+# Lane K-PPL, k-health-readers: who reads a special-needs answer (blueprint `access.readers`, kernel `readers`).
+format: mutations/1
+mutations:
+  # Without the condition, whoever the record's policies name reads every answer.
+  - id: kppl-health-one-door
+    rule: ADR-004
+    file: crates/kernel/src/session.rs
+    search: "self.as_reader(s, ctx, t, own)"
+    replace: "Ok(own)"
+    run: cargo test -p server --all-features --test special_needs an_answer_is_read_by_who_is_listed_for_the_persons_mode
+    fails_with: "AN UNLISTED ROLE"
+    needs: [db]
+
+  # A listed role reads only for the people it reads itself, not those another role of the caller reads.
+  - id: kppl-health-own-reach
+    rule: ADR-004
+    file: crates/kernel/src/readers.rs
+    search: "let mut who = self.residual_as(s, ctx, map, Some(&listed), \"view\")?;"
+    replace: "let mut who = if s.principal.roles.iter().any(|r| listed.contains(r)) { self.residual_as(s, ctx, map, None, \"view\")? } else { Residual::Never };"
+    run: cargo test -p server --all-features --test special_needs an_answer_is_read_by_who_is_listed_for_the_persons_mode
+    fails_with: "REACH LENT"
+    needs: [db]
+
+  # The linked parent of a remote pupil is a reader.
+  - id: kppl-health-parent
+    rule: ADR-004
+    file: crates/kernel/src/readers.rs
+    search: "if let Some((by, _)) = &p.guardian_view {"
+    replace: "if let Some((by, _)) = p.guardian_view.as_ref().filter(|_| false) {"
+    run: cargo test -p server --all-features --test special_needs an_answer_is_read_by_who_is_listed_for_the_persons_mode
+    fails_with: "A PARENT"
+    needs: [db]
+
+  # A person with no mode set is read as a remote one, never by nobody's rule.
+  - id: kppl-health-unset
+    rule: ADR-004
+    file: crates/kernel/src/readers.rs
+    search: "has_option(self.by, mode, mode == self.unset)"
+    replace: "has_option(self.by, mode, mode != self.unset)"
+    run: cargo test -p server --all-features --test special_needs an_answer_is_read_by_who_is_listed_for_the_persons_mode
+    fails_with: "NO MODE SET"
+    needs: [db]
+
+  # Lists show it only for the modes the agency chose.
+  - id: kppl-health-badge
+    rule: ADR-004
+    file: crates/kernel/src/readers.rs
+    search: ".filter(|m| !shown.contains(m))"
+    replace: ".filter(|m| shown.contains(m) && !shown.contains(m))"
+    run: cargo test -p server --all-features --test special_needs lists_show_it_for_the_modes_the_agency_chose
+    fails_with: "A REMOTE PUPIL"
+    needs: [db]
+
+  # A create by who may not read it is refused before a duplicate is.
+  - id: kppl-health-no-oracle
+    rule: ADR-004
+    file: crates/kernel/src/records.rs
+    search: "self.check_reader_of(s, ctx, t, &fields).await?;"
+    replace: "let _ = Self::check_reader_of;"
+    run: cargo test -p server --all-features --test special_needs giving_an_answer_tells_nothing_about_one_kept
+    fails_with: "AN ANSWER"
+    needs: [db]
+
+  # The page of what each role may do never shows a reader who is not one.
+  - id: kppl-health-access-page
+    rule: ADR-004
+    file: crates/kernel/src/access_explain.rs
+    search: "self.explained_reader(t, role, r, readers)?"
+    replace: "{ let _ = readers; r }"
+    run: cargo test -p server --all-features --test special_needs the_access_page_says_who_reads
+    fails_with: "never"
+    needs: [db]
+
+  # Outside the kernel's own queries the condition is refused, never left out.
+  - id: kppl-health-external
+    rule: ADR-004
+    file: crates/kernel/src/access/render.rs
+    search: |-
+      Err(shape(
+                  "a condition on another record, outside the kernel's queries",
+              ))
+    replace: "Ok(())"
+    run: cargo test -p kernel --all-features --lib a_condition_on_another_record
+    fails_with: "LEFT OUT"
+
+  # The person a record is about never changes.
+  - id: kppl-health-load-check
+    rule: ADR-004
+    file: crates/manifest/src/model/readers.rs
+    search: "if !fixed {"
+    replace: "if false && !fixed {"
+    run: cargo test -p manifest --lib readers_are_checked
+    fails_with: "READERS: no refusal"
+
+  # Changing the person's mode lets nobody read what they did not read before.
+  - id: kppl-health-let-in
+    rule: ADR-004
+    file: crates/kernel/src/integrity.rs
+    search: "self.check_still_unread(s, ctx, t, id, &unread).await?;"
+    replace: "let _ = (&unread, Self::check_still_unread);"
+    run: cargo test -p server --all-features --test special_needs nobody_becomes_a_reader_by_changing_the_person
+    fails_with: "LET IN"
+    needs: [db]

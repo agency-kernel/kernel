@@ -711,6 +711,8 @@ impl Kernel {
             } else {
                 Residual::Never
             };
+            // No pack counts such records today, so no test covers this line; the lookup's call below has its own.
+            let view = self.on_lists(s, rel, view)?;
             // Through a list (G24): the list's rows are read under the caller's own view too.
             let through = match &c.through {
                 None => None,
@@ -762,6 +764,7 @@ impl Kernel {
                 true => self.residual(s, ctx, target, "view")?,
                 false => Residual::Never,
             };
+            let view = self.on_lists(s, target, view)?;
             // G41: a lookup shows the target's display, or its named `field` (G130): wherever the target reads as a
             // summary, only if what it shows is in the summary.
             let view = if module_on && crate::masks::summary_shows(target, k.field) {

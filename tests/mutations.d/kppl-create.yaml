@@ -93,3 +93,13 @@ mutations:
     run: cargo test -p server --all-features --test create_roles the_access_page_counts_the_lists_in
     fails_with: "THE PAGE names"
     needs: [db]
+
+  # Two conditions, both asked: neither side is dropped.
+  - id: kppl-create-both-conditions
+    rule: ADR-004
+    file: crates/kernel/src/access/mod.rs
+    search: "Residual::Conditional(Cond::And(Box::new(x), Box::new(y)))\n        }\n    }\n}\n\n/// The rows whose multiple choice"
+    replace: "{ let _ = x; Residual::Conditional(y) }\n        }\n    }\n}\n\n/// The rows whose multiple choice"
+    run: cargo test -p server --all-features --test create_roles a_forbid_on_one_kind_holds_for_that_kind
+    fails_with: "A FORBID WITH A CONDITION"
+    needs: [db]
