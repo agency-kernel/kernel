@@ -100,3 +100,85 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/popups.test.ts
     fails_with: "POPUPS OFF ASK"
+
+  - id: kform-popup-ui-native-back
+    rule: ADR-036-7
+    file: spikes/s4-ui/web/src/blocks/popup/native.tsx
+    search: "void (!p.blocking && act(p, { close: true }))"
+    replace: "void act(p, { close: true })"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP NATIVE BACK"
+
+  - id: kform-popup-ui-preview-saves
+    rule: ADR-036-10
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "useHoldPopups(latest.current.byHand.size > 0 && !saved)"
+    replace: "useHoldPopups(latest.current.byHand.size > 0 && state !== 'ok')"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off popups -g "popups web: input the server"'
+    fails_with: "POPUP UI web: a popup opened over input that is not saved"
+
+  - id: kform-popup-ui-preview-saves-native
+    rule: ADR-036-10
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "useHoldPopups(latest.current.byHand.size > 0 && !saved)"
+    replace: "useHoldPopups(latest.current.byHand.size > 0 && state !== 'ok')"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off popups -g "popups native: input the server"'
+    fails_with: "POPUP UI native: a popup opened over input that is not saved"
+
+  # The flow ends with the component: every page opened asks for the sign-in popups again.
+  - id: kform-popup-ui-page-sign-in
+    rule: ADR-036-2
+    file: spikes/s4-ui/runtime/src/popups-hook.ts
+    search: "        if (view === v) view = null;"
+    replace: "        view = null;\n        live?.stop();\n        live = null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off popups -g "popups web: shown at sign-in"'
+    fails_with: "POPUP UI web: a page opened counts as a new sign-in"
+
+  - id: kform-popup-ui-typed
+    rule: ADR-036-10
+    file: spikes/s4-ui/web/src/blocks/import/native.tsx
+    search: "  useHoldPopups(!!text.trim() && imp.phase.at !== 'finished'); // ADR 036: no popup over unsaved input\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP OVER TYPED INPUT"
+
+  - id: kform-popup-ui-scrim
+    rule: ADR-036-10
+    file: spikes/s4-ui/web/src/blocks/popup/web.tsx
+    search: "onMouseDown={(e) => e.preventDefault()} "
+    replace: " "
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off popups -g "popups web: a blocking dialog"'
+    fails_with: "POPUP UI web: a click beside a blocking popup lets the keyboard out"
+
+  - id: kform-popup-ui-by-hand-web
+    rule: ADR-036-10
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "useHoldPopups(latest.current.byHand.size > 0 && !saved)"
+    replace: "useHoldPopups(touched.size > 0 && !saved)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off popups -g "popups web: what a form"'
+    fails_with: "POPUP UI web: a form nobody typed in holds the popup"
+
+  - id: kform-popup-ui-by-hand-native
+    rule: ADR-036-10
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "useHoldPopups(latest.current.byHand.size > 0 && !saved)"
+    replace: "useHoldPopups(touched.size > 0 && !saved)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off popups -g "popups native: what a form"'
+    fails_with: "POPUP UI native: a form nobody typed in holds the popup"
+
+  - id: kform-popup-ui-sign-out
+    rule: ADR-036-7
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "nav.popups === true && !nav.sign_out"
+    replace: "false"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUPS WITHOUT A SIGN-OUT"

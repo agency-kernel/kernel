@@ -203,6 +203,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   // the inbox bell: its query and route must exist, and the query is the inbox read model (kind `inbox`)
   // G105: the end-session URL is a link like any other: https on one of the tenant's link_hosts
   if (typeof nav.sign_out?.end_session === 'string') link('nav.sign_out', nav.sign_out.end_session);
+  // ADR 036: signing out always stays possible under a blocking popup, so an app that shows popups declares it
+  if (nav.popups === true && !nav.sign_out) out.push({ code: 'ui.nav.popups_need_sign_out', params: {} });
   // G-PCL-2: a nav badge counts an inbox query's unread messages or another query's rows
   for (const it of nav.items ?? []) {
     const b = it.badge;

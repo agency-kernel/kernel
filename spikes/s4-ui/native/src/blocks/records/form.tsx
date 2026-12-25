@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { createPreview, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
-import { useFormRules, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
@@ -32,6 +32,8 @@ function RecordForm({ node, ctx }: NodeProps) {
   const [submitted, setSubmitted] = useState(false);
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [state, setState] = useState<PreviewState>('idle');
+  /** The write went through and nothing changed since (a preview's `ok` saves nothing). */
+  const [saved, setSaved] = useState(false);
   useEffect(() => {
     if (src && loadedFor !== String(src.id)) {
       const cur = latest.current;
@@ -107,8 +109,10 @@ function RecordForm({ node, ctx }: NodeProps) {
     setValues(cur.values);
     setLabels(cur.labels);
     setTouched(cur.touched);
+    setSaved(false);
     if (enabled && meta) preview.schedule(bodyOf(cur.values));
   };
+  useHoldPopups(latest.current.byHand.size > 0 && !saved); // ADR 036: no popup over unsaved input (not the form's own choices)
   const submit = async () => {
     preview.supersede();
     setSubmitted(true);
@@ -120,6 +124,7 @@ function RecordForm({ node, ctx }: NodeProps) {
     if (!editedSince) {
       setOutcome(r);
       setState(r.ok ? 'ok' : 'refused');
+      setSaved(r.ok);
     }
     if (!r.ok) return;
     ctx.refresh?.();
