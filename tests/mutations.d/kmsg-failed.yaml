@@ -1,0 +1,57 @@
+# Mutation checks of lane K-MSG: the messages that were not sent, as staff read them (`messaging/failed.rs`). Format and
+# rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-failed-settings-view
+    rule: kmsg-failed-1
+    file: crates/kernel/src/messaging/failed.rs
+    search: "if !self.settings_allowed(s, ctx, \"view\")? {"
+    replace: "if !self.settings_allowed(s, ctx, \"view\")? && false {"
+    run: cargo test -p server --all-features --test failed_messages staff_read_the_failures_of_records_they_see
+    fails_with: "a tutor may not read the failed messages"
+    needs: [db]
+
+  - id: kmsg-failed-under-view
+    rule: kmsg-failed-1
+    file: crates/kernel/src/inbox.rs
+    search: "        items.retain(|i| visible.contains(&(i.entity.clone(), i.record_id)));\n"
+    replace: "        let _ = &visible;\n"
+    run: cargo test -p server --all-features --test failed_messages staff_read_the_failures_of_records_they_see
+    fails_with: "a coordinator reads the failures of their own site only"
+    needs: [db]
+
+  - id: kmsg-failed-only-failures
+    rule: kmsg-failed-1
+    file: crates/kernel/src/query.rs
+    search: "        \"reason->>'code' IS DISTINCT FROM 'messaging.already_reached'\".to_string(),\n"
+    replace: "        \"true\".to_string(),\n"
+    run: cargo test -p server --all-features --test failed_messages staff_read_the_failures_of_records_they_see
+    fails_with: "only what failed, newest first"
+    needs: [db]
+
+  - id: kmsg-failed-reason-shown
+    rule: kmsg-failed-2
+    file: crates/kernel/src/messaging/failed.rs
+    search: ".filter(|(k, _)| SHOWN.contains(&k.as_str()))"
+    replace: ".filter(|(k, _)| SHOWN.contains(&k.as_str()) || true)"
+    run: cargo test -p server --all-features --test failed_messages a_failure_shows_its_reason_without_the_address
+    fails_with: "only the listed parameters of a reason are shown"
+    needs: [db]
+
+  - id: kmsg-failed-cap
+    rule: kmsg-failed-1
+    file: crates/kernel/src/messaging/failed.rs
+    search: "        items.truncate(cap);\n"
+    replace: "        let _ = cap;\n"
+    run: cargo test -p server --all-features --test failed_messages the_list_is_capped_and_its_scan_bounded
+    fails_with: "one failure over the cap is said, not listed"
+    needs: [db]
+
+  - id: kmsg-failed-scan
+    rule: kmsg-failed-1
+    file: crates/kernel/src/messaging/failed.rs
+    search: "            if left == 0 {\n                cut = true;\n"
+    replace: "            if left == 0 {\n                cut = false;\n"
+    run: cargo test -p server --all-features --test failed_messages the_list_is_capped_and_its_scan_bounded
+    fails_with: "the scan of failed messages stops at its bound and says more"
+    needs: [db]

@@ -1307,6 +1307,33 @@ pub(crate) fn select_inbox(
     )))
 }
 
+/// The messages that will not be sent (`messaging::failed`), newest first: `next_at` is when the row was settled.
+/// One the same message already reached is not a failure. `after` as for [`select_inbox`].
+pub(crate) fn select_failed(
+    t: &Table,
+    tenant: TenantId,
+    after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+    limit: u32,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut extra = vec![
+        "state IN ('refused', 'dead')".to_string(),
+        "reason->>'code' IS DISTINCT FROM 'messaging.already_reached'".to_string(),
+    ];
+    if let Some((at, last)) = after {
+        let (at, last) = (b.bind(Param::Time(at)), b.bind(Param::Uuid(last)));
+        extra.push(format!("(next_at, {}) < ({at}, {last})", t.id_column));
+    }
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let lim = b.bind(Param::Int8(limit.into()));
+    let cols = projection(t, &[], &mut b)?;
+    Ok(b.finish(format!(
+        "SELECT {cols} FROM {} {w} ORDER BY next_at DESC, {id} DESC LIMIT {lim}",
+        t.name,
+        id = t.id_column
+    )))
+}
+
 /// The owner's read mark on these inbox rows (`None` clears it): only rows reached to `reader` change.
 pub(crate) fn set_read_at(
     t: &Table,

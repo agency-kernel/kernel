@@ -106,7 +106,8 @@ until a policy lets a participant view the session; a substitute views it from 2
 `reply_to` names one person (`{ field: provider_id }` or a `through`): replies go to their own contact point on the
 same channel and purpose. It is read when the message is sent and never stored; everyone reached learns it, so an
 internal field is refused at load. A person who opted out, or may no longer view the record, gets no replies and the
-message goes without.
+message goes without. A step that declares `reply_to` shares that person's address with everyone it reaches: ask the
+owner before you ship one.
 
 A staff copy is a second `notify` of the same automation: its own people, template and delivery. `link: { page:
 page.sessions, arg: id }` fills the template's one `link` variable with `<messaging.app_url>#/<page>?<arg>=<record>`,
@@ -130,6 +131,16 @@ never sent with a gap. `help.link` is the agency's help page, the one its apps s
 
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
+
+## Which were not sent (`kernel/src/messaging/failed.rs`)
+
+`GET /v1/messages/failed`: the `refused` and `dead` rows, newest first, at most `messaging.failed_max`, `more` when
+there are others (or the scan stopped at `messaging.inbox_scan_max`). For whoever may view the agency's `Settings`,
+each row under their own view of its record. It names the recipient by id and gives the reason's code with the
+parameters `attempts`, `last`, `channel`, `purpose` and `template` only: never an address, the message's parameters or
+a provider's words. `messaging.already_reached` is not a failure. Not listed: a row whose step has left the manifest
+(no entity to check the view on), and a step refused before it queued anything (`messaging.too_many_recipients`,
+seen on its automation job).
 
 ## Where they are reached (`kernel/src/messaging/recipients.rs`)
 

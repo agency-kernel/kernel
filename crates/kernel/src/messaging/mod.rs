@@ -12,6 +12,7 @@
 //!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
 //!   provider, once in effect).
 mod dispatch;
+mod failed;
 pub(crate) mod held;
 pub(crate) mod links;
 mod names;
@@ -29,6 +30,7 @@ use uuid::Uuid;
 
 pub(crate) use dispatch::INBOX_CHANNELS;
 pub use dispatch::{Claimed, DispatchReport, Dispatcher, Outcome};
+pub use failed::{FailedMessage, FailedPage};
 
 use crate::{Kernel, KernelError, Session, query};
 

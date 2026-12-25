@@ -89,21 +89,21 @@ fn last_of(rows: &[kernel_api::Record]) -> Option<(DateTime<Utc>, Uuid)> {
     }
 }
 
-fn time_of(v: Option<&Value>) -> Option<String> {
+pub(crate) fn time_of(v: Option<&Value>) -> Option<String> {
     match v {
         Some(Value::Time(t)) => Some(t.to_rfc3339()),
         _ => None,
     }
 }
 
-fn uuid_of(v: Option<&Value>) -> Option<Uuid> {
+pub(crate) fn uuid_of(v: Option<&Value>) -> Option<Uuid> {
     match v {
         Some(Value::Uuid(u)) => Some(*u),
         _ => None,
     }
 }
 
-fn text_of(v: Option<&Value>) -> String {
+pub(crate) fn text_of(v: Option<&Value>) -> String {
     match v {
         Some(Value::Text(t)) => t.clone(),
         _ => String::new(),
@@ -182,7 +182,7 @@ impl Kernel {
     }
 
     /// Rows the reader may still read: each message's record must be in the reader's view of its step's entity.
-    async fn under_view(
+    pub(crate) async fn under_view(
         &self,
         s: &Session,
         ctx: &RequestCtx,

@@ -769,6 +769,17 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.messaging.inbox_refresh_seconds
+  # Most messages one read of the messages that were not sent answers, newest first. Its maximum is below
+  # inbox_scan_max's minimum (the same scan bound), so a full page always fits.
+  - key: messaging.failed_max
+    owner: kernel
+    type: int
+    default: 100
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 500
+    label: config.messaging.failed_max
   # Start of quiet hours, HH:MM in the tenant's time zone.
   - key: messaging.quiet_hours_start
     owner: kernel

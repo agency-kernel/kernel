@@ -94,7 +94,7 @@ pub use inbox::{InboxItem, InboxPage};
 pub use kernel_api::Clock;
 pub use languages::AppLanguages;
 pub use lease::Stop;
-pub use messaging::{DispatchReport, Dispatcher};
+pub use messaging::{DispatchReport, Dispatcher, FailedMessage, FailedPage};
 pub use metrics::{Figure, Measure, Measured};
 pub use migrate::MigrateReport;
 pub use popups::{PopupAsk, PopupMark, PopupView, PopupsNow};
