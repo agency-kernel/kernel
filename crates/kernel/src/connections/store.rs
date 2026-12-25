@@ -17,7 +17,7 @@ use crate::db::tx::TenantTx;
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, db, query};
 
-const TABLE: &str = "tenant_connections";
+pub(super) const TABLE: &str = "tenant_connections";
 const PUT: &str = "connections.put";
 const REPORT: &str = "connections.outcome";
 /// The longest failure code kept.
@@ -62,14 +62,14 @@ pub struct ConnectionView {
 
 /// One stored row.
 #[derive(Debug, Clone)]
-struct Row {
-    id: Uuid,
-    provider: String,
-    state: ConnectionState,
+pub(super) struct Row {
+    pub(super) id: Uuid,
+    pub(super) provider: String,
+    pub(super) state: ConnectionState,
     settings: BTreeMap<String, SettingValue>,
-    version: i64,
+    pub(super) version: i64,
     proven: bool,
-    last_failure: Option<String>,
+    pub(super) last_failure: Option<String>,
     changed_by: Uuid,
     changed_at: DateTime<Utc>,
 }
@@ -96,7 +96,7 @@ fn settings_json(s: &BTreeMap<String, SettingValue>) -> serde_json::Value {
 }
 
 impl Row {
-    fn connection(&self, kind: &str) -> Connection {
+    pub(super) fn connection(&self, kind: &str) -> Connection {
         Connection {
             kind: kind.to_string(),
             provider: self.provider.clone(),
@@ -108,7 +108,7 @@ impl Row {
 }
 
 impl Kernel {
-    fn kinds(&self) -> Result<&[manifest::ConnectionKind], KernelError> {
+    pub(super) fn kinds(&self) -> Result<&[manifest::ConnectionKind], KernelError> {
         Ok(&self
             .config
             .as_ref()
@@ -116,7 +116,7 @@ impl Kernel {
             .connection_kinds)
     }
 
-    fn provider(&self, id: &str) -> Option<&ProviderDecl> {
+    pub(super) fn provider(&self, id: &str) -> Option<&ProviderDecl> {
         self.providers.iter().find(|p| p.id == id)
     }
 
@@ -186,7 +186,7 @@ impl Kernel {
         Ok(out)
     }
 
-    async fn connection_row(
+    pub(super) async fn connection_row(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
@@ -200,7 +200,7 @@ impl Kernel {
             .map(|(_, r)| r))
     }
 
-    fn view(&self, k: &manifest::ConnectionKind, row: Option<&Row>) -> ConnectionView {
+    pub(super) fn view(&self, k: &manifest::ConnectionKind, row: Option<&Row>) -> ConnectionView {
         ConnectionView {
             kind: k.id.clone(),
             label: k.label.clone(),
@@ -439,10 +439,11 @@ impl Kernel {
         Ok(self.view(&k, row.as_ref()))
     }
 
-    /// A secret `name` was set or replaced (ADR 037 decision 1): the connection whose provider reads it returns to
-    /// `testing` with a new version (an `off` one stays off, with a new version), so no untested key is `on` and a
-    /// late report on the old key is stale. In the secret's own transaction.
-    pub(crate) async fn connection_secret_set(
+    /// A secret `name` was set, replaced or deleted (ADR 037 decision 1): the connection whose provider reads it returns
+    /// to `testing` with a new version (an `off` one stays off, with a new version), so none is `on` with a key nobody
+    /// tested or with none, and a late answer about the old key is stale. In the secret's own transaction. (A
+    /// connection's own write that drops its secrets moves its version itself; no two providers share a secret.)
+    pub(crate) async fn connection_secret_changed(
         &self,
         tx: &TenantTx,
         ctx: &RequestCtx,
@@ -553,7 +554,7 @@ impl Kernel {
         })?)
     }
 
-    async fn report_in(
+    pub(super) async fn report_in(
         &self,
         tx: &TenantTx,
         ctx: &RequestCtx,

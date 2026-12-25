@@ -13,7 +13,7 @@
 //!   provider, once in effect).
 mod channels;
 mod dispatch;
-mod failed;
+pub(crate) mod failed;
 pub(crate) mod held;
 pub(crate) mod links;
 mod names;

@@ -1,6 +1,7 @@
 //! Tenant secrets as adapters see them (ADR 034 decision 5): the value of a tenant's provider secret, opened by the
 //! kernel in the tenant's own session at the moment an adapter sends with it. This file is the only place of the
 //! contract that names a `SecretValue` (fitness `secrets.rs`): no record, event, outbox payload or response holds one.
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use crate::{PortResult, RequestCtx};
@@ -34,6 +35,21 @@ impl Drop for SecretValue {
 impl std::fmt::Debug for SecretValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SecretValue(<redacted>)")
+    }
+}
+
+/// The secrets of one provider, opened by the kernel for one test of its connection (ADR 037 decision 3). As a
+/// [`SecretValue`]: no `Clone`, a redacted `Debug`.
+#[derive(Debug, Default)]
+pub struct OpenedSecrets(BTreeMap<String, SecretValue>);
+
+impl OpenedSecrets {
+    pub fn new(values: impl IntoIterator<Item = (String, SecretValue)>) -> Self {
+        Self(values.into_iter().collect())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&SecretValue> {
+        self.0.get(name)
     }
 }
 

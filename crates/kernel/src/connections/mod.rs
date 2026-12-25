@@ -2,13 +2,18 @@
 //! written only through the settings door, read by adapters through `kernel_api::connections::Connections`. The
 //! providers are declared by their adapters and registered at start-up ([`crate::Kernel::with_providers`]).
 mod host;
+mod log;
 mod store;
+mod test;
 
 pub use kernel_api::connections::{
-    Connection, ConnectionState, Outcome, ProviderDecl, SettingDecl, SettingType, SettingValue,
+    Connection, ConnectionState, ConnectionTester, Outcome, ProviderDecl, SettingDecl, SettingType,
+    SettingValue,
 };
+pub use log::{LogPage, LoggedMessage};
 pub(crate) use store::Gate;
 pub use store::{ConnectionPut, ConnectionView};
+pub use test::ConnectionTest;
 
 use std::collections::BTreeSet;
 

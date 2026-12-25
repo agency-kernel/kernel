@@ -172,6 +172,7 @@ keys:
   secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes, level: platform }
   connections.hold_recheck_seconds: { group: messaging, order: 120, risk: low, help: registry.help.connections.hold_recheck_seconds, level: platform }
   connections.hold_max_hours: { group: messaging, order: 130, risk: medium, help: registry.help.connections.hold_max_hours, level: platform }
+  connections.log_max: { group: messaging, order: 140, risk: low, help: registry.help.connections.log_max, level: platform }
   api.page_size_max: { group: lists, order: 10, risk: low, help: registry.help.api.page_size_max, level: advanced }
   records.export_max_rows: { group: lists, order: 20, risk: medium, help: registry.help.records.export_max_rows, level: platform }
   records.membership_children_max: { group: lists, order: 30, risk: low, help: registry.help.records.membership_children_max, level: platform }

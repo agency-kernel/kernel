@@ -31,6 +31,8 @@ pub(crate) const INBOX_MAX: ConfigKey = ConfigKey("messaging.inbox_max");
 pub(crate) const INBOX_SCAN_MAX: ConfigKey = ConfigKey("messaging.inbox_scan_max");
 /// Most messages one read of the failed messages answers (`messaging::failed`).
 pub(crate) const FAILED_MAX: ConfigKey = ConfigKey("messaging.failed_max");
+/// Most messages one read of a connection's delivery log answers (`connections::log`).
+pub(crate) const LOG_MAX: ConfigKey = ConfigKey("connections.log_max");
 /// Most banners one popup read answers (ADR 036).
 pub(crate) const POPUP_BANNER_MAX: ConfigKey = ConfigKey("popups.banner_max");
 /// A tenant's screen overlay document (ADR 030 decision 6): most bytes, most label overrides, longest label.
@@ -61,6 +63,8 @@ pub(crate) struct Limits {
     pub inbox_scan: u32,
     /// Most messages one read of the failed messages answers (its maximum is below `inbox_scan`'s minimum).
     pub failed: u32,
+    /// Most messages one read of a delivery log answers (its maximum is below `inbox_scan`'s minimum).
+    pub log: u32,
     /// Most banners one popup read answers.
     pub popup_banners: u32,
     /// Size limits of a tenant's screen overlay document.
@@ -128,6 +132,7 @@ impl Limits {
             inbox: get(INBOX_MAX),
             inbox_scan: get(INBOX_SCAN_MAX),
             failed: get(FAILED_MAX),
+            log: get(LOG_MAX),
             popup_banners: get(POPUP_BANNER_MAX),
             overlay: crate::ui_overlays::OverlayLimits {
                 bytes: get(OVERLAY_MAX_BYTES) as usize,

@@ -271,3 +271,93 @@ async fn the_list_is_capped_and_its_scan_bounded() {
     );
     w.done().await;
 }
+
+/// The delivery log of a connection (`GET /v1/settings/connections/{kind}/deliveries`, ADR 037 decision 3): every
+/// message of that kind, whatever became of it, newest first, under the same walls; nobody it was for is named.
+#[tokio::test]
+async fn a_connections_log_shows_its_kinds_messages_without_whom_they_were_for() {
+    let Some(w) = world().await else { return };
+    let log = "/v1/settings/connections/sms/deliveries";
+    let provider = json!({ "code": "messaging.attempts_exhausted",
+        "params": { "attempts": 5, "detail": "no line +15550100" } });
+    w.rows(1, w.s_here, "sent", 1, json!(null)).await;
+    w.rows(1, w.s_here, "dead", 2, provider).await;
+    w.rows(1, w.s_there, "pending", 3, no_contact()).await;
+    w.db.exec("UPDATE deliveries SET channel = 'sms', created_at = next_at")
+        .await;
+    // Another kind's message is not in this log.
+    w.rows(1, w.s_here, "sent", 4, json!(null)).await;
+
+    let (st, j) = w.call("GET", log, w.admin, None).await;
+    assert_eq!(st, 200, "{j}");
+    let states: Vec<&J> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["state"])
+        .collect();
+    assert_eq!(
+        states,
+        ["pending", "dead", "sent"],
+        "THE LOG IS NOT ITS KIND'S MESSAGES, NEWEST FIRST"
+    );
+    let (_, j) = w.call("GET", log, w.here, None).await;
+    assert_eq!(
+        records(&j),
+        [w.s_here, w.s_here],
+        "THE LOG SHOWED A MESSAGE ABOUT A RECORD THE READER DOES NOT SEE"
+    );
+    assert_eq!(
+        j["items"][0]["reason"],
+        json!({ "code": "messaging.attempts_exhausted", "params": { "attempts": 5 } })
+    );
+    let mut said: Vec<&String> = j["items"][0].as_object().unwrap().keys().collect();
+    said.sort();
+    assert_eq!(
+        said,
+        [
+            "attempts",
+            "created_at",
+            "entity",
+            "id",
+            "reason",
+            "record_id",
+            "sent_at",
+            "state",
+            "template"
+        ],
+        "the log says who a message was for, or what it said"
+    );
+    let all = j.to_string();
+    for private in ["private words", "+15550100", &w.tutor.to_string()] {
+        assert!(!all.contains(private), "{private} is in the log: {all}");
+    }
+    let (st, j) = w.call("GET", log, w.tutor, None).await;
+    assert_eq!(st, 403, "A TUTOR READ THE DELIVERY LOG: {j}");
+    let (_, theirs) = w.call("GET", log, w.other, None).await;
+    assert_eq!(theirs, json!({ "items": [], "more": false }));
+    // A kind that sends to nobody has no log.
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/settings/connections/crm/deliveries",
+            w.admin,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("connection.no_log")),
+        "A KIND WITHOUT RECIPIENTS ANSWERED A LOG: {j}"
+    );
+    // At most `connections.log_max` (50), and it says there are more.
+    w.rows(60, w.s_here, "sent", 5, json!(null)).await;
+    w.db.exec("UPDATE deliveries SET channel = 'sms'").await;
+    let (_, j) = w.call("GET", log, w.here, None).await;
+    assert_eq!(
+        (records(&j).len(), &j["more"]),
+        (50, &json!(true)),
+        "THE LOG IS NOT BOUNDED"
+    );
+    w.done().await;
+}

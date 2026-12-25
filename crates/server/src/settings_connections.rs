@@ -1,12 +1,14 @@
 //! `/v1/settings/connections`: a tenant's provider connections (ADR 037 decision 3). `GET` lists every declared kind
 //! with its connection and the providers on offer; `PUT /{kind}` chooses a provider, its settings and `off`. The
 //! kernel decides access (the settings door), the provider, every setting and the state; a secret never travels
-//! here (a secret key in settings is refused; credentials go through `/v1/settings/secrets`).
+//! here (a secret key in settings is refused; credentials go through `/v1/settings/secrets`). `/{kind}/test` asks the
+//! provider whether it accepts the account, `/{kind}/clear-failure` takes the failure off, `/{kind}/deliveries` lists
+//! the newest messages without their recipient or text.
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use kernel::connections::{ConnectionPut, ConnectionView, SettingValue};
 use kernel_api::{PortError, Reason};
@@ -18,6 +20,9 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/settings/connections", get(list))
         .route("/v1/settings/connections/{kind}", put(set))
+        .route("/v1/settings/connections/{kind}/test", post(test))
+        .route("/v1/settings/connections/{kind}/clear-failure", post(clear))
+        .route("/v1/settings/connections/{kind}/deliveries", get(log))
 }
 
 fn view_json(s: &Shared, v: &ConnectionView) -> J {
@@ -122,4 +127,41 @@ async fn set(
     let p = put_of(body)?;
     let v = s.kernel.put_connection(&c, &kind, p).await?;
     Ok(Json(view_json(&s, &v)))
+}
+
+/// `{ connection, failure }`: the connection after the test, and the code of what failed (`null`: it passed).
+async fn test(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(kind): Path<String>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let t = s.kernel.test_connection(&c, &kind).await?;
+    Ok(Json(
+        json!({ "connection": view_json(&s, &t.connection), "failure": t.failure }),
+    ))
+}
+
+async fn clear(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(kind): Path<String>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let v = s.kernel.clear_connection_failure(&c, &kind).await?;
+    Ok(Json(view_json(&s, &v)))
+}
+
+async fn log(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(kind): Path<String>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let page = s.kernel.connection_log(&c, &kind).await?;
+    let items: Vec<J> = page.items.iter().map(|i| i.json()).collect();
+    Ok(Json(json!({ "items": items, "more": page.more })))
 }

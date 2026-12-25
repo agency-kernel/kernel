@@ -1,8 +1,9 @@
 //! A provider that calls nothing: for demonstrations and tests. It answers a fixed text and counts tokens in a
 //! simple, declared way (four bytes of question each, one per word of the answer).
-use kernel_api::ConfigKey;
 use kernel_api::assistant::{AiAnswer, AiUse};
-use kernel_api::connections::ProviderDecl;
+use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested};
+use kernel_api::secrets::OpenedSecrets;
+use kernel_api::{ConfigKey, Reason};
 
 use crate::service::{Question, Reply, Service, ServiceSettings};
 
@@ -11,6 +12,9 @@ pub const KEY: ConfigKey = ConfigKey("ai.simulator_key");
 const MODEL: &str = "simulated";
 const ANSWER: &str = "This is a simulated answer. Nothing was sent.";
 const BYTES_PER_TOKEN: usize = 4;
+
+/// The key whose test fails, to show a refused one.
+pub const REFUSED_KEY: &str = "refused";
 
 pub const DECLARATION: ProviderDecl = ProviderDecl {
     kind: crate::KIND,
@@ -49,5 +53,20 @@ impl Service for Simulator {
             complete: kept == words.len(),
         };
         Box::pin(async move { Ok((answer, used)) })
+    }
+}
+
+impl ConnectionTester for Simulator {
+    fn provider(&self) -> &'static str {
+        ID
+    }
+
+    fn test<'a>(&'a self, _: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a> {
+        let key = secrets.get(KEY.0).map(|k| k.expose());
+        let outcome = match key {
+            Some(k) if k != REFUSED_KEY => Outcome::Succeeded,
+            _ => Outcome::Failed(Reason::new("connection.key_refused")),
+        };
+        Box::pin(async { outcome })
     }
 }

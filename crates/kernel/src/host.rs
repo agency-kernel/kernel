@@ -97,6 +97,7 @@ impl Kernel {
             tenant_policies: RwLock::new(HashMap::new()),
             secrets: None,
             providers: Arc::new(vec![]),
+            testers: vec![],
         })
     }
 
@@ -156,6 +157,25 @@ impl Kernel {
         crate::connections::check_providers(&cfg.connection_kinds, &cfg.registry, &ps)
             .map_err(|r| KernelError::Config(format!("{}: {:?}", r.code, r.params)))?;
         self.providers = Arc::new(ps);
+        Ok(self)
+    }
+
+    /// The tests of the providers (ADR 037 decision 3), each given by its adapter. Call after `with_providers`:
+    /// refused when one tests a provider the deployment does not declare, or is given twice.
+    pub fn with_testers(
+        mut self,
+        testers: Vec<Arc<dyn crate::connections::ConnectionTester>>,
+    ) -> Result<Self, KernelError> {
+        let mut seen = std::collections::BTreeSet::new();
+        for t in &testers {
+            let id = t.provider();
+            if !self.providers.iter().any(|p| p.id == id) || !seen.insert(id) {
+                return Err(KernelError::Config(format!(
+                    "the test of {id}: not declared, or given twice"
+                )));
+            }
+        }
+        self.testers = testers;
         Ok(self)
     }
 

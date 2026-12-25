@@ -484,6 +484,15 @@ reasons:
   - { code: connection.missing_setting, status: 422, params: [setting] }
   - { code: connection.undeclared_reason, status: 422, params: [code] }
   - { code: connection.bad_provider, status: 500, params: [provider, why] }
+  # Test, clear and log (ADR 037 decision 3): what an admin has to do first.
+  - { code: connection.none_chosen, status: 409, params: [] }
+  - { code: connection.switched_off, status: 409, params: [] }
+  - { code: connection.no_test, status: 409, params: [] }
+  - { code: connection.missing_secret, status: 409, params: [key] }
+  - { code: connection.no_log, status: 409, params: [kind] }
+  # What an adapter says of a connection that failed: shown to the admin beside it.
+  - { code: connection.key_refused, status: 409, params: [] }
+  - { code: connection.no_answer, status: 503, params: [] }
   # The outbox behind a connection (ADR 037 decision 1): held while a proven connection is tested, refused when
   # it is off, untested or the hold ended (`why`: off, untested, expired, moved), put back when it changed.
   - { code: connection.held, status: 409, params: [] }

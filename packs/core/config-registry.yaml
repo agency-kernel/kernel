@@ -1394,6 +1394,17 @@ keys:
     min: 1
     max: 168
     label: config.connections.hold_max_hours
+  # Most messages one read of a connection's delivery log answers, newest first. Its maximum is below
+  # messaging.inbox_scan_max's minimum (the same scan bound), so a full page always fits.
+  - key: connections.log_max
+    owner: kernel
+    type: int
+    default: 50
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 500
+    label: config.connections.log_max
   # Popups (ADR 036): the kill switch, and most banners shown at once.
   - key: popups.enabled
     owner: kernel
