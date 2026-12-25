@@ -702,3 +702,83 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "A WATCHER GETS CONTROLS"
+  - id: kcr-page-only-when-asked
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    rating: !watching && rating === true,"
+    replace: "    rating: !watching,"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/video-call.test.ts"
+    fails_with: "ASKED ON rating"
+  - id: kcr-page-watcher-not-asked
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    rating: !watching && rating === true,"
+    replace: "    rating: rating === true,"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/video-call.test.ts"
+    fails_with: "A WATCHER IS ASKED TO RATE"
+  - id: kcr-page-the-stars-chosen
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "onClick={() => answer(n)}"
+    replace: "onClick={() => answer(3)}"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"rates the call once\""
+    fails_with: "THE STARS CHOSEN ARE NOT THE ONES SENT"
+  - id: kcr-page-not-now-sent
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "onClick={() => answer(null)}"
+    replace: "onClick={() => onDone()}"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"is an answer too\""
+    fails_with: "NOT NOW NOT SENT AS AN ANSWER"
+  - id: kcr-page-asked-once
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "  if (outcome === 'thanks') return "
+    replace: "  if (false) return "
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"rates the call once\""
+    fails_with: "ASKED AGAIN AFTER ANSWERING"
+  - id: kcr-page-failure-said
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "stars === null ? onEnd('aside') : (setFailed(true), setBusy(false))"
+    replace: "stars === null ? onEnd('aside') : setBusy(false)"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"a failed answer\""
+    fails_with: "A FAILED RATING IS NOT SAID"
+  - id: kcr-page-already-rated-thanked
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "(r.ok || r.status === 409 ?"
+    replace: "(r.ok ?"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"a failed answer\""
+    fails_with: "AN ANSWER ALREADY GIVEN IS ASKED AGAIN"
+  - id: kcr-page-only-the-held-call
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "{rate && (toRate.current || rated) && <RatePart"
+    replace: "{rate && <RatePart"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"nobody the join answer\""
+    fails_with: "ASKED WITHOUT THE JOIN ANSWER SAYING SO"
+  - id: kcr-page-a-refusal-closes
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "onEnd('thanks') : r.status === 404 ? onEnd('refused') : failure()),"
+    replace: "onEnd('thanks') : failure()),"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"a refusal that will never pass\""
+    fails_with: "A REFUSAL FOR GOOD KEEPS THE QUESTION OPEN"
+  - id: kcr-page-not-now-closes
+    rule: kcr-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "const failure = () => (stars === null ? onEnd('aside') : (setFailed(true), setBusy(false)));"
+    replace: "const failure = () => (setFailed(true), setBusy(false));"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"closes the question even when\""
+    fails_with: "A FAILED NOT NOW KEEPS THE QUESTION OPEN"

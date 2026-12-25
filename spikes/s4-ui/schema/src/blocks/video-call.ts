@@ -63,6 +63,10 @@ export const VideoCallProps = z
      * may is the server's check (`video.watch.roles`, staff in scope); a role that may not make the call gets no watch
      * button. */
     watch: z.object({ call: CallRef, args: Args.optional() }).strict().optional(),
+    /** The route that takes how the call went (row k-call-rating), with its path placeholders: asked after hanging up,
+     * once, of a person the join answer says to ask (`room.rating`, the server's `video.rating.ways`). A role that may
+     * not make the call is not asked. */
+    rating: z.object({ call: CallRef, args: Args.optional() }).strict().optional(),
     /** Where the report prompt after hanging up leads (the session's report page). */
     after_call: z.object({ route: RouteRef, args: Args.optional(), label: Label }).strict().optional(),
   })

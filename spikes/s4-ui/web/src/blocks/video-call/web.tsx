@@ -53,6 +53,12 @@ function CallPage({ node, ctx }: NodeProps) {
   const watched = useRef(false);
   const held = callShell.current();
   if (held?.key === key) watched.current = held.room.watcher;
+  // Row k-call-rating: whether the call this page held asked to rate it, kept after it ends; once answered here, not
+  // asked again on this page (a later join answer says it from the server)
+  const rate = ratingApi(p, ctx);
+  const toRate = useRef(false);
+  if (held?.key === key) toRate.current = held.room.rating;
+  const [rated, setRated] = useState<RateEnd | null>(null);
   const watchOnly = !!watch && (s.phase === 'in_call' || s.phase === 'after' ? watched.current : room === null && refused);
   const startWatch = (live: LiveRoom) => {
     watched.current = true;
@@ -97,6 +103,7 @@ function CallPage({ node, ctx }: NodeProps) {
       {s.phase === 'after' && !watchOnly && (
         <div className="vc-actions" data-call-report>
           <p role="status">{ctx.s('video.over', 'The call is over.')}</p>
+          {rate && (toRate.current || rated) && <RatePart ctx={ctx} send={rate} outcome={rated} onEnd={(end) => (toRate.current = false, setRated(end))} />}
           {p.after_call && (
             <>
               <p>{ctx.s('video.report_prompt', 'How did it go? Write it down while it is fresh.')}</p>
@@ -157,6 +164,59 @@ function handApi(p: any, ctx: RenderCtx): HandApi | undefined {
   if (!h || typeof api.call !== 'function' || !decls[h.call]) return undefined;
   const args = evalArgs(h.args, ctx.scope);
   return (up, party) => api.call!(h.call, decls[h.call], args, party ? { up, party_id: party } : { up }) as Promise<CallAnswer>;
+}
+
+/** The session's rating route (the block's `rating` call, row k-call-rating), or undefined: no rating, or a call the
+ * document does not carry (a role that may not make it). */
+function ratingApi(p: any, ctx: RenderCtx): ((stars: number | null) => Promise<{ ok: boolean; status?: number }>) | undefined {
+  const r = p.rating;
+  const api = ctx.api as Partial<RecordsApi>;
+  const decl = r && ctx.doc.calls?.[r.call];
+  if (!decl || typeof api.call !== 'function') return undefined;
+  const args = evalArgs(r.args, ctx.scope);
+  return (stars) => api.call!(r.call, decl, args, { stars }) as Promise<{ ok: boolean; status?: number }>;
+}
+
+/** How the question ended: answered (thanks), refused for good (the server no longer takes an answer: the hours are
+ * over, the session is no longer live), or put aside ("Not now" that could not be sent). */
+type RateEnd = 'thanks' | 'refused' | 'aside';
+
+/** "How was the call?" after hanging up: five stars or "Not now", sent once (either is an answer: not asked again),
+ * then thanks. Already answered (another tab, a second click that raced): thanks too. A "not found" will never pass
+ * (review rev7 #196): the question closes and says so. Another failure says so and lets the person try again, except
+ * after "Not now", which closes the question whatever the answer. */
+function RatePart({ ctx, send, outcome, onEnd }: { ctx: RenderCtx; send: (stars: number | null) => Promise<{ ok: boolean; status?: number }>; outcome: RateEnd | null; onEnd: (end: RateEnd) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (outcome === 'thanks') return <p role="status" data-call-rated>{ctx.s('video.rating.thanks', 'Thank you.')}</p>;
+  if (outcome === 'refused') return <p role="status" data-call-rated="refused">{ctx.s('video.rating.closed', 'This call can no longer be rated.')}</p>;
+  if (outcome === 'aside') return null;
+  const answer = (stars: number | null) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    const failure = () => (stars === null ? onEnd('aside') : (setFailed(true), setBusy(false)));
+    send(stars).then(
+      (r) => (r.ok || r.status === 409 ? onEnd('thanks') : r.status === 404 ? onEnd('refused') : failure()),
+      failure,
+    );
+  };
+  return (
+    <div className="vc-rating" role="group" aria-label={ctx.s('video.rating.ask', 'How was the call?')} data-call-rating>
+      <p>{ctx.s('video.rating.ask', 'How was the call?')}</p>
+      <div className="vc-stars">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} type="button" disabled={busy} data-stars={n} aria-label={ctx.s(`video.rating.stars_${n}`, `${n} of 5`)} onClick={() => answer(n)}>
+            {'\u2605'}
+          </button>
+        ))}
+      </div>
+      <button type="button" disabled={busy} onClick={() => answer(null)}>
+        {ctx.s('video.rating.not_now', 'Not now')}
+      </button>
+      {failed && <p role="alert">{ctx.s('video.rating.failed', 'Your answer could not be sent. Try again.')}</p>}
+    </div>
+  );
 }
 
 /** The session's watch route (the block's `watch` call, row k-call-guests), or undefined: no watch, or a call the

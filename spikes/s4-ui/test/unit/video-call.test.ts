@@ -80,8 +80,8 @@ test('a LiveKit room is joined only from an answer, on a listed host, wss (ws to
   assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: true }), LK)?.screenShare, true);
   for (const v of [false, 'true', 1, null])
     assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: v }), LK)?.screenShare, false, 'SCREEN SHARE OFFERED WITHOUT THE ANIMATOR\'S ANSWER');
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 } });
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 } });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 }, rating: false });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 }, rating: false });
   // row k-call-reconnect: the attempts and the token's end, as the answer says, the attempts held to 0..10
   const rc = (reconnect: unknown, expires_at?: unknown) =>
     liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', reconnect, expires_at }), LK);
@@ -259,4 +259,16 @@ test('the watch route goes only to the roles that may make it; it never replaces
   const d = compile(noWatch, ['coordinator']);
   assert.ok(block(d), 'the call page stays without the watch route');
   assert.equal(d.calls?.['occurrences.watch'], undefined, 'A ROLE THAT MAY NOT WATCH GETS THE WATCH ROUTE');
+});
+
+test('rating (row k-call-rating): asked only when the join answer says so, never of a watcher', () => {
+  const LK = ['lk.example.test'];
+  const ans = (room: unknown) => ({ room, closes_at: '2026-12-22T10:00:00Z' });
+  const room = { service: 'livekit', url: 'wss://lk.example.test', token: 't' };
+  assert.equal(liveRoom(true, ans({ ...room, rating: true }), LK)?.rating, true, 'A PERSON TO ASK IS NOT ASKED');
+  for (const r of [undefined, false, 'yes', 1]) assert.equal(liveRoom(true, ans({ ...room, rating: r }), LK)?.rating, false, `ASKED ON rating: ${r}`);
+  assert.equal(liveRoom(true, ans({ ...room, rating: true, watcher: true }), LK)?.rating, false, 'A WATCHER IS ASKED TO RATE');
+  const w = watchAnswer(true, ans({ ...room, watcher: true, rating: true }), LK);
+  assert.ok(w && 'live' in w);
+  assert.equal(w.live.rating, false, 'A WATCHER IS ASKED TO RATE');
 });
