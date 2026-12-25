@@ -181,9 +181,10 @@ async fn the_operators_list_needs_the_view_action() {
     db.drop_all(&[]).await;
 }
 
-/// The app role reads operators and changes none; the database refuses a role the policies do not know.
+/// The app role holds no table-wide write on operators (the guard checks its column grants); the database refuses a
+/// role the policies do not know.
 #[tokio::test]
-async fn the_app_role_only_reads_operators() {
+async fn the_app_role_has_no_free_write_on_operators() {
     let Some(db) = TestDb::new().await else {
         return;
     };

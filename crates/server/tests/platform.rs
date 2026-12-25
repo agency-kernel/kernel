@@ -43,13 +43,26 @@ fn token(sub: &str, aud: J) -> String {
     jsonwebtoken::encode(&h, &c, &k).unwrap()
 }
 
-/// The provider's published keys, on a loopback address.
+/// Who the provider says the token's subject is: `<sub>@example.test`, verified unless the subject says otherwise.
+async fn userinfo(h: axum::http::HeaderMap) -> String {
+    let t = h["authorization"].to_str().unwrap();
+    let body = URL_SAFE_NO_PAD
+        .decode(t.split('.').nth(1).unwrap())
+        .unwrap();
+    let claims: J = serde_json::from_slice(&body).unwrap();
+    let sub = claims["sub"].as_str().unwrap();
+    json!({ "sub": sub, "email": format!("{sub}@example.test"), "email_verified": sub != "unverified" }).to_string()
+}
+
+/// The provider's published keys and userinfo, on a loopback address.
 async fn provider() -> String {
     let p = RsaPublicKey::from(&*KEY);
     let keys = json!({ "keys": [{ "kty": "RSA", "alg": "RS256", "kid": "k1",
         "n": URL_SAFE_NO_PAD.encode(p.n().to_bytes_be()), "e": URL_SAFE_NO_PAD.encode(p.e().to_bytes_be()) }] })
     .to_string();
-    let r = Router::new().route("/keys", get(move || async move { keys.clone() }));
+    let r = Router::new()
+        .route("/keys", get(move || async move { keys.clone() }))
+        .route("/userinfo", get(userinfo));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
@@ -214,7 +227,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Audit": ["view"], "Grants": ["countersign", "end", "read", "request", "view"], "Operators": ["view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
+            &json!({ "Audit": ["view"], "Grants": ["countersign", "end", "read", "request", "view"], "Health": ["view"], "Operators": ["countersign", "end", "request", "view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -556,6 +569,56 @@ async fn an_operator_adds_a_tenant() {
     w.db.drop_db().await;
 }
 
+/// The state of every tenant's provider connections: exactly these fields, whatever the row holds.
+#[tokio::test]
+async fn an_operator_reads_the_state_of_the_connections() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    w.db.exec(&format!(
+        "INSERT INTO tenant_connections (tenant_id, id, kind, provider, state, settings, version, proven, last_failure, changed_by)
+         VALUES ('{}', gen_random_uuid(), 'email', 'smtp', 'failing', '{{\"host\": \"mail.example.test\"}}', 7, true,          'connection.refused', gen_random_uuid())",
+        w.tenant.0
+    ))
+    .await;
+    let away = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO tenants (id, name, environment, placement, database_key) VALUES ('{away}', 'away', 'test', 'own_database', 'away')"
+    ))
+    .await;
+    let path = "/v1/platform/connections";
+    let op = token("op-1", json!([OPERATORS]));
+    let (st, b) = w.call(&s, "GET", path, Some(&op)).await;
+    assert_eq!(st, 200, "{b}");
+    let l = b["items"].as_array().unwrap();
+    let mut t = l
+        .iter()
+        .find(|t| t["id"] == json!(w.tenant.0))
+        .expect("the tenant")
+        .clone();
+    let c = &mut t["connections"][0];
+    assert!(c["changed_at"].is_string());
+    c["changed_at"] = J::Null;
+    let want = json!({
+        "id": w.tenant.0, "name": t["name"], "environment": t["environment"], "suspended_at": null, "reachable": true,
+        "connections": [{
+            "kind": "email", "provider": "smtp", "state": "failing", "last_failure": "connection.refused",
+            "changed_at": null,
+        }],
+    });
+    assert_eq!(t, want, "MORE THAN THE STATE of a connection");
+    let down = l.iter().find(|t| t["id"] == json!(away));
+    let want = json!({
+        "id": away, "name": "away", "environment": "test", "suspended_at": null, "reachable": false,
+        "connections": [],
+    });
+    assert_eq!(
+        down,
+        Some(&want),
+        "A DATABASE THAT IS DOWN shown as reachable"
+    );
+    w.db.drop_db().await;
+}
+
 /// Platform values over HTTP: the list, a change with a reason, and taking it back.
 #[tokio::test]
 async fn an_operator_changes_a_platform_value() {
@@ -691,6 +754,122 @@ async fn an_operator_is_rate_limited_apart_from_the_tenants() {
     );
     let staff = token("staff-1", json!([TENANTS]));
     assert_eq!(w.call(&s, "GET", "/v1/settings", Some(&staff)).await.0, 200);
+    w.db.drop_db().await;
+}
+
+/// Invited by one admin, confirmed by another, joined with the invited person's own operator token; then removed.
+#[tokio::test]
+async fn an_operator_is_invited_joins_and_is_removed_over_http() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    w.db.exec(&format!(
+        "INSERT INTO platform_operators (id, issuer, subject, email, role)
+           VALUES (gen_random_uuid(), '{ISS}', 'op-2', 'op-2@example.test', 'platform_admin')"
+    ))
+    .await;
+    let (one, two) = (
+        token("op-1", json!([OPERATORS])),
+        token("op-2", json!([OPERATORS])),
+    );
+    let all = "/v1/platform/operator-requests";
+    let ask = |email: &str| json!({ "email": email, "role": "support", "reason": "joins us" });
+    let why = json!({ "reason": "known to me" });
+    for (body, want) in [
+        (
+            json!({ "email": "a@example.test", "role": "support" }),
+            "field.missing",
+        ),
+        (
+            json!({ "email": "a@example.test", "role": "support", "reason": "r", "x": 1 }),
+            "field.unknown",
+        ),
+        (
+            json!({ "email": 1, "role": "support", "reason": "r" }),
+            "field.wrong_type",
+        ),
+        (
+            json!({ "operator": "nobody", "reason": "r" }),
+            "platform.unknown_operator",
+        ),
+    ] {
+        let (_, b) = w.send(&s, "POST", all, Some(&one), body).await;
+        assert_eq!(b["code"], want, "{b}");
+    }
+    let mut ids = vec![];
+    for email in ["new@example.test", "unverified@example.test"] {
+        let (st, q) = w.send(&s, "POST", all, Some(&one), ask(email)).await;
+        assert_eq!(
+            (st, &q["state"], &q["kind"]),
+            (201, &json!("waiting"), &json!("add")),
+            "{q}"
+        );
+        let id = q["id"].as_str().unwrap().to_string();
+        let path = format!("{all}/{id}/countersign");
+        let (st, b) = w.send(&s, "POST", &path, Some(&one), why.clone()).await;
+        assert_eq!((st, &b["code"]), (403, &json!("platform.own_request")));
+        let (st, b) = w.send(&s, "POST", &path, Some(&two), why.clone()).await;
+        assert_eq!((st, &b["state"]), (200, &json!("live")), "{b}");
+        ids.push(id);
+    }
+    let join = |id: &str| format!("{all}/{id}/join");
+    for (sub, id, what) in [
+        ("other", &ids[0], "another person"),
+        (
+            "unverified",
+            &ids[1],
+            "an address the provider did not verify",
+        ),
+        ("new", &"no-id".to_string(), "an id that is none"),
+    ] {
+        let t = token(sub, json!([OPERATORS]));
+        let (st, b) = w.call(&s, "POST", &join(id), Some(&t)).await;
+        assert_eq!(
+            (st, &b["code"]),
+            (403, &json!("platform.no_invitation")),
+            "JOINED: {what}"
+        );
+    }
+    let new = token("new", json!([OPERATORS]));
+    let (st, me) = w.call(&s, "POST", &join(&ids[0]), Some(&new)).await;
+    assert_eq!((st, &me["role"]), (200, &json!("support")), "{me}");
+    assert_eq!(
+        w.call(&s, "GET", "/v1/platform/me", Some(&new)).await.0,
+        200
+    );
+
+    let end = format!("{all}/{}/end", ids[1]);
+    let (st, b) = w.send(&s, "POST", &end, Some(&one), why.clone()).await;
+    assert_eq!((st, &b["state"]), (200, &json!("revoked")), "{b}");
+    let gone = json!({ "operator": me["id"], "reason": "left" });
+    let (st, b) = w.send(&s, "POST", all, Some(&one), gone).await;
+    assert_eq!(
+        (st, &b["state"], &b["kind"]),
+        (201, &json!("used"), &json!("remove")),
+        "{b}"
+    );
+    let (st, b) = w.call(&s, "GET", "/v1/platform/me", Some(&new)).await;
+    assert_eq!((st, &b["code"]), (403, &json!("platform.not_operator")));
+    let (st, l) = w.call(&s, "GET", all, Some(&two)).await;
+    assert_eq!(
+        (st, l["items"].as_array().map(Vec::len)),
+        (200, Some(3)),
+        "{l}"
+    );
+    w.db.drop_db().await;
+}
+
+/// Joining is asked by people who are no operators yet: their attempts are limited like a tenant's redeem.
+#[tokio::test]
+async fn joining_is_limited_per_subject() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let t = token("guesser", json!([OPERATORS]));
+    let path = format!("/v1/platform/operator-requests/{}/join", Uuid::new_v4());
+    let mut last = 0;
+    for _ in 0..51 {
+        last = w.call(&s, "POST", &path, Some(&t)).await.0;
+    }
+    assert_eq!(last, 429, "JOIN ATTEMPTS NOT LIMITED");
     w.db.drop_db().await;
 }
 

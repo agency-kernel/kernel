@@ -527,7 +527,13 @@ kernel:
 platform:
   - { method: GET, path: "/v1/platform/me", action: view, resource: Operators, kind: detail }
   - { method: GET, path: "/v1/platform/operators", action: view, resource: Operators, kind: list }
+  - { method: GET, path: "/v1/platform/operator-requests", action: view, resource: Operators, kind: list }
+  - { method: POST, path: "/v1/platform/operator-requests", action: request, resource: Operators, kind: write }
+  - { method: POST, path: "/v1/platform/operator-requests/{id}/countersign", action: countersign, resource: Operators, kind: write }
+  - { method: POST, path: "/v1/platform/operator-requests/{id}/end", action: end, resource: Operators, kind: write }
+  - { method: POST, path: "/v1/platform/operator-requests/{id}/join", action: join, resource: Operators, kind: write }
   - { method: GET, path: "/v1/platform/audit", action: view, resource: Audit, kind: list }
+  - { method: GET, path: "/v1/platform/connections", action: view, resource: Health, kind: list }
   - { method: GET, path: "/v1/platform/values", action: view, resource: Values, kind: list }
   - { method: PATCH, path: "/v1/platform/values", action: edit, resource: Values, kind: write }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }

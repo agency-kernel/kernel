@@ -6,8 +6,11 @@
 //! the operator policies first. The caller verifies the token (the server's operator verifier, its own audience) and
 //! passes only what it proved: issuer and subject.
 mod access;
+mod across;
 pub mod audit;
+pub mod connections;
 pub mod create;
+pub mod requests;
 pub mod support;
 pub mod tenants;
 #[cfg(test)]
@@ -56,6 +59,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
     v.extend(create::static_sql());
     v.extend(values::static_sql());
     v.extend(support::static_sql());
+    v.extend(requests::static_sql());
     v
 }
 
