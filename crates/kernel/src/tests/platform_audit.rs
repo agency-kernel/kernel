@@ -58,6 +58,7 @@ fn zone(version: i64, v: Option<&str>, reason: Option<&str>) -> SettingsChange {
         version,
         values: [(ZONE.to_string(), v.map(|v| json!(v)))].into(),
         reason: reason.map(String::from),
+        confirmed: Default::default(),
     }
 }
 

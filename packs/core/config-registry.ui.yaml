@@ -14,6 +14,7 @@ groups:
   - { id: edge, label: registry.group.edge }
   - { id: identity, label: registry.group.identity }
   - { id: ai, label: registry.group.ai }
+  - { id: crm, label: registry.group.crm }
   - { id: workers, label: registry.group.workers }
   - { id: help, label: registry.group.help }
 keys:
@@ -139,6 +140,14 @@ keys:
   ai.answer_max_tokens: { group: ai, order: 30, risk: medium, help: registry.help.ai.answer_max_tokens }
   ai.request_max_bytes: { group: ai, order: 40, risk: medium, help: registry.help.ai.request_max_bytes }
   ai.simulator_key: { group: ai, order: 50, risk: low, help: registry.help.ai.simulator_key }
+  crm.sync: { group: crm, order: 10, risk: high, help: registry.help.crm.sync }
+  crm.fields: { group: crm, order: 20, risk: high, help: registry.help.crm.fields }
+  crm.sensitive_fields: { group: crm, order: 30, risk: high, help: registry.help.crm.sensitive_fields }
+  crm.names: { group: crm, order: 40, risk: medium, help: registry.help.crm.names }
+  crm.people: { group: crm, order: 12, risk: high, help: registry.help.crm.people }
+  crm.sync_at: { group: crm, order: 14, risk: low, help: registry.help.crm.sync_at }
+  crm.remove_when_off: { group: crm, order: 45, risk: high, help: registry.help.crm.remove_when_off }
+  crm.simulator_key: { group: crm, order: 50, risk: low, help: registry.help.crm.simulator_key }
   secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes }
   connections.hold_recheck_seconds: { group: messaging, order: 120, risk: low, help: registry.help.connections.hold_recheck_seconds }
   connections.hold_max_hours: { group: messaging, order: 130, risk: medium, help: registry.help.connections.hold_max_hours }

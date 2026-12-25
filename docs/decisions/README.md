@@ -43,3 +43,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [037](037-provider-connections.md) | Provider connections: one row per tenant and kind with a declared provider and state, one `Connections` port for adapters, person tokens in a separate sealed store, one conformance suite | proposed |
 | [038](038-tenant-fields.md) | Fields a tenant adds: definitions as records, values in a table of their own, one `x.<code>` name everywhere, private to staff until a role is given, archived never deleted | proposed |
 | [040](040-call-shell.md) | The call shell: one call per tab, held at the root beside the app, outlives page changes; only leaving ends it | proposed |
+| [041](041-crm-sync.md) | Sync to an outside CRM: one way, a closed list of fields, sensitive ones confirmed by name on the server, one gate, a removal kept until accepted | proposed |

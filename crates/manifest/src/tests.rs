@@ -8345,6 +8345,114 @@ fn ai_features_are_a_checked_closed_list() {
     }
 }
 
+#[test]
+fn the_crm_list_is_closed_and_says_what_is_sensitive() {
+    let path = "packs/tutoring/crm.yaml";
+    let m = crate::tutoring();
+    let key = |k: &str| m.registry.iter().find(|d| d.key == k).unwrap();
+    let list = |v: &[&str]| serde_json::json!(v);
+    assert!(key("crm.fields").accepts(&list(&["email"])));
+    for (k, v) in [
+        ("crm.fields", "birth_date"),
+        ("crm.fields", "notes"),
+        ("crm.sensitive_fields", "email"),
+    ] {
+        assert!(!key(k).accepts(&list(&[v])), "{k} TOOK {v}");
+    }
+    let names = key("crm.names");
+    assert!(names.accepts(&list(&["email=mail", "birth_date=born"])));
+    for bad in [
+        &["email"][..],
+        &["email="],
+        &["email=a b"],
+        &["email=a=b"],
+        &["notes=x"],
+        &["email=a", "email=b"],
+        &["email=a", "phone=a"],
+    ] {
+        assert!(!names.accepts(&list(bad)), "{bad:?}");
+    }
+    assert!(!names.accepts(&list(&[&format!("email={}", "x".repeat(101))])));
+    let email = "{ name: email, sensitive: false }";
+    for (to, needle) in [
+        ("{ name: email }", "missing field `sensitive`"),
+        ("{ name: nobody, sensitive: false }", "not found"),
+        ("{ name: phone, sensitive: false }", "listed twice"),
+        ("{ name: level_id, sensitive: false }", "not a plain value"),
+    ] {
+        refused(path, email, to, needle);
+    }
+    let registry = "packs/core/config-registry.yaml";
+    let decl = "    confirm: true\n    scopes: [tenant]";
+    refused(
+        registry,
+        decl,
+        "    confirm: true\n    scopes: [pack, tenant]",
+        "a confirmed key is empty and set by the tenant only",
+    );
+}
+
+#[test]
+fn a_confirmed_key_starts_empty() {
+    let registry = "packs/core/config-registry.yaml";
+    let refusal = |from: &str, to: &str| {
+        tutoring_with(registry, from, to)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    let decl = "    default: []\n    pack_choices: true\n    confirm: true";
+    let r = refusal(decl, "    default: [birth_date]\n    confirm: true");
+    assert!(
+        r.is_err_and(|e| e.contains("a confirmed key is empty and set by the tenant only")),
+        "A DEFAULT HELD A VALUE NOBODY CONFIRMED"
+    );
+    for decl in ["confirm", "pairs"] {
+        let r = refusal(
+            "    type: bool\n    default: false\n    scopes: [tenant]",
+            &format!("    type: bool\n    default: false\n    {decl}: true\n    scopes: [tenant]"),
+        );
+        assert!(r.is_err(), "{decl} on a bool");
+    }
+}
+
+#[test]
+fn only_plain_values_may_leave() {
+    let individual = "packs/tutoring/blueprints/individual.yaml";
+    let crm = "packs/tutoring/crm.yaml";
+    let field = "  - { name: profile_flags, type: json,";
+    let with = |decl: &str| {
+        let r = tutoring_with_all(&[
+            (individual, field, &format!("  - {decl}\n{field}")),
+            (
+                crm,
+                "  - { name: email, sensitive: false }",
+                "  - { name: extra, sensitive: false }",
+            ),
+        ]);
+        r.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let refused = |r: Result<(), String>| r.is_err_and(|e| e.contains("extra: not a plain value"));
+    assert!(
+        with("{ name: extra, type: text, nullable: true, label: field.individual.notes }").is_ok()
+    );
+    let file = "{ name: extra, type: file, nullable: true, label: field.individual.notes, file: { types: [pdf] } }";
+    assert!(refused(with(file)), "A FILE MAY LEAVE");
+    let json = "{ name: extra, type: json, nullable: true, schema: report_body, label: field.individual.notes }";
+    assert!(refused(with(json)), "FREE JSON MAY LEAVE");
+}
+
+/// Without a kind nobody could say whether a person may be in the CRM, so an optional field cannot be the kind.
+#[test]
+fn a_person_in_the_crm_list_always_has_a_kind() {
+    let r = tutoring_with("packs/tutoring/crm.yaml", "kind: kind", "kind: gender");
+    assert!(
+        r.is_err_and(|e| e
+            .to_string()
+            .contains("gender: not a required choice of individual")),
+        "A PERSON WITHOUT A KIND MAY LEAVE"
+    );
+}
+
 const PARTNER: &str = "packs/tutoring/blueprints/partner.yaml";
 const PARTNER_NOTES: &str = "  - { name: notes, type: text, nullable: true, label: field.partner.notes, rules: { max_len: 4000 } }\n";
 

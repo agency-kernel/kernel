@@ -87,7 +87,17 @@ fn the_fixture_pack_loads_next_to_the_built_in_packs() {
     let ext = &packs[1].manifest;
     assert!(ext.blueprint("site_visit").is_some());
     // The core files are shared: the platform registry and reasons come with every pack.
-    assert_eq!(ext.registry, packs[0].manifest.registry);
+    // Only the choices a pack fills are its own; this one lists nothing for a CRM, so nothing can be chosen.
+    let mut shared = packs[0].manifest.registry.clone();
+    for k in shared.iter_mut().filter(|k| k.pack_choices) {
+        k.allowed.clear();
+    }
+    assert_eq!(ext.registry, shared);
+    let fields = ext.registry.iter().find(|k| k.key == "crm.fields").unwrap();
+    assert!(
+        !fields.accepts(&serde_json::json!(["birth_date"])),
+        "A PACK WITH NO LIST LET ANY FIELD LEAVE"
+    );
     assert_eq!(ext.reasons, packs[0].manifest.reasons);
 }
 

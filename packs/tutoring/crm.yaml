@@ -1,0 +1,25 @@
+# What may leave for an outside CRM (ADR 041): the closed list an agency picks from. Nothing leaves until the agency
+# switches the sync on, and only the fields it picked. `sensitive`: off until an admin confirms it by name. Free text
+# (notes, the exit reason) is not listed: nobody can say what it holds.
+format: crm/1
+entity: individual
+# An agency picks people by these; one who has left is removed from the CRM.
+kind: kind
+left: { field: status, values: [archived] }
+fields:
+  - { name: first_name, sensitive: false }
+  - { name: last_name, sensitive: false }
+  - { name: kind, sensitive: false }
+  - { name: status, sensitive: false }
+  - { name: email, sensitive: false }
+  - { name: phone, sensitive: false }
+  - { name: postal_code, sensitive: false }
+  - { name: city, sensitive: false }
+  - { name: locale, sensitive: false }
+  - { name: entered_on, sensitive: false }
+  - { name: exited_on, sensitive: false }
+  - { name: birth_date, sensitive: true }
+  - { name: gender, sensitive: true }
+  # Minor, special needs.
+  - { name: profile_flags, sensitive: true }
+  - { name: support_kind, sensitive: true }

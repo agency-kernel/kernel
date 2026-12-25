@@ -27,6 +27,7 @@ use crate::principal::MEMBERSHIPS;
 use crate::query::field_refusals;
 use crate::records::invalid_all;
 use crate::session::Session;
+use crate::settings::Confirmed;
 use crate::{Kernel, KernelError, tree};
 
 /// Emitted by `kernel::schema` after the suspension's columns; the same text as the migration.
@@ -110,8 +111,10 @@ impl Kernel {
             Err(e) => return Err(self.finish::<()>(s, Err(e)).await.unwrap_err().into()),
         };
         let r = async {
+            // The operator confirms nothing for the agency: a key declared `confirm` stays empty (ADR 041).
+            let said = Confirmed::new();
             for (k, v) in &new.settings {
-                self.put_tenant_value(&s, &sys, k, Some(v.clone()), &why)
+                self.put_tenant_value(&s, &sys, k, Some(v.clone()), &why, &said)
                     .await?;
             }
             if !new.settings.is_empty() {

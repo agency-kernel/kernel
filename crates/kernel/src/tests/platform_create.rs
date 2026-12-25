@@ -92,6 +92,7 @@ async fn the_invited_person_alone_becomes_the_first_administrator() {
         version: doc.version,
         values: [("tenant.time_zone".to_string(), Some(json!("Europe/Rome")))].into(),
         reason: Some("moved".into()),
+        ..Default::default()
     };
     k.change_settings(&ctx, change, false).await.expect("admin");
     let log = k.tenant_audit(&ctx, AuditPage::default()).await.unwrap();
@@ -187,6 +188,26 @@ async fn a_refused_tenant_leaves_nothing_behind() {
         1,
         "ONE NAME, not one tenant: {two:?}"
     );
+    db.drop_db().await;
+}
+
+/// Only the agency's own admin confirms a sensitive field (ADR 041): the platform's form cannot set one, and says so.
+#[tokio::test]
+async fn an_operator_confirms_no_sensitive_field_for_the_agency() {
+    let Some((db, k)) = world().await else {
+        return;
+    };
+    let by = operator(&db, &k, "platform_admin").await;
+    let mut n = new("North");
+    n.settings
+        .insert("crm.sensitive_fields".into(), json!(["birth_date"]));
+    let made = k.create_tenant(&by, &n).await.map(|_| ());
+    assert_eq!(
+        made.map_err(|e| e.reason().code),
+        Err("settings.confirm_needed".into()),
+        "AN OPERATOR CONFIRMED A SENSITIVE FIELD"
+    );
+    assert_eq!(db.scalar("SELECT count(*) FROM tenants").await, 0);
     db.drop_db().await;
 }
 

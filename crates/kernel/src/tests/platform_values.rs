@@ -68,6 +68,7 @@ async fn a_platform_value_reaches_every_tenant_on_every_server() {
         version: 0,
         values: [(TOP.to_string(), Some(json!(before - 1)))].into(),
         reason: None,
+        ..Default::default()
     };
     k.change_settings(&ctx, own, false).await.expect("tenant's");
     assert_eq!(setting(&other, &ctx, TOP).await, json!(before - 1));

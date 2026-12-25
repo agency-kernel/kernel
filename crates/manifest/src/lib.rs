@@ -9,6 +9,7 @@ pub mod action_inputs;
 pub mod ai_features;
 pub mod cel;
 pub mod connections;
+pub mod crm;
 pub mod expr;
 pub mod fanout;
 pub mod form_rules;
@@ -43,6 +44,7 @@ use std::collections::BTreeMap;
 
 pub use ai_features::AiFeature;
 pub use connections::ConnectionKind;
+pub use crm::{CrmField, CrmLeft, CrmPeople};
 pub use model::*;
 pub use modules::{Binding, Module, ModuleRefusal, Needs, Provides, RouteDecl, in_range};
 pub use packs::{LoadedPack, PackOrigin, load_packs};
@@ -82,7 +84,7 @@ impl Manifest {
     /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
-    /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`.
+    /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`, `packs/<pack>/crm.yaml`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
         let mut pack: Option<PackFile> = None;
         let mut blueprints = BTreeMap::new();
@@ -104,6 +106,7 @@ impl Manifest {
         let mut metrics = MetricsFile::default();
         let mut onboarding = OnboardingFile::default();
         let mut popups = popups::PopupsFile::default();
+        let mut crm: Option<crm::CrmFile> = None;
         let mut targeting = targets::Sources::default();
         for (path, text) in &src.files {
             let parts: Vec<&str> = path.split('/').collect();
@@ -214,6 +217,7 @@ impl Manifest {
                         return Err(err(path, format!("format {}", popups.format)));
                     }
                 }
+                [_, _, "crm.yaml"] => crm = Some(yaml(path, text)?),
                 // Read by the lock check (tests), not part of the manifest.
                 [_, _, "automations.lock"] => {}
                 [_, _, "targets.yaml"] | [_, _, "ui", ..] => {
@@ -261,11 +265,16 @@ impl Manifest {
         if let Some(extra) = modules.keys().next() {
             return Err(err("pack.yaml", format!("module {extra} is not listed")));
         }
+        let mut registry = registry.keys;
+        let crm = match crm {
+            Some(f) => crm::people(f, &ordered, &mut registry)?,
+            None => CrmPeople::default(),
+        };
         let m = Manifest {
             pack: pack.id,
             pack_label: pack.label,
             blueprints: ordered,
-            registry: registry.keys,
+            registry,
             registry_ui,
             pack_config: overlay.values,
             reasons: reasons.reasons,
@@ -295,10 +304,12 @@ impl Manifest {
             metrics: metrics.metrics,
             onboarding,
             popups,
+            crm,
         };
         let mut m = m;
         m.targets.values = validate::dimension_values(&m)?;
         validate::manifest(&m)?;
+        crm::check(&m)?;
         i18n::check(&m)?;
         popups::check(&m)?;
         if let Some(ui) = &m.registry_ui {

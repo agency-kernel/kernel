@@ -7,7 +7,7 @@
 //! on the tenant's version row locked `FOR UPDATE` (409 `record.stale`), then the writes, one trail entry each.
 //! `null` removes the tenant value (the pack or platform value applies again). Every read and write goes through
 //! the tenant-bound query builder in the caller's tenant transaction, so RLS holds underneath.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::{Dir, ListQuery, PortResult, Reason, Record, RequestCtx, TenantId, Value};
 use manifest::{KeyDecl, KeyType, Scope};
@@ -84,6 +84,18 @@ pub struct SettingsChange {
     pub values: BTreeMap<String, Option<serde_json::Value>>,
     /// Why, for the audit log; without one the log names the changed keys.
     pub reason: Option<String>,
+    /// The values the admin confirmed by name, per key: a key declared `confirm` takes no new value without it
+    /// (ADR 041).
+    pub confirmed: Confirmed,
+}
+
+/// Values confirmed by name, per key.
+pub type Confirmed = BTreeMap<String, Vec<String>>;
+
+/// The texts of a list value.
+fn texts(v: Option<&serde_json::Value>) -> Vec<&str> {
+    let list = v.and_then(|v| v.as_array()).into_iter().flatten();
+    list.filter_map(|x| x.as_str()).collect()
 }
 
 impl Kernel {
@@ -272,8 +284,42 @@ impl Kernel {
         Ok(next)
     }
 
+    /// The values `new` adds to `old` for a key declared `confirm` (none for any other key), or the refusal that
+    /// names those `confirmed` does not hold.
+    pub(crate) fn newly_confirmed(
+        &self,
+        key: &str,
+        old: Option<&serde_json::Value>,
+        new: Option<&serde_json::Value>,
+        confirmed: &Confirmed,
+    ) -> Result<Vec<String>, KernelError> {
+        if !self.decl(key).is_ok_and(|(_, d)| d.confirm) {
+            return Ok(vec![]);
+        }
+        let had = texts(old);
+        let added: BTreeSet<&str> = texts(new)
+            .into_iter()
+            .filter(|x| !had.contains(x))
+            .collect();
+        let said = confirmed.get(key);
+        let missing: Vec<&str> = added
+            .iter()
+            .filter(|x| !said.is_some_and(|c| c.iter().any(|y| y == *x)))
+            .copied()
+            .collect();
+        if !missing.is_empty() {
+            return Err(KernelError::Invalid(
+                Reason::new("settings.confirm_needed")
+                    .with("key", key)
+                    .with("values", missing.join(", ")),
+            ));
+        }
+        Ok(added.into_iter().map(String::from).collect())
+    }
+
     /// Writes (`Some`) or removes (`None`) the tenant value of `key`, with a trail entry and what depends on the
-    /// value brought up to it. Whether anything changed (a value equal to the stored one writes nothing).
+    /// value brought up to it. Whether anything changed (a value equal to the stored one writes nothing). Every
+    /// writer of a tenant value passes here, so none adds an unconfirmed value to a key declared `confirm`.
     pub(crate) async fn put_tenant_value(
         &self,
         s: &Session,
@@ -281,9 +327,12 @@ impl Kernel {
         key: &str,
         value: Option<serde_json::Value>,
         why: &Why,
+        confirmed: &Confirmed,
     ) -> Result<bool, KernelError> {
         let t = self.internal(VALUES)?;
         let old = self.tenant_value(&s.tx, ctx.tenant, key).await?;
+        let before = old.as_ref().map(|(_, o)| o);
+        let added = self.newly_confirmed(key, before, value.as_ref(), confirmed)?;
         let (id, action) = match (&old, &value) {
             (None, None) => return Ok(false),
             (Some((_, o)), Some(v)) if o == v => return Ok(false),
@@ -313,11 +362,15 @@ impl Kernel {
         let json = |v: &Option<serde_json::Value>| {
             Value::Json(v.clone().unwrap_or(serde_json::Value::Null))
         };
-        let inputs = Record::from([
+        let mut inputs = Record::from([
             ("key".to_string(), Value::Text(key.to_string())),
             ("from".to_string(), json(&from)),
             ("to".to_string(), json(&to)),
         ]);
+        // The entry names who confirmed (its actor) and what.
+        if !added.is_empty() {
+            inputs.insert("confirmed".to_string(), Value::Json(added.into()));
+        }
         self.trail(&s.tx, ctx, t, id, action, None, None, Some(&inputs))
             .await?;
         self.audit(
@@ -515,7 +568,9 @@ impl Kernel {
         };
         let mut changed = false;
         for (k, v) in &change.values {
-            changed |= self.put_tenant_value(s, ctx, k, v.clone(), &why).await?;
+            changed |= self
+                .put_tenant_value(s, ctx, k, v.clone(), &why, &change.confirmed)
+                .await?;
         }
         if changed {
             self.bump_settings_version(&s.tx, ctx.tenant).await?;

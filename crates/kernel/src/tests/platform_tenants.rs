@@ -54,6 +54,7 @@ fn change(version: i64) -> SettingsChange {
         version,
         values: [("tenant.time_zone".to_string(), Some(json!("Europe/Paris")))].into(),
         reason: None,
+        confirmed: Default::default(),
     }
 }
 

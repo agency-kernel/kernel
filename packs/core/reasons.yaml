@@ -99,6 +99,15 @@ reasons:
   - { code: secrets.not_secret, status: 422, params: [name] }
   - { code: secrets.too_long, status: 422, params: [name, max] }
   - { code: settings.secret_key, status: 422, params: [key] }
+  - { code: settings.confirm_needed, status: 422, params: [key, values] }
+  # Sending people to an outside CRM (ADR 041).
+  - { code: crm.not_connected, status: 409 }
+  - { code: crm.switched_off, status: 409 }
+  - { code: crm.nothing_chosen, status: 409 }
+  - { code: crm.plan_changed, status: 409 }
+  - { code: crm.same_name, status: 409, params: [name] }
+  - { code: crm.refused, status: 409 }
+  - { code: crm.unavailable, status: 503 }
   - { code: config.out_of_range, status: 422, params: [key, min, max] }
   # Config drafts and versions (ADR 029): publish and restore need a reason; no draft to publish or discard; no
   # published version of that number.
