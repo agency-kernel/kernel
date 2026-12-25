@@ -109,6 +109,8 @@ keys:
   messaging.quiet_hours_channels: { group: messaging, order: 30, risk: medium, help: registry.help.messaging.quiet_hours_channels }
   messaging.rate_limit_per_hour: { group: messaging, order: 40, risk: medium, help: registry.help.messaging.rate_limit_per_hour }
   messaging.recipients_max: { group: messaging, order: 45, risk: medium, help: registry.help.messaging.recipients_max }
+  messaging.texts: { group: messaging, order: 46, risk: medium, help: registry.help.messaging.texts }
+  messaging.text_max_length: { group: messaging, order: 49, risk: low, help: registry.help.messaging.text_max_length }
   messaging.app_url: { group: messaging, order: 47, risk: high, help: registry.help.messaging.app_url }
   messaging.test_recipients: { group: messaging, order: 50, risk: high, help: registry.help.messaging.test_recipients }
   messaging.inbox_channels: { group: messaging, order: 60, risk: medium, help: registry.help.messaging.inbox_channels }

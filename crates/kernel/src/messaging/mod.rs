@@ -19,6 +19,7 @@ mod names;
 pub(crate) mod policy;
 mod recipient_sets;
 mod recipients;
+pub(crate) mod texts;
 
 use std::collections::BTreeMap;
 
@@ -81,6 +82,8 @@ pub(crate) struct Declarations {
     pub steps: BTreeMap<(String, String), StepDecl>,
     pub templates: BTreeMap<String, TemplateDecl>,
     pub targets: Vocabulary,
+    /// What an agency's own text may name.
+    pub wording: texts::Wording,
     /// Where a reached Party's language is read (x-locale-per-person): table, party field, locale field.
     pub locale: Option<LocaleSource>,
     /// Where a reached Party's own time zone is read (k-reader-time-zone): the same shape as the language's.
@@ -140,6 +143,7 @@ impl Declarations {
             targets: m.targets.clone(),
             unnamed: names::Unnamed::from_manifest(m),
             dates: policy::DateFormats::from_manifest(m),
+            wording: texts::Wording::from_manifest(m),
             locale: source(m, m.messaging.recipient_locale.as_ref()),
             zone: source(m, m.messaging.recipient_time_zone.as_ref()),
         }

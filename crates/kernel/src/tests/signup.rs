@@ -536,6 +536,10 @@ async fn a_pack_whose_requests_members_could_file_or_edit_does_not_load() {
             ],
             "a code's template with more",
         ),
+        (
+            vec![("code", manifest::VarType::Text)],
+            "a code's template that need not show it",
+        ),
     ] {
         let mut m = manifest::tutoring().clone();
         let t = m
@@ -547,6 +551,7 @@ async fn a_pack_whose_requests_members_could_file_or_edit_does_not_load() {
         if vars.is_empty() {
             t.key = "message.signup.other".into();
         } else {
+            t.shows.retain(|_| vars.len() > 1);
             t.variables = vars.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
         }
         let e = db

@@ -140,9 +140,16 @@ fn captured_text<'a>(
         .template(&m.template)
         .and_then(|t| t.variants.iter().find(|v| v.id == m.variant))
         .map(|v| v.text.as_str());
-    let text = text_key
-        .and_then(|k| man.label_in(k, locale))
-        .map(|t| messaging::render(t, &m.params, messaging::TextFormat::Plain))
+    let pack = || {
+        let label = text_key.and_then(|k| man.label_in(k, locale))?;
+        Some(messaging::render(
+            label,
+            &m.params,
+            messaging::TextFormat::Plain,
+        ))
+    };
+    let text = (m.text.clone())
+        .or_else(pack)
         .unwrap_or_else(|| m.template.clone());
     (text_key, text)
 }
@@ -261,6 +268,7 @@ mod tests {
             locale: None,
             record: RecordId(Uuid::nil()),
             params: json!({ "title": "Maths", "starts_at": "2026-12-08T16:00:00Z" }),
+            text: None,
             idempotency_key: "k".into(),
             environment: Environment::Test,
         }

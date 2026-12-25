@@ -31,6 +31,9 @@ pub enum KeyType {
     /// An agency's own measures (ADR 025), at most `max` of them, written like a pack's `metrics.yaml` entries with
     /// `labels` for `label`. Each must fit its entity when it is set.
     MetricSet,
+    /// An agency's own message texts: `{ template: { variant: { channel: { language: text } } } }`. What each entry
+    /// names is checked when the value is set (`kernel::messaging::texts`).
+    MessageTexts,
 }
 
 impl KeyType {
@@ -49,6 +52,7 @@ impl KeyType {
             KeyType::SpanSet => "span_set",
             KeyType::DateList => "date_list",
             KeyType::MetricSet => "metric_set",
+            KeyType::MessageTexts => "message_texts",
         }
     }
 }
@@ -141,6 +145,16 @@ pub struct KeyDecl {
     pub format: Option<String>,
 }
 
+/// Maps `depth` deep with a text at each end.
+fn texts(v: &Json, depth: u8) -> bool {
+    match depth {
+        0 => v.is_string(),
+        _ => v
+            .as_object()
+            .is_some_and(|o| o.values().all(|x| texts(x, depth - 1))),
+    }
+}
+
 impl KeyDecl {
     /// Any value of its type: no choices are declared and none are awaited from the pack.
     fn open(&self) -> bool {
@@ -224,6 +238,7 @@ impl KeyDecl {
                 self.max
                     .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
             }),
+            KeyType::MessageTexts => texts(v, 4),
             KeyType::ModuleSet | KeyType::FlowSet => v.as_array().is_some_and(|a| {
                 a.iter().all(|x| x.is_string())
                     && a.iter()

@@ -357,8 +357,8 @@ mutations:
   - id: kmob-message-local-times
     rule: kmob-9
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "                params: local_times(params, payload, r.zone, own_zone, date),"
-    replace: "                params: { let _ = (payload, local_times, own_zone, date); params },"
+    search: "        let params = local_times(params, payload, r.zone, own_zone, date);"
+    replace: "        let _ = (payload, local_times, own_zone, date);"
     run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
     fails_with: "a message's instant is a wall time, not the stored value"
   - id: kmob-message-agency-zone
@@ -408,8 +408,8 @@ mutations:
   - id: kmob-reader-zone-sent
     rule: kmob-14
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "                params: local_times(params, payload, r.zone, own_zone, date),"
-    replace: "                params: local_times(params, payload, r.zone, { let _ = own_zone; None }, date),"
+    search: "        let params = local_times(params, payload, r.zone, own_zone, date);"
+    replace: "        let params = local_times(params, payload, r.zone, { let _ = own_zone; None }, date);"
     run: cargo test -p kernel --all-features --lib timer_replay_sends_nothing_new
     fails_with: "a message's instant reads the recipient's own time too"
   - id: kmob-reader-zone-inbox

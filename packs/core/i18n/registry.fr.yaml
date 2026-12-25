@@ -119,6 +119,8 @@ registry.help.messaging.quiet_hours_start: "Début des heures calmes dans le fus
 registry.help.messaging.rate_limit_per_hour: "Messages qu'une personne peut recevoir par canal sur une heure glissante. Les suivants attendent ; aucun n'est perdu."
 registry.help.messaging.app_url: "L'adresse https de l'application web, par exemple https://app.example.test/app/. Les liens des messages l'ouvrent. Tant qu'elle est vide ou n'est pas une simple adresse https, les messages qui portent un lien ne sont pas envoyés."
 registry.help.messaging.recipients_max: "Le nombre maximal de personnes qu'un message automatique peut joindre pour un même élément. Un message qui en joindrait davantage n'est envoyé à personne, et le refus est enregistré."
+registry.help.messaging.text_max_length: "Le nombre maximal de caractères d'un texte de message."
+registry.help.messaging.texts: "Vos propres mots pour un message, par canal et par langue. Retirez un texte pour reprendre le texte standard."
 registry.help.messaging.retry_base_seconds: "Délai avant le premier nouvel essai d'un envoi échoué ; il double à chaque essai."
 registry.help.messaging.retry_max_seconds: "Le plus long délai entre deux essais d'envoi."
 registry.help.messaging.test_recipients: "Les seules adresses ou personnes qu'une organisation de test peut joindre par un adaptateur bac à sable. Tout le reste est refusé."

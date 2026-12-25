@@ -191,6 +191,7 @@ impl Kernel {
             KeyType::ModuleSet => self.check_module_set(v),
             KeyType::FlowSet => self.check_flow_set(key, v),
             KeyType::MetricSet => self.check_own_metrics(v),
+            KeyType::MessageTexts => self.check_message_texts(v),
             _ => Ok(()),
         };
         match deep {

@@ -2996,8 +2996,19 @@ fn messaging(
                 ));
             }
             label(f, &v.text)?;
+            let used = placeholders(&m.labels[&v.text]);
+            // What the message is of no use without is in the pack's own texts too.
+            if let Some(s) = t.shows.iter().find(|s| !used.contains(*s)) {
+                return Err(err(
+                    f,
+                    format!(
+                        "template {} variant {}: it does not show {{{s}}}",
+                        t.key, v.id
+                    ),
+                ));
+            }
             // GM6: every placeholder is a declared, typed variable.
-            for p in placeholders(&m.labels[&v.text]) {
+            for p in used {
                 if !t.variables.contains_key(&p) {
                     return Err(err(
                         f,

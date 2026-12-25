@@ -132,6 +132,22 @@ never sent with a gap. `help.link` is the agency's help page, the one its apps s
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
 
+## In whose words (`kernel/src/messaging/texts.rs`)
+
+An agency may word a message itself: `messaging.texts`, a tenant setting `{ template: { variant: { channel: {
+language: text } } } }`, so drafts, publish, history and restore are those of any setting. What is not there reads the
+pack's text; taking an entry out is the return to standard.
+
+- Refused when it is set, in a draft too: a template, variant, channel or language nobody declared
+  (`messaging.text_unknown`), a blank text (`text_empty`), one over `messaging.text_max_length` (`text_too_long`), a
+  placeholder that is not one of the template's variables (`text_unknown_variable`), and one without
+  a variable the template says every text `shows`, such as a sign-up code (`text_lacks_variable`). That message is sent
+  by `Dispatcher::send_now` with the agency's words too.
+- Chosen when the message is sent, along the reader's language (`fr-CA`, `fr`, English): at each step the agency's
+  text, then the pack's. An agency that wrote English only does not turn its French messages English.
+- `Message.text` is that text filled in and escaped for the channel, words and values alike: an adapter sends it as it
+  is. `None`: the pack's text. A text that names a variable the message no longer carries is not used.
+
 ## Which were not sent (`kernel/src/messaging/failed.rs`)
 
 `GET /v1/messages/failed`: the `refused` and `dead` rows, newest first, at most `messaging.failed_max`, `more` when

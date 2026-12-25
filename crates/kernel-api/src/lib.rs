@@ -1180,6 +1180,9 @@ pub mod messaging {
         pub locale: Option<String>,
         pub record: RecordId,
         pub params: serde_json::Value,
+        /// The agency's own wording, filled in and escaped for the channel: send it as it is. `None`: the pack's text of
+        /// `template` and `variant` in `locale`.
+        pub text: Option<String>,
         /// Same for every attempt of one outbox row; providers deduplicate on it.
         pub idempotency_key: String,
         /// The tenant's environment: a live adapter refuses anything but production (second wall).
@@ -1230,6 +1233,13 @@ pub mod messaging {
                 (c, _) => out.push(c),
             }
         }
+    }
+
+    /// Text an agency wrote, escaped for `format` before its placeholders are filled (braces are kept).
+    pub fn escape_text(text: &str, format: TextFormat) -> String {
+        let mut out = String::with_capacity(text.len());
+        escape(text, format, &mut out);
+        out
     }
 
     /// Fills the `{variable}` placeholders of a template text with `params`, each value escaped for `format`.

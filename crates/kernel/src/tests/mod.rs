@@ -22,6 +22,7 @@ mod integrity;
 mod isolation;
 mod lint_kernel_sql;
 mod message_names;
+mod message_texts;
 mod messaging;
 mod migrate;
 mod migration_lock;

@@ -294,6 +294,11 @@ reasons:
   - { code: messaging.opted_out, status: 409, params: [party, channel] }
   - { code: messaging.too_many_recipients, status: 409, params: [max] }
   - { code: messaging.recipient_not_allowed, status: 409, params: [party, channel] }
+  - { code: messaging.text_unknown, status: 422, params: [at] }
+  - { code: messaging.text_empty, status: 422, params: [at] }
+  - { code: messaging.text_too_long, status: 422, params: [at, max] }
+  - { code: messaging.text_unknown_variable, status: 422, params: [at, variable] }
+  - { code: messaging.text_lacks_variable, status: 422, params: [at, variable] }
   - { code: messaging.already_reached, status: 409, params: [party, channel] }
   - { code: messaging.unknown_step, status: 422, params: [flow, step] }
   - { code: messaging.payload_invalid, status: 422, params: [variable] }
