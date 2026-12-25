@@ -7307,7 +7307,18 @@ fn list_labels_name_a_visible_ref_list() {
     }
     // A target whose display shows a timestamp (a field added for the case): rendered in SQL, its text would differ.
     const ITEM: &str = "packs/tutoring/blueprints/ref_item.yaml";
+    // The person's level lookup, also on ref_item, is taken out: its own check would refuse first.
     match tutoring_with_all(&[
+        (
+            IND,
+            "    - { name: level_label, entity: ref_item, by: id, on: level_id, label: field.individual.level_label }\n",
+            "",
+        ),
+        (
+            IND,
+            "site_label, level_label, programme_label",
+            "site_label, programme_label",
+        ),
         (ITEM, "display: \"{label}\"", "display: \"{label} {since}\""),
         (
             ITEM,

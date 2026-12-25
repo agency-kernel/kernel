@@ -815,3 +815,73 @@ async fn a_school_level_takes_one_level_of_the_writer_s_agency() {
 fn j_id(j: &J) -> String {
     j["id"].as_str().unwrap().to_string()
 }
+
+/// G-PCW-26: a person's school level and programme read as names on the people list, sorted by name, each under the
+/// reader's own view: a reader who may not see reference items reads the level's id with a null name.
+#[tokio::test]
+async fn a_person_s_level_and_programme_read_as_names() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let (b6, a5) = (
+        w.item(&m, "level", "b_grade_6").await,
+        w.item(&m, "level", "a_grade_5").await,
+    );
+    let (st, prog) = w
+        .call(
+            "POST",
+            "/v1/records/programme",
+            &m,
+            Some(json!({ "label": "Saturday club" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{prog}");
+    for (last, level) in [("Ann", &b6), ("Bob", &a5)] {
+        let body = json!({ "site_id": w.site, "first_name": "Sol", "last_name": last, "kind": "learner",
+                           "level_id": level, "programme_id": prog["id"] });
+        let (st, j) = w
+            .call("POST", "/v1/records/individual", &m, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+    }
+    assert_eq!(
+        (
+            w.listed(&m, "Ann", "level_label").await,
+            w.listed(&m, "Ann", "programme_label").await
+        ),
+        (json!("Item b_grade_6"), json!("Saturday club")),
+        "PERSON LABELS: the level and programme are not named"
+    );
+    let (st, j) = w
+        .call("GET", "/v1/records/individual?sort=level_label", &m, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let order: Vec<&str> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["last_name"].as_str())
+        .filter(|n| ["Ann", "Bob"].contains(n))
+        .collect();
+    assert_eq!(
+        order,
+        ["Bob", "Ann"],
+        "PERSON LABELS: not sorted by the level's name"
+    );
+    let base = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packs/tutoring/access/policies.cedar"),
+    )
+    .unwrap();
+    let closed = format!(
+        "{base}\n@id(\"test-no-ref-items\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is RefItem);\n"
+    );
+    w.s.kernel
+        .publish_policies(&w.as_admin, &closed)
+        .await
+        .expect("the admin publishes");
+    assert_eq!(
+        w.listed(&w.coordinator, "Ann", "level_label").await,
+        J::Null,
+        "PERSON LABELS: a level named to a reader who sees no reference item"
+    );
+}
