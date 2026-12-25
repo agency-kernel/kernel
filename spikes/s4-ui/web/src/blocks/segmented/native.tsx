@@ -3,10 +3,10 @@ import { Pressable, Text, View } from 'react-native';
 import { useT } from '../../../../native/src/registry.tsx';
 import { choose, type SegOption } from './logic.ts';
 
-export function NativeSegmented({ label, options, value, nullable, disabled, onChange }: { label: string; options: SegOption[]; value: unknown; nullable?: boolean; disabled?: boolean; onChange: (v: string | null) => void }) {
+export function NativeSegmented({ label, described, options, value, nullable, disabled, onChange }: { label: string; described?: object; options: SegOption[]; value: unknown; nullable?: boolean; disabled?: boolean; onChange: (v: string | null) => void }) {
   const th = useT();
   return (
-    <View role="radiogroup" aria-label={label} testID="segmented" style={{ flexDirection: 'row', flexWrap: 'wrap', borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, overflow: 'hidden', alignSelf: 'flex-start' }}>
+    <View role="radiogroup" aria-label={label} {...described} testID="segmented" style={{ flexDirection: 'row', flexWrap: 'wrap', borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, overflow: 'hidden', alignSelf: 'flex-start' }}>
       {options.map((o) => {
         const on = o.value === value;
         return (

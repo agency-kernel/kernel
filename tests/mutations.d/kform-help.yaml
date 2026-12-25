@@ -1,0 +1,27 @@
+# k-form-help (G-PCW-9): the help text of a records form's field.
+format: mutations/1
+mutations:
+  - id: kform-help-web
+    rule: G-PCW-9
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "'aria-describedby': describedIds(id, { help: fieldHelp(f), hint, err })"
+    replace: "'aria-describedby': describedIds(id, { hint, err })"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-help -g "form-help web"'
+    fails_with: "HELP web: not read out with text"
+  - id: kform-help-native
+    rule: G-PCW-9
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "<View role=\"group\" aria-label={label} {...helped(f, id)} testID"
+    replace: "<View role=\"group\" aria-label={label} testID"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-help -g "form-help native"'
+    fails_with: "HELP native: not read out with several of a list"
+  - id: kform-help-order
+    rule: G-PCW-9
+    file: spikes/s4-ui/runtime/src/form-help.ts
+    search: "(['help', 'hint', 'err'] as const)"
+    replace: "(['err', 'hint', 'help'] as const)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-help.test.ts
+    fails_with: "HELP ORDER"

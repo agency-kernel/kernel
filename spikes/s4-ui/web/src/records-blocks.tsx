@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
@@ -834,7 +834,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
         aria-controls={list}
         aria-autocomplete="list"
         aria-invalid={err ? true : undefined}
-        aria-describedby={err ? `${id}-err` : undefined}
+        aria-describedby={describedIds(id, { help: fieldHelp(f), err })}
         aria-required={m?.required || undefined}
         placeholder={f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'))}
         disabled={hint?.waiting || undefined}
@@ -899,7 +899,7 @@ function fromLocalInput(local: string, zone?: string): string {
 const SCALE_MAX_STEPS = 11;
 
 function Input({ m, value, set, id, err, hint, f, zone, locale, ctx }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; hint?: boolean; f: any; zone?: string; locale?: string; ctx: RenderCtx }) {
-  const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': [hint && `${id}-hint`, err && `${id}-err`].filter(Boolean).join(' ') || undefined, 'aria-required': m?.required || undefined };
+  const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': describedIds(id, { help: fieldHelp(f), hint, err }), 'aria-required': m?.required || undefined };
   const group = { ...common, role: 'group', 'aria-labelledby': `${id}-label` };
   // Several options (`multiple`, a json list): a box per option, and the chosen ones sent as a list, in the
   // options' order (the server refuses a repeated or unknown one at the field).
@@ -1187,6 +1187,11 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                       <Input m={m} f={f} id={id} value={drawn[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} ctx={ctx} set={(v) => change(n, v)} />
                     )}
                   </fieldset>
+                  {fieldHelp(f) && (
+                    <span id={`${id}-help`} className="ff-hint" data-help>
+                      {fieldHelp(f)}
+                    </span>
+                  )}
                   {hint && (
                     <span id={`${id}-hint`} className="ff-hint">
                       {interpolate(ctx.s(hint.key, hint.text), hint.params)}

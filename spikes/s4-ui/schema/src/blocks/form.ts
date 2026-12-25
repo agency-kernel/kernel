@@ -8,6 +8,8 @@ export const FormField = z.union([
     .object({
       field: z.string(),
       label: Label.optional(),
+      /** G-PCW-9: one sentence under the field, read out with it (what to write, why it is asked). */
+      help: Label.optional(),
       widget: z.string().optional(),
       show_if: Cel.optional(),
       requires: z.object({ client: z.array(BlockRef) }).strict().optional(),
