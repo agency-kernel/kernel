@@ -24,6 +24,8 @@ struct W {
     tok: BTreeMap<&'static str, String>,
     /// The manager on the kernel port, as the onboarding module calls it.
     manager: kernel_api::RequestCtx,
+    /// Users by name: two guardians with a sign-in at site A (`gina`, `gus`) and the staff.
+    id: BTreeMap<&'static str, Uuid>,
 }
 
 impl W {
@@ -87,6 +89,15 @@ impl W {
             .await
             .expect("the step dates");
     }
+    async fn step(&self, who: &str, id: &str, step: &str) -> (StatusCode, J) {
+        self.call(
+            "POST",
+            &format!("/v1/onboarding/{id}/steps/{step}"),
+            who,
+            None,
+        )
+        .await
+    }
 }
 
 fn states(j: &J) -> Vec<String> {
@@ -119,8 +130,12 @@ async fn world() -> Option<W> {
     )
     .await;
     let mut id = BTreeMap::new();
-    for k in ["manager", "coord_a", "other"] {
+    for k in ["manager", "coord_a", "other", "gina", "gus"] {
         id.insert(k, Uuid::new_v4());
+    }
+    for k in ["gina", "gus"] {
+        db.bootstrap_member(tenant, ActorId(id[k]), site_a, "parent", &[])
+            .await;
     }
     db.bootstrap_member(tenant, ActorId(id["manager"]), net, "manager", &[])
         .await;
@@ -158,7 +173,7 @@ async fn world() -> Option<W> {
         edge: Default::default(),
     });
     let mut tok = BTreeMap::new();
-    for who in ["manager", "coord_a"] {
+    for who in ["manager", "coord_a", "gina", "gus"] {
         tok.insert(who, s.auth.issue(tenant, ActorId(id[who]), 3600).unwrap());
     }
     tok.insert(
@@ -173,6 +188,7 @@ async fn world() -> Option<W> {
         site_b,
         tok,
         manager: kernel_api::RequestCtx::user(tenant, ActorId(id["manager"])),
+        id,
     })
 }
 
@@ -304,4 +320,128 @@ async fn a_hidden_person_reads_like_an_unknown_one() {
             "{who} tells a hidden person from an unknown one"
         );
     }
+}
+
+/// A step is done once, in the journey's order, by whom it is for (ADR 032 part 2): an acceptance by the person
+/// themself and no one else, a review by staff only; the day is the server's. Only the steps that write nothing but
+/// their date are done here.
+#[tokio::test]
+async fn a_step_is_done_in_order_by_whom_it_is_for() {
+    let Some(w) = world().await else { return };
+    let gina = w
+        .person(w.site_a, "guardian", json!({ "actor_id": w.id["gina"] }))
+        .await;
+    let gus = w
+        .person(w.site_a, "guardian", json!({ "actor_id": w.id["gus"] }))
+        .await;
+    let code = |r: (StatusCode, J)| (r.0, r.1["code"].clone());
+    let refused = |c: &str| (StatusCode::CONFLICT, json!(c));
+    assert_eq!(
+        code(w.step("gina", &gina, "rules").await),
+        refused("onboarding.step_locked"),
+        "an acceptance before the meeting it comes after"
+    );
+    assert_eq!(
+        code(w.step("manager", &gina, "info_meeting").await),
+        refused("onboarding.step_kind_not_here"),
+        "a meeting is booked, not ticked"
+    );
+    let unknown = w.step("manager", &gina, "nope").await;
+    assert_eq!(
+        (unknown.0, &unknown.1["code"], &unknown.1["params"]["step"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("onboarding.unknown_step"),
+            &json!("nope")
+        ),
+        "{}",
+        unknown.1
+    );
+    for p in [&gina, &gus] {
+        w.set(p, &[("info_meeting_on", "2026-10-01")]).await;
+    }
+    assert_eq!(
+        code(w.step("gus", &gina, "rules").await),
+        (StatusCode::NOT_FOUND, json!("record.not_found")),
+        "another guardian accepts for gina"
+    );
+    assert_eq!(
+        code(w.step("coord_a", &gina, "validation").await),
+        refused("onboarding.step_locked"),
+        "a review before the acceptance"
+    );
+
+    let (st, j) = w.step("gina", &gina, "rules").await;
+    assert_eq!(st, StatusCode::OK, "the person's own acceptance: {j}");
+    let today = w.s.clock.now(w.manager.tenant).date_naive().to_string();
+    assert_eq!(
+        (
+            j["status"].clone(),
+            states(&j),
+            j["steps"][1]["done_on"].clone()
+        ),
+        (
+            json!("to_validate"),
+            vec![
+                "info_meeting:completed".into(),
+                "rules:completed".into(),
+                "validation:available".into()
+            ],
+            json!(today)
+        ),
+        "the acceptance is dated today"
+    );
+    assert_eq!(
+        code(w.step("gina", &gina, "rules").await),
+        refused("onboarding.step_done"),
+        "an acceptance is recorded once: its date stays"
+    );
+    assert_eq!(
+        code(w.step("gina", &gina, "validation").await),
+        refused("onboarding.staff_only"),
+        "the person validates their own record"
+    );
+    let (st, j) = w.step("coord_a", &gina, "validation").await;
+    assert_eq!(
+        (st, j["status"].clone()),
+        (StatusCode::OK, json!("active")),
+        "a coordinator reviews a record that is not their own person's: {j}"
+    );
+
+    // Staff, acting as themselves, are not the person: an acceptance is never theirs to tick.
+    for who in ["manager", "coord_a"] {
+        assert_eq!(
+            code(w.step(who, &gus, "rules").await),
+            refused("onboarding.subject_only"),
+            "{who} accepts the rules for the person"
+        );
+    }
+}
+
+/// A step on a person the caller may not see answers exactly like one on an unknown id.
+#[tokio::test]
+async fn a_hidden_person_takes_no_step() {
+    let Some(w) = world().await else { return };
+    let south = w.person(w.site_b, "guardian", json!({})).await;
+    w.set(
+        &south,
+        &[
+            ("info_meeting_on", "2026-10-01"),
+            ("rules_accepted_on", "2026-10-02"),
+        ],
+    )
+    .await;
+    let unknown = w
+        .step("coord_a", &Uuid::new_v4().to_string(), "validation")
+        .await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{}", unknown.1);
+    for who in ["coord_a", "other"] {
+        assert_eq!(
+            w.step(who, &south, "validation").await,
+            unknown,
+            "{who} tells a hidden person from an unknown one"
+        );
+    }
+    let (st, j) = w.step("manager", &south, "validation").await;
+    assert_eq!((st, j["status"].clone()), (StatusCode::OK, json!("active")));
 }

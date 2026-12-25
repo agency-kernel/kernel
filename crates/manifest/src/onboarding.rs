@@ -20,6 +20,23 @@ pub fn status_env(j: &JourneyDecl, subject: &crate::model::Blueprint) -> Env {
     e
 }
 
+/// The subject's one module-only command that writes the step date `date` (ADR 032): the step route runs it, so the
+/// kernel judges the write as the caller's (`edit`, or the person's own self-edit grant for their acceptance).
+pub fn step_command<'a>(b: &'a crate::model::Blueprint, date: &str) -> Result<&'a str, String> {
+    let mut by = b
+        .commands
+        .iter()
+        .filter(|(_, c)| c.module_only && c.fields.iter().any(|f| f == date))
+        .map(|(n, _)| n.as_str());
+    match (by.next(), by.next()) {
+        (Some(n), None) => Ok(n),
+        _ => Err(format!(
+            "{date} is written by no module-only command of {}, or by more than one",
+            b.entity
+        )),
+    }
+}
+
 pub fn validate(m: &Manifest) -> Result<(), String> {
     let mut ids = BTreeSet::new();
     // The step dates of each subject, over every journey: one record carries them all, so a form of one journey
@@ -70,6 +87,7 @@ fn journey(m: &Manifest, j: &JourneyDecl, step_dates: &BTreeSet<&str>) -> Result
                 ));
             }
         }
+        step_command(b, &s.done).map_err(|e| format!("step {}: {e}", s.id))?;
         if !dates.insert(s.done.as_str()) {
             return Err(format!(
                 "step {}: {} records another step too",

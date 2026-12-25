@@ -284,6 +284,9 @@ routes:
       - { name: starts_on, type: date, required: true, field: starts_on }
   # A person's onboarding dossier (ADR 032): the journey, its status and each step's state, read as the caller.
   - { method: GET, path: "/v1/onboarding/{id}", action: view, entity: individual, kind: detail, module: onboarding }
+  # One step of the dossier done today, as the caller (ADR 032 part 2): an acceptance by the person, a review by staff,
+  # in the journey's order. The generic edge never writes a step date (individual.yaml `edge_fields`).
+  - { method: POST, path: "/v1/onboarding/{id}/steps/{step}", action: edit, entity: individual, kind: write, module: onboarding }
   - method: POST
     path: "/v1/matching/proposals/{id}/accept"
     command: agree

@@ -3658,6 +3658,14 @@ fn onboarding_refusals_at_load() {
         ),
         (
             (
+                "packs/tutoring/blueprints/individual.yaml",
+                "    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]\n",
+                "    fields: [info_meeting_on, rules_accepted_on, contract_signed_on, certificate_on]\n",
+            ),
+            "step validation: record_validated_on is written by no module-only command of individual",
+        ),
+        (
+            (
                 O,
                 rules,
                 "- { id: rules, label: onboarding.step.rules, done: info_meeting_on, after: [info_meeting], by: [subject], kind: accept }",

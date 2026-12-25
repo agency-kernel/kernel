@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use cel_interpreter::{Context, Program, Value as Cel};
 use kernel_api::{
-    NaiveDate, PortError, PortResult, Record, RecordId, Records, RequestCtx, Uuid, Value,
+    NaiveDate, PortError, PortResult, Reason, Record, RecordId, Records, RequestCtx, Uuid, Value,
 };
 use manifest::{JourneyDecl, Manifest, StepBy, StepKind};
 
@@ -20,6 +20,18 @@ pub const MODULE: &str = "onboarding";
 
 /// A person no journey is declared for (their record matches no journey's `when`).
 pub const NO_JOURNEY: &str = "onboarding.no_journey";
+/// A step id the person's journey does not declare (422).
+pub const UNKNOWN_STEP: &str = "onboarding.unknown_step";
+/// A step whose kind is not done through this route yet (a meeting books a session, a form or wishes write fields).
+pub const STEP_KIND: &str = "onboarding.step_kind_not_here";
+/// A step already done: its date stays as recorded.
+pub const STEP_DONE: &str = "onboarding.step_done";
+/// A step a step it comes after is not done for.
+pub const STEP_LOCKED: &str = "onboarding.step_locked";
+/// A step only the person does (an acceptance), asked by anyone else, an actor on their behalf included.
+pub const SUBJECT_ONLY: &str = "onboarding.subject_only";
+/// A step only the staff do (a review), asked by the person.
+pub const STAFF_ONLY: &str = "onboarding.staff_only";
 
 /// Where one step stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +87,72 @@ impl<R: Records> Onboarding<R> {
     /// in the caller's view. A record the caller cannot see is `record.not_found`; a visible one no journey is for
     /// is `onboarding.no_journey`.
     pub async fn dossier(&self, ctx: &RequestCtx, person: Uuid) -> PortResult<Dossier> {
+        choose(self.man, &self.read(ctx, person).await?)
+    }
+
+    /// Records step `step` of `person`'s journey done on `on`, as the caller (ADR 032 part 2), and returns the new
+    /// dossier. Only the steps that write nothing but their date (an acceptance, a review) are done here. The step
+    /// must be open (every step it comes after done, itself not done), and the caller must be whom it is for: an
+    /// acceptance is the person's own (not an actor on their behalf), a review the staff's. The date is written by
+    /// the subject's module-only step command, run as the caller, so the kernel's access (the staff's edit, the
+    /// person's self-edit grant for their own acceptance) and the record rules decide the rest; no generic edge
+    /// runs that command or takes a step date.
+    pub async fn step(
+        &self,
+        ctx: &RequestCtx,
+        person: Uuid,
+        step: &str,
+        on: NaiveDate,
+    ) -> PortResult<Dossier> {
+        let read = self.read(ctx, person).await?;
+        let (j, raw) = pick(self.man, &read)?;
+        let d = derive(j, &unset_unseen(self.blueprint(j)?, raw.clone()))?;
+        let unknown = || PortError::Invalid(Reason::new(UNKNOWN_STEP).with("step", step));
+        let decl = j.steps.iter().find(|s| s.id == step).ok_or_else(unknown)?;
+        let state = d.steps.iter().find(|s| s.id == step).ok_or_else(unknown)?;
+        if !matches!(decl.kind, StepKind::Accept | StepKind::Review) {
+            return Err(PortError::refused(STEP_KIND));
+        }
+        match state.phase {
+            Phase::Completed => return Err(PortError::refused(STEP_DONE)),
+            Phase::Locked => return Err(PortError::refused(STEP_LOCKED)),
+            Phase::Available => {}
+        }
+        let own = ctx.actor == ctx.subject
+            && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0);
+        if own && !decl.by.contains(&StepBy::Subject) {
+            return Err(PortError::refused(STAFF_ONLY));
+        }
+        if !own && !decl.by.contains(&StepBy::Staff) {
+            return Err(PortError::refused(SUBJECT_ONLY));
+        }
+        let mut fields = Record::new();
+        fields.insert(decl.done.clone(), Value::Date(on));
+        if let Some(v) = raw.get("version") {
+            fields.insert("version".into(), v.clone());
+        }
+        // The subject's module-only command that writes the date (one, checked at load), as the caller: the kernel
+        // judges it (`edit`, or the person's own self-edit grant for their acceptance, ADR 032).
+        let b = self.blueprint(j)?;
+        let cmd = manifest::onboarding::step_command(b, &decl.done).map_err(|e| internal(&e))?;
+        self.records
+            .command(ctx, &b.table, RecordId(person), cmd, Record::new(), fields)
+            .await?;
+        self.dossier(ctx, person).await
+    }
+
+    fn blueprint(&self, j: &JourneyDecl) -> PortResult<&'static manifest::Blueprint> {
+        self.man
+            .blueprint(&j.subject)
+            .ok_or_else(|| internal(&format!("{} is not an entity", j.subject)))
+    }
+
+    /// Each journey's subject record of `person` as the caller sees it (`None`: not seen).
+    async fn read(
+        &self,
+        ctx: &RequestCtx,
+        person: Uuid,
+    ) -> PortResult<HashMap<&'static str, Option<Record>>> {
         let mut read: HashMap<&str, Option<Record>> = HashMap::new();
         for j in &self.man.onboarding.journeys {
             if read.contains_key(j.subject.as_str()) {
@@ -91,7 +169,7 @@ impl<R: Records> Onboarding<R> {
             };
             read.insert(j.subject.as_str(), r);
         }
-        choose(self.man, &read)
+        Ok(read)
     }
 }
 
@@ -99,6 +177,19 @@ impl<R: Records> Onboarding<R> {
 /// `when` holds, each record read with its unseen fields unset (`unset_unseen`). Nothing seen is `record.not_found`;
 /// a record seen that no journey is for is `onboarding.no_journey`.
 pub fn choose(m: &Manifest, read: &HashMap<&str, Option<Record>>) -> PortResult<Dossier> {
+    let (j, raw) = pick(m, read)?;
+    let b = m
+        .blueprint(&j.subject)
+        .ok_or_else(|| internal(&format!("{} is not an entity", j.subject)))?;
+    derive(j, &unset_unseen(b, raw.clone()))
+}
+
+/// The person's journey and its subject record as read (unseen fields not yet unset): the first journey whose
+/// `when` holds on the record with its unseen fields unset.
+fn pick<'m, 'r>(
+    m: &'m Manifest,
+    read: &'r HashMap<&str, Option<Record>>,
+) -> PortResult<(&'m JourneyDecl, &'r Record)> {
     for j in &m.onboarding.journeys {
         let Some(Some(raw)) = read.get(j.subject.as_str()) else {
             continue;
@@ -108,7 +199,7 @@ pub fn choose(m: &Manifest, read: &HashMap<&str, Option<Record>>) -> PortResult<
             .ok_or_else(|| internal(&format!("{} is not an entity", j.subject)))?;
         let rec = unset_unseen(b, raw.clone());
         if holds(&j.when, &[("record", of_record(&rec))])? {
-            return derive(j, &rec);
+            return Ok((j, raw));
         }
     }
     if read.values().any(Option::is_some) {

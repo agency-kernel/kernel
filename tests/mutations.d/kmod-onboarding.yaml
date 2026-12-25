@@ -73,3 +73,66 @@ mutations:
     replace: "        let _ = f;"
     run: cargo test -p mod-onboarding a_field_out_of_the_callers_view_reads_as_unset
     fails_with: "a field out of the caller's view fails the dossier"
+
+  # Doing a step (ADR 032 part 2, lessons kmod-onboarding-step-*): by whom it is for, once, in order.
+  - id: onboarding-acceptance-by-staff
+    rule: kmod-onboarding-step-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "if !own && !decl.by.contains(&StepBy::Staff) {"
+    replace: "if false && !own && !decl.by.contains(&StepBy::Staff) {"
+    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
+    fails_with: "manager accepts the rules for the person"
+    needs: [db]
+
+  - id: onboarding-own-is-the-records-person
+    rule: kmod-onboarding-step-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        let own = ctx.actor == ctx.subject\n            && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0);"
+    replace: "        let own = ctx.actor == ctx.subject;"
+    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
+    fails_with: "a coordinator reviews a record that is not their own person's"
+    needs: [db]
+
+  - id: onboarding-review-by-the-person
+    rule: kmod-onboarding-step-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "if own && !decl.by.contains(&StepBy::Subject) {"
+    replace: "if false && own && !decl.by.contains(&StepBy::Subject) {"
+    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
+    fails_with: "the person validates their own record"
+    needs: [db]
+
+  - id: onboarding-step-out-of-order
+    rule: kmod-onboarding-step-2
+    file: crates/mod-onboarding/src/lib.rs
+    search: "Phase::Locked => return Err(PortError::refused(STEP_LOCKED)),"
+    replace: "Phase::Locked => {}"
+    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
+    fails_with: "an acceptance before the meeting it comes after"
+    needs: [db]
+
+  - id: onboarding-step-done-twice
+    rule: kmod-onboarding-step-2
+    file: crates/mod-onboarding/src/lib.rs
+    search: "Phase::Completed => return Err(PortError::refused(STEP_DONE)),"
+    replace: "Phase::Completed => {}"
+    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
+    fails_with: "an acceptance is recorded once: its date stays"
+    needs: [db]
+
+  - id: onboarding-meeting-ticked
+    rule: kmod-onboarding-step-2
+    file: crates/mod-onboarding/src/lib.rs
+    search: "if !matches!(decl.kind, StepKind::Accept | StepKind::Review) {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
+    fails_with: "a meeting is booked, not ticked"
+    needs: [db]
+
+  - id: onboarding-step-without-its-command
+    rule: kmod-onboarding-step-1
+    file: crates/manifest/src/onboarding.rs
+    search: "        step_command(b, &s.done).map_err(|e| format!(\"step {}: {e}\", s.id))?;\n"
+    replace: "        let _ = step_command(b, &s.done);\n"
+    run: cargo test -p manifest --lib onboarding_refusals_at_load
+    fails_with: "step validation: record_validated_on is written by no module-only command of individual"
