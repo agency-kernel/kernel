@@ -2,6 +2,7 @@
 // a link to the brand's font stylesheet in the document head for the scheme shown: a linked file, since the CSP
 // (`default-src 'self'`) refuses an inline <style> (G-THEME-32). No file (a tenant without assets): nothing.
 import { useEffect, useState } from 'react';
+import { fetchRetrying } from '@s4/runtime';
 import type { Brand } from './brand.ts';
 
 export function useBrand(tenant: string | undefined, scheme: string | undefined): Brand | null {
@@ -9,7 +10,7 @@ export function useBrand(tenant: string | undefined, scheme: string | undefined)
   useEffect(() => {
     if (!tenant) return;
     let on = true;
-    fetch(`./theme/${encodeURIComponent(tenant)}/brand.json`)
+    fetchRetrying(`./theme/${encodeURIComponent(tenant)}/brand.json`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => on && setAll(j && typeof j === 'object' ? j : null), () => on && setAll(null));
     return () => void (on = false);

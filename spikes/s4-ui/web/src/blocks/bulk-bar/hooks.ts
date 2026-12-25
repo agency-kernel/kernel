@@ -34,7 +34,8 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
     return () => {
       on = false;
     };
-  }, [entity]);
+  // a refused meta is not kept: the page's Retry (ctx.tick) asks again; a kept one costs no request (rev6 #223)
+  }, [entity, ctx.tick]);
   const ids = selectionOf(ctx.state, table);
   const reason = (code: string, params: Record<string, string> = {}) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), params);
   const labelOf = (a: any) => a.label ?? meta?.commands?.[String(a.command).split('.')[1]]?.label ?? a.command;

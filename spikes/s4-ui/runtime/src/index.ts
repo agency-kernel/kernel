@@ -29,3 +29,4 @@ export * from "./overlay.ts";
 export * from "./remember.ts";
 export * from './diagnostics.ts';
 export * from "./zones.ts";
+export * from './retry.ts';

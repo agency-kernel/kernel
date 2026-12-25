@@ -72,7 +72,8 @@ export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: stri
     return () => {
       on = false;
     };
-  }, [ent]);
+  // a refused meta is not kept: the page's Retry (ctx.tick) asks again; a kept one costs no request (rev6 #223)
+  }, [ent, ctx.tick]);
   // G-PCL-16: in a drawer, the values of the entity its opening list shows read as that list words them
   return useWordedMeta(m, ent);
 }

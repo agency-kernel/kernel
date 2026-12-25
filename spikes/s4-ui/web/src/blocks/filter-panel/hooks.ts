@@ -15,7 +15,7 @@ export function useEntityMeta(ctx: RenderCtx, query: string | undefined): Entity
     return () => {
       on = false;
     };
-  }, [entity]);
+  }, [entity, ctx.tick]);
   return m;
 }
 

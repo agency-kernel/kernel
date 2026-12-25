@@ -48,7 +48,8 @@ export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: stri
   const [m, setM] = useState<EntityMeta | null>(null);
   useEffect(() => {
     if (t && ent) t.meta(ent).then(setM);
-  }, [ent]);
+    // a refused meta is not kept: the page's Retry (ctx.tick) asks again; a kept one costs no request (rev6 #223)
+  }, [ent, ctx.tick]);
   // G-PCL-16: in a drawer, the values of the entity its opening list shows read as that list words them
   return useWordedMeta(m, ent);
 }
@@ -443,6 +444,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
     if (memKey) ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));
   }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked, pageFilter]);
   const { res, loading } = useBinding(p, ctx, extra);
+  const failed = !loading && !!res.error;
   const total = res.total ?? res.rows.length;
   // a page past the end (a kept page on a list that shrank since) goes to the last page there is (rev8 #51); only
   // where the server gives the total: a list paged by "more" does not know where it ends
@@ -602,12 +604,14 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
           {filterControls}
         </div>
       )}
-      {p.pager !== 'numbered' && <p className="meta" role="status" data-total={total}>
+      {/* k-ui-refused-read-no-crash: a list whose read was refused shows its load error with a Retry, never "0 of 0" */}
+      {failed && <ErrorState ctx={ctx} error={res.error!} meta={meta} />}
+      {p.pager !== 'numbered' && !failed && <p className="meta" role="status" data-total={total}>
         {interpolate(ctx.s('table.range', '{from}–{to} of {total}'), { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + res.rows.length)), total: String(total) })}
       </p>}
       {/* the page's own empty label (`empty.label`, localised by the compiler) when it has one, else the generic text;
           above it the page's own icon and title (G-PCL-4), when it gives them */}
-      {res.rows.length === 0 && !loading && (p.empty?.icon || p.empty?.title ? (
+      {res.rows.length === 0 && !loading && !failed && (p.empty?.icon || p.empty?.title ? (
         <div className="empty-state" data-empty-state>
           {p.empty.icon && <span className="empty-icon" data-empty-icon={p.empty.icon}><Icon name={p.empty.icon} size={32} /></span>}
           {p.empty.title && <p className="empty-title" data-empty-title>{p.empty.title}</p>}

@@ -23,13 +23,20 @@ export function useImport(node: any, ctx: RenderCtx) {
   useEffect(() => {
     let on = true;
     if (api.kind === 'records' && entity) {
-      api.meta(entity).then((m) => on && setMeta(m));
       api.canCreate(entity).then((c) => on && setAllowed(c));
     }
     return () => {
       on = false;
     };
   }, [entity]);
+  useEffect(() => {
+    let on = true;
+    if (api.kind === 'records' && entity) api.meta(entity).then((m) => on && setMeta(m));
+    return () => {
+      on = false;
+    };
+  // a refused meta is not kept: the page's Retry (ctx.tick) asks again; a kept one costs no request (rev6 #223)
+  }, [entity, ctx.tick]);
   // bindings read in the page's scope; a list of options for a multi-select field is sent as it is (G-PCA-14)
   const fixed = (): Record<string, string | string[]> => formValues(p.values, ctx.scope);
   // The template's columns: the entity's fields named by the block, less those the block fixes for every row.
