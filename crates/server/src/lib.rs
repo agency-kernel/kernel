@@ -9,6 +9,7 @@ pub mod bulk;
 pub mod chat;
 pub mod config_messages;
 pub mod contact_codes;
+pub mod devices;
 pub mod diagnostics;
 pub mod edge;
 pub mod failed_messages;
@@ -326,6 +327,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(diagnostics::routes())
         .merge(failed_messages::routes())
         .merge(prefs::routes())
+        .merge(devices::routes())
         .merge(config_messages::routes())
         .merge(matching::routes())
         .merge(platform::routes(state.clone()))

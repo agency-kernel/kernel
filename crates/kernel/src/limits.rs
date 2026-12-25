@@ -42,6 +42,10 @@ pub(crate) const LABEL_MAX_LENGTH: ConfigKey = ConfigKey("screens.label_max_leng
 pub(crate) const OVERLAY_MAX_NODES: ConfigKey = ConfigKey("screens.overlay_max_nodes");
 /// A person's own preferences (k-user-prefs): most bytes of one person's kept keys and values together.
 pub(crate) const PREFS_MAX_BYTES: ConfigKey = ConfigKey("prefs.max_bytes");
+/// Most push devices one person holds (ADR 045); one more removes the device seen least recently.
+pub(crate) const PUSH_MAX_DEVICES: ConfigKey = ConfigKey("messaging.push_max_devices");
+/// The longest push token kept (ADR 045).
+pub(crate) const PUSH_TOKEN_MAX: ConfigKey = ConfigKey("messaging.push_token_max_bytes");
 /// The longest value of one tenant secret (ADR 034).
 pub(crate) const SECRET_MAX_BYTES: ConfigKey = ConfigKey("secrets.value_max_bytes");
 
@@ -73,6 +77,10 @@ pub(crate) struct Limits {
     pub secret_bytes: usize,
     /// Most bytes of one person's preferences.
     pub prefs_bytes: usize,
+    /// Most push devices of one person (ADR 045).
+    pub push_devices: i64,
+    /// The longest push token, in bytes.
+    pub push_token: usize,
 }
 
 impl Limits {
@@ -142,6 +150,8 @@ impl Limits {
             },
             secret_bytes: get(SECRET_MAX_BYTES) as usize,
             prefs_bytes: get(PREFS_MAX_BYTES) as usize,
+            push_devices: i64::from(get(PUSH_MAX_DEVICES)),
+            push_token: get(PUSH_TOKEN_MAX) as usize,
         }
     }
 

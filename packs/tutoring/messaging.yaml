@@ -3,7 +3,7 @@
 # placeholder of its texts (GM6); variants are chosen by the closed `applies_when` (targets.yaml: the most specific
 # matching variant wins), never by one key per target (H10).
 format: messaging/1
-channels: [in_app, sms, email]
+channels: [in_app, sms, email, push]
 purposes: [session_updates, billing, emergency]
 # A reached Party's language (x-locale-per-person): the `locale` of the individual whose `actor_id` is that Party.
 recipient_locale: { entity: individual, party: actor_id, field: locale }

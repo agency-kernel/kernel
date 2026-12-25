@@ -43,7 +43,7 @@ pub(super) fn telling(recipients: &str) -> &'static Manifest {
 }
 
 /// The same on a channel, with more lines of the step.
-fn telling_on(recipients: &str, channel: &str, more: &str) -> &'static Manifest {
+pub(super) fn telling_on(recipients: &str, channel: &str, more: &str) -> &'static Manifest {
     let auto = format!(
         "automations:\n  - id: told\n    version: 1\n    label: automation.report_nudge\n    run_as: reminders\n    \
          trigger: {{ record_created: {{ entity: occurrence }} }}\n    actions:\n      - notify:\n          id: tell\n          \

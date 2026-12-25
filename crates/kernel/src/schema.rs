@@ -286,6 +286,13 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::PREFS
     );
     types.push(crate::access::PREFS);
+    // The signed-in person's own push devices (`crate::push_devices`, ADR 045); `owner` is the caller.
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n  owner: User,\n}};",
+        crate::access::DEVICES
+    );
+    types.push(crate::access::DEVICES);
     let actions: Vec<String> = crate::access::ACTIONS
         .iter()
         .map(|a| format!("\"{a}\""))

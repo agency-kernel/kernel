@@ -397,6 +397,8 @@ CREATE TABLE IF NOT EXISTS contact_points (
   purposes jsonb NOT NULL DEFAULT '[]',
   preferred boolean NOT NULL DEFAULT false,
   opted_out boolean NOT NULL DEFAULT false,
+  platform text,
+  seen_at timestamptz,
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS contact_points_party ON contact_points (tenant_id, party_id, channel);

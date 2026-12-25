@@ -58,6 +58,11 @@ impl Kernel {
         channel: &str,
         purpose: &str,
     ) -> Result<Own, KernelError> {
+        // A push device serves its person only while they hold a live membership of the tenant (ADR 045): a role
+        // can end at a set time, with no command to delete the device then.
+        if channel == crate::push_devices::PUSH && !self.live_member(tx, tenant, party).await? {
+            return Ok(Own::Nothing);
+        }
         let t = self.internal(CONTACT_POINTS)?;
         let q = ListQuery::default()
             .filter("party_id", Op::Eq, Value::Uuid(party))
@@ -101,6 +106,25 @@ impl Kernel {
             Some((_, v)) => Own::Usable(v),
             None => Own::Nothing,
         })
+    }
+
+    /// Whether `party` holds a live membership of the tenant now.
+    async fn live_member(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        party: Uuid,
+    ) -> Result<bool, KernelError> {
+        if self.catalog.table(crate::MEMBERSHIPS).is_none() {
+            return Ok(false);
+        }
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Uuid(party));
+        b.bind(Param::Time(self.clock.now(tenant)));
+        Ok(!tx
+            .query(&b.finish(LIVE_MEMBER.to_string()))
+            .await?
+            .is_empty())
     }
 
     async fn guardians(
@@ -256,6 +280,13 @@ pub(super) fn no_contact(req: &Request) -> Reason {
 }
 
 /// For the lint test: the statement text as the kernel sends it.
+/// A live membership of the party `$2` at `$3`.
+pub(crate) const LIVE_MEMBER: &str = concat!(
+    "SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = $2 AND ",
+    crate::principal::live!("m", "$3"),
+    " LIMIT 1"
+);
+
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![GUARDIANS]
+    vec![GUARDIANS, LIVE_MEMBER]
 }

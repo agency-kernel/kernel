@@ -132,6 +132,8 @@ keys:
   messaging.app_url: { group: messaging, order: 47, risk: high, help: registry.help.messaging.app_url, level: platform }
   messaging.test_recipients: { group: messaging, order: 50, risk: high, help: registry.help.messaging.test_recipients, level: advanced, words: registry.words.messaging.test_recipients }
   messaging.inbox_channels: { group: messaging, order: 60, risk: medium, help: registry.help.messaging.inbox_channels, level: advanced }
+  messaging.push_max_devices: { group: messaging, order: 72, risk: low, help: registry.help.messaging.push_max_devices, level: platform }
+  messaging.push_token_max_bytes: { group: messaging, order: 74, risk: low, help: registry.help.messaging.push_token_max_bytes, level: platform }
   messaging.inbox_max: { group: messaging, order: 70, risk: low, help: registry.help.messaging.inbox_max, level: platform }
   messaging.inbox_scan_max: { group: messaging, order: 80, risk: low, help: registry.help.messaging.inbox_scan_max, level: platform }
   messaging.inbox_keep_days: { group: messaging, order: 82, risk: medium, help: registry.help.messaging.inbox_keep_days, level: advanced }

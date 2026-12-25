@@ -1163,6 +1163,9 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     default: Some("false"),
                     ..col("opted_out", Bool, false)
                 },
+                // A push device's platform and when it last registered (ADR 045); none on other channels.
+                col("platform", Text, true),
+                col("seen_at", Timestamptz, true),
             ],
             vec!["tenant_id", "id"],
             vec![Index {

@@ -56,6 +56,7 @@ pub mod platform;
 mod policies;
 mod popups;
 mod principal;
+mod push_devices;
 mod query;
 mod reach;
 mod readers;
