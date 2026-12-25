@@ -349,6 +349,9 @@ inbox.more: Les messages plus anciens ne sont pas affichés ici.
 inbox.message: Un message
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Fermer
+shell.popup.close: Fermer
+shell.popup.snooze: Me le rappeler plus tard
+shell.popup.failed: Cela n'a pas fonctionné. Réessayez.
 shell.scheme.dark: Mode sombre
 shell.sign_out: Se déconnecter
 shell.user_menu: Compte

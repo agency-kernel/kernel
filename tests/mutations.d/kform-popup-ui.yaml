@@ -1,0 +1,102 @@
+# Mutation checks of the popups a renderer draws (lane K-FORM, ADR 036; format and rules:
+# tests/mutations.d/README.md). The declaration and the server: kform-popups.yaml.
+format: mutations/1
+mutations:
+  - id: kform-popup-ui-unsaved
+    rule: ADR-036-10
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: "      await d.free();\n      if (!current()) continue;\n      const a"
+    replace: "      const a"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP OVER UNSAVED INPUT"
+
+  - id: kform-popup-ui-blocking-stays
+    rule: ADR-036-7
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: "(old.p.blocking ? leadsTo(old.p, r) : old.at.startsWith('page:'))"
+    replace: "true"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP BLOCKING STAYS"
+
+  - id: kform-popup-ui-refused-stays
+    rule: ADR-036-7
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: "      if (!ok) return emit();"
+    replace: "      // mutated"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP REFUSED ANSWER STAYS"
+
+  - id: kform-popup-ui-own-page
+    rule: ADR-036-7
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: " || (p.blocking && leadsTo(p, route))"
+    replace: " || false"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP COVERS ITS OWN PAGE"
+
+  - id: kform-popup-ui-page-left
+    rule: ADR-036-2
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: " : old.at.startsWith('page:'))"
+    replace: " : false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP OF THE PAGE LEFT"
+
+  - id: kform-popup-ui-loop
+    rule: ADR-036-5
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: "asked++ < IN_A_ROW"
+    replace: "asked++ < 1000"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUPS IN A ROW"
+
+  - id: kform-popup-ui-banner-back
+    rule: ADR-036-6
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: "list: b.list.filter((x) => x.id !== p.id)"
+    replace: "list: b.list"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP BANNER BACK"
+
+  - id: kform-popup-ui-buttons
+    rule: ADR-036-7
+    file: spikes/s4-ui/web/src/blocks/popup/logic.ts
+    search: "  if (p.blocking) return out;\n"
+    replace: "      // mutated"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP BLOCKING BUTTONS"
+
+  - id: kform-popup-ui-meanwhile
+    rule: ADR-036-10
+    file: spikes/s4-ui/runtime/src/popups.ts
+    search: "      emit();\n      await d.free();\n"
+    replace: "      emit();\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP OVER INPUT STARTED MEANWHILE"
+
+  - id: kform-popup-ui-preview
+    rule: ADR-036-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      if (!opts.dryRun) written.forEach("
+    replace: "      written.forEach("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUP AFTER A PREVIEW"
+
+  - id: kform-popup-ui-off
+    rule: ADR-036-2
+    file: spikes/s4-ui/runtime/src/popups-hook.ts
+    search: "ctx.doc.nav.popups === true && ctx.api"
+    replace: "ctx.doc.nav.popups !== null && ctx.api"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/popups.test.ts
+    fails_with: "POPUPS OFF ASK"

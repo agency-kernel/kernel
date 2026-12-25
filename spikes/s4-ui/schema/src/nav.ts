@@ -98,6 +98,8 @@ export const Navigation = z
     // the inbox bell in the shell header (unread count, opens the inbox page); absent: none. Drawn by a client whose
     // manifest lists inbox@1 (it reads the inbox read model as the block does).
     bell: Bell.optional(),
+    // ADR 036: this app shows the popups the server answers for the person signed in; absent: it never asks
+    popups: z.boolean().optional(),
   })
   .strict();
 export type Navigation = z.infer<typeof Navigation>;
