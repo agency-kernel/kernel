@@ -6,6 +6,7 @@
 //! request) and applies the platform's edge limits, before the handler. A handler takes the [`Operator`] the guard
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
 mod audit;
+mod connections;
 mod requests;
 mod support;
 mod tenants;
@@ -78,6 +79,7 @@ pub fn routes(state: Shared) -> Router<Shared> {
             post(requests::end),
         )
         .route("/v1/platform/audit", get(audit::of_platform))
+        .route("/v1/platform/connections", get(connections::list))
         .route(
             "/v1/platform/values",
             get(values::list).patch(values::change),

@@ -891,6 +891,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "deadpool-postgres",
+ "futures-util",
  "kernel-api",
  "manifest",
  "regex",

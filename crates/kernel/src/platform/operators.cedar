@@ -69,3 +69,12 @@ when {
   principal.role == OperatorRole::"platform_admin" ||
   principal.role == OperatorRole::"support"
 };
+
+// Which provider works for which tenant: a state and a coded reason, no setting and no secret.
+@id("health-view")
+permit (principal, action == Action::"view", resource is Health)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support" ||
+  principal.role == OperatorRole::"read_only"
+};
