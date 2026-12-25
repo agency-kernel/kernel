@@ -793,3 +793,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 16:27 | `approved/ksrc/lookup-client/7653a78ccc3f` | 1 | landed | in a batch of 9; main is now cbb58b219e14; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
 | 2026-12-25 16:31 | `approved/ksrc/reason-detail/147a6e4d236a` | 1 | conflict | ksrc/reason-detail does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
 | 2026-12-25 16:32 | `approved/krpt/programme-limit-setting/16d79ddf4069` | 1 | conflict | krpt/programme-limit-setting does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
+| 2026-12-25 16:33 | `approved/kmsg/sender-and-channel/45487faedd11` | 1 | conflict | kmsg/sender-and-channel does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
