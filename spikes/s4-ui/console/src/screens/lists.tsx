@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Got } from './api';
 import { screenStrings, type ST } from './i18n';
-import { LISTS, loadLists, loadValues, VALUES, type OptionList, type OptionValue, type Page } from './lists-api';
+import { LISTS, loadLists, loadValues, patchValue, valueCommand, VALUES, type OptionList, type OptionValue, type Page } from './lists-api';
 import { SupportDetails } from './support';
 import './screens.css';
 
@@ -9,17 +9,23 @@ import './screens.css';
 const OTHER = 'fr';
 const named = (r: { label: string; labels?: Record<string, string> | null }, locale: string) => (locale === 'en' ? r.label : r.labels?.[locale] || r.label);
 
-/** What `load` answers for `deps`; an answer that comes back after the page moved on (another agency, list) is dropped. */
-function useLoaded<D>(load: () => Promise<Got<D>>, deps: unknown[]): Got<D> {
+/**
+ * What `load` answers for `deps`; an answer that comes back after the page moved on (another agency, list) is dropped.
+ * A new `again` reads once more and keeps what is shown until the answer comes (no "loading", the inputs stay).
+ */
+function useLoaded<D>(load: () => Promise<Got<D>>, deps: unknown[], again = 0): Got<D> {
   const [got, setGot] = useState<Got<D>>({ state: 'loading' });
+  const key = JSON.stringify(deps);
+  const last = useRef(key);
   useEffect(() => {
     let on = true;
-    setGot({ state: 'loading' });
+    if (last.current !== key) setGot({ state: 'loading' });
+    last.current = key;
     void load().then((x) => on && setGot(x));
     return () => {
       on = false;
     };
-  }, deps);
+  }, [key, again]);
   return got;
 }
 
@@ -32,8 +38,9 @@ const Failed = ({ message, read, t }: { message: string; read: string; t: ST }) 
 
 /**
  * The agency's Shared lists (bo-option-lists, owner's board F4, tab of Forms): the lists of choices its questions
- * offer, each value in order with its wording in English and French, the archived ones marked. Answers keep the
- * value's code, never its wording. These are records: a change will be saved at once, never through the draft.
+ * offer, each value in order with its wording in English and French, the archived ones marked. A value is renamed in
+ * each language, archived and brought back. Answers keep the value's code, never its wording. These are records: a
+ * change is saved at once, never through the draft. Only a manager may change them; everyone else reads them.
  */
 export function SharedListsPage({ token, tenant, locale }: { token: string; tenant: string; locale: string }) {
   const t = useMemo(() => screenStrings(locale), [locale]);
@@ -48,6 +55,11 @@ export function SharedListsPage({ token, tenant, locale }: { token: string; tena
       <header className="screens-head">
         <p className="muted">{t('lists.lead')}</p>
       </header>
+      {!lists.data.can?.create && (
+        <p className="card note" data-testid="lists-read-only">
+          {t('lists.read_only')}
+        </p>
+      )}
       <div className="screens-body">
         <nav className="card screen-list" aria-label={t('lists.yours')}>
           {items.length === 0 && <p className="muted">{t('lists.none')}</p>}
@@ -67,7 +79,35 @@ export function SharedListsPage({ token, tenant, locale }: { token: string; tena
 }
 
 function Values({ list, token, tenant, locale, t }: { list: OptionList; token: string; tenant: string; locale: string; t: ST }) {
-  const vals: Got<Page<OptionValue>> = useLoaded(() => loadValues(token, tenant, list.id), [token, tenant, list.id]);
+  const [again, setAgain] = useState(0);
+  const vals: Got<Page<OptionValue>> = useLoaded(() => loadValues(token, tenant, list.id), [token, tenant, list.id], again);
+  const [error, setError] = useState('');
+  // a refused change puts the rows back as the server holds them (`gen` renews what the inputs hold)
+  const [gen, setGen] = useState(0);
+  // Writes go one after the other, each at the version the one before it left (`latest`), then the list is read
+  // again once none waits: a change made while another is being saved is never sent at an old version.
+  const latest = useRef(new Map<string, OptionValue>());
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const waiting = useRef(0);
+  useEffect(() => {
+    if (vals.state === 'ok' && waiting.current === 0) latest.current = new Map(vals.data.items.map((v) => [v.id, v]));
+  }, [vals]);
+  const write = (id: string, send: (v: OptionValue) => Promise<Got<OptionValue>>) => {
+    // a new round of writes clears the last message; a later success in the same round keeps it
+    if (waiting.current === 0) setError('');
+    waiting.current += 1;
+    queue.current = queue.current.then(async () => {
+      const v = latest.current.get(id);
+      const r = v ? await send(v) : undefined;
+      if (r?.state === 'ok' && v) latest.current.set(id, { ...v, ...r.data });
+      if (r?.state === 'error') {
+        setError(t(r.message === 'record.stale' ? 'lists.stale' : 'lists.refused', { code: r.message }));
+        setGen((g) => g + 1);
+      }
+      waiting.current -= 1;
+      if (waiting.current === 0) setAgain((n) => n + 1);
+    });
+  };
   if (vals.state === 'loading' || vals.state === 'not-connected') return <p className="muted">{t('screens.loading')}</p>;
   if (vals.state === 'error') return <Failed message={vals.message} read={VALUES} t={t} />;
   const rows = vals.data.items;
@@ -96,11 +136,13 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
               </tr>
             )}
             {rows.map((v) => (
-              <tr key={v.id} className={v.status === 'archived' ? 'off' : undefined} data-value={v.code}>
-                <td>{v.label}</td>
-                <td lang={OTHER}>{v.labels?.[OTHER] ?? ''}</td>
-                <td>{v.status === 'archived' && <span className="chip">{t('lists.archived')}</span>}</td>
-              </tr>
+              <ValueRow
+                key={`${v.id}.${gen}`}
+                v={v}
+                t={t}
+                rename={(change) => write(v.id, (cur) => patchValue(token, tenant, cur, change))}
+                command={(c) => write(v.id, (cur) => valueCommand(token, tenant, cur, c))}
+              />
             ))}
           </tbody>
         </table>
@@ -110,8 +152,82 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
           {t(archived.length === 1 ? 'lists.archived_note_one' : 'lists.archived_note', { names: archived.map((v) => `“${v.label}”`).join(', ') })}
         </p>
       )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       <p className="muted small">{t('lists.keeps_code')}</p>
       <SupportDetails names={[list.code, ...rows.map((v) => v.code)]} />
     </section>
+  );
+}
+
+function ValueRow({ v, t, rename, command }: {
+  v: OptionValue;
+  t: ST;
+  rename: (change: Partial<Pick<OptionValue, 'label' | 'labels'>>) => void;
+  command: (c: 'archive' | 'reactivate') => void;
+}) {
+  const edit = !!v._can?.edit && v.status === 'active';
+  const fr = v.labels?.[OTHER] ?? '';
+  const [en, setEn] = useState(v.label);
+  const [other, setOther] = useState(fr);
+  // `held`: each input's wording as last read or sent. A new read replaces an input only while it still holds that
+  // wording (`was`: React may run the updater after `held` moved on); a commit compares with it, so an undo is sent.
+  const held = useRef({ en: v.label, other: fr });
+  useEffect(() => {
+    const was = held.current.en;
+    setEn((x) => (x === was ? v.label : x));
+    held.current.en = v.label;
+  }, [v.label]);
+  useEffect(() => {
+    const was = held.current.other;
+    setOther((x) => (x === was ? fr : x));
+    held.current.other = fr;
+  }, [fr]);
+  const commitEn = () => {
+    const x = en.trim();
+    if (!x) return setEn(held.current.en);
+    if (x === held.current.en) return;
+    held.current.en = x;
+    rename({ label: x });
+  };
+  const commitOther = () => {
+    const x = other.trim();
+    if (x === held.current.other) return;
+    held.current.other = x;
+    const labels = { ...(v.labels ?? {}) };
+    if (x) labels[OTHER] = x;
+    else delete labels[OTHER];
+    rename({ labels });
+  };
+  return (
+    <tr className={v.status === 'archived' ? 'off' : undefined} data-value={v.code}>
+      <td>
+        <input aria-label={t('lists.english_of', { name: v.label })} value={en} readOnly={!edit} onChange={(e) => setEn(e.target.value)} onBlur={commitEn} />
+      </td>
+      <td>
+        <input aria-label={t('lists.other_of', { name: v.label })} lang={OTHER} value={other} placeholder={v.label} readOnly={!edit} onChange={(e) => setOther(e.target.value)} onBlur={commitOther} />
+      </td>
+      <td>
+        {v.status === 'archived' ? (
+          <>
+            <span className="chip">{t('lists.archived')}</span>
+            {v._can?.reactivate && (
+              <button type="button" className="link" onClick={() => command('reactivate')}>
+                {t('lists.bring_back')}
+              </button>
+            )}
+          </>
+        ) : (
+          v._can?.archive && (
+            <button type="button" className="link" onClick={() => command('archive')}>
+              {t('lists.archive')}
+            </button>
+          )
+        )}
+      </td>
+    </tr>
   );
 }
