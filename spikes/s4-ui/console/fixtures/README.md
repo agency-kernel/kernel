@@ -23,8 +23,10 @@ tenant-settable key: `value` and `source` (the effective value and the level it 
 default), `levels` (each level's OWN value, `null` where that level sets none; `targeted` a list of
 `{ when, value }`, `[]` when none), `min`, `max` (effective bounds), `ceiling` (the platform value capping a ceiling
 key, or `null`), `options` (allowed values, `[]` when open), `org_unit_overrides` (a count), `can_edit`, and the
-presentation from `packs/core/config-registry.ui.yaml`: `group` (`{ id, label, order }`), `order`, `risk`, `help`
-(all `null` for a key the registry does not place). Labels and help follow `?locale=`. A `secret` key carries no
+presentation from `packs/core/config-registry.ui.yaml`: `group` (`{ id, label, order }`), `order`, `risk`, `help`,
+`level` (`simple`, `advanced` or `platform`), `sentence` (one `{value}`), `effect`, `words` (a list) (all `null` for a key
+the registry does not place; `sentence`, `effect` and `words` also for a key without them). The words here are the
+registry's English texts. Labels and help follow `?locale=`. A `secret` key carries no
 value at any level. `version` is the tenant's config version. The groups, orders and risks here are the registry's.
 | `config-theme.json` | `GET /v1/config/theme` | bo-config-drafts (theme in the tenant config) |
 

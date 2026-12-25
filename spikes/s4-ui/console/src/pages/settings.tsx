@@ -38,6 +38,15 @@ export type Explained = {
   confirm?: boolean;
   pairs?: boolean;
   can_edit: boolean;
+  /** the registry's words (ADR 029 item 7, bok-ux-registry-words): `simple` in the agency's plain view, `advanced`
+   *  under Advanced, `platform` the platform console's only; null for a key the registry does not place */
+  level: 'simple' | 'advanced' | 'platform' | null;
+  /** an everyday sentence with exactly one `{value}`, null when the key has none (then its label and help) */
+  sentence: string | null;
+  /** an example of what the value does, under the sentence */
+  effect: string | null;
+  /** other words people search it by */
+  words: string[] | null;
 };
 export type Explain = { version: number; items: Explained[] };
 
@@ -49,6 +58,9 @@ const levelValue = (s: Explained, l: Level): unknown => (l === 'default' ? s.def
 /** What the tenant gets without its own value. */
 export const inheritedValue = (s: Explained): unknown => levelValue(s, inheritedLevel(s));
 const OTHER = { id: 'other', order: Number.MAX_SAFE_INTEGER };
+/** The types whose control shows the value itself: only those can stand where a sentence's value goes. */
+const IN_SENTENCE = ['time_zone', 'int', 'time_of_day', 'text_list', 'date_list', 'text'];
+const holdsValue = (s: Explained) => !s.secret && (s.options.length > 0 || IN_SENTENCE.includes(s.type));
 const byOrder = (a: Explained, b: Explained) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
 
 type Edit = { connected: boolean; refusal?: { message: string; status?: number; code?: string } | null; server?: { state: string; message?: string; status?: number }; draft: Draft; set: (key: string, value: unknown) => void };
@@ -64,14 +76,21 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
   const groupOf = (s: Explained) => s.group?.id ?? OTHER.id;
   const groups = useMemo(() => {
     const m = new Map<string, { label: string; order: number }>();
-    for (const s of d.items) m.set(groupOf(s), s.group ?? { label: t('settings.group.other'), order: OTHER.order });
+    for (const s of d.items) if (s.level !== 'platform') m.set(groupOf(s), s.group ?? { label: t('settings.group.other'), order: OTHER.order });
     return [...m.entries()].sort((a, b) => a[1].order - b[1].order).map(([id, g]) => [id, g.label] as const);
   }, [d, t]);
   const [group, setGroup] = useState(groups[0]?.[0] ?? '');
   const tenantValue = (s: Explained) => (s.key in edit.draft ? edit.draft[s.key] : s.levels.tenant);
-  const match = (s: Explained) =>
-    (!q || `${s.label} ${s.key} ${s.help ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!onlyChanged || isSet(tenantValue(s)));
-  const shown = d.items.filter((s) => match(s) && (q || groupOf(s) === group)).sort(byOrder);
+  const [advanced, setAdvanced] = useState(false);
+  // a key at the platform level is the platform console's: the agency never sees it here
+  const items = d.items.filter((s) => s.level !== 'platform');
+  const said = (s: Explained) => [s.label, s.key, s.help, s.sentence, s.effect, ...(s.words ?? [])].join(' ').toLowerCase();
+  const match = (s: Explained) => (!q || said(s).includes(q.toLowerCase())) && (!onlyChanged || isSet(tenantValue(s)));
+  const inArea = items.filter((s) => match(s) && (q || groupOf(s) === group)).sort(byOrder);
+  // the plain view first; the rest waits under Advanced, closed by default, but a search finds every key
+  const simple = inArea.filter((s) => s.level === 'simple');
+  const rest = inArea.filter((s) => s.level !== 'simple');
+  const shown = q || !simple.length ? inArea : advanced ? [...simple, ...rest] : simple;
   return (
     <div className="settings">
       <div className="toolbar">
@@ -79,7 +98,7 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
           type="search"
           className="search"
           aria-label={t('settings.search')}
-          placeholder={t('settings.search_hint', { n: d.items.length })}
+          placeholder={t('settings.search_hint', { n: items.length })}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -102,7 +121,7 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
           {groups.map(([id, label]) => (
             <button key={id} type="button" aria-current={!q && id === group ? 'true' : undefined} onClick={() => setGroup(id)}>
               <span>{label}</span>
-              <span className="count">{d.items.filter((s) => groupOf(s) === id && match(s)).length}</span>
+              <span className="count">{items.filter((s) => groupOf(s) === id && match(s)).length}</span>
             </button>
           ))}
         </nav>
@@ -111,6 +130,11 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
             <SettingCard key={s.key} s={s} t={t} edit={edit} tenantValue={tenantValue(s)} />
           ))}
           {shown.length === 0 && <p className="card empty">{t('settings.no_match')}</p>}
+          {!q && simple.length > 0 && rest.length > 0 && (
+            <button type="button" className="btn quiet" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+              {t(advanced ? 'settings.advanced_hide' : 'settings.advanced_show', { n: rest.length })}
+            </button>
+          )}
         </section>
       </div>
     </div>
@@ -132,27 +156,32 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
   const current = isDraft ? (own ? tenantValue : inheritedValue(s)) : s.value;
   const capped = !isDraft && own && !same(s.levels.tenant, s.value);
   const active: Level = own ? 'tenant' : from;
-  const chain: Level[] = ['default', ...(['platform', 'pack'] as const).filter((l) => isSet(s.levels[l])), 'tenant'];
+  const steps: Level[] = ['default', ...(['platform', 'pack'] as const).filter((l) => isSet(s.levels[l])), 'tenant'];
   const disabled = !edit.connected || !s.can_edit;
   // A new value: kept in the draft unless it is what is live already (then the key leaves the draft).
   const change = (value: unknown) => {
     if (same(value, s.levels.tenant) || (!isSet(s.levels.tenant) && same(value, inheritedValue(s)))) edit.set(s.key, undefined);
     else edit.set(s.key, value);
   };
-  const reset = () => (isSet(s.levels.tenant) ? edit.set(s.key, null) : edit.set(s.key, undefined));
-  return (
-    <article className={`card setting${isDraft ? ' draft' : ''}`} data-key={s.key}>
-      <div className="about">
-        <h3>
-          {s.label}
-          {isDraft && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
-          {s.risk === 'high' && <span className="tag risk-tag">{t('settings.risk_high')}</span>}
-        </h3>
-        {s.help && <p>{s.help}</p>}
-        <SupportName name={s.key} t={t} />
-        {!s.secret && (
+  // Undo and a reset start the control afresh: a refused number typed in it goes with the change
+  const [round, setRound] = useState(0);
+  const reset = () => (setRound((n) => n + 1), isSet(s.levels.tenant) ? edit.set(s.key, null) : edit.set(s.key, undefined));
+  const undo = () => (setRound((n) => n + 1), edit.set(s.key, undefined));
+  const control = s.secret ? <span className="muted">{t('settings.secret')}</span> : <Control key={round} s={s} t={t} value={current} disabled={disabled} onChange={change} />;
+  const tags = (
+    <>
+      {isDraft && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
+      {s.risk === 'high' && <span className="tag risk-tag">{t('settings.risk_high')}</span>}
+      {/* the change leaves the draft: the value goes back to what is live */}
+      {isDraft && !disabled && <button type="button" className="link" onClick={undo}>{t('settings.undo')}</button>}
+    </>
+  );
+  const range = s.type === 'int' && isSet(s.min) && isSet(s.max) && (
+    <span className="range">{t(isSet(s.ceiling) && s.ceiling === s.max ? 'settings.range_ceiling' : 'settings.range', { min: s.min!, max: s.max! })}</span>
+  );
+  const chain = !s.secret && (
           <ol className="chain" aria-label={t('settings.chain')}>
-            {chain.map((l) => (
+            {steps.map((l) => (
               <li key={l} className={l === active ? 'on' : undefined} aria-current={l === active ? 'true' : undefined}>
                 <b>{t(LEVEL_KEY[l])}</b> {l === 'tenant' && !own ? t('settings.inherits') : show(t, l === 'tenant' ? tenantValue : levelValue(s, l))}
                 {l === 'tenant' && capped && <span className="when">{t('settings.capped', { value: show(t, s.value) })}</span>}
@@ -164,26 +193,58 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
               </li>
             ))}
           </ol>
-        )}
-        {s.org_unit_overrides > 0 && <p className="org">{t('settings.org_overrides', { n: s.org_unit_overrides })}</p>}
+  );
+  const more = (
+    <>
+      {chain}
+      {s.org_unit_overrides > 0 && <p className="org">{t('settings.org_overrides', { n: s.org_unit_overrides })}</p>}
+    </>
+  );
+  const resetting = own && !disabled && (
+    <button type="button" className="link" onClick={reset}>
+      {t(RESET_KEY[from])}
+    </button>
+  );
+  const parts = s.sentence?.split('{value}');
+  if (parts?.length === 2 && holdsValue(s))
+    // the registry's sentence with the control where its value goes, the effect under it, the rest under Details
+    return (
+      <article className={`card setting sentence${isDraft ? ' draft' : ''}`} data-key={s.key}>
+        <p className="said">
+          <span>{parts[0]}</span>
+          {control}
+          <span>{parts[1]}</span>
+          {tags}
+        </p>
+        {capped && <p className="when">{t('settings.capped', { value: show(t, s.value) })}</p>}
+        {s.effect && <p className="effect">{s.effect}</p>}
+        {!s.can_edit && <span className="range">{t('settings.cannot_edit')}</span>}
+        <details className="more">
+          <summary>{t('settings.details')}</summary>
+          {!s.secret && <p>{t('settings.standard', { value: show(t, inheritedValue(s)) })}{range && ' · '}{range}</p>}
+          {s.help && <p>{s.help}</p>}
+          {more}
+          <SupportName name={s.key} t={t} />
+          {resetting}
+        </details>
+      </article>
+    );
+  return (
+    <article className={`card setting${isDraft ? ' draft' : ''}`} data-key={s.key}>
+      <div className="about">
+        <h3>
+          {s.label}
+          {tags}
+        </h3>
+        {s.help && <p>{s.help}</p>}
+        <SupportName name={s.key} t={t} />
+        {more}
       </div>
       <div className="control">
-        {s.secret ? (
-          <span className="muted">{t('settings.secret')}</span>
-        ) : (
-          <Control s={s} t={t} value={current} disabled={disabled} onChange={change} />
-        )}
-        {s.type === 'int' && isSet(s.min) && isSet(s.max) && (
-          <span className="range">
-            {t(isSet(s.ceiling) && s.ceiling === s.max ? 'settings.range_ceiling' : 'settings.range', { min: s.min!, max: s.max! })}
-          </span>
-        )}
+        {control}
+        {range}
         {!s.can_edit && <span className="range">{t('settings.cannot_edit')}</span>}
-        {own && !disabled && (
-          <button type="button" className="link" onClick={reset}>
-            {t(RESET_KEY[from])}
-          </button>
-        )}
+        {resetting}
       </div>
     </article>
   );

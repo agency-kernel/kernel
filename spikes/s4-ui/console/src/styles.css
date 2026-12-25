@@ -231,3 +231,9 @@ td.val { white-space: normal; max-width: 220px; overflow-wrap: anywhere; }
 .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .card-head h2 { margin: 0; }
 tr[aria-current='true'] th { font-weight: 700; }
+/* a setting read as a sentence (bo-ux-settings-sentences): its value in place, what it does under it */
+.card.setting.sentence { display: flex; flex-direction: column; gap: 6px; }
+.setting.sentence .said { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; font-size: 17px; font-weight: 600; }
+.setting.sentence .said input, .setting.sentence .said select { width: auto; max-width: 100%; }
+.setting.sentence .effect { margin: 0; color: var(--muted); }
+.setting.sentence details.more > summary { cursor: pointer; font-weight: 700; color: var(--accent, inherit); min-height: 32px; }
