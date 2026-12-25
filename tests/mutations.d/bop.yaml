@@ -885,8 +885,8 @@ mutations:
   - id: bop-connections-one-database-down-hides-no-other
     rule: ADR-029-2
     file: crates/kernel/src/platform/across.rs
-    search: "            if let Ok((_, place)) = self.router.route(TenantId(t.id)).await {"
-    replace: "            let (_, place) = self.router.route(TenantId(t.id)).await?;\n            {"
+    search: "                Err(e) => Err(e),"
+    replace: "                Err(e) => return Err(e),"
     run: cargo test -p kernel --all-features --lib tests::platform_connections::a_tenant_whose_database_is_down_hides_no_other
     fails_with: "ONE DATABASE DOWN hid every tenant"
     needs: [db]
@@ -909,10 +909,19 @@ mutations:
     fails_with: "A DATABASE THAT IS DOWN was waited for once per tenant"
     needs: [db]
 
+  - id: bop-connections-databases-at-the-same-time
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/across.rs
+    search: "const DATABASES: usize = 8;"
+    replace: "const DATABASES: usize = 1;"
+    run: cargo test -p kernel --all-features --lib tests::platform_connections::a_database_that_never_answers_stalls_no_list
+    fails_with: "ONE SILENT DATABASE AFTER ANOTHER was waited for"
+    needs: [db]
+
   - id: bop-connections-say-who-is-down
     rule: ADR-029-2
     file: crates/server/src/platform/connections.rs
-    search: "\"reachable\": h.connections.is_some(),"
+    search: "\"reachable\": h.connections.is_ok(),"
     replace: "\"reachable\": true,"
     run: cargo test -p server --all-features --test platform an_operator_reads_the_state_of_the_connections
     fails_with: "A DATABASE THAT IS DOWN shown as reachable"
@@ -931,8 +940,8 @@ mutations:
   - id: bop-overview-says-whom-it-could-not-count
     rule: ADR-029-2
     file: crates/kernel/src/platform/overview.rs
-    search: "                None => o.unreachable += 1,"
-    replace: "                None => {}"
+    search: "                Err(_) => o.unreachable += 1,"
+    replace: "                Err(_) => {}"
     run: cargo test -p kernel --all-features --lib tests::platform_overview::a_tenant_whose_database_is_down_is_said_and_hides_no_count
     fails_with: "A TENANT LEFT OUT and nothing says so"
     needs: [db]
@@ -940,8 +949,8 @@ mutations:
   - id: bop-overview-one-database-down-hides-no-count
     rule: ADR-029-2
     file: crates/kernel/src/platform/overview.rs
-    search: "                None => o.unreachable += 1,\n            }"
-    replace: "                None => return Err(crate::KernelError::UnknownTenant.into()),\n            }"
+    search: "                Err(_) => o.unreachable += 1,\n            }"
+    replace: "                Err(_) => return Err(crate::KernelError::UnknownTenant.into()),\n            }"
     run: cargo test -p kernel --all-features --lib tests::platform_overview::a_tenant_whose_database_is_down_is_said_and_hides_no_count
     fails_with: "ONE DATABASE DOWN hid every number"
     needs: [db]

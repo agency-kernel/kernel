@@ -115,7 +115,8 @@ async fn a_tenant_whose_database_is_down_hides_no_other() {
         .await
         .expect("ONE DATABASE DOWN hid every tenant");
     let of = |id: Uuid| l.iter().find(|h| h.tenant.id == id).expect("listed");
-    assert_eq!(of(away).connections, None, "down, and it says so");
+    let why = of(away).connections.as_ref().expect_err("down");
+    assert!(why.contains("no pool"), "WHY IT IS DOWN is not told: {why}");
     assert_eq!(of(a.0).connections.as_ref().unwrap().len(), 1);
     db.drop_db().await;
 }
@@ -130,15 +131,17 @@ async fn a_database_that_never_answers_stalls_no_list() {
     db.add_tenant(a, true).await;
     connect(&db, a, "email", "on", "").await;
     let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    let url = format!("postgres://x@{}/x", silent.local_addr().unwrap());
-    let k = db.kernel_with(
-        Arc::new(FixedClock(0)),
-        [("silent".to_string(), url)].into(),
-    );
+    let url = |key: String| {
+        let at = silent.local_addr().unwrap();
+        (key, format!("postgres://x@{at}/x"))
+    };
+    // Four databases of three tenants each: 4 s at the same time, 16 s in turn.
+    let keys = (1..=4).map(|n| url(format!("silent{n}")));
+    let k = db.kernel_with(Arc::new(FixedClock(0)), keys.collect());
     let by = operator(&db, &k, "read_only").await;
     db.exec(
         "INSERT INTO tenants (id, name, environment, placement, database_key)
-         SELECT gen_random_uuid(), 'silent ' || n, 'test', 'own_database', 'silent' FROM generate_series(1, 8) n",
+         SELECT gen_random_uuid(), 'silent ' || n, 'test', 'own_database', 'silent' || (1 + n % 4) FROM generate_series(1, 12) n",
     )
     .await;
     let (started, wait) = (
@@ -151,10 +154,19 @@ async fn a_database_that_never_answers_stalls_no_list() {
         .expect("the list");
     assert!(
         started.elapsed().as_secs() < 10,
-        "A DATABASE THAT IS DOWN was waited for once per tenant"
+        "ONE SILENT DATABASE AFTER ANOTHER was waited for"
     );
-    let down = l.iter().filter(|h| h.connections.is_none()).count();
-    assert_eq!((l.len(), down), (9, 8));
+    let why: Vec<&String> = l
+        .iter()
+        .filter_map(|h| h.connections.as_ref().err())
+        .collect();
+    let told = |w: &str| why.iter().filter(|y| y.contains(w)).count();
+    assert_eq!((l.len(), why.len()), (13, 12));
+    assert_eq!(
+        (told("in time"), told("before")),
+        (8, 4),
+        "A DATABASE THAT IS DOWN was waited for once per tenant: {why:?}"
+    );
     drop(silent);
     db.drop_db().await;
 }
