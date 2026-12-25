@@ -34,6 +34,9 @@ provides:
     - { method: POST, path: "/v1/series/{id}/extend" }
     - { method: POST, path: "/v1/pairs/{id}/extend" }
     - { method: POST, path: "/v1/pairs/extend" }
+    - { method: GET, path: "/v1/bookings/open" }
+    - { method: POST, path: "/v1/bookings/{id}" }
+    - { method: POST, path: "/v1/bookings/{id}/cancel" }
     - { method: GET, path: "/v1/periods" }
     - { method: POST, path: "/v1/periods" }
     - { method: POST, path: "/v1/reports/{id}/sign" }
@@ -58,6 +61,11 @@ provides:
     - occurrence.provider_removes_people
     - series.extend_max_pairs
     - occurrence.justify_window_minutes
+    - booking.types
+    - booking.audience_roles
+    - booking.single_types
+    - booking.default_places
+    - booking.slots_max
     - calendar.closed_days
     - period.list_max
   reasons:
@@ -99,6 +107,10 @@ provides:
     - occurrence.participant_not_a_member
     - occurrence.participant_role
     - occurrence.not_open
+    - occurrence.report_validated
+    - occurrence.participant_fixed
+    - booking.already_booked
+    - booking.full
     - occurrence.delivery_mode_mismatch
     - occurrence.meeting_type_not_meeting
     - report.already_signed

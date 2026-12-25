@@ -4,6 +4,7 @@
 pub mod api;
 pub mod auth;
 pub mod board;
+mod booking;
 pub mod bulk;
 pub mod diagnostics;
 pub mod edge;
@@ -299,6 +300,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(watch::routes())
         .merge(bulk::routes())
         .merge(pairs::routes())
+        .merge(booking::routes())
         .merge(history::routes())
         .merge(files::routes())
         .merge(inbound::routes())

@@ -45,7 +45,7 @@ const SECTIONS: &str = "report_sections";
 const REPORTS: &str = "reports";
 
 /// Whether the person of this participation was taken off the session.
-fn removed(p: &Record) -> PortResult<bool> {
+pub(crate) fn removed(p: &Record) -> PortResult<bool> {
     Ok(read::text(p, "status")? == REMOVED)
 }
 
@@ -114,7 +114,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             return Err(PortError::refused("occurrence.participant_fixed"));
         }
         self.check_open(ctx, &o).await?;
-        let w = roster_command(&row, &self.roster()?.off, Record::new())?;
+        let w = bound_command(&row, &self.roster()?.off, Record::new())?;
         let done = self.write(ctx, vec![w]).await?;
         done.into_iter().next().ok_or(PortError::NotFound)
     }
@@ -233,7 +233,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         Ok(Some(match row {
             Some(p) => {
                 let role = Record::from([("role".to_string(), Value::Text(role.into()))]);
-                roster_command(&p, &self.roster()?.back, role)?
+                bound_command(&p, &self.roster()?.back, role)?
             }
             None => participation(id, site, read::uuid(o, "provider_id")?, party, role),
         }))
@@ -247,8 +247,12 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
     }
 }
 
-/// A roster command on participation `p`, computed from the version read.
-fn roster_command(p: &Record, command: &crate::Bound, mut fields: Record) -> PortResult<Write> {
+/// A command of the pack bound to this module, on record `p`, computed from the version read.
+pub(crate) fn bound_command(
+    p: &Record,
+    command: &crate::Bound,
+    mut fields: Record,
+) -> PortResult<Write> {
     if !fields.is_empty() {
         let version = read::int(p, manifest::VERSION)?;
         fields.insert(manifest::VERSION.to_string(), Value::Int(version));

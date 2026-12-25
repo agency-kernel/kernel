@@ -208,6 +208,12 @@ routes:
     input:
       - { name: ids, type: list, items: ref, required: true }
       - { name: until_on, type: date, required: true, field: commitment_ends_on }
+  # k-meeting-booking (crates/server/src/booking.rs): the caller's own meeting, or that of the child they act for. The
+  # id is a meeting's; who may book it is the module's answer (audience, site, places), so none of these asks for a
+  # right on the session itself.
+  - { method: GET, path: "/v1/bookings/open", action: view, entity: occurrence, kind: list }
+  - { method: POST, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: write, preview: true }
+  - { method: POST, path: "/v1/bookings/{id}/cancel", action: view, entity: occurrence, kind: write, preview: true }
   - { method: GET, path: "/v1/periods", action: view, entity: period, kind: list }
   - method: POST
     path: "/v1/periods"

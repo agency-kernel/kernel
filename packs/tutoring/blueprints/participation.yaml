@@ -34,6 +34,11 @@ fields:
   # person back; whatever counts, derives or warns reads the active ones only.
   - { name: status, type: text, default: active, label: field.common.status }
   - { name: removed_at, type: timestamp, nullable: true, label: field.participation.removed_at }
+  # Who booked the place when the person, or their guardian, did it themselves (k-meeting-booking).
+  - { name: booked_by, type: uuid, nullable: true, label: field.participation.booked_by }
+  # Of a removed row: the person, or whoever acts for them, gave the place back themselves. Only then may they book it
+  # again; a removal by staff or by the session's provider stands.
+  - { name: given_back, type: bool, default: false, label: field.participation.given_back }
 indexes:
   - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
   # The sessions a person is on: asked on every read of sessions (`access` of occurrence, `participants`) and by the
@@ -59,19 +64,21 @@ commands:
     label: command.participation.take_off
     from: [active]
     to: removed
-    by: [user]
+    by: [user, flow]
     module_only: true
+    fields: [given_back]
     set:
       removed_at: now
   put_back:
     label: command.participation.put_back
     from: [removed]
     to: active
-    by: [user]
+    by: [user, flow]
     module_only: true
-    fields: [role]
+    fields: [role, booked_by]
     set:
       removed_at: "null"
+      given_back: "false"
 # A plain update sets presence and attendance only: who takes part, in which session, and its provider are fixed at
 # create (the provider attribute cannot be rewritten). The edge sets the attendance only; presence is the join
 # derivation's.

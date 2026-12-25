@@ -1094,9 +1094,12 @@ help.text.tutor: "A problem with a session or a learner? Contact the coordinatio
 
 # ---- who is on a session ----
 field.participation.removed_at: "Taken off at"
+field.participation.booked_by: "Booked by"
+field.participation.given_back: "Gave the place back"
 state.participation.active: "On the session"
 state.participation.removed: "Taken off"
 command.participation.take_off: "Take off the session"
 command.participation.put_back: "Put back on the session"
 command.report_section.reopen_for_roster: "Reopen: the participants changed"
 principal.session_roster: "Session roster"
+principal.booking: "Meeting booking"

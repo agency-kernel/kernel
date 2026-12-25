@@ -768,6 +768,8 @@ CREATE TABLE IF NOT EXISTS participations (
   provider_id uuid,
   status text NOT NULL DEFAULT 'active',
   removed_at timestamptz,
+  booked_by uuid,
+  given_back boolean NOT NULL DEFAULT false,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT participations_status_values CHECK (status IN ('active', 'removed')),

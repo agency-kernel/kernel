@@ -107,6 +107,8 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: signed, reason: "the report state that closes the roster (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: validated, reason: "the section state that closes the roster (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/participants.rs, what: in_person, reason: "the delivery mode in which a provider changes their own roster (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/booking.rs, what: memberships, reason: "core contract: who the booker is in the agency (ADR 004: roles and units from memberships)" }
+  - { rule: H1, file: crates/mod-occurrences/src/booking.rs, what: org_units, reason: "core contract: the org tree a meeting and its bookers sit in (ADR 004)" }
   - { rule: H1, file: crates/mod-occurrences/src/reports.rs, what: reports, max: 2, reason: "module binding: report table, and the parse error of a report body (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/summaries.rs, what: event_summaries, reason: "module binding: the event summary table its effect opens (G46, debt H4)" }
   - { rule: H1, file: crates/manifest/src/cel.rs, what: participations, reason: "the CEL variable derived rules and timers read, typed at load: the contract of the derivation runner in mod-occurrences (debt H4, same name as there)" }
