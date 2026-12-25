@@ -1,4 +1,4 @@
-# Mutation checks of the training platform's gate and its pack file (c-training-platform part 1, ADR 044; format and
+# Mutation checks of the training platform's gate and its pack file, and of the queue that enrols (c-training-platform, ADR 044; format and
 # rules: tests/mutations.d/README.md).
 format: mutations/1
 mutations:
@@ -97,4 +97,85 @@ mutations:
     replace: "            let side = if modes.iter().take(1).any(|m| m == mode) {"
     run: cargo test -p server --all-features --test training each_mode_has_its_group
     fails_with: "A PERSON WITH TWO MODES MISSED A GROUP"
+    needs: [db]
+
+  - id: training-left-removed
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "        if !among(&people.people) || among(&people.left) {"
+    replace: "        if !among(&people.people) {"
+    run: cargo test -p server --all-features --test training_sync the_people_of_the_pack
+    fails_with: "A PERSON WHO LEFT STAYED ON THE PLATFORM"
+    needs: [db]
+
+  - id: training-only-the-packs-people
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "            kind = people.people.field,"
+    replace: "            kind = \"kind = p.kind OR p.kind\","
+    run: cargo test -p server --all-features --test training_sync the_people_of_the_pack
+    fails_with: "SOMEONE THE PACK DOES NOT NAME WAS QUEUED"
+    needs: [db]
+
+  - id: training-checked-daily
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "self.looked(t, h, true, next, None).await?;"
+    replace: "self.looked(t, h, true, now, None).await?;"
+    run: cargo test -p server --all-features --test training_sync the_people_of_the_pack
+    fails_with: "ASKED AGAIN AT EVERY ROUND"
+    needs: [db]
+
+  - id: training-off-queues-nobody
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "        if !self.training_flag(tx, tenant, ENROL).await? {\n            return Ok(());"
+    replace: "        if !self.training_flag(tx, tenant, ENROL).await? && false {\n            return Ok(());"
+    run: cargo test -p server --all-features --test training_sync nobody_new_is_enrolled
+    fails_with: "SOMEONE IS QUEUED WHILE OFF"
+    needs: [db]
+
+  - id: training-off-asks-nothing
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "        if !self.training_flag(tx, tenant, ENROL).await? {\n            return Ok(Turn::Leave(None));"
+    replace: "        if !self.training_flag(tx, tenant, ENROL).await? && false {\n            return Ok(Turn::Leave(None));"
+    run: cargo test -p server --all-features --test training_sync nobody_new_is_enrolled
+    fails_with: "THE PLATFORM WAS ASKED WHILE OFF"
+    needs: [db]
+
+  - id: training-settled-left-alone
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "                format!(\"AND p.{} IS NULL\", people.settled)"
+    replace: "                format!(\"AND p.{0} IS NOT DISTINCT FROM p.{0}\", people.settled)"
+    run: cargo test -p server --all-features --test training_sync people_taken_on_already
+    fails_with: "A PERSON VALIDATED LONG AGO WAS QUEUED"
+    needs: [db]
+
+  - id: training-no-group-leaves
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "            Err(PortError::Refused(r)) if r.code == NO_GROUP => {\n                if h.enrolled {"
+    replace: "            Err(PortError::Refused(r)) if r.code == NO_GROUP => {\n                if !h.enrolled {"
+    run: cargo test -p server --all-features --test training_sync a_mode_without_a_group
+    fails_with: "A PERSON WITH NO GROUP LEFT STAYED ENROLLED"
+    needs: [db]
+
+  - id: training-why-not-enrolled
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "self.looked(t, h, h.enrolled, next, why.as_ref()).await?;"
+    replace: "self.looked(t, h, h.enrolled, next, None).await?;"
+    run: cargo test -p server --all-features --test training_sync a_mode_without_a_group
+    fails_with: "NOBODY CAN SEE WHY A PERSON IS NOT ENROLLED"
+    needs: [db]
+
+  - id: training-noted-before-the-call
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "UPDATE training_people SET enrolled = true WHERE"
+    replace: "UPDATE training_people SET enrolled = enrolled WHERE"
+    run: cargo test -p server --all-features --test training_sync a_lost_answer
+    fails_with: "A REMOVAL WAS LOST AFTER A LOST ANSWER"
     needs: [db]

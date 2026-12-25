@@ -46,6 +46,8 @@ pub(crate) struct ConfigSource {
     pub(crate) ai_features: Vec<manifest::AiFeature>,
     /// What the pack lets leave for a CRM (`crm.yaml`, ADR 041).
     pub(crate) crm: manifest::CrmPeople,
+    /// Who the pack lets leave for a training platform (`training.yaml`, ADR 044).
+    pub(crate) training: manifest::TrainingPeople,
 }
 
 /// Admin roles may publish policies and set tenant config.

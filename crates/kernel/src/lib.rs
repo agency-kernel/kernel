@@ -73,6 +73,7 @@ mod sources_fill;
 mod targets;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
+pub mod training;
 mod tree;
 pub mod ui_overlays;
 mod user_prefs;

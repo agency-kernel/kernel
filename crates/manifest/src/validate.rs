@@ -125,6 +125,7 @@ pub const KERNEL_TABLES: &[&str] = &[
     "ai_calls",
     "crm_people",
     "crm_runs",
+    "training_people",
 ];
 
 pub(crate) fn ident(s: &str) -> bool {

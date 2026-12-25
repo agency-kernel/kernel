@@ -136,6 +136,7 @@ impl Kernel {
                 .collect(),
             ai_features: m.ai_features.clone(),
             crm: m.crm.clone(),
+            training: m.training.clone(),
         });
         // As a limit that is no number: a pack the kernel cannot run stops the host.
         self.check_popups(m)

@@ -1565,6 +1565,48 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // c-training-platform (ADR 044, `crate::training`): one row per person enrolled, or to enrol, on the tenant's
+        // training platform. `id` is the person's key there. Nothing of the person.
+        internal(
+            "training_people",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("person_id", Uuid, false),
+                Column {
+                    default: Some("'pending'"),
+                    ..col("state", Text, false)
+                },
+                Column {
+                    default: Some("0"),
+                    ..col("attempts", Int8, false)
+                },
+                col("next_at", Timestamptz, false),
+                col("lease_owner", Uuid, true),
+                col("lease_until", Timestamptz, true),
+                col("reason", Jsonb, true),
+                Column {
+                    default: Some("false"),
+                    ..col("enrolled", Bool, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "training_people_once",
+                    columns: vec!["tenant_id", "person_id"],
+                    unique: true,
+                    partial: None,
+                },
+                Index {
+                    name: "training_people_due",
+                    columns: vec!["tenant_id", "state", "next_at"],
+                    unique: false,
+                    partial: None,
+                },
+            ],
+        ),
     ]
 }
 
