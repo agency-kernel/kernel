@@ -429,6 +429,7 @@ reason.config.target_not_allowed: "Setting {key} may not vary by {dimension}"
 # Rich filters and saved views (docs/filters.md).
 config.records.filter_max_depth: "Most nested AND / OR groups in one list filter"
 config.records.filter_max_terms: "Most conditions in one list filter"
+config.records.filter_max_back: "Most periods a filter goes back"
 config.records.filter_max_values: "Most values one filter condition lists"
 config.records.filter_max_value_length: "Longest text value in a filter condition"
 config.screens.label_max_length: "Longest text a tenant gives a screen label"

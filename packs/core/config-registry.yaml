@@ -981,6 +981,17 @@ keys:
     min: 1
     max: 1000
     label: config.records.filter_max_values
+  # How far back a relative filter term goes (`back`), in periods of its span: a dashboard compares this month with
+  # the months before (f-stats-period).
+  - key: records.filter_max_back
+    owner: kernel
+    type: int
+    default: 12
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 60
+    label: config.records.filter_max_back
   - key: views.name_max_length
     owner: kernel
     type: int

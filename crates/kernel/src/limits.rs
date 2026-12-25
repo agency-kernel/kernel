@@ -20,6 +20,8 @@ pub(crate) const FILTER_MAX_DEPTH: ConfigKey = ConfigKey("records.filter_max_dep
 pub(crate) const FILTER_MAX_TERMS: ConfigKey = ConfigKey("records.filter_max_terms");
 pub(crate) const FILTER_MAX_VALUES: ConfigKey = ConfigKey("records.filter_max_values");
 pub(crate) const FILTER_MAX_VALUE_LENGTH: ConfigKey = ConfigKey("records.filter_max_value_length");
+/// Most periods a relative filter term moves back (`back`: last month, the year before).
+pub(crate) const FILTER_MAX_BACK: ConfigKey = ConfigKey("records.filter_max_back");
 /// Saved views: longest name, most views read for one list.
 pub(crate) const VIEW_NAME_MAX: ConfigKey = ConfigKey("views.name_max_length");
 pub(crate) const VIEWS_READ_MAX: ConfigKey = ConfigKey("views.read_max");
@@ -115,6 +117,7 @@ impl Limits {
                 terms: get(FILTER_MAX_TERMS),
                 values: get(FILTER_MAX_VALUES),
                 value_len: get(FILTER_MAX_VALUE_LENGTH),
+                back: get(FILTER_MAX_BACK),
             },
             view_name: get(VIEW_NAME_MAX),
             views_read: get(VIEWS_READ_MAX),

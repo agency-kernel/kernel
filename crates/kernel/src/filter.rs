@@ -62,17 +62,70 @@ pub enum Period {
     Today,
     ThisWeek,
     ThisMonth,
+    /// The calendar year (f-stats-period).
+    ThisYear,
+    /// The three calendar months ending with this one: a rolling span, not a quarter (f-stats-period).
+    Last3Months,
     /// The `n` days ending today (today included).
     LastDays(u32),
     /// The `n` days starting today (today included).
     NextDays(u32),
+    /// A calendar span `back` periods earlier (`back` from 1 to `records.filter_max_back`): last week, the month before, the previous
+    /// three months. What a dashboard compares the current period with (f-stats-period).
+    Earlier(CalendarSpan, u8),
     /// A span of the agency's own calendar, by its place in [`manifest::CALENDAR_SPANS`].
     Calendar(usize),
 }
 
+/// The calendar spans a `relative` term may move back by whole periods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarSpan {
+    Day,
+    Week,
+    Month,
+    ThreeMonths,
+    Year,
+}
+
 /// Relative span names, the `span` of a `relative` term (served by the meta endpoint, with those of the agency's
 /// calendar: `Kernel::filter_spans`).
-pub const SPANS: [&str; 5] = ["today", "this_week", "this_month", "last_days", "next_days"];
+pub const SPANS: [&str; 7] = [
+    "today",
+    "this_week",
+    "this_month",
+    "last_3_months",
+    "this_year",
+    "last_days",
+    "next_days",
+];
+
+impl CalendarSpan {
+    fn of(p: Period) -> Option<Self> {
+        Some(match p {
+            Period::Today => Self::Day,
+            Period::ThisWeek => Self::Week,
+            Period::ThisMonth => Self::Month,
+            Period::Last3Months => Self::ThreeMonths,
+            Period::ThisYear => Self::Year,
+            Period::LastDays(_)
+            | Period::NextDays(_)
+            | Period::Earlier(..)
+            | Period::Calendar(_) => {
+                return None;
+            }
+        })
+    }
+
+    fn current(self) -> Period {
+        match self {
+            Self::Day => Period::Today,
+            Self::Week => Period::ThisWeek,
+            Self::Month => Period::ThisMonth,
+            Self::ThreeMonths => Period::Last3Months,
+            Self::Year => Period::ThisYear,
+        }
+    }
+}
 
 impl TermOp {
     pub fn name(&self) -> &'static str {
@@ -136,7 +189,7 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
         "in" | "not_in" | "contains_any" => &["values"],
         "range" => &["from", "to"],
         "is_empty" | "is_not_empty" => &[],
-        "relative" => &["span", "n"],
+        "relative" => &["span", "n", "back"],
         _ => {
             return Err(KernelError::Invalid(
                 Reason::new("filter.bad_operator")
@@ -189,6 +242,8 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
                 Some("today") => Period::Today,
                 Some("this_week") => Period::ThisWeek,
                 Some("this_month") => Period::ThisMonth,
+                Some("last_3_months") => Period::Last3Months,
+                Some("this_year") => Period::ThisYear,
                 Some("last_days") => Period::LastDays(days()?),
                 Some("next_days") => Period::NextDays(days()?),
                 Some(s) if let Some(i) = CALENDAR_SPANS.iter().position(|x| *x == s) => {
@@ -199,6 +254,22 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
             if n.is_some() && !matches!(p, Period::LastDays(_) | Period::NextDays(_)) {
                 return Err(malformed(at));
             }
+            // `back`: the same calendar span that many periods earlier; a day count moves with its own `n`.
+            let p = match o.get("back") {
+                None => p,
+                Some(b) => {
+                    let back = b
+                        .as_u64()
+                        .and_then(|b| u8::try_from(b).ok())
+                        .ok_or_else(|| bad_value(&field))?;
+                    let cal = CalendarSpan::of(p).ok_or_else(|| malformed(at))?;
+                    if back == 0 {
+                        p
+                    } else {
+                        Period::Earlier(cal, back)
+                    }
+                }
+            };
             TermOp::Relative(p)
         }
     };
@@ -256,17 +327,27 @@ pub fn to_json(f: &Filter) -> J {
                 }
                 TermOp::IsEmpty | TermOp::IsNotEmpty => {}
                 TermOp::Relative(p) => {
-                    let (name, n) = match p {
+                    let (span, back) = match p {
+                        Period::Earlier(c, b) => (c.current(), Some(*b)),
+                        p => (*p, None),
+                    };
+                    let (name, n) = match span {
                         Period::Today => ("today", None),
                         Period::ThisWeek => ("this_week", None),
                         Period::ThisMonth => ("this_month", None),
-                        Period::LastDays(n) => ("last_days", Some(*n)),
-                        Period::NextDays(n) => ("next_days", Some(*n)),
-                        Period::Calendar(i) => (CALENDAR_SPANS[*i], None),
+                        Period::Last3Months => ("last_3_months", None),
+                        Period::ThisYear => ("this_year", None),
+                        Period::LastDays(n) => ("last_days", Some(n)),
+                        Period::NextDays(n) => ("next_days", Some(n)),
+                        Period::Earlier(..) => unreachable!("an earlier span names a current one"),
+                        Period::Calendar(i) => (CALENDAR_SPANS[i], None),
                     };
                     o["span"] = name.into();
                     if let Some(n) = n {
                         o["n"] = n.into();
+                    }
+                    if let Some(b) = back {
+                        o["back"] = b.into();
                     }
                 }
             }
@@ -275,7 +356,7 @@ pub fn to_json(f: &Filter) -> J {
     }
 }
 
-/// Declared limits of one filter (H11): `records.filter_max_depth`, `_terms`, `_values`.
+/// Declared limits of one filter (H11): `records.filter_max_depth`, `_terms`, `_values`, `_value_length`, `_back`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FilterLimits {
     pub depth: u32,
@@ -283,6 +364,8 @@ pub(crate) struct FilterLimits {
     pub values: u32,
     /// Longest text value (characters) of one term.
     pub value_len: u32,
+    /// Most periods a `relative` term moves back (`back`, f-stats-period).
+    pub back: u32,
 }
 
 /// What a term reads.
@@ -568,6 +651,11 @@ pub(crate) fn typed_value(ty: SqlType, j: &J) -> Option<Value> {
 fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelError> {
     let field = x.field.as_str();
     let refused = |code: &str| KernelError::Invalid(Reason::new(code).with("field", field));
+    if let TermOp::Relative(Period::Earlier(_, back)) = x.op
+        && u32::from(back) > lim.back
+    {
+        return Err(refused("filter.bad_value"));
+    }
     if !operators(t, field).contains(&x.op.name()) {
         return Err(match &x.op {
             TermOp::Contains(_) => refused("filter.not_searchable"),
@@ -939,8 +1027,35 @@ pub(crate) fn period_days(
             let start = today.with_day(1)?;
             (start, start.checked_add_months(chrono::Months::new(1))?)
         }
+        Period::Last3Months => {
+            let start = today
+                .with_day(1)?
+                .checked_sub_months(chrono::Months::new(2))?;
+            (start, start.checked_add_months(chrono::Months::new(3))?)
+        }
+        Period::ThisYear => {
+            let start = NaiveDate::from_ymd_opt(today.year(), 1, 1)?;
+            (
+                start,
+                NaiveDate::from_ymd_opt(today.year().checked_add(1)?, 1, 1)?,
+            )
+        }
         Period::LastDays(n) => (minus(today, n - 1)?, plus(today, 1)?),
         Period::NextDays(n) => (today, plus(today, n)?),
+        // The current span, moved back by whole periods: its length in days for a day or a week, in calendar
+        // months otherwise (so a month back from March is February, whatever its length).
+        Period::Earlier(c, back) => {
+            let (from, to) = period_days(c.current(), today, week_start)?;
+            let b = u32::from(back);
+            let months = |d: NaiveDate, m: u32| d.checked_sub_months(chrono::Months::new(m));
+            match c {
+                CalendarSpan::Day => (minus(from, b)?, minus(to, b)?),
+                CalendarSpan::Week => (minus(from, 7 * b)?, minus(to, 7 * b)?),
+                CalendarSpan::Month => (months(from, b)?, months(to, b)?),
+                CalendarSpan::ThreeMonths => (months(from, 3 * b)?, months(to, 3 * b)?),
+                CalendarSpan::Year => (months(from, 12 * b)?, months(to, 12 * b)?),
+            }
+        }
         Period::Calendar(_) => return None,
     })
 }

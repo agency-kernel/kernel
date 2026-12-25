@@ -149,6 +149,7 @@ registry.help.records.export_max_rows: "Le nombre maximal de lignes d'un export 
 registry.help.records.filter_max_depth: "Le nombre maximal de groupes ET / OU imbriqués dans un filtre de liste."
 registry.help.records.filter_max_terms: "Le nombre maximal de conditions dans un filtre de liste."
 registry.help.records.filter_max_value_length: "La plus longue valeur texte d'une condition de filtre."
+registry.help.records.filter_max_back: "Le nombre maximal de périodes (semaines, mois, années) dont une condition de filtre relative peut remonter, comme un tableau de bord qui compare avec une période antérieure."
 registry.help.records.filter_max_values: "Le nombre maximal de valeurs qu'une condition de filtre peut lister."
 registry.help.records.membership_children_max: "Le nombre maximal d'enfants qu'une adhésion peut lister."
 registry.help.report.digest_read_max: "Le nombre maximal de parties de rapport que le rapport quotidien de l'équipe lit par liste."
