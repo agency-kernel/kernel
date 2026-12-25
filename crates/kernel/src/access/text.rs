@@ -55,6 +55,8 @@ fn text(c: &Cond) -> String {
         Cond::AnyOf { attr, ids } => {
             format!("{}.contains({})", list(attr.ent_type, ids), attr.column)
         }
+        Cond::Holds { attr, value } => format!("{}.contains({})", attr.column, quoted(value)),
+        Cond::Empty(a) => format!("{}.isEmpty()", a.column),
         Cond::If(x, y, z) => format!("(if {} then {} else {})", text(x), text(y), text(z)),
         Cond::Fixed { value, attr } => format!("{value} (if {} is set)", attr.column),
         // A policy applies only when its condition holds without an error (an absent optional attribute).

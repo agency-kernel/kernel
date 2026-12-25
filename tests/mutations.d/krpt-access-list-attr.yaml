@@ -1,0 +1,60 @@
+format: mutations/1
+# A policy that reads a list of the record (`kind: list`, ADR 004).
+mutations:
+  # A record without a list: reading it is an error in Cedar, so the policy (a forbid too) does not apply.
+  - id: access-list-absent
+    rule: krpt-access-list-1
+    file: crates/kernel/src/access/render.rs
+    search: "@> to_jsonb({v}::text))\", b.column(attr)?.0),\n                is_null(attr, b)?,\n"
+    replace: "@> to_jsonb({v}::text))\", b.column(attr)?.0),\n                None,\n"
+    run: cargo test -p kernel --all-features --lib tests::access_lists::a_list_admits_the_rows_cedar_allows
+    fails_with: "a record without a list, asked for a value, is not answered as in Cedar"
+    needs: [db]
+
+  # The same for a list asked whether it is empty.
+  - id: access-list-empty-absent
+    rule: krpt-access-list-1
+    file: crates/kernel/src/access/render.rs
+    search: "({} = '[]'::jsonb)\", b.column(attr)?.0),\n            is_null(attr, b)?,\n"
+    replace: "({} = '[]'::jsonb)\", b.column(attr)?.0),\n            None,\n"
+    run: cargo test -p kernel --all-features --lib tests::access_lists::a_list_admits_the_rows_cedar_allows
+    fails_with: "a record without a list, asked whether it is empty, is not answered as in Cedar"
+    needs: [db]
+
+  # A list a pack declares reaches Cedar as a list: otherwise its policies do not load.
+  - id: access-list-declared
+    rule: krpt-access-list-3
+    file: crates/kernel/src/catalog.rs
+    search: "(None, Some(BpAttr::List)) => AttrKind::StringSet,"
+    replace: "(None, Some(BpAttr::List)) => AttrKind::String,"
+    run: cargo test -p server --all-features --test media_items a_declared_list_decides_who_reads_a_record
+    fails_with: "expected Set<__cedar::internal::Any> but saw String"
+    needs: [db]
+
+  # The value is a whole item of the list, never a part of one.
+  - id: access-list-whole-value
+    rule: krpt-access-list-1
+    file: crates/kernel/src/access/render.rs
+    search: "({} @> to_jsonb({v}::text))"
+    replace: "({}::text LIKE '%' || {v}::text || '%')"
+    run: cargo test -p kernel --all-features --lib tests::access_lists::a_list_admits_the_rows_cedar_allows
+    fails_with: "a list read in SQL is not the list Cedar reads"
+    needs: [db]
+
+  # Only `contains` and `isEmpty` read a list: its order means nothing in Cedar and something in jsonb.
+  - id: access-list-not-a-scalar
+    rule: krpt-access-list-2
+    file: crates/kernel/src/access/translate.rs
+    search: "        Term::Attr(a) if a.kind == AttrKind::StringSet => {\n"
+    replace: "        Term::Attr(a) if a.kind == AttrKind::StringSet && a.column.is_empty() => {\n"
+    run: cargo test -p kernel --all-features --lib tests::access_lists::any_other_use_of_a_list_fails_closed
+    fails_with: "a list used otherwise than by `contains` is translated"
+
+  # A pack declares one only on a multi-select whose values a policy can name.
+  - id: access-list-needs-options
+    rule: krpt-access-list-2
+    file: crates/manifest/src/validate.rs
+    search: "x.ty == FieldType::Json && x.rules.multiple && !x.rules.options.is_empty()"
+    replace: "x.ty == FieldType::Json && x.rules.multiple"
+    run: cargo test -p manifest --all-features --lib an_access_list_reads_a_multi_select_with_options
+    fails_with: "kind list needs a multi-select field with options"

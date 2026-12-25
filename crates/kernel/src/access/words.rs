@@ -27,7 +27,8 @@ pub enum Clause {
     IsSelf { field: String },
     /// The field is not the caller.
     NotSelf { field: String },
-    /// The field compares with a fixed value (`eq`, `ne`, `lt`, `le`, `gt`, `ge`).
+    /// The field compares with a fixed value (`eq`, `ne`, `lt`, `le`, `gt`, `ge`), or is a list that has it or not
+    /// (`holds`, `lacks`).
     Compare {
         field: String,
         op: &'static str,
@@ -109,6 +110,8 @@ fn negate(o: &str) -> &'static str {
         "lt" => "ge",
         "ge" => "lt",
         "gt" => "le",
+        "holds" => "lacks",
+        "lacks" => "holds",
         _ => "gt",
     }
 }
@@ -212,6 +215,12 @@ fn clause(c: &Cond, tenant: TenantId, p: &StandIns) -> Option<Clause> {
         Cond::AnyOf { attr, ids } if one(ids, p.scope) => {
             Some(Clause::InScope { field: field(attr) })
         }
+        Cond::Holds { attr, value } => Some(Clause::Compare {
+            field: field(attr),
+            op: "holds",
+            value: serde_json::Value::String(value.clone()),
+        }),
+        Cond::Empty(a) => Some(Clause::IsUnset { field: field(a) }),
         // `!(a op b)` (a forbid's exception, a `!=` written as a negation): the opposite clause where there is one.
         Cond::Not(x) => match clause(x, tenant, p) {
             Some(Clause::Compare { field, op, value }) => Some(Clause::Compare {

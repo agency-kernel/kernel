@@ -7789,6 +7789,29 @@ fn a_list_audience_names_filterable_closed_lists() {
     .expect("an audience on a summary field");
 }
 
+/// A policy reads a list of the record (`kind: list`) only from a multi-select with options, whose values it can name.
+#[test]
+fn an_access_list_reads_a_multi_select_with_options() {
+    const MEDIA: &str = "packs/tutoring/blueprints/media_item.yaml";
+    const STATUS: &str = "    status: { field: status, kind: string }";
+    let with = |field: &str| format!("{STATUS}\n    shown_to: {{ field: {field}, kind: list }}");
+    tutoring_with(MEDIA, STATUS, &with("roles")).expect("a multi-select with options");
+    let why = "access attr shown_to: kind list needs a multi-select field with options";
+    // A text, a single choice.
+    for field in ["name", "mode"] {
+        refused(MEDIA, STATUS, &with(field), why);
+    }
+    // A list of references: ids, not values a policy can name.
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const KIND: &str = "    kind: { field: kind, kind: string }";
+    refused(
+        PERSON,
+        KIND,
+        &format!("{KIND}\n    shown_to: {{ field: subject_ids, kind: list }}"),
+        why,
+    );
+}
+
 /// G35: `create.as_caller` names plain uuid fields of the blueprint, at create only.
 #[test]
 fn as_caller_names_plain_uuid_fields_at_create() {

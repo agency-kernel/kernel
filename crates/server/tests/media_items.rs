@@ -36,25 +36,32 @@ async fn world() -> Option<W> {
 
 /// The tutoring pack with media_item's audience on roles only.
 fn roles_only() -> &'static manifest::Manifest {
+    tutoring_with(&[(
+        "packs/tutoring/blueprints/media_item.yaml",
+        "audience: { roles: roles, mode: mode }",
+        "audience: { roles: roles }",
+    )])
+}
+
+/// The tutoring pack with, in each named file, one text put in place of another.
+fn tutoring_with(edits: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
     let mut files: Vec<(String, String)> = manifest::tutoring_sources()
         .files
         .iter()
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect();
-    let f = files
-        .iter_mut()
-        .find(|(p, _)| p == "packs/tutoring/blueprints/media_item.yaml")
-        .unwrap();
-    let decl = "audience: { roles: roles, mode: mode }";
-    assert!(f.1.contains(decl));
-    f.1 = f.1.replacen(decl, "audience: { roles: roles }", 1);
+    for (path, from, to) in edits {
+        let f = files.iter_mut().find(|(p, _)| p == path).unwrap();
+        assert!(f.1.contains(from), "{path} does not contain {from:?}");
+        f.1 = f.1.replacen(from, to, 1);
+    }
     let m = manifest::Manifest::from_sources(&manifest::Sources {
         files: files
             .iter()
             .map(|(p, t)| (p.as_str(), t.as_str()))
             .collect(),
     })
-    .expect("pack with an audience on roles only");
+    .expect("the edited pack loads");
     Box::leak(Box::new(m))
 }
 
@@ -322,6 +329,70 @@ async fn who_keeps_media_items() {
         (StatusCode::OK, Some("active")),
         "{j}"
     );
+}
+
+/// A pack declares a multi-select as `kind: list` and its policies read it (ADR 004): from the blueprint to the
+/// answer, the list and each single read name the same items. A tutor sees an item with no list, an empty one or one
+/// that holds their role; a parent only one that holds theirs.
+#[tokio::test]
+async fn a_declared_list_decides_who_reads_a_record() {
+    let man = tutoring_with(&[
+        (
+            "packs/tutoring/blueprints/media_item.yaml",
+            "    status: { field: status, kind: string }\n",
+            "    status: { field: status, kind: string }\n    shown_to: { field: roles, kind: list }\n",
+        ),
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal, action == Action::\"view\", resource is MediaItem)\nwhen { resource.tenant == principal.tenant };",
+            r#"permit (principal in Role::"tutor", action == Action::"view", resource is MediaItem)
+when { resource.tenant == principal.tenant && (if resource has shown_to then resource.shown_to.isEmpty() || resource.shown_to.contains("tutor") else true) };
+@id("parents-see-their-media-items")
+permit (principal in Role::"parent", action == Action::"view", resource is MediaItem)
+when { resource.tenant == principal.tenant && resource has shown_to && resource.shown_to.contains("parent") };"#,
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    let item =
+        |name: &str| json!({ "kind": "video", "name": name, "url": "https://example.org/v.mp4" });
+    let mut ids = vec![(
+        "absent",
+        w.create("manager", "media_item", item("absent")).await,
+    )];
+    for (name, roles) in [
+        ("null", J::Null),
+        ("empty", json!([])),
+        ("tutor", json!(["tutor"])),
+        ("learner", json!(["learner"])),
+        ("all", json!(["learner", "parent", "tutor"])),
+    ] {
+        let mut b = item(name);
+        b["roles"] = roles;
+        ids.push((name, w.create("manager", "media_item", b).await));
+    }
+    for (who, sees) in [
+        ("tutor", vec!["absent", "null", "empty", "tutor", "all"]),
+        ("parent", vec!["all"]),
+        ("child", vec![]),
+    ] {
+        let (st, j) = w
+            .call("GET", "/v1/records/media_item?limit=100", who, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let listed = j["items"].as_array().unwrap().iter();
+        let listed: Vec<&str> = listed.filter_map(|r| r["name"].as_str()).collect();
+        for (name, id) in &ids {
+            let (st, j) = w
+                .call("GET", &format!("/v1/records/media_item/{id}"), who, None)
+                .await;
+            let want = sees.contains(name);
+            assert_eq!(
+                (listed.contains(name), st == StatusCode::OK),
+                (want, want),
+                "A DECLARED LIST: {who} reads {name}, in the list and alone: {st} {j}"
+            );
+        }
+    }
 }
 
 /// Another agency reads, edits and lists none of our media items.

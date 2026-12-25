@@ -1965,6 +1965,19 @@ fn blueprint(
                     ));
                 }
             }
+            // A list of a closed set only: a policy names its values, so a free or a reference list has none to name.
+            if at.kind == Some(AttrKind::List)
+                && !b.field(&at.field).is_some_and(|x| {
+                    x.ty == FieldType::Json && x.rules.multiple && !x.rules.options.is_empty()
+                })
+            {
+                return Err(err(
+                    f,
+                    format!(
+                        "access attr {name}: kind list needs a multi-select field with options"
+                    ),
+                ));
+            }
             if let Some(c) = &at.closure
                 && !CLOSURES.contains(&c.as_str())
             {

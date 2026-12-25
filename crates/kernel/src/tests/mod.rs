@@ -1,5 +1,6 @@
 //! Kernel tests. The database tests need `KERNEL_TEST_DB` (an admin URL to a throwaway Postgres 17); each test
 //! creates and drops its own database. Without it they are skipped locally and fail in CI (`KERNEL_REQUIRE_DB=1`).
+mod access_lists;
 mod access_shapes;
 mod app_role;
 mod automations;

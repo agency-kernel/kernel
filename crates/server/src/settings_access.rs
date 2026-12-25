@@ -22,7 +22,7 @@ pub fn routes() -> Router<Shared> {
 }
 
 /// The wording keys this edge uses (a test checks that every language has each of them).
-pub const WORDING: [&str; 23] = [
+pub const WORDING: [&str; 25] = [
     "access.always",
     "access.never",
     "access.any",
@@ -43,6 +43,8 @@ pub const WORDING: [&str; 23] = [
     "access.clause.le",
     "access.clause.gt",
     "access.clause.ge",
+    "access.clause.holds",
+    "access.clause.lacks",
     "access.clause.is_set",
     "access.clause.is_unset",
     "access.clause.other",
