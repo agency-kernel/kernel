@@ -428,6 +428,8 @@ kernel:
   - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
   # bo-platform (ADR 029): the tenant's own audit log, for its tenant-wide admins (`crates/server/src/platform/audit.rs`).
   - { method: GET, path: "/v1/audit", action: view, resource: Settings, kind: list }
+  - { method: GET, path: "/v1/support-grants", action: view, resource: Settings, kind: list }
+  - { method: POST, path: "/v1/support-grants/{id}/end", action: edit, resource: Settings, kind: write, probe_body: {} }
 # bo-screens: tenant screen overlays (ADR 030, `crates/server/src/screens.rs`): the same principals as the settings
 # (view to read, edit to save and publish). `crates/server/tests/screens.rs` probes these for a role without the
 # action and from another tenant.
@@ -479,9 +481,17 @@ platform:
   - { method: GET, path: "/v1/platform/me", action: view, resource: Operators, kind: detail }
   - { method: GET, path: "/v1/platform/operators", action: view, resource: Operators, kind: list }
   - { method: GET, path: "/v1/platform/audit", action: view, resource: Audit, kind: list }
+  - { method: GET, path: "/v1/platform/values", action: view, resource: Values, kind: list }
+  - { method: PATCH, path: "/v1/platform/values", action: edit, resource: Values, kind: write }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }
   - { method: POST, path: "/v1/platform/tenants", action: create, resource: Tenants, kind: write }
   - { method: PUT, path: "/v1/platform/tenants/{id}/status", action: set_status, resource: Tenants, kind: write }
+  - { method: GET, path: "/v1/platform/support", action: view, resource: Grants, kind: list }
+  - { method: POST, path: "/v1/platform/tenants/{id}/support", action: request, resource: Grants, kind: write }
+  - { method: POST, path: "/v1/platform/tenants/{id}/support/{grant}/countersign", action: countersign, resource: Grants, kind: write }
+  - { method: POST, path: "/v1/platform/tenants/{id}/support/{grant}/end", action: end, resource: Grants, kind: write }
+  - { method: GET, path: "/v1/platform/tenants/{id}/support/{grant}/records/{entity}", action: read, resource: Grants, kind: list }
+  - { method: GET, path: "/v1/platform/tenants/{id}/support/{grant}/records/{entity}/{record}", action: read, resource: Grants, kind: detail }
 # end bo-platform
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate
 # (`crates/server/src/health.rs`). Only `kind: health` entries go here, and they answer no tenant data.

@@ -202,6 +202,11 @@ impl Router {
         Ok((pool, place))
     }
 
+    /// How old a server's copy of platform data may be.
+    pub(crate) fn ttl(&self) -> Duration {
+        self.ttl
+    }
+
     /// Every open tenant the placement cache knows (dispatchers visit them one by one: no query crosses tenants).
     pub(crate) fn tenants(&self) -> Result<Vec<TenantId>, KernelError> {
         self.known(|p| !p.suspended)

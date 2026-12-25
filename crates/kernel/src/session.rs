@@ -56,6 +56,8 @@ pub(crate) struct Session {
     /// The command whose cascade is writing (`<entity>.<command>`), while it does: the cascaded writes' record
     /// events carry it (`event.cascade`), so an automation can tell them from writes made one by one.
     pub(crate) cascade_of: std::sync::Mutex<Option<String>>,
+    /// A platform operator's read under a support grant (ADR 029): every action but reading is `Never`.
+    pub(crate) support: bool,
 }
 
 impl Kernel {
@@ -79,6 +81,7 @@ impl Kernel {
         tenant: TenantId,
         write: bool,
     ) -> Result<TenantTx, KernelError> {
+        self.refresh_platform_values(self.router.ttl()).await?;
         // The cache only picks the pool; the database decides the schema and refuses writes during a move.
         let (pool, _) = self.router.route(tenant).await?;
         TenantTx::begin(pool, tenant, !write).await
@@ -112,6 +115,7 @@ impl Kernel {
                 write,
                 cascading: Default::default(),
                 cascade_of: Default::default(),
+                support: false,
             }),
             Err(e) => {
                 let _ = tx.rollback().await;
@@ -146,16 +150,27 @@ impl Kernel {
         action: &str,
     ) -> Result<Residual, KernelError> {
         let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+        if !s.within_support(action) {
+            return Ok(Residual::Never);
+        }
         // A cascade that runs as a declared principal writes in the caller's session under that principal's context
         // (`cascade.rs`): it is judged by the principal's role and never by the caller's.
         let handed = self.handed_over(ctx)?;
-        s.engine.residual(
-            map,
-            ctx.tenant,
-            ctx.actor,
-            handed.as_ref().unwrap_or(&s.principal),
-            action,
-            self.clock.now(ctx.tenant).timestamp(),
-        )
+        let by = |e: &AccessEngine| {
+            e.residual(
+                map,
+                ctx.tenant,
+                ctx.actor,
+                handed.as_ref().unwrap_or(&s.principal),
+                action,
+                self.clock.now(ctx.tenant).timestamp(),
+            )
+        };
+        let r = by(&s.engine)?;
+        // The tenant's own set can narrow what support reads, never widen it: the pack's must allow the row too.
+        if s.support {
+            return Ok(r.and(by(&self.access)?));
+        }
+        Ok(r)
     }
 }

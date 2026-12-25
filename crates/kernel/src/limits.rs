@@ -1,5 +1,5 @@
 //! Numeric limits of the kernel (H11), read from declared config keys.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::ConfigKey;
 use manifest::KeyDecl;
@@ -67,7 +67,7 @@ impl Limits {
         registry: &[KeyDecl],
         pack: &BTreeMap<String, serde_json::Value>,
     ) -> Self {
-        let get = |k: ConfigKey| -> u32 {
+        Self::build(|k: ConfigKey| -> u32 {
             let d = registry
                 .iter()
                 .find(|d| d.key == k.0)
@@ -77,7 +77,24 @@ impl Limits {
                 .as_u64()
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or_else(|| panic!("{} is not a positive integer", k.0))
-        };
+        })
+    }
+
+    /// The keys read here, once, when the kernel is built.
+    pub(crate) fn keys() -> BTreeSet<&'static str> {
+        let seen = std::cell::RefCell::new(BTreeSet::new());
+        let registry = manifest::core_registry();
+        Self::build(|k| {
+            seen.borrow_mut().insert(k.0);
+            let d = registry.iter().find(|d| d.key == k.0);
+            d.and_then(|d| d.default.as_u64())
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or_else(|| panic!("{} is not a positive integer", k.0))
+        });
+        seen.into_inner()
+    }
+
+    fn build(get: impl Fn(ConfigKey) -> u32) -> Self {
         let list = query::ListLimits {
             default: get(LIST_LIMIT_DEFAULT),
             max: get(LIST_LIMIT_MAX),

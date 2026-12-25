@@ -213,6 +213,35 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.access.children_roles
+  # The role an operator reads records in under a support grant (ADR 029): pack level only, so neither a tenant nor the
+  # platform can name a wider one. Checked when the kernel is built: it reads, and nothing else. Empty: no support access.
+  - key: support.role
+    owner: kernel
+    type: text
+    default: ""
+    scopes: [pack]
+    consumers: [kernel]
+    label: config.support.role
+  # Longest support grant, and how long an unanswered request waits.
+  - key: support.grant_max_minutes
+    owner: kernel
+    type: int
+    default: 480
+    min: 1
+    max: 480
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.support.grant_max_minutes
+  # A longer support grant needs a second operator; 0: every one does.
+  - key: support.single_approval_max_minutes
+    owner: kernel
+    type: int
+    default: 30
+    min: 0
+    max: 30
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.support.single_approval_max_minutes
   - key: test_api.roles
     owner: server
     type: text_list

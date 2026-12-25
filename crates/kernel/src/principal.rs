@@ -72,6 +72,7 @@ impl Kernel {
             }
         }
         self.check_role_order()?;
+        self.check_support_role()?;
         self.check_invitations()?;
         self.check_signups()?;
         self.directory = None;

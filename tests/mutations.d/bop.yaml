@@ -338,3 +338,301 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::platform_tenants::the_app_role_changes_nothing_else_of_a_tenant
     fails_with: "TENANT ROW changed by the app role: INSERT"
     needs: [db]
+
+  # Platform values (ADR 029 item 5).
+  - id: bop-only-platform-admins-set-values
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/operators.cedar
+    search: "resource is Values)\nwhen { principal.role == OperatorRole::\"platform_admin\" };"
+    replace: "resource is Values)\nwhen { principal.role != OperatorRole::\"read_only\" };"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_out_of_bounds_or_by_another_role_is_refused
+    fails_with: "A PLATFORM VALUE SET by a support operator"
+    needs: [db]
+
+  - id: bop-values-list-asks-the-policies
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        by.require(access::VIEW, access::VALUES)?;"
+    replace: "        // no view check"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_out_of_bounds_or_by_another_role_is_refused
+    fails_with: "the values answered a role without the view action"
+    needs: [db]
+
+  - id: bop-platform-value-inside-its-bounds
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "            return Ok(Some(r.with(\"min\", d.min).with(\"max\", d.max)));"
+    replace: "            let _ = r; return Ok(None);"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_out_of_bounds_or_by_another_role_is_refused
+    fails_with: "A PLATFORM VALUE OUT OF BOUNDS was set"
+    needs: [db]
+
+  - id: bop-platform-value-is-the-ceiling
+    rule: ADR-029-5
+    file: crates/kernel/src/config.rs
+    search: "            v = d.capped(tv, &self.ceiling_of(key)?);"
+    replace: "            v = tv;"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "THE CEILING ignored in a transaction"
+    needs: [db]
+
+  - id: bop-stopped-flow-stops-everywhere
+    rule: ADR-029-5
+    file: crates/kernel/src/host.rs
+    search: "        self.refresh_platform_values(Duration::ZERO).await?;"
+    replace: "        // the kept copy is good enough"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "A STOPPED FLOW runs on at another server"
+    needs: [db]
+
+  - id: bop-platform-change-has-its-audit-row
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        for (key, from, to) in rows {"
+    replace: "        for (key, from, to) in rows.into_iter().take(0) {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "PLATFORM CHANGE without its audit row"
+    needs: [db]
+
+  - id: bop-no-operator-sets-a-secret
+    rule: ADR-034-3
+    file: crates/kernel/src/platform/values.rs
+    search: "        if d.secret {\n            return Ok(Some(no(\"platform.value_secret\")));\n        }\n        if !editable(d) {"
+    replace: "        if AT_START.contains(d.key.as_str()) {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_version_holds_a_secret
+    fails_with: "A SECRET SET as a platform value"
+    needs: [db]
+
+  - id: bop-a-request-learns-the-platform-values
+    rule: ADR-029-5
+    file: crates/kernel/src/session.rs
+    search: "        self.refresh_platform_values(self.router.ttl()).await?;"
+    replace: "        // no refresh"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_platform_value_reaches_every_tenant_on_every_server
+    fails_with: "AN API SERVER never learns"
+    needs: [db]
+
+  - id: bop-host-secrets-stay-out-of-the-versions
+    rule: ADR-034-3
+    file: crates/kernel/src/platform/values.rs
+    search: "    !d.secret && !AT_START"
+    replace: "    !AT_START"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_version_holds_a_secret
+    fails_with: "A HOST SECRET COPIED into a version"
+    needs: [db]
+
+  - id: bop-a-key-made-secret-leaves-the-versions
+    rule: ADR-034-3
+    file: crates/kernel/src/platform/values.rs
+    search: ".is_none_or(editable)"
+    replace: ".is_none_or(|_| true)"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_version_holds_a_secret
+    fails_with: "A SECRET REPEATED in the next version"
+    needs: [db]
+
+  - id: bop-start-keys-stay-the-hosts
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        let to = if editable(d) {"
+    replace: "        let to = if true {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_key_read_at_start_stays_the_hosts
+    fails_with: "A VALUE READ AT START frozen by the first version"
+    needs: [db]
+
+  - id: bop-only-listed-keys-are-read-at-start
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "        if !SERVER_START.contains(&key.0) {"
+    replace: "        if false {"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::a_key_read_at_start_stays_the_hosts
+    fails_with: "AN EDITABLE KEY READ AT START"
+    needs: [db]
+
+  - id: bop-platform-values-append-only
+    rule: ADR-029-5
+    file: crates/kernel/migrations/NEXT_platform_values.sql
+    search: "GRANT SELECT, INSERT ON platform_values TO kernel_app;"
+    replace: "GRANT SELECT, INSERT, UPDATE ON platform_values TO kernel_app;"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::no_path_rewrites_the_platform_values
+    fails_with: "PLATFORM HISTORY REWRITTEN"
+    needs: [db]
+
+  # Support access (ADR 029 item 3).
+  - id: bop-support-grant-is-the-callers-own
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "WHERE tenant_id = $1 AND id = $2 AND requested_by = $3 \\"
+    replace: "WHERE tenant_id = $1 AND id = $2 AND $3::uuid IS NOT NULL \\"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::an_operator_reads_records_only_under_their_own_live_grant
+    fails_with: "ANOTHER OPERATOR'S GRANT was used"
+    needs: [db]
+
+  - id: bop-support-grant-ends-on-time
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "AND starts_at <= now() AND ends_at > now() AND ended_at IS NULL"
+    replace: "AND starts_at <= now() AND ended_at IS NULL"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::an_operator_reads_records_only_under_their_own_live_grant
+    fails_with: "A GRANT THAT IS OVER still opens"
+    needs: [db]
+
+  - id: bop-support-read-asks-the-policies
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "        by.require(access::READ, access::GRANTS)?;"
+    replace: "        // no policy asked"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::an_operator_reads_records_only_under_their_own_live_grant
+    fails_with: "A READ-ONLY OPERATOR reads records"
+    needs: [db]
+
+  - id: bop-support-waits-for-a-second-operator
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "        let second = minutes > self.support_minutes(ALONE_MINUTES)?;"
+    replace: "        let second = minutes > self.support_minutes(MAX_MINUTES)?;"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_long_grant_waits_for_a_second_operator
+    fails_with: "A LONG GRANT STARTED ALONE"
+    needs: [db]
+
+  - id: bop-support-own-request-refused
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "            if asked.requested_by == by.id() {"
+    replace: "            if asked.requested_by == by.id() && asked.minutes < 0 {"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_long_grant_waits_for_a_second_operator
+    fails_with: "AN OPERATOR APPROVED THEIR OWN REQUEST"
+    needs: [db]
+
+  - id: bop-support-countersign-asks-the-policies
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "        by.require(access::COUNTERSIGN, access::GRANTS)?;"
+    replace: "        // no policy asked"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_long_grant_waits_for_a_second_operator
+    fails_with: "A READ-ONLY OPERATOR approved"
+    needs: [db]
+
+  - id: bop-support-request-asks-the-policies
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "        by.require(access::REQUEST, access::GRANTS)?;"
+    replace: "        // no policy asked"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_long_grant_waits_for_a_second_operator
+    fails_with: "A READ-ONLY OPERATOR asked"
+    needs: [db]
+
+  - id: bop-support-lapsed-request-is-void
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "AND lapses_at > now() AND minutes <= $5::bigint RETURNING "
+    replace: "AND minutes <= $5::bigint RETURNING "
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_long_grant_waits_for_a_second_operator
+    fails_with: "A LAPSED REQUEST was approved"
+    needs: [db]
+
+  - id: bop-support-grant-has-a-longest
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "        if minutes < 1 || minutes > max {"
+    replace: "        if minutes < 1 {"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_long_grant_waits_for_a_second_operator
+    fails_with: "A GRANT LONGER THAN THE LIMIT"
+    needs: [db]
+
+  - id: bop-support-database-holds-the-second
+    rule: ADR-029-3
+    file: crates/kernel/migrations/NEXT_platform_support.sql
+    search: "CHECK (approved_by IS NULL OR approved_by <> requested_by)"
+    replace: "CHECK (true)"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::the_database_refuses_a_grant_that_breaks_the_rules
+    fails_with: "THE DATABASE TOOK a grant with approved_by"
+    needs: [db]
+
+  - id: bop-support-session-reads-only
+    rule: ADR-029-3
+    file: crates/kernel/src/session.rs
+    search: "        if !s.within_support(action) {"
+    replace: "        if false && !s.within_support(action) {"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_read_is_masked_whatever_the_tenant_publishes
+    fails_with: "THE PACK SHOWED an internal field to support"
+    needs: [db]
+
+  - id: bop-support-a-tenant-never-widens-it
+    rule: ADR-029-3
+    file: crates/kernel/src/session.rs
+    search: "        if s.support {"
+    replace: "        if false && s.support {"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_read_is_masked_whatever_the_tenant_publishes
+    fails_with: "THE TENANT WIDENED what support reads"
+    needs: [db]
+
+  - id: bop-support-both-conditions-hold
+    rule: ADR-029-3
+    file: crates/kernel/src/access/translate.rs
+    search: "                Residual::Conditional(Cond::And(Box::new(a), Box::new(b)))"
+    replace: "                let _ = b;\n                Residual::Conditional(a)"
+    run: cargo test -p kernel --all-features --lib access::translate::tests::both_residuals_must_allow_a_row
+    fails_with: "ONE CONDITION was enough"
+
+  - id: bop-support-read-is-logged
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "        log.commit().await?;"
+    replace: "        log.rollback().await?;"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::each_support_read_is_logged_first_and_the_tenants_admins_see_and_end_it
+    fails_with: "A SUPPORT READ without its audit row"
+    needs: [db]
+
+  - id: bop-support-tenant-list-tenant-wide
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "            self.require_support_admin(&s, ctx, \"view\").await?;"
+    replace: "            // any admin"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::each_support_read_is_logged_first_and_the_tenants_admins_see_and_end_it
+    fails_with: "A SITE'S ADMIN sees the grants"
+    needs: [db]
+
+  - id: bop-support-tenant-end-tenant-wide
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "            self.require_support_admin(&s, ctx, \"edit\").await?;"
+    replace: "            // any admin"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::each_support_read_is_logged_first_and_the_tenants_admins_see_and_end_it
+    fails_with: "A SITE'S ADMIN ended a grant"
+    needs: [db]
+
+  - id: bop-support-ended-grant-is-closed
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "AND starts_at <= now() AND ends_at > now() AND ended_at IS NULL"
+    replace: "AND starts_at <= now() AND ends_at > now()"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::each_support_read_is_logged_first_and_the_tenants_admins_see_and_end_it
+    fails_with: "AN ENDED GRANT still opens"
+    needs: [db]
+
+  - id: bop-support-role-checked-at-start
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "                if r != crate::access::Residual::Never {"
+    replace: "                if r == crate::access::Residual::Always {"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_role_that_does_more_than_read_stops_start_up
+    fails_with: "A SUPPORT ROLE THAT MAY edit starts"
+    needs: [db]
+
+  - id: bop-support-role-is-no-admin
+    rule: ADR-029-3
+    file: crates/kernel/src/platform/support.rs
+    search: "        for key in [crate::config::ADMIN_ROLES.0, crate::reach::ROLE_ORDER.0] {"
+    replace: "        for key in [crate::reach::ROLE_ORDER.0] {"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_role_that_does_more_than_read_stops_start_up
+    fails_with: "AN ADMIN ROLE as the support role starts"
+    needs: [db]
+
+  - id: bop-support-role-is-the-packs
+    rule: ADR-029-3
+    file: packs/core/config-registry.yaml
+    search: "default: \"\"\n    scopes: [pack]"
+    replace: "default: \"\"\n    scopes: [platform, pack]"
+    run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_role_that_does_more_than_read_stops_start_up
+    fails_with: "THE PLATFORM NAMED the support role"
+    needs: [db]

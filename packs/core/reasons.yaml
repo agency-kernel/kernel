@@ -243,6 +243,12 @@ reasons:
   - { code: identity.signup_terms_unpublished, status: 409 }
   - { code: identity.signup_not_pending, status: 409 }
   - { code: platform.not_operator, status: 403 }
+  - { code: platform.no_support_role, status: 409 }
+  - { code: platform.no_grant, status: 403 }
+  - { code: platform.own_request, status: 403 }
+  - { code: platform.grant_not_waiting, status: 409 }
+  - { code: platform.value_read_at_start, status: 422, params: [key] }
+  - { code: platform.value_secret, status: 422, params: [key] }
   - { code: platform.tenant_exists, status: 409 }
   - { code: platform.not_allowed, status: 403 }
 

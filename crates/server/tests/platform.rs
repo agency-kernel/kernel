@@ -214,7 +214,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Audit": ["view"], "Operators": ["view"], "Tenants": ["create", "set_status", "view"] })
+            &json!({ "Audit": ["view"], "Grants": ["countersign", "end", "read", "request", "view"], "Operators": ["view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -513,6 +513,119 @@ async fn an_operator_adds_a_tenant() {
         let (st, b) = w.send(&s, "POST", path, Some(&op), bad).await;
         assert_eq!((st, &b["code"]), (422, &json!("field.missing")), "{field}");
     }
+    w.db.drop_db().await;
+}
+
+/// Platform values over HTTP: the list, a change with a reason, and taking it back.
+#[tokio::test]
+async fn an_operator_changes_a_platform_value() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let op = token("op-1", json!([OPERATORS]));
+    let path = "/v1/platform/values";
+    let key = "bulk.max_items";
+    let value = |b: &J| {
+        let l = b["items"].as_array().unwrap();
+        let i = l.iter().find(|i| i["key"] == json!(key)).unwrap();
+        (i["value"].clone(), i["set"].clone())
+    };
+    let (st, b) = w.call(&s, "GET", path, Some(&op)).await;
+    assert_eq!((st, &b["version"]), (200, &json!(0)), "{b}");
+    let (default, set) = value(&b);
+    assert_eq!(set, json!(false));
+    let good = json!({ "version": 0, "values": { key: 2 }, "reason": "load" });
+    let (st, b) = w.send(&s, "PATCH", path, Some(&op), good.clone()).await;
+    assert_eq!((st, value(&b)), (200, (json!(2), json!(true))), "{b}");
+    let (st, b) = w.send(&s, "PATCH", path, Some(&op), good.clone()).await;
+    assert_eq!((st, &b["code"]), (409, &json!("record.stale")));
+    for (field, v, want) in [
+        ("version", json!("1"), "field.wrong_type"),
+        ("values", json!([]), "field.wrong_type"),
+        ("extra", json!(1), "field.unknown"),
+        (
+            "values",
+            json!({ "kernel.list_limit_max": 100 }),
+            "platform.value_read_at_start",
+        ),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = v;
+        let (st, b) = w.send(&s, "PATCH", path, Some(&op), bad).await;
+        assert_eq!((st, &b["code"]), (422, &json!(want)), "{field}");
+    }
+    let undo = json!({ "version": 1, "values": { key: null }, "reason": "back" });
+    let (st, b) = w.send(&s, "PATCH", path, Some(&op), undo).await;
+    assert_eq!((st, value(&b)), (200, (default, json!(false))), "{b}");
+    w.db.drop_db().await;
+}
+
+/// Support access over HTTP: asked, approved by another operator, used, seen and ended by the tenant's admin.
+#[tokio::test]
+async fn an_operator_reads_a_tenant_under_a_grant_its_admin_can_end() {
+    let Some(w) = world().await else { return };
+    w.db.exec(&format!(
+        "INSERT INTO platform_operators (id, issuer, subject, email, role)
+         VALUES ('{}', '{ISS}', 'op-2', 'op-2@example.test', 'support')",
+        Uuid::new_v4()
+    ))
+    .await;
+    let s = w.open();
+    let (op, second) = (
+        token("op-1", json!([OPERATORS])),
+        token("op-2", json!([OPERATORS])),
+    );
+    let staff = token("staff-1", json!([TENANTS]));
+    let base = format!("/v1/platform/tenants/{}/support", w.tenant.0);
+    let ask = json!({ "minutes": 60, "reason": "a wrong total" });
+    let (st, g) = w.send(&s, "POST", &base, Some(&op), ask.clone()).await;
+    assert_eq!((st, &g["state"]), (201, &json!("waiting")), "{g}");
+    let one = format!("{base}/{}", g["id"].as_str().unwrap());
+    let members = format!("{one}/records/membership");
+    let (st, b) = w.call(&s, "GET", &members, Some(&op)).await;
+    assert_eq!((st, &b["code"]), (403, &json!("platform.no_grant")));
+    let why = json!({ "reason": "checked" });
+    let approve = format!("{one}/countersign");
+    let (st, b) = w.send(&s, "POST", &approve, Some(&op), why.clone()).await;
+    assert_eq!((st, &b["code"]), (403, &json!("platform.own_request")));
+    let (st, b) = w
+        .send(&s, "POST", &approve, Some(&second), why.clone())
+        .await;
+    assert_eq!((st, &b["state"]), (200, &json!("live")), "{b}");
+
+    let (st, b) = w.call(&s, "GET", &members, Some(&op)).await;
+    assert_eq!((st, &b["total"]), (200, &json!(1)), "{b}");
+    let record = format!("{members}/{}", b["items"][0]["id"].as_str().unwrap());
+    let (st, b) = w.call(&s, "GET", &record, Some(&op)).await;
+    assert_eq!(st, 200, "{b}");
+    let (st, _) = w.call(&s, "GET", &record, Some(&staff)).await;
+    assert_eq!(st, 401, "a tenant's token on a support read");
+    for (body, want) in [
+        (json!({ "reason": "x" }), "field.missing"),
+        (json!({ "minutes": "5", "reason": "x" }), "field.wrong_type"),
+        (
+            json!({ "minutes": 5, "reason": "x", "role": "manager" }),
+            "field.unknown",
+        ),
+    ] {
+        let (st, b) = w.send(&s, "POST", &base, Some(&op), body).await;
+        assert_eq!((st, &b["code"]), (422, &json!(want)));
+    }
+    let (_, b) = w
+        .call(&s, "GET", "/v1/platform/support", Some(&second))
+        .await;
+    assert_eq!(b["items"].as_array().unwrap().len(), 1);
+
+    // The tenant's side.
+    let (st, b) = w.call(&s, "GET", "/v1/support-grants", Some(&staff)).await;
+    assert_eq!((st, &b["items"][0]["state"]), (200, &json!("live")), "{b}");
+    let (_, log) = w.call(&s, "GET", "/v1/audit", Some(&staff)).await;
+    let read = log["items"].as_array().unwrap();
+    assert!(read.iter().any(|e| e["object"] == json!(record)), "{log}");
+    let end = format!("/v1/support-grants/{}/end", g["id"].as_str().unwrap());
+    let (st, b) = w.call(&s, "POST", &end, Some(&staff)).await;
+    assert_eq!((st, &b["state"]), (200, &json!("revoked")), "{b}");
+    let (st, b) = w.call(&s, "GET", &members, Some(&op)).await;
+    assert_eq!((st, &b["code"]), (403, &json!("platform.no_grant")));
     w.db.drop_db().await;
 }
 

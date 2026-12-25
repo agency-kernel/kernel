@@ -159,7 +159,7 @@ fn sign_in(kernel: &Kernel) -> Auth {
         eprintln!("sign-in: dev tokens (testkit build, AP_OIDC_ISSUER unset)");
         return server::DevAuth::generate().into();
     }
-    let s = SignIn::from_env(|k| kernel.platform_setting(k))
+    let s = SignIn::from_env(|k| kernel.setting_at_start(k))
         .unwrap_or_else(|e| exit(format!("sign-in: {e}")));
     eprintln!("sign-in: OIDC issuer {}", s.verifier.config().issuer);
     Auth::Oidc(Box::new(s))
