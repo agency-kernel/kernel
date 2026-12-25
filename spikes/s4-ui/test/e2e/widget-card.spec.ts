@@ -183,3 +183,27 @@ test('G-UIK-4 web: a card whose list the reader may not read draws no empty line
   await expect(page.getByRole('region', { name: /Latest learners/ })).toBeVisible();
   await expect(page.getByText('No learner yet'), 'WIDGET: NO EMPTY LINE FOR A PRUNED LIST').toHaveCount(0);
 });
+
+// G-PCL-25 (rev8 #210): a header action with an icon, drawn by the card itself, holds its `show_if` too: a route and a
+// command whose rule fails are not drawn; a route whose rule holds is. The rules read the page scope (`params`), so the
+// compiler leaves them to the renderer; the page opens with `tab=a`.
+const RULED = {
+  type: 'block',
+  id: 'ruled',
+  block: 'widget-card@1',
+  props: { title: 'Ruled actions', icon: 'users' },
+  actions: [
+    { route: 'page.learners', label: 'Hidden route', icon: 'arrow-right', show_if: "params.tab == 'never'" },
+    { command: 'learner.create', label: 'Hidden command', icon: 'user-plus', show_if: "params.tab == 'never'" },
+    { route: 'page.learners', label: 'Shown route', icon: 'users', show_if: "params.tab == 'a'" },
+  ],
+};
+for (const width of [375, 1440])
+  test(`G-PCL-25 web ${width}: AN ICON ACTION OF A CARD HOLDS ITS SHOW_IF`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setUp(page, 'manager', 'page.sessions?tab=a', { extra: [RULED] });
+    const c = card(page, 'ruled');
+    await expect(c.getByRole('link', { name: 'Shown route' })).toBeVisible();
+    await expect(c.getByRole('link', { name: 'Hidden route' }), 'G-PCL-25 web: AN ICON ROUTE WHOSE SHOW_IF FAILS IS NOT DRAWN').toHaveCount(0);
+    await expect(c.getByRole('button', { name: 'Hidden command' }), 'G-PCL-25 web: AN ICON COMMAND WHOSE SHOW_IF FAILS IS NOT DRAWN').toHaveCount(0);
+  });
