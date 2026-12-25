@@ -747,3 +747,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 10:12 | `approved/kses/planning-form/1a6a58804b76` | 1 | conflict | kses/planning-form does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51764846951 |
 | 2026-12-25 10:37 | `approved/kppl/health-readers/b64e207858bf` | 1 | landed | main is now b6f4e7a37c4d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51767485840 |
 | 2026-12-25 11:02 | `approved/bos/option-lists-rename/bc5cd7d004f1` | 1 | landed | in a batch of 6; main is now 68398fa575c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51771599665 |
+| 2026-12-25 11:02 | `approved/kmob/access-closed-page/2d6c4a4c6bfc` | 1 | landed | in a batch of 6; main is now 68398fa575c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51771599665 |
