@@ -75,18 +75,22 @@ test('the tutor picker searches the directory as the user types; the choice stay
     await open(page, 'coordinator', 'page.sessions?new=1', base);
     const f = page.getByRole('form', { name: 'New session' });
     const tutor = f.locator('[data-input="provider_id"]');
-    await expect(tutor.locator('option')).toHaveCount(4);
-    await tutor.getByRole('searchbox', { name: 'Search: Tutor' }).fill('cleo');
-    await expect(tutor.locator('option')).toHaveText(['Choose…', 'Cleo Placeholder · South site']);
-    await tutor.locator('select').selectOption({ label: 'Cleo Placeholder · South site' });
-    await tutor.getByRole('searchbox').fill('ada');
-    // Ada is listed; Cleo, chosen, stays chosen and shown
-    await expect(tutor.locator('option')).toHaveText(['Choose…', 'Cleo Placeholder', 'Ada Example · North site']);
-    await expect(tutor.locator('select')).toHaveValue('00000000-0000-4000-8000-00000000a003');
-    await tutor.getByRole('searchbox').fill('nobody here');
+    const field = tutor.getByRole('combobox', { name: 'Tutor' });
+    await field.click();
+    await expect(tutor.getByRole('option')).toHaveCount(3);
+    await field.fill('cleo');
+    await expect(tutor.getByRole('option')).toHaveText(['Cleo Placeholder · South site']);
+    await tutor.getByRole('option').click();
+    await expect(field).toHaveValue('Cleo Placeholder');
+    await field.fill('ada');
+    // Ada is listed; Cleo, chosen, stays chosen and is shown again once the field is left
+    await expect(tutor.getByRole('option')).toHaveText(['Ada Example · North site']);
+    await field.press('Tab');
+    await expect(field).toHaveValue('Cleo Placeholder');
+    await field.fill('nobody here');
     await expect(tutor.locator('[data-none]')).toHaveText('No match.');
     // a learner is never offered as a tutor: the query's kind wins
-    await tutor.getByRole('searchbox').fill('learner');
+    await field.fill('learner');
     await expect(tutor.locator('[data-none]')).toHaveText('No match.');
     await expect(tutor.locator('[data-refused]')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -169,20 +173,21 @@ test('the build ships no fixture people: every person shown came from the route'
   await setUp(page, ['coordinator'], {}, { none: true });
   await open(page, 'coordinator', 'page.sessions?new=1');
   const tutor = page.getByRole('form', { name: 'New session' }).locator('[data-input="provider_id"]');
-  await expect(tutor.locator('option')).toHaveText(['Choose…']);
+  await tutor.getByRole('combobox').click();
+  await expect(tutor.getByRole('option')).toHaveCount(0);
   await expect(tutor.locator('[data-none]')).toHaveText('Nobody to show.');
   await open(page, 'coordinator', DIRECTORY_PAGE_ID);
   await expect(page.locator('[data-node="staff"] [data-none]')).toHaveText('Nobody to show.');
 });
 
-test('Enter in a picker\'s search box searches; it never submits the create form', async ({ page }) => {
+test('Enter in a person\'s field searches; it never submits the create form', async ({ page }) => {
   const { asked } = await setUp(page, ['coordinator']);
   await open(page, 'coordinator', 'page.sessions?new=1');
   const f = page.getByRole('form', { name: 'New session' });
-  const search = f.locator('[data-input="provider_id"]').getByRole('searchbox');
+  const search = f.locator('[data-input="provider_id"]').getByRole('combobox');
   await search.fill('bram');
   await search.press('Enter');
-  await expect(f.locator('[data-input="provider_id"] option')).toHaveText(['Choose…', 'Bram Sample · North site']);
+  await expect(f.locator('[data-input="provider_id"] [role=option]')).toHaveText(['Bram Sample · North site']);
   await page.waitForTimeout(300);
   expect(asked.filter((p) => p.startsWith('/v1/occurrences'))).toEqual([]);
   await expect(f.locator('.ff-error, [data-refusals]')).toHaveCount(0);
@@ -204,14 +209,15 @@ test('"More" reads the next page while one follows; a new search starts at its f
   await open(page, 'coordinator', 'page.sessions?new=1');
   const tutor = page.getByRole('form', { name: 'New session' }).locator('[data-input="provider_id"]');
   // 3 fixture tutors and 25 more: a first page of 20, then the rest
-  await expect(tutor.locator('option')).toHaveCount(21);
+  await tutor.getByRole('combobox').click();
+  await expect(tutor.getByRole('option')).toHaveCount(20);
   const more = tutor.getByRole('button', { name: 'More' });
   await more.click();
-  await expect(tutor.locator('option')).toHaveCount(29);
+  await expect(tutor.getByRole('option')).toHaveCount(28);
   await expect(more).toHaveCount(0);
   // a new search starts again at its first page, and only that page is read for it (never the larger one first)
-  await tutor.getByRole('searchbox').fill('zed');
-  await expect(tutor.locator('option')).toHaveCount(21);
+  await tutor.getByRole('combobox').fill('zed');
+  await expect(tutor.getByRole('option')).toHaveCount(20);
   await expect(more).toBeVisible();
   const zed = asked.filter((p) => p.startsWith(`/v1/records/${PEOPLE_ENTITY}?`) && p.includes('q=zed'));
   expect(zed.map((p) => new URLSearchParams(p.split('?')[1]).get('limit'))).toEqual(['21']);
@@ -224,9 +230,11 @@ for (const where of ['picker', 'directory'] as const) {
     await open(page, 'coordinator', where === 'picker' ? 'page.sessions?new=1' : DIRECTORY_PAGE_ID);
     const box = where === 'picker' ? page.getByRole('form', { name: 'New session' }).locator('[data-input="provider_id"]') : page.locator('[data-node="staff"]');
     const more = box.locator('.picker-more');
+    const field = box.getByRole(where === 'picker' ? 'combobox' : 'searchbox');
+    await field.click();
     await expect(more).toBeVisible();
     g.close();
-    await box.getByRole('searchbox').fill('zed');
+    await field.fill('zed');
     // within the debounce (read at once, not retried: the pending read would hide it a moment later anyway), the
     // "More" shown would page the previous search
     expect(await more.count()).toBe(0);

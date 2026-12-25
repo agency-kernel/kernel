@@ -160,7 +160,7 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 .progress progress { accent-color: var(--progress-fill); background: var(--progress-track); }
 .steps { display: inline-flex; gap: 4px; align-items: center; }
 .steps .step { display: inline-flex; }
-.tone-success { color: var(--color-status-success); } .tone-warning { color: var(--color-status-warning); } .tone-danger { color: var(--color-status-danger); }
+.tone-success { color: var(--color-status-success); } .tone-warning { color: var(--color-status-warning); } .tone-danger { color: var(--color-status-danger); } .tone-muted { color: var(--color-text-muted); }
 .meta { margin: 2px 0; color: var(--color-text-muted); font-size: var(--font-size-small); }
 
 /* table → cards by the block's own width (container query), not by the viewport */
@@ -303,6 +303,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pager.numbered .go-to input { width: 4.5em; }
 .drawer { position: fixed; inset: 0 0 0 auto; width: min(32rem, 100%); overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); padding: var(--space-4); z-index: 20; border-left: 1px solid var(--color-surface-border); }
 .ff-hint { color: var(--color-text-muted); font-size: var(--font-size-small); }
+/* what a preview says of a field without refusing it (a call form), each in its tone's colour */
+.ff-notes { display: flex; flex-direction: column; font-size: var(--font-size-small); }
+.ff-notes:empty { display: none; }
 .ff-error, .form-error { color: var(--color-status-danger); font-size: var(--font-size-small); }
 /* A refused value (aria-invalid): the field's border and its label take the field.invalid tokens (G-THEME-30). */
 .app :is(input, select, textarea)[aria-invalid='true']:not([type='checkbox']):not([type='radio']) { border-color: var(--field-invalid-border); }
@@ -311,6 +314,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .ref-picker { position: relative; }
 .ref-picker input { width: 100%; }
 .ref-options { list-style: none; margin: 2px 0 0; padding: 0; border: 1px solid var(--color-surface-border); border-radius: var(--radius-sm); max-height: 14em; overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); }
+.ref-options > li[id] { padding: 6px 10px; min-height: var(--target-min-touch); display: flex; align-items: center; cursor: pointer; }
+.ref-options > li[id]:is(:hover, [data-at]) { background: var(--color-brand-soft); }
+.ref-options > li[id][aria-selected='true'] { font-weight: var(--font-weight-strong); }
 .ref-options button { display: block; width: 100%; text-align: left; padding: 6px 10px; background: none; border: 0; min-height: var(--target-min-touch); cursor: pointer; font: inherit; color: var(--color-text-default); }
 .ref-options [aria-selected='true'] button { font-weight: var(--font-weight-strong); background: var(--color-brand-soft); }
 /* records calendar: month and week grids */

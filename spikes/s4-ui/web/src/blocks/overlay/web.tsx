@@ -20,6 +20,8 @@ export function useModal(ref: RefObject<HTMLElement | null>, onEscape: () => voi
     const onKey = (e: KeyboardEvent) => {
       // a dialog shown inside the overlay (a confirmation) answers its own keys
       if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('dialog')?.open)) return;
+      // an open list in a field closes on its own Escape first; the next one closes the overlay
+      if (e.key === 'Escape' && e.target instanceof Element && e.target.closest('[data-escape="own"]')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         escape.current();
