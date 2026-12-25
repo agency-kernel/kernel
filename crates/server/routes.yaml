@@ -58,6 +58,11 @@ routes:
   - { method: GET, path: "/v1/occurrences/{id}", action: view, entity: occurrence, kind: detail }
   # G11: the room link of one session, for a participant inside its join window only (anything else: not found)
   - { method: GET, path: "/v1/occurrences/{id}/join", action: view, entity: occurrence, kind: detail }
+  # Row k-call-guests: watching a session's call (crates/server/src/watch.rs). A holder of a `video.watch.roles` role who
+  # sees the session, inside its join window: a token that publishes nothing, each one recorded first. The recorded
+  # watches: the same people, any time (anything else: not found).
+  - { method: GET, path: "/v1/occurrences/{id}/watch", action: view, entity: occurrence, kind: detail }
+  - { method: GET, path: "/v1/occurrences/{id}/watches", action: view, entity: occurrence, kind: detail }
   # Row k-call-whiteboard: a session's shared whiteboard (crates/server/src/board.rs). Read and drawn on under the join
   # rules inside the window (anything else: not found); who draws, clears and chooses who draws is the module's check.
   - { method: GET, path: "/v1/occurrences/{id}/board", action: view, entity: occurrence, kind: detail }

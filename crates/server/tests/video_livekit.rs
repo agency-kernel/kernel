@@ -1,8 +1,8 @@
 //! Row f-video-livekit: the join route of a session whose room is a LiveKit room answers the LiveKit server and a
 //! token of the caller's own, for that room only, until the join window closes; never a page link, never cached.
 //! Everything else about the join route (who, when, which sessions) is `planning_server.rs`
-//! (`join_link_only_for_a_participant_inside_the_window`); this file holds one test because the video provider is
-//! set once per process.
+//! (`join_link_only_for_a_participant_inside_the_window`). The video provider is set once per process (`provider`,
+//! shared by this file's tests). Watching a call (row k-call-guests) needs the provider too, so it is here.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid, Value};
+use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, Uuid, Value};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -24,6 +24,7 @@ const SECRET: &str = "test-secret-at-least-32-bytes-long-0123";
 struct W {
     s: Shared,
     tenant: TenantId,
+    net: Uuid,
     site: Uuid,
     admin: String,
     admin_id: Uuid,
@@ -110,6 +111,7 @@ fn uuid(j: &J) -> Uuid {
 }
 
 async fn world() -> Option<(TestDb, W)> {
+    provider();
     let db = TestDb::new().await?;
     let m = manifest::tutoring();
     let tenant = TenantId(Uuid::new_v4());
@@ -145,11 +147,26 @@ async fn world() -> Option<(TestDb, W)> {
         W {
             s,
             tenant,
+            net,
             site,
             admin,
             admin_id,
         },
     ))
+}
+
+/// Sets the LiveKit provider once for this process, before the server's first use of it (it reads the environment
+/// otherwise).
+fn provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        server::api::video::configure(adapter_video::livekit::LiveKitConfig {
+            url: "http://127.0.0.1:9".into(),
+            api_key: KEY.into(),
+            api_secret: SECRET.into(),
+        })
+        .expect("the provider set before any request");
+    });
 }
 
 fn claims(token: &str) -> J {
@@ -168,13 +185,7 @@ fn claims(token: &str) -> J {
 
 #[tokio::test]
 async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
-    // Before the server's first use of it (it reads the environment otherwise).
-    server::api::video::configure(adapter_video::livekit::LiveKitConfig {
-        url: "http://127.0.0.1:9".into(),
-        api_key: KEY.into(),
-        api_secret: SECRET.into(),
-    })
-    .expect("the provider set before any request");
+    provider();
     let closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
     // the connections first; the wasm part (row k-call-controls) is checked on its own below
     let wasm = "; script-src 'self' 'wasm-unsafe-eval'";
@@ -407,4 +418,275 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
     // After the window closes: as unknown.
     at("2027-02-01T17:16:00Z").await;
     assert_eq!(join(o, child).await, unknown, "after the window");
+}
+
+/// Row k-call-guests (G-TRI-LK-5): staff in scope watch a session's call with a token that publishes nothing, each
+/// watch recorded before the token is given; who may watch is the agency's (`video.watch.roles`, nobody by default),
+/// and whether the call is shown the watcher (`video.watch.shown`, on by default).
+#[tokio::test]
+async fn staff_in_scope_watch_a_call_and_each_watch_is_recorded() {
+    let Some((db, w)) = world().await else {
+        return;
+    };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let at = |t: &str| w.ok("/test/clock", json!({ "set": t }));
+    let admin_ctx = RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    at("2026-12-01T10:00:00Z").await;
+    let tutor = uuid(
+        &w.ok("/test/scenarios/provider_ready", json!({ "site": w.site }))
+            .await["tutor"],
+    );
+    let child = uuid(
+        &w.ok(
+            "/test/scenarios/family_with_child",
+            json!({ "site": w.site }),
+        )
+        .await["child"],
+    );
+    let occ = |start: &str, end: &str| {
+        let body = json!({ "site_id": w.site, "provider_id": tutor, "beneficiary_id": child,
+                           "title": "Maths", "starts_at": start, "ends_at": end });
+        let w = &w;
+        async move { uuid(&w.ok("/v1/occurrences", body).await["id"]) }
+    };
+    let o = occ("2027-02-01T16:00:00Z", "2027-02-01T17:00:00Z").await;
+    let name = format!("{}_{}", w.tenant.0.simple(), o.simple());
+    w.room(o, &format!("livekit:{name}")).await;
+    let cancelled = occ("2027-02-01T18:00:00Z", "2027-02-01T19:00:00Z").await;
+    w.room(
+        cancelled,
+        &format!("livekit:{}_{}", w.tenant.0.simple(), cancelled.simple()),
+    )
+    .await;
+    // a room that is a page, not a LiveKit room: a watcher's token cannot be made for it
+    let paged = occ("2027-02-01T15:00:00Z", "2027-02-01T15:40:00Z").await;
+    w.room(paged, "https://video.example.test/room").await;
+    w.ok(
+        &format!("/v1/commands/occurrences/{cancelled}/cancel"),
+        json!({ "inputs": { "reason": "site_closed" } }),
+    )
+    .await;
+    let watch = |id: Uuid, who: Uuid| {
+        let path = format!("/v1/occurrences/{id}/watch");
+        let t = tok(who);
+        let w = &w;
+        async move { w.req(&path, &t, None).await }
+    };
+    let traces = |id: Uuid, who: Uuid| {
+        let path = format!("/v1/occurrences/{id}/watches");
+        let t = tok(who);
+        let w = &w;
+        async move { w.req(&path, &t, None).await }
+    };
+    let unknown = watch(Uuid::now_v7(), w.admin_id).await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{unknown:?}");
+
+    at("2027-02-01T15:50:00Z").await;
+    // nobody watches until the agency says who
+    assert_eq!(
+        watch(o, w.admin_id).await,
+        unknown,
+        "A CALL IS WATCHED WITHOUT A WATCH ROLE SET"
+    );
+    assert_eq!(
+        traces(o, w.admin_id).await.0,
+        StatusCode::NOT_FOUND,
+        "WATCHES READ WITHOUT A WATCH ROLE SET: traces"
+    );
+    w.s.kernel
+        .set_tenant_setting(&admin_ctx, "video.watch.roles", json!(["coordinator"]))
+        .await
+        .unwrap();
+    // before the window: when it opens, and no trace
+    at("2027-02-01T10:00:00Z").await;
+    let (st, cache, j) = watch(o, w.admin_id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(
+        j,
+        json!({ "opens_at": "2027-02-01T15:50:00Z" }),
+        "WATCHED BEFORE THE WINDOW: {j}"
+    );
+    let (st, _, j) = traces(o, w.admin_id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["items"],
+        json!([]),
+        "A WATCH RECORDED BEFORE THE WINDOW: {j}"
+    );
+
+    at("2027-02-01T15:50:00Z").await;
+    let (st, cache, j) = watch(o, w.admin_id).await;
+    assert_eq!(st, StatusCode::OK, "staff in scope watch the call: {j}");
+    assert_eq!(
+        cache.as_deref(),
+        Some("no-store"),
+        "WATCH TOKEN CACHEABLE: {cache:?}"
+    );
+    assert_eq!(j["room"]["watcher"], json!(true), "{j}");
+    assert_eq!(j["room"]["shown"], json!(true), "{j}");
+    assert_eq!(j["closes_at"], json!("2027-02-01T17:15:00Z"), "{j}");
+    let c = claims(j["room"]["token"].as_str().expect("a token"));
+    assert_eq!(c["sub"], json!(w.admin_id.to_string()), "{c}");
+    assert_eq!(
+        c["video"],
+        json!({ "room": name, "roomJoin": true, "canPublish": false, "canSubscribe": true, "canPublishData": false, "canPublishSources": [] }),
+        "A WATCHER CAN SPEAK OR SHOW IN THE CALL: {c}"
+    );
+    assert_eq!(
+        c["attributes"],
+        json!({ "role": "watcher" }),
+        "THE CALL IS NOT TOLD SOMEONE WATCHES: {c}"
+    );
+    // a staff pass: short, never renewed by itself (the watcher asks again)
+    let pass = chrono::DateTime::parse_from_rfc3339("2027-02-01T16:00:00Z").unwrap();
+    assert_eq!(
+        c["exp"],
+        json!(pass.timestamp()),
+        "WATCH PASS NOT SHORT: {c}"
+    );
+    assert_eq!(
+        j["room"]["expires_at"],
+        json!("2027-02-01T16:00:00Z"),
+        "{j}"
+    );
+    let (_, _, j) = traces(o, w.admin_id).await;
+    assert_eq!(
+        j["items"],
+        json!([{ "watcher_id": w.admin_id, "watched_at": "2027-02-01T15:50:00Z", "shown": true }]),
+        "A WATCH LEFT NO TRACE: {j}"
+    );
+    // no token for a page link, and so no trace
+    assert_eq!(
+        watch(paged, w.admin_id).await,
+        unknown,
+        "a page link is not watched"
+    );
+    let (_, _, j) = traces(paged, w.admin_id).await;
+    assert_eq!(
+        j["items"],
+        json!([]),
+        "A WATCH WITHOUT A TOKEN LEFT A TRACE: {j}"
+    );
+    // an agency that does not show watchers: hidden in the call, and the trace says so
+    w.s.kernel
+        .set_tenant_setting(&admin_ctx, "video.watch.shown", json!(false))
+        .await
+        .unwrap();
+    at("2027-02-01T16:30:00Z").await;
+    let (st, _, j) = watch(o, w.admin_id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["room"]["shown"], json!(false), "{j}");
+    let c = claims(j["room"]["token"].as_str().expect("a token"));
+    assert_eq!(
+        c["video"]["hidden"],
+        json!(true),
+        "A WATCHER THE AGENCY HIDES IS SHOWN: {c}"
+    );
+    assert_eq!(c["video"]["canPublish"], json!(false), "{c}");
+    let (_, _, j) = traces(o, w.admin_id).await;
+    assert_eq!(
+        j["items"],
+        json!([
+            { "watcher_id": w.admin_id, "watched_at": "2027-02-01T16:30:00Z", "shown": false },
+            { "watcher_id": w.admin_id, "watched_at": "2027-02-01T15:50:00Z", "shown": true },
+        ]),
+        "A HIDDEN WATCH IS NOT RECORDED AS HIDDEN: {j}"
+    );
+    // always as themself (review rev6 #163): a coordinator acting for the pupil by delegation watches under their own
+    // name; the token and the trace never name the child
+    w.s.kernel
+        .create(
+            &admin_ctx,
+            "delegations",
+            Record::from([
+                ("actor_id".into(), Value::Uuid(w.admin_id)),
+                ("subject_id".into(), Value::Uuid(child)),
+                ("org_unit_id".into(), Value::Uuid(w.site)),
+            ]),
+        )
+        .await
+        .unwrap();
+    at("2027-02-01T16:40:00Z").await;
+    let (st, _, j) = w
+        .req_as(
+            &format!("/v1/occurrences/{o}/watch"),
+            &tok(w.admin_id),
+            Some(child),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a coordinator acting for the pupil watches: {j}"
+    );
+    let c = claims(j["room"]["token"].as_str().expect("a token"));
+    assert_eq!(
+        c["sub"],
+        json!(w.admin_id.to_string()),
+        "WATCH TOKEN NOT THE SIGNED-IN PERSON'S, acting for the pupil: {c}"
+    );
+    let (_, _, j) = traces(o, w.admin_id).await;
+    assert_eq!(
+        j["items"][0],
+        json!({ "watcher_id": w.admin_id, "watched_at": "2027-02-01T16:40:00Z", "shown": false }),
+        "WATCH TRACE NOT THE SIGNED-IN PERSON'S, acting for the pupil: {j}"
+    );
+    // a coordinator of another site of the network: the session is not in their scope
+    let elsewhere = Uuid::new_v4();
+    db.add_org(w.tenant, &[(elsewhere, Some(w.net))]).await;
+    let outsider = Uuid::new_v4();
+    db.bootstrap_member(
+        w.tenant,
+        ActorId(outsider),
+        elsewhere,
+        "coordinator",
+        &[elsewhere],
+    )
+    .await;
+    // the participants do not watch (no watch role), nor do staff out of scope
+    for (who, why) in [
+        (tutor, "A PARTICIPANT WATCHES WITHOUT A WATCH ROLE"),
+        (outsider, "A CALL IS WATCHED BY STAFF OUT OF SCOPE"),
+    ] {
+        assert_eq!(watch(o, who).await, unknown, "{why}");
+        assert_eq!(
+            traces(o, who).await.0,
+            StatusCode::NOT_FOUND,
+            "{why}: traces"
+        );
+    }
+    // after the window, from closes_at exactly: no watching, so no trace, and the traces stay
+    at("2027-02-01T17:15:00Z").await;
+    assert_eq!(
+        watch(o, w.admin_id).await,
+        unknown,
+        "WATCHED AT THE END OF THE WINDOW"
+    );
+    let (_, _, j) = traces(o, w.admin_id).await;
+    assert_eq!(
+        j["items"].as_array().map(Vec::len),
+        Some(3),
+        "A WATCH AT THE END OF THE WINDOW LEFT A TRACE: {j}"
+    );
+    at("2027-02-01T17:16:00Z").await;
+    assert_eq!(
+        watch(o, w.admin_id).await,
+        unknown,
+        "WATCHED AFTER THE WINDOW"
+    );
+    let (st, _, j) = traces(o, w.admin_id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["items"].as_array().map(Vec::len),
+        Some(3),
+        "WATCHED AFTER THE WINDOW (a watch recorded): {j}"
+    );
+    // a cancelled session is not watched, inside its window too
+    at("2027-02-01T17:50:00Z").await;
+    assert_eq!(
+        watch(cancelled, w.admin_id).await,
+        unknown,
+        "A CANCELLED SESSION IS WATCHED"
+    );
 }

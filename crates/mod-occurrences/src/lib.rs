@@ -19,6 +19,7 @@ pub mod reports;
 mod seats;
 pub mod series;
 pub mod summaries;
+pub mod watch;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

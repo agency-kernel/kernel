@@ -37,6 +37,7 @@ pub mod signup;
 #[cfg(feature = "testkit")]
 pub mod testapi;
 pub mod ui;
+pub mod watch;
 pub mod web_signin;
 pub mod worker;
 
@@ -293,6 +294,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
     let r = api::routes()
         .merge(records::routes())
         .merge(board::routes())
+        .merge(watch::routes())
         .merge(bulk::routes())
         .merge(pairs::routes())
         .merge(history::routes())

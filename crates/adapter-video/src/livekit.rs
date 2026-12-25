@@ -10,6 +10,7 @@
 //! publish and subscribe), for an opaque identity (the person's id: no name or email goes to the provider), valid
 //! from now until the join window closes and never longer than `MAX_TOKEN_TTL`. Who may ask for one is decided before
 //! (the join route: a participant, inside the window, the session live); this module only signs.
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -76,7 +77,14 @@ struct VideoGrant<'a> {
     can_publish_data: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_publish_sources: Option<&'static [&'static str]>,
+    /// Not listed to the others in the room (a watcher an agency does not show: row k-call-guests).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    hidden: bool,
 }
+
+/// The attribute a watcher's token carries, and its value (the page says the call is watched when it reads it).
+pub const WATCHER_ATTRIBUTE: &str = "role";
+pub const WATCHER: &str = "watcher";
 
 /// What a participant may publish: camera and microphone; a screen only with `screen_share` (LiveKit's source names).
 const AV_SOURCES: &[&str] = &["camera", "microphone"];
@@ -91,6 +99,9 @@ struct Claims<'a> {
     nbf: i64,
     exp: i64,
     video: VideoGrant<'a>,
+    /// What the others in the room read about this person (a watcher is marked `watcher`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attributes: Option<BTreeMap<&'static str, &'static str>>,
 }
 
 pub struct LiveKitRooms {
@@ -176,6 +187,7 @@ impl LiveKitRooms {
             sub: None,
             nbf: now.timestamp(),
             exp: now.timestamp() + ADMIN_TTL_SECS,
+            attributes: None,
             video: VideoGrant {
                 room: None,
                 room_create: true,
@@ -185,8 +197,30 @@ impl LiveKitRooms {
                 can_subscribe: None,
                 can_publish_data: None,
                 can_publish_sources: None,
+                hidden: false,
             },
         })
+    }
+
+    /// The room a person's token joins, from `link` (a `livekit:` link of the caller's tenant), and when the token
+    /// ends: `until`, at most `MAX_TOKEN_TTL` from `now`. A link of another tenant or another provider, a window
+    /// already closed or an empty identity is `NotFound` (the join route answered after its own check: the two agree).
+    fn person_room<'a>(
+        ctx: &RequestCtx,
+        link: &'a str,
+        identity: &str,
+        now: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> PortResult<(&'a str, DateTime<Utc>)> {
+        let room = link
+            .strip_prefix(LINK_PREFIX)
+            .and_then(|r| Self::own_room(ctx, r))
+            .ok_or(PortError::NotFound)?;
+        let exp = until.min(now + MAX_TOKEN_TTL);
+        if exp <= now || identity.is_empty() {
+            return Err(PortError::NotFound);
+        }
+        Ok((room, exp))
     }
 
     /// The token `identity` joins the room of `link` (a `livekit:` link of the caller's tenant) with, valid until
@@ -202,19 +236,13 @@ impl LiveKitRooms {
         now: DateTime<Utc>,
         until: DateTime<Utc>,
     ) -> PortResult<JoinGrant> {
-        let room = link
-            .strip_prefix(LINK_PREFIX)
-            .and_then(|r| Self::own_room(ctx, r))
-            .ok_or(PortError::NotFound)?;
-        let exp = until.min(now + MAX_TOKEN_TTL);
-        if exp <= now || identity.is_empty() {
-            return Err(PortError::NotFound);
-        }
+        let (room, exp) = Self::person_room(ctx, link, identity, now, until)?;
         let token = self.sign(&Claims {
             iss: &self.cfg.api_key,
             sub: Some(identity),
             nbf: now.timestamp(),
             exp: exp.timestamp(),
+            attributes: None,
             video: VideoGrant {
                 room: Some(room),
                 room_create: false,
@@ -230,7 +258,49 @@ impl LiveKitRooms {
                 } else {
                     AV_SOURCES
                 }),
+                hidden: false,
             },
+        })?;
+        Ok(JoinGrant {
+            url: self.client_url(),
+            token,
+            expires_at: DateTime::from_timestamp(exp.timestamp(), 0).unwrap_or(exp),
+        })
+    }
+
+    /// The token a watcher (staff in scope watching a session, row k-call-guests) joins the room of `link` with: they
+    /// see and hear the call and publish nothing (no camera, microphone, screen or data). The others read the
+    /// attribute `role: watcher`, so the page can say the call is watched; `shown` false hides them from the room's
+    /// list instead (an agency's choice, `video.watch.shown`). The same checks as [`Self::participant_token`]: a link
+    /// of another tenant or provider, an empty identity or a window already closed is `NotFound`.
+    pub fn watcher_token(
+        &self,
+        ctx: &RequestCtx,
+        link: &str,
+        identity: &str,
+        shown: bool,
+        now: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> PortResult<JoinGrant> {
+        let (room, exp) = Self::person_room(ctx, link, identity, now, until)?;
+        // a watcher sees and hears, and publishes nothing: no track, no data
+        let mut video = VideoGrant {
+            room: Some(room),
+            room_join: true,
+            ..Default::default()
+        };
+        video.can_subscribe = Some(true);
+        video.can_publish = Some(false);
+        video.can_publish_data = video.can_publish;
+        video.can_publish_sources = Some(&[]);
+        video.hidden = !shown;
+        let token = self.sign(&Claims {
+            iss: &self.cfg.api_key,
+            sub: Some(identity),
+            nbf: now.timestamp(),
+            exp: exp.timestamp(),
+            attributes: Some(BTreeMap::from([(WATCHER_ATTRIBUTE, WATCHER)])),
+            video,
         })?;
         Ok(JoinGrant {
             url: self.client_url(),
@@ -258,6 +328,7 @@ impl LiveKitRooms {
             sub: None,
             nbf: now.timestamp(),
             exp: now.timestamp() + ADMIN_TTL_SECS,
+            attributes: None,
             video: VideoGrant {
                 room: Some(room),
                 room_admin: true,

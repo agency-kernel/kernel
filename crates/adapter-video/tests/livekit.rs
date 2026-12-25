@@ -244,6 +244,84 @@ async fn a_participant_token_joins_one_room_of_the_callers_tenant_with_no_admin_
 }
 
 #[tokio::test]
+async fn a_watcher_token_sees_the_call_and_publishes_nothing() {
+    let (_, url) = fake().await;
+    let v = rooms(&url);
+    let (a, b) = (ctx(), ctx());
+    let room = v.open_room(&a, request()).await.unwrap();
+    let now = Utc::now();
+    let who = a.subject.0.to_string();
+    let until = now + TimeDelta::minutes(40);
+    let t = claims(
+        &v.watcher_token(&a, &room.join_url, &who, true, now, until)
+            .unwrap()
+            .token,
+    );
+    assert_eq!(t["sub"], who);
+    assert_eq!(
+        t["video"],
+        serde_json::json!({ "room": room.room_id, "roomJoin": true, "canPublish": false, "canSubscribe": true, "canPublishData": false, "canPublishSources": [] }),
+        "A WATCHER CAN PUBLISH IN THE CALL"
+    );
+    assert_eq!(
+        t["attributes"],
+        serde_json::json!({ "role": "watcher" }),
+        "A WATCHER IS NOT MARKED AS ONE IN THE CALL"
+    );
+    assert_eq!(t["exp"].as_i64().unwrap(), until.timestamp());
+    // an agency that does not show watchers: hidden from the room's list, the rest the same
+    let h = claims(
+        &v.watcher_token(&a, &room.join_url, &who, false, now, until)
+            .unwrap()
+            .token,
+    );
+    assert_eq!(h["video"]["hidden"], true, "A HIDDEN WATCHER IS LISTED");
+    assert_eq!(h["video"]["canPublish"], false);
+    // a participant's token is not marked
+    let p = claims(
+        &v.participant_token(&a, &room.join_url, &who, false, now, until)
+            .unwrap()
+            .token,
+    );
+    assert!(
+        p.get("attributes").is_none() && p["video"].get("hidden").is_none(),
+        "A PARTICIPANT IS MARKED AS A WATCHER"
+    );
+    // the same refusals as a participant's
+    assert_eq!(
+        v.watcher_token(&b, &room.join_url, &who, true, now, until),
+        Err(PortError::NotFound),
+        "WATCHER TOKEN FOR ANOTHER TENANT'S ROOM"
+    );
+    assert_eq!(
+        v.watcher_token(&a, &room.join_url, &who, true, now, now),
+        Err(PortError::NotFound)
+    );
+    assert_eq!(
+        v.watcher_token(&a, &room.join_url, "", true, now, until),
+        Err(PortError::NotFound)
+    );
+    assert_eq!(
+        claims(
+            &v.watcher_token(
+                &a,
+                &room.join_url,
+                &who,
+                true,
+                now,
+                now + TimeDelta::days(30)
+            )
+            .unwrap()
+            .token
+        )["exp"]
+            .as_i64()
+            .unwrap(),
+        (now + MAX_TOKEN_TTL).timestamp(),
+        "WATCHER TOKEN OUTLIVES MAX_TOKEN_TTL"
+    );
+}
+
+#[tokio::test]
 async fn a_participant_token_never_outlives_the_maximum() {
     let (_, url) = fake().await;
     let v = rooms(&url);
