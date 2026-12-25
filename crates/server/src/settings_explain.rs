@@ -64,6 +64,12 @@ fn item_json(s: &Shared, x: &ExplainItem, locale: Option<&str>) -> J {
         "order": shown.map(|k| k.order),
         "risk": shown.map(|k| k.risk.as_str()),
         "help": shown.map(|k| text(s, &k.help, locale)),
+        "level": shown.map(|k| k.level.as_str()),
+        "sentence": shown.and_then(|k| Some(text(s, k.sentence.as_deref()?, locale))),
+        "effect": shown.and_then(|k| Some(text(s, k.effect.as_deref()?, locale))),
+        "words": shown
+            .and_then(|k| k.words.as_deref())
+            .map(|w| manifest::registry_ui::words_of(&text(s, w, locale)).into_iter().map(String::from).collect::<Vec<_>>()),
     })
 }
 

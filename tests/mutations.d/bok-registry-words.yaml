@@ -1,0 +1,57 @@
+# Mutation checks of the registry's words (bo-ux-registry-words, ADR 029 item 7): the level, sentence, effect and
+# words checks at load (crates/manifest/src/registry_ui.rs). Format and rules: README.md here.
+format: mutations/1
+mutations:
+  # A key a tenant may set is never shown in the platform console only (it would be settable but invisible).
+  - id: registry-words-platform-not-tenant
+    rule: ADR029
+    file: crates/manifest/src/registry_ui.rs
+    search: "        if x.level == Level::Platform && tenant_sets {"
+    replace: "        if x.level == Level::Platform && tenant_sets && false {"
+    run: cargo test -p manifest --lib registry_ui::tests::groups_orders_risks_and_help_texts_are_checked
+    fails_with: "a tenant key at platform level"
+
+  # A simple key always reads as a sentence in the agency's plain view.
+  - id: registry-words-simple-has-sentence
+    rule: ADR029
+    file: crates/manifest/src/registry_ui.rs
+    search: "        if x.level == Level::Simple && x.sentence.is_none() {"
+    replace: "        if x.level == Level::Simple && x.sentence.is_none() && false {"
+    run: cargo test -p manifest --lib registry_ui::tests::groups_orders_risks_and_help_texts_are_checked
+    fails_with: "a simple key without a sentence"
+
+  # A sentence has exactly the slot {value}: the console fills it, nothing else.
+  - id: registry-words-one-slot
+    rule: ADR029
+    file: crates/manifest/src/registry_ui.rs
+    search: "            if slots.len() != 1 || !slots.contains(VALUE_SLOT) {"
+    replace: "            if !slots.contains(VALUE_SLOT) {"
+    run: cargo test -p manifest --lib registry_ui::tests::a_sentence_with_a_second_slot_is_refused
+    fails_with: "a sentence with two slots loads"
+
+  # A words text has no empty word (rev8 #45, 2).
+  - id: registry-words-no-empty-word
+    rule: ADR029
+    file: crates/manifest/src/registry_ui.rs
+    search: "            if t.split(',').any(|p| p.trim().is_empty()) {"
+    replace: "            if t.split(',').any(|p| p.trim().is_empty()) && false {"
+    run: cargo test -p manifest --lib registry_ui::tests::words_blank_texts_and_unit_keys_are_checked
+    fails_with: "a word list with an empty word"
+
+  # A key only an org unit may set is not platform-only either (rev8 #45, 2).
+  - id: registry-words-unit-key-not-platform
+    rule: ADR029
+    file: crates/manifest/src/registry_ui.rs
+    search: "matches!(s, Scope::Tenant | Scope::OrgUnit)"
+    replace: "matches!(s, Scope::Tenant)"
+    run: cargo test -p manifest --lib registry_ui::tests::words_blank_texts_and_unit_keys_are_checked
+    fails_with: "a key a unit may set at platform level"
+
+  # A blank English text counts as none (rev8 #45, 3).
+  - id: registry-words-blank-text
+    rule: ADR029
+    file: crates/manifest/src/registry_ui.rs
+    search: "            if !labels.get(key).is_some_and(|t| !t.trim().is_empty()) {"
+    replace: "            if !labels.contains_key(key) {"
+    run: cargo test -p manifest --lib registry_ui::tests::words_blank_texts_and_unit_keys_are_checked
+    fails_with: "a blank English text"

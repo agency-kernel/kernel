@@ -197,7 +197,7 @@ fn a_refused_key_flow_or_module_set_the_current_pack_accepts_is_reported() {
         (REGISTRY, &shadow, ""),
         (
             "packs/core/config-registry.ui.yaml",
-            "  automations.shadow: { group: automations, order: 20, risk: medium, help: registry.help.automations.shadow }\n",
+            "  automations.shadow: { group: automations, order: 20, risk: medium, help: registry.help.automations.shadow, level: advanced }\n",
             "",
         ),
         // The flow the tenant pauses is renamed.
