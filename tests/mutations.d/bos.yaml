@@ -264,3 +264,57 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "colleague"'
     fails_with: "lists: a colleague's rename is never undone"
+  # A move passes over archived values: the server refuses to write one (lifecycle.read_only), so a move stays whole.
+  - id: bos-lists-move-active-only
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists-api.ts
+    search: "  for (let i = from + by; i >= 0 && i < values.length; i += by) if (values[i].status === 'active') return i;"
+    replace: "  for (let i = from + by; i >= 0 && i < values.length; i += by) return i;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "passes over an archived"'
+    fails_with: "lists: a move writes active values only"
+  # Equal order numbers are ordinary (a value takes 0 unless given one): a move numbers the active values anew.
+  - id: bos-lists-equal-numbers
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists-api.ts
+    search: "  if (new Set(active.map((v) => v.sort_order)).size === active.length) return"
+    replace: "  if (active.length > 0) return"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "equal numbers"'
+    fails_with: "lists: equal numbers are put in order"
+  # A change is planned when its turn comes, from the values as last answered: quick adds each go last.
+  - id: bos-lists-planned-in-turn
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "sort_order: Math.max(0, ...now.map((r) => r.sort_order)) + 10 })],"
+    replace: "sort_order: Math.max(0, ...rows.map((r) => r.sort_order)) + 10 })],"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "right after typing"'
+    fails_with: "lists: each new value goes last"
+  # The moves stay as they are while a save starts: a press right after typing (the blur starts a save) is not lost.
+  - id: bos-lists-press-after-typing
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    waiting.current += 1;"
+    replace: "    waiting.current += 1; setGen((g) => g + 1);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "right after typing"'
+    fails_with: "lists: a press after typing is not lost"
+  # A command answers {dry_run, record, replayed}: the page keeps its record, so a change planned after it is right.
+  - id: bos-lists-command-record
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists-api.ts
+    search: "  return r.state === 'ok' ? ok(r.data.record) : r;"
+    replace: "  return r.state === 'ok' ? ok(r.data as unknown as OptionValue) : r;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "just after an archive"'
+    fails_with: "lists: a command is read as its record"
+  # A second press on the name being sent sends nothing: a value can be archived, never deleted.
+  - id: bos-lists-add-once
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    if (sending.current === key) return;"
+    replace: "    if (sending.current === key && false) return;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "double press"'
+    fails_with: "lists: a double press makes one value"
