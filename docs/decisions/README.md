@@ -42,6 +42,7 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [036](036-popups.md) | Popups declared as data: the server picks one for the caller by moment, audience and condition under their own view; closing is stored per person | proposed |
 | [037](037-provider-connections.md) | Provider connections: one row per tenant and kind with a declared provider and state, one `Connections` port for adapters, person tokens in a separate sealed store, one conformance suite | proposed |
 | [038](038-tenant-fields.md) | Fields a tenant adds: definitions as records, values in a table of their own, one `x.<code>` name everywhere, private to staff until a role is given, archived never deleted | proposed |
+| [039](039-agency-filters.md) | Filters an agency adds: from the catalogue the server computes, stored by id in the screen document, values and counts under the reader's rights, a locked filter is never an access rule | proposed |
 | [040](040-call-shell.md) | The call shell: one call per tab, held at the root beside the app, outlives page changes; only leaving ends it | proposed |
 | [041](041-crm-sync.md) | Sync to an outside CRM: one way, a closed list of fields, sensitive ones confirmed by name on the server, one gate, a removal kept until accepted | proposed |
 | [045](045-push-devices.md) | Push notifications: a device registers itself for its signed-in person, one token one person, the most recently seen device gets the message, Firebase and a simulator as providers | proposed |
