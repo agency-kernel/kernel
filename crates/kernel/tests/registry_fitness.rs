@@ -190,6 +190,20 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.roles.values())
         .map(String::as_str)
         .collect();
+    // Named by a blueprint's `unique_contacts` or `import`, read by the kernel's `contacts` and `bulk`.
+    let person_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| {
+            let i = b.import.as_ref();
+            [
+                b.unique_contacts.as_ref().map(|u| u.setting.as_str()),
+                i.map(|i| i.columns.as_str()),
+                i.map(|i| i.duplicates.as_str()),
+            ]
+        })
+        .flatten()
+        .collect();
     // Named by a record rule's `settings`, read by the kernel's `rule_settings`.
     let record_rule_keys: BTreeSet<&str> = m
         .blueprints
@@ -234,8 +248,12 @@ fn config_keys_are_declared_and_consumed() {
                 record_rule_keys.contains(k.key.as_str()) && src.contains("&r.settings");
             let via_readers =
                 reader_keys.contains(k.key.as_str()) && src.contains("[&r.roles, &r.lists]");
+            let via_person = person_keys.contains(k.key.as_str())
+                && src.contains("&u.setting")
+                && src.contains("&i.duplicates");
             assert!(
                 via_creators
+                    || via_person
                     || via_record_rule
                     || literal
                     || via_timer
@@ -303,6 +321,8 @@ fn reason_codes_are_declared_used_and_labelled() {
         from_blueprints.extend(b.rules.iter().map(|r| r.refused.as_str()));
         from_blueprints.extend(b.conflicts.iter().map(|c| c.refused.as_str()));
         from_blueprints.extend(b.shorten.iter().map(|sh| sh.refused.as_str()));
+        from_blueprints.extend(b.unique_contacts.iter().map(|u| u.refused.as_str()));
+        from_blueprints.extend(b.import.iter().map(|i| i.refused.as_str()));
         // A partial unique index answers its own code when the database refuses a write (`TenantTx::write`).
         from_blueprints.extend(b.indexes.iter().filter_map(|i| i.refused.as_deref()));
     }

@@ -197,6 +197,8 @@ impl Kernel {
         // Overlap rules (step 4) on the same row, in the same transaction (an inverted range is left to the rules).
         self.check_conflicts(s, ctx, t, &rec, None, None).await?;
         self.check_roster(s, ctx, t, None, &rec).await?;
+        // Someone else's contact, on the row as stored (kernel `contacts`).
+        self.check_contacts(s, ctx, t, None, &rec, id).await?;
         // A create sets every field: each rule is checked, `on_set` ones included.
         self.check_record_rules(s, ctx, t, None, &rec, None).await?;
         Ok((rec, id))
@@ -297,6 +299,7 @@ impl Kernel {
         self.check_conflicts(s, ctx, t, &rec, Some(cur), Some(&written))
             .await?;
         self.check_roster(s, ctx, t, Some(cur), &rec).await?;
+        self.check_contacts(s, ctx, t, Some(cur), &rec, id).await?;
         Ok(rec)
     }
 
