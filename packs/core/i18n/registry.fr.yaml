@@ -216,6 +216,8 @@ registry.help.crm.people: "Les types de personnes envoyées. Aucun par défaut. 
 registry.help.crm.sync_at: "Une fois par jour à cette heure, dans le fuseau horaire de l'organisation, les changements et les suppressions sont envoyés."
 registry.help.crm.remove_when_off: "Désactivé, le CRM garde les personnes qu'il a quand l'envoi est arrêté. Activé, elles en sont supprimées."
 registry.help.crm.simulator_key: "La clé du CRM simulé. Il n'appelle rien : pour les démonstrations et les tests."
+registry.help.ai.anthropic_key: "La clé API du compte Anthropic de l'organisation, qui paie chaque question. Testé sur un simulateur : pas encore utilisé avec un vrai compte."
+registry.help.ai.groq_key: "La clé API du compte Groq de l'organisation, qui paie chaque question. Testé sur un simulateur : pas encore utilisé avec un vrai compte."
 registry.help.secrets.value_max_bytes: "La plus longue valeur d'un secret de fournisseur (clé d'API, mot de passe, jeton) qu'un client peut enregistrer."
 registry.help.views.name_max_length: "Le plus long nom d'une vue enregistrée."
 registry.help.views.read_max: "Le nombre maximal de vues enregistrées qu'une liste propose à une personne."

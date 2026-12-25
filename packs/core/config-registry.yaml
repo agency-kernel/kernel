@@ -1220,6 +1220,22 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-ai]
     label: config.ai.simulator_key
+  - key: ai.anthropic_key
+    owner: adapter-ai-http
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-ai-http]
+    label: config.ai.anthropic_key
+  - key: ai.groq_key
+    owner: adapter-ai-http
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-ai-http]
+    label: config.ai.groq_key
   # Signed messages from outside providers (`POST /v1/inbound/{tenant}/{source}`, k-inbound-signed). None is heard until
   # the tenant lists the provider and sets its secret. A tenant may only narrow the time window and the size.
   - key: inbound.providers

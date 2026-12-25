@@ -62,8 +62,8 @@ mutations:
   - id: ai-lost-call-counts
     rule: c-ai-port
     file: crates/adapter-ai/src/lib.rs
-    search: "        if failure != Failure::NoAnswer {"
-    replace: "        if failure != Failure::Busy {"
+    search: "            Err(Failure::NoAnswer) => {}"
+    replace: "            Err(Failure::NoAnswer) => settle(AiUse::default()).await,"
     run: cargo test -p server --all-features --test ai a_failed_call_counts_what_it_may_have_used_and_the_connection_says_so
     fails_with: "A CALL'S TOKENS ARE NOT WHAT IT MAY HAVE USED"
     needs: [db]

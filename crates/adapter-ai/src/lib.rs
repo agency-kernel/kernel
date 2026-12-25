@@ -123,28 +123,31 @@ impl<P: Connections + Secrets + Settings + AiUsage> Assistant for Gate<P> {
             }
         };
         let failed = |code| Outcome::Failed(Reason::new(code));
-        let failure = match reply {
-            Ok((answer, used)) => {
-                settle(used).await;
+        // Refused before any work: nothing was used. No answer: it may have been, so the hold stays.
+        match &reply {
+            Ok((_, used)) | Err(Failure::NoText(used)) => {
+                settle(*used).await;
                 if c.state == ConnectionState::Failing {
                     report(Outcome::Succeeded).await;
                 }
-                return Ok(answer);
             }
+            Err(Failure::NoAnswer) => {}
+            Err(_) => settle(AiUse::default()).await,
+        }
+        let failure = match reply {
+            Ok((answer, _)) => return Ok(answer),
             Err(f) => f,
         };
-        // Refused before any work: nothing was used. No answer: it may have been, so the hold stays.
-        if failure != Failure::NoAnswer {
-            settle(AiUse::default()).await;
-        }
         match failure {
             Failure::KeyRefused => report(failed("connection.key_refused")).await,
             Failure::NoAnswer => report(failed("connection.no_answer")).await,
             // The connection works: this question, or this moment, does not.
-            Failure::QuestionRefused | Failure::Busy => {}
+            Failure::QuestionRefused | Failure::Busy | Failure::NoText(_) => {}
         }
         Err(match failure {
-            Failure::QuestionRefused => PortError::refused("ai.question_refused"),
+            Failure::QuestionRefused | Failure::NoText(_) => {
+                PortError::refused("ai.question_refused")
+            }
             _ => PortError::Unavailable(Reason::new("ai.unavailable")),
         })
     }
