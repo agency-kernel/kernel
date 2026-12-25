@@ -36,6 +36,7 @@ test('how many show, the text in the reader\'s language, the unread count and ba
   const strings: Record<string, string> = { 'message.hi': 'Hello {who}', 'inbox.message': 'A message' };
   assert.equal(messageText(items[0], (k) => strings[k]), 'Hello Sam');
   assert.equal(messageText(items[1], (k) => strings[k]), 'A message', 'no text for its template: the generic message, never the key');
+  assert.equal(messageText({ ...items[0], text: 'Hey {who}' }, (k) => strings[k]), 'Hey {who}', 'the agency\'s own words, as sent: finished, so not filled again');
   assert.equal(unreadCount(items), 2);
   assert.equal(countLabel(0), '');
   assert.equal(countLabel(99), '99');
@@ -76,7 +77,7 @@ test('the block reaches a role that may read the inbox query, with its texts; a 
 
 test('records API: reads GET /v1/inbox (?unread=true), marks with POST read/unread, refuses an undeclared or denied query', async () => {
   const calls: { url: string; method: string }[] = [];
-  const answer = { items: [{ id: 'm1', entity: 'occurrence', record_id: 'r1', template: 'message.x', params: { n: 2 }, sent_at: '2026-12-01T08:00:00+00:00', read_at: null, read: false }], more: true };
+  const answer = { items: [{ id: 'm1', entity: 'occurrence', record_id: 'r1', template: 'message.x', params: { n: 2 }, text: 'Two', sent_at: '2026-12-01T08:00:00+00:00', read_at: null, read: false }], more: true };
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET' });
@@ -90,6 +91,7 @@ test('records API: reads GET /v1/inbox (?unread=true), marks with POST read/unre
     assert.equal(calls[0].url, '/v1/inbox?unread=true');
     assert.equal(r.more, true);
     assert.deepEqual(r.items[0].params, { n: '2' });
+    assert.equal(r.items[0].text, 'Two');
     await api.inbox('q.inbox');
     assert.equal(calls[1].url, '/v1/inbox');
     const m: any = await api.markInbox('m 1', true);

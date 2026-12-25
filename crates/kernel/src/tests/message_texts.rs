@@ -110,3 +110,32 @@ async fn a_text_that_could_not_be_sent_is_refused() {
     }
     w.db.drop_db().await;
 }
+
+/// The app's inbox shows what was sent: the agency's own words to the agency that wrote them, none to another.
+#[tokio::test]
+async fn the_inbox_shows_the_agencys_own_words() {
+    let Some(w) = world("[{ field: provider_id }]").await else {
+        return;
+    };
+    let [own, standard] = [w.agency().await, w.agency().await];
+    set(&w, &own, texts("in_app", "en", "Notes for {title}, please"))
+        .await
+        .unwrap();
+    for (a, words) in [(&own, Some("Notes for Maths, please")), (&standard, None)] {
+        let s = w.session(a).await;
+        let tutor = ActorId(s.provider);
+        w.db.bootstrap_member(a.id, tutor, a.here, "tutor", &[])
+            .await;
+        w.told(a).await;
+        w.captured(a).await;
+        let ctx = RequestCtx::user(a.id, tutor);
+        let page = w.k.inbox(&ctx, false).await.unwrap();
+        assert_eq!(page.items.len(), 1, "{page:?}");
+        let i = &page.items[0];
+        assert_eq!(i.text.as_deref(), words, "the words of the reader's agency");
+        assert_eq!(i.json()["text"], json!(words));
+        let marked = w.k.mark_inbox(&ctx, i.id, true).await.unwrap();
+        assert_eq!(marked.text.as_deref(), words, "the mark loses the words");
+    }
+    w.db.drop_db().await;
+}

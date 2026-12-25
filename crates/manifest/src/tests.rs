@@ -4886,6 +4886,12 @@ fn names_in_a_step_are_checked_at_load() {
         "settings: { help_link: messaging.app_url }",
         "messaging.app_url is no text setting with a format",
     );
+    refused(
+        "packs/core/config-registry.yaml",
+        "    label: config.help.link",
+        "    secret: true\n    label: config.help.link",
+        "help.link is secret",
+    );
     let who = |with: &str, needle: &str| {
         refused("packs/tutoring/messaging.yaml", WHO, with, needle);
     };

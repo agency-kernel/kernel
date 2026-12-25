@@ -11,6 +11,7 @@
 //!   sends with the row's idempotency key, then marks the row. A crash between send and mark leaves the lease to
 //!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
 //!   provider, once in effect).
+mod channels;
 mod dispatch;
 mod failed;
 pub(crate) mod held;
@@ -269,13 +270,30 @@ impl Kernel {
             })?;
         check_params(&step.payload, &intent.params)?;
         check_targets(&decl.targets, &intent.targets)?;
+        let channel = self
+            .channel_used(s, ctx, &step.template, &step.channel)
+            .await?;
+        let known = (
+            intent.flow.as_str(),
+            intent.step.as_str(),
+            intent.occurrence.as_str(),
+        );
+        if self
+            .queued_elsewhere(s, ctx, known, &channel, intent.recipient, intent.record.0)
+            .await?
+        {
+            return Ok(Record::from([
+                ("id".to_string(), Value::Null),
+                ("duplicate".to_string(), Value::Bool(true)),
+            ]));
+        }
         let t = self.internal(DELIVERIES)?;
         let text = |v: &str| Value::Text(v.to_string());
         let rec = Record::from([
             ("flow".to_string(), text(&intent.flow)),
             ("step".to_string(), text(&intent.step)),
             ("recipient_id".to_string(), Value::Uuid(intent.recipient)),
-            ("channel".to_string(), text(&step.channel)),
+            ("channel".to_string(), text(&channel)),
             ("record_id".to_string(), Value::Uuid(intent.record.0)),
             ("occurrence_key".to_string(), text(&intent.occurrence)),
             ("template".to_string(), text(&step.template)),

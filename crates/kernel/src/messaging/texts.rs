@@ -56,6 +56,10 @@ impl Wording {
         }
     }
 
+    pub(crate) fn has_channel(&self, channel: &str) -> bool {
+        self.channels.contains(channel)
+    }
+
     /// The agency's text for one message, or `None` for the pack's.
     pub(crate) fn own<'a>(
         &self,

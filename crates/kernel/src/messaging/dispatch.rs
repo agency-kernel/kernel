@@ -217,6 +217,7 @@ struct Round {
     app_url: Option<String>,
     /// The agency's own texts (`messaging.texts`).
     texts: super::texts::OwnTexts,
+    sender_name: Option<String>,
     quiet: Option<(chrono::NaiveTime, chrono::NaiveTime, Tz)>,
     /// The agency's zone (`tenant.time_zone`): a message's instants are written in it (local_times).
     zone: Tz,
@@ -398,6 +399,8 @@ impl Dispatcher {
             inbox: text_list(&k.k_setting(&ctx, INBOX_CHANNELS).await?),
             app_url: super::links::base(&settings::text(k, &ctx, super::links::APP_URL).await?),
             texts: k.own_texts(&ctx).await?,
+            sender_name: Some(settings::text(k, &ctx, super::channels::SENDER_NAME).await?)
+                .filter(|n| !n.is_empty()),
             quiet: start.zip(end).map(|(s, e)| (s, e, tz)),
             zone: tz,
             quiet_channels: text_list(&k.k_setting(&ctx, QUIET_CHANNELS).await?),
@@ -650,6 +653,7 @@ impl Dispatcher {
         Ok(Ok(Prepared {
             msg: Message {
                 text,
+                sender_name: r.sender_name.clone(),
                 delivery: c.id,
                 to: reached,
                 address,
@@ -1114,6 +1118,7 @@ impl Dispatcher {
             .and_then(|t| super::texts::fill(sender.format(), t, &params));
         let msg = Message {
             text,
+            sender_name: r.sender_name.clone(),
             delivery: id,
             to: Uuid::nil(),
             address: Some(address),

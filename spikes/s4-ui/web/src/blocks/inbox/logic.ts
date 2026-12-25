@@ -15,9 +15,10 @@ export const inboxMax = (max: unknown): number =>
  * one opened here stays listed, now read, until the next read). */
 export const shownMessages = (items: readonly InboxMessage[], max: number): InboxMessage[] => items.slice(0, max);
 
-/** A message's text: its template in the reader's language with its parameters; a template the document has no text
+/** A message's text: the agency's own words when the kernel sends them, else its template in the reader's language with its parameters; a template the document has no text
  * for reads as the generic `inbox.message` (never the raw key). */
 export function messageText(m: InboxMessage, text: (key: string) => string | undefined): string {
+  if (m.text) return m.text;
   const t = m.template ? text(m.template) : undefined;
   return t !== undefined ? interpolate(t, m.params) : (text('inbox.message') ?? 'inbox.message');
 }

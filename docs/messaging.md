@@ -132,6 +132,15 @@ never sent with a gap. `help.link` is the agency's help page, the one its apps s
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
 
+## From whom, on what channel (`kernel/src/messaging/channels.rs`)
+
+- `messaging.sender_name`: the name an agency's messages come from, `Message.sender_name` for the adapter. One line, at
+  most 60 characters, no control or invisible character: an adapter puts it in a header.
+- `messaging.channels` `{ template: { the pack's channel: the agency's } }`: the channel is changed when the message is
+  queued, so contact point, quiet hours, hourly limit and own text are those of the channel really used. An undeclared
+  template or channel is refused (`messaging.channel_unknown`). A replay after a change queues nothing twice: a row
+  of the same step, person and occurrence on another channel is met first (the unique key covers the same channel).
+
 ## In whose words (`kernel/src/messaging/texts.rs`)
 
 An agency may word a message itself: `messaging.texts`, a tenant setting `{ template: { variant: { channel: {
@@ -147,6 +156,10 @@ pack's text; taking an entry out is the return to standard.
   text, then the pack's. An agency that wrote English only does not turn its French messages English.
 - `Message.text` is that text filled in and escaped for the channel, words and values alike: an adapter sends it as it
   is. `None`: the pack's text. A text that names a variable the message no longer carries is not used.
+
+The app's inbox (`GET /v1/inbox`) carries the agency's words as `text`, finished and plain; the client shows them in
+place of the template. A link variable is written out there as the whole address, as in the standard text, and is empty
+when the platform has no address of its app.
 
 `GET /v1/config/messages` (whoever may view the settings; `locale` for the names) lists every template with its
 variables and, per channel and language, the standard text and the agency's: `texts` for the variant without a

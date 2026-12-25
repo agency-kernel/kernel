@@ -889,6 +889,23 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.messaging.app_url
+  # The name an agency's messages come from. Empty: the channel's own.
+  - key: messaging.sender_name
+    owner: kernel
+    type: text
+    default: ""
+    format: short_line
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.messaging.sender_name
+  # Per message, the channel an agency sends it on instead of the pack's; what is not here keeps the pack's.
+  - key: messaging.channels
+    owner: kernel
+    type: message_channels
+    default: {}
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.messaging.channels
   # The agency's own words for its messages, by template, variant, channel and language; what is not here reads the
   # pack's text.
   - key: messaging.texts
