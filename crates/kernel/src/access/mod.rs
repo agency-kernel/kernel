@@ -97,6 +97,13 @@ pub struct PrincipalInfo {
     /// The other party (`to`) of the caller's live pairs in each role (a blueprint's `access.pairs`, G3), read per request
     /// from those records: `Role::"<role>".paired` under that role's own head.
     pub paired: BTreeMap<String, Vec<Uuid>>,
+    /// The groups and the areas the caller's memberships of each role name (k-read-scopes): read as
+    /// `Role::"<role>".groups` and `.areas` under that role's own head.
+    pub groups: BTreeMap<String, Vec<Uuid>>,
+    pub areas: BTreeMap<String, Vec<String>>,
+    /// How far each role reads, as the agency lists it (`people.read_scopes`): words only the pack's policies know,
+    /// read as `Role::"<role>".reads`. The same for every holder of the role; empty until a session read the setting.
+    pub reads: BTreeMap<String, Vec<String>>,
 }
 
 impl PrincipalInfo {
@@ -107,8 +114,7 @@ impl PrincipalInfo {
             roles: vec![role.clone()],
             scopes: BTreeMap::from([(role.clone(), scope)]),
             children: BTreeMap::from([(role, children)]),
-            units: BTreeMap::new(),
-            paired: BTreeMap::new(),
+            ..Default::default()
         }
     }
 
@@ -130,6 +136,21 @@ impl PrincipalInfo {
     /// The other party of the caller's live pairs as `role` (empty when the role is not held or has none).
     pub fn paired_of(&self, role: &str) -> &[Uuid] {
         self.paired.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The groups the caller's memberships of `role` name.
+    pub fn groups_of(&self, role: &str) -> &[Uuid] {
+        self.groups.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The areas the caller's memberships of `role` name.
+    pub fn areas_of(&self, role: &str) -> &[String] {
+        self.areas.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// How far `role` reads (empty: no further than its policies say without asking).
+    pub fn reads_of(&self, role: &str) -> &[String] {
+        self.reads.get(role).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// Every child of every role the caller holds (acting for someone: role-independent by design).
@@ -175,6 +196,9 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
                 "children": p.children_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
                 "units": p.units_of(r).iter().map(|u| ent("OrgUnit", &u.to_string())).collect::<Vec<_>>(),
                 "paired": p.paired_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
+                "groups": p.groups_of(r).iter().map(|g| ent("Group", &g.to_string())).collect::<Vec<_>>(),
+                "areas": p.areas_of(r),
+                "reads": p.reads_of(r),
             },
             "parents": [],
         }));

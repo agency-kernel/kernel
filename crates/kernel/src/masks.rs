@@ -993,6 +993,7 @@ mod tests {
                 children: Default::default(),
                 units: Default::default(),
                 paired: Default::default(),
+                ..Default::default()
             };
             eng.residual(
                 t.access.as_ref().unwrap(),

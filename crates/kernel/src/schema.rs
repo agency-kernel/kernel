@@ -200,7 +200,11 @@ pub fn cedar_schema(c: &Catalog) -> String {
          \x20 children: Set<User>,     // parties the caller has legal authority for in this role\n\
          \x20 units: Set<OrgUnit>,     // org units where the caller holds this role\n\
          \x20 paired: Set<User>,       // the other party of the caller's live pairs in this role (a blueprint's `pairs`)\n\
+         \x20 groups: Set<Group>,      // the groups the caller was given with this role\n\
+         \x20 areas: Set<String>,      // the areas the caller was given with it\n\
+         \x20 reads: Set<String>,      // how far this role reads (setting `people.read_scopes`)\n\
          };\n\
+         entity Group;               // what a role's `groups` name (the pack says what: an attribute with `ref: Group`)\n\
          entity User in [Role] {\n\
          \x20 tenant: Tenant,\n\
          };\n\

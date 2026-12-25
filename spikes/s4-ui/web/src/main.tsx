@@ -16,6 +16,7 @@ import { HelpOpener, HelpPanel, useHelpOpener } from './shell/help.tsx';
 import { badgeAtEnd, badgeName, useNavBadge, type BadgeApi } from './shell/nav-badge.ts';
 import { useBrand } from './shell/brand-host.tsx';
 import { logoFor } from './shell/brand.ts';
+import { Popups } from './blocks/popup/web.tsx';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
 import { chosenScheme, flipScheme, isDark, keptScheme, SCHEME_KEY, schemeAtOpening, unsentKey } from './shell/scheme.ts';
@@ -378,6 +379,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
             </div>
           )}
         </header>
+        <Popups ctx={ctx} signOut={doc.nav.sign_out && signOutNow} />
         <main>{ctx.render(doc.root)}</main>
         <Toasts message={st.toast} resultId={st.toastId} strings={doc.strings} />
       </div>

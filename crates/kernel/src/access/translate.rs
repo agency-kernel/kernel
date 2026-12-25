@@ -26,7 +26,7 @@ pub enum Cond {
         closure: Closure,
         ids: Vec<String>,
     },
-    /// `[ids].contains(resource.<attr>)`.
+    /// `[ids].contains(resource.<attr>)`: entities, or words on a text attribute.
     AnyOf {
         attr: Attr,
         ids: Vec<String>,
@@ -193,6 +193,21 @@ fn ids(t: Term, at: &Attr) -> Result<Vec<String>, KernelError> {
         }
     }
     Ok(out)
+}
+
+/// The words in `t` that can equal a text attribute; an entity or a number never does, so they are dropped.
+fn words(t: Term) -> Result<Vec<String>, KernelError> {
+    let Term::Set(items) = t else {
+        return Err(shape(format!("not a set of words: {t:?}")));
+    };
+    items
+        .into_iter()
+        .filter_map(|x| match x {
+            Term::Str(s) => Some(Ok(s)),
+            x if is_lit(&x) => None,
+            o => Some(Err(shape(format!("set item {o:?}")))),
+        })
+        .collect()
 }
 
 /// An attribute compared with a literal that can never be equal to it (another entity type, or another kind).
@@ -418,7 +433,11 @@ pub(crate) fn tr(
             }
             match b {
                 Term::Attr(at) => {
-                    let set = ids(a, &at)?;
+                    let set = if at.kind == AttrKind::String {
+                        words(a)?
+                    } else {
+                        ids(a, &at)?
+                    };
                     if set.is_empty() {
                         fixed(false, at)
                     } else {

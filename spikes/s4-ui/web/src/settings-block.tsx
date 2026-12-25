@@ -4,7 +4,7 @@
 // shown at its key. The block holds no rule, bound or role of its own: the API decides all of it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPreview, formatValue, interpolate, type PreviewState, type RecordsApi, type SettingItem, type Settings, type WriteOutcome } from '@s4/runtime';
-import type { NodeProps, RenderCtx } from '@s4/runtime/host';
+import { useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { ReasonCode } from '@s4/schema';
 
 /** An allowed value's label: the API sends the values only; their labels are platform strings, else the value. */
@@ -124,6 +124,7 @@ export const SettingsBlock = ({ node, ctx }: NodeProps) => {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState<ReasonCode | null>(null);
   const [changed, setChanged] = useState<Record<string, unknown>>({});
+  useHoldPopups(Object.keys(changed).length > 0); // ADR 036: no popup over unsaved input
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [state, setState] = useState<PreviewState>('idle');
   const [notice, setNotice] = useState<'saved' | 'conflict' | null>(null);

@@ -327,6 +327,17 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     record's own person acting as themself (`field.own_person_only`, 403), however much of the record they may edit.
     The tutoring pack uses it for a tutor's phone and email address, each on its own, read by the pupil and their
     guardians on an active pair; a paused or ended pair shows neither. Those readers also read the referent's name.
+  - *How far a role reads people (amendment, 25 Dec 2026, k-read-scopes).* The tenant's setting `people.read_scopes`
+    lists `role:scope` entries. The kernel only hands them to the policies, as `Role::"<role>".reads`; the pack's
+    policies say what each word opens, so lists, counts, exports, lookups, history, the record and the access page
+    follow one rule. A membership may also name `groups` (ids, `Role::"<role>".groups`; programmes in the tutoring
+    pack) and `areas` (words, `.areas`; departments): `reach` holds both inside the granter's own, or to a granter of
+    every unit. An access attribute may be `through` a field naming a person's record (`on: id`), for the account
+    behind it: who follows someone. Authority over such a person counts as reaching the records of who they follow.
+    A role reads what any of its scopes reaches; an empty list, or a person without the field, matches nothing. At
+    first `coordinator:site` and `remote_coordinator:agency`, as before the setting. Beyond the site is `view` alone:
+    no `view_internal` (contacts), no change, and no record that only listed roles read (`access.readers`), which
+    follow the pack's own scopes.
 
 ## How it is enforced or revisited
 

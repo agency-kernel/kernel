@@ -138,8 +138,10 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
    - A command that cascades hands its choice on: a cancelled group gives its children its own reason, checked on the
      group. A child takes it even when its own fields would offer another list (a remote child of a group in person);
      the value must still be live and visible.
-   - A record rule reads the chosen record's `code` column (`record.cancel_reason_code != 'other' || ...`), stored with
-     the choice, and no other copied label (refused at load). A field hidden from some readers has no such column, so
+   - A record rule reads the chosen record's `code` column, stored with the choice, and its yes/no answers, and no other
+     copied label (refused at load). An agency may change such an answer, so only a rule judged when the choice is made
+     reads one (`on_set`, checked at load). `needs_detail` of an option value is one: chosen as the reason a pair ends or
+     a session is cancelled, it is refused without a detail. No rule asks for a detail by the code `other`. A field hidden from some readers has no such column, so
      "other" there is a text field of its own (decision 7), never a value of the list.
 9. **Connectors go through the server.** A port (ADR 010) `Lookup` in `kernel-api`: a query text in, at most a page of
    suggestions out, each a label and the connector's declared output fields. `fill` reads those outputs with the same

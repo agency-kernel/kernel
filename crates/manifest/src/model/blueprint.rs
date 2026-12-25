@@ -617,14 +617,15 @@ pub enum AttrKind {
 #[serde(deny_unknown_fields)]
 pub struct AttrDecl {
     pub field: String,
-    /// Entity reference (Cedar type: Tenant, OrgUnit or User).
+    /// Entity reference (Cedar type: Tenant, OrgUnit or User), or Group: what a membership's `groups` name.
     #[serde(rename = "ref")]
     pub ref_type: Option<String>,
     pub kind: Option<AttrKind>,
     /// Closure table answering `in` on this attribute.
     pub closure: Option<String>,
     /// The people another entity's rows put on the record (its participants): `resource.<attr> in principal` holds
-    /// when one of them is the caller. In place of `ref` and `kind`, on the record's `id`.
+    /// when one of them is the caller. In place of `ref` and `kind`, on the record's `id`; or on a field that names a
+    /// person's record (`on: id`), for the account behind it.
     pub through: Option<ThroughDecl>,
 }
 

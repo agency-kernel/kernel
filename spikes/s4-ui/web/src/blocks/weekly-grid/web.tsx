@@ -4,7 +4,7 @@
 // reader's by the server's answer: the list's `can.create`, each row's flags) the grid is read-only. A field the entity does not serve, or rows that are not whole windows, render nothing.
 import { useState } from 'react';
 import { interpolate } from '@s4/runtime';
-import type { NodeProps } from '@s4/runtime/host';
+import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useGrid } from './hooks.ts';
 import { covering, hhmm, overlaps, rangeOf, type Window } from './logic.ts';
 import './styles.css';
@@ -14,6 +14,7 @@ type Pick = { kind: 'new'; day: string; a: number; b: number } | { kind: 'window
 export function WeeklyGrid({ node, ctx }: NodeProps) {
   const g = useGrid(node, ctx);
   const [pick, setPick] = useState<Pick>(null);
+  useHoldPopups(pick !== null); // ADR 036: no popup over unsaved input
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const title: string = node.props.title ?? ctx.s('weekly.title', 'Weekly times');

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { countText, interpolate } from '@s4/runtime';
-import type { NodeProps } from '@s4/runtime/host';
+import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useImport, type RowResult } from './hooks.ts';
 
@@ -11,6 +11,7 @@ export function NativeImport({ node, ctx }: NodeProps) {
   const th = useT();
   const imp = useImport(node, ctx);
   const [text, setText] = useState('');
+  useHoldPopups(!!text.trim() && imp.phase.at !== 'finished'); // ADR 036: no popup over unsaved input
   if (!imp.meta || !imp.allowed || !imp.fields.length) return null;
   const title: string = node.props.title ?? ctx.s('import.title', 'Import from a file');
   const ph = imp.phase;

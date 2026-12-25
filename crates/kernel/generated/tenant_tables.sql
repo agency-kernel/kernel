@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0095_deliveries_log.sql
+-- Newest migration when written: 0098_reason_detail.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -620,6 +620,8 @@ CREATE TABLE IF NOT EXISTS memberships (
   role text NOT NULL,
   scope jsonb NOT NULL DEFAULT '[]',
   children jsonb NOT NULL DEFAULT '[]',
+  groups jsonb NOT NULL DEFAULT '[]',
+  areas jsonb NOT NULL DEFAULT '[]',
   ends_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -802,6 +804,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   absence_reason_code text,
   cancel_reason_label text,
   cancel_reason_code text,
+  cancel_reason_needs_detail boolean,
   budget_total int8 GENERATED ALWAYS AS ((CASE WHEN (((budget_other IS NULL) AND (staff_fte IS NULL)) AND (staff_unit_cost IS NULL)) THEN NULL ELSE ((CASE WHEN (budget_other IS NULL) THEN 0 ELSE budget_other END) + (CASE WHEN ((staff_fte IS NULL) OR (staff_unit_cost IS NULL)) THEN 0 ELSE ((staff_fte * staff_unit_cost) / 100) END)) END)) STORED,
   justification text GENERATED ALWAYS AS ((CASE WHEN ((kind <> 'tutorial') OR (delivery_mode <> 'remote')) THEN NULL ELSE (CASE WHEN rejustify_allowed THEN 'to_justify' ELSE (CASE WHEN (justified_at IS NOT NULL) THEN 'justified' ELSE (CASE WHEN (((status = 'beneficiary_absent') OR (status = 'provider_absent')) OR (status = 'missed')) THEN 'to_justify' ELSE NULL END) END) END) END)) STORED,
   version int8 NOT NULL DEFAULT 1,
@@ -1020,6 +1023,8 @@ CREATE TABLE IF NOT EXISTS individuals (
   programme_ids jsonb,
   share_phone boolean NOT NULL DEFAULT false,
   share_email boolean NOT NULL DEFAULT false,
+  email_proven_at timestamptz,
+  phone_proven_at timestamptz,
   second_contact_name text,
   second_contact_link text,
   second_contact_email text,
@@ -1128,6 +1133,7 @@ CREATE TABLE IF NOT EXISTS engagements (
   commitment_ends_on date,
   end_kind text CHECK (end_kind IN ('completed', 'provider_left', 'beneficiary_left', 'reassigned', 'other')),
   end_reason_id uuid,
+  end_explained boolean,
   ended_at timestamptz,
   notes text,
   weekly_hours numeric(18,1) CHECK (weekly_hours BETWEEN 0 AND 40),
@@ -1136,6 +1142,7 @@ CREATE TABLE IF NOT EXISTS engagements (
   service_type_label text,
   end_reason_label text,
   end_reason_code text,
+  end_reason_needs_detail boolean,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT engagements_status_values CHECK (status IN ('active', 'paused', 'ended')),
@@ -1388,6 +1395,7 @@ CREATE TABLE IF NOT EXISTS option_values (
   label text NOT NULL,
   labels jsonb,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
+  needs_detail boolean NOT NULL DEFAULT false,
   status text NOT NULL,
   list_label text,
   version int8 NOT NULL DEFAULT 1,

@@ -4,6 +4,7 @@
 format: schemas/1
 schemas:
   uuid_list: { type: list, items: uuid }
+  text_list: { type: list, items: text }
   date_list: { type: list, items: date }
   timestamp_list: { type: list, items: timestamp }
   # More rules of a series' set, each from its own first local day.

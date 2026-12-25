@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
-import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { isZoneField, withDeviceZone, decimalScale, decimalText, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
@@ -995,6 +995,8 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const [submitted, setSubmitted] = useState(false);
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [state, setState] = useState<PreviewState>('idle');
+  /** The write went through and nothing changed since (a preview's `ok` saves nothing). */
+  const [saved, setSaved] = useState(false);
   // The latest values and changed fields, kept in step with every edit as it happens. Handlers and effects read
   // these, never a render's copy: on a loaded host an edit can land between a render and its effects (the record
   // arriving, a Save click), and a render's copy would then miss it (finding: input lost under load).
@@ -1087,6 +1089,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     setValues(cur.values);
     setLabels(cur.labels);
     setTouched(cur.touched);
+    setSaved(false);
     if (enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   // Every refusal of the answer, each at its field (several at one field are joined), the rest at form level.
@@ -1097,6 +1100,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
     else formErrors.push(t);
   }
+  useHoldPopups(latest.current.byHand.size > 0 && !saved); // ADR 036: no popup over unsaved input (not the form's own choices)
   const submit = async () => {
     preview.supersede(); // the write answers now; a preview still in flight is dropped
     setSubmitted(true);
@@ -1108,6 +1112,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     if (!editedSince) {
       setOutcome(r);
       setState(r.ok ? 'ok' : 'refused');
+      setSaved(r.ok);
     }
     if (!r.ok) return;
     ctx.refresh?.(); // lists and counts on the page show the write (finding B25)

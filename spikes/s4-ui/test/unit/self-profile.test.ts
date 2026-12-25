@@ -8,6 +8,8 @@ import { createRecordsApi, formWrite, writeBody, writeFields } from '@s4/runtime
 import { loadRecordContracts } from '../../compiler/src/load.ts';
 import { selfUpdateOf } from '../../compiler/src/compile.ts';
 
+// The tutoring pack's `access.self_update`: what a person changes on their own record.
+const OWN = ['first_name', 'last_name', 'phone', 'time_zone', 'share_phone', 'share_email'];
 const FIELDS = ['id', 'first_name', 'last_name', 'phone', 'version'];
 const tenant = {
   tenant: 't',
@@ -74,9 +76,9 @@ test('G89 a self-edit form is enabled on _can.self_update and sends only its fie
 
 test('G89 the compiler marks an edit form of the person\'s own fields, from the blueprint, and no other', () => {
   const rc = loadRecordContracts().individual;
-  assert.deepEqual(rc.self_update, ['first_name', 'last_name', 'phone', 'time_zone'], 'the tutoring pack\'s access.self_update');
+  assert.deepEqual(rc.self_update, OWN, 'the tutoring pack\'s access.self_update');
   const form = (fields: string[], extra: Record<string, unknown> = {}) => ({ entity: 'individual', mode: 'edit', command: 'individual.update', layout: [{ fields: [fields[0], ...fields.slice(1).map((f) => ({ field: f }))] }], ...extra });
-  assert.deepEqual(selfUpdateOf(rc, form(['first_name', 'phone'])), ['first_name', 'last_name', 'phone', 'time_zone'], 'COMPILER MARKS a self-edit form');
+  assert.deepEqual(selfUpdateOf(rc, form(['first_name', 'phone'])), OWN, 'COMPILER MARKS a self-edit form');
   assert.equal(selfUpdateOf(rc, form(['first_name', 'email'])), undefined, 'a field the person may not change');
   assert.equal(selfUpdateOf(rc, form(['first_name'], { values: { site_id: 'params.site' } })), undefined, 'a fixed field the person may not change');
   assert.equal(selfUpdateOf(rc, form(['first_name'], { mode: 'create' })), undefined);
@@ -113,6 +115,6 @@ test('G89 a compiled "my profile" form carries the person\'s own fields', async 
     assert.ok(hit, 'the form is compiled');
     return hit.self_update;
   };
-  assert.deepEqual(compiled(['first_name', 'phone']), ['first_name', 'last_name', 'phone', 'time_zone'], 'COMPILED FORM CARRIES self_update');
+  assert.deepEqual(compiled(['first_name', 'phone']), OWN, 'COMPILED FORM CARRIES self_update');
   assert.equal(compiled(['first_name', 'email']), undefined);
 });

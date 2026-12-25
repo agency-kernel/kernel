@@ -3351,6 +3351,15 @@ fn record_rules_are_type_checked_and_their_codes_declared() {
             "  - { require: \"record.cancel_reason_label != 'Other'\", refused: occurrence.ends_before_start }",
             "record has no field `cancel_reason_label`",
         ),
+        // What the agency says of a value may change: read when the choice is made, by no other write.
+        (
+            "  - { require: \"record.cancel_reason_needs_detail != true\", refused: occurrence.ends_before_start }",
+            "needs on_set: [cancel_reason_id]",
+        ),
+        (
+            "  - { require: \"record.cancel_reason_needs_detail != true\", refused: occurrence.ends_before_start, on_set: [cancel_reason_id, title] }",
+            "needs on_set: [cancel_reason_id]",
+        ),
         (
             "  - { require: \"record.ends_at > record.title\", refused: occurrence.ends_before_start }",
             "timestamp",
@@ -6366,7 +6375,7 @@ fn a_count_through_a_list_names_a_uuid_list() {
 #[test]
 fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SV: &str = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone] }";
+    const SV: &str = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone, email_proven_at, phone_proven_at] }";
     tutoring_with(IND, SV, SV).expect("the pack's self view loads");
     let refused = |to: &str, msg: &str, needle: &str| {
         let e = tutoring_with(IND, SV, to).expect_err(msg);
@@ -6409,7 +6418,7 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
 #[test]
 fn a_guardian_view_names_a_person_and_unlisted_internal_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const GV: &str = "guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }";
+    const GV: &str = "guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, email_proven_at, phone_proven_at] }";
     tutoring_with(IND, GV, GV).expect("the pack's guardian view loads");
     for (to, msg, needle) in [
         (
@@ -7008,6 +7017,24 @@ fn unique_contacts_are_checked() {
             "setting: person.unique_contacts",
             "setting: person.surname_letters",
             "no text_list key",
+        ),
+        (
+            PERSON,
+            "proven: { email: email_proven_at, phone: phone_proven_at }",
+            "proven: { email: email_proven_at }",
+            "gives each of fields its timestamp",
+        ),
+        (
+            PERSON,
+            "proven: { email: email_proven_at, phone: phone_proven_at }",
+            "proven: { email: email_proven_at, phone: share_phone }",
+            "proven share_phone: a nullable timestamp",
+        ),
+        (
+            PERSON,
+            "update:\n  fields: [site_id, ",
+            "update:\n  fields: [email_proven_at, site_id, ",
+            "no create, update or command sets",
         ),
         (
             REGISTRY,
@@ -7875,7 +7902,7 @@ fn a_through_attribute_is_checked() {
     const T: &str = "{ field: id, through: { entity: participation, on: occurrence_id, to: party_id, ignore_states: [removed] } }";
     tutoring_with(OCC, T, T).expect("the pack's participants load");
     let needs = "access attr participants: through needs";
-    let shape = "through is on `id`, with no ref, kind or closure";
+    let shape = "through is with no ref, kind or closure";
     for (to, msg, needle) in [
         (
             "{ field: id, through: { entity: nothing, on: occurrence_id, to: party_id } }",
@@ -7894,8 +7921,8 @@ fn a_through_attribute_is_checked() {
         ),
         (
             "{ field: site_id, through: { entity: participation, on: occurrence_id, to: party_id } }",
-            "a field other than the id loads",
-            shape,
+            "a field that names no such record loads",
+            needs,
         ),
         (
             "{ field: id, ref: User, through: { entity: participation, on: occurrence_id, to: party_id } }",
@@ -9740,8 +9767,8 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
             ),
         }
     }
-    let sv = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone] }";
-    let with = sv.replace("time_zone] }", "time_zone], module_fields: [email] }");
+    let sv = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone, email_proven_at, phone_proven_at] }";
+    let with = sv.replace("] }", "], module_fields: [email] }");
     let e = tutoring_with_all(&[(IND, sv, &with)]).expect_err("a self_view with module_fields");
     assert!(
         e.to_string()

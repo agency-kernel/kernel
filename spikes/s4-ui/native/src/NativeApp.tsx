@@ -13,6 +13,7 @@ import { groupLook, navItemShape, sidebarShadow } from './nav-shape.ts';
 import { headingType } from './heading-type.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
+import { NativePopups } from '../../web/src/blocks/popup/native.tsx';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
 import { badgeAtEnd, badgeName, useNavBadge, type BadgeApi } from '../../web/src/shell/nav-badge.ts';
 
@@ -295,6 +296,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
               </View>
             )}
           </View>
+          <NativePopups ctx={ctx} signOut={doc.nav.sign_out && onSignOut ? () => onSignOut(doc.nav.sign_out!.end_session) : undefined} />
           {children ?? <View role="main">{ctx.render(doc.root)}</View>}
           {st.toast && <Text role="status">{st.toast}</Text>}
         </ScrollView>

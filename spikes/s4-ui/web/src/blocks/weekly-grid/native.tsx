@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { interpolate } from '@s4/runtime';
-import type { NodeProps } from '@s4/runtime/host';
+import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { hhmm, minutesOf, overlaps } from './logic.ts';
 import { useGrid } from './hooks.ts';
@@ -32,6 +32,7 @@ export function NativeWeeklyGrid({ node, ctx }: NodeProps) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [error, setError] = useState('');
+  useHoldPopups(!!(from || to)); // ADR 036: no popup over unsaved input
   const title: string = node.props.title ?? ctx.s('weekly.title', 'Weekly times');
   if (g.unbound.length)
     return (

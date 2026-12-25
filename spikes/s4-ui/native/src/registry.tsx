@@ -4,7 +4,7 @@ import { Component, createContext, useContext, useState, type ComponentType, typ
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
 import { blankValue, bothTimes, reportCrash, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
-import { bindingResult, drawerWording, toHash, useBinding, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { bindingResult, drawerWording, toHash, useBinding, useHoldPopups, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
 import { NativeWidgetCard } from '../../web/src/blocks/widget-card/native.tsx';
@@ -256,6 +256,7 @@ const Split = ({ node, ctx }: NodeProps) => {
 function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNode }) {
   const th = useT();
   const params = (ctx.scope.params ?? {}) as Record<string, string>;
+  useHoldPopups(!!params[node.drawer.open_on]); // ADR 036: one system modal at a time
   if (!params[node.drawer.open_on]) return null;
   const close = node.drawer.close;
   const content = (

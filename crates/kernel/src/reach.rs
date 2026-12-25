@@ -35,7 +35,7 @@ use crate::access::Residual;
 use crate::catalog::Table;
 use crate::db::Param;
 use crate::db::tx::TenantTx;
-use crate::principal::{DELEGATIONS, MEMBERSHIPS, live, uuids};
+use crate::principal::{AREAS, DELEGATIONS, GROUPS, MEMBERSHIPS, live, uuids, words};
 use crate::query::Built;
 use crate::session::Session;
 use crate::{Kernel, KernelError, db, query, text_of};
@@ -306,17 +306,27 @@ impl Kernel {
             // (`create.as_caller`, G35: a member's own settings) names only that member's own row: it reaches
             // nothing of theirs, so it never puts them out of a writer's reach (with no unit, it would fail every
             // writer closed for good). A scoped table keeps the check.
-            for p in a
+            let own = a
                 .attrs
                 .values()
                 .filter(|x| x.ent_type == Some(PERSON_TYPE))
                 .map(|x| x.column)
                 .filter(|c| !scopes.is_empty() || !t.create_as_caller.contains(c))
-            {
+                .map(|p| format!("r.{p} = ANY($2)"));
+            // A field that names a person's record (who follows someone) names the account behind it.
+            let behind = (a.attrs.values().filter_map(|x| x.people.as_deref()))
+                .filter(|c| c.below == "id")
+                .map(|c| {
+                    format!(
+                        "r.{} IN (SELECT x.id FROM {} x WHERE x.tenant_id = $1 AND x.{} = ANY($2))",
+                        c.column, c.table, c.above
+                    )
+                });
+            for names in own.chain(behind) {
                 let rows = tx
                     .query(&Built {
                         sql: format!(
-                            "SELECT count(*) FROM {} r WHERE r.tenant_id = $1 AND r.{p} = ANY($2) AND ({outside})",
+                            "SELECT count(*) FROM {} r WHERE r.tenant_id = $1 AND {names} AND ({outside})",
                             t.name
                         ),
                         // The unscoped form has no `$3`: Postgres refuses a parameter the text does not use.
@@ -385,6 +395,16 @@ impl Kernel {
             return Ok(false);
         }
         if !self.units_inside(tx, tenant, units, scope.clone()).await? {
+            return Ok(false);
+        }
+        // What the row reads beyond its units, its granter's own names too, or a granter of the whole tenant gives.
+        let (has, gives) = (
+            (uuids(g.get(GROUPS)), words(g.get(AREAS))),
+            (uuids(m.get(GROUPS)), words(m.get(AREAS))),
+        );
+        let named =
+            gives.0.iter().all(|x| has.0.contains(x)) && gives.1.iter().all(|x| has.1.contains(x));
+        if !named && !self.covers_tenant(tx, tenant, scope.clone()).await? {
             return Ok(false);
         }
         // Guardian authority (`children`) only over people the same membership manages.

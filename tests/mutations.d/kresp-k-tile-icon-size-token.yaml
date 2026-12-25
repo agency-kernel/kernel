@@ -1,0 +1,13 @@
+# Mutation checks of K-RESP's k-tile-icon-size-token (lane K-RESP; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-tile-icon-size-token.md.
+format: mutations/1
+mutations:
+  # The tile icon's size is no theme token: the stylesheet reads a variable no theme declares.
+  - id: kresp-ti-size-token
+    rule: kresp-k-tile-icon-size-token-1
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "      \"size\":       { \"$type\": \"dimension\", \"$value\": \"{space.6}\" },\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme.test.ts
+    fails_with: "styles.css: unknown --tile-icon-size"

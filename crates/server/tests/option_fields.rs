@@ -218,6 +218,14 @@ impl W {
         self.kernel_create("participations", &fields).await
     }
 
+    /// The agency says that a value needs a detail.
+    async fn ask_detail(&self, code: &str) {
+        let path = format!("/v1/records/option_value/{}", self.value[code]);
+        let body = json!({ "needs_detail": true, "version": 1 });
+        let (st, j) = self.call("PATCH", &path, "manager", Some(body)).await;
+        assert_eq!(st, 200, "{j}");
+    }
+
     /// The agency retires a value of its list.
     async fn retire(&self, code: &str) {
         let path = format!("/v1/commands/option_values/{}/archive", self.value[code]);
@@ -437,6 +445,19 @@ async fn a_pair_ends_with_a_reason_of_the_agency() {
         (&r["status"], &r["end_reason_label"], &r["end_kind"]),
         (&json!("ended"), &json!("GOAL_MET"), &J::Null)
     );
+    // A reason that asks for a detail ends no pair without one, and the detail is on no pair.
+    w.ask_detail("moved").await;
+    let other = w.pair().await;
+    let end = |j: J| w.run("engagement", &other, "end_pair", j);
+    let mut moved = json!({ "end_reason_id": w.value["moved"] });
+    let want = (422, json!("engagement.end_detail_required"));
+    assert_eq!(end(moved.clone()).await, want, "ended without a detail");
+    moved["detail"] = json!("  ");
+    assert_eq!(end(moved.clone()).await, want, "ended with a blank detail");
+    moved["detail"] = json!("A private matter");
+    let (st, r) = end(moved).await;
+    assert_eq!((st, &r["end_explained"]), (200, &json!(true)), "{r}");
+    assert!(!r.to_string().contains("private matter"), "{r}");
     // Its list filters by the reason.
     let q = fq("end_reason_id", &w.value["goal_met"]);
     let (_, j) = w
@@ -542,8 +563,8 @@ async fn a_school_takes_a_relationship_of_the_agency() {
     );
 }
 
-/// Why a session is cancelled comes from the list of its mode and stays on the session; "other" still needs a
-/// detail, which is told to nobody who only reads the session. The closed answer works as before.
+/// Why a session is cancelled comes from the list of its mode and stays on the session; one that asks for a
+/// detail needs it, and it is told to nobody who only reads the session. The closed answer works as before.
 #[tokio::test]
 async fn a_session_is_cancelled_for_a_reason_of_its_mode() {
     let Some(w) = world().await else { return };
@@ -582,11 +603,12 @@ async fn a_session_is_cancelled_for_a_reason_of_its_mode() {
 
     let id = w.planned("remote").await;
     let cancel = |j: J| w.run("occurrence", &id, "cancel", j);
-    let other = json!({ "reason_id": w.value["other"] });
-    let bare = cancel(other.clone()).await;
+    w.ask_detail("connection").await;
+    let vague = json!({ "reason_id": w.value["connection"] });
+    let bare = cancel(vague.clone()).await;
     let want = (422, json!("occurrence.cancel_detail_required"));
-    assert_eq!(bare, want, "other without a detail");
-    let mut told = other;
+    assert_eq!(bare, want, "a reason that asks for a detail, without one");
+    let mut told = vague;
     for blank in ["", "   "] {
         told["detail"] = json!(blank);
         assert_eq!(cancel(told.clone()).await, want, "a blank detail passes");
@@ -595,9 +617,14 @@ async fn a_session_is_cancelled_for_a_reason_of_its_mode() {
     let (st, r) = cancel(told).await;
     assert_eq!(
         (st, &r["cancel_reason_code"]),
-        (200, &json!("other")),
+        (200, &json!("connection")),
         "{r}"
     );
+    // The value's flag asks, never its code.
+    let id = w.planned("remote").await;
+    let other = json!({ "reason_id": w.value["other"] });
+    let (st, plain) = w.run("occurrence", &id, "cancel", other).await;
+    assert_eq!(st, 200, "the code other asks for a detail: {plain}");
     assert!(
         !r.to_string().contains("private matter"),
         "the detail is on the session: {r}"

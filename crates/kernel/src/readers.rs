@@ -11,17 +11,33 @@
 //! - **Closed by default.** A list that was not read is empty, and an empty list reads nothing.
 use std::collections::BTreeMap;
 
-use kernel_api::{Record, RequestCtx, TenantId, Uuid, Value};
+use kernel_api::{ConfigKey, Record, RequestCtx, TenantId, Uuid, Value};
 
 use crate::access::{Residual, both, either, has_option, lacks_option, of_parent};
 use crate::catalog::{Readers, Table};
 use crate::db::Param;
 use crate::{Kernel, KernelError, Session, query};
 
-/// The lists read when a session opens: each key of a blueprint's `access.readers` and its values.
+/// The lists read when a session opens: each key of a blueprint's `access.readers`, and [`READ_SCOPES`], with its
+/// values.
 pub(crate) type Lists = BTreeMap<String, Vec<String>>;
 
-fn words(v: &serde_json::Value) -> Vec<String> {
+/// How far each role reads: `role:scope` entries of words the pack's policies know (`Role::"<role>".reads`). A role
+/// reads what any of its scopes reaches; one that is not listed reads no further than its policies say without asking.
+const READ_SCOPES: ConfigKey = ConfigKey("people.read_scopes");
+
+/// The scopes each role has in `lists`.
+pub(crate) fn read_scopes(lists: &Lists) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for x in lists.get(READ_SCOPES.0).into_iter().flatten() {
+        if let Some((role, scope)) = x.split_once(':') {
+            out.entry(role.into()).or_default().push(scope.into());
+        }
+    }
+    out
+}
+
+pub(crate) fn words(v: &serde_json::Value) -> Vec<String> {
     v.as_array()
         .into_iter()
         .flatten()
@@ -49,20 +65,32 @@ impl Readers {
 }
 
 impl Kernel {
-    /// The reader lists of the tenant, in one query; nothing is asked of a pack that declares none.
+    /// The scopes each role has before an agency says otherwise.
+    pub(crate) fn pack_read_scopes(&self) -> Result<BTreeMap<String, Vec<String>>, KernelError> {
+        let own = words(&self.base_setting(READ_SCOPES.0)?);
+        Ok(read_scopes(&Lists::from([(READ_SCOPES.0.into(), own)])))
+    }
+
+    /// Every scope an agency may give each role: what a policy set must hold for before it is published.
+    pub(crate) fn all_read_scopes(&self) -> Result<BTreeMap<String, Vec<String>>, KernelError> {
+        let all = self.decl(READ_SCOPES.0)?.1.allowed.clone();
+        Ok(read_scopes(&Lists::from([(READ_SCOPES.0.into(), all)])))
+    }
+
+    /// The reader lists of the tenant, in one query.
     pub(crate) async fn reader_lists(
         &self,
         tx: &crate::TenantTx,
         tenant: TenantId,
     ) -> Result<Lists, KernelError> {
-        let mut out = Lists::new();
+        let mut out = Lists::from([(
+            READ_SCOPES.0.to_string(),
+            words(&self.base_setting(READ_SCOPES.0)?),
+        )]);
         for r in self.catalog.tables().filter_map(|t| t.readers.as_ref()) {
             for key in [&r.roles, &r.lists] {
                 out.insert(key.clone(), words(&self.base_setting(key)?));
             }
-        }
-        if out.is_empty() {
-            return Ok(out);
         }
         let t = self.internal("config_values")?;
         let mut b = query::Binder::new(tenant);

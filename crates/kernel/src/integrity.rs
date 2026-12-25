@@ -239,6 +239,8 @@ impl Kernel {
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // Values only a port writes (a file's metadata, kernel `files`): kernel-set, after the caller's checks.
         derived.extend(port.iter().map(|(k, v)| (k.clone(), v.clone())));
+        // A changed contact is to be proved again (kernel `contacts`).
+        derived.extend(crate::contacts::unproved(t, cur, fields));
         // A change is stamped with the request's time, as its create was: `updated_at` never goes before
         // `created_at` when the tenant's clock is not the database's (G33).
         if let Some(c) = t.column("updated_at").filter(|c| c.stamped_now()) {

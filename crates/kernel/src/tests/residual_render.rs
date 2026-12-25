@@ -104,6 +104,7 @@ fn identity_target_is_the_kernels_own_rendering() {
             SqlParam::Text(s) => Param::Text(s),
             SqlParam::Int8(n) => Param::Int8(n),
             SqlParam::UuidArray(v) => Param::UuidArray(v),
+            SqlParam::TextArray(v) => Param::TextArray(v),
         })
         .collect();
     assert_eq!(format!("{:?}", &own_params[1..]), format!("{as_param:?}"));

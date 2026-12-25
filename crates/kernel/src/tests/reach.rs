@@ -420,8 +420,8 @@ async fn a_command_on_a_membership_stays_within_reach() {
         ),
         (
             MEMBERSHIP,
-            "fields: [actor_id, org_unit_id, role, scope, children]",
-            "fields: [actor_id, org_unit_id, scope, children]",
+            "fields: [actor_id, org_unit_id, role, scope, children, groups, areas]",
+            "fields: [actor_id, org_unit_id, scope, children, groups, areas]",
         ),
     ]);
     let k =

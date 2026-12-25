@@ -118,6 +118,8 @@ jobs:
         run: npx tsx schema/scripts/emit-json-schema.ts --check
       - name: native themes (NativeWind, Paper) generated fresh from the token file; an unknown token fails
         run: node --import tsx --test native/src/theme/theme.test.ts
+      - name: the web renderer reads only declared tokens (no raw colour, no fallback, no variable of its own)
+        run: node --import tsx --test test/unit/theme.test.ts
       - name: every reference prop declared by its kind (the oracle reads documents by key)
         run: node --import tsx --test test/unit/refs.test.ts
       - name: pickers follow a field's declared source (ADR 035)

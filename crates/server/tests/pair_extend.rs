@@ -644,3 +644,33 @@ async fn several_pairs_extend_each_on_its_own() {
     assert_eq!(st, 422, "none is no request");
     w.done().await;
 }
+
+/// G-PCW-4: the session list filters on the pair (`engagement_id`): the pair's four sessions, never the tutor's other
+/// session, and another agency filtering on that pair finds nothing.
+#[tokio::test]
+async fn sessions_are_listed_by_their_pair() {
+    let Some(w) = world().await else { return };
+    let p = w.pair(&w.a, "active").await;
+    let other = w.busy(&w.a, p.tutor, "2027-02-08").await;
+    let path = format!("/v1/records/occurrence?f.engagement_id={}&limit=50", p.id);
+    let (st, j) = send(&w.s, "GET", &path, &w.a.staff, None).await;
+    assert_eq!(
+        st, 200,
+        "PAIR FILTER: a session list does not filter on its pair: {j}"
+    );
+    let ids: Vec<Uuid> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| id(&r["id"]))
+        .collect();
+    assert_eq!(
+        ids.len(),
+        4,
+        "PAIR FILTER: the pair's sessions are not listed by the pair: {j}"
+    );
+    assert!(!ids.contains(&other), "{j}");
+    let (st, j) = send(&w.s, "GET", &path, &w.b.staff, None).await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(j["items"].as_array().unwrap().len(), 0, "{j}");
+}

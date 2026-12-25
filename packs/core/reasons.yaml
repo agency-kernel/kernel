@@ -212,6 +212,7 @@ reasons:
   - { code: individual.other_with_choice, status: 422 }
   - { code: individual.too_many_wishes, status: 422 }
   - { code: occurrence.cancel_detail_required, status: 422 }
+  - { code: engagement.end_detail_required, status: 422 }
   - { code: session_feedback.too_many_useful, status: 422 }
   - { code: individual.tutor_too_young, status: 422 }
   - { code: individual.engagement_start_past, status: 422 }

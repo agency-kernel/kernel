@@ -2,12 +2,14 @@
 // input and open dialogs, and never lets a blocking one go but by the button that ends it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement as h } from 'react';
 import { createPopupFlow, createRecordsApi, holdPopups, popupAnswerOf, popupsFree, type MarkAnswer, type Popup, type PopupState } from '@s4/runtime';
 import { flowOf } from '../../runtime/src/popups-hook.ts';
 import { popupButtons, popupError } from '../../web/src/blocks/popup/logic.ts';
 import { compileScreen } from '@s4/compiler';
 import type { ScreenDoc } from '@s4/schema';
 import { bundleFor, core } from './helpers.ts';
+import { html, recordsCtx } from './native-render.ts';
 
 const popup = (id: string, over: Partial<Popup> = {}): Popup => ({ id, revision: 1, as: 'dialog', blocking: false, title: id, text: null, actions: [], snooze: false, ...over });
 const settle = async () => {
@@ -274,10 +276,72 @@ test('buttons: one main, "later" when declared, always a way to close, none of t
 
 test('the navigation turns them on for every client; without it nothing is asked', () => {
   for (const on of [true, undefined]) {
-    const b = bundleFor('northwind-care', (f: any) => void (f.navigation.popups = on));
+    const b = bundleFor('northwind-care', (f: any) => void Object.assign(f.navigation, { popups: on, sign_out: {} }));
+    assert.deepEqual(b.errors, []);
     for (const client of core.clients) {
       const d = compileScreen(b.bundle, { roles: [b.bundle.files.tenant.roles[0]], size: 'large', client, locale: b.bundle.files.tenant.locales[0], route: Object.keys(b.bundle.pages)[0] }).doc as ScreenDoc;
       if (d.kind === 'screen') assert.equal(d.nav.popups, on, `POPUPS IN THE ${client.id} DOCUMENT`);
     }
   }
+});
+
+test('an app that shows popups declares its sign-out', () => {
+  const { errors } = bundleFor('northwind-care', (f: any) => (delete f.navigation.sign_out, void (f.navigation.popups = true)));
+  assert.deepEqual(errors.map((e) => e.code), ['ui.nav.popups_need_sign_out'], 'POPUPS WITHOUT A SIGN-OUT');
+});
+
+test('native: a system modal the back button closes, unless it is blocking', async () => {
+  const { SHEET } = await import('../../native/src/drawer-sheet.ts');
+  const { PopupView } = await import('../../web/src/blocks/popup/native.tsx');
+  const { ThemeCtx } = await import('../../native/src/registry.tsx');
+  const was = SHEET.Modal;
+  let modal: any;
+  SHEET.Modal = ((m: any) => ((modal = m), h('div', null, m.children))) as any;
+  try {
+    for (const blocking of [false, true]) {
+      const did: unknown[] = [];
+      const p = popup('rules', { blocking, actions: [{ acknowledge: true, label: 'I agree' }] });
+      const markup = html(h(ThemeCtx.Provider, { value: { 'color.overlay.scrim': 'rgb(16 24 40 / 0.45)' } }, h(PopupView, { p, error: null, strings: recordsCtx().doc.strings, act: (_: Popup, what: unknown) => did.push(what), signOut() {} })));
+      assert.match(markup, /role="dialog"/);
+      // React Native drops the `rgb(r g b / a)` form
+      assert.match(markup, /background-color:\s*rgba\(16,\s*24,\s*40,\s*0\.45\d*\)/, 'the page behind is dimmed');
+      assert.equal(/shell\.sign_out/.test(markup), blocking, 'signing out stays possible under a blocking one');
+      modal.onRequestClose();
+      assert.deepEqual(did, blocking ? [] : [{ close: true }], 'POPUP NATIVE BACK');
+    }
+  } finally {
+    SHEET.Modal = was;
+  }
+});
+
+test('every block a person types in holds popups back, or says why it need not', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const root = new URL('../../', import.meta.url);
+  const search = 'a search, a filter or a page number: nothing to lose';
+  const field = 'a field of a form: the form holds';
+  const free: Record<string, string> = {
+    'web/src/pager.tsx': search,
+    'web/src/shell/search.tsx': search,
+    'web/src/directory-block.tsx': search,
+    'web/src/calendar-block.tsx': search,
+    'web/src/blocks/filter-panel/web.tsx': search,
+    'web/src/blocks/filter-panel/native.tsx': search,
+    'native/src/blocks/records/table.tsx': search,
+    'web/src/multi-picker.tsx': field,
+    'web/src/inputs/minutes.tsx': field,
+    'web/src/inputs/decimal.tsx': field,
+    'web/src/inputs/zone.tsx': field,
+    'web/src/inputs/yes-no.tsx': field,
+    'web/src/inputs/scaled.tsx': field,
+    'native/src/blocks/records/inputs.tsx': field,
+    'web/src/registry.tsx': 'the form over sample data: popups are asked for on the records API only',
+    'web/src/blocks/import/web.tsx': 'a dialog of its own: popups wait for it',
+    'web/src/blocks/video-call/controls.tsx': 'each choice is applied at once',
+  };
+  const typed: string[] = [];
+  for (const dir of ['web/src/', 'native/src/'])
+    for (const f of readdirSync(new URL(dir, root), { recursive: true }) as string[])
+      if (f.endsWith('.tsx') && /<(TextInput|input|textarea|select)\b/.test(readFileSync(new URL(dir + f, root), 'utf8'))) typed.push(dir + f);
+  const bare = typed.filter((f) => !/\buseHoldPopups\(/.test(readFileSync(new URL(f, root), 'utf8')));
+  assert.deepEqual(bare.sort(), Object.keys(free).sort(), 'POPUP OVER TYPED INPUT');
 });

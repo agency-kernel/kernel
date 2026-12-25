@@ -79,6 +79,9 @@
     { "rule": "H1", "file": "runtime/src/popups.ts", "what": "close", "max": 4, "reason": "the popup API's own marks and actions (ADR 036: shown, close, snooze, done), not a pack command" },
     { "rule": "H1", "file": "runtime/src/popups.ts", "what": "done", "max": 2, "reason": "the popup API's own mark (ADR 036: a popup is acknowledged), not a pack status" },
     { "rule": "H1", "file": "web/src/blocks/popup/logic.ts", "what": "close", "max": 2, "reason": "the popup API's own action (ADR 036), not a pack command" },
+    { "rule": "H1", "file": "web/src/blocks/popup/native.tsx", "what": "close", "max": 1, "reason": "the popup API's own action (ADR 036), not a pack command" },
+    { "rule": "H1", "file": "web/src/blocks/popup/web.tsx", "what": "open", "max": 2, "reason": "the `open` attribute of an HTML dialog, not a pack command" },
+    { "rule": "H1", "file": "web/src/blocks/popup/web.tsx", "what": "close", "max": 1, "reason": "the popup API's own action (ADR 036), not a pack command" },
     {
       "rule": "H1",
       "file": "native/src/files-io.web.ts",

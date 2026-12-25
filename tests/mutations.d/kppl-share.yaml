@@ -40,8 +40,8 @@ mutations:
   - id: kppl-share-not-a-machine
     rule: ADR-004
     file: crates/kernel/src/self_edit.rs
-    search: "if person && ctx.cause == Cause::User && ctx.subject == ctx.actor {"
-    replace: "if person && ctx.subject == ctx.actor {"
+    search: "person && ctx.cause == Cause::User && ctx.subject == ctx.actor"
+    replace: "person && ctx.subject == ctx.actor"
     run: cargo test -p kernel --lib --all-features nobody_shares_a_contact_for_someone_else
     fails_with: "OWN CHOICE: an automation sets"
     needs: [db]

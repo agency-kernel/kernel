@@ -264,8 +264,8 @@ mutations:
   - id: kid-code-gate
     rule: kid-1
     file: crates/kernel/src/identity/codes.rs
-    search: "                    self.takes_signups(&s.tx, tenant).await?;\n                    let now = self.clock.now(tenant);\n                    let sends"
-    replace: "                    let now = self.clock.now(tenant);\n                    let sends"
+    search: "                    self.takes_signups(&s.tx, tenant).await?;\n                    self.issue_in("
+    replace: "                    self.issue_in("
     run: cargo test -p kernel --all-features --lib tests::codes::a_code_goes_only_where_the_agency_takes_signups_to_a_well_formed_address
     fails_with: "no code where the agency takes no sign-ups"
     needs: [db]
@@ -319,8 +319,8 @@ mutations:
   - id: kid-code-wrong-counts
     rule: kid-1
     file: crates/kernel/src/identity/codes.rs
-    search: "                    if digest(&[&id.to_string(), code.trim()]) != hash {\n                        return Ok(Err(invalid()));"
-    replace: "                    if digest(&[&id.to_string(), code.trim()]) != hash {\n                        return Err(invalid());"
+    search: "        if digest(&[&id.to_string(), code.trim()]) != hash {\n            return Ok(Err(invalid()));"
+    replace: "        if digest(&[&id.to_string(), code.trim()]) != hash {\n            return Err(invalid());"
     run: cargo test -p kernel --all-features --lib tests::codes::only_the_hash_of_a_code_is_kept_and_it_is_checked_once_for_its_own_sign_in
     fails_with: "a wrong code counts"
     needs: [db]
@@ -355,7 +355,7 @@ mutations:
   - id: kid-code-send-lock
     rule: kid-1
     file: crates/kernel/src/identity/codes.rs
-    search: "                    s.tx.query(&Built {\n                        sql: SEND_LOCK.to_string(),\n                        params: key,\n                    })\n                    .await?;\n"
+    search: "        s.tx.query(&Built {\n            sql: SEND_LOCK.to_string(),\n            params: key,\n        })\n        .await?;\n"
     replace: "                    drop(key);\n"
     run: cargo test -p kernel --all-features --lib tests::codes::parallel_requests_for_one_address_get_no_more_codes_than_the_limit
     fails_with: "parallel requests for one address store exactly code_sends_per_hour codes"

@@ -11,6 +11,8 @@ access.clause.in_scope: "son champ {field} est dans les unités qu'il gère comm
 access.clause.in_units: "son champ {field} est dans une unité où il est {role}"
 access.clause.children: "son champ {field} est l'un de ses enfants"
 access.clause.paired: "son champ {field} est une personne avec qui il est en binôme comme {role}"
+access.clause.groups: "son champ {field} est l'un de ceux qui lui sont confiés comme {role}"
+access.clause.areas: "son champ {field} est l'un de ceux qui lui sont confiés comme {role}"
 access.clause.takes_part: "il y participe"
 access.clause.is_self: "son champ {field} est lui-même"
 access.clause.not_self: "son champ {field} n'est pas lui-même"

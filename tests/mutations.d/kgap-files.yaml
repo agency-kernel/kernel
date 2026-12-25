@@ -7,8 +7,8 @@ mutations:
   - id: kgap-files-field-not-record-written
     rule: kgap-files-1-1
     file: crates/kernel/src/catalog.rs
-    search: "kernel_owned: f.kernel_owned() || f.ty == FieldType::File,"
-    replace: "kernel_owned: f.kernel_owned() || false,"
+    search: "|| f.ty == FieldType::File\n"
+    replace: "|| false\n"
     run: cargo test -q -p kernel --lib a_file_field_is_never_written_by_a_record_write
     fails_with: "ADR 031: a record write took a file field"
   # A file field accepted in a create list: a create would promise a field no create can set.

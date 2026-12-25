@@ -11,7 +11,7 @@
 // (`checks`, G-PCB-13: availability, the room's seats), as a warning that never stops the save.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
-import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { toHash, useBinding, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { CallInput, CheckTone, DocCall, ReasonCode } from '@s4/schema';
 import { MultiPicker } from './multi-picker.tsx';
 
@@ -36,7 +36,9 @@ function RouteForm({ node, ctx }: NodeProps) {
   const decl: DocCall | undefined = ctx.doc.calls?.[p.call];
   const id = p.call as string;
   const [values, setValues] = useState<Values>(() => (decl ? initial(decl) : {}));
+  const [untouched] = useState(values);
   const [submitted, setSubmitted] = useState<Answer | null>(null);
+  useHoldPopups(values !== untouched && !submitted?.ok); // ADR 036: no popup over unsaved input
   const [preview, setPreview] = useState<Preview>({ state: 'idle', answer: null });
   const [saving, setSaving] = useState(false);
   // An answer acts only while it is the latest call and the block is still on screen (re-armed on mount: StrictMode).

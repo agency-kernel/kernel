@@ -166,6 +166,7 @@
   --string-tile-label-placement: after;
   --color-tile-icon-background: transparent;
   --color-tile-icon-icon: #101828;
+  --size-tile-icon-size: 24px;
   --size-tile-icon-padding: 0px;
   --size-tile-icon-radius: 0px;
   --string-tile-icon-placement: start;

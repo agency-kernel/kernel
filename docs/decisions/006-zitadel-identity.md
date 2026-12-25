@@ -23,10 +23,12 @@ agencies. Now:
 - **One contact, one person** (k-contact-unique). A blueprint names a person's contact fields and the setting that says
   which are unique (`unique_contacts`, kernel `contacts`). A write is refused when the writer sees the contact on someone
   else, a guardian and their children apart. Held by someone they do not see, it is kept with the answer a free one gets:
-  a refusal there would tell that this person exists. So an entered contact proves nothing; proving it by a code does,
-  and that step (not built yet) is where a second holder is refused, without naming the first. A record taken from the
-  account it names is checked for every contact it holds: it no longer shares with that family. Each contact checked
-  reads the agency's people once, without an index.
+  a refusal there would tell that this person exists. So an entered contact proves nothing by itself. Its person proves it
+  with a code sent to it (`unique_contacts.proven`, kernel `contact_codes`; the sign-up's codes, never a second kind), on
+  their own record only: staff do not do it for them. A second holder is refused there, with the answer of a wrong code.
+  The proof is a time the kernel alone writes, and a change of the contact or of the record's account, whoever makes it,
+  ends it. A record taken from the account it names is checked for every contact it holds: it no longer shares with that
+  family. Each contact checked reads the agency's people once, without an index.
 - **Login identifiers are not contact points.** Messaging uses only verified ContactPoints; a Party with none (a
   child) is reached through a guardian Relationship or not at all. A fitness function forbids messaging code from
   reading login fields (synthetic login emails for phone-only or child accounts must never receive mail).
