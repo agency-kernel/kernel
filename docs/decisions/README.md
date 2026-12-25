@@ -44,3 +44,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [038](038-tenant-fields.md) | Fields a tenant adds: definitions as records, values in a table of their own, one `x.<code>` name everywhere, private to staff until a role is given, archived never deleted | proposed |
 | [040](040-call-shell.md) | The call shell: one call per tab, held at the root beside the app, outlives page changes; only leaving ends it | proposed |
 | [041](041-crm-sync.md) | Sync to an outside CRM: one way, a closed list of fields, sensitive ones confirmed by name on the server, one gate, a removal kept until accepted | proposed |
+| [045](045-push-devices.md) | Push notifications: a device registers itself for its signed-in person, one token one person, the most recently seen device gets the message, Firebase and a simulator as providers | proposed |
