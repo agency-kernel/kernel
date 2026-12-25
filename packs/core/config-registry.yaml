@@ -1182,6 +1182,16 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.period.target_roles
+  # The roles a programme may be limited to: a manager picks among them on the programme. Empty: no new limit (one
+  # already set stays, so this setting never shows anybody a programme).
+  - key: programme.limit_roles
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.programme.limit_roles
   - key: record.title_max_length
     owner: mod-occurrences
     type: int

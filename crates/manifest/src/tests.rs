@@ -8609,6 +8609,27 @@ fn a_list_audience_names_filterable_closed_lists() {
     .expect("an audience on a summary field");
 }
 
+/// `access.values_from`: a multi-select no command sets, and a `text_list` key that allows only its options.
+#[test]
+fn a_setting_lists_only_options_of_its_field() {
+    const PROG: &str = "packs/tutoring/blueprints/programme.yaml";
+    const FROM: &str = "values_from: { roles: programme.limit_roles }";
+    for to in [
+        "values_from: { roles: programme.no_such_key }",
+        // Any role: the key allows more than the options.
+        "values_from: { roles: admin.roles }",
+        "values_from: { delivery: programme.limit_roles }",
+    ] {
+        refused(PROG, FROM, to, "access.values_from");
+    }
+    refused(
+        PROG,
+        "suspend: { label: command.programme.suspend,",
+        "suspend: { label: command.programme.suspend, fields: [roles],",
+        "access.values_from",
+    );
+}
+
 /// A policy reads a list of the record (`kind: list`) only from a multi-select with options, whose values it can name.
 #[test]
 fn an_access_list_reads_a_multi_select_with_options() {

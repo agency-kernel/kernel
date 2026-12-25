@@ -219,6 +219,13 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|b| b.access.as_ref()?.readers.as_ref())
         .flat_map(|r| [r.roles.as_str(), r.lists.as_str()])
         .collect();
+    // Named by `access.values_from`: the options of a field a writer may add.
+    let option_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| b.access.as_ref())
+        .flat_map(|a| a.values_from.values().map(String::as_str))
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -251,6 +258,8 @@ fn config_keys_are_declared_and_consumed() {
             let via_person = person_keys.contains(k.key.as_str())
                 && src.contains("&u.setting")
                 && src.contains("&i.duplicates");
+            let via_options =
+                option_keys.contains(k.key.as_str()) && src.contains("&t.values_from");
             assert!(
                 via_creators
                     || via_person
@@ -267,7 +276,8 @@ fn config_keys_are_declared_and_consumed() {
                     || via_roles
                     || via_effect
                     || via_form
-                    || via_readers,
+                    || via_readers
+                    || via_options,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

@@ -171,6 +171,7 @@ registry.help.help.link: "La page ouverte depuis Aide dans l'application. Elle c
 registry.help.help.phone: "Le numéro à appeler depuis Aide dans l'application. Laissez vide pour ne montrer aucun numéro."
 registry.help.legacy.source_name: "Le nom conservé avec chaque ancien identifiant saisi à partir de maintenant, par exemple le logiciel d'où viennent les fiches. Les anciens identifiants déjà saisis gardent le leur."
 registry.help.period.target_roles: "Les rôles qui peuvent fixer ou changer l'objectif d'une année scolaire ou d'un trimestre."
+registry.help.programme.limit_roles: "Les rôles qu'un responsable peut choisir sur un programme, pour que seuls ces rôles et les responsables le voient. Sans aucun rôle, aucun programme ne peut être réservé ; un programme déjà réservé le reste. Une personne hors de la liste ne peut pas mettre ce programme sur une séance, ni enregistrer une séance qui le porte déjà si le programme est renvoyé."
 registry.help.period.terms: "Chaque année scolaire créée désormais reçoit ces trimestres : un nom (pas plus long que ne peut l'être le nom d'un trimestre), un premier et un dernier jour. Les années existantes gardent les leurs."
 registry.help.person.surname_letters: "Nombre de lettres du nom de famille enregistrées pour un élève dont le nom est abrégé. Les noms déjà enregistrés ne changent pas."
 registry.help.person.surname_mixed: "Ce qui arrive à un élève présent dans une modalité qui abrège le nom et dans une autre : garder le nom entier ou l'abréger. Les noms déjà enregistrés ne changent pas."

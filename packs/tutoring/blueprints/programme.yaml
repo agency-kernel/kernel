@@ -60,3 +60,5 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
     roles: { field: roles, kind: list }
+  # Which roles a programme may be limited to (none: no programme takes a new limit).
+  values_from: { roles: programme.limit_roles }

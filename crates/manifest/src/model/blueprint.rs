@@ -709,6 +709,11 @@ pub struct AccessDecl {
     /// A record about a person: which roles read it, as the agency lists them per mode. See [`ReadersDecl`].
     #[serde(default)]
     pub readers: Option<ReadersDecl>,
+    /// Multi-selects that take only the values a setting lists: field to the `text_list` key, whose `allowed` are
+    /// options of the field. A write that adds another value is refused (`field.not_an_option`); a value the record
+    /// already holds stays, so a narrowed setting never opens a record it limits.
+    #[serde(default)]
+    pub values_from: BTreeMap<String, String>,
 }
 
 /// See [`AccessDecl::pairs`].

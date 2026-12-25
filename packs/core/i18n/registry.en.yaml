@@ -171,6 +171,7 @@ registry.help.help.link: "The page people open from Help in the app. It must sta
 registry.help.help.phone: "The number people can call from Help in the app. Leave it empty to show no number."
 registry.help.legacy.source_name: "The name kept with each old id you enter from now on, such as the software the records came from. Old ids already entered keep theirs."
 registry.help.period.target_roles: "The roles that may set or change the target of a school year or a term."
+registry.help.programme.limit_roles: "The roles a manager can pick on a programme, so that only they and the managers see it. Remove them all to allow no new limit; a programme already limited stays limited. Someone left off the list cannot put the programme on a session, nor save a session that already names it if the programme is sent again."
 registry.help.period.terms: "Each school year created from now on gets these terms: a name (no longer than a term's name may be), a first day and a last day. Existing years keep theirs."
 registry.help.person.surname_letters: "How many letters of the surname are stored for a pupil whose surname is shortened. Names already stored do not change."
 registry.help.person.surname_mixed: "What happens to a pupil who is in a mode that shortens the surname and in another one: keep the full surname or shorten it. Names already stored do not change."

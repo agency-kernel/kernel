@@ -1486,6 +1486,28 @@ fn blueprint(
             ));
         }
     }
+    for (n, key) in b.access.iter().flat_map(|a| &a.values_from) {
+        let command = |c: &CommandDecl| c.fields.contains(n) || c.set.contains_key(n);
+        let options = b
+            .field(n)
+            .filter(|x| x.rules.multiple)
+            .map(|x| &x.rules.options);
+        let fits = m.key(key).is_some_and(|k| {
+            k.ty == KeyType::TextList
+                && !k.allowed.is_empty()
+                && k.allowed
+                    .iter()
+                    .all(|v| options.is_some_and(|o| o.contains(v)))
+        });
+        if !fits || b.commands.values().any(command) {
+            return Err(err(
+                f,
+                format!(
+                    "access.values_from {n}: a multi-select no command sets, and a text_list key that allows only its options"
+                ),
+            ));
+        }
+    }
     if b.update.as_ref().is_some_and(|u| !u.as_caller.is_empty()) {
         return Err(err(
             f,

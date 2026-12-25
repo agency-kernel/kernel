@@ -132,6 +132,7 @@ config.names.substitute_sees: "Whose names a substitute reads on the session the
 config.names.substitute_window_hours: "Hours before the session from which a substitute reads the names"
 config.period.list_max: "Most periods a period list returns"
 config.period.target_roles: "Roles that set a period's target"
+config.programme.limit_roles: "Roles a programme can be limited to"
 config.period.terms: "Terms of a new school year"
 config.record.title_max_length: "Longest title or name, in bytes"
 field.common.data: "Details"
