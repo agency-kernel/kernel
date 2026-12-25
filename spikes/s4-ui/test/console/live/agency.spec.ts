@@ -69,6 +69,22 @@ test("the admin: below it, the agency's own log from GET /v1/audit says who chan
   expect(log).toEqual(expect.arrayContaining(['GET /v1/audit 200']));
 });
 
+test('platform support: the coordinator over the whole agency reads the grants from the real server', async ({ page }) => {
+  const log = apiLog(page);
+  await as(page, 'admin', '#/agency/{agency}/support');
+  await expect(page.locator('[data-section="agency-support"]')).toContainText('Nobody from the platform has asked to see your records.');
+  expect(log).toEqual(expect.arrayContaining(['GET /v1/support-grants 200']));
+});
+
+for (const who of ['manager', 'tutor'] as const)
+  test(`platform support: a ${who} is refused by the real server, and sees why`, async ({ page }) => {
+    const log = apiLog(page);
+    await as(page, who, '#/agency/{agency}/support');
+    await expect(main(page).getByRole('alert').last()).toHaveText("Your role can't see this.");
+    await expect(page.locator('[data-section="agency-support"]')).toHaveCount(0);
+    expect(log).toEqual(expect.arrayContaining(['GET /v1/support-grants 403']));
+  });
+
 test('the admin: connections from the real server, each kind and each key, and a key it cannot store says so', async ({ page }) => {
   const log = apiLog(page);
   await as(page, 'admin', '#/agency/{agency}/connections');

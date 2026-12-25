@@ -15,6 +15,7 @@ import { Activity } from './pages/activity';
 import { TenantsPage, type Added, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
 import { LimitsPage, type PlatformValues } from './pages/limits';
+import { AgencySupportPage, type AgencyGrants } from './pages/agency-support';
 import { ConnectionsPage, type Connections, type Secrets } from './pages/connections';
 import type { Grants } from './pages/access';
 import { useDraft } from './draft';
@@ -153,6 +154,7 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'connections') return <AgencyConnections tenant={tenant} />;
   if (page === 'operators') return <Support list={list} />;
   if (page === 'values') return <Limits />;
+  if (page === 'grants') return <AgencySupport tenant={tenant} />;
   return <NotConnected t={t} endpoint={endpoint} />;
 }
 
@@ -164,6 +166,13 @@ function Limits() {
   const team = useResource<OperatorList>('operators', token, '', locale);
   const admin = team.state === 'ok' && team.data.items.some((o) => o.you && o.role === 'platform_admin');
   return <LimitsPage v={v} t={t} token={token} admin={admin} changed={() => setAgain((n) => n + 1)} />;
+}
+
+function AgencySupport({ tenant }: { tenant: string }) {
+  const { t, locale } = useLang();
+  const [again, setAgain] = useState(0);
+  const v = useResource<AgencyGrants>('grants', token, tenant, locale, true, again);
+  return <AgencySupportPage key={tenant} v={v} t={t} locale={locale} token={token} tenant={tenant} changed={() => setAgain((n) => n + 1)} />;
 }
 
 function Agencies({ list, onChanged, added, onAdded }: { list: Loaded<TenantList>; onChanged: (r: TenantRow) => void; added: Added | null; onAdded: (a: Added) => void }) {

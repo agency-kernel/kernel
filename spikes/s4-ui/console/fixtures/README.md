@@ -11,6 +11,7 @@ compiles them out (`vite.config.ts`). The endpoint each file stands in for is in
 | `platform-audit.json` | `GET /v1/platform/audit` | on main (`crates/server/src/platform/audit.rs`): `live`; one page, the last (`next` null) |
 | `platform-values.json` | `GET /v1/platform/values` | on main (`crates/server/src/platform/values.rs`): `live`; five registry keys, one of each case the page shows (a set ceiling, a bool, a secret, one read at start, a list); the seeded server signs no operator token, so no live shape check |
 | `platform-support.json` | `GET /v1/platform/support` | on main (`crates/server/src/platform/support.rs`): `live`; another operator's long request waiting for a second one, and one of yours that is over; no live shape check (no operator token) |
+| `support-grants.json` | `GET /v1/support-grants` | on main (`crates/server/src/platform/support.rs` `of_tenant`): `live`; one agency's grants, one open and one its admins ended early; the seeded server holds none, so the live test reads an empty list |
 | `settings-explain.json` | `GET /v1/settings/explain` | on main (`crates/server/src/settings_explain.rs`): `live` |
 | `settings-connections.json`, `settings-secrets.json` | `GET /v1/settings/connections`, `GET /v1/settings/secrets` | on main (`settings_connections.rs`, `settings_secrets.rs`): `live`; the kinds of `packs/core/connections.yaml`, a provider only where main declares one (`ai-simulator`); the registry's two `secret: true` keys, never a value |
 | (none: the draft lives in the tab) | `GET`/`PUT /v1/config/draft` | bo-config-drafts |
