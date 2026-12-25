@@ -27,7 +27,7 @@ export function DetailView({ node, ctx, meta, data }: { node: any; ctx: RenderCt
     return <Formatted v={row[name]} format={fmt} ctx={ctx} tones={tones} zone={zoneOf(p, row)} text={display(meta, name, row[name], fmt, ctx.locale, formatOptions(ctx.doc, tones, zoneOf(p, row)))} />;
   };
   const acts = (node.actions ?? []).filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) =>
-    a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'route' ? <Link key={i} ctx={ctx} to={{ route: a.route, args: evalArgs(a.args, { ...ctx.scope, row }) }}>{a.label}</Link> : null,
+    a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'route' ? <Link key={i} ctx={ctx} to={{ route: a.route, args: evalArgs(a.args, { ...ctx.scope, row }) }}>{a.label}</Link> : a.kind === 'link' ? <Link key={i} ctx={ctx} to={{ href: a.href }}>{a.label}</Link> : null,
   );
   // G-PCA-13: the header under the title, as on the web: subtitle fields joined, then the badges as pills
   const subtitle = detailSubtitle(p.subtitle, row, meta, (f, x, fmt) => display(meta, f, x, fmt, ctx.locale, formatOptions(ctx.doc, undefined, zoneOf(p, row))));

@@ -775,7 +775,10 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   if (res.error) return <div className="block detail" data-node={node.id}><ErrorState ctx={ctx} error={res.error} meta={meta} /></div>;
   if (!row) return loading ? <div className="block detail" data-node={node.id}><BlockState kind="loading" ctx={ctx} /></div> : null;
   const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} col={f} format={typeof f === 'string' ? undefined : f.format} {...columnFormat(f)} zone={zoneOf(p, row)} />;
-  const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'link_from' ? <LinkFrom key={i} a={a} ctx={ctx} row={row} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
+  const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'link_from' ? <LinkFrom key={i} a={a} ctx={ctx} row={row} /> : a.kind === 'link' ? (
+      // an outside address (`href`), opened in a new tab as everywhere else, never read as a route
+      <a key={i} className="btn" data-link href={a.href} target="_blank" rel="noopener noreferrer">{a.label}</a>
+    ) : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   // G-PCA-13: the header under the title, as the mock detail draws it: subtitle fields joined, then the badges as pills
   const subtitle = detailSubtitle(p.subtitle, row, meta, (f, x, fmt) => display(meta, f, x, fmt, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))));
   const badges = (p.badges ?? []).filter((b: any) => getPath(row, b.field) != null).map((b: any) => (

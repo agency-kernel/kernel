@@ -1,0 +1,31 @@
+# Mutation checks of K-RESP's k-detail-link-action (lane K-RESP; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-detail-link-action.md.
+format: mutations/1
+mutations:
+  # The web records detail reads a link action as a route again (an address it does not have).
+  - id: kresp-la-web-link
+    rule: kresp-k-detail-link-action-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: ": a.kind === 'link' ? ("
+    replace: ": a.kind === 'link' && false ? ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "DETAIL LINK web"'
+    fails_with: "DETAIL LINK web: IT GOES TO ITS HREF"
+  # The native records detail draws no link action.
+  - id: kresp-la-native-link
+    rule: kresp-k-detail-link-action-1
+    file: spikes/s4-ui/native/src/blocks/records/detail.tsx
+    search: " : a.kind === 'link' ? <Link key={i} ctx={ctx} to={{ href: a.href }}>{a.label}</Link> : null,"
+    replace: " : null,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "DETAIL LINK native"'
+    fails_with: "DETAIL LINK native: THE LINK ACTION IS DRAWN"
+  # The web link action opens in the same tab, with a handle back to this page (rev7 #237).
+  - id: kresp-la-web-new-tab
+    rule: kresp-k-detail-link-action-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: ' target="_blank" rel="noopener noreferrer">{a.label}</a>'
+    replace: '>{a.label}</a>'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "DETAIL LINK web 1440"'
+    fails_with: "DETAIL LINK web: IT OPENS A NEW TAB"
