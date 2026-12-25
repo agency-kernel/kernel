@@ -15,6 +15,7 @@ import { Activity } from './pages/activity';
 import { TenantsPage, type Added, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
 import { JoinPage, joining } from './pages/join';
+import { HealthPage, type Health } from './pages/health';
 import type { OperatorRequests } from './pages/operator-requests';
 import { LimitsPage, type PlatformValues } from './pages/limits';
 import { AgencySupportPage, type AgencyGrants } from './pages/agency-support';
@@ -159,6 +160,7 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'connections') return <AgencyConnections tenant={tenant} />;
   if (page === 'operators') return <Support list={list} />;
   if (page === 'values') return <Limits />;
+  if (page === 'health') return <PlatformConnections />;
   if (page === 'grants') return <AgencySupport tenant={tenant} />;
   return <NotConnected t={t} endpoint={endpoint} />;
 }
@@ -178,6 +180,14 @@ function AgencySupport({ tenant }: { tenant: string }) {
   const [again, setAgain] = useState(0);
   const v = useResource<AgencyGrants>('grants', token, tenant, locale, true, again);
   return <AgencySupportPage key={tenant} v={v} t={t} locale={locale} token={token} tenant={tenant} changed={() => setAgain((n) => n + 1)} />;
+}
+
+function PlatformConnections() {
+  const { t, locale } = useLang();
+  // the platform team's own list: no agency, so no X-Tenant; Try again reads it again
+  const [again, setAgain] = useState(0);
+  const v = useResource<Health>('health', token, '', locale, true, again);
+  return <HealthPage v={v} t={t} locale={locale} again={() => setAgain((n) => n + 1)} />;
 }
 
 function Agencies({ list, onChanged, added, onAdded }: { list: Loaded<TenantList>; onChanged: (r: TenantRow) => void; added: Added | null; onAdded: (a: Added) => void }) {

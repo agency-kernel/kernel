@@ -236,6 +236,9 @@ entity Popup {
   tenant: Tenant,
   owner: User,
 };
+entity Lookup {
+  tenant: Tenant,
+};
 entity Languages {
   tenant: Tenant,
 };
@@ -269,6 +272,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Languages,
     Learner,
     LegacyRef,
+    Lookup,
     MediaItem,
     Membership,
     NotificationSetting,

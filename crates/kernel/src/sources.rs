@@ -2,7 +2,7 @@
 //! in a live state, that fits the fields it depends on. The form offers the same set; this is the wall.
 use std::collections::BTreeMap;
 
-use kernel_api::{PortResult, Reason, Record, RequestCtx, Value};
+use kernel_api::{Cause, Clock, PortResult, Reason, Record, RequestCtx, Value};
 use manifest::{Blueprint, CommandDecl, DependsDecl, Field, ROLES, WhenEmpty};
 use serde_json::json;
 use uuid::Uuid;
@@ -246,6 +246,24 @@ impl Kernel {
         Ok(s.tx.query(&q).await?.len() == ids.len())
     }
 
+    /// Refuses a caller the policies do not let ask the outside lookups, and anyone but a person signed in.
+    pub async fn check_lookup(&self, ctx: &RequestCtx) -> PortResult<()> {
+        if ctx.cause != Cause::User {
+            return Err(KernelError::Forbidden.into());
+        }
+        let s = self.open(ctx, false).await?;
+        let now = self.clock.now(ctx.tenant).timestamp();
+        let ok = s
+            .engine
+            .lookup_allowed(ctx.tenant, ctx.actor, &s.principal, now);
+        let r = if ok {
+            Ok(())
+        } else {
+            Err(KernelError::Forbidden)
+        };
+        Ok(self.finish(s, r).await?)
+    }
+
     /// The sources of `b`'s fields as a client reads them (`/v1/meta`), by field: the caller's roles are resolved to
     /// the values they allow, and the map by role is never served.
     pub async fn source_meta(
@@ -280,11 +298,14 @@ impl Kernel {
         Ok(declared()
             .map(|(f, s)| {
                 let depends: Vec<_> = s.depends.iter().map(entry).collect();
-                let j = json!({
+                let mut j = json!({
                     "where": f.ref_where, "live": s.live, "depends": depends, "code": s.code,
                     "search": s.search, "auto_select": s.auto_select,
                     "fill": s.fill, "locked": crate::sources_fill::locked(b, s),
                 });
+                if let Some(c) = s.connector {
+                    j["connector"] = json!(c);
+                }
                 (f.name.clone(), j)
             })
             .collect())
@@ -319,4 +340,32 @@ pub fn input_source<'a>(
         }
     }
     Some((f, j))
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use crate::access::{AccessEngine, PrincipalInfo};
+    use kernel_api::{ActorId, TenantId};
+    use uuid::Uuid;
+
+    /// The pack's own wall, behind the one of `check_lookup` on the cause.
+    #[test]
+    fn no_system_principal_asks_a_lookup() {
+        let engine = AccessEngine::builtin().unwrap();
+        let asks = |role: &str| {
+            let p = PrincipalInfo {
+                roles: vec![role.to_string()],
+                ..Default::default()
+            };
+            let tenant = TenantId(Uuid::new_v4());
+            engine.lookup_allowed(tenant, ActorId(Uuid::new_v4()), &p, 0)
+        };
+        assert!(asks("tutor"), "a tutor asks");
+        for role in ["timer", "flow", "webhook", "reminders", "planning"] {
+            assert!(
+                !asks(&format!("system_{role}")),
+                "system_{role} asks a lookup"
+            );
+        }
+    }
 }

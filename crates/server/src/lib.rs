@@ -16,6 +16,7 @@ pub mod history;
 pub mod inbound;
 pub mod inbox;
 pub mod languages;
+pub mod lookup;
 pub mod matching;
 pub mod memberships;
 mod modules;
@@ -305,6 +306,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(rating::routes())
         .merge(bulk::routes())
         .merge(pairs::routes())
+        .merge(lookup::routes())
         .merge(booking::routes())
         .merge(history::routes())
         .merge(files::routes())

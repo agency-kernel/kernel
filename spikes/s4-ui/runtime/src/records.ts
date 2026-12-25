@@ -280,6 +280,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     record_id: String(x?.record_id ?? ''),
     template: String(x?.template ?? ''),
     params: Object.fromEntries(Object.entries(x?.params && typeof x.params === 'object' ? x.params : {}).map(([k, v]) => [k, String(v)])),
+    ...(typeof x?.text === 'string' ? { text: x.text } : {}),
     sent_at: typeof x?.sent_at === 'string' ? x.sent_at : null,
     read_at: typeof x?.read_at === 'string' ? x.read_at : null,
     read: x?.read === true || typeof x?.read_at === 'string',

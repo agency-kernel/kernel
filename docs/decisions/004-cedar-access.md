@@ -221,10 +221,13 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     cascades, automations) see the stored values; only the caller's answer is masked. `view_internal` is granted
     to staff and to the module principals that read those fields. Fail closed: a new role sees no internal field
     until a policy grants it.
+  - *Names of an internal reference.* The label of an internal reference, and the list labels of an internal ref list,
+    must be in `access.internal` too, checked at load. They show only where the reader may `view_internal` the row and
+    also sees the target; a read without masks shows none (k-report-option-labels).
   - *Not internal.* The lifecycle field, a variant field, a field of the display template and a field a computed
     column reads cannot be internal (each is shown or stored in answers no mask can reach), checked at load; nor a
     field an overlap rule reads (it answers from other rows' values), a message payload carries (the loader
-    cannot prove the recipient's `view_internal`), a reference label's `of`, another entity's count `by` or a
+    cannot prove the recipient's `view_internal`), another entity's count `by` or a
     relation's `to` key on its target (each would show which record a hidden reference points at). An
     automation's run is on its record's trail: one whose trigger follows an internal field (an instant from it, a
     change of it, of any field or of a field a write that may set it also writes, a command or a state reached by

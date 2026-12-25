@@ -8,6 +8,7 @@ compiles them out (`vite.config.ts`). The endpoint each file stands in for is in
 |---|---|---|
 | `platform-tenants.json` | `GET /v1/platform/tenants` | bo-platform-tenants |
 | `platform-operators.json` | `GET /v1/platform/operators` | on main (`crates/server/src/platform/mod.rs`): `live` |
+| `platform-connections.json` | `GET /v1/platform/connections` | on main (`crates/server/src/platform/connections.rs`): `live`; one agency with a failing service, one not reachable right now, one suspended with none chosen |
 | `platform-operator-requests.json` | `GET /v1/platform/operator-requests` | on main (`crates/server/src/platform/requests.rs`): `live`; another admin's invitation waiting for a second, one of yours waiting, and a removal done at once |
 | `platform-audit.json` | `GET /v1/platform/audit` | on main (`crates/server/src/platform/audit.rs`): `live`; one page, the last (`next` null) |
 | `platform-values.json` | `GET /v1/platform/values` | on main (`crates/server/src/platform/values.rs`): `live`; five registry keys, one of each case the page shows (a set ceiling, a bool, a secret, one read at start, a list); the seeded server signs no operator token, so no live shape check |

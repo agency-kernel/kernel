@@ -432,6 +432,8 @@ async fn dry_run_is_a_preview_only_where_the_handler_honours_it() {
         ("edge.write_burst", json!(1)),
         ("edge.write_per_minute", json!(1)),
         ("edge.preview_burst", json!(100)),
+        ("edge.lookup_burst", json!(1)),
+        ("edge.lookup_per_minute", json!(1)),
     ])
     .await
     else {
@@ -466,6 +468,14 @@ async fn dry_run_is_a_preview_only_where_the_handler_honours_it() {
                 ("PATCH", _) => json!({ "last_name": "Draft" }),
                 _ => json!({}),
             };
+            // A lookup has a limit of its own: its second question is refused, as a preview or not.
+            let class = if section == "kernel" && path.starts_with("/v1/lookups/") {
+                let first = format!("{path}?dry_run=true");
+                w.call(method, &first, &m, Some(body.clone())).await;
+                "lookup"
+            } else {
+                "write"
+            };
             let a = w
                 .call(method, &format!("{path}?dry_run=true"), &m, Some(body))
                 .await;
@@ -489,7 +499,7 @@ async fn dry_run_is_a_preview_only_where_the_handler_honours_it() {
                 writes += 1;
                 assert_eq!(
                     (a.status, &a.body["params"]["class"]),
-                    (StatusCode::TOO_MANY_REQUESTS, &json!("write")),
+                    (StatusCode::TOO_MANY_REQUESTS, &json!(class)),
                     "{method} {path} with ?dry_run=true escaped the write limit: {}",
                     a.body
                 );

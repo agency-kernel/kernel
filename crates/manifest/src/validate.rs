@@ -2083,7 +2083,12 @@ fn blueprint(
             }
         }
         for name in &a.internal {
-            if !has(name) || name == "id" || name == "version" || name == "tenant_id" {
+            // The names of an internal reference or ref list are internal with it, and declared so.
+            let names = b
+                .read_model
+                .named(name)
+                .is_some_and(|of| a.internal.iter().any(|i| i == of));
+            if !(has(name) || names) || name == "id" || name == "version" || name == "tenant_id" {
                 return Err(err(
                     f,
                     format!("access internal: {name} is not a field that can be masked"),
@@ -2216,13 +2221,13 @@ fn read_model(
     };
     for l in &r.labels {
         label(f, &l.label)?;
-        // ADR 004 field masks: a label is masked by its target's view, never by this row's `view_internal`, so it
-        // would show which record a hidden reference points at.
-        if internal(b, &l.of) {
+        // ADR 004 field masks: a label of an internal reference tells which record it points at, so it is internal
+        // too and takes both masks, its target's view and this row's `view_internal`.
+        if internal(b, &l.of) && !internal(b, &l.name) {
             return Err(err(
                 f,
                 format!(
-                    "label {}: {} is internal (the label would show it)",
+                    "label {}: {} is internal, so the label must be in access.internal too (it would show it)",
                     l.name, l.of
                 ),
             ));
@@ -2706,8 +2711,8 @@ fn shown<'m>(
     Ok(x)
 }
 
-/// List labels (G-PCA-6): `of` is a ref list of the blueprint (G79), not internal (the labels would show what it
-/// holds), into a target read as a lookup's is (`shown`).
+/// List labels (G-PCA-6): `of` is a ref list of the blueprint (G79), into a target read as a lookup's is (`shown`).
+/// The labels of an internal list are internal too (they would show what it holds).
 fn list_labels(
     m: &Manifest,
     label: &dyn Fn(&str, &str) -> Result<(), ManifestError>,
@@ -2717,20 +2722,16 @@ fn list_labels(
         for k in &b.read_model.list_labels {
             label(f, &k.label)?;
             let bad = |why: &str| err(f, format!("list_labels {}: {why}", k.name));
-            let internal = b
-                .access
-                .as_ref()
-                .is_some_and(|a| a.internal.contains(&k.of));
-            let Some(target) = b
-                .field(&k.of)
-                .and_then(|fd| fd.ref_list())
-                .filter(|_| !internal)
-            else {
+            let internal = |n: &String| b.access.as_ref().is_some_and(|a| a.internal.contains(n));
+            let Some(target) = b.field(&k.of).and_then(|fd| fd.ref_list()) else {
+                return Err(bad(&format!("{} is not a ref list", k.of)));
+            };
+            if internal(&k.of) && !internal(&k.name) {
                 return Err(bad(&format!(
-                    "{} is not a ref list (or it is internal)",
+                    "{} is internal, so the labels must be in access.internal too",
                     k.of
                 )));
-            };
+            }
             shown(m, target, &bad, true)?;
         }
     }

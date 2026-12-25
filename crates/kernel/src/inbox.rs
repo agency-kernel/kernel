@@ -17,11 +17,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, TimeDelta, Utc};
+use kernel_api::messaging::TextFormat;
 use kernel_api::{Cause, ConfigKey, PortResult, RequestCtx, Uuid, Value, settings};
 use serde_json::{Value as J, json};
 
 use crate::access::Residual;
 use crate::messaging::links;
+use crate::messaging::texts::{OwnTexts, fill};
 use crate::{Kernel, KernelError, Session, db, query};
 
 const TABLE: &str = "deliveries";
@@ -42,6 +44,11 @@ pub struct InboxItem {
     pub params: J,
     /// The step that sent it, as `(flow, step)`.
     pub(crate) step: (String, String),
+    /// The agency's own words for it, finished, in the reader's language as it is now; `None`: the client words the
+    /// template. Plain text, never markup.
+    pub text: Option<String>,
+    pub(crate) variant: String,
+    pub(crate) channel: String,
     pub sent_at: Option<String>,
     pub read_at: Option<String>,
 }
@@ -50,7 +57,7 @@ impl InboxItem {
     pub fn json(&self) -> J {
         json!({
             "id": self.id, "entity": self.entity, "record_id": self.record_id, "template": self.template,
-            "params": self.params, "sent_at": self.sent_at, "read_at": self.read_at,
+            "params": self.params, "text": self.text, "sent_at": self.sent_at, "read_at": self.read_at,
             "read": self.read_at.is_some(),
         })
     }
@@ -78,6 +85,7 @@ struct Reader {
     s: Session,
     channels: Vec<String>,
     since: DateTime<Utc>,
+    texts: OwnTexts,
 }
 
 /// The keyset of a page's last row: its sent time and id.
@@ -137,6 +145,7 @@ impl Kernel {
             .and_then(TimeDelta::try_days)
             .and_then(|d| now.checked_sub_signed(d))
             .ok_or_else(|| KernelError::Config(format!("{}: {keep}", KEEP_DAYS.0)))?;
+        let texts = self.own_texts(ctx).await?;
         let s = self.open(ctx, write).await?;
         let allowed =
             s.engine
@@ -145,7 +154,12 @@ impl Kernel {
             let _ = s.tx.rollback().await;
             return Err(KernelError::Forbidden);
         }
-        Ok(Reader { s, channels, since })
+        Ok(Reader {
+            s,
+            channels,
+            since,
+            texts,
+        })
     }
 
     /// The names each message shows, as the reader may read them now.
@@ -177,6 +191,32 @@ impl Kernel {
             let of = (step.table.as_str(), i.record_id);
             self.put_names(Some(s), ctx, of, &step.names, l, &mut i.params)
                 .await?;
+        }
+        Ok(())
+    }
+
+    /// Puts the agency's own words on the reader's messages, as the dispatcher does on another channel (after the
+    /// names, which they may show).
+    async fn worded(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        texts: &OwnTexts,
+        items: &mut [InboxItem],
+    ) -> Result<(), KernelError> {
+        let Some(decl) = self.config.as_ref().map(|c| &c.messaging) else {
+            return Ok(());
+        };
+        if texts.is_empty() || items.is_empty() {
+            return Ok(());
+        }
+        let locale = self
+            .party_locale(&s.tx, ctx.tenant, decl.locale.as_ref(), ctx.actor.0)
+            .await?;
+        for i in items {
+            let of = (i.template.as_str(), i.variant.as_str());
+            let own = decl.wording.own(texts, of, &i.channel, locale.as_deref());
+            i.text = own.and_then(|t| fill(TextFormat::Plain, t, &i.params));
         }
         Ok(())
     }
@@ -249,6 +289,9 @@ impl Kernel {
                 record_id,
                 template,
                 params,
+                text: None,
+                variant: text_of(r.get("variant")),
+                channel: text_of(r.get("channel")),
                 sent_at: time_of(r.get("sent_at")),
                 read_at: time_of(r.get("read_at")),
             });
@@ -287,7 +330,12 @@ impl Kernel {
     /// it tells only that the reader has that many messages of their own, readable or not).
     pub async fn inbox(&self, ctx: &RequestCtx, unread: bool) -> PortResult<InboxPage> {
         let refresh_seconds = settings::int(self, ctx, REFRESH_SECONDS).await?;
-        let Reader { s, channels, since } = self.inbox_session(ctx, "view", false).await?;
+        let Reader {
+            s,
+            channels,
+            since,
+            texts,
+        } = self.inbox_session(ctx, "view", false).await?;
         let cap = self.limits.inbox as usize;
         let r = async {
             let t = self.internal(TABLE)?;
@@ -329,6 +377,7 @@ impl Kernel {
             let more = items.len() > cap || cut;
             items.truncate(cap);
             self.put_inbox_names(&s, ctx, &mut items).await?;
+            self.worded(&s, ctx, &texts, &mut items).await?;
             Ok(InboxPage {
                 items,
                 more,
@@ -347,7 +396,12 @@ impl Kernel {
         id: Uuid,
         read: bool,
     ) -> PortResult<InboxItem> {
-        let Reader { s, channels, since } = self.inbox_session(ctx, "edit", true).await?;
+        let Reader {
+            s,
+            channels,
+            since,
+            texts,
+        } = self.inbox_session(ctx, "edit", true).await?;
         let r = async {
             let t = self.internal(TABLE)?;
             let q = query::select_inbox(
@@ -374,6 +428,8 @@ impl Kernel {
             s.tx.query(&query::set_read_at(t, ctx.tenant, ctx.actor.0, &[id], at)?)
                 .await?;
             item.read_at = at.map(|t| t.to_rfc3339());
+            self.worded(&s, ctx, &texts, std::slice::from_mut(&mut item))
+                .await?;
             Ok(item)
         }
         .await;
@@ -389,7 +445,9 @@ impl Kernel {
         ctx: &RequestCtx,
         until: Option<DateTime<Utc>>,
     ) -> PortResult<InboxMarked> {
-        let Reader { s, channels, since } = self.inbox_session(ctx, "edit", true).await?;
+        let Reader {
+            s, channels, since, ..
+        } = self.inbox_session(ctx, "edit", true).await?;
         let r = async {
             let t = self.internal(TABLE)?;
             let at = self.clock.now(ctx.tenant);

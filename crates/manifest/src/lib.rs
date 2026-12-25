@@ -48,7 +48,7 @@ pub use crm::{CrmField, CrmLeft, CrmPeople};
 pub use model::*;
 pub use modules::{Binding, Module, ModuleRefusal, Needs, Provides, RouteDecl, in_range};
 pub use packs::{LoadedPack, PackOrigin, load_packs};
-pub use sources::{DependsDecl, ROLES, SearchDecl, SourceDecl, WhenEmpty};
+pub use sources::{Connector, DependsDecl, ROLES, SearchDecl, SourceDecl, WhenEmpty};
 pub use sources_fill::{DISPLAY, FillDecl, writable};
 pub use targets::TargetedValue;
 

@@ -535,6 +535,10 @@ kernel:
 # for another person of the tenant and another tenant.
   - { method: GET, path: "/v1/me/prefs", action: view, resource: Prefs, kind: detail }
   - { method: PUT, path: "/v1/me/prefs", action: edit, resource: Prefs, kind: write, probe_body: { scheme: dark } }
+# Suggestions from an outside lookup for a text typed in a form (ADR 035 decision 9, `crates/server/src/lookup.rs`):
+# `Lookup` is the caller's agency's. A POST that writes nothing: the text may be personal data, so it never goes in an
+# address. `crates/server/tests/lookup.rs` probes it.
+  - { method: POST, path: "/v1/lookups/{kind}", action: view, resource: Lookup, kind: write, probe_body: { text: probe } }
 # The console's Messages page (`crates/server/src/config_messages.rs`): read through the settings document.
 # `crates/server/tests/config_messages.rs` probes the role and the other tenant.
   - { method: GET, path: "/v1/config/messages", action: view, resource: Settings, kind: detail }

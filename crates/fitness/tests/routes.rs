@@ -102,6 +102,7 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
                 "Help",
                 "Diagnostics",
                 "Prefs",
+                "Lookup",
             ]
             .contains(&t.as_str())
         })

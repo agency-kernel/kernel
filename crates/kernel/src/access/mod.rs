@@ -66,6 +66,8 @@ pub const SETTINGS: &str = "Settings";
 pub const INBOX: &str = "Inbox";
 /// The signed-in person's popups (ADR 036), as [`INBOX`].
 pub const POPUP: &str = "Popup";
+/// The outside lookups of a tenant's forms (ADR 035 decision 9): a kernel entity, one per tenant.
+pub const LOOKUP: &str = "Lookup";
 /// The languages an agency offers in its apps (`crate::languages`): a kernel entity of the tenant.
 pub const LANGUAGES: &str = "Languages";
 /// Help (`crate::ui_overlays::help`): one per tenant; a pack says who reads it (`view`).
@@ -408,7 +410,7 @@ impl AccessEngine {
         )
     }
 
-    /// One decision on a kernel entity (`Settings`, `Inbox`): `principal` doing `action` on the entity `kind`/`id`
+    /// One decision on a kernel entity (`Settings`, `Inbox`, `Lookup`): `principal` doing `action` on the entity `kind`/`id`
     /// with `attrs`. Anything but a clear allow (an error, a policy that cannot be evaluated) is a deny: fail closed.
     #[allow(clippy::too_many_arguments)]
     fn kernel_entity_allowed(
@@ -516,6 +518,20 @@ impl AccessEngine {
             &actor.0.to_string(),
             attrs,
         )
+    }
+
+    /// May `principal` ask the outside lookups (`view` on the kernel entity `Lookup` of their tenant)? Anything but a
+    /// clear allow is a deny: fail closed.
+    pub(crate) fn lookup_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        now: i64,
+    ) -> bool {
+        let id = tenant.to_string();
+        let attrs = json!({ "tenant": ent("Tenant", &id) });
+        self.kernel_entity_allowed(tenant, actor, p, "view", now, LOOKUP, &id, attrs)
     }
 
     /// Cedar `view` on the tenant's `Languages` (attributes: the tenant). Anything but a clear allow is a deny.

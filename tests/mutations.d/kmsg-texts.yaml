@@ -116,3 +116,30 @@ mutations:
     run: cargo test -p server --all-features --test config_messages
     fails_with: "an address shows"
     needs: [db]
+
+  - id: kmsg-inbox-own-words
+    rule: kmsg-texts-5
+    file: crates/kernel/src/inbox.rs
+    search: "            i.text = own.and_then(|t| fill(TextFormat::Plain, t, &i.params));"
+    replace: "            i.text = own.and_then(|t| fill(TextFormat::Plain, t, &i.params)).filter(|_| false);"
+    run: cargo test -p kernel --all-features --lib tests::message_texts::the_inbox_shows_the_agencys_own_words
+    fails_with: "the words of the reader's agency"
+    needs: [db]
+
+  - id: kmsg-inbox-own-language
+    rule: kmsg-texts-5
+    file: crates/kernel/src/inbox.rs
+    search: "let own = decl.wording.own(texts, of, &i.channel, locale.as_deref());"
+    replace: "let own = decl.wording.own(texts, of, &i.channel, locale.as_deref().filter(|_| false));"
+    run: cargo test -p kernel --all-features --lib tests::message_names::an_inbox_shows_own_words_with_names_in_the_readers_language
+    fails_with: "own words in another language"
+    needs: [db]
+
+  - id: kmsg-inbox-own-names
+    rule: kmsg-texts-5
+    file: crates/kernel/src/inbox.rs
+    search: "            self.put_inbox_names(&s, ctx, &mut items).await?;\n            self.worded(&s, ctx, &texts, &mut items).await?;"
+    replace: "            self.worded(&s, ctx, &texts, &mut items).await?;\n            self.put_inbox_names(&s, ctx, &mut items).await?;"
+    run: cargo test -p kernel --all-features --lib tests::message_names::an_inbox_shows_own_words_with_names_in_the_readers_language
+    fails_with: "own words that show a name are lost"
+    needs: [db]

@@ -59,7 +59,7 @@ fn form(mut extra: J) -> J {
 }
 
 /// What a family never reads on a report section (`access.internal`): the author, the review, the assessment.
-const HIDDEN_FROM_FAMILIES: [&str; 28] = [
+const HIDDEN_FROM_FAMILIES: [&str; 31] = [
     "author_id",
     "returned_reason",
     "returned_at",
@@ -90,6 +90,10 @@ const HIDDEN_FROM_FAMILIES: [&str; 28] = [
     // The same answers from the agency's own lists.
     "feeling_id",
     "activity_ids",
+    // ... and their names.
+    "feeling_label",
+    "feeling_code",
+    "activity_labels",
 ];
 
 /// The eight ratings of the report form.
@@ -2816,13 +2820,29 @@ async fn families_read_validated_sections_without_internal_fields() {
         (&calm, &json!([aloud])),
         "staff read the agency's answers: {staff}"
     );
+    let named = json!([{ "id": aloud, "label": "reading_aloud" }]);
+    assert_eq!(
+        (
+            &staff["feeling_label"],
+            &staff["feeling_code"],
+            &staff["activity_labels"]
+        ),
+        (&json!("calm"), &json!("calm"), &named),
+        "staff read the answers in words: {staff}"
+    );
     // The parent: what is written for the family, never the assessment, the author or the review.
     let (st, mine) = w.get("report_section", &own["id"], "parent").await;
     assert_eq!(st, StatusCode::OK, "{mine}");
     // The author first: masking it on the record is the projection's own wall (mutation field-mask-projection); the
     // in-person form below is the blueprint's (report-section-form-internal).
     assert_eq!(mine["author_id"], J::Null, "parent reads author_id: {mine}");
-    for f in ["feeling_id", "activity_ids"] {
+    for f in [
+        "feeling_id",
+        "activity_ids",
+        "feeling_label",
+        "feeling_code",
+        "activity_labels",
+    ] {
         assert_eq!(mine[f], J::Null, "the parent reads {f}: {mine}");
     }
     // ... nor the in-person form or the session's kind, on the record, in the list or through a filter on them.
@@ -2835,6 +2855,9 @@ async fn families_read_validated_sections_without_internal_fields() {
         "occurrence_kind",
         "feeling_id",
         "activity_ids",
+        "feeling_label",
+        "feeling_code",
+        "activity_labels",
     ];
     let listed = w
         .ok(

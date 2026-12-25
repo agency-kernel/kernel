@@ -194,8 +194,8 @@ mutations:
   - id: option-family-feeling
     rule: S64
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]"
-    replace: "feeling, activity_ids, comment, occurrence_kind, occurrence_mode]"
+    search: "feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]"
+    replace: "feeling, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "the parent reads feeling_id"
     needs: [db]
@@ -203,8 +203,8 @@ mutations:
   - id: option-family-work-done
     rule: S64
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]"
-    replace: "feeling, feeling_id, comment, occurrence_kind, occurrence_mode]"
+    search: "feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]"
+    replace: "feeling, feeling_id, feeling_label, feeling_code, comment, occurrence_kind, occurrence_mode]"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "the parent reads activity_ids"
     needs: [db]
@@ -226,6 +226,49 @@ mutations:
     run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
     fails_with: "activity_ids changes once handed in"
     needs: [db]
+
+  # k-report-option-labels: the names of an internal choice or list are internal too, on every read.
+  - id: option-names-row-mask
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "        inner = row_only(t, inner, Some(&m.view), b)?;"
+    replace: "        let _ = m;"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "the parent reads feeling_label"
+    needs: [db]
+
+  - id: option-list-names-row-mask
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "        true => label_expr(outer, of, masks, b)?,"
+    replace: '        true => format!("{}.{of}", outer.name),'
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "the parent reads activity_labels"
+    needs: [db]
+
+  - id: option-names-target-mask
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "m.column == col && !(label && m.internal);"
+    replace: "m.column == col && (!label || m.internal);"
+    run: cargo test -p kernel --all-features --lib the_names_of_an_internal_reference
+    fails_with: "the target's view"
+
+  - id: option-list-names-no-mask
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: '        false if outer.internal.contains(&of) => "NULL".to_string(),'
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib the_names_of_an_internal_reference
+    fails_with: "a read without masks shows"
+
+  - id: option-names-only-internal
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: ".is_some_and(|of| a.internal.iter().any(|i| i == of));"
+    replace: ".is_some();"
+    run: cargo test -p manifest --lib the_names_of_an_internal_reference
+    fails_with: "occurrence_title, comment, loads"
 
   - id: option-cancel-list-of-mode
     rule: S64

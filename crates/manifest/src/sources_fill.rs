@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Blueprint, Field, FieldType};
-use crate::sources::{internal, listed};
+use crate::sources::{SUGGESTED, internal, listed};
 
 /// `pick:` of the target's display instead of one of its fields.
 pub const DISPLAY: &str = "$label";
@@ -171,6 +171,45 @@ pub(crate) fn check<'a>(
                 && let Some(v) = listed(tf, map.values().chain(otherwise))
             {
                 return Err(format!("fill: {v} is not an option of {to}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks the `fill` of a connector's field: it reads what a suggestion holds, and every field it writes is one a person
+/// may write, because the server cannot check an outside answer again. The field itself takes the suggestion's label,
+/// unless an entry gives it a part (the street, when the town has a field of its own).
+pub(crate) fn check_connector<'a>(
+    b: &'a Blueprint,
+    f: &'a Field,
+    fill: &'a [FillDecl],
+    taken: &mut BTreeSet<&'a str>,
+) -> Result<(), String> {
+    for d in fill {
+        if let Some(r) = d
+            .reads()
+            .into_iter()
+            .find(|r| *r != DISPLAY && !SUGGESTED.contains(r))
+        {
+            return Err(format!("fill: {r} is not part of a suggestion"));
+        }
+        for to in d.to() {
+            let tf = if to == f.name {
+                f
+            } else {
+                target_field(b, f, to)?
+            };
+            if tf.ty != FieldType::Text {
+                return Err(format!("fill: {to} is of another type"));
+            }
+            if !writable(b, to) {
+                return Err(format!(
+                    "fill: {to} is locked, an outside answer fills none"
+                ));
+            }
+            if !taken.insert(&tf.name) {
+                return Err(format!("fill: {to} is written twice"));
             }
         }
     }

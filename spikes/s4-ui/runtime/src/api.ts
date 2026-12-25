@@ -22,9 +22,10 @@ export type QueryResult = { rows: Row[]; can: Record<string, boolean>; error?: R
 export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
 
 /** One message of the signed-in person's inbox, as `GET /v1/inbox` serves it (kernel `InboxItem`): the template key
- * and its parameters (rendered in the reader's language by the client), the record it is about, when it was sent and
+ * and its parameters (rendered in the reader's language by the client), the agency's own finished words when it has
+ * some (`text`, plain text, shown in place of the template), the record it is about, when it was sent and
  * when its owner marked it read. */
-export type InboxMessage = { id: string; entity: string; record_id: string; template: string; params: Record<string, string>; sent_at: string | null; read_at: string | null; read: boolean };
+export type InboxMessage = { id: string; entity: string; record_id: string; template: string; params: Record<string, string>; text?: string; sent_at: string | null; read_at: string | null; read: boolean };
 /** `refresh_seconds`: when to read again (the agency's `messaging.inbox_refresh_seconds`). */
 export type Inbox = { items: InboxMessage[]; more: boolean; refresh_seconds?: number };
 /** Where the signed-in person gets help, as `GET /v1/help` serves it: the agency's link and phone (empty: not set) and

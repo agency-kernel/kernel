@@ -285,8 +285,8 @@ mutations:
   - id: field-mask-validate-label
     rule: S66
     file: crates/manifest/src/validate.rs
-    search: '        if internal(b, &l.of) {'
-    replace: '        if false && internal(b, &l.of) {'
+    search: '        if internal(b, &l.of) && !internal(b, &l.name) {'
+    replace: '        if false {'
     run: cargo test -p manifest --lib labels_and_counts_match_by_no_internal_reference
     fails_with: "(no refusal:|does not mention) label site_label: site_id is internal"
 

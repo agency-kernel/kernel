@@ -6,7 +6,7 @@ export const FIXTURES = 'http://localhost:47312/';
 export const WIDTHS = [1280, 390] as const;
 
 /** Every page of the two consoles: `#/platform/<id>`, and `#/agency/<agency>/<id>` for an agency's. */
-export const PLATFORM_PAGES = ['home', 'agencies', 'versions', 'limits', 'support'];
+export const PLATFORM_PAGES = ['home', 'agencies', 'connections', 'versions', 'limits', 'support'];
 export const TENANT_PAGES = ['home', 'theme', 'screens', 'terminology', 'help', 'forms', 'lists', 'settings', 'modules', 'messages', 'access', 'support', 'connections', 'publish'];
 
 export async function open(page: Page, base: string, hash: string, width: number, search = '') {

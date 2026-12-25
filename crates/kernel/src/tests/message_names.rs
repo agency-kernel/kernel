@@ -103,6 +103,39 @@ async fn stored(w: &W, name: &str) -> i64 {
     w.db.scalar(&sql).await
 }
 
+/// The agency's own words in the app are those of the reader's language, and may show a name.
+#[tokio::test]
+async fn an_inbox_shows_own_words_with_names_in_the_readers_language() {
+    let Some(w) = world_on(naming(true)).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let (s, _) = told(&w, &a).await;
+    let words = json!({ "message.test.pairing": { "default": { "in_app": {
+        "en": "{title} with {tutor_name}", "fr": "{title} avec {tutor_name}" } } } });
+    let admin = RequestCtx::user(a.id, a.admin);
+    w.k.set_tenant_setting(&admin, "messaging.texts", words)
+        .await
+        .unwrap();
+    w.captured(&a).await;
+    let ctx = RequestCtx::user(a.id, ActorId(s.beneficiary));
+    for (locale, own) in [("en", "Maths with Noor Ash"), ("fr", "Maths avec Noor Ash")] {
+        w.db.exec(&format!(
+            "UPDATE individuals SET locale = '{locale}' WHERE actor_id = '{}'",
+            s.beneficiary
+        ))
+        .await;
+        let page = w.k.inbox(&ctx, false).await.unwrap();
+        assert_eq!(page.items.len(), 1, "{page:?}");
+        let listed = page.items[0].text.as_deref();
+        assert!(listed.is_some(), "own words that show a name are lost");
+        assert_eq!(listed, Some(own), "own words in another language");
+        let marked = w.k.mark_inbox(&ctx, page.items[0].id, true).await.unwrap();
+        assert_eq!(marked.text.as_deref(), Some(own), "the mark's own words");
+    }
+    w.db.drop_db().await;
+}
+
 /// Seeing the session is not enough: a name shows where the session's own screen shows it to that reader, because they
 /// may view the person (themselves, their child) or because the label is shown to the people the session names. Else the pack's word, in the
 /// reader's language.

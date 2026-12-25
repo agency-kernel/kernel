@@ -86,7 +86,13 @@ fn label_expr(
     masks: &[LabelMask],
     b: &mut Binder,
 ) -> Result<String, KernelError> {
-    let inner = mask_expr(t, col, masks, b)?;
+    let mut inner = mask_expr(t, col, masks, b)?;
+    // The label of an internal reference takes the row's `view_internal` as well as its target's view.
+    if is_label(t, col)
+        && let Some(m) = masks.iter().find(|m| m.column == col && m.internal)
+    {
+        inner = row_only(t, inner, Some(&m.view), b)?;
+    }
     let row = masks
         .iter()
         .find(|m| m.column == col)
@@ -138,7 +144,8 @@ fn mask_expr(
     } else {
         format!("(CASE WHEN false THEN {}.{col} END)", t.name)
     };
-    let Some(m) = masks.iter().find(|m| m.column == col) else {
+    let of = |m: &&LabelMask| m.column == col && !(label && m.internal);
+    let Some(m) = masks.iter().find(of) else {
         return Ok(if label { hidden } else { col.to_string() });
     };
     if m.internal {
@@ -532,10 +539,11 @@ impl Named {
 pub(crate) fn lookup_expr(
     c: &Lookup,
     outer: &Table,
+    masks: &[LabelMask],
     b: &mut Binder,
 ) -> Result<String, KernelError> {
     if c.list {
-        return list_labels_expr(c, outer, b);
+        return list_labels_expr(c, outer, masks, b);
     }
     let cfg = |what: &str| KernelError::Config(format!("lookup {}: {what}", c.name));
     let access = match &(c.view) {
@@ -596,8 +604,14 @@ pub(crate) fn lookup_expr(
 /// `[{id, label}, ...]` for the ids of the listed row's ref list `by`, in its order, each label the display of that row
 /// of `table` among the rows the reader sees: null for one the reader may not see, its id still listed. Null when the
 /// list is. Every write parses the ids (G79); one not in the hyphenated form is never cast, so it reads a null label
-/// rather than failing the read.
-fn list_labels_expr(c: &Lookup, outer: &Table, b: &mut Binder) -> Result<String, KernelError> {
+/// rather than failing the read. The names of an internal list show where the reader may see the list, and without a
+/// mask nowhere.
+fn list_labels_expr(
+    c: &Lookup,
+    outer: &Table,
+    masks: &[LabelMask],
+    b: &mut Binder,
+) -> Result<String, KernelError> {
     let of = outer
         .column(c.by)
         .filter(|x| x.ty == crate::catalog::SqlType::Jsonb)
@@ -629,8 +643,13 @@ fn list_labels_expr(c: &Lookup, outer: &Table, b: &mut Binder) -> Result<String,
             )
         }
     };
+    let seen = match masks.iter().any(|m| m.internal && m.column == of) {
+        true => label_expr(outer, of, masks, b)?,
+        false if outer.internal.contains(&of) => "NULL".to_string(),
+        false => format!("{}.{of}", outer.name),
+    };
     Ok(format!(
-        "(CASE WHEN {o}.{of} IS NULL THEN NULL ELSE (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', _it._ref, \
+        "(CASE WHEN {seen} IS NULL THEN NULL ELSE (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', _it._ref, \
          'label', {label}) ORDER BY _it._ord), '[]'::jsonb) FROM jsonb_array_elements_text({o}.{of}) WITH ORDINALITY \
          AS _it(_ref, _ord)) END)",
         o = outer.name,
@@ -919,7 +938,7 @@ fn page(
     // Lookups after the counts (in `lookups` order); sorting on one sorts its output column, read under the
     // reader's view, so the order leaks nothing.
     for c in lookups {
-        let e = lookup_expr(c, t, &mut b)?;
+        let e = lookup_expr(c, t, masks, &mut b)?;
         cols.push_str(&format!(
             ", {} AS {}",
             row_only(t, e, row(c.name), &mut b)?,
@@ -2106,6 +2125,83 @@ mod full_rows_tests {
         );
         let reader_reads_in_full = [mask("author_id", None, None)];
         assert!(!sql(&reader_reads_in_full).contains("CASE WHEN false THEN (SELECT"));
+    }
+}
+
+#[cfg(test)]
+mod internal_name_tests {
+    use super::*;
+
+    /// The names of an internal reference or ref list show under both walls: the row's `view_internal` and the
+    /// reader's view of the target. A read that forgets the masks shows none.
+    #[test]
+    fn the_names_of_an_internal_reference_pass_both_masks() {
+        let cat = crate::catalog::Catalog::builtin();
+        let t = cat.table("report_sections").unwrap();
+        let values = cat.table("option_values").unwrap();
+        let mask = |column, view, internal| LabelMask {
+            column,
+            of: "feeling_id",
+            target: if internal { t } else { values },
+            view,
+            internal,
+            row: None,
+            full: None,
+        };
+        let label = |target, own| {
+            let masks = [
+                mask("feeling_label", target, false),
+                mask("feeling_label", own, true),
+            ];
+            let mut b = Binder::new(TenantId(Uuid::nil()));
+            label_expr(t, "feeling_label", &masks, &mut b).unwrap()
+        };
+        let seen = label(Residual::Always, Residual::Always);
+        assert!(
+            seen.starts_with("(CASE WHEN EXISTS (SELECT 1 FROM option_values"),
+            "the target's view: {seen}"
+        );
+        assert_eq!(
+            label(Residual::Never, Residual::Always),
+            "NULL::text",
+            "a reader who sees no value reads its name"
+        );
+        let hidden = label(Residual::Always, Residual::Never);
+        assert!(
+            hidden.starts_with("(CASE WHEN false THEN (CASE WHEN EXISTS"),
+            "a reader without view_internal reads the name: {hidden}"
+        );
+
+        let names = Lookup {
+            name: "activity_labels",
+            table: values,
+            by: "activity_ids",
+            on: None,
+            field: None,
+            ty: SqlType::Jsonb,
+            view: Residual::Always,
+            named: vec![],
+            shared: None,
+            list: true,
+        };
+        let list = |masks: &[LabelMask]| {
+            let mut b = Binder::new(TenantId(Uuid::nil()));
+            lookup_expr(&names, t, masks, &mut b).unwrap()
+        };
+        let open = list(&[mask("activity_ids", Residual::Always, true)]);
+        assert!(
+            open.starts_with("(CASE WHEN report_sections.activity_ids IS NULL"),
+            "{open}"
+        );
+        let shut = list(&[mask("activity_ids", Residual::Never, true)]);
+        assert!(
+            shut.starts_with("(CASE WHEN (CASE WHEN false THEN"),
+            "a reader without view_internal reads the names: {shut}"
+        );
+        assert!(
+            list(&[]).starts_with("(CASE WHEN NULL IS NULL THEN NULL"),
+            "a read without masks shows the names of an internal list"
+        );
     }
 }
 

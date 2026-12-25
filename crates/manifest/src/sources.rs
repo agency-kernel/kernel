@@ -12,6 +12,9 @@ pub const ROLES: &str = "$roles";
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceDecl {
+    /// Suggestions from an outside lookup for a text field (decision 9), instead of records. The text is what is saved
+    /// and typing freely is always allowed, so nothing is checked on a write; only `fill` goes with it.
+    pub connector: Option<Connector>,
     /// States of the target that may be chosen anew. A record keeps an id it already holds, whatever its state.
     /// Empty: any state.
     #[serde(default)]
@@ -35,6 +38,17 @@ pub struct SourceDecl {
     #[serde(default)]
     pub auto_select: bool,
 }
+
+/// The outside lookups a field may name (`kernel_api::LookupKind`, `POST /v1/lookups/{kind}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Connector {
+    Address,
+    Town,
+}
+
+/// What a suggestion holds beside its label (`kernel_api::Suggestion`): the fields a `fill` may read.
+pub const SUGGESTED: [&str; 3] = ["street", "postcode", "town"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -128,10 +142,24 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
 fn one<'a>(
     m: &Manifest,
     b: &'a Blueprint,
-    f: &Field,
+    f: &'a Field,
     s: &'a SourceDecl,
     filled: &mut BTreeSet<&'a str>,
 ) -> Result<(), String> {
+    if s.connector.is_some() {
+        let alone = SourceDecl {
+            connector: s.connector,
+            fill: s.fill.clone(),
+            ..Default::default()
+        };
+        if *s != alone {
+            return Err("connector: only fill goes with it".into());
+        }
+        if f.ty != FieldType::Text || f.ref_to.is_some() || !f.rules.options.is_empty() {
+            return Err("connector: needs a free text field".into());
+        }
+        return crate::sources_fill::check_connector(b, f, &s.fill, filled);
+    }
     let target = f
         .single_ref()
         .or(f.ref_list())

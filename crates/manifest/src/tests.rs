@@ -307,6 +307,75 @@ fn a_field_source_is_checked_at_load() {
     assert!(e.contains("source needs a reference"), "{e}");
 }
 
+/// ADR 035 decision 9: a connector suggests texts for a text field, and fills only fields a person may write.
+#[test]
+fn a_connector_is_checked_at_load() {
+    let path = "packs/tutoring/blueprints/learner.yaml";
+    let src = tutoring_sources();
+    let text = src.files.iter().find(|(p, _)| *p == path).unwrap().1;
+    let plain = "  - { name: notes,";
+    let load = |field: &str, source: &str| {
+        let label = "nullable: true, label: field.learner.notes";
+        let t = text
+            .replacen(
+                plain,
+                &format!(
+                    "  - {{ name: line, {field}, {label}, source: {{ {source} }} }}\n  - {{ name: town, type: text, {label} }}\n  - {{ name: seen, type: text, {label} }}\n{plain}"
+                ),
+                1,
+            )
+            .replacen("update:\n  fields: [", "update:\n  fields: [line, town, ", 1);
+        Manifest::from_sources(&Sources {
+            files: src
+                .files
+                .iter()
+                .map(|(p, x)| (*p, if *p == path { t.as_str() } else { *x }))
+                .collect(),
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+    let one = "type: text";
+    load(one, "connector: address").expect("alone");
+    load(
+        one,
+        "connector: address, fill: [{ pick: town, to: town }, { pick: street, to: line }]",
+    )
+    .expect("with a fill, its own field among them");
+    for (field, source, why) in [
+        (one, "connector: elsewhere", "unknown variant"),
+        (
+            one,
+            "connector: address, live: [active]",
+            "only fill goes with it",
+        ),
+        ("type: int", "connector: address", "needs a free text field"),
+        (
+            "type: uuid, ref: ref_item",
+            "connector: address",
+            "needs a free text field",
+        ),
+        (
+            one,
+            "connector: address, fill: [{ pick: country, to: town }]",
+            "country is not part of a suggestion",
+        ),
+        (
+            one,
+            "connector: address, fill: [{ pick: town, to: seen }]",
+            "seen is locked",
+        ),
+        (
+            one,
+            "connector: address, fill: [{ pick: town, to: town }, { pick: street, to: town }]",
+            "town is written twice",
+        ),
+    ] {
+        let e = load(field, source).expect_err(source);
+        assert!(e.contains(why), "{source}: {e}");
+    }
+}
+
 /// `fill` (ADR 035 decision 5): each entry reads plain visible fields of the target and writes a plain nullable field of
 /// the record that decides nothing, once, of the same type.
 #[test]
@@ -5346,7 +5415,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]\n";
+    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -5357,7 +5426,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "  - { relation: sections, fields: [message_to_pupil] }\n",
             vec![(
                 internal,
-                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, occurrence_kind, message_to_pupil]\n",
+                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, message_to_pupil]\n",
             )],
             "cascade over sections: message_to_pupil is internal on report_section",
         ),
@@ -7282,9 +7351,47 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     );
 }
 
-/// G-PCA-6: list labels name the items of a ref list (G79) of the record, never internal (the names would show what it
-/// holds), on a target shown as a lookup's is (a display of plain fields); they are a JSON list, so never sorted on.
-/// All checked at load.
+/// ADR 004: the label of an internal reference and the list labels of an internal ref list are internal too, checked at
+/// load (they would show what it holds).
+#[test]
+fn the_names_of_an_internal_reference_are_internal() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let cases = [
+        (
+            " feeling_label, feeling_code,",
+            " feeling_code,",
+            "label feeling_label: feeling_id is internal, so the label must be in access.internal too",
+        ),
+        (
+            " activity_labels, comment,",
+            " comment,",
+            "list_labels activity_labels: activity_ids is internal, so the labels must be in access.internal too",
+        ),
+        // Any other read-model column is no field to mask, and nor is the label of a reference everyone reads.
+        (
+            " activity_labels, comment,",
+            " activity_labels, score_count, comment,",
+            "access internal: score_count is not a field that can be masked",
+        ),
+        (
+            " activity_labels, comment,",
+            " activity_labels, occurrence_title, comment,",
+            "access internal: occurrence_title is not a field that can be masked",
+        ),
+    ];
+    for (from, to, needle) in cases {
+        match tutoring_with(SECTION, from, to) {
+            Ok(_) => panic!("internal names case {to} loads"),
+            Err(e) => assert!(
+                e.to_string().contains(needle),
+                "internal names case {to}: {e}"
+            ),
+        }
+    }
+}
+
+/// G-PCA-6: list labels name the items of a ref list (G79) of the record, on a target shown as a lookup's is (a display
+/// of plain fields); they are a JSON list, so never sorted on. All checked at load.
 #[test]
 fn list_labels_name_a_visible_ref_list() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
@@ -7305,7 +7412,7 @@ fn list_labels_name_a_visible_ref_list() {
             IND,
             "internal: [email,",
             "internal: [subject_ids, email,",
-            "list_labels subject_labels: subject_ids is not a ref list (or it is internal)",
+            "list_labels subject_labels: subject_ids is internal, so the labels must be in access.internal too",
         ),
         (
             IND,
