@@ -386,6 +386,7 @@ reasons:
   - { code: automation.paused, status: 409 }
   - { code: automation.shadow, status: 409, params: [would] }
   - { code: automation.no_handler, status: 503 }
+  - { code: lookup.failed, status: 503 }
   # Reporting module (planning step 13).
   - { code: report_section.incomplete, status: 409 }
   - { code: report_section.own_section, status: 409 }

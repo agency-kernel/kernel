@@ -1,6 +1,6 @@
 [package]
 name = "adapter-lookup"
-description = "Capability-port adapters for outside lookups (addresses, towns): a simulator."
+description = "Capability-port adapters for outside lookups (addresses, towns): a simulator, and a guarded HTTP client with no host allowed yet."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -8,9 +8,17 @@ license.workspace = true
 
 [dependencies]
 kernel-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Name resolution of the guarded client: the addresses are checked, then connected to.
+tokio = { workspace = true, features = ["net"] }
+# HTTPS only: rustls with the system's root certificates (as the server's sign-in), no redirects, no proxy.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["net", "macros", "rt-multi-thread", "time"] }
+# A fake lookup service for the tests, on this machine only.
+axum.workspace = true
 
 [lints]
 workspace = true
