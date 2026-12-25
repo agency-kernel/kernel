@@ -827,3 +827,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 20:33 | `approved/boui/console-settings-sentences/aca3ca6efb6e` | 1 | conflict | boui/console-settings-sentences does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51840511613 |
 | 2026-12-25 21:00 | `approved/kses/holidays-close-days/5d35612965ad` | 1 | landed | in a batch of 4; main is now 05d3b1309b28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51843601040 |
 | 2026-12-25 21:00 | `approved/bo-unreachable-why-3/bfaad1a6e377` | 1 | landed | in a batch of 4; main is now 05d3b1309b28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51843601040 |
+| 2026-12-25 21:00 | `approved/boui/console-connection-health/13e4e444b580` | 1 | landed | in a batch of 4; main is now 05d3b1309b28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51843601040 |
