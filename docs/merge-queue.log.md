@@ -703,3 +703,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 05:18 | `approved/kmsg/session-series/af86f6bb1271` | 1 | landed | main is now f8aef08bc75a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51727334484 |
 | 2026-12-25 05:19 | `approved/kppl/person-rules/02bd672ecf8b` | 1 | conflict | kppl/person-rules does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51727334484 |
 | 2026-12-25 05:43 | `approved/boui/console-platform-values/ea06ab0cab91` | 1 | landed | in a batch of 2; main is now dc5a8117d721; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51730858994 |
+| 2026-12-25 05:43 | `approved/kmod/self-step-manifest/c5388f337c66` | 1 | landed | in a batch of 2; main is now dc5a8117d721; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51730858994 |
