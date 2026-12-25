@@ -22,6 +22,8 @@ use kernel_api::messaging::{
 use kernel_api::{PortError, PortResult, Reason, RequestCtx, TenantId};
 
 pub mod conformance;
+pub mod sms;
+pub mod wording;
 
 fn poisoned() -> PortError {
     PortError::Internal("adapter state poisoned".into())

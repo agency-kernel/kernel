@@ -113,6 +113,7 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
         .with_providers(vec![
             adapter_ai::simulator::DECLARATION,
             adapter_crm::simulator::DECLARATION,
+            adapter_channels::sms::simulator::DECLARATION,
             adapter_training::simulator::DECLARATION,
         ])
         .and_then(|k| {

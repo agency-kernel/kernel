@@ -1225,6 +1225,13 @@ async fn a_signed_in_person_gets_a_code_and_checks_it_over_http() {
     let (st, ..) = post("/v1/sign-up/code", None, send.clone()).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED, "no code without a sign-in");
     assert!(w.s.channels.captured(w.a).is_empty());
+    // A production agency with no SMS provider: the person is told, no code waits unseen.
+    let (st, c, _) = post("/v1/sign-up/code", Some(tok.clone()), send.clone()).await;
+    let no_provider = (StatusCode::CONFLICT, "sms.not_connected".to_string());
+    assert_eq!((st, c), no_provider, "A CODE NOBODY SENDS");
+    assert!(w.s.channels.captured(w.a).is_empty());
+    w.db.set_environment(w.a, kernel_api::messaging::Environment::Test)
+        .await;
     let (st, _, j) = post("/v1/sign-up/code", Some(tok.clone()), send).await;
     assert_eq!(
         (st, j),

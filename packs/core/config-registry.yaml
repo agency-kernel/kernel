@@ -1558,6 +1558,42 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-crm]
     label: config.crm.simulator_key
+  # Numbers written the national way (`06 ...`) get this calling code, without the `+`.
+  - key: sms.country_code
+    owner: adapter-channels
+    type: text
+    default: ""
+    format: calling_code
+    scopes: [platform, pack, tenant]
+    consumers: [adapter-channels]
+    label: config.sms.country_code
+  # The starts of the numbers an SMS may go to (`+336`); none, no SMS leaves.
+  - key: sms.allowed_prefixes
+    owner: adapter-channels
+    type: text_list
+    default: []
+    format: phone_prefix
+    scopes: [platform, pack, tenant]
+    consumers: [adapter-channels]
+    label: config.sms.allowed_prefixes
+  # Characters of one message; a longer one is refused, as each part is paid.
+  - key: sms.text_max
+    owner: adapter-channels
+    type: int
+    default: 320
+    min: 70
+    max: 1600
+    scopes: [platform, pack, tenant]
+    consumers: [adapter-channels]
+    label: config.sms.text_max
+  - key: sms.simulator_key
+    owner: adapter-channels
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-channels]
+    label: config.sms.simulator_key
   # Enrolment on an outside training platform (ADR 044).
   - key: training.enrol
     owner: adapter-training

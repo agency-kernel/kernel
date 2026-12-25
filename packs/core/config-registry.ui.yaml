@@ -17,6 +17,7 @@ groups:
   - { id: identity, label: registry.group.identity }
   - { id: ai, label: registry.group.ai }
   - { id: crm, label: registry.group.crm }
+  - { id: sms, label: registry.group.sms }
   - { id: training, label: registry.group.training }
   - { id: workers, label: registry.group.workers }
   - { id: help, label: registry.group.help }
@@ -175,6 +176,10 @@ keys:
   crm.sync_at: { group: crm, order: 14, risk: low, help: registry.help.crm.sync_at, level: advanced }
   crm.remove_when_off: { group: crm, order: 45, risk: high, help: registry.help.crm.remove_when_off, level: advanced }
   crm.simulator_key: { group: crm, order: 50, risk: low, help: registry.help.crm.simulator_key, level: advanced }
+  sms.country_code: { group: sms, order: 10, risk: medium, help: registry.help.sms.country_code, level: advanced }
+  sms.allowed_prefixes: { group: sms, order: 20, risk: high, help: registry.help.sms.allowed_prefixes, level: advanced }
+  sms.text_max: { group: sms, order: 30, risk: medium, help: registry.help.sms.text_max, level: advanced }
+  sms.simulator_key: { group: sms, order: 40, risk: low, help: registry.help.sms.simulator_key, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
   training.enrol: { group: training, order: 10, risk: high, help: registry.help.training.enrol, level: advanced }

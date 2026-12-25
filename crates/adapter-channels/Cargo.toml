@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 kernel-api.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

@@ -146,8 +146,8 @@ pub struct KeyDecl {
     /// default language among those it offers); checked at load and on every tenant write.
     #[serde(default)]
     pub member_of: Option<String>,
-    /// A named format of the core list (`FORMATS`) a free `text` value must match; the empty text (not set) always
-    /// fits.
+    /// A named format of the core list (`FORMATS`) a free `text` value must match (the empty text, not set, always
+    /// fits), or each value of a free `text_list`.
     #[serde(default)]
     pub format: Option<String>,
 }
@@ -219,9 +219,12 @@ impl KeyDecl {
             KeyType::Text => v.as_str().is_some_and(|s| {
                 s.is_empty() || self.format.as_deref().is_none_or(|f| formatted(f, s))
             }),
-            KeyType::TextList => v
-                .as_array()
-                .is_some_and(|a| a.iter().all(|x| x.is_string())),
+            KeyType::TextList => v.as_array().is_some_and(|a| {
+                a.iter().all(|x| {
+                    x.as_str()
+                        .is_some_and(|s| self.format.as_deref().is_none_or(|f| formatted(f, s)))
+                })
+            }),
             KeyType::TimeZone => v
                 .as_str()
                 .is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok()),

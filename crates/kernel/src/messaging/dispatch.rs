@@ -1114,6 +1114,7 @@ impl Dispatcher {
             })?;
         let r = self.round(tenant).await?;
         let allow_listed = r.allow.contains(&address);
+        self.connection_lets(tenant, &channel, allow_listed).await?;
         let adapter = self.adapters.get(&channel);
         let sender = match (
             route(r.env, adapter.map(|a| a.mode()), allow_listed),
@@ -1151,6 +1152,28 @@ impl Dispatcher {
             .send(&RequestCtx::system(tenant, Cause::Webhook), &msg)
             .await
             .map(|_| ())
+    }
+
+    /// The rule of the channel's connection (ADR 037 decision 1) for a message that cannot wait: `off` sends nothing,
+    /// `testing` only to a test recipient, and nothing is held for later.
+    async fn connection_lets(
+        &self,
+        tenant: TenantId,
+        channel: &str,
+        allow_listed: bool,
+    ) -> Result<(), KernelError> {
+        use crate::connections::ConnectionState;
+        let k = &*self.kernel;
+        let tx = k.begin(tenant, false).await?;
+        let gate = k.connection_gate(&tx, tenant, channel).await;
+        let _ = tx.commit().await;
+        let why = match gate? {
+            Some(g) if g.state == ConnectionState::Off => "off",
+            Some(g) if !g.open() && !allow_listed => "untested",
+            _ => return Ok(()),
+        };
+        let reason = Reason::new(super::held::NOT_ON).with("why", why);
+        Err(KernelError::Refused(reason))
     }
 
     /// Delivers one claimed row (prepare, reserve, send, mark).

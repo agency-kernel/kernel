@@ -1,0 +1,144 @@
+# Mutation checks of the SMS gate (c-sms-twilio): the connection, the number, the text, and what each answer of a
+# provider becomes. Same fields as the other files.
+format: mutations/1
+mutations:
+  - id: sms-allowed-prefixes
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/number.rs
+    search: "p.len() > 1 && number.starts_with(p.as_str())"
+    replace: "p.len() > 1 || number.starts_with(p.as_str())"
+    run: cargo test -p adapter-channels only_the_prefixes_the_agency_allows
+    fails_with: "A NUMBER NOBODY ALLOWED WAS ACCEPTED"
+
+  - id: sms-number-masked
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/number.rs
+    search: "write!(f, \"+…{}\", &self.0[self.0.len() - 2..])"
+    replace: "write!(f, \"{}\", self.0)"
+    run: cargo test -p adapter-channels a_number_never_prints_whole
+    fails_with: "A NUMBER WAS PRINTED"
+
+  - id: sms-connection-off
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "if c.state == ConnectionState::Off {"
+    replace: "if c.version < 0 {"
+    run: cargo test -p adapter-channels a_message_that_may_not_leave_never_reaches_the_provider
+    fails_with: "A MESSAGE WAITS FOR A CONNECTION THAT IS OFF"
+
+  - id: sms-key-replaced
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "a.version != c.version || "
+    replace: "a.version < 0 || "
+    run: cargo test -p adapter-channels a_connection_changed_during_a_send_is_not_used_and_the_message_waits
+    fails_with: "A MESSAGE LEFT WITH A REPLACED KEY"
+
+  - id: sms-lost-answer
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "            Failure::NoAnswer => later(RESULT_UNKNOWN),\n"
+    replace: "            Failure::NoAnswer => later(\"sms.unavailable\"),\n"
+    run: cargo test -p adapter-channels each_answer_of_a_provider
+    fails_with: "WRONG ANSWER FOR NoAnswer"
+
+  - id: sms-lookup-unknown
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "let found = self.settled(ctx, &c, reply).await.map_err(unknown)?;"
+    replace: "let found = self.settled(ctx, &c, reply).await.unwrap_or(None);"
+    run: cargo test -p adapter-channels each_answer_of_a_provider
+    fails_with: "A MESSAGE COULD BE SENT TWICE"
+
+  - id: sms-text-max
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: ".map_or(true, |n| n > max)"
+    replace: ".map_or(true, |n| n > max && max < 0)"
+    run: cargo test -p adapter-channels a_message_that_may_not_leave_never_reaches_the_provider
+    fails_with: "A REFUSED MESSAGE LEFT: sms.text_too_long"
+
+  - id: sms-own-account
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/simulator.rs
+    search: "s.lines.entry(line.key.expose().to_string())"
+    replace: "s.lines.entry(String::from(\"one\"))"
+    run: cargo test -p server --all-features --test sms each_agency_sends_through_its_own_account
+    fails_with: "TWO AGENCIES SHARED AN ACCOUNT"
+    needs: [db]
+
+  - id: sms-stopped-meanwhile
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "a.version != c.version || a.state == ConnectionState::Off"
+    replace: "a.version != c.version"
+    run: cargo test -p adapter-channels a_connection_changed_during_a_send_is_not_used_and_the_message_waits
+    fails_with: "A MESSAGE LEFT OVER A CONNECTION JUST STOPPED"
+
+  - id: sms-variant-text
+    rule: ADR 010
+    file: crates/server/src/lib.rs
+    search: "let v = t.variants.iter().find(|v| v.id == m.variant)?;"
+    replace: "let v = t.variants.last()?;"
+    run: cargo test -p server --all-features --test sms every_template_of_the_pack_reads_whole
+    fails_with: "ANOTHER VARIANT'S WORDS"
+
+  - id: sms-date-written
+    rule: ADR 010
+    file: crates/adapter-channels/src/wording.rs
+    search: "out[name] = text.into();"
+    replace: "out[name] = d.to_string().into();"
+    run: cargo test -p adapter-channels a_guardian_reads_the_guardians_text_with_its_date_written_out
+    fails_with: "A DATE IS SHOWN RAW"
+
+  # Review 1 (rev7): a sign-up code skipped the connection's rule; a national number without a country was guessed;
+  # nothing held the plain text of a phone.
+  - id: sms-code-connection
+    rule: ADR 037
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "Some(g) if !g.open() && !allow_listed => \"untested\","
+    replace: "Some(g) if !g.open() && !allow_listed && g.proven => \"untested\","
+    run: cargo test -p kernel --lib --all-features a_code_leaves_over_a_proven_connection_only
+    fails_with: "A CODE PASSED A CONNECTION THAT DOES NOT SEND YET: testing"
+    needs: [db]
+
+  - id: sms-code-connection-off
+    rule: ADR 037
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "Some(g) if g.state == ConnectionState::Off => \"off\","
+    replace: "Some(g) if g.state == ConnectionState::Off && !allow_listed => \"off\","
+    run: cargo test -p kernel --lib --all-features a_code_leaves_over_a_proven_connection_only
+    fails_with: "A CODE PASSED A CONNECTION THAT DOES NOT SEND YET: off"
+    needs: [db]
+
+  - id: sms-national-without-country
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/number.rs
+    search: "strip_prefix('0').filter(|_| !country.is_empty())"
+    replace: "strip_prefix('0')"
+    run: cargo test -p adapter-channels a_national_number_needs_the_agencys_country
+    fails_with: "A NATIONAL NUMBER WAS GIVEN ANOTHER COUNTRY"
+
+  - id: sms-plain-text
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "        TextFormat::Plain"
+    replace: "        TextFormat::Html"
+    run: cargo test -p adapter-channels the_phone_gets_the_packs_text_in_the_persons_language
+    fails_with: "THE PHONE SHOWS ANOTHER TEXT, OR ONE WRITTEN FOR A WEB PAGE"
+
+  - id: sms-prefix-format
+    rule: ADR 024
+    file: crates/manifest/src/model/config.rs
+    search: ".is_some_and(|s| self.format.as_deref().is_none_or(|f| formatted(f, s)))"
+    replace: ".is_some_and(|s| self.format.as_deref().is_none_or(|f| formatted(f, s) || !s.is_empty()))"
+    run: cargo test -p manifest a_number_setting_has_its_format
+    fails_with: "A PREFIX THAT MATCHES NO NUMBER WAS TAKEN"
+
+  - id: sms-own-text
+    rule: ADR 010
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "        let text = match &msg.text {"
+    replace: "        let text = match &msg.text.clone().filter(|t| t.is_empty()) {"
+    run: cargo test -p adapter-channels the_agencys_own_text_goes_first_as_it_is
+    fails_with: "THE AGENCY'S OWN TEXT WAS NOT SENT AS IT IS"
