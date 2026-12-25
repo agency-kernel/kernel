@@ -225,6 +225,12 @@ td.val { white-space: normal; max-width: 220px; overflow-wrap: anywhere; }
 .history .what { flex: 1 1 240px; color: #434b58; }
 .overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .overview .card p + p { margin-top: 6px; }
+/* the platform home (bo-platform-home): what waits, the agencies counted, the newest changes */
+.platform-home { display: flex; flex-direction: column; gap: 16px; }
+.platform-home .home-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.platform-home .need { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; min-height: 44px; }
+.platform-home .need + .need { border-top: 1px solid var(--line, #e3e6eb); }
+.platform-home ul { margin: 0; padding-left: 18px; }
 
 /* Support & team */
 .support-page { display: flex; flex-direction: column; gap: 16px; }

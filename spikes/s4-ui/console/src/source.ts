@@ -21,6 +21,7 @@ export const RESOURCES = {
   agencyAudit: { path: '/v1/audit', live: true, fixture: 'platform-audit' },
   failed: { path: '/v1/messages/failed', live: true, fixture: 'messages-failed' },
   values: { path: '/v1/platform/values', live: true, fixture: 'platform-values' },
+  overview: { path: '/v1/platform/overview', live: true, fixture: 'platform-overview' },
   support: { path: '/v1/platform/support', live: true, fixture: 'platform-support' },
   grants: { path: '/v1/support-grants', live: true, fixture: 'support-grants' },
   settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },

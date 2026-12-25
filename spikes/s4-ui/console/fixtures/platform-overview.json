@@ -1,0 +1,8 @@
+{
+  "tenants_active": 2,
+  "tenants_suspended": 1,
+  "support_live": 1,
+  "support_waiting": 1,
+  "operator_requests_waiting": 1,
+  "unreachable": 0
+}
