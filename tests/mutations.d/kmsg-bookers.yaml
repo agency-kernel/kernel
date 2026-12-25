@@ -1,0 +1,39 @@
+# Lane K-MSG: a parent sees the meeting they booked, and each people attribute of a record reads its own rows.
+format: mutations/1
+mutations:
+
+  - id: kmsg-booker-own-place
+    rule: kmsg-book-1
+    file: packs/tutoring/access/policies.d/meeting-bookers.cedar
+    search: "resource has booker && resource.booker == principal"
+    replace: "resource has booker"
+    run: cargo test -p server --all-features --test booking a_parent_sees_only_the_place_they_booked
+    fails_with: "who else booked is shown"
+    needs: [db]
+
+  - id: kmsg-booker-own-meeting
+    rule: kmsg-book-1
+    file: packs/tutoring/access/policies.d/meeting-bookers.cedar
+    search: "resource.bookers in principal && resource.kind"
+    replace: "resource.kind"
+    run: cargo test -p server --all-features --test booking a_parent_sees_only_the_place_they_booked
+    fails_with: "a meeting nobody booked is shown"
+    needs: [db]
+
+  - id: kmsg-booker-gave-back
+    rule: kmsg-book-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "to: booked_by, ignore_states: [removed] }"
+    replace: "to: booked_by, ignore_states: [] }"
+    run: cargo test -p server --all-features --test booking a_parent_sees_only_the_place_they_booked
+    fails_with: "a place given back still shows the meeting"
+    needs: [db]
+
+  - id: kmsg-people-by-attribute
+    rule: kmsg-book-2
+    file: crates/kernel/src/access/translate.rs
+    search: "at.people.as_deref()"
+    replace: "at.people.as_ref().and_then(|_| map.attrs.values().find_map(|a| a.people.as_deref()))"
+    run: cargo test -p kernel --all-features --lib tests::cedar_property::sql_filter_equals_point_decisions
+    fails_with: "sql [0-9]+ point [0-9]+ e.g."
+    needs: [db]

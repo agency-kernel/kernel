@@ -48,6 +48,7 @@ entity Series {
 };
 entity Occurrence {
   beneficiary: User,
+  bookers: People,
   ends_at: Long,
   kind: String,
   mode: String,
@@ -72,6 +73,7 @@ entity CallRating {
   tenant: Tenant,
 };
 entity Participation {
+  booker?: User,
   party: User,
   provider?: User,
   site: OrgUnit,

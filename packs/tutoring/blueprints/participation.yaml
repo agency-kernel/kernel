@@ -134,6 +134,8 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     party: { field: party_id, ref: User }
     provider: { field: provider_id, ref: User }
+    # Who booked the place, for themselves or for their child (access/policies.d/meeting-bookers.cedar).
+    booker: { field: booked_by, ref: User }
     status: { field: status, kind: string }
   # The staff note on attendance is for staff and the module's principals only (`view_internal`, ADR 004 field
   # masks), like a report section's review fields; a learner reading their own row sees their attendance and the

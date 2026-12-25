@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use crate::KernelError;
-use crate::catalog::{AccessMap, Attr, AttrKind, Closure, PEOPLE};
+use crate::catalog::{AccessMap, Attr, AttrKind, Closure};
 
 /// Condition over one resource row. Rendered to SQL by `render`.
 #[derive(Debug, Clone, PartialEq)]
@@ -381,18 +381,11 @@ pub(crate) fn tr(
             let (a, b) = bin(shapes)?;
             match a {
                 Term::Attr(at) => {
-                    let tables = if at.ent_type == Some(PEOPLE) {
-                        &map.people
-                    } else {
-                        &map.closures
-                    };
-                    let closure =
-                        tables
-                            .iter()
-                            .find(|c| c.column == at.column)
-                            .ok_or_else(|| {
-                                shape(format!("`in` on {} without closure table", at.column))
-                            })?;
+                    let of_people = at.people.as_deref();
+                    let units = || map.closures.iter().find(|c| c.column == at.column);
+                    let closure = of_people.or_else(units).cloned().ok_or_else(|| {
+                        shape(format!("`in` on {} without closure table", at.column))
+                    })?;
                     let set = ids(
                         b,
                         &Attr {
@@ -405,7 +398,7 @@ pub(crate) fn tr(
                     } else {
                         Term::Cond(Cond::InTree {
                             attr: at,
-                            closure: closure.clone(),
+                            closure,
                             ids: set,
                         })
                     }

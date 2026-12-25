@@ -18,6 +18,7 @@ use tower::ServiceExt;
 /// An agency with one school, its coordinator and a school year.
 struct Agency {
     tenant: TenantId,
+    net: Uuid,
     site: Uuid,
     staff: String,
 }
@@ -77,6 +78,7 @@ async fn agency(db: &TestDb, s: &Shared) -> Agency {
     assert_eq!(st, 201, "{j}");
     Agency {
         tenant,
+        net,
         site,
         staff,
     }
@@ -216,6 +218,22 @@ impl W {
                 "SELECT count(*) FROM participations WHERE occurrence_id = '{meeting}' AND status = 'active'"
             ))
             .await
+    }
+
+    /// A pupil of the agency whose name its staff read.
+    async fn named(&self, first: &str) -> Uuid {
+        let (who, _) = self.member(&self.a, "learner").await;
+        let (a, manager) = (&self.a, Uuid::new_v4());
+        for role in ["coordinator", "manager"] {
+            self.db
+                .bootstrap_member(a.tenant, ActorId(manager), a.net, role, &[a.net])
+                .await;
+        }
+        let b = json!({ "site_id": a.site, "first_name": first, "last_name": "Test", "kind": "learner", "actor_id": who });
+        let tok = self.token(a, manager);
+        let (st, j) = send(&self.s, "POST", "/v1/records/individual", &tok, Some(b)).await;
+        assert_eq!(st, 201, "{j}");
+        who
     }
 
     async fn done(self) {
@@ -703,6 +721,93 @@ async fn someone_taken_off_does_not_book_their_way_back() {
         w.open(&tok, None).await,
         [],
         "a place given back once undoes a later removal"
+    );
+    w.done().await;
+}
+
+/// A parent sees the meeting and the place they booked for their child while they hold it, never another parent's; the
+/// answer names nobody else who booked.
+#[tokio::test]
+async fn a_parent_sees_only_the_place_they_booked() {
+    let Some(w) = world().await else { return };
+    let named = w.named("Zoe").await;
+    let more = json!({ "beneficiary_id": named });
+    let info = (w.meeting(
+        &w.a,
+        "information",
+        "guardians",
+        "2027-01-08T16:00:00Z",
+        more,
+    ))
+    .await;
+    let (parent, tok) = w.member(&w.a, "parent").await;
+    let (other, other_tok) = w.member(&w.a, "parent").await;
+    let (child, _) = w.member(&w.a, "learner").await;
+    w.db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{child}\"]' WHERE tenant_id = '{}' AND actor_id = '{parent}'",
+        w.a.tenant.0
+    ))
+    .await;
+    let meeting = format!("/v1/records/occurrence/{info}");
+    let places = format!("/v1/records/participation?f.occurrence_id={info}");
+    let reads = async |tok: &str| {
+        let (st, _) = send(&w.s, "GET", &meeting, tok, None).await;
+        let (_, list) = send(&w.s, "GET", &places, tok, None).await;
+        let rows = list["items"].as_array().cloned().unwrap_or_default();
+        (
+            st,
+            rows.iter().map(|r| id(&r["party_id"])).collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        reads(&tok).await,
+        (404, vec![]),
+        "a meeting nobody booked is shown"
+    );
+    let r = w
+        .call(&tok, Some(child), "POST", &info.to_string(), None)
+        .await;
+    assert_eq!(r.0, 200, "{}", r.1);
+    assert_eq!(
+        reads(&tok).await,
+        (200, vec![child]),
+        "what a parent booked is hidden"
+    );
+    assert_eq!(
+        reads(&other_tok).await,
+        (404, vec![]),
+        "another parent's booking is shown"
+    );
+    assert_eq!(w.book(&other_tok, info).await.0, 200);
+    assert_eq!(
+        reads(&tok).await,
+        (200, vec![child]),
+        "who else booked is shown"
+    );
+    assert_eq!(reads(&other_tok).await, (200, vec![other]));
+    let staff = w.ok(&w.a, "GET", &meeting, None).await.to_string();
+    let seen = send(&w.s, "GET", &meeting, &tok, None).await.1.to_string();
+    assert!(
+        staff.contains("Zoe") && !seen.contains("Zoe"),
+        "a parent reads the name of someone else on the meeting: {seen}"
+    );
+    // The same person at another agency reads nothing of it.
+    let b = &w.b;
+    w.db.bootstrap_member(b.tenant, ActorId(parent), b.site, "parent", &[])
+        .await;
+    assert_eq!(
+        reads(&w.token(b, parent)).await,
+        (404, vec![]),
+        "another agency reads the booking"
+    );
+    let back = w
+        .call(&tok, Some(child), "POST", &format!("{info}/cancel"), None)
+        .await;
+    assert_eq!(back.0, 200, "{}", back.1);
+    assert_eq!(
+        reads(&tok).await,
+        (404, vec![]),
+        "a place given back still shows the meeting"
     );
     w.done().await;
 }
