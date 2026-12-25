@@ -380,6 +380,8 @@ pub struct Table {
     pub set_by: Vec<(String, String)>,
     /// Fields only the row's own person changes (blueprint `access.own_only`), a part of `self_update`'s.
     pub own_only: Vec<&'static str>,
+    /// Multi-selects that take only the values a setting lists (blueprint `access.values_from`): field, key.
+    pub values_from: Vec<(String, String)>,
     /// Display template of this table's records where others reference them (`{field}` placeholders).
     pub display: Option<String>,
     /// Reference label columns of this table (H8), set by the kernel from the target's display.
@@ -804,6 +806,7 @@ fn internal(
         create_from_settings: vec![],
         set_by: vec![],
         own_only: vec![],
+        values_from: vec![],
         display: None,
         labels: vec![],
         internal: vec![],
@@ -2046,6 +2049,11 @@ impl Catalog {
                         roles: r.roles.clone(),
                         lists: r.lists.clone(),
                     }),
+                values_from: b
+                    .access
+                    .iter()
+                    .flat_map(|a| a.values_from.clone())
+                    .collect(),
                 create_as_caller: b
                     .create
                     .iter()

@@ -20,3 +20,31 @@ mutations:
     run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
     fails_with: "a session names a programme its reader does not see"
     needs: [db]
+
+  # A programme takes only the roles the setting lists, at create and at update.
+  - id: programme-limit-roles
+    rule: krpt-programmes-2
+    file: crates/kernel/src/records.rs
+    search: "if added.iter().any(|v| !listed.contains(v)) {"
+    replace: "if added.iter().any(|v| !listed.contains(v) && listed.is_empty()) {"
+    run: cargo test -p server --all-features --test reference_data a_programme_is_limited_only_to_the_roles_the_setting_lists
+    fails_with: "a role the setting does not list limits a programme, at create"
+    needs: [db]
+
+  - id: programme-limit-roles-update
+    rule: krpt-programmes-2
+    file: crates/kernel/src/records.rs
+    search: "self.check_values_from(s, ctx, t, Some(&cur), &fields_all)"
+    replace: "self.check_values_from(s, ctx, t, None, &Record::new())"
+    run: cargo test -p server --all-features --test reference_data a_programme_is_limited_only_to_the_roles_the_setting_lists
+    fails_with: "a role the setting does not list limits a programme, at update"
+    needs: [db]
+
+  # A pack names a key that allows only the field's own options.
+  - id: values-from-options
+    rule: krpt-programmes-2
+    file: crates/manifest/src/validate.rs
+    search: "        if !fits || b.commands.values().any(command) {\n"
+    replace: "        if options.is_none() || b.commands.values().any(command) {\n"
+    run: cargo test -p manifest --all-features --lib a_setting_lists_only_options_of_its_field
+    fails_with: "no refusal: access.values_from"

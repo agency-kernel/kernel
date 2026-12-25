@@ -424,6 +424,42 @@ impl Kernel {
         crate::self_edit::own_only(t, ctx, cur, fields)
     }
 
+    /// Multi-selects that take only the values a setting lists (blueprint `access.values_from`): a write may keep a
+    /// value the record holds or take one away, but adds only a listed one.
+    async fn check_values_from(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: Option<&Record>,
+        fields: &Record,
+    ) -> Result<(), KernelError> {
+        let items = |r: Option<&Record>, f: &str| match r.and_then(|r| r.get(f)) {
+            Some(Value::Json(serde_json::Value::Array(a))) => a.clone(),
+            _ => vec![],
+        };
+        for (f, key) in &t.values_from {
+            let old = items(cur, f);
+            let mut added = items(Some(fields), f);
+            added.retain(|v| !old.contains(v));
+            if added.is_empty() {
+                continue;
+            }
+            let listed = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
+            let listed = listed.as_array().cloned().unwrap_or_default();
+            if added.iter().any(|v| !listed.contains(v)) {
+                let names = listed.iter().filter_map(|v| v.as_str());
+                let names: Vec<String> = names.map(str::to_string).collect();
+                return Err(KernelError::Invalid(
+                    Reason::new("field.not_an_option")
+                        .with("field", f.as_str())
+                        .with("options", names),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn s_create(
         &self,
         s: &Session,
@@ -460,6 +496,7 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         self.check_set_by(s, ctx, t, None, &fields).await?;
+        self.check_values_from(s, ctx, t, None, &fields).await?;
         self.check_refs(s, ctx, t, None, &fields).await?;
         self.check_reader_of(s, ctx, t, &fields).await?;
         // What the caller gave, for the form rules: not what is stamped or copied below.
@@ -723,6 +760,8 @@ impl Kernel {
         let edit = self.update_residual(s, ctx, t, &sent, edit, false)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         self.check_set_by(s, ctx, t, Some(&cur), &fields_all)
+            .await?;
+        self.check_values_from(s, ctx, t, Some(&cur), &fields_all)
             .await?;
         // ADR 031 decision 6: a port's file write leaves which file went and which came (digests, never bytes).
         let digests = port_digests(&cur, &port);

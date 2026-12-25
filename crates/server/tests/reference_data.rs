@@ -19,8 +19,11 @@ use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
-/// `coord`, `tutor`, `parent` and `child` are at the site, the manager on the network; `other` manages another agency.
-const PEOPLE: [&str; 6] = ["manager", "coord", "tutor", "parent", "child", "other"];
+/// `coord`, `tutor`, `parent` and `child` are at the site, the manager and `admin` (the coordinator who keeps the settings) on the
+/// network; `other` manages another agency.
+const PEOPLE: [&str; 7] = [
+    "manager", "admin", "coord", "tutor", "parent", "child", "other",
+];
 /// Every member who may read but not write.
 const READERS: [&str; 4] = ["coord", "tutor", "parent", "child"];
 
@@ -44,6 +47,7 @@ async fn world() -> Option<W> {
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
     for (who, unit, role, scope) in [
         ("manager", net, "manager", vec![]),
+        ("admin", net, "coordinator", vec![net]),
         ("coord", site, "coordinator", vec![site]),
         ("tutor", site, "tutor", vec![]),
         ("parent", site, "parent", vec![]),
@@ -667,6 +671,90 @@ async fn a_programme_limited_to_some_roles_is_hidden_from_the_others() {
             "tutor, {roles}"
         );
     }
+}
+
+/// `programme.limit_roles`: a programme takes only the roles the setting lists, none when it is empty. A role the
+/// programme already holds stays when the setting drops it, so the setting shows nobody a programme.
+#[tokio::test]
+async fn a_programme_is_limited_only_to_the_roles_the_setting_lists() {
+    let Some(w) = world().await else { return };
+    let set = |roles: J| {
+        let w = &w;
+        async move {
+            let (_, doc) = w.call("GET", "/v1/settings", "admin", None).await;
+            let body =
+                json!({ "version": doc["version"], "values": { "programme.limit_roles": roles } });
+            let (st, j) = w.call("PATCH", "/v1/settings", "admin", Some(body)).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+        }
+    };
+    let new = |roles: J| {
+        let w = &w;
+        async move {
+            let body = json!({ "label": "Club", "roles": roles });
+            w.call("POST", "/v1/records/programme", "manager", Some(body))
+                .await
+        }
+    };
+    let club = w
+        .create(
+            "manager",
+            "programme",
+            json!({ "label": "Club", "roles": ["tutor", "parent"] }),
+        )
+        .await;
+    let limit = |roles: J| w.patch("manager", "programme", &club, json!({ "roles": roles }));
+    let refused = |(st, j): (StatusCode, J), listed: J, what: &str| {
+        assert_eq!(
+            (st, W::code(&j), &j["params"]["options"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("field.not_an_option"),
+                &listed
+            ),
+            "a role the setting does not list limits a programme, {what}: {j}"
+        );
+    };
+    set(json!(["tutor", "learner"])).await;
+    refused(
+        new(json!(["parent"])).await,
+        json!(["tutor", "learner"]),
+        "at create",
+    );
+    refused(
+        limit(json!(["tutor", "parent", "referent"])).await,
+        json!(["tutor", "learner"]),
+        "at update",
+    );
+    // What it holds is kept beside a listed one, and is not taken back once gone.
+    for (roles, to) in [
+        (json!(["parent", "learner"]), StatusCode::OK),
+        (json!(["learner"]), StatusCode::OK),
+        (
+            json!(["learner", "parent"]),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let (st, j) = limit(roles.clone()).await;
+        assert_eq!(st, to, "{roles}: {j}");
+    }
+    // Off: no new limit; the one set still hides the programme, and may be lifted.
+    set(json!([])).await;
+    refused(
+        new(json!(["learner"])).await,
+        json!([]),
+        "when it lists none",
+    );
+    let path = format!("/v1/records/programme/{club}");
+    for (who, st) in [("child", StatusCode::OK), ("tutor", StatusCode::NOT_FOUND)] {
+        assert_eq!(
+            w.call("GET", &path, who, None).await.0,
+            st,
+            "{who}, the setting off"
+        );
+    }
+    assert_eq!(limit(json!([])).await.0, StatusCode::OK);
+    assert_eq!(w.call("GET", &path, "tutor", None).await.0, StatusCode::OK);
 }
 
 /// Another agency's manager reads none of these records (an unknown id), lists none of them and cannot change them.

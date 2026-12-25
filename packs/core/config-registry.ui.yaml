@@ -92,6 +92,7 @@ keys:
   period.list_max: { group: sessions, order: 100, risk: low, help: registry.help.period.list_max, level: advanced }
   period.terms: { group: organisation, order: 200, risk: low, help: registry.help.period.terms, level: advanced }
   period.target_roles: { group: organisation, order: 210, risk: medium, help: registry.help.period.target_roles, level: platform }
+  programme.limit_roles: { group: organisation, order: 220, risk: medium, help: registry.help.programme.limit_roles, level: advanced }
   report.section_roles: { group: reports, order: 10, risk: medium, help: registry.help.report.section_roles, level: advanced }
   report.scored_roles: { group: reports, order: 20, risk: medium, help: registry.help.report.scored_roles, level: advanced }
   report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days, level: simple, sentence: registry.sentence.report.section_due_days, effect: registry.effect.report.section_due_days, words: registry.words.report.section_due_days }
