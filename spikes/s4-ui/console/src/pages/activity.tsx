@@ -25,7 +25,7 @@ export type AuditRow = {
 };
 export type AuditPage = { items: AuditRow[]; next: string | null };
 
-const ACTION: Record<string, Key> = {
+export const ACTION: Record<string, Key> = {
   'tenant.create': 'activity.action.tenant_create',
   'tenant.set_status': 'activity.action.tenant_set_status',
   'settings.set': 'activity.action.settings_set',

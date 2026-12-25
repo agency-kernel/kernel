@@ -11,6 +11,7 @@
 // another page follows, so no total (which could count rows the reader may not see) is ever read; a hidden count is
 // dropped, and every refusal (unknown, hidden, not allowed, unreachable) reads the same. A person's `kind` narrows a
 // list and is shown as a tag; it is not access (Cedar decides the query, the server's residual the rows).
+import { fetchRetrying } from './retry.ts';
 import type { ReasonCode } from '@s4/schema';
 
 /** One person the directory shows. `site` is the label of their site, when the reader may see it. `actor_id` is the
@@ -54,7 +55,7 @@ export const routeTransport: DirectoryTransport = async (base, token, query, hea
   if (query.sort) p.set('sort', query.sort);
   p.set('offset', String(query.offset ?? 0));
   p.set('limit', String(query.limit ?? DIRECTORY_PAGE));
-  const r = await fetch(`${base}/v1/records/${encodeURIComponent(query.entity)}?${p}`, { headers: { authorization: `Bearer ${token}`, ...headers } });
+  const r = await fetchRetrying(`${base}/v1/records/${encodeURIComponent(query.entity)}?${p}`, { headers: { authorization: `Bearer ${token}`, ...headers } });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 };

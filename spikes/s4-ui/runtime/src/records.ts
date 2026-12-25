@@ -2,6 +2,7 @@
 // (`/v1/records/<entity>`, `/v1/meta/<entity>`). Entity-agnostic: a query id maps to its tenant declaration
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
+import { fetchRetrying, type RetryOptions } from './retry.ts';
 import type { EntityForm, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
@@ -189,8 +190,9 @@ const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'fi
  *  `locale`: the reader's language, asked of the metadata so labels, options and states come in it (the server
  *  answers in English where the pack has no text in that language).
  *  `onAccessClosed` (p-access-closed-page): called when the server answers a call 403 `identity.access_closed` (the
- *  person's access ended: every call of theirs answers so, whatever the token), so the app shows its closed page. */
-export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string; liveWaitMs?: number; onAccessClosed?: () => void };
+ *  person's access ended: every call of theirs answers so, whatever the token), so the app shows its closed page.
+ *  `retry`: how a GET refused for load (429) is asked again (retry.ts). */
+export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string; liveWaitMs?: number; onAccessClosed?: () => void; retry?: RetryOptions };
 
 /** The kernel's refusal of every call of a person whose access is closed (ADR 004, k-access-end). */
 export const ACCESS_CLOSED = 'identity.access_closed';
@@ -213,10 +215,11 @@ function within<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
   // p-access-closed-page: every call of this api, watched for the refusal of a closed access (the answer goes on to
-  // its caller unchanged)
+  // its caller unchanged). k-ui-refused-read-no-crash: under it, the one wrapper that asks a refused read (429) again
+  // after its Retry-After (runtime/src/retry.ts); writes pass through unchanged.
   const closed = opts.onAccessClosed;
-  const fetch: typeof globalThis.fetch = (input, init) =>
-    globalThis.fetch(input, init).then((r) => {
+  const fetch = (input: string, init?: RequestInit): Promise<Response> =>
+    fetchRetrying(input, init, opts.retry).then((r) => {
       if (closed) void isAccessClosed(r).then((yes) => yes && closed());
       return r;
     });
@@ -225,7 +228,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // without mock answers the server is the only one to decide (the documents it compiled hold only what the roles
   // may use; every request is checked again there)
   const decide = (c: CedarFixture | undefined, r: string[], kind: 'query' | 'command' | 'call', id: string) => (c ? decideMock(c, r, kind, id) : true);
-  const metas = new Map<string, Promise<EntityMeta>>();
+  const metas = new Map<string, Promise<EntityMeta | null>>();
   const lives = new Map<string, Promise<LiveOverlay | null>>();
   let menuRead: Promise<LiveOverlay['menu'] | null> | null = null;
   // the agency the call is for, under the identity provider's sign-in (the server checks the person is a member there)
@@ -316,9 +319,22 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       }
       return { ok: true, body: await r.json().catch(() => null) };
     },
-    meta(entity: string): Promise<EntityMeta> {
+    /** The entity's metadata, read once; null when it cannot be read. A refused read is never kept as the meta
+     *  (k-ui-refused-read-no-crash): the next block that asks reads it again. */
+    meta(entity: string): Promise<EntityMeta | null> {
       const lang = opts.locale ? `?locale=${encodeURIComponent(opts.locale)}` : '';
-      if (!metas.has(entity)) metas.set(entity, fetch(`${base}/v1/meta/${entity}${lang}`, { headers: headers() }).then((r) => r.json()));
+      if (!metas.has(entity))
+        metas.set(
+          entity,
+          fetch(`${base}/v1/meta/${entity}${lang}`, { headers: headers() })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+            .then((m) => {
+              if (m) return m as EntityMeta;
+              metas.delete(entity);
+              return null;
+            }),
+        );
       return metas.get(entity)!;
     },
     /** k-overlay-in-apps: the caller's live screen changes for the pages of `entity` (ADR 030 decision 11), read once

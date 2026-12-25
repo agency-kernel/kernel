@@ -8,7 +8,9 @@ import type { ModulesConfig } from './modules';
 import { zonedTime, type Versions } from './publish';
 import type { Explain } from './settings';
 import { failed } from './state';
+import type { AuditPage } from './activity';
 import { environmentOf, placementOf, TenantState, type TenantList } from './tenants';
+import { Find, LastChange, ToLookAt, type FailedMessages } from './home';
 
 export type OverviewSources = {
   /** the platform team's agency list: only when the platform team opened the agency */
@@ -17,12 +19,16 @@ export type OverviewSources = {
   modules: Loaded<ModulesConfig>;
   messages: Loaded<MessagesConfig>;
   versions: Loaded<Versions>;
+  failed: Loaded<FailedMessages>;
+  audit: Loaded<AuditPage>;
 };
 type Edit = { connected: boolean; server?: { state: string; message?: string; status?: number }; draft: Draft };
 
 /**
- * The tenant's home: one card per area, each a summary of what its own page reads, linking to it. A card whose
- * endpoint has not landed says so on its own; the others still show (never a number the endpoint did not give).
+ * The agency's home (bo-ux-home): what would you like to change, what to look at, the last change, then one card per
+ * area, each a summary of what its own page reads, linking to it. A card whose endpoint has not landed says so on its
+ * own; the others still show (never a number the endpoint did not give). Setup steps wait for an endpoint. The
+ * agency card (its state, environment, where its data lives) shows only to the platform team that opened it.
  */
 export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSources; t: T; tenant: string; locale: string; edit: Edit }) {
   // times read in the tenant's live zone and name it, as on Publish: the zone setting, else UTC
@@ -50,6 +56,9 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
           </>
         );
       }))}
+      <Find t={t} tenant={tenant} settings={s.settings} />
+      <ToLookAt t={t} v={s.failed} />
+      <LastChange t={t} v={s.audit} tenant={tenant} locale={locale} />
       {card('publish', 'overview.changes', (
         <>
           {edit.connected ? (

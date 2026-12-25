@@ -10,6 +10,7 @@ import { Link, Slot, useGlobalSearchParams, usePathname, useRouter } from 'expo-
 import type { ClientManifest } from '@s4/schema';
 import { useReports, useScreenHost, type Loc } from '@s4/runtime/host';
 import { catchCrashes } from './crashes';
+import { fetchRetrying } from '@s4/runtime';
 import { NativeChrome, type NavLinkProps } from '../NativeApp.tsx';
 import { nativeRegistry, webLink } from '../registry.tsx';
 import { HOME, locFor, pathFor } from './routes.ts';
@@ -56,7 +57,7 @@ export function Shell() {
   useEffect(() => void sessionReady().then(setSession), []);
   useEffect(() => {
     if (!session) return;
-    fetch(`${session.base}/clients.json`)
+    fetchRetrying(`${session.base}/clients.json`)
       .then((r) => r.json())
       .then((all: ClientManifest[]) => {
         const m = all.find((c) => c.id === session.sel.client);

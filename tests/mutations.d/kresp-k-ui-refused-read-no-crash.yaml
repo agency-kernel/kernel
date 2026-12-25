@@ -1,0 +1,76 @@
+# Mutation checks of K-RESP's k-ui-refused-read-no-crash (lane K-RESP; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-ui-refused-read-no-crash.md.
+format: mutations/1
+mutations:
+  # (1) A refused meta read is kept as the entity's meta: every block that looks a field up falls over.
+  - id: kresp-rr-meta-not-kept
+    rule: kresp-k-ui-refused-read-no-crash-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "            .then((r) => (r.ok ? r.json() : null))"
+    replace: "            .then((r) => r.json())"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off refused-read -g "web: A META THAT STAYS"'
+    fails_with: "REFUSED READ web: NO BLOCK CRASHES ON A REFUSED META"
+  # (1) A meta read that failed is cached: the next block never asks again.
+  - id: kresp-rr-meta-read-again
+    rule: kresp-k-ui-refused-read-no-crash-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "              metas.delete(entity);\n"
+    replace: "              void metas;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refused-read.test.ts
+    fails_with: "REFUSED READ: THE META IS READ AGAIN AFTER A REFUSAL"
+  # (2) A 429 is answered as it comes, never asked again.
+  - id: kresp-rr-retry
+    rule: kresp-k-ui-refused-read-no-crash-2
+    file: spikes/s4-ui/runtime/src/retry.ts
+    search: "    if (r.status !== 429 || left <= 0 || init.signal?.aborted) return r;"
+    replace: "    if (r.status !== 429 || left <= 0 || init.signal?.aborted || true) return r;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refused-read.test.ts
+    fails_with: "not ok 2 - REFUSED READ: A 429 IS ASKED AGAIN AFTER ITS WAIT"
+  # (3) A refused list shows "0 of 0" instead of its load error.
+  - id: kresp-rr-list-error
+    rule: kresp-k-ui-refused-read-no-crash-3
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      {failed && <ErrorState ctx={ctx} error={res.error!} meta={meta} />}"
+    replace: "      {failed && null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off refused-read -g "web: A LIST THAT STAYS"'
+    fails_with: "REFUSED READ web: A REFUSED LIST SHOWS ITS LOAD ERROR"
+  # rev6 #223: the page's Retry no longer asks a refused meta again (web).
+  - id: kresp-rr-meta-retry-web
+    rule: kresp-k-ui-refused-read-no-crash-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  }, [ent, ctx.tick]);"
+    replace: "  }, [ent]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off refused-read -g "web: RETRY BRINGS"'
+    fails_with: "REFUSED READ web: RETRY ASKS THE META AGAIN"
+  # rev6 #223: the same on native.
+  - id: kresp-rr-meta-retry-native
+    rule: kresp-k-ui-refused-read-no-crash-1
+    file: spikes/s4-ui/native/src/blocks/kit.tsx
+    search: "  }, [ent, ctx.tick]);"
+    replace: "  }, [ent]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off refused-read -g "native: RETRY BRINGS"'
+    fails_with: "REFUSED READ native: RETRY ASKS THE META AGAIN"
+  # rev6 #223: the shell keeps a refused tenant data or theme file.
+  - id: kresp-rr-shell-files
+    rule: kresp-k-ui-refused-read-no-crash-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  return fetchRetrying(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status} ${url}`))));"
+    replace: "  return fetchRetrying(url).then((r) => r.json());"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off refused-read -g "web: A REFUSED DATA FILE"'
+    fails_with: "REFUSED READ web: A REFUSED DATA FILE IS AN ERROR WITH RETRY"
+  # rev6 #223: the people directory reads with a plain fetch, a 429 answered as it comes.
+  - id: kresp-rr-directory
+    rule: kresp-k-ui-refused-read-no-crash-2
+    file: spikes/s4-ui/runtime/src/people.ts
+    search: "  const r = await fetchRetrying(`${base}/v1/records/"
+    replace: "  const r = await fetch(`${base}/v1/records/"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refused-read.test.ts
+    fails_with: "REFUSED READ: THE DIRECTORY IS READ AFTER A 429"

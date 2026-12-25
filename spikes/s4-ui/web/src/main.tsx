@@ -4,7 +4,7 @@ import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { hashLocation, isSignedOut, keepWayBack, readSelection, signedOutAddress, signInAgainAddress, signOut, takeToken, toHash, useAppLanguages, useReports, useScreenHost, WAY_BACK_KEY, wayBackRoles } from '@s4/runtime/host';
-import { languageName, listenForCrashes, openingHeader, principalOf, shellText } from '@s4/runtime';
+import { fetchRetrying, languageName, listenForCrashes, openingHeader, principalOf, shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
@@ -417,7 +417,8 @@ loadSettings(window)
         // storage refused: nothing was kept
       }
     }
-    return fetch('clients.json');
+    // asked again after a 429 like every read (k-ui-refused-read-no-crash): this file decides whether the app starts
+    return fetchRetrying('clients.json');
   })
   .then((r) => r.json())
   .then((clients: ClientManifest[]) => {

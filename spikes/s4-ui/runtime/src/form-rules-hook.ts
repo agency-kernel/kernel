@@ -40,8 +40,8 @@ export function useFormRules(meta: EntityMeta | null, values: Record<string, unk
       if (!l.equals || cache.current.has(key)) continue;
       void Promise.all([api.related(l.entity, l.equals), api.meta(l.entity)])
         .then(([row, m]) => {
-          // a failed read leaves the relation unknown: the preview decides
-          if (row === undefined) return;
+          // a failed read (the row or the meta) leaves the relation unknown: the preview decides
+          if (row === undefined || !m) return;
           cache.current.set(key, row && formRecord(m, row));
           if (!gone) setKnown((n) => n + 1);
         })

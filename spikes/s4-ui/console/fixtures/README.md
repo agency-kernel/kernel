@@ -15,6 +15,7 @@ compiles them out (`vite.config.ts`). The endpoint each file stands in for is in
 | `platform-support.json` | `GET /v1/platform/support` | on main (`crates/server/src/platform/support.rs`): `live`; another operator's long request waiting for a second one, and one of yours that is over; no live shape check (no operator token) |
 | `support-grants.json` | `GET /v1/support-grants` | on main (`crates/server/src/platform/support.rs` `of_tenant`): `live`; one agency's grants, one open and one its admins ended early; the seeded server holds none, so the live test reads an empty list |
 | `settings-explain.json` | `GET /v1/settings/explain` | on main (`crates/server/src/settings_explain.rs`): `live` |
+| `messages-failed.json` | `GET /v1/messages/failed` | on main (`crates/server/src/failed_messages.rs`): `live`; two messages not sent, `more` false |
 | `settings-connections.json`, `settings-secrets.json` | `GET /v1/settings/connections`, `GET /v1/settings/secrets` | on main (`settings_connections.rs`, `settings_secrets.rs`): `live`; the kinds of `packs/core/connections.yaml`, a provider only where main declares one (`ai-simulator`); the registry's two `secret: true` keys, never a value |
 | (none: the draft lives in the tab) | `GET`/`PUT /v1/config/draft` | bo-config-drafts |
 
@@ -23,8 +24,10 @@ tenant-settable key: `value` and `source` (the effective value and the level it 
 default), `levels` (each level's OWN value, `null` where that level sets none; `targeted` a list of
 `{ when, value }`, `[]` when none), `min`, `max` (effective bounds), `ceiling` (the platform value capping a ceiling
 key, or `null`), `options` (allowed values, `[]` when open), `org_unit_overrides` (a count), `can_edit`, and the
-presentation from `packs/core/config-registry.ui.yaml`: `group` (`{ id, label, order }`), `order`, `risk`, `help`
-(all `null` for a key the registry does not place). Labels and help follow `?locale=`. A `secret` key carries no
+presentation from `packs/core/config-registry.ui.yaml`: `group` (`{ id, label, order }`), `order`, `risk`, `help`,
+`level` (`simple`, `advanced` or `platform`), `sentence` (one `{value}`), `effect`, `words` (a list) (all `null` for a key
+the registry does not place; `sentence`, `effect` and `words` also for a key without them). The words here are the
+registry's English texts. Labels and help follow `?locale=`. A `secret` key carries no
 value at any level. `version` is the tenant's config version. The groups, orders and risks here are the registry's.
 | `config-theme.json` | `GET /v1/config/theme` | bo-config-drafts (theme in the tenant config) |
 
@@ -41,7 +44,9 @@ paused is locked: a tenant can pause more flows, never resume one the platform p
 
 `config-messages.json`: the pack's templates (`packs/<pack>/messaging.yaml`: key, typed `variables`) with, per channel
 and language, the pack wording (its default variant's text) and the tenant's (`null`: none), plus the channels, the
-languages, the number of test recipients (`messaging.test_recipients`) and the quiet hours.
+languages, the number of test recipients (`messaging.test_recipients`), the sender name (`messaging.sender_name`;
+empty: the platform's) and the quiet hours. Each template's `sent_on` is what the seeded server answers: the channels the
+pack's steps send it on, each with the one the agency uses instead (none set here).
 | `config-versions.json` | `GET /v1/settings/versions` | on main (`crates/server/src/settings_drafts.rs`): `live` |
 
 `config-versions.json`: the endpoint's own shape. `version` is the live one; `items`, newest first, each with

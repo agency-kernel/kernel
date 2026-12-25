@@ -4,6 +4,7 @@
 export { useAppLanguages } from './use-languages.ts';
 export { useReports } from './use-reports.ts';
 import { setReportSink } from './diagnostics.ts';
+import { fetchRetrying } from './retry.ts';
 import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
 import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
@@ -13,6 +14,11 @@ import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
 import { narrowArgs, withControls } from './filters.ts';
 import { idleEntries, openerWording, type ValueWording } from './drawers.ts';
 import { useLiveDoc } from './overlay-live.ts';
+
+/** A file the shell reads (tenant data, screen, theme): asked again after a 429, refused unless it answers 2xx. */
+function readJson(url: string): Promise<any> {
+  return fetchRetrying(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status} ${url}`))));
+}
 
 export { useFormRules } from './form-rules-hook.ts';
 export { useHoldPopups, usePopups } from './popups-hook.ts';
@@ -212,14 +218,14 @@ export function useScreenHost(opts: {
 
   useEffect(() => location.subscribe(() => setLoc(location.get())), [location]);
   useEffect(() => {
-    fetch(`${base}/data/${sel.tenant}.json`).then((r) => r.json()).then(setTenantData, (e) => setError(String(e)));
+    // k-ui-refused-read-no-crash: a refused read is asked again (429) and never kept as the data, screen or theme
+    readJson(`${base}/data/${sel.tenant}.json`).then(setTenantData, (e) => setError(String(e)));
   }, [base, sel.tenant, attempt]);
   const docUrl = `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(sel.roles)}/${loc.page}/${sizeClass}.json`;
   useEffect(() => {
     let live = true;
     const asked = loc.page;
-    fetch(docUrl)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status} ${docUrl}`))))
+    readJson(docUrl)
       .then((d) => live && (setDoc(d), setDocPage(asked), setToast(null)), (e) => live && setError(String(e)));
     return () => {
       live = false;
@@ -231,7 +237,7 @@ export function useScreenHost(opts: {
   const themeRef = rawdoc && rawdoc.kind === 'screen' ? `${scheme}-${sel.density ?? rawdoc.theme.density}${rawdoc.theme.sizes?.includes(sizeClass) ? `-${sizeClass}` : ''}` : null;
   useEffect(() => {
     if (!themeRef) return;
-    fetch(`${base}/theme/${sel.tenant}/${themeRef}.json`).then((r) => r.json()).then(setTheme, (e) => setError(String(e)));
+    readJson(`${base}/theme/${sel.tenant}/${themeRef}.json`).then(setTheme, (e) => setError(String(e)));
   }, [base, sel.tenant, themeRef, attempt]);
 
   const api = useMemo<DataApi | null>(

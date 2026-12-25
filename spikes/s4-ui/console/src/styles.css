@@ -231,3 +231,15 @@ td.val { white-space: normal; max-width: 220px; overflow-wrap: anywhere; }
 .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .card-head h2 { margin: 0; }
 tr[aria-current='true'] th { font-weight: 700; }
+/* a setting read as a sentence (bo-ux-settings-sentences): its value in place, what it does under it */
+.card.setting.sentence { display: flex; flex-direction: column; gap: 6px; }
+.setting.sentence .said { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; font-size: 17px; font-weight: 600; }
+.setting.sentence .said input, .setting.sentence .said select { width: auto; max-width: 100%; }
+.setting.sentence .effect { margin: 0; color: var(--muted); }
+.setting.sentence details.more > summary { cursor: pointer; font-weight: 700; color: var(--accent, inherit); min-height: 32px; }
+/* the agency home (bo-ux-home): a search over tasks and settings, then what to look at and the last change */
+.home-find { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; }
+.home-find label { display: flex; flex-direction: column; gap: 8px; font-size: 17px; font-weight: 700; }
+.home-find input[type='search'] { min-height: 48px; max-width: 640px; padding: 6px 14px; font: inherit; font-weight: 400; }
+.home-find .tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.home-find .task { display: flex; flex-direction: column; gap: 2px; padding: 14px 18px; min-height: 44px; text-decoration: none; color: inherit; }
