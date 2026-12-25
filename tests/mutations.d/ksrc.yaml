@@ -32,7 +32,7 @@ mutations:
   - id: source-live
     rule: S64
     file: crates/kernel/src/sources.rs
-    search: "            conds.extend(src.live.clone());\n"
+    search: "            conds.extend(src.live(before, rec));\n"
     replace: "\n"
     run: cargo test -p server --all-features --test field_sources a_retired_choice
     fails_with: "a retired choice on a new record"

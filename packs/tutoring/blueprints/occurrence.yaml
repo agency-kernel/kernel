@@ -60,9 +60,9 @@ fields:
   # Its teaching context (G-PCB-4): the programme, the levels, subjects and specialties it covers (reference items, each
   # of its own kind and checked where set) and the class it is for. Chosen when it is planned (`occurrences.create`).
   - { name: programme_id, type: uuid, nullable: true, label: field.occurrence.programme, ref: programme }
-  - { name: level_ids, type: json, nullable: true, label: field.occurrence.level_ids, ref: ref_item, ref_where: { kind: level }, rules: { multiple: true } }
-  - { name: subject_ids, type: json, nullable: true, label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, rules: { multiple: true } }
-  - { name: specialty_ids, type: json, nullable: true, label: field.occurrence.specialty_ids, ref: ref_item, ref_where: { kind: specialty }, rules: { multiple: true } }
+  - { name: level_ids, type: json, nullable: true, label: field.occurrence.level_ids, ref: ref_item, ref_where: { kind: level }, source: { live: [active], generated_by: series_id, search: { labels: labels } }, rules: { multiple: true } }
+  - { name: subject_ids, type: json, nullable: true, label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, source: { live: [active], generated_by: series_id, search: { labels: labels } }, rules: { multiple: true } }
+  - { name: specialty_ids, type: json, nullable: true, label: field.occurrence.specialty_ids, ref: ref_item, ref_where: { kind: specialty }, source: { live: [active], generated_by: series_id, search: { labels: labels } }, rules: { multiple: true } }
   - { name: class_name, type: text, nullable: true, label: field.occurrence.class_name, rules: { max_len: 80 } }
   # Absence justification of a remote tutorial (f-absence-justify): the answer to "did the session take place", who was
   # absent and why. Set only by the commands below.

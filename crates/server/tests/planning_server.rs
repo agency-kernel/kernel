@@ -6398,6 +6398,142 @@ async fn a_session_and_a_series_carry_their_teaching_context() {
     }
 }
 
+/// k-retired-items-refused: a retired level, subject or specialty is chosen for no new series and no session planned by
+/// hand. A series that had it keeps it: its extension, the sessions it generates and the series split from it go on.
+#[tokio::test]
+async fn a_retired_item_is_refused_to_new_plans_and_kept_by_a_running_series() {
+    let Some(w) = world().await else { return };
+    let (t, c) = w.people(w.site_a).await;
+    let mut items = vec![];
+    for (kind, field) in [
+        ("level", "level_ids"),
+        ("subject", "subject_ids"),
+        ("specialty", "specialty_ids"),
+    ] {
+        let id = Uuid::now_v7();
+        w.db.exec(&format!(
+            "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+             VALUES ('{}', '{id}', '{kind}', '{kind}-old', 'Old {kind}', 'active')",
+            w.tenant.0
+        ))
+        .await;
+        items.push((field, id));
+    }
+    let admin = w.admin.clone();
+    let period = w.period().await;
+    let mut b = W::series_body(w.site_a, period, (t, c), None, "2027-01-04T16:00:00Z");
+    b["until_on"] = json!("2027-01-20");
+    for (field, id) in &items {
+        b[*field] = json!([id]);
+    }
+    let (st, j) = w.req("POST", "/v1/series", &admin, Some(b)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let sid = uuid(&j["series"]["id"]);
+    let first = ids(&j["occurrences"]);
+    assert_eq!(first.len(), 3, "{j}");
+    w.db.exec("UPDATE ref_items SET status = 'archived' WHERE code LIKE '%-old'")
+        .await;
+
+    // Refused to a session planned by hand and to a new series, like an item nobody has.
+    for (field, id) in &items {
+        let mut one = W::occ_body(
+            w.site_a,
+            (t, c),
+            None,
+            "2027-03-02T09:00:00Z",
+            "2027-03-02T10:00:00Z",
+        );
+        one[*field] = json!([id]);
+        let mut many = W::series_body(w.site_a, period, (t, c), None, "2027-02-02T16:00:00Z");
+        many["until_on"] = json!("2027-02-28");
+        many[*field] = json!([id]);
+        for (path, b) in [("/v1/occurrences", one), ("/v1/series", many)] {
+            let (st, j) = w.req("POST", path, &admin, Some(b)).await;
+            assert_eq!(
+                (st, &j["code"], &j["params"]["field"]),
+                (
+                    StatusCode::NOT_FOUND,
+                    &json!("field.ref_not_found"),
+                    &json!(field)
+                ),
+                "a retired item is planned with on {path}: {j}"
+            );
+        }
+    }
+
+    // The running series goes on with its own: extended, then split by a change from its second session on.
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/series/{sid}/extend"),
+            &admin,
+            Some(json!({ "until_on": "2027-01-31" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "a retired item stops its series: {j}");
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit?dry_run=false", first[1]),
+            &admin,
+            Some(json!({ "scope": "following", "local_time": "18:00:00",
+                         "move_inputs": { "reason": "schedule_change" } })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a retired item keeps its series whole: {j}"
+    );
+    let split = uuid(&w.get(&json!(first[1])).await["series_id"]);
+    assert_ne!(split, sid, "the change split the series");
+    let mut sessions = 0;
+    for series in [sid, split] {
+        let path = format!("/v1/records/occurrence?f.series_id={series}");
+        let all = w.ok("GET", &path, None).await;
+        for o in all["items"].as_array().unwrap() {
+            sessions += 1;
+            for (field, id) in &items {
+                assert_eq!(
+                    o[*field],
+                    json!([id]),
+                    "a session lost its series' item: {o}"
+                );
+            }
+        }
+    }
+    assert_eq!(sessions, 4, "the sessions of the series and of its split");
+
+    // Generated or not, a row takes no other retired item later on.
+    let other = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+         VALUES ('{}', '{other}', 'level', 'level-other', 'Other level', 'archived')",
+        w.tenant.0
+    ))
+    .await;
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let port = w.s.kernel.as_ref();
+    for (table, id) in [("series", split), ("occurrences", first[1])] {
+        let id = kernel_api::RecordId(id);
+        let r = kernel_api::Records::get(port, &ctx, table, id)
+            .await
+            .unwrap();
+        let set = [
+            ("level_ids".to_string(), Value::Json(json!([other]))),
+            ("version".to_string(), r["version"].clone()),
+        ]
+        .into_iter()
+        .collect();
+        let got = kernel_api::Records::update(port, &ctx, table, id, set).await;
+        assert!(
+            format!("{got:?}").contains("field.ref_not_found"),
+            "a generated row takes a retired item later: {table} {got:?}"
+        );
+    }
+    w.done().await;
+}
+
 /// k-participant-view-session: whoever takes part in a session or a meeting sees it, on the list and by its id: a pupil
 /// and a tutor on its roster, a referent who observes. Each is one of two people alike in everything but the roster:
 /// the other one sees nothing, nor does a person of another agency with the same id. Seeing is all: no edit, no other

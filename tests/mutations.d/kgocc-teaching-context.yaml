@@ -8,8 +8,8 @@ mutations:
   - id: teaching-context-occurrence-subject-kind
     rule: kgocc-teaching-context-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, rules"
-    replace: "label: field.occurrence.subject_ids, ref: ref_item, rules"
+    search: "label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, source"
+    replace: "label: field.occurrence.subject_ids, ref: ref_item, source"
     run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
     fails_with: "a theme as a subject reads as no such subject"
     needs: [db]
@@ -28,8 +28,8 @@ mutations:
   - id: teaching-context-series-level-kind
     rule: kgocc-teaching-context-1
     file: packs/tutoring/blueprints/series.yaml
-    search: "label: field.occurrence.level_ids, ref: ref_item, ref_where: { kind: level }, rules"
-    replace: "label: field.occurrence.level_ids, ref: ref_item, rules"
+    search: "label: field.occurrence.level_ids, ref: ref_item, ref_where: { kind: level }, source"
+    replace: "label: field.occurrence.level_ids, ref: ref_item, source"
     run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
     fails_with: "a theme as a series level reads as no such level"
     needs: [db]
