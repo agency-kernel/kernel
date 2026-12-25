@@ -170,7 +170,7 @@ function WallTime({ th, err, a11y, value, zone, set }: { th: any; err?: string; 
  * caller's view to the search), each record shown by the target's display; the value is the chosen id. A people
  * picker (`send`) searches a directory query and sends the person's link field, never offering one without it.
  */
-export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; label: string; shown?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function RefPicker({ m, f, value, values = {}, filling = false, other = false, meta, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; values?: Record<string, any>; filling?: boolean; other?: boolean; meta?: EntityMeta | null; label: string; shown?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
   const th = useT();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -219,6 +219,11 @@ export function RefPicker({ m, f, value, values = {}, filling = false, meta, lab
               </Pressable>,
             ];
           })}
+          {other ? (
+            <Pressable role="option" aria-selected={false} onPress={() => (set(null, ctx.s('picker.other', 'Other')), setOpen(false), setQ(''))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: th.space(2) }}>
+              <Text style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>{ctx.s('picker.other', 'Other')}</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {hint && (hint.waiting || open) ? <Text style={{ fontSize: th.small, fontFamily: th.family, color: th.c('text.muted') }}>{hint.text}</Text> : null}

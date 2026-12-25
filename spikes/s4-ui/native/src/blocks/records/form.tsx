@@ -13,7 +13,7 @@ import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
 import { LookupInput } from './lookup.tsx';
 import { yesNoValues } from '../../../../web/src/inputs/yes-no-logic.ts';
-import { edited, newEdit, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
+import { edited, missingWords, newEdit, otherAsked, otherOf, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 
 export function NativeRecordsForm(props: NodeProps) {
   return <RecordForm key={formKey(props.node.props, props.ctx.scope)} {...props} />;
@@ -72,9 +72,14 @@ function RecordForm({ node, ctx }: NodeProps) {
   // A field whose `show_if` does not hold over the form's values is not drawn (FormView), and a create does not send it.
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
   const rules = useFormRules(meta, { ...values, ...fixed }, ctx.api as RecordsApi, p.mode === 'create' ? null : (src ?? {}));
-  const bodyOf = (typed: Record<string, any>) => {
+  /** What the form draws for the values typed: its rules' states and the values. */
+  const drawnFor = (typed: Record<string, any>) => {
     const states = rules.of({ ...yesNo(typed), ...fixed });
     const v = drawnValues(yesNo(typed), states);
+    return { states, v };
+  };
+  const bodyOf = (typed: Record<string, any>) => {
+    const { states, v } = drawnFor(typed);
     const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
     return sentBody(body, states);
   };
@@ -113,10 +118,17 @@ function RecordForm({ node, ctx }: NodeProps) {
     setSaved(false);
     if (enabled && meta) preview.schedule(bodyOf(cur.values));
   };
+  // "Other" was chosen: its words are asked for here (the server cannot tell it from no choice), never in a hidden field.
+  const missing = (typed: Record<string, any>, names: Record<string, string>) => {
+    const { states, v } = drawnFor(typed);
+    const off = hiddenFields(p.layout, v);
+    return missingWords(meta, shownFields(all, states).filter((n) => !off.has(n)), v, names);
+  };
   useHoldPopups(latest.current.byHand.size > 0 && !saved); // ADR 036: no popup over unsaved input (not the form's own choices)
   const submit = async () => {
     preview.supersede();
     setSubmitted(true);
+    if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
     setState('pending');
     const sent = latest.current.values;
     const r = await (ctx.api as RecordsApi).command(p.command, evalArgs(p.args, scope.current), bodyOf(sent));
@@ -153,11 +165,13 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
   const text = (code: string, params: Record<string, string>) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
   const errors: Record<string, string> = {};
   const formErrors: string[] = [];
-  for (const r of visibleRefusals(outcome, shownFields(all, rules).filter((n) => !hidden.has(n)), touched, afterSubmit)) {
+  const shown = shownFields(all, rules).filter((n) => !hidden.has(n));
+  for (const r of visibleRefusals(outcome, shown, touched, afterSubmit)) {
     const t = text(r.error.code, r.error.params as Record<string, string>);
     if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
     else formErrors.push(t);
   }
+  if (afterSubmit) for (const k of missingWords(meta, shown, drawn, labels)) errors[k] ??= text('field.missing', { field: k });
   const title = p.title ?? '';
   return (
     <Card>
@@ -181,7 +195,9 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
               if (rule?.visible === false) return null;
               const id = `${node.id}-${n}`;
               const base = formFieldMeta(meta, p.command, n);
-              const m = base && rule?.required ? { ...base, required: true, nullable: false } : base;
+              const asked = otherAsked(meta, shown, drawn, labels, n);
+              if (asked === false) return null;
+              const m = base && (asked || rule?.required) ? { ...base, required: true, nullable: false } : base;
               const hint = shortenHint(m, drawn, stored, undrawn(all, hidden, rules));
               const set = (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => (rule?.read_only ? undefined : change(n, v, label, filled, auto));
               const label = typeof f === 'object' && f.label ? f.label : (m?.label ?? labelOf(ctx.doc.strings, meta, f));
@@ -191,7 +207,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
                   {/* read-only by a form rule: nothing inside takes a touch, and a change is dropped */}
                   <View aria-disabled={rule?.read_only || undefined} pointerEvents={rule?.read_only ? 'none' : 'auto'} testID={rule?.read_only ? `ff-read-only-${n}` : undefined}>
                     {typeof f === 'object' && f.picker ? (
-                      <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} filling={!rule?.read_only && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
+                      <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} other={all.includes(otherOf(m) ?? '')} filling={!rule?.read_only && !otherAsked(meta, shown, drawn, labels, otherOf(m) ?? '') && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined) || (otherOf(m) && values[otherOf(m)!] ? ctx.s('picker.other', 'Other') : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
                     ) : sourceOf(m)?.connector ? (
                       <LookupInput m={m!} n={n} id={id} ctx={ctx} label={label} value={drawn[n]} err={errors[n]} set={(v, filled) => set(v, undefined, filled)} />
                     ) : (

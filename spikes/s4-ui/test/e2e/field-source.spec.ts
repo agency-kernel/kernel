@@ -28,12 +28,13 @@ function learnerMeta(search: object | null = null) {
   const m: any = meta('learner');
   const field = (name: string, label: string, more: object) => ({ name, type: 'uuid', nullable: true, required: false, label, rules: {}, ref: 'ref_item', label_column: null, options: [], ...more });
   const source = { where: { kind: 'activity' }, live: ['active'], depends: [{ on: 'type_id', match: 'link_id', or_empty: false, when_empty: 'none' }], code: null, search: null, auto_select: true, fill: [{ pick: 'label', to: 'act_text' }], locked: [] };
-  m.fields.push(field('type_id', 'Type', { source: { where: {}, live: [], depends: [], fill: [{ join: ['label', 'code'], with: ' ', to: 'kind_text' }], locked: [] } }), { ...field('line', 'Address', { type: 'text', source: { where: {}, live: [], depends: [], connector: 'address', fill: [{ pick: 'street', to: 'line' }, { pick: 'town', to: 'town' }], locked: [] } }), ref: null }, { ...field('town', 'Town', { type: 'text' }), ref: null }, ...[['kind_text', 'Kind text'], ['act_text', 'Activity text']].map(([n, l]) => ({ ...field(n, l, { type: 'text' }), ref: null })), field('act_id', 'Activity', { source }), field('act_ids', 'Activities', { type: 'json', rules: { multiple: true }, source: { ...source, search, auto_select: false, fill: [] } }));
+  m.fields.push(field('type_id', 'Type', { source: { where: {}, live: [], depends: [], fill: [{ join: ['label', 'code'], with: ' ', to: 'kind_text' }], locked: [] } }), field('club_id', 'Club', { source: { where: {}, live: [], depends: [], other: 'club_other' } }), { ...field('club_other', 'Which club', { type: 'text' }), ref: null }, { ...field('line', 'Address', { type: 'text', source: { where: {}, live: [], depends: [], connector: 'address', fill: [{ pick: 'street', to: 'line' }, { pick: 'town', to: 'town' }], locked: [] } }), ref: null }, { ...field('town', 'Town', { type: 'text' }), ref: null }, ...[['kind_text', 'Kind text'], ['act_text', 'Activity text']].map(([n, l]) => ({ ...field(n, l, { type: 'text' }), ref: null })), field('act_id', 'Activity', { source }), field('act_ids', 'Activities', { type: 'json', rules: { multiple: true }, source: { ...source, search, auto_select: false, fill: [] } }));
   return m;
 }
 
-/** `search`: the source's own search of the list field; `filter`: a filter the activities query has of its own. */
-async function setUp(page: Page, more: { search?: object; filter?: object } = {}) {
+/** `search`: the source's own search of the list field; `filter`: a filter the activities query has of its own;
+ *  `words`: the `show_if` of the "Other" field. */
+async function setUp(page: Page, more: { search?: object; filter?: object; words?: string } = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.tenant.queries[TYPES] = { entity: 'ref_item', kind: 'list', fields: ['id', 'label', 'kind'], args: { 'f.kind': 'activity_type', sort: 'label' } };
   files.tenant.queries[ACTS] = { entity: 'ref_item', kind: 'list', fields: ['id', 'label', 'kind'], args: { 'f.kind': 'activity', sort: 'label', ...(more.filter ? { filter: JSON.stringify(more.filter) } : {}) } };
@@ -42,7 +43,7 @@ async function setUp(page: Page, more: { search?: object; filter?: object } = {}
   const page0 = files.pages['page.learners'];
   const form = find(page0, 'new_form');
   for (const g of form.props.layout) g.fields = g.fields.filter((x: any) => (typeof x === 'string' ? x : x.field) !== 'site_id');
-  form.props.layout[0].fields.push('line', 'town', 'kind_text', 'act_text', { field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
+  form.props.layout[0].fields.push({ field: 'club_id', picker: { query: TYPES } }, more.words ? { field: 'club_other', show_if: more.words } : 'club_other', 'line', 'town', 'kind_text', 'act_text', { field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
   // the edit form reads them back (its record query returns them)
   const edit = find(page0, 'edit_form');
   edit.props.layout[0].fields.push({ field: 'type_id', picker: { query: TYPES } }, { field: 'act_id', picker: { query: ACTS } }, { field: 'act_ids', picker: { query: ACTS, multiple: true } });
@@ -91,7 +92,7 @@ async function setUp(page: Page, more: { search?: object; filter?: object } = {}
       return down.lookup ? json(route, 500, {}) : json(route, 200, { state: 'ok', items });
     }
     if (kind === 'meta' && entity === 'ref_item') return json(route, 200, { ...meta('ref_item'), status_field: 'status' });
-    if (kind === 'meta' && entity === 'learner') return json(route, 200, learnerMeta(more.search));
+    if (kind === 'meta' && entity === 'learner') return json(route, 200, { ...learnerMeta(more.search), messages: { 'reason.field.missing': '{field} is required' } });
     if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     return json(route, 200, { items: [], total: 0, can: { create: true } });
@@ -297,3 +298,46 @@ async function fillForm(page: Page, base: string) {
   };
   return { box, pick };
 }
+
+test('ADR 035: "Other" asks for its words, sends them in their own field, and a choice takes them back', async ({ page }) => {
+  const api = await setUp(page);
+  await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners?new=1`);
+  const form = page.locator('[data-node="new_form"]');
+  await form.getByLabel('First name').fill('Gia');
+  await form.getByLabel('Last name').fill('Learner');
+  const [club, words] = ['club_id', 'club_other'].map((n) => form.locator(`#new_form-${n}`));
+  const options = form.locator('.ref-options [role="option"]');
+  const save = form.getByRole('button', { name: /save|create/i });
+  await expect(words).toHaveCount(0);
+  await club.click();
+  await options.filter({ hasText: 'Other' }).getByRole('button').click();
+  await expect(club).toHaveValue('Other');
+  await save.click();
+  await expect(form.getByText('Which club is required')).toBeVisible();
+  expect(api.posts).toEqual([]);
+  await words.fill('A club abroad');
+  await club.click();
+  await options.filter({ hasText: 'Art' }).getByRole('button').click();
+  await expect(words).toHaveCount(0);
+  await club.click();
+  await options.filter({ hasText: 'Other' }).getByRole('button').click();
+  await words.fill('A club at sea');
+  await save.click();
+  await expect.poll(() => api.posts.length).toBe(1);
+  expect(api.posts[0]).toMatchObject({ club_id: null, club_other: 'A club at sea' });
+});
+
+test('ADR 035: the words of "Other" are not asked for in a field the form hides', async ({ page }) => {
+  const api = await setUp(page, { words: "form.last_name != 'Quiet'" });
+  await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners?new=1`);
+  const form = page.locator('[data-node="new_form"]');
+  await form.getByLabel('First name').fill('Gia');
+  await form.getByLabel('Last name').fill('Quiet');
+  await form.locator('#new_form-club_id').click();
+  await form.locator('.ref-options [role="option"]').filter({ hasText: 'Other' }).getByRole('button').click();
+  await expect(form.locator('#new_form-club_id')).toHaveValue('Other');
+  await expect(form.locator('#new_form-club_other')).toHaveCount(0);
+  await form.getByRole('button', { name: /save|create/i }).click();
+  await expect.poll(() => api.posts.length).toBe(1);
+  expect(api.posts[0]).not.toHaveProperty('club_other');
+});

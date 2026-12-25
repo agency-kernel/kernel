@@ -34,6 +34,9 @@ pub struct SourceDecl {
     pub fill: Vec<crate::FillDecl>,
     /// How a picker searches. Presentation: it changes what is offered, never what is accepted.
     pub search: Option<SearchDecl>,
+    /// A text field of this record for a choice that is not in the list (decision 7): the picker offers "Other", the
+    /// reference stays empty and the words go there. A record never holds both.
+    pub other: Option<String>,
     /// The picker chooses the only option left once the fields it depends on are set. Presentation.
     #[serde(default)]
     pub auto_select: bool,
@@ -198,6 +201,20 @@ fn one<'a>(
         depends(b, tb, f, d).map_err(|e| format!("depends on {}: {e}", d.on))?;
     }
     crate::sources_fill::check(b, tb, f, &s.fill, filled)?;
+    if let Some(o) = &s.other {
+        let of = b.field(o).filter(|x| {
+            x.ty == FieldType::Text && x.nullable && x.rules.options.is_empty() && !internal(b, o)
+        });
+        if f.single_ref().is_none() || of.is_none() {
+            return Err(format!(
+                "other: {o} is not a nullable free text of this record, for a single reference"
+            ));
+        }
+        // Choosing "Other" sends both.
+        if crate::sources_fill::writable(b, &f.name) && !crate::sources_fill::writable(b, o) {
+            return Err(format!("other: {o} is a field no one writes"));
+        }
+    }
     if let Some(c) = &s.code {
         let of = b
             .read_model

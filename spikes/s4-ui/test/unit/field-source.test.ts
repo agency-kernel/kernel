@@ -2,7 +2,7 @@
 // check is crates/server/tests/field_sources.rs; here, that the form never offers more, and sends the clear.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearedBy, clearedValues, edited, filledBy, keptArgs, newEdit, onlyArgs, optionText, pickerArgs, waitingFor, type Source } from '../../web/src/blocks/picker/logic.ts';
+import { clearedBy, clearedValues, edited, filledBy, keptArgs, missingWords, newEdit, onlyArgs, optionText, otherAsked, pickerArgs, waitingFor, type Source } from '../../web/src/blocks/picker/logic.ts';
 
 const target: any = { status_field: 'status', list: { operators: { modes: ['contains_any'], link_id: ['in'], cycle: ['in'] } } };
 const src = (s: Partial<Source>): Source => ({ where: {}, live: [], depends: [], ...s });
@@ -102,4 +102,18 @@ test('the same choice fills nothing again; an automatic one leaves what the pers
   cur = edited(null, cur, shown, 'type_id', 'u', 'Art', fill('Art'));
   assert.equal(cur.values.words, 'Art', "the person's own new choice replaces it");
   assert.equal(edited(null, cur, shown, 'act_id', 'a', 'Clay', fill('Clay'), true).values.words, 'Clay', 'a copy is replaced');
+});
+
+test('"Other": its words are asked for once it is chosen, kept when the record holds some, taken back by a choice', () => {
+  const meta: any = { fields: [{ name: 'club_id', source: src({ other: 'club_other' }) }, { name: 'club_other' }, { name: 'city' }] };
+  const shown = ['club_id', 'club_other', 'city'];
+  const asked = (values: object, labels: Record<string, string> = {}) => otherAsked(meta, shown, values as any, labels, 'club_other');
+  assert.equal(otherAsked(meta, shown, {}, {}, 'city'), undefined);
+  assert.equal(asked({}), false);
+  assert.equal(asked({ club_id: null }, { club_id: 'Other' }), true);
+  assert.equal(asked({ club_other: 'Abroad' }), true);
+  assert.equal(asked({ club_id: 'c1' }, { club_id: 'North' }), false);
+  assert.deepEqual(missingWords(meta, shown, { club_id: null, club_other: ' ' }, { club_id: 'Other' }), ['club_other']);
+  assert.deepEqual(missingWords(meta, shown, { club_id: null, club_other: 'Abroad' }, { club_id: 'Other' }), []);
+  assert.deepEqual(filledBy(src({ other: 'club_other' }), target, { label: 'North' }), { club_other: null });
 });

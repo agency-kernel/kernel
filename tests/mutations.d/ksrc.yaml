@@ -318,3 +318,12 @@ mutations:
     replace: "            if named || (c.spans.values().any(held) && false) {"
     run: cargo test -p manifest --lib the_uses_of_a_field
     fails_with: "the calendar"
+
+  - id: source-other-alone
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "                && crate::text_of(rec, o).is_some_and(|v| !v.is_empty())"
+    replace: "                && false"
+    run: cargo test -p server --all-features --test field_sources an_answer_outside_the_list
+    fails_with: "field.other_with_choice"
+    needs: [db]

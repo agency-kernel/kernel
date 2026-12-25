@@ -18,7 +18,7 @@ use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
 /// The added fields: name, column type, declaration.
-const FIELDS: [(&str, &str, &str); 18] = [
+const FIELDS: [(&str, &str, &str); 19] = [
     (
         "act_type_id",
         "uuid",
@@ -63,9 +63,10 @@ const FIELDS: [(&str, &str, &str); 18] = [
     (
         "crew_id",
         "uuid",
-        "type: uuid, ref: partner, source: { fill: [{ pick: $label, to: crew_name }, { pick: city, to: crew_town }, { join: [address_line1, address_line2], with: ', ', to: crew_street }, { pick: kind, map: { sport_club: sport }, else: other, to: crew_kind }, { split: description, on: ' ', to: [crew_first, crew_last] }] }",
+        "type: uuid, ref: partner, source: { other: crew_other, fill: [{ pick: $label, to: crew_name }, { pick: city, to: crew_town }, { join: [address_line1, address_line2], with: ', ', to: crew_street }, { pick: kind, map: { sport_club: sport }, else: other, to: crew_kind }, { split: description, on: ' ', to: [crew_first, crew_last] }] }",
     ),
     ("crew_first", "text", "type: text, rules: { max_len: 10 }"),
+    ("crew_other", "text", "type: text"),
     ("crew_last", "text", "type: text, rules: { max_len: 10 }"),
     // Both a person's own to choose: one brings the server's copy, the other fills a field that is staff's.
     (
@@ -987,4 +988,31 @@ async fn a_copy_that_runs_a_rule_tells_nothing_of_a_hidden_field() {
             r.1
         );
     }
+}
+
+/// "Other" is its own field: words instead of a choice, never both, whichever of the two a write sends.
+#[tokio::test]
+async fn an_answer_outside_the_list_goes_in_its_own_field() {
+    let Some(w) = world().await else { return };
+    let m = &w.manager;
+    let club = json!({ "kind": "sport_club", "name": "North Club" });
+    let (_, club) = w.call("POST", "/v1/records/partner", m, Some(club)).await;
+    let id = &club["id"];
+    let field = json!({ "field": "crew_other" });
+    let both = json!({ "crew_id": id, "crew_other": "A club abroad" });
+    let r = w.person(w.site, both).await;
+    assert_eq!(refusal(&r), (422, "field.other_with_choice", &field));
+    let (st, p) = w
+        .person(w.site, json!({ "crew_other": "A club abroad" }))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "words alone: {p}");
+    let r = w.change(m, &p, json!({ "crew_id": id })).await;
+    assert_eq!(
+        refusal(&r),
+        (422, "field.other_with_choice", &field),
+        "beside the words the record holds"
+    );
+    let chosen = json!({ "crew_id": id, "crew_other": null });
+    let (st, j) = w.change(m, &p, chosen).await;
+    assert_eq!((st, &j["crew_id"]), (StatusCode::OK, id), "{j}");
 }
