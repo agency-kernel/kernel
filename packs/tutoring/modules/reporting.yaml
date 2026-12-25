@@ -7,7 +7,7 @@ version: 1.0.0
 label: module.reporting
 provides:
   entities: [report_section, report_score, session_feedback]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }
@@ -32,6 +32,9 @@ provides:
     - report_period.too_many
     - session_feedback.occurrence_mismatch
     - session_feedback.session_not_done
+    - session_feedback.staff_corrects
+    - session_feedback.own_session
+    - session_feedback.answer_needed
     - session_feedback.not_offered
     - session_feedback.not_on_form
     - session_feedback.message_too_long

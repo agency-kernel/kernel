@@ -417,6 +417,7 @@ routes:
       report_section.approve: {}
       report_section.reopen_for_roster: {}
       session_feedback.complete: {}
+      session_feedback.correct: {}
       service_type.archive: {}
       service_type.reactivate: {}
       ref_item.archive: {}

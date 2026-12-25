@@ -189,8 +189,8 @@ mutations:
   - id: later-lock-row-flag
     rule: period-2
     file: crates/kernel/src/browse.rs
-    search: ".filter(|l| !l.later && env.may_hold(&l.when))"
-    replace: ".filter(|l| env.may_hold(&l.when))"
+    search: ".filter(|l| !l.later && l.binds(command) && env.may_hold(&l.when))"
+    replace: ".filter(|l| l.binds(command) && env.may_hold(&l.when))"
     run: cargo test -p server --all-features --test periods a_later_lock_leaves_the_row_editable
     fails_with: "a later lock keeps the row editable"
     needs: [db]

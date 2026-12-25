@@ -73,6 +73,23 @@ commands:
       - { require: "related.occurrence.status == 'done'", refused: session_feedback.session_not_done }
     set:
       completed_at: now
+  # Staff correct a complete feedback (a wrong rating, a message that should not stand) and say why; it stays complete
+  # and its history shows who, when and the reason. Never the pupil, whose complete feedback is closed, nor their
+  # guardian, whatever other role they hold (policy `guardian-never-corrects-feedback`). A correction empties no answer
+  # the full form asks (a rule below).
+  correct:
+    label: command.session_feedback.correct
+    from: [complete]
+    to: complete
+    by: [user]
+    fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other, message_to_provider]
+    inputs:
+      - { name: reason, type: text, required: true, options: [mistake, unsuitable, other], label: input.session_feedback.correct.reason }
+      - { name: detail, type: text, max: 500, required_when: "inputs.reason == 'other'", label: input.session_feedback.correct.detail }
+    guards:
+      - { require: "actor != record.beneficiary_id && subject != record.beneficiary_id", refused: session_feedback.staff_corrects }
+      # Nor the tutor it is about, who may also be staff of the site.
+      - { require: "actor != record.provider_id && subject != record.provider_id", refused: session_feedback.own_session }
 relations:
   occurrence: { entity: occurrence, on: occurrence_id, read: kernel }
 rules:
@@ -103,9 +120,14 @@ rules:
   - require: "record.form != 'short' || record.message_to_provider == null || size(record.message_to_provider) <= 500"
     refused: session_feedback.message_too_long
     on_set: [message_to_provider]
-# Complete: frozen whole, for every writer (409 `field.locked`; no Cedar rule needed).
+  # A correction of a complete feedback leaves the full form's answers filled, as `complete` asks them: what helped
+  # most may be the closed answer or the list's.
+  - require: "record.status != 'complete' || record.form == 'short' || (record.rating_overall != null && record.rating_manner != null && record.rating_clarity != null && record.rating_exercises != null && (record.appreciation != null || (record.most_useful_ids != null && size(record.most_useful_ids) > 0)))"
+    refused: session_feedback.answer_needed
+    on_set: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, most_useful_ids]
+# Complete: frozen whole (409 `field.locked`; no Cedar rule needed), but for the correction staff make.
 locks:
-  - { when: "record.status == 'complete'" }
+  - { when: "record.status == 'complete'", except: [correct] }
 create:
   fields: [occurrence_id, site_id, provider_id, beneficiary_id, rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other, message_to_provider]
   # G30: a feedback started from its session sends the session only; the kernel copies its site, provider and

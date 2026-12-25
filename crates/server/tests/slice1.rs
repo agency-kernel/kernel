@@ -624,7 +624,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 70] = [
+    const UNPROBED: [(&str, &str); 71] = [
         (
             "/v1/onboarding/{id}/steps/{step}",
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_takes_no_step (another site's coordinator, another tenant)",
@@ -884,6 +884,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/session_feedback/{id}/complete",
             "no session feedback in this world: covered by session_feedback.rs complete_feedback_is_frozen",
+        ),
+        (
+            "/v1/commands/session_feedback/{id}/correct",
+            "no session feedback in this world: covered by session_feedback.rs staff_correct_a_complete_feedback_and_nobody_else",
         ),
         (
             "/v1/reports/{id}/sections",

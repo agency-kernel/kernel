@@ -1,0 +1,130 @@
+format: mutations/1
+# Staff correct a complete feedback with their own command (`correct`); its lock holds for every other writer.
+mutations:
+  - id: feedback-correct-not-the-pupil
+    rule: rpr-18
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "actor != record.beneficiary_id && subject != record.beneficiary_id"
+    replace: "actor != record.id"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "ONLY STAFF IN SCOPE CORRECT .child"
+    needs: [db]
+
+  # The tutor it is about may be staff of the site too.
+  - id: feedback-correct-not-its-tutor
+    rule: rpr-18
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "actor != record.provider_id && subject != record.provider_id"
+    replace: "actor != record.id"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "ITS OWN TUTOR CORRECTED IT"
+    needs: [db]
+
+  # The pupil acting for a coordinator is still the pupil.
+  - id: feedback-correct-pupil-acting-for-staff
+    rule: rpr-18
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "actor != record.beneficiary_id && subject != record.beneficiary_id"
+    replace: "subject != record.beneficiary_id"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "THE PUPIL ACTING FOR A COORDINATOR"
+    needs: [db]
+
+  # Nor do staff correct it acting for the pupil.
+  - id: feedback-correct-acting-for-the-pupil
+    rule: rpr-18
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "actor != record.beneficiary_id && subject != record.beneficiary_id"
+    replace: "actor != record.beneficiary_id"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "STAFF ACTING FOR THE PUPIL"
+    needs: [db]
+
+  # The pupil's guardian may be staff of the site too.
+  - id: feedback-correct-not-their-guardian
+    rule: rpr-18
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.status == \"complete\" && Role::\"parent\".children.contains(resource.beneficiary) };"
+    replace: "when { resource.status == \"gone\" && Role::\"parent\".children.contains(resource.beneficiary) };"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "THE PUPIL'S GUARDIAN"
+    needs: [db]
+
+  # Each staff role that may correct is tested: without its permit the test goes red.
+  - id: feedback-correct-by-manager
+    rule: rpr-18
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action == Action::\"edit\", resource is SessionFeedback)"
+    replace: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is SessionFeedback)"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "A MANAGER CORRECTS"
+    needs: [db]
+
+  - id: feedback-correct-by-coordinator
+    rule: rpr-18
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"edit\", resource is SessionFeedback)"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SessionFeedback)"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "THE FORM STILL ASKS: .*access.forbidden"
+    needs: [db]
+
+  - id: feedback-correct-says-why
+    rule: rpr-18
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "name: reason, type: text, required: true"
+    replace: "name: reason, type: text"
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "WITHOUT A REASON"
+    needs: [db]
+
+  - id: feedback-correct-in-scope
+    rule: rpr-18
+    file: packs/tutoring/access/policies.cedar
+    search: "action == Action::\"edit\", resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && resource.status"
+    replace: "action == Action::\"edit\", resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.status"
+    run: cargo test -p server --all-features --test session_feedback a_reader_who_coordinates_another_site_corrects_nothing
+    fails_with: "ANOTHER SITE'S COORDINATOR"
+    needs: [db]
+
+  - id: lock-except-update
+    rule: rpr-18
+    file: crates/manifest/src/model/blueprint.rs
+    search: "        !command.is_some_and(|c| self.except.iter().any(|x| x == c))"
+    replace: "        !command.is_none_or(|c| self.except.iter().any(|x| x == c))"
+    run: cargo test -p manifest --lib a_lock_lets_through_the_commands_it_names
+    fails_with: "AN EDIT IS HELD"
+
+  - id: lock-except-other-command
+    rule: rpr-18
+    file: crates/manifest/src/model/blueprint.rs
+    search: "self.except.iter().any(|x| x == c)"
+    replace: "(!self.except.is_empty() && !c.is_empty())"
+    run: cargo test -p manifest --lib a_lock_lets_through_the_commands_it_names
+    fails_with: "ANOTHER COMMAND IS HELD"
+
+  - id: lock-except-declared
+    rule: rpr-18
+    file: crates/manifest/src/validate.rs
+    search: ".find(|c| !b.commands.contains_key(*c))"
+    replace: ".find(|c| c.is_empty())"
+    run: cargo test -p manifest --lib a_lock_lets_through_the_commands_it_names
+    fails_with: "no refusal: except names no command"
+
+  - id: feedback-correct-keeps-answers
+    rule: rpr-18
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "record.status != 'complete' || record.form == 'short' || ("
+    replace: "record.status != 'gone' || true || record.form == 'short' || ("
+    run: cargo test -p server --all-features --test session_feedback staff_correct_a_complete_feedback_and_nobody_else
+    fails_with: "THE FORM STILL ASKS"
+    needs: [db]
+
+  - id: feedback-correct-keeps-the-lists-answer
+    rule: rpr-18
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "(record.most_useful_ids != null && size(record.most_useful_ids) > 0)"
+    replace: "true"
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from_the_agencys_lists
+    fails_with: "WHAT HELPED MOST STAYS ANSWERED"
+    needs: [db]

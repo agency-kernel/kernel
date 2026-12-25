@@ -430,6 +430,9 @@ reasons:
   # Session feedback (G13).
   - { code: session_feedback.occurrence_mismatch, status: 422 }
   - { code: session_feedback.session_not_done, status: 409 }
+  - { code: session_feedback.staff_corrects, status: 409 }
+  - { code: session_feedback.own_session, status: 409 }
+  - { code: session_feedback.answer_needed, status: 422 }
   - { code: session_feedback.not_offered, status: 409 }
   - { code: session_feedback.not_on_form, status: 409 }
   - { code: session_feedback.message_too_long, status: 422 }

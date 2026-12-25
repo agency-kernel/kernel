@@ -54,8 +54,8 @@ mutations:
   - id: row-flag-command-checks
     rule: GA5
     file: crates/kernel/src/browse.rs
-    search: "                        .command_ok(s, ctx, t, row, c, state.as_deref(), &offsets, &mut rel)\n                        .await?;"
-    replace: "                        .command_ok(s, ctx, t, row, c, state.as_deref(), &offsets, &mut rel)\n                        .await\n                        .map(|_| true)?;"
+    search: "                            &offsets,\n                            &mut rel,\n                        )\n                        .await?;"
+    replace: "                            &offsets,\n                            &mut rel,\n                        )\n                        .await\n                        .map(|_| true)?;"
     run: cargo test -p server --all-features --test reports row_flags_equal_outcomes_across_the_report_lifecycle
     fails_with: "flag on report_section is true"
     needs: [db]

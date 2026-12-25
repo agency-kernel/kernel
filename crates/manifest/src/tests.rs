@@ -10047,3 +10047,18 @@ fn a_records_own_address_reaches_its_one_person() {
         "an internal address is used: {e}"
     );
 }
+/// A lock lets through only commands of its blueprint (`except`), and holds for every other writer.
+#[test]
+fn a_lock_lets_through_the_commands_it_names() {
+    const FEEDBACK: &str = "packs/tutoring/blueprints/session_feedback.yaml";
+    let lock = &tutoring().blueprint("session_feedback").unwrap().locks[0];
+    assert!(!lock.binds(Some("correct")));
+    assert!(lock.binds(Some("complete")), "ANOTHER COMMAND IS HELD");
+    assert!(lock.binds(None), "AN EDIT IS HELD");
+    refused(
+        FEEDBACK,
+        "except: [correct]",
+        "except: [corect]",
+        "except names no command corect",
+    );
+}
