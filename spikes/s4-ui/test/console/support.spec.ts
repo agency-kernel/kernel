@@ -35,10 +35,11 @@ test('a role the console has no words for reads "Another role", its name under D
   await expect(cell.locator('details.support')).toContainText('billing');
 });
 
-test('support access says what it waits for; activity is connected', async ({ page }) => {
+test('support access and activity are both connected', async ({ page }) => {
   await open(page, FIXTURES, at, 1280);
   await page.getByRole('button', { name: 'Support access' }).click();
-  await expect(page.locator('[data-state="not-connected"]')).toContainText('not built yet');
+  await expect(page.locator('[data-section="support-access"]')).toBeVisible();
+  await expect(page.locator('[data-state="not-connected"]')).toHaveCount(0);
   await expect(team(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Activity' }).click();
   await expect(page.locator('[data-state="not-connected"]')).toHaveCount(0);
