@@ -3603,6 +3603,59 @@ async fn patch_as(w: &W, tok: &str, id: &str, body: J) -> (StatusCode, J) {
     .await
 }
 
+/// G-PCW-18, part 1: the people lists filter on their school's region (the school sheet's `region`, a lookup),
+/// inside the reader's view of people, and the region reads under the reader's view of school sheets: a reader who
+/// may not see the sheets finds nobody by region.
+#[tokio::test]
+async fn people_filter_on_their_school_s_region() {
+    let Some(w) = world().await else { return };
+    // School sheets are kept, and read, by a manager whose membership scope covers the sites (the pack's rule).
+    let keeper = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(keeper), w.net, "manager", &[w.net])
+        .await;
+    let keeper = w.s.auth.issue(w.tenant, ActorId(keeper), 3600).unwrap();
+    for (site, region) in [(w.site_a, "North"), (w.site_b, "South")] {
+        let body = json!({ "org_unit_id": site, "category": "school", "region": region });
+        let (st, j) = w
+            .call("POST", "/v1/records/site_profile", &keeper, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+    }
+    w.person(w.site_a, "Ada", "Region", "learner").await;
+    w.person(w.site_b, "Sol", "Region", "learner").await;
+    let by = |f: J| format!("?sort=display_name&filter={}", urlencode(&f.to_string()));
+    let north = json!({ "field": "site_region", "op": "eq", "value": "North" });
+    assert_eq!(
+        w.names(&keeper, &by(north.clone())).await,
+        (vec!["Ada Region".into()], 1),
+        "SITE REGION: people are not found by their school's region"
+    );
+    let south = json!({ "field": "site_region", "op": "eq", "value": "South" });
+    assert_eq!(
+        w.names(&w.coord_a, &by(south)).await.1,
+        0,
+        "the region narrows inside the coordinator's view"
+    );
+    assert_eq!(w.names(&w.coord_a, &by(north.clone())).await.1, 1);
+    let base = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packs/tutoring/access/policies.cedar"),
+    )
+    .unwrap();
+    let closed = format!(
+        "{base}\n@id(\"test-no-sheets\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteProfile);\n"
+    );
+    w.s.kernel
+        .publish_policies(&w.admin, &closed)
+        .await
+        .expect("the admin publishes");
+    assert_eq!(
+        w.names(&w.coord_a, &by(north)).await.1,
+        0,
+        "SITE REGION: a reader who may not see school sheets finds people by region"
+    );
+}
+
 /// G-PCW-22: a search of several words finds a person by full name in either order (each word matches one search
 /// field), never someone only one word fits, never outside the reader's view; past the filter's terms it is refused.
 #[tokio::test]
