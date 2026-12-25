@@ -1,0 +1,708 @@
+//! A person books their own meeting (k-meeting-booking): the slots open to them, the last place and giving it back.
+//! Real database, real HTTP router, controlled clock.
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::Request;
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+/// An agency with one school, its coordinator and a school year.
+struct Agency {
+    tenant: TenantId,
+    site: Uuid,
+    staff: String,
+}
+
+struct W {
+    db: TestDb,
+    s: Shared,
+    a: Agency,
+    b: Agency,
+}
+
+async fn world() -> Option<W> {
+    let m = manifest::tutoring();
+    let db = TestDb::new().await?;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let s: Shared = Arc::new(AppState {
+        kernel: Arc::new(
+            server::edge::widest_rates(m)
+                .into_iter()
+                .fold(db.kernel_on(clock.clone(), m), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let a = agency(&db, &s).await;
+    let b = agency(&db, &s).await;
+    Some(W { db, s, a, b })
+}
+
+async fn agency(db: &TestDb, s: &Shared) -> Agency {
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site, staff) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(tenant, &[(net, None), (site, Some(net))]).await;
+    for role in ["coordinator", "test_admin"] {
+        db.bootstrap_member(tenant, ActorId(staff), net, role, &[net])
+            .await;
+    }
+    let staff = s.auth.issue(tenant, ActorId(staff), 3600).unwrap();
+    let post = |path, b| send(s, "POST", path, &staff, Some(b));
+    let (st, j) = post("/test/clock", json!({ "set": "2027-01-02T10:00:00Z" })).await;
+    assert_eq!(st, 200, "{j}");
+    let (st, j) = post(
+        "/v1/periods",
+        json!({ "org_unit_id": site, "kind": "school_year", "name": "2026-2027", "starts_on": "2026-09-01",
+            "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [] }),
+    )
+    .await;
+    assert_eq!(st, 201, "{j}");
+    Agency {
+        tenant,
+        site,
+        staff,
+    }
+}
+
+async fn send(s: &Shared, method: &str, path: &str, tok: &str, body: Option<J>) -> (u16, J) {
+    let req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", format!("Bearer {tok}"))
+        .header("content-type", "application/json")
+        .body(body.map_or(Body::empty(), |j| Body::from(j.to_string())))
+        .unwrap();
+    let resp = app(s.clone()).oneshot(req).await.unwrap();
+    let st = resp.status().as_u16();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+}
+
+fn id(j: &J) -> Uuid {
+    Uuid::parse_str(j.as_str().unwrap_or_else(|| panic!("not a uuid: {j}"))).unwrap()
+}
+
+impl W {
+    async fn ok(&self, a: &Agency, method: &str, path: &str, body: Option<J>) -> J {
+        let (st, j) = send(&self.s, method, path, &a.staff, body).await;
+        assert!((200..300).contains(&st), "{method} {path}: {st} {j}");
+        j
+    }
+
+    async fn people(&self, a: &Agency) -> (Uuid, Uuid) {
+        let at = Some(json!({ "site": a.site }));
+        let t = self
+            .ok(a, "POST", "/test/scenarios/provider_ready", at.clone())
+            .await;
+        let f = self
+            .ok(a, "POST", "/test/scenarios/family_with_child", at)
+            .await;
+        (id(&t["tutor"]), id(&f["child"]))
+    }
+
+    async fn set(&self, a: &Agency, key: &str, value: J) {
+        self.db
+            .exec(&format!(
+                "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', '{key}', '{value}')",
+                a.tenant.0,
+                Uuid::now_v7()
+            ))
+            .await;
+    }
+
+    async fn clock(&self, a: &Agency, at: &str) {
+        self.ok(a, "POST", "/test/clock", Some(json!({ "set": at })))
+            .await;
+        self.ok(a, "POST", "/test/timers/run", None).await;
+    }
+
+    fn token(&self, a: &Agency, who: Uuid) -> String {
+        self.s
+            .auth
+            .issue(a.tenant, ActorId(who), 86400 * 60)
+            .unwrap()
+    }
+
+    /// A meeting of the agency at `start` for an hour, `more` on top; no place is taken.
+    async fn meeting(&self, a: &Agency, kind: &str, audience: &str, start: &str, more: J) -> Uuid {
+        let (host, named) = self.people(a).await;
+        let end = start
+            .parse::<kernel_api::DateTime<kernel_api::Utc>>()
+            .unwrap()
+            + std::time::Duration::from_secs(3600);
+        let mut b = json!({ "site_id": a.site, "provider_id": host, "beneficiary_id": named, "title": "Meet us",
+            "starts_at": start, "ends_at": end.to_rfc3339(), "delivery_mode": "in_person",
+            "kind": "meeting", "meeting_type": kind, "audience": audience });
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        id(&self.ok(a, "POST", "/v1/occurrences", Some(b)).await["id"])
+    }
+
+    /// Someone new at the agency's school in `role`, and their token.
+    async fn member(&self, a: &Agency, role: &str) -> (Uuid, String) {
+        let who = Uuid::new_v4();
+        self.db
+            .bootstrap_member(a.tenant, ActorId(who), a.site, role, &[])
+            .await;
+        (who, self.token(a, who))
+    }
+
+    async fn call(
+        &self,
+        tok: &str,
+        for_child: Option<Uuid>,
+        method: &str,
+        path: &str,
+        body: Option<J>,
+    ) -> (u16, J) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(format!("/v1/bookings/{path}"))
+            .header("authorization", format!("Bearer {tok}"))
+            .header("content-type", "application/json");
+        if let Some(c) = for_child {
+            req = req.header("x-acting-for", c.to_string());
+        }
+        let req = req
+            .body(body.map_or(Body::empty(), |j| Body::from(j.to_string())))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn book(&self, tok: &str, meeting: Uuid) -> (u16, J) {
+        self.call(tok, None, "POST", &meeting.to_string(), None)
+            .await
+    }
+
+    /// The slots open to `tok`: (meeting, places left, booked).
+    async fn open(&self, tok: &str, for_child: Option<Uuid>) -> Vec<(Uuid, i64, bool)> {
+        let (st, j) = self.call(tok, for_child, "GET", "open", None).await;
+        assert_eq!(st, 200, "{j}");
+        let row = |s: &J| {
+            (
+                id(&s["id"]),
+                s["places_left"].as_i64().unwrap(),
+                s["booked"] == json!(true),
+            )
+        };
+        j["items"].as_array().unwrap().iter().map(row).collect()
+    }
+
+    async fn places(&self, meeting: Uuid) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT count(*) FROM participations WHERE occurrence_id = '{meeting}' AND status = 'active'"
+            ))
+            .await
+    }
+
+    async fn done(self) {
+        let W { db, s, .. } = self;
+        drop(s);
+        db.drop_db().await;
+    }
+}
+
+fn code(r: &(u16, J)) -> (u16, &str) {
+    (r.0, r.1["code"].as_str().unwrap_or_default())
+}
+
+/// The slots offered are the upcoming, planned meetings for the person's role at their school, with a place left. The
+/// answer says how many places are left and nothing of who took the others.
+#[tokio::test]
+async fn slots_are_offered_to_their_audience_without_names() {
+    let Some(w) = world().await else { return };
+    let at = "2027-01-08T16:00:00Z";
+    let info = w
+        .meeting(
+            &w.a,
+            "information",
+            "tutors",
+            at,
+            json!({ "max_participants": 3 }),
+        )
+        .await;
+    let welcome = w
+        .meeting(
+            &w.a,
+            "welcome",
+            "guardians",
+            "2027-01-09T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    let theirs = w
+        .meeting(&w.b, "information", "tutors", at, json!({}))
+        .await;
+    let tutorial = w
+        .meeting(
+            &w.a,
+            "collective",
+            "tutors",
+            at,
+            json!({ "organisers": [w.people(&w.a).await.0] }),
+        )
+        .await;
+    let past = w
+        .meeting(
+            &w.a,
+            "information",
+            "tutors",
+            "2027-01-03T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    let cancelled = w
+        .meeting(
+            &w.a,
+            "information",
+            "tutors",
+            "2027-01-10T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    w.ok(
+        &w.a,
+        "POST",
+        &format!("/v1/commands/occurrences/{cancelled}/cancel"),
+        Some(why),
+    )
+    .await;
+    w.clock(&w.a, "2027-01-04T10:00:00Z").await;
+    let (first, first_tok) = w.member(&w.a, "tutor").await;
+    let (_, tok) = w.member(&w.a, "tutor").await;
+    let (_, parent) = w.member(&w.a, "parent").await;
+    let (_, pupil) = w.member(&w.a, "learner").await;
+    // A school of the same agency they do not belong to.
+    let far = Uuid::new_v4();
+    w.db.add_org(w.a.tenant, &[(far, None)]).await;
+    let stranger = Uuid::new_v4();
+    w.db.bootstrap_member(w.a.tenant, ActorId(stranger), far, "tutor", &[])
+        .await;
+    let stranger = w.token(&w.a, stranger);
+
+    assert_eq!(w.book(&first_tok, info).await.0, 200);
+    // Past, and not yet settled by the clock.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'planned' WHERE id = '{past}'"
+    ))
+    .await;
+    let offered = w.open(&tok, None).await;
+    assert!(
+        !offered.iter().any(|s| s.0 == past),
+        "a past slot is offered"
+    );
+    assert_eq!(offered, [(info, 2, false)], "a tutor's slots");
+    assert_eq!(w.open(&first_tok, None).await, [(info, 2, true)]);
+    assert_eq!(
+        w.open(&parent, None).await,
+        [(welcome, 1, false)],
+        "one family by default"
+    );
+    assert_eq!(w.open(&pupil, None).await, [], "a pupil books on their own");
+    assert_eq!(
+        w.open(&stranger, None).await,
+        [],
+        "a slot of another school is offered"
+    );
+    let (_, j) = w.call(&tok, None, "GET", "open", None).await;
+    let text = j.to_string();
+    assert!(
+        !text.contains(&first.to_string()),
+        "a booker sees who else is booked: {text}"
+    );
+    // Neither a full meeting nor another school's takes a place on a short list.
+    w.set(&w.a, "booking.slots_max", json!(1)).await;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET site_id = '{far}' WHERE id = '{info}'"
+    ))
+    .await;
+    let later = w
+        .meeting(
+            &w.a,
+            "information",
+            "tutors",
+            "2027-01-12T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        w.open(&tok, None).await,
+        [(later, 20, false)],
+        "another school's meeting hides one's own"
+    );
+    w.db.exec(&format!(
+        "UPDATE occurrences SET site_id = '{}' WHERE id = '{info}'",
+        w.a.site
+    ))
+    .await;
+    assert_eq!(
+        w.open(&tok, None).await.len(),
+        1,
+        "the list is cut at the setting"
+    );
+    // What is not offered is not found, whatever the reason; nothing is written.
+    for (what, tok, meeting) in [
+        ("the wrong role", &parent, info),
+        ("a past slot", &tok, past),
+        ("another agency", &tok, theirs),
+        ("a cancelled meeting", &tok, cancelled),
+        ("no meeting people book", &tok, tutorial),
+        ("another school", &stranger, info),
+        ("a pupil alone", &pupil, welcome),
+        ("an unknown one", &tok, Uuid::now_v7()),
+    ] {
+        assert_eq!(
+            code(&w.book(tok, meeting).await),
+            (404, "record.not_found"),
+            "{what} is booked"
+        );
+    }
+    assert_eq!(w.places(info).await, 1);
+    // Nor does the booker, or anyone who has not booked, read the others through the records.
+    for tok in [&first_tok, &tok] {
+        let path = format!("/v1/records/participation?f.occurrence_id={info}");
+        let (st, j) = send(&w.s, "GET", &path, tok, None).await;
+        assert_eq!(st, 200);
+        let others = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["party_id"] != json!(first))
+            .count();
+        assert_eq!(others, 0, "{j}");
+    }
+    w.done().await;
+}
+
+/// A role that ended offers nothing any more, while the person's other roles stay.
+#[tokio::test]
+async fn an_ended_role_books_nothing() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.clock(a, "2027-01-04T10:00:00Z").await;
+    let (who, tok) = w.member(a, "tutor").await;
+    w.db.bootstrap_member(a.tenant, ActorId(who), a.site, "parent", &[])
+        .await;
+    let of = async |audience: &str| {
+        let start = "2027-01-08T16:00:00Z";
+        w.meeting(a, "information", audience, start, json!({}))
+            .await
+    };
+    let (tutors, guardians) = (of("tutors").await, of("guardians").await);
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = '2027-01-05T00:00:00Z' WHERE actor_id = '{who}' AND role = 'tutor'"
+    ))
+    .await;
+    let offered = async || {
+        let all = w.open(&tok, None).await;
+        all.iter().map(|x| x.0).collect::<Vec<_>>()
+    };
+    assert!(
+        offered().await.contains(&tutors),
+        "a role is over before its end"
+    );
+    w.clock(a, "2027-01-05T10:00:00Z").await;
+    assert_eq!(
+        offered().await,
+        [guardians],
+        "a role that ended still books"
+    );
+    assert_eq!(w.book(&tok, tutors).await.0, 404);
+    assert_eq!(w.book(&tok, guardians).await.0, 200);
+    w.done().await;
+}
+
+/// Two people racing for the last place: one booking. Booking again changes nothing, giving a place back frees it, and
+/// so does the cancellation of the meeting.
+#[tokio::test]
+async fn the_last_place_is_booked_once() {
+    let Some(w) = world().await else { return };
+    let mut bookers = vec![];
+    for _ in 0..6 {
+        bookers.push(w.member(&w.a, "parent").await.1);
+    }
+    let last = w
+        .meeting(
+            &w.a,
+            "welcome",
+            "guardians",
+            "2027-01-08T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    // One after the other: the only place of another evening is gone.
+    let other = w
+        .meeting(
+            &w.a,
+            "welcome",
+            "guardians",
+            "2027-01-07T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    assert_eq!(w.book(&bookers[0], other).await.0, 200);
+    let full = w.book(&bookers[1], other).await;
+    assert_eq!(
+        code(&full),
+        (409, "booking.full"),
+        "a full meeting is booked"
+    );
+    let path = format!("{other}/cancel");
+    let (st, j) = w.call(&bookers[0], None, "POST", &path, None).await;
+    assert_eq!(st, 200, "{j}");
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    let path = format!("/v1/commands/occurrences/{other}/cancel");
+    w.ok(&w.a, "POST", &path, Some(why)).await;
+    let all = futures_join(&w, &bookers, last).await;
+    let won: Vec<usize> = (0..6).filter(|i| all[*i].0 == 200).collect();
+    assert_eq!(
+        (won.len(), w.places(last).await),
+        (1, 1),
+        "the last place is booked twice: {all:?}"
+    );
+    for (i, r) in all.iter().enumerate() {
+        assert!(
+            won.contains(&i) || code(r) == (409, "booking.full"),
+            "{r:?}"
+        );
+    }
+    let (winner, loser) = (&bookers[won[0]], &bookers[(won[0] + 1) % 6]);
+    let (st, j) = w.book(winner, last).await;
+    assert_eq!(
+        (st, w.places(last).await),
+        (200, 1),
+        "booking again changes nothing: {j}"
+    );
+    assert_eq!(w.open(loser, None).await, [], "a full meeting is offered");
+    // One of a kind at a time.
+    let next = w
+        .meeting(
+            &w.a,
+            "welcome",
+            "guardians",
+            "2027-01-09T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        code(&w.book(winner, next).await),
+        (409, "booking.already_booked"),
+        "one booker holds two meetings"
+    );
+    // A preview books nothing; giving back frees the place, twice changes nothing.
+    let (st, j) = w
+        .call(loser, None, "POST", &format!("{next}?dry_run=true"), None)
+        .await;
+    assert_eq!(
+        (st, &j["dry_run"], w.places(next).await),
+        (200, &json!(true), 0),
+        "a preview books: {j}"
+    );
+    for _ in 0..2 {
+        let (st, j) = w
+            .call(winner, None, "POST", &format!("{last}/cancel"), None)
+            .await;
+        assert_eq!((st, w.places(last).await), (200, 0), "{j}");
+    }
+    assert_eq!(
+        w.book(loser, last).await.0,
+        200,
+        "a place given back is taken"
+    );
+    // Cancelled by staff: its booker is free for another.
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    w.ok(
+        &w.a,
+        "POST",
+        &format!("/v1/commands/occurrences/{last}/cancel"),
+        Some(why),
+    )
+    .await;
+    assert_eq!(
+        w.book(loser, next).await.0,
+        200,
+        "a cancelled meeting holds its booker"
+    );
+    // How many a meeting takes that says nothing is each agency's setting.
+    for (a, max) in [(&w.a, 1), (&w.b, 2)] {
+        w.set(a, "booking.default_places", json!(max)).await;
+        let m = w
+            .meeting(
+                a,
+                "information",
+                "tutors",
+                "2027-01-11T16:00:00Z",
+                json!({}),
+            )
+            .await;
+        for i in 1..=3 {
+            let (_, tok) = w.member(a, "tutor").await;
+            assert_eq!(
+                w.book(&tok, m).await.0 == 200,
+                i <= max,
+                "{max} places, booking {i}"
+            );
+        }
+    }
+    w.done().await;
+}
+
+async fn futures_join(w: &W, toks: &[String], m: Uuid) -> Vec<(u16, J)> {
+    let (a, b, c, d, e, f) = tokio::join!(
+        w.book(&toks[0], m),
+        w.book(&toks[1], m),
+        w.book(&toks[2], m),
+        w.book(&toks[3], m),
+        w.book(&toks[4], m),
+        w.book(&toks[5], m)
+    );
+    vec![a, b, c, d, e, f]
+}
+
+/// A guardian books for their own child, by acting for them, and the family takes one place; nobody books for a child
+/// who is not theirs.
+#[tokio::test]
+async fn a_guardian_books_for_their_child() {
+    let Some(w) = world().await else { return };
+    let (guardian, tok) = w.member(&w.a, "parent").await;
+    let (child, _) = w.member(&w.a, "learner").await;
+    let (_, other) = w.member(&w.a, "parent").await;
+    w.db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{child}\"]' WHERE tenant_id = '{}' AND actor_id = '{guardian}'",
+        w.a.tenant.0
+    ))
+    .await;
+    let m = w
+        .meeting(
+            &w.a,
+            "welcome",
+            "guardians",
+            "2027-01-08T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    let path = m.to_string();
+    let r = w.call(&other, Some(child), "POST", &path, None).await;
+    assert_eq!(
+        (r.0, w.places(m).await),
+        (403, 0),
+        "a stranger books for a child: {}",
+        r.1
+    );
+    let (st, j) = w.call(&tok, Some(child), "POST", &path, None).await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(w.open(&tok, Some(child)).await, [(m, 0, true)]);
+    let (st, j) = w.book(&tok, m).await;
+    assert_eq!(
+        (st, w.places(m).await),
+        (200, 2),
+        "a family takes two places: {j}"
+    );
+    let by = w.db.scalar(&format!(
+        "SELECT count(*) FROM participations WHERE occurrence_id = '{m}' AND booked_by = '{guardian}'"
+    )).await;
+    assert_eq!(by, 2, "who booked is kept");
+    // A colleague acting for an adult books that person's own place, not theirs.
+    let (adult, _) = w.member(&w.a, "parent").await;
+    let (helper, helping) = w.member(&w.a, "parent").await;
+    w.db.exec(&format!(
+        "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id)
+         VALUES ('{}', gen_random_uuid(), '{helper}', '{adult}', '{}')",
+        w.a.tenant.0, w.a.site
+    ))
+    .await;
+    let next = w
+        .meeting(
+            &w.a,
+            "welcome",
+            "guardians",
+            "2027-01-09T16:00:00Z",
+            json!({}),
+        )
+        .await;
+    let r = w
+        .call(&helping, Some(adult), "POST", &next.to_string(), None)
+        .await;
+    assert_eq!(r.0, 200, "{}", r.1);
+    let own = w.db.scalar(&format!(
+        "SELECT count(*) FROM participations WHERE occurrence_id = '{next}' AND booked_by = '{adult}'"
+    ))
+    .await;
+    assert_eq!(own, 1, "whoever acts for an adult takes their place");
+    let (st, j) = w
+        .call(&tok, Some(child), "POST", &format!("{m}/cancel"), None)
+        .await;
+    assert_eq!((st, w.places(m).await), (200, 1), "{j}");
+    w.done().await;
+}
+
+/// Someone staff took off a meeting is not offered it any more and cannot book it; someone who gave their place back
+/// books it again, and that never undoes a later removal.
+#[tokio::test]
+async fn someone_taken_off_does_not_book_their_way_back() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.clock(a, "2027-01-04T10:00:00Z").await;
+    let at = "2027-01-08T16:00:00Z";
+    let meeting = w
+        .meeting(a, "information", "guardians", at, json!({}))
+        .await;
+    let cancel = format!("{meeting}/cancel");
+    let roster = async |path: &str, body: J| {
+        let path = format!("/v1/occurrences/{meeting}/{path}");
+        w.ok(a, "POST", &path, Some(body)).await;
+    };
+    let (who, tok) = w.member(a, "parent").await;
+    assert_eq!(w.book(&tok, meeting).await.0, 200);
+    roster("participants/remove", json!({ "party_id": who })).await;
+    assert_eq!(
+        w.open(&tok, None).await,
+        [],
+        "a meeting staff took them off is offered again"
+    );
+    assert_eq!(
+        code(&w.book(&tok, meeting).await),
+        (404, "record.not_found")
+    );
+    assert_eq!(w.places(meeting).await, 0);
+    // Staff put them back: the place is theirs, to give back and to book again.
+    let add = json!({ "party_id": who, "role": "beneficiary" });
+    roster("participants", add).await;
+    assert_eq!(w.open(&tok, None).await, [(meeting, 19, true)]);
+    assert_eq!(w.call(&tok, None, "POST", &cancel, None).await.0, 200);
+    assert_eq!(w.places(meeting).await, 0);
+    assert_eq!(w.book(&tok, meeting).await.0, 200, "a place given back");
+    assert_eq!(w.places(meeting).await, 1);
+    // Having given it back once changes nothing for a later removal.
+    roster("participants/remove", json!({ "party_id": who })).await;
+    assert_eq!(
+        w.open(&tok, None).await,
+        [],
+        "a place given back once undoes a later removal"
+    );
+    w.done().await;
+}

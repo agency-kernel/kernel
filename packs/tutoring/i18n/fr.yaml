@@ -1090,9 +1090,12 @@ help.text.tutor: "Un souci avec une séance ou un élève ? Contactez l'équipe 
 
 # ---- who is on a session ----
 field.participation.removed_at: "Retiré le"
+field.participation.booked_by: "Réservé par"
+field.participation.given_back: "Place rendue par la personne"
 state.participation.active: "Participe"
 state.participation.removed: "Retiré"
 command.participation.take_off: "Retirer de la séance"
 command.participation.put_back: "Remettre dans la séance"
 command.report_section.reopen_for_roster: "Rouvrir : les participants ont changé"
 principal.session_roster: "Participants des séances"
+principal.booking: "Réservation de réunion"

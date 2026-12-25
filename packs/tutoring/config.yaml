@@ -9,6 +9,10 @@ values:
   series.group_kinds: [joint]
   # A field event and a collective meeting have organisers (G51).
   occurrence.organiser_required_for: [field_event, collective]
+  # Who books a meeting themselves: tutors theirs, a guardian theirs or their child's. A welcome meeting is for one family.
+  booking.types: [information, welcome]
+  booking.audience_roles: ["tutors:tutor", "guardians:parent", "guardians:learner*"]
+  booking.single_types: [welcome]
   admin.roles: [coordinator]
   # Who may hand out which role (lowest first): a coordinator grants up to coordinator, a manager any of these.
   access.role_order: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]

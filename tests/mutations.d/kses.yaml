@@ -910,8 +910,8 @@ mutations:
   - id: roster-commands-by-module
     rule: rost-1
     file: packs/tutoring/blueprints/participation.yaml
-    search: "    to: removed\n    by: [user]\n    module_only: true\n"
-    replace: "    to: removed\n    by: [user]\n"
+    search: "    to: removed\n    by: [user, flow]\n    module_only: true\n"
+    replace: "    to: removed\n    by: [user, flow]\n"
     run: cargo test -p server --all-features --test session_roster staff_change_a_roster_until_the_session_is_cancelled
     fails_with: "remove runs outside its module"
     needs: [db]
@@ -1069,3 +1069,133 @@ mutations:
     replace: "if let Some(n) = t.ignore_states.iter().find(unknown).filter(|_| false) {"
     run: cargo test -p manifest --all-features a_through_attribute_is_checked
     fails_with: "an unknown state loads"
+
+  # k-meeting-booking (booking.rs): people book their own meeting.
+
+  - id: booking-places-held
+    rule: book-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "vec![held, place]"
+    replace: "vec![place]"
+    run: cargo test -p server --all-features --test booking the_last_place_is_booked_once
+    fails_with: "the last place is booked twice"
+    needs: [db]
+
+  - id: booking-full
+    rule: book-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "slot.places_left == 0 && !slot.shares"
+    replace: "slot.places_left < 0 && !slot.shares"
+    run: cargo test -p server --all-features --test booking the_last_place_is_booked_once
+    fails_with: "a full meeting is booked"
+    needs: [db]
+
+  - id: booking-one-of-a-kind
+    rule: book-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "return Err(PortError::refused(\"booking.already_booked\"));"
+    replace: "{}"
+    run: cargo test -p server --all-features --test booking the_last_place_is_booked_once
+    fails_with: "one booker holds two meetings"
+    needs: [db]
+
+  - id: booking-preview
+    rule: book-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "        self.run\n            .writes(&self.records, &self.reader, vec![held, place])"
+    replace: "        Run::Commit\n            .writes(&self.records, &self.reader, vec![held, place])"
+    run: cargo test -p server --all-features --test booking the_last_place_is_booked_once
+    fails_with: "a preview books"
+    needs: [db]
+
+  - id: booking-not-past
+    rule: book-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "                .filter(\"starts_at\", Op::Gt, Value::Time(now))\n"
+    replace: "                .filter(\"starts_at\", Op::Gt, Value::Time(now - std::time::Duration::from_secs(2_592_000)))\n"
+    run: cargo test -p server --all-features --test booking slots_are_offered_to_their_audience_without_names
+    fails_with: "a past slot is offered"
+    needs: [db]
+
+  - id: booking-audience
+    rule: book-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if a.is_some_and(|a| a != who)"
+    replace: "if a.is_some_and(|a| a == \"none\" && a != who)"
+    run: cargo test -p server --all-features --test booking slots_are_offered_to_their_audience_without_names
+    fails_with: "a tutor's slots"
+    needs: [db]
+
+  - id: booking-near
+    rule: book-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: ".filter(|_| near)"
+    replace: ".filter(|_| near || !near)"
+    run: cargo test -p server --all-features --test booking slots_are_offered_to_their_audience_without_names
+    fails_with: "a slot of another school is offered"
+    needs: [db]
+
+  - id: booking-pupil-not-alone
+    rule: book-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "Some(r) if roles.contains(r) && ctx.actor != ctx.subject =>"
+    replace: "Some(r) if roles.contains(r) =>"
+    run: cargo test -p server --all-features --test booking slots_are_offered_to_their_audience_without_names
+    fails_with: "a pupil books on their own"
+    needs: [db]
+
+  - id: booking-acting-checked
+    rule: book-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "            .list(ctx, MEMBERSHIPS, ListQuery::default().limit(1))"
+    replace: "            .list(&self.reader, MEMBERSHIPS, ListQuery::default().limit(1))"
+    run: cargo test -p server --all-features --test booking a_guardian_books_for_their_child
+    fails_with: "a stranger books for a child"
+    needs: [db]
+
+  # A role that ended books nothing.
+  - id: booking-ended-role
+    rule: book-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "is_none_or(|end| end > now)"
+    replace: "is_none_or(|end| end > now || end <= now)"
+    run: cargo test -p server --all-features --test booking an_ended_role_books_nothing
+    fails_with: "a role that ended still books"
+    needs: [db]
+
+  # Whoever staff took off a meeting does not book their way back onto it; whoever gave their place back may.
+  - id: booking-taken-off-stays-off
+    rule: book-4
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if mine.as_ref().map_or(Ok(false), taken_off)? {"
+    replace: "if mine.as_ref().map_or(Ok(false), taken_off)? && max < 0 {"
+    run: cargo test -p server --all-features --test booking someone_taken_off_does_not_book_their_way_back
+    fails_with: "a meeting staff took them off is offered again"
+    needs: [db]
+
+  - id: booking-given-back-is-reset
+    rule: book-4
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "given_back: \"false\""
+    replace: "given_back: \"true\""
+    run: cargo test -p server --all-features --test booking someone_taken_off_does_not_book_their_way_back
+    fails_with: "a place given back once undoes a later removal"
+    needs: [db]
+
+  - id: booking-family-shares
+    rule: book-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "acting = Some(ctx.actor.0);"
+    replace: "acting = Some(ctx.subject.0);"
+    run: cargo test -p server --all-features --test booking a_guardian_books_for_their_child
+    fails_with: "a family takes two places"
+    needs: [db]
+
+  - id: booking-adult-holds-own
+    rule: book-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "return Some(ctx.subject.0),"
+    replace: "return Some(ctx.actor.0),"
+    run: cargo test -p server --all-features --test booking a_guardian_books_for_their_child
+    fails_with: "whoever acts for an adult takes their place"
+    needs: [db]

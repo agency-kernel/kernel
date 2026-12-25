@@ -624,7 +624,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 67] = [
+    const UNPROBED: [(&str, &str); 68] = [
         (
             "/v1/onboarding/{id}",
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_reads_like_an_unknown_one (another site's coordinator, another agency)",
@@ -640,6 +640,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/report_sections/{id}/reopen_for_roster",
             "run by the roster's own principal only, never by a person: covered by reports.rs (a validated or signed report closes the roster)",
+        ),
+        (
+            "/v1/bookings/open",
+            "no meeting in this world, and one is offered to people it does not name: covered by booking.rs (another audience, another school, another agency)",
         ),
         (
             "/v1/commands/event_summaries/{id}/fill_in",

@@ -1,12 +1,13 @@
 // ---- begin: changing who is on a session (k-session-roster-edit) ----
 // Someone taken off a session stays on record for the staff who read its roster, its provider and the presence webhook
-// (which must not add them again). Nobody and nothing else reads the row: not the person or their family, not the
+// (which must not add them again), and booking, which puts them back on it. Nobody and nothing else reads the row: not the person or their family, not the
 // timers and flows that derive a session's state or open its report.
 @id("removed-participations-hidden")
 forbid (principal, action in [Action::"view", Action::"view_internal"], resource is Participation)
 when { resource.status == "removed" }
 unless {
   principal in Role::"coordinator" || principal in Role::"manager" || principal in Role::"system_webhook" ||
+  principal in Role::"system_booking" ||
   (resource has provider && resource.provider == principal)
 };
 
