@@ -18,6 +18,9 @@ pub enum ContactKind {
 pub struct UniqueContactsDecl {
     /// The contact fields, each a free text field, and how its values compare.
     pub fields: BTreeMap<String, ContactKind>,
+    /// Each contact field's timestamp: when a code sent to that contact proved it. The kernel alone writes it, and
+    /// clears it when the contact changes.
+    pub proven: BTreeMap<String, String>,
     /// The `text_list` key naming the fields that are unique now; its `allowed` values are exactly `fields`.
     pub setting: String,
     /// Who may hold the same contact: a guardian and their children.
@@ -49,6 +52,24 @@ impl UniqueContactsDecl {
             b.field(name)
                 .filter(|f| f.ty == FieldType::Text && f.rules.options.is_empty())
                 .ok_or_else(|| format!("{name} is not a free text field"))?;
+        }
+        if !self.proven.keys().eq(self.fields.keys()) {
+            return Err("proven gives each of fields its timestamp, and nothing else".into());
+        }
+        // Without a list a create or an update sets every field.
+        let open = |l: Option<&Vec<String>>, f: &String| l.is_none_or(|l| l.contains(f));
+        for f in self.proven.values() {
+            let stamp = b
+                .field(f)
+                .is_some_and(|x| x.ty == FieldType::Timestamp && x.nullable && x.default.is_none());
+            let set = open(b.create.as_ref().and_then(|c| c.fields.as_ref()), f)
+                || open(b.update.as_ref().and_then(|u| u.fields.as_ref()), f)
+                || (b.commands.values()).any(|c| c.fields.contains(f) || c.set.contains_key(f));
+            if !stamp || set {
+                return Err(format!(
+                    "proven {f}: a nullable timestamp no create, update or command sets"
+                ));
+            }
         }
         let key = m
             .key(&self.setting)

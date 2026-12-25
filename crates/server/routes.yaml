@@ -423,6 +423,9 @@ generic_api:
   - { method: GET, path: "/v1/records/{entity}/{id}", action: view, entity: "{entity}" }
   - { method: PATCH, path: "/v1/records/{entity}/{id}", action: edit, entity: "{entity}", preview: true }
   - { method: POST, path: "/v1/records/{entity}/{id}/{command}", command: "{command}", entity: "{entity}", preview: true }
+  # A person proves a contact of their own record with a code (k-contact-unique, crates/server/src/contact_codes.rs).
+  - { method: POST, path: "/v1/records/{entity}/{id}/contact-code", action: self_update, entity: "{entity}" }
+  - { method: POST, path: "/v1/records/{entity}/{id}/contact-code/check", action: self_update, entity: "{entity}" }
   # History of one record (its trail: action, actor, state change, inputs): the caller must see the record.
   - { method: GET, path: "/v1/history/{entity}/{id}", action: view, entity: "{entity}" }
   # A file field's bytes (ADR 031): upload and delete are an edit of the record, download a view of it.

@@ -37,6 +37,15 @@ pub(crate) fn as_caller(
     Ok(())
 }
 
+/// Whether the caller is the person the row `cur` is about (`self_update`'s `by`), acting as themself.
+pub(crate) fn is_own_person(t: &Table, ctx: &RequestCtx, cur: &Record) -> bool {
+    let by = (t.self_update.as_ref())
+        .and_then(|(by, _)| t.access.as_ref()?.attrs.get(by))
+        .map(|a| a.column);
+    let person = by.is_some_and(|by| cur.get(by) == Some(&Value::Uuid(ctx.actor.0)));
+    person && ctx.cause == Cause::User && ctx.subject == ctx.actor
+}
+
 /// `access.own_only`: a new value for one of these fields comes from the row's own person, acting as themself, whatever
 /// the caller may edit.
 pub(crate) fn own_only(
@@ -49,11 +58,7 @@ pub(crate) fn own_only(
     let Some(f) = (t.own_only.iter()).find(|f| fields.get(**f).is_some_and(|v| v != was(f))) else {
         return Ok(());
     };
-    let by = (t.self_update.as_ref())
-        .and_then(|(by, _)| t.access.as_ref()?.attrs.get(by))
-        .map(|a| a.column);
-    let person = by.is_some_and(|by| was(by) == &Value::Uuid(ctx.actor.0));
-    if person && ctx.cause == Cause::User && ctx.subject == ctx.actor {
+    if cur.is_some_and(|c| is_own_person(t, ctx, c)) {
         return Ok(());
     }
     Err(KernelError::Refused(

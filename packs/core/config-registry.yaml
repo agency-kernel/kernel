@@ -818,6 +818,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.code_ttl_seconds
+  - key: identity.code_digits
+    owner: kernel
+    type: int
+    default: 6
+    min: 6
+    max: 8
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.code_digits
   - key: identity.code_attempts_max
     owner: kernel
     type: int

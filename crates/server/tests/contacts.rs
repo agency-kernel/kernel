@@ -428,3 +428,261 @@ async fn two_at_once_do_not_both_pass() {
         assert_eq!(made, 1, "CONTACT RACE: round {round}");
     }
 }
+
+impl W {
+    /// A tutor of the first site (or of `site`) with a sign-in of their own: the record and the token.
+    async fn tutor(&self, site: usize, more: J) -> (String, String) {
+        let me = Uuid::new_v4();
+        self._db
+            .bootstrap_member(self.tenant, ActorId(me), self.sites[site], "tutor", &[])
+            .await;
+        let mut more = more;
+        more["actor_id"] = json!(me);
+        let (st, j) = self.make(&self.manager, site, "tutor", more).await;
+        let tok = self.s.auth.issue(self.tenant, ActorId(me), 3600).unwrap();
+        (kept(st, &j, "a tutor with a sign-in"), tok)
+    }
+    async fn send(&self, id: &str, tok: &str, field: &str) -> (StatusCode, J) {
+        let path = format!("/v1/records/individual/{id}/contact-code");
+        self.call("POST", &path, tok, Some(json!({ "field": field })))
+            .await
+    }
+    async fn check(&self, id: &str, tok: &str, field: &str, code: &str) -> (StatusCode, J) {
+        let path = format!("/v1/records/individual/{id}/contact-code/check");
+        let body = json!({ "field": field, "code": code });
+        self.call("POST", &path, tok, Some(body)).await
+    }
+    /// Asks for a code and reads it where it was sent.
+    async fn code(&self, id: &str, tok: &str, field: &str, to: &str) -> String {
+        let before = self.s.channels.captured(self.tenant).len();
+        let (st, j) = self.send(id, tok, field).await;
+        assert_eq!((st, j), (StatusCode::OK, json!({})), "CODE SENT: to {to}");
+        let sent = self.s.channels.captured(self.tenant);
+        assert_eq!(sent.len(), before + 1, "one message");
+        let m = sent.last().unwrap();
+        assert_eq!(m.address.as_deref(), Some(to));
+        m.params["code"].as_str().unwrap().to_string()
+    }
+    async fn proven(&self, id: &str, field: &str) -> bool {
+        let path = format!("/v1/records/individual/{id}");
+        let (st, j) = self.call("GET", &path, &self.manager, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let at = j.get(format!("{field}_proven_at"));
+        !at.expect("the record says it").is_null()
+    }
+}
+
+/// Another code than this one.
+fn wrong(code: &str) -> String {
+    let last = if code.ends_with('0') { "1" } else { "0" };
+    format!("{}{last}", &code[..code.len() - 1])
+}
+
+fn no_code(st: StatusCode, j: &J, what: &str) {
+    assert!(
+        st.is_client_error() && j["code"] == "identity.code_invalid",
+        "CODE REFUSED: {what}: {st} {j}"
+    );
+}
+
+/// A contact counts once a code sent to it comes back, for the record's own person only, and until it changes.
+#[tokio::test]
+async fn a_contact_counts_once_its_person_proves_it() {
+    let Some(w) = world().await else { return };
+    let both = json!({ "email": MAIL, "phone": PHONE });
+    let (id, tok) = w.tutor(0, both).await;
+    assert!(!w.proven(&id, "email").await, "not at first");
+    let code = w.code(&id, &tok, "email", MAIL).await;
+    assert_eq!(code.len(), 6);
+    let (st, j) = w.check(&id, &tok, "email", &wrong(&code)).await;
+    no_code(st, &j, "a wrong one");
+    let (st, j) = w.check(&id, &tok, "phone", &code).await;
+    no_code(st, &j, "for the other contact");
+    assert!(!w.proven(&id, "email").await, "WRONG CODE: proved");
+    let (st, j) = w.check(&id, &tok, "email", &code).await;
+    assert_eq!((st, j), (StatusCode::OK, json!({})));
+    assert!(w.proven(&id, "email").await, "the right one proves it");
+    assert!(!w.proven(&id, "phone").await, "and that one only");
+    let (st, j) = w.check(&id, &tok, "email", &code).await;
+    no_code(st, &j, "used twice");
+    // A number written with 00 is reached at its +, and an edit of something else keeps the proof.
+    let (st, j) = w
+        .patch("individual", &id, json!({ "phone": "0033600000001" }))
+        .await;
+    kept(st, &j, "the same number");
+    let code = w.code(&id, &tok, "phone", "+33600000001").await;
+    let (st, _) = w.check(&id, &tok, "phone", &code).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(w.proven(&id, "email").await && w.proven(&id, "phone").await);
+    // A change ends it, whoever makes it, and a code sent before is for the contact of before.
+    let code = w.code(&id, &tok, "email", MAIL).await;
+    let new = json!({ "email": "new@example.test" });
+    let (st, j) = w.patch("individual", &id, new).await;
+    kept(st, &j, "a new address");
+    assert!(!w.proven(&id, "email").await, "CHANGED: still proved");
+    assert!(w.proven(&id, "phone").await, "the phone did not change");
+    let (st, j) = w.check(&id, &tok, "email", &code).await;
+    no_code(st, &j, "CHANGED: a code of the old address");
+    // Nobody types a proof.
+    let now = json!({ "email_proven_at": "2026-12-24T10:00:00Z" });
+    let (st, j) = w.patch("individual", &id, now).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "TYPED: {j}");
+}
+
+/// A proof is the account's: a record taken from it, or given to another, has its contacts to prove again.
+#[tokio::test]
+async fn a_record_given_to_another_account_keeps_no_proof() {
+    let Some(w) = world().await else { return };
+    let other = Uuid::new_v4();
+    w._db
+        .bootstrap_member(w.tenant, ActorId(other), w.sites[0], "tutor", &[])
+        .await;
+    for (to, who, mail) in [
+        (J::Null, "nobody", "one@example.test"),
+        (json!(other), "someone else", "two@example.test"),
+    ] {
+        let (id, tok) = w.tutor(0, json!({ "email": mail })).await;
+        let code = w.code(&id, &tok, "email", mail).await;
+        let (st, j) = w.check(&id, &tok, "email", &code).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert!(w.proven(&id, "email").await, "proved by its person");
+        let (st, j) = w.patch("individual", &id, json!({ "actor_id": to })).await;
+        kept(st, &j, "a new account");
+        assert!(
+            !w.proven(&id, "email").await,
+            "NEW ACCOUNT: still proved, now {who}"
+        );
+    }
+}
+
+/// Nobody proves a contact for someone else: not staff who may edit it, not a stranger, not another agency.
+#[tokio::test]
+async fn only_the_person_proves_their_contact() {
+    let Some(w) = world().await else { return };
+    let (id, tok) = w.tutor(0, json!({ "email": MAIL })).await;
+    let (_, stranger) = w.tutor(1, json!({})).await;
+    let code = w.code(&id, &tok, "email", MAIL).await;
+    let sent = w.s.channels.captured(w.tenant).len();
+    for (who, tok, want) in [
+        ("their manager", &w.manager, StatusCode::FORBIDDEN),
+        ("their coordinator", &w.coordinator, StatusCode::FORBIDDEN),
+        ("a tutor elsewhere", &stranger, StatusCode::NOT_FOUND),
+        ("another agency", &w.other_manager, StatusCode::NOT_FOUND),
+    ] {
+        let (st, j) = w.send(&id, tok, "email").await;
+        assert_eq!(st, want, "SOMEONE ELSE: {who} asks: {j}");
+        let (st, j) = w.check(&id, tok, "email", &code).await;
+        assert_eq!(st, want, "SOMEONE ELSE: {who} answers: {j}");
+    }
+    assert_eq!(w.s.channels.captured(w.tenant).len(), sent, "nothing sent");
+    assert!(!w.proven(&id, "email").await);
+    for field in ["last_name", "nosuch"] {
+        let (st, j) = w.send(&id, &tok, field).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {j}");
+    }
+    let (st, j) = w.send(&id, &tok, "phone").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("identity.code_address_invalid")
+        ),
+        "no phone to reach"
+    );
+}
+
+/// Two hold one contact and do not see each other: the first to prove it has it, and the other gets the answer of a
+/// wrong code, so nothing says that someone holds it. Where the agency does not keep it to one person, both prove it.
+#[tokio::test]
+async fn a_contact_proved_by_someone_hidden_is_not_proved_again() {
+    let Some(w) = world().await else { return };
+    w.set("person.unique_contacts", json!([])).await;
+    let (far, far_tok) = w.tutor(1, json!({ "email": MAIL })).await;
+    let (id, tok) = w.tutor(0, json!({ "email": MAIL })).await;
+    w.set("person.unique_contacts", json!(["email", "phone"]))
+        .await;
+    let mine = w.code(&id, &tok, "email", MAIL).await;
+    let theirs = w.code(&far, &far_tok, "email", MAIL).await;
+    if mine != theirs {
+        let (st, j) = w.check(&id, &tok, "email", &theirs).await;
+        no_code(st, &j, "a code of another record");
+    }
+    let (st, j) = w.check(&far, &far_tok, "email", &theirs).await;
+    assert_eq!(st, StatusCode::OK, "held unproved elsewhere: {j}");
+    let bad = w.check(&id, &tok, "email", &wrong(&mine)).await;
+    let good = w.check(&id, &tok, "email", &mine).await;
+    assert_eq!(good, bad, "HIDDEN PROOF: told apart from a wrong code");
+    no_code(good.0, &good.1, "HIDDEN PROOF");
+    assert!(!w.proven(&id, "email").await, "HIDDEN PROOF: proved twice");
+    assert!(w.proven(&far, "email").await);
+    w.set("person.unique_contacts", json!([])).await;
+    let mine = w.code(&id, &tok, "email", MAIL).await;
+    let (st, j) = w.check(&id, &tok, "email", &mine).await;
+    assert_eq!(st, StatusCode::OK, "not kept to one person: {j}");
+}
+
+/// A parent and their child both prove the address they share.
+#[tokio::test]
+async fn a_family_proves_a_shared_contact() {
+    let Some(w) = world().await else { return };
+    let [parent, child] = [(); 2].map(|()| Uuid::new_v4());
+    w._db
+        .add_guardian(w.tenant, ActorId(parent), w.sites[0], &[child])
+        .await;
+    for kinds in ["pupil", "family"] {
+        let key = format!("people.create_{kinds}_roles");
+        w.set(&key, json!(["manager", "coordinator"])).await;
+    }
+    for (kind, role, actor) in [
+        ("learner", "learner", child),
+        ("guardian", "parent", parent),
+    ] {
+        let (st, j) = w.linked(kind, role, actor, json!({ "email": MAIL })).await;
+        let id = kept(st, &j, role);
+        let tok = w.s.auth.issue(w.tenant, ActorId(actor), 3600).unwrap();
+        let code = w.code(&id, &tok, "email", MAIL).await;
+        let (st, j) = w.check(&id, &tok, "email", &code).await;
+        assert_eq!(st, StatusCode::OK, "FAMILY PROOF: {role}: {j}");
+    }
+}
+
+/// One record asks for a few codes an hour, whatever addresses it holds in turn.
+#[tokio::test]
+async fn a_record_does_not_write_to_many_addresses() {
+    let Some(w) = world().await else { return };
+    w.set("identity.code_sends_per_hour", json!(2)).await;
+    w.set("identity.code_digits", json!(8)).await;
+    let (id, tok) = w.tutor(0, json!({ "phone": "+33600000030" })).await;
+    let code = w.code(&id, &tok, "phone", "+33600000030").await;
+    assert_eq!(code.len(), 8, "as long as the agency says");
+    for (phone, ok) in [("+33600000031", true), ("+33600000032", false)] {
+        let (st, j) = w.patch("individual", &id, json!({ "phone": phone })).await;
+        kept(st, &j, "a new number");
+        let (st, j) = w.send(&id, &tok, "phone").await;
+        assert_eq!(st == StatusCode::OK, ok, "MANY ADDRESSES: {phone}: {j}");
+        if !ok {
+            assert_eq!(j["code"], "identity.code_limit");
+        }
+    }
+}
+
+/// Two prove one contact at the same moment: one of them has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_proofs_at_once_do_not_both_pass() {
+    let Some(w) = world().await else { return };
+    for round in 0..4 {
+        let mail = format!("both{round}@example.test");
+        w.set("person.unique_contacts", json!([])).await;
+        let (one, one_tok) = w.tutor(1, json!({ "email": mail })).await;
+        let (two, two_tok) = w.tutor(0, json!({ "email": mail })).await;
+        w.set("person.unique_contacts", json!(["email"])).await;
+        let a = w.code(&one, &one_tok, "email", &mail).await;
+        let b = w.code(&two, &two_tok, "email", &mail).await;
+        let (x, y) = tokio::join!(
+            w.check(&one, &one_tok, "email", &a),
+            w.check(&two, &two_tok, "email", &b)
+        );
+        let ok = [x.0, y.0].iter().filter(|s| **s == StatusCode::OK).count();
+        assert_eq!(ok, 1, "PROOF RACE: round {round}: {x:?} {y:?}");
+    }
+}

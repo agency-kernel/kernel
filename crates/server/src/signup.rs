@@ -9,7 +9,7 @@
 //!   requester consents to, the address of its text (`terms_url`, `null` while unpublished: no request is taken then,
 //!   `identity.signup_terms_unpublished`), and the id of their own open request (`open_request`, `null` when none). It closes like a request
 //!   (`identity.not_member`) and says nothing else about the agency.
-//! - `POST /v1/sign-up/code` `{"channel": "email" | "sms", "address": "..."}`: sends a 6-digit code to that address
+//! - `POST /v1/sign-up/code` `{"channel": "email" | "sms", "address": "..."}`: sends a code to that address
 //!   for the signed-in subject (kernel `identity::codes`; the dispatcher's adapters, capture outside production);
 //!   answers `{}`. `POST /v1/sign-up/code/check` `{"channel", "address", "code"}` answers `{"proof"}`: a one-use proof
 //!   of the address for that sign-in. Both are admitted like the sign-up (client address, subject).
