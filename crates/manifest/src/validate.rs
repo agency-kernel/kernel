@@ -147,6 +147,12 @@ fn person_view(
     sv: Option<&SelfView>,
 ) -> Result<(), ManifestError> {
     let Some(sv) = sv else { return Ok(()) };
+    if !sv.module_fields.is_empty() {
+        return Err(err(
+            f,
+            format!("{name}: module_fields is for self_update only"),
+        ));
+    }
     let person = a
         .attrs
         .get(&sv.by)
@@ -1227,6 +1233,8 @@ fn blueprint(
                     format!("self_update: {x} is not a field a plain update sets"),
                 ));
             }
+        }
+        for x in su.fields.iter().chain(&su.module_fields) {
             if a.attrs.values().any(|at| &at.field == x) {
                 return Err(err(
                     f,
@@ -1659,6 +1667,7 @@ fn blueprint(
         }
         command_rules(m, b, name, c, &label)?;
     }
+    module_fields(f, b)?;
     for lk in &b.locks {
         let what = format!("lock `{}`", lk.when);
         for fd in &lk.fields {
@@ -4192,6 +4201,53 @@ fn file_decl(m: &Manifest, f: &str, fd: &crate::Field) -> Result<(), ManifestErr
 
 /// The size limit of one file (ADR 031): its declared max bounds a field's `file.max_mb`.
 const FILES_MAX_BYTES: kernel_api::ConfigKey = kernel_api::ConfigKey("files.max_bytes");
+
+/// `self_update.module_fields` (ADR 032): a field the person sets themself through a module-only command alone. Checked
+/// after the commands, which it reads.
+fn module_fields(f: &str, b: &Blueprint) -> Result<(), ManifestError> {
+    let Some(su) = b.access.as_ref().and_then(|a| a.self_update.as_ref()) else {
+        return Ok(());
+    };
+    let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
+    // A module's own field (ADR 032): only a module-only command writes it, so no generic create, update or
+    // edge list names it (an open list would; a plain self-edit field is in the edge list), nor an ordinary command.
+    let closed_without = |l: Option<&Vec<String>>, x: &String| l.is_some_and(|l| !l.contains(x));
+    for x in &su.module_fields {
+        let field =
+            b.field(x).is_some_and(|fd| !fd.kernel_owned()) && Some(x.as_str()) != lifecycle;
+        let by_module = b
+            .commands
+            .values()
+            .any(|c| c.module_only && c.fields.contains(x));
+        if !field || !by_module {
+            return Err(err(
+                f,
+                format!("self_update: module field {x} is not a field a module-only command sets"),
+            ));
+        }
+        let create = b.create.as_ref().and_then(|c| c.fields.as_ref());
+        let update = b.update.as_ref().and_then(|u| u.fields.as_ref());
+        let edge = b.update.as_ref().and_then(|u| u.edge_list());
+        let off = closed_without(create, x) && closed_without(update, x) && closed_without(edge, x);
+        if !off {
+            return Err(err(
+                f,
+                format!("self_update: module field {x} is also set through the edge"),
+            ));
+        }
+        // Nor does an ordinary command: the generic command route would set it past the module's checks.
+        if b.commands
+            .values()
+            .any(|c| !c.module_only && c.fields.contains(x))
+        {
+            return Err(err(
+                f,
+                format!("self_update: module field {x} is also set by an ordinary command"),
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// `access.person_status` (k-access-end): a person attribute (type User), a text field of the blueprint, and closed
 /// values that field's options list (a value it can never hold would close nobody).

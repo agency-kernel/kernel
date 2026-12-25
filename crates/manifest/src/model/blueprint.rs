@@ -727,6 +727,13 @@ pub struct SelfView {
     /// An access attribute of type `User` naming the record's person.
     pub by: String,
     pub fields: Vec<String>,
+    /// `self_update` only: fields the record's own person changes themself through a module-only command alone (an
+    /// onboarding acceptance, ADR 032), never through the generic edge. A module-only command that sets only these
+    /// and `fields` runs under the self edit's grant; a plain update and any other command do not. They are in a
+    /// module-only command's fields and in no create, update, edge or `fields` list; the same limits as `fields`
+    /// otherwise (checked at load). The row flags and forms offer `fields` only.
+    #[serde(default)]
+    pub module_fields: Vec<String>,
 }
 
 /// A record's video call (ADR 027): the participant roles whose holders may share their screen in its room; every

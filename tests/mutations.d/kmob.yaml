@@ -627,8 +627,8 @@ mutations:
   - id: kmob-zone-self-edit
     rule: kmob-15
     file: packs/tutoring/blueprints/individual.yaml
-    search: "  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone] }"
-    replace: "  self_update: { by: actor, fields: [first_name, last_name, phone] }"
+    search: "  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [rules_accepted_on] }"
+    replace: "  self_update: { by: actor, fields: [first_name, last_name, phone], module_fields: [rules_accepted_on] }"
     run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
     fails_with: "a person sets their own time zone"
     needs: [db]
