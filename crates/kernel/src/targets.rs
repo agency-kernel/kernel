@@ -37,8 +37,8 @@ impl Kernel {
             KernelError::Invalid(Reason::new("config.ambiguous_target").with("key", key))
         })?;
         let v = pack
-            .or_else(|| cfg.platform.get(key))
             .cloned()
+            .or_else(|| cfg.platform.get(key).cloned())
             .unwrap_or_else(|| d.default.clone());
         // A `ceiling` key: pack and targeted values can lower the platform value, never raise it (C47).
         Ok(d.capped(v, &self.ceiling_of(key)?))

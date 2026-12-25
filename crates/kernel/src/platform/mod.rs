@@ -8,10 +8,12 @@
 mod access;
 pub mod audit;
 pub mod create;
+pub mod support;
 pub mod tenants;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tx;
+pub mod values;
 
 use std::collections::BTreeMap;
 
@@ -52,6 +54,8 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
     v.extend(audit::static_sql());
     v.extend(tenants::static_sql());
     v.extend(create::static_sql());
+    v.extend(values::static_sql());
+    v.extend(support::static_sql());
     v
 }
 

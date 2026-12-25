@@ -23,7 +23,7 @@ use crate::{Problem, Shared, ctx};
 type Res = Result<Json<J>, Problem>;
 
 /// The tenant's largest page (config); the kernel's declared list limits (H11) bound it again.
-const PAGE_SIZE_MAX: ConfigKey = ConfigKey("api.page_size_max");
+pub(crate) const PAGE_SIZE_MAX: ConfigKey = ConfigKey("api.page_size_max");
 /// The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), given in every
 /// entity's meta: each reader of an entity's records reads its times, so needs no Settings view for these two.
 const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
@@ -163,7 +163,7 @@ fn audience_of(p: &BTreeMap<String, String>) -> Result<Option<Option<String>>, P
     }
 }
 
-fn browse_of(
+pub(crate) fn browse_of(
     s: &Shared,
     b: &Blueprint,
     p: &BTreeMap<String, String>,

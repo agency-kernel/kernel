@@ -78,6 +78,19 @@ pub enum Residual {
     Conditional(Cond),
 }
 
+impl Residual {
+    /// The rows both allow.
+    pub(crate) fn and(self, other: Residual) -> Residual {
+        match (self, other) {
+            (Residual::Never, _) | (_, Residual::Never) => Residual::Never,
+            (Residual::Always, r) | (r, Residual::Always) => r,
+            (Residual::Conditional(a), Residual::Conditional(b)) => {
+                Residual::Conditional(Cond::And(Box::new(a), Box::new(b)))
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Term {
     Bool(bool),
@@ -475,4 +488,31 @@ pub(crate) fn policy(
         Term::Cond(c) => Term::Cond(Cond::Applies(Box::new(c))),
         other => other,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row that meets one of two conditions is not read: both stay in the answer.
+    #[test]
+    fn both_residuals_must_allow_a_row() {
+        let c = |n: i64| Cond::Cmp {
+            op: CmpOp::Eq,
+            l: Operand::Long(n),
+            r: Operand::Long(0),
+        };
+        let one = |n| Residual::Conditional(c(n));
+        assert_eq!(
+            one(1).and(one(2)),
+            Residual::Conditional(Cond::And(Box::new(c(1)), Box::new(c(2)))),
+            "ONE CONDITION was enough"
+        );
+        for r in [Residual::Always, Residual::Never, one(1)] {
+            assert_eq!(Residual::Always.and(r.clone()), r);
+            assert_eq!(r.clone().and(Residual::Always), r);
+            assert_eq!(Residual::Never.and(r.clone()), Residual::Never);
+            assert_eq!(r.and(Residual::Never), Residual::Never);
+        }
+    }
 }

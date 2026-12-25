@@ -287,7 +287,7 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
     ))
     .await;
     // Exactly these table privileges (effective: direct, through PUBLIC or a role it belongs to): S/I/U/D on a
-    // tenant table, SELECT on tenants, kernel_migrations and platform_operators, SELECT/INSERT on accounts and audit_log, nothing
+    // tenant table, SELECT on tenants, kernel_migrations and platform_operators, SELECT/INSERT on accounts, audit_log, platform_values and support_grants, nothing
     // elsewhere (a partition is reached only through its parent, under the parent's policy). TRUNCATE
     // ignores RLS; REFERENCES and TRIGGER are not the app's business.
     out.extend(
@@ -300,7 +300,7 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
                  'SELECT', 'TRIGGER', 'TRUNCATE', 'UPDATE']) p
                  WHERE has_table_privilege('kernel_app', c.oid, p)), '-') AS have,
                CASE WHEN n.nspname = 'public' AND c.relname IN ('tenants', 'kernel_migrations', 'platform_operators') THEN 'SELECT'
-                    WHEN n.nspname = 'public' AND c.relname IN ('accounts', 'audit_log') THEN 'INSERT,SELECT'
+                    WHEN n.nspname = 'public' AND c.relname IN ('accounts', 'audit_log', 'platform_values', 'support_grants') THEN 'INSERT,SELECT'
                     WHEN c.relkind IN ('r', 'p') AND NOT c.relispartition AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
                       AND a.attname = 'tenant_id' AND NOT a.attisdropped) THEN 'DELETE,INSERT,SELECT,UPDATE'
                     ELSE '-' END AS want) x
@@ -327,7 +327,10 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
                AND NOT (n.nspname = 'public' AND c.relname = 'tenants' AND a.attname = 'suspended_at'
                  AND x.privilege_type = 'UPDATE' AND x.grantee = 'kernel_app'::regrole)
                AND NOT (n.nspname = 'public' AND c.relname = 'tenants' AND a.attname IN ('id', 'name', 'environment')
-                 AND x.privilege_type = 'INSERT' AND x.grantee = 'kernel_app'::regrole)"
+                 AND x.privilege_type = 'INSERT' AND x.grantee = 'kernel_app'::regrole)
+               AND NOT (n.nspname = 'public' AND c.relname = 'support_grants' AND a.attname IN ('approved_by',
+                 'approved_email', 'starts_at', 'ends_at', 'ended_at', 'ended_by', 'ended_by_operator')
+                 AND x.privilege_type = 'UPDATE' AND x.grantee = 'kernel_app'::regrole)"
         ))
         .await,
     );

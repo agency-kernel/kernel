@@ -105,7 +105,7 @@ impl Kernel {
         self.limits = Limits::from_config(&m.registry, &m.pack_config);
         self.config = Some(ConfigSource {
             registry: m.registry.clone(),
-            platform: BTreeMap::new(),
+            platform: Default::default(),
             pack: m.pack_config.clone(),
             targeted: m.targeted_config.clone(),
             targets: m.targets.clone(),
@@ -170,21 +170,18 @@ impl Kernel {
         key: &str,
         value: serde_json::Value,
     ) -> Result<Self, KernelError> {
-        let ok = {
-            let (_, d) = self.decl(key)?;
-            d.scopes.contains(&Scope::Platform) && d.accepts(&value)
-        };
-        if !ok {
+        let d = self.decl(key)?.1.clone();
+        if !d.scopes.contains(&Scope::Platform) || !d.accepts(&value) {
             return Err(KernelError::Config(format!(
                 "platform value of {key}: not allowed or wrong type"
             )));
         }
-        if self.decl(key)?.1.ty == manifest::KeyType::FlowSet {
+        if d.ty == manifest::KeyType::FlowSet {
             self.check_flow_set(key, &value)
                 .map_err(|e| KernelError::Config(format!("platform value of {key}: {e}")))?;
         }
         if let Some(c) = self.config.as_mut() {
-            c.platform.insert(key.to_string(), value);
+            c.platform.insert(&d, value);
         }
         Ok(self)
     }
@@ -222,6 +219,8 @@ impl Kernel {
 
     /// Every tenant the control plane lists (for per-tenant background work such as dispatching).
     pub async fn tenant_ids(&self) -> Result<Vec<TenantId>, KernelError> {
+        // Each round of background work starts from the platform's newest values: a flow paused there stops now.
+        self.refresh_platform_values(Duration::ZERO).await?;
         self.router.refresh().await?;
         self.router.tenants()
     }

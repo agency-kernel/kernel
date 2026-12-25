@@ -35,3 +35,32 @@ when { principal.role == OperatorRole::"platform_admin" };
 @id("tenants-create")
 permit (principal, action == Action::"create", resource is Tenants)
 when { principal.role == OperatorRole::"platform_admin" };
+
+@id("values-view")
+permit (principal, action == Action::"view", resource is Values)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support" ||
+  principal.role == OperatorRole::"read_only"
+};
+
+// A platform value holds for every tenant: the platform admins' decision alone.
+@id("values-edit")
+permit (principal, action == Action::"edit", resource is Values)
+when { principal.role == OperatorRole::"platform_admin" };
+
+@id("grants-view")
+permit (principal, action == Action::"view", resource is Grants)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support" ||
+  principal.role == OperatorRole::"read_only"
+};
+
+// Whoever may ask may decide for a colleague; that nobody decides for themself is the kernel's and the database's rule.
+@id("grants-use")
+permit (principal, action in [Action::"request", Action::"countersign", Action::"end", Action::"read"], resource is Grants)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support"
+};

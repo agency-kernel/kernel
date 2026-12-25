@@ -144,6 +144,33 @@ pub(super) fn operator_row(
     }
 }
 
+/// The row of an operator's change to the platform itself, in the platform transaction that makes it.
+pub(super) async fn append_platform(
+    tx: &PlatformTx,
+    by: &Operator,
+    action: &str,
+    object: &str,
+    from: Option<serde_json::Value>,
+    to: Option<serde_json::Value>,
+    why: &Why,
+) -> Result<(), KernelError> {
+    let none: Option<Uuid> = None;
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 10] = [
+        &none,
+        &Uuid::now_v7(),
+        &by.id(),
+        &by.email(),
+        &action,
+        &object,
+        &from,
+        &to,
+        &why.text,
+        &why.generated,
+    ];
+    tx.query(APPEND_OPERATOR, &args).await?;
+    Ok(())
+}
+
 /// One row of the log.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AuditEntry {

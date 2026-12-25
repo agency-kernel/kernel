@@ -14,6 +14,7 @@ use crate::TenantTx;
 use crate::access::Residual;
 use crate::catalog::{ShownCol, SqlType, Table};
 use crate::filter::{self, Filter, Term, TermOp};
+use crate::session::Session;
 use crate::{Kernel, KernelError, db, query, text_of};
 
 /// A list request from a generic edge. Field names are checked against the blueprint's `list` contract.
@@ -125,11 +126,13 @@ impl Kernel {
     }
 
     pub async fn browse(&self, ctx: &RequestCtx, entity: &str, b: Browse) -> PortResult<Page> {
-        Ok(self.k_browse(ctx, entity, b).await?)
+        Ok(self.browse_on(None, ctx, entity, b).await?)
     }
 
-    async fn k_browse(
+    /// The list, in a session already open (a support read) or in the caller's own.
+    pub(crate) async fn browse_on(
         &self,
+        on: Option<Session>,
         ctx: &RequestCtx,
         entity: &str,
         b: Browse,
@@ -209,7 +212,10 @@ impl Kernel {
         let plan = filter::check_all(t, &parts, &self.limits.filter)?;
         let part: Vec<Filter> = b.measure.iter().filter_map(|m| m.part.clone()).collect();
         let part_plan = filter::check_all(t, &part, &self.limits.filter)?;
-        let s = self.open(ctx, false).await?;
+        let s = match on {
+            Some(s) => s,
+            None => self.open(ctx, false).await?,
+        };
         let r = async {
             // The reader's audience (G108): their own roles, read in this session, and the mode asked.
             let plan = match (&b.audience, &l.audience) {

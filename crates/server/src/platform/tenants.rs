@@ -25,7 +25,7 @@ pub(super) async fn list(State(s): State<Shared>, Extension(o): By) -> Result<Js
     Ok(Json(json!({ "items": items })))
 }
 
-fn no(code: &str, field: &str) -> Problem {
+pub(super) fn no(code: &str, field: &str) -> Problem {
     Problem(PortError::Invalid(Reason::new(code).with("field", field)))
 }
 

@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0071_user_prefs.sql
+-- Newest migration when written: 0073_platform_values.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -98,6 +98,51 @@ END $$;
 -- A platform admin adds a tenant (ADR 029 item 2): a name and an environment only. Where a tenant lives stays the
 -- database owner's, so a new one is always in the shared tables.
 GRANT INSERT (id, name, environment) ON tenants TO kernel_app;
+
+-- Platform values (ADR 029 item 5): each row is one version of all the values operators set, the newest one holds.
+-- Append-only, so the history stays; the reason and the change by key are in the audit log.
+CREATE TABLE IF NOT EXISTS platform_values (
+  version bigint PRIMARY KEY CHECK (version > 0),
+  config jsonb NOT NULL CHECK (jsonb_typeof(config) = 'object'),
+  set_at timestamptz NOT NULL DEFAULT now(),
+  set_by uuid NOT NULL
+);
+REVOKE ALL ON platform_values FROM kernel_app;
+GRANT SELECT, INSERT ON platform_values TO kernel_app;
+
+-- Support grants (ADR 029 item 3): an operator's time-boxed, read-only look into one tenant, a row of that tenant. The
+-- database holds what no code may loosen: who asked never countersigns, a grant that needs a second operator does not start
+-- without one, and it never runs longer than it was asked for.
+CREATE TABLE IF NOT EXISTS support_grants (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  reason text NOT NULL CHECK (btrim(reason) <> ''),
+  minutes integer NOT NULL CHECK (minutes BETWEEN 1 AND 480),
+  needs_second boolean NOT NULL,
+  requested_by uuid NOT NULL,
+  requested_email text NOT NULL,
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  lapses_at timestamptz NOT NULL,
+  approved_by uuid,
+  approved_email text,
+  starts_at timestamptz,
+  ends_at timestamptz,
+  ended_at timestamptz,
+  ended_by uuid,
+  ended_by_operator boolean,
+  CONSTRAINT support_grants_second CHECK (approved_by IS NULL OR approved_by <> requested_by),
+  CONSTRAINT support_grants_approved CHECK (starts_at IS NULL OR NOT needs_second OR approved_by IS NOT NULL),
+  CONSTRAINT support_grants_window CHECK ((starts_at IS NULL) = (ends_at IS NULL)
+    AND (ends_at IS NULL OR ends_at <= starts_at + make_interval(mins => minutes))),
+  CONSTRAINT support_grants_ended CHECK ((ended_at IS NULL) = (ended_by IS NULL)
+    AND (ended_at IS NULL) = (ended_by_operator IS NULL))
+);
+CREATE INDEX IF NOT EXISTS support_grants_newest ON support_grants (tenant_id, requested_at DESC, id DESC);
+SELECT kernel_protect('support_grants');
+REVOKE ALL ON support_grants FROM kernel_app;
+GRANT SELECT, INSERT ON support_grants TO kernel_app;
+GRANT UPDATE (approved_by, approved_email, starts_at, ends_at, ended_at, ended_by, ended_by_operator)
+  ON support_grants TO kernel_app;
 
 CREATE TABLE IF NOT EXISTS org_closure (
   tenant_id uuid NOT NULL,

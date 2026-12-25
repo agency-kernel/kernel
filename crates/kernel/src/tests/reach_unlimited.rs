@@ -46,7 +46,10 @@ fn the_packs_unit_unlimited_roles_are_derived_from_its_policies() {
         .collect();
     assert_eq!(
         got,
-        BTreeSet::from(["manager".to_string(), "remote_coordinator".to_string()])
+        // The support role reads every site under a grant; it is in no rank, so nobody hands it out.
+        ["manager", "remote_coordinator", "support_reader"]
+            .map(String::from)
+            .into()
     );
 }
 

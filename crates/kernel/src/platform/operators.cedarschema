@@ -10,10 +10,19 @@ entity Operators;
 entity Audit;
 // The platform's tenants: their metadata, never their records.
 entity Tenants;
+// The platform's values of the declared config keys, kill switches included.
+entity Values;
+// Support grants: time-boxed, read-only looks into one tenant.
+entity Grants;
 
 action "view" appliesTo {
   principal: [Operator],
-  resource: [Operators, Audit, Tenants],
+  resource: [Operators, Audit, Tenants, Values, Grants],
+};
+// Changes a platform value, for every tenant.
+action "edit" appliesTo {
+  principal: [Operator],
+  resource: [Values],
 };
 // Adds a tenant, with an invitation for its first administrator.
 action "create" appliesTo {
@@ -24,4 +33,21 @@ action "create" appliesTo {
 action "set_status" appliesTo {
   principal: [Operator],
   resource: [Tenants],
+};
+// Asks for a grant, countersigns another operator's, ends one, reads a tenant's records under one's own.
+action "request" appliesTo {
+  principal: [Operator],
+  resource: [Grants],
+};
+action "countersign" appliesTo {
+  principal: [Operator],
+  resource: [Grants],
+};
+action "end" appliesTo {
+  principal: [Operator],
+  resource: [Grants],
+};
+action "read" appliesTo {
+  principal: [Operator],
+  resource: [Grants],
 };

@@ -6,7 +6,9 @@
 //! request) and applies the platform's edge limits, before the handler. A handler takes the [`Operator`] the guard
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
 mod audit;
+mod support;
 mod tenants;
+mod values;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,7 +18,7 @@ use axum::http::header;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use kernel::platform::Operator;
 use kernel_api::{ActorId, PortError, Reason, TenantId, Uuid};
@@ -57,20 +59,44 @@ impl SignIn {
     }
 }
 
-/// The platform routes, each behind [`guard`], and the tenant admin's `/v1/audit`.
+/// The platform routes, each behind [`guard`], and the tenant admin's `/v1/audit` and `/v1/support-grants`.
 pub fn routes(state: Shared) -> Router<Shared> {
     Router::new()
         .route("/v1/platform/me", get(me))
         .route("/v1/platform/operators", get(operators))
         .route("/v1/platform/audit", get(audit::of_platform))
         .route(
+            "/v1/platform/values",
+            get(values::list).patch(values::change),
+        )
+        .route(
             "/v1/platform/tenants",
             get(tenants::list).post(tenants::create),
         )
         .route("/v1/platform/tenants/{id}/status", put(tenants::set_status))
+        .route("/v1/platform/support", get(support::list))
+        .route("/v1/platform/tenants/{id}/support", post(support::request))
+        .route(
+            "/v1/platform/tenants/{id}/support/{grant}/countersign",
+            post(support::countersign),
+        )
+        .route(
+            "/v1/platform/tenants/{id}/support/{grant}/end",
+            post(support::end),
+        )
+        .route(
+            "/v1/platform/tenants/{id}/support/{grant}/records/{entity}",
+            get(support::records),
+        )
+        .route(
+            "/v1/platform/tenants/{id}/support/{grant}/records/{entity}/{record}",
+            get(support::record),
+        )
         .route_layer(axum::middleware::from_fn_with_state(state, guard))
         // The tenant's own side of the log: a tenant route, outside the guard.
         .route("/v1/audit", get(audit::of_tenant))
+        .route("/v1/support-grants", get(support::of_tenant))
+        .route("/v1/support-grants/{id}/end", post(support::end_of_tenant))
 }
 
 async fn guard(State(s): State<Shared>, req: Request, next: Next) -> Response {
