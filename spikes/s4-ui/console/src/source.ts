@@ -21,6 +21,8 @@ export const RESOURCES = {
   modules: { path: '/v1/config/modules', live: false, fixture: 'config-modules' },
   messages: { path: '/v1/config/messages', live: false, fixture: 'config-messages' },
   versions: { path: '/v1/settings/versions', live: true, fixture: 'config-versions', adapt: versionsFrom },
+  connections: { path: '/v1/settings/connections', live: true, fixture: 'settings-connections' },
+  secrets: { path: '/v1/settings/secrets', live: true, fixture: 'settings-secrets' },
 } as const;
 export type Resource = keyof typeof RESOURCES;
 const adapt = (name: Resource, j: unknown) => {

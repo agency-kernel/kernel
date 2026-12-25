@@ -43,7 +43,7 @@ export const PAGES: readonly Page[] = [
   { id: 'modules', console: 'agency', section: 'work', label: 'page.tenant.modules', resource: 'modules' },
   { id: 'messages', console: 'agency', section: 'messages', label: 'menu.agency.messages', resource: 'messages' },
   { id: 'access', console: 'agency', section: 'people', label: 'menu.agency.people', endpoint: 'GET /v1/config/access' },
-  { id: 'connections', console: 'agency', section: 'connections', label: 'menu.agency.connections' },
+  { id: 'connections', console: 'agency', section: 'connections', label: 'menu.agency.connections', resource: 'connections' },
   // reached from the changes waiting to go live, not from the menu
   { id: 'publish', console: 'agency', section: 'publish', label: 'page.tenant.publish', resource: 'versions' },
 ];

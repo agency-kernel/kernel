@@ -15,6 +15,7 @@ import { Activity } from './pages/activity';
 import { TenantsPage, type Added, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
 import { LimitsPage, type PlatformValues } from './pages/limits';
+import { ConnectionsPage, type Connections, type Secrets } from './pages/connections';
 import { useDraft } from './draft';
 import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
@@ -145,6 +146,7 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'modules') return <Modules tenant={tenant} draft={draft} />;
   if (page === 'messages') return <Messages tenant={tenant} draft={draft} />;
   if (page === 'versions') return <Publish tenant={tenant} draft={draft} />;
+  if (page === 'connections') return <AgencyConnections tenant={tenant} />;
   if (page === 'operators') return <Support list={list} />;
   if (page === 'values') return <Limits />;
   return <NotConnected t={t} endpoint={endpoint} />;
@@ -207,6 +209,15 @@ function Support({ list }: { list: Loaded<TenantList> }) {
   // the platform team's own list: no agency, so no X-Tenant
   const v = useResource<OperatorList>('operators', token, '', locale);
   return <SupportPage team={v} t={t} locale={locale} token={token} agencies={list} />;
+}
+
+function AgencyConnections({ tenant }: { tenant: string }) {
+  const { t, locale } = useLang();
+  const [again, setAgain] = useState(0);
+  const changed = useCallback(() => setAgain((n) => n + 1), []);
+  const v = useResource<Connections>('connections', token, tenant, locale, true, again);
+  const keys = useResource<Secrets>('secrets', token, tenant, locale, true, again);
+  return <ConnectionsPage key={tenant} v={v} keys={keys} t={t} locale={locale} token={token} tenant={tenant} changed={changed} />;
 }
 
 function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {

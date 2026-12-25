@@ -85,6 +85,11 @@ test('fixture settings-explain: each setting it holds is one the server has, wit
   expect(diff).toEqual([]);
 });
 
+test('fixtures settings-connections and settings-secrets have the shape of the served lists', async ({ request }) => {
+  for (const [f, path] of [['settings-connections', '/v1/settings/connections'], ['settings-secrets', '/v1/settings/secrets']])
+    expect(differ(shape(fixture(f)), shape(await answer(request, path))), f).toEqual([]);
+});
+
 test('fixture config-versions has the shape of /v1/settings/versions', async ({ request }) => {
   // the fixture is the served answer; both go through the same adapter (versionsFrom) when a page reads them
   expect(differ(shape(fixture('config-versions')), shape(await answer(request, '/v1/settings/versions')))).toEqual([]);

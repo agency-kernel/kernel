@@ -22,6 +22,8 @@ export async function call(method: string, path: string, token: string | undefin
   if (tenant) headers['x-tenant'] = tenant;
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  // a removal answers nothing (`DELETE /v1/settings/secrets/{name}`)
+  if (res.status === 204) return null;
   const j = await res.json().catch(() => null);
   if (res.ok && (j === null || typeof j !== 'object')) throw Object.assign(new Error('not JSON'), { status: 404 });
   if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status, code: j?.code as string | undefined, params: j?.params as Record<string, unknown> | undefined });
