@@ -11,6 +11,7 @@ import { OverviewPage } from './pages/overview';
 import { ModulesPage, type ModulesConfig } from './pages/modules';
 import { ThemePage } from './pages/theme';
 import type { ThemeConfig } from './theme-model';
+import { Activity } from './pages/activity';
 import { TenantsPage, type Added, type TenantList, type TenantRow } from './pages/tenants';
 import { SupportPage, type OperatorList } from './pages/support';
 import { useDraft } from './draft';
@@ -204,7 +205,11 @@ function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof u
   const modules = useResource<ModulesConfig>('modules', token, tenant, locale);
   const messages = useResource<MessagesConfig>('messages', token, tenant, locale);
   const sources = useMemo(() => ({ settings, theme, modules, messages }), [settings, theme, modules, messages]);
-  return <PublishPage v={v} sources={sources} t={t} tenant={tenant} locale={locale} edit={draft} />;
+  return (
+    <PublishPage v={v} sources={sources} t={t} tenant={tenant} locale={locale} edit={draft}>
+      <Activity t={t} locale={locale} token={token} agency={tenant} />
+    </PublishPage>
+  );
 }
 
 const savedLanguage = () => {

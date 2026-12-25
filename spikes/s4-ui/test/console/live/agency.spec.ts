@@ -58,6 +58,17 @@ test('the admin: the review page lists what was published, newest first, with th
   await expect(history.nth(1)).toContainText('reason: Weeks start on Sunday');
 });
 
+test("the admin: below it, the agency's own log from GET /v1/audit says who changed what", async ({ page }) => {
+  const log = apiLog(page);
+  await as(page, 'admin', '#/agency/{agency}/publish');
+  await loaded(page);
+  const box = page.locator('[data-section="agency-activity"]');
+  // the seed's direct change (PATCH /v1/settings) is in the log, newest first
+  await expect(box.locator('tr[data-audit]').first()).toContainText('Changed a setting');
+  await expect(box.locator('tr[data-audit]').first().locator('details.support').first()).toContainText('tenant.week_starts_on');
+  expect(log).toEqual(expect.arrayContaining(['GET /v1/audit 200']));
+});
+
 test('in French, from the server too', async ({ page }) => {
   await as(page, 'admin', '#/agency/{agency}/home', '?locale=fr');
   await loaded(page);

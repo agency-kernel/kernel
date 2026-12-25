@@ -92,8 +92,9 @@ for (const width of WIDTHS)
       for (const h of hashes) {
         await page.evaluate((x) => (location.hash = x), h);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        // one page body, directly in the page (the overview's cards carry their own states inside it)
-        await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish, .overview, .screens):not(:is(.overview, .screens) *)')).toHaveCount(1);
+        // one page body, directly in the page (the overview's cards and the publish page's tables, its diff and the
+        // agency's activity, carry their own states inside it)
+        await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish, .overview, .screens):not(:is(.overview, .screens, .publish) *)')).toHaveCount(1);
         expect(await noSidewaysScroll(page), h).toBe(true);
       }
     });

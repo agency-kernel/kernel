@@ -34,28 +34,36 @@ const ACTION: Record<string, Key> = {
   'screens.publish': 'activity.action.screens_publish',
 };
 
-/** `tenant=`: one agency's rows, `platform` the platform's own, none: all. `before=`: the page after that row. */
-async function page(token: string | undefined, scope: string, before: string): Promise<AuditPage> {
+/**
+ * The platform's log (`GET /v1/platform/audit`, for no agency; `tenant=`: one agency's rows, `platform` the platform's
+ * own, none: all), or, with `agency`, that agency's own log for its admins (`GET /v1/audit`, `X-Tenant`).
+ * `before=`: the page after that row.
+ */
+async function page(token: string | undefined, agency: string, scope: string, before: string): Promise<AuditPage> {
   if (FIXTURES) {
     // the fixture is one page, the last
     if (before) return { items: [], next: null };
     const v = await load('audit', token);
     if (v.state !== 'ok') throw Object.assign(new Error(v.state === 'error' ? v.message : v.state), { status: v.state === 'error' ? v.status : undefined });
     const d = v.data as AuditPage;
-    return { ...d, items: d.items.filter((r) => !scope || (scope === 'platform' ? r.tenant === null : r.tenant === scope)) };
+    const only = agency || scope;
+    return { ...d, items: d.items.filter((r) => !only || (only === 'platform' ? r.tenant === null : r.tenant === only)) };
   }
   const q = new URLSearchParams();
-  if (scope) q.set('tenant', scope);
+  if (scope && !agency) q.set('tenant', scope);
   if (before) q.set('before', before);
   const s = q.toString();
-  // the platform's own route: no agency, so no X-Tenant
-  return (await call('GET', `/v1/platform/audit${s ? `?${s}` : ''}`, token, '')) as AuditPage;
+  const path = agency ? '/v1/audit' : '/v1/platform/audit';
+  return (await call('GET', `${path}${s ? `?${s}` : ''}`, token, agency)) as AuditPage;
 }
 
 const json = (v: unknown) => (v === null || v === undefined ? '' : JSON.stringify(v));
 
-/** What the platform's people and the agencies' admins changed, with their reasons: every operator reads it. */
-export function Activity({ t, locale, token, agencies }: { t: T; locale: string; token?: string; agencies: Loaded<TenantList> }) {
+/**
+ * What was changed, by whom, and why. Without `agency`: the whole platform's, which every operator reads, by agency or
+ * the platform. With it: that agency's own, as its admins read it; the route decides who may.
+ */
+export function Activity({ t, locale, token, agencies, agency = '' }: { t: T; locale: string; token?: string; agencies?: Loaded<TenantList>; agency?: string }) {
   const [scope, setScope] = useState('');
   const [rows, setRows] = useState<Loaded<AuditRow[]>>({ state: 'loading' });
   const [next, setNext] = useState<string | null>(null);
@@ -66,17 +74,17 @@ export function Activity({ t, locale, token, agencies }: { t: T; locale: string;
     const n = ++asked.current;
     setRows({ state: 'loading' });
     setMore('idle');
-    page(token, scope, '').then(
+    page(token, agency, scope, '').then(
       (p) => { if (n !== asked.current) return; setRows({ state: 'ok', data: p.items }); setNext(p.next); if (!p.items.length) setMore('end'); },
       (e) => { if (n === asked.current) setRows(why(e)); },
     );
-  }, [token, scope]);
+  }, [token, agency, scope]);
   const older = async () => {
     if (!next || more === 'busy') return;
     const n = asked.current;
     setMore('busy');
     try {
-      const p = await page(token, scope, next);
+      const p = await page(token, agency, scope, next);
       if (n !== asked.current) return;
       setRows((r) => (r.state === 'ok' ? { state: 'ok', data: [...r.data, ...p.items] } : r));
       setNext(p.next);
@@ -85,20 +93,20 @@ export function Activity({ t, locale, token, agencies }: { t: T; locale: string;
       if (n === asked.current) setMore(failed(why(e), t));
     }
   };
-  const names = new Map(agencies.state === 'ok' ? agencies.data.items.map((a) => [a.id, a.name]) : []);
+  const names = new Map(agencies?.state === 'ok' ? agencies.data.items.map((a) => [a.id, a.name]) : []);
   const at = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
   return (
-    <section className="card" data-section="activity">
+    <section className="card" data-section={agency ? 'agency-activity' : 'activity'}>
       <div className="card-head">
-        <h2>{t('activity.title')}</h2>
-        <label className="field inline">
+        <h2>{t(agency ? 'activity.agency_title' : 'activity.title')}</h2>
+        {!agency && <label className="field inline">
           {t('activity.scope')}
           <select value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="">{t('activity.scope_all')}</option>
             <option value="platform">{t('activity.platform')}</option>
             {[...names].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-        </label>
+        </label>}
       </div>
       {rows.state === 'loading' && <p className="muted">{t('state.loading')}</p>}
       {rows.state === 'error' && <p className="error" role="alert">{failed(rows, t)}</p>}
@@ -110,7 +118,7 @@ export function Activity({ t, locale, token, agencies }: { t: T; locale: string;
               <tr>
                 <th scope="col">{t('activity.col.at')}</th>
                 <th scope="col">{t('activity.col.who')}</th>
-                <th scope="col">{t('activity.col.where')}</th>
+                {!agency && <th scope="col">{t('activity.col.where')}</th>}
                 <th scope="col">{t('activity.col.what')}</th>
                 <th scope="col">{t('activity.col.why')}</th>
               </tr>
@@ -120,14 +128,21 @@ export function Activity({ t, locale, token, agencies }: { t: T; locale: string;
                 <tr key={r.id} data-audit={r.id}>
                   <td>{t('activity.at', { at: at.format(new Date(r.at)) })}</td>
                   <td>{r.actor_email ?? t('activity.person', { id: r.actor })}</td>
-                  <td>{r.tenant === null ? t('activity.platform') : names.get(r.tenant) ?? r.tenant}</td>
+                  {!agency && <td>{r.tenant === null ? t('activity.platform') : names.get(r.tenant) ?? r.tenant}</td>}
                   <td>
                     {ACTION[r.action] ? t(ACTION[r.action]) : r.action}
                     <SupportName name={r.from !== null || r.to !== null ? t('activity.detail_change', { action: r.action, object: r.object, from: json(r.from), to: json(r.to) }) : t('activity.detail', { action: r.action, object: r.object })} t={t} />
                   </td>
                   <td>
-                    {r.reason}
-                    {r.reason_generated && <span className="muted"> {t('activity.reason_generated')}</span>}
+                    {/* a reason the platform wrote names keys: in words here, its own text under Details */}
+                    {r.reason_generated ? (
+                      <>
+                        <span className="muted">{t('activity.reason_generated')}</span>
+                        <SupportName name={r.reason} t={t} />
+                      </>
+                    ) : (
+                      r.reason
+                    )}
                   </td>
                 </tr>
               ))}
