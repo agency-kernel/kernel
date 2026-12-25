@@ -157,6 +157,20 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
         </Pressable>
       </View>
     );
+  // p-access-closed-page: the server refused the person (their access is closed): one line and Sign out, nothing else
+  if (st.status === 'access_closed')
+    return (
+      <View testID="state-access-closed" role="main" style={{ padding: 16, gap: 12, alignItems: 'flex-start' }}>
+        <Text role="heading" aria-level={1}>
+          {shellText(locale).accessClosed}
+        </Text>
+        {onSignOut ? (
+          <Pressable role="button" testID="access-closed-sign-out" onPress={() => onSignOut(st.endSession)}>
+            <Text>{shellText(locale).signOut}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
   if (st.status === 'update')
     return (
       <View testID="state-ready" style={{ padding: 16 }}>

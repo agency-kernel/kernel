@@ -357,7 +357,7 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .visually-hidden:focus-visible + label { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
 
 /* G-PCC-SIGNOUT: the app's own signed-out page: centred, in the agency's tokens when the tenant is known */
-.app[data-state='signed-out'] { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--color-surface-base); color: var(--color-text-default); }
+.app[data-state='signed-out'], .app[data-state='access-closed'] { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--color-surface-base); color: var(--color-text-default); }
 .signed-out { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-4); text-align: center; max-width: 36rem; }
 .signed-out h1 { font-size: var(--font-size-lead); margin: 0; }
 .signed-out-logo { max-height: 48px; max-width: 240px; }

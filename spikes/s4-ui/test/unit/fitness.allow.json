@@ -92,14 +92,20 @@
       "rule": "H1",
       "file": "runtime/src/shell-text.ts",
       "what": "sign",
-      "max": 3,
-      "reason": "the shell's own signed-out page texts (G-PCC-SIGNOUT), shown before any document has arrived: a generic UI phrase, not a pack status or command"
+      "max": 4,
+      "reason": "the shell's own signed-out page texts (G-PCC-SIGNOUT), shown before any document has arrived: a generic UI phrase, not a pack status or command; and the Sign out of the access-closed page (p-access-closed-page)"
     },
     {
       "rule": "H1",
       "file": "runtime/src/shell-text.ts",
       "what": "open",
       "reason": "the shell's own line for an address that does not open an app (G-PCC-SIGNOUT): the plain verb, not the pack's open status or command"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/shell-text.ts",
+      "what": "closed",
+      "reason": "the shell's own line for a person whose access is closed (p-access-closed-page, the kernel's identity.access_closed): a generic UI phrase, not a pack status"
     }
   ]
 }

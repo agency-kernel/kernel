@@ -196,6 +196,15 @@ function App({ manifest }: { manifest: ClientManifest }) {
         </div>
       </div>
     );
+  // p-access-closed-page: the server refused the person (their access is closed): the closed page, sign-out only
+  if (st.status === 'access_closed') {
+    const shownScheme = (scheme ?? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'dark' : 'light';
+    const leave = () => {
+      deviceStore.remove(SELECTION_KEY);
+      signOut(window, st.endSession, [], signedOutAddress(window.location.pathname, sel));
+    };
+    return <SignedOut tenant={sel.tenant} locale={sel.locale} scheme={shownScheme} leave={leave} />;
+  }
   if (st.status === 'update')
     return (
       <div className="app update" data-state="ready" data-reason={st.doc.reason.code}>
