@@ -11,6 +11,7 @@
 //!   sends with the row's idempotency key, then marks the row. A crash between send and mark leaves the lease to
 //!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
 //!   provider, once in effect).
+mod address;
 mod channels;
 mod dispatch;
 pub(crate) mod failed;
@@ -20,6 +21,7 @@ mod names;
 pub(crate) mod policy;
 mod recipient_sets;
 mod recipients;
+mod switch;
 pub(crate) mod texts;
 
 use std::collections::BTreeMap;
@@ -65,6 +67,8 @@ pub(crate) struct StepDecl {
     pub table: String,
     /// The people it reaches, worked out from the record when an automation queues it.
     pub recipients: Vec<recipient_sets::Source>,
+    /// The field of its record that holds the address, instead of the person's contact points.
+    pub address: Option<String>,
     /// An automation's step: whoever it reaches must be able to view its record when it is sent.
     pub viewers_only: bool,
     /// Whose address replies go to.
@@ -126,9 +130,12 @@ impl Declarations {
                             .as_ref()
                             .and_then(|r| recipient_sets::source(m, s.blueprint, r)),
                         link: s.notify.link.clone(),
+                        address: s.notify.address.clone(),
                         names: s.notify.names.clone(),
                         settings: s.notify.settings.clone(),
-                        viewers_only: m.automations.automations.iter().any(|a| a.flow() == s.flow),
+                        // A person written to at the record's own address (an invited one) has no access yet.
+                        viewers_only: s.notify.address.is_none()
+                            && m.automations.automations.iter().any(|a| a.flow() == s.flow),
                     },
                 )
             })

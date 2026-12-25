@@ -96,12 +96,18 @@ A blueprint timer's step says `to`.
 Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
 record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
 `messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own
-sends (sign-up codes, invitations) are not held to it.
+sends (sign-up codes) are not held to it.
 
 So a set reaches no further than the pack's policies. In the tutoring pack a session is viewed by its own tutor and pupil
 (a guardian for theirs) and by its staff: anyone else on its roster, reached by `related` on `participation`, is refused
 until a policy lets a participant view the session; a substitute views it from 24 hours before it starts. With
 `fallback: guardian` the first guardian with a contact is chosen, then judged; no other one is tried.
+
+`address: email` sends to the address in this text field (`format: email`) of the step's own record, not to a contact
+point: someone just invited has none. It is read when the message is sent and never stored, so a corrected address is
+followed. It reaches the one person of a field, with no fallback, never on an inbox channel, and an opt-out still wins.
+That person need not view the record, for they have no access yet: whoever writes the record chooses the address, and the
+text shows them only fields that are not internal.
 
 `reply_to` names one person (`{ field: provider_id }` or a `through`): replies go to their own contact point on the
 same channel and purpose. It is read when the message is sent and never stored; everyone reached learns it, so an
@@ -131,6 +137,21 @@ never sent with a gap. `help.link` is the agency's help page, the one its apps s
 
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
 with `messaging.already_reached` once the first is sent, and waits while the first is on its way.
+
+## The standard texts (`packs/tutoring/messaging.yaml`)
+
+One template per message type, in every language of the pack, whether or not an automation sends it yet: a feature that
+sends one names its key. Adding a message is data: the entry, its name (`message_name.*`) and its texts in `i18n/`. A key
+never names a role, a kind or another targeting value (`config.target_in_name`); where only the wording differs by such a
+value, use a variant. `crates/manifest/tests/message_texts_render.rs` renders each with sample data.
+
+## Which are not sent at all (`kernel/src/messaging/switch.rs`)
+
+`messaging.off` (tenant, default none) lists the templates an agency does not send. It is read when a message is sent:
+one queued before the switch does not go either, its row ends `refused` with `messaging.switched_off`, and switching the
+message on again does not send it late. A template with `required: true` in `messaging.yaml` cannot be switched off
+(`messaging.always_sent`); a value stored before it was declared so is ignored. The pack marks the sign-up code so, and
+does not load otherwise.
 
 ## From whom, on what channel (`kernel/src/messaging/channels.rs`)
 

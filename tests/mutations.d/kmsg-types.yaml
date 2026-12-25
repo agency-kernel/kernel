@@ -1,0 +1,19 @@
+# Mutation checks of lane K-MSG: the standard message texts (`packs/tutoring/messaging.yaml`). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-types-unfinished
+    rule: kmsg-types-1
+    file: packs/tutoring/i18n/fr.yaml
+    search: "message.report.low_rating: \"Une séance a reçu une note basse."
+    replace: "message.report.low_rating: \"} Une séance a reçu une note basse."
+    run: cargo test -p manifest --all-features --test message_texts_render
+    fails_with: "message.report.low_rating default fr: not finished"
+
+  - id: kmsg-types-required
+    rule: kmsg-types-2
+    file: packs/tutoring/messaging.yaml
+    search: "    label: message_name.invitation.family\n    required: true\n"
+    replace: "    label: message_name.invitation.family\n"
+    run: cargo test -p manifest --all-features --test message_texts_render
+    fails_with: "message.invitation.family"

@@ -38,7 +38,7 @@ pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
 }
 
 /// The tutoring pack with one more automation: a new session tells `recipients`.
-fn telling(recipients: &str) -> &'static Manifest {
+pub(super) fn telling(recipients: &str) -> &'static Manifest {
     telling_on(recipients, "in_app", "")
 }
 
@@ -73,10 +73,16 @@ pub(super) async fn world(recipients: &str) -> Option<W> {
 
 pub(super) async fn world_on(m: &'static Manifest) -> Option<W> {
     let db = TestDb::new().await?;
-    let k = db.kernel_on(Arc::new(Fixed(noon())), m);
-    let k = k.with_platform_setting("messaging.app_url", APP.into());
-    let k = Arc::new(k.unwrap());
+    let k = kernel(&db, m);
     Some(W { db, k })
+}
+
+pub(super) fn kernel(db: &TestDb, m: &'static Manifest) -> Arc<Kernel> {
+    let k = db.kernel_on(Arc::new(Fixed(noon())), m);
+    Arc::new(
+        k.with_platform_setting("messaging.app_url", APP.into())
+            .unwrap(),
+    )
 }
 
 pub(super) struct Session {

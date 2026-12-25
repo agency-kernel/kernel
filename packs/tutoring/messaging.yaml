@@ -32,6 +32,7 @@ templates:
   # A sign-up code (kernel `identity::codes`): sent once, never stored; the kernel checks this shape at load.
   - key: message.identity.code
     label: message_name.identity.code
+    required: true
     variables: { code: text }
     shows: [code]
     variants:
@@ -98,3 +99,369 @@ templates:
     variables: { title: text, pupil_name: text, tutor_name: text, starts_at: time }
     variants:
       - { id: default, text: message.series.planned }
+# The messages of an agency's day (f-message-texts). A row that sends one names its key in `automations.yaml`; adding
+# a message is data: an entry here and its texts in `i18n/`. `required`: what a person cannot get in without.
+  - key: message.account.activation
+    label: message_name.account.activation
+    required: true
+    variables:
+      first_name: text
+      activation_link: text
+      valid_days: int
+    shows: [activation_link]
+    variants:
+      - { id: default, text: message.account.activation }
+  - key: message.account.verification_code
+    label: message_name.account.verification_code
+    required: true
+    variables:
+      code: text
+      valid_minutes: int
+    shows: [code]
+    variants:
+      - { id: default, text: message.account.verification_code }
+  - key: message.account.contact_code
+    label: message_name.account.contact_code
+    required: true
+    variables:
+      code: text
+      valid_minutes: int
+    shows: [code]
+    variants:
+      - { id: default, text: message.account.contact_code }
+  - key: message.account.phone_code
+    label: message_name.account.phone_code
+    required: true
+    variables:
+      code: text
+    shows: [code]
+    variants:
+      - { id: default, text: message.account.phone_code }
+  - key: message.account.password_code
+    label: message_name.account.password_code
+    required: true
+    variables:
+      code: text
+    shows: [code]
+    variants:
+      - { id: default, text: message.account.password_code }
+  - key: message.account.password_link
+    label: message_name.account.password_link
+    required: true
+    variables:
+      first_name: text
+      reset_link: text
+    shows: [reset_link]
+    variants:
+      - { id: default, text: message.account.password_link }
+  - key: message.account.email_change
+    label: message_name.account.email_change
+    required: true
+    variables:
+      full_name: text
+      confirmation_link: text
+      valid_days: int
+    shows: [confirmation_link]
+    variants:
+      - { id: default, text: message.account.email_change }
+  - key: message.account.access_code
+    label: message_name.account.access_code
+    required: true
+    variables:
+      access_code: text
+    shows: [access_code]
+    variants:
+      - { id: default, text: message.account.access_code }
+  - key: message.account.access_code_child
+    label: message_name.account.access_code_child
+    required: true
+    variables:
+      pupil_name: text
+      access_code: text
+    shows: [access_code]
+    variants:
+      - { id: default, text: message.account.access_code_child }
+  - key: message.invitation.online
+    label: message_name.invitation.online
+    required: true
+    variables:
+      first_name: text
+      activation_link: text
+      valid_days: int
+    shows: [activation_link]
+    variants:
+      - { id: default, text: message.invitation.online }
+  - key: message.invitation.on_site
+    label: message_name.invitation.on_site
+    required: true
+    variables:
+      activation_link: text
+      valid_days: int
+    shows: [activation_link]
+    variants:
+      - { id: default, text: message.invitation.on_site }
+  - key: message.invitation.family
+    label: message_name.invitation.family
+    required: true
+    variables:
+      activation_link: text
+      valid_days: int
+    shows: [activation_link]
+    variants:
+      - { id: default, text: message.invitation.family }
+  - key: message.invitation.volunteer
+    label: message_name.invitation.volunteer
+    required: true
+    variables:
+      activation_link: text
+      valid_days: int
+    shows: [activation_link]
+    variants:
+      - { id: default, text: message.invitation.volunteer }
+  - key: message.invitation.staff
+    label: message_name.invitation.staff
+    required: true
+    variables:
+      activation_link: text
+      valid_days: int
+    shows: [activation_link]
+    variants:
+      - { id: default, text: message.invitation.staff }
+  - key: message.onboarding.step_completed
+    label: message_name.onboarding.step_completed
+    variables:
+      first_name: text
+    variants:
+      - { id: default, text: message.onboarding.step_completed }
+  - key: message.onboarding.completed
+    label: message_name.onboarding.completed
+    variables:
+      first_name: text
+      platform_link: text
+    variants:
+      - { id: default, text: message.onboarding.completed }
+  - key: message.onboarding.info_booked
+    label: message_name.onboarding.info_booked
+    variables:
+      first_name: text
+      starts_at: time
+      reschedule_link: text
+      team_email: text
+    variants:
+      - { id: default, text: message.onboarding.info_booked }
+  - key: message.onboarding.info_reminder_day
+    label: message_name.onboarding.info_reminder_day
+    variables:
+      first_name: text
+      starts_at: time
+      platform_link: text
+      team_email: text
+    variants:
+      - { id: default, text: message.onboarding.info_reminder_day }
+  - key: message.onboarding.info_reminder_hour
+    label: message_name.onboarding.info_reminder_hour
+    variables:
+      starts_at: time
+    variants:
+      - { id: default, text: message.onboarding.info_reminder_hour }
+  - key: message.onboarding.info_attended
+    label: message_name.onboarding.info_attended
+    variables:
+      first_name: text
+    variants:
+      - { id: default, text: message.onboarding.info_attended }
+  - key: message.onboarding.info_missed
+    label: message_name.onboarding.info_missed
+    variables:
+      first_name: text
+    variants:
+      - { id: default, text: message.onboarding.info_missed }
+  - key: message.onboarding.welcome_booked
+    label: message_name.onboarding.welcome_booked
+    variables:
+      pupil_name: text
+      starts_at: time
+      platform_link: text
+    variants:
+      - { id: default, text: message.onboarding.welcome_booked }
+  - key: message.onboarding.welcome_reminder_day
+    label: message_name.onboarding.welcome_reminder_day
+    variables:
+      starts_at: time
+      contact_email: text
+    variants:
+      - { id: default, text: message.onboarding.welcome_reminder_day }
+  - key: message.onboarding.welcome_reminder_hour
+    label: message_name.onboarding.welcome_reminder_hour
+    variables:
+      starts_at: time
+      contact_email: text
+    variants:
+      - { id: default, text: message.onboarding.welcome_reminder_hour }
+  - key: message.onboarding.welcome_cancelled
+    label: message_name.onboarding.welcome_cancelled
+    variables:
+      first_name: text
+      pupil_name: text
+      starts_at: time
+    variants:
+      - { id: default, text: message.onboarding.welcome_cancelled }
+  - key: message.background_check.pending
+    label: message_name.background_check.pending
+    variables:
+      mode: text
+      count: int
+      link: link
+    variants:
+      - { id: default, text: message.background_check.pending }
+  - key: message.site.assignment_refused
+    label: message_name.site.assignment_refused
+    variables:
+      reason: text
+    variants:
+      - { id: default, text: message.site.assignment_refused }
+  - key: message.pair.ended
+    label: message_name.pair.ended
+    variables:
+      tutor_name: text
+      pupil_name: text
+      reason: text
+    variants:
+      - { id: default, text: message.pair.ended }
+  - key: message.pair.cancellations_row
+    label: message_name.pair.cancellations_row
+    variables:
+      pupil_name: text
+      coordinator_name: text
+      coordinator_email: text
+    variants:
+      - { id: default, text: message.pair.cancellations_row }
+  - key: message.pair.cancellations_often
+    label: message_name.pair.cancellations_often
+    variables:
+      pupil_name: text
+      coordinator_name: text
+      coordinator_email: text
+    variants:
+      - { id: default, text: message.pair.cancellations_often }
+  - key: message.pair.cancellations_staff
+    label: message_name.pair.cancellations_staff
+    variables:
+      tutor_name: text
+      pupil_name: text
+      threshold: text
+    variants:
+      - { id: default, text: message.pair.cancellations_staff }
+  - key: message.occurrence.scheduled_at_site
+    label: message_name.occurrence.scheduled_at_site
+    variables:
+      site_name: text
+      starts_at: time
+      tutor_name: text
+      volunteer_name: text
+      pupil_names: text
+    variants:
+      - { id: default, text: message.occurrence.scheduled_at_site }
+  - key: message.occurrence.added
+    label: message_name.occurrence.added
+    variables:
+      pupil_name: text
+      starts_at: time
+      platform_link: text
+    variants:
+      - { id: default, text: message.occurrence.added }
+  - key: message.occurrence.reminder_day
+    label: message_name.occurrence.reminder_day
+    variables:
+      starts_at: time
+    variants:
+      - { id: default, text: message.occurrence.reminder_day }
+  - key: message.occurrence.reminder_hour
+    label: message_name.occurrence.reminder_hour
+    variables:
+      pupil_name: text
+      tutor_name: text
+      starts_at: time
+      platform_link: text
+      coordinator_name: text
+      coordinator_email: text
+    variants:
+      - { id: default, text: message.occurrence.reminder_hour }
+  - key: message.occurrence.reminder_half_hour
+    label: message_name.occurrence.reminder_half_hour
+    variables:
+      pupil_name: text
+      tutor_name: text
+      starts_at: time
+      platform_link: text
+      coordinator_name: text
+      coordinator_email: text
+    variants:
+      - { id: default, text: message.occurrence.reminder_half_hour }
+  - key: message.occurrence.confirm_attendance
+    label: message_name.occurrence.confirm_attendance
+    variables:
+      link: link
+      help_link: text
+      support_phone: text
+    variants:
+      - { id: default, text: message.occurrence.confirm_attendance }
+  - key: message.occurrence.waiting_for_you
+    label: message_name.occurrence.waiting_for_you
+    variables:
+      first_name: text
+      pupil_name: text
+      starts_at: time
+    variants:
+      - { id: default, text: message.occurrence.waiting_for_you }
+  - key: message.occurrence.beneficiary_late
+    label: message_name.occurrence.beneficiary_late
+    variables:
+      pupil_name: text
+      starts_at: time
+    variants:
+      - { id: default, text: message.occurrence.beneficiary_late }
+  - key: message.report.due
+    label: message_name.report.due
+    variables:
+      starts_at: time
+      link: link
+      help_link: text
+      support_phone: text
+    variants:
+      - { id: default, text: message.report.due }
+  - key: message.report.reminder_first
+    label: message_name.report.reminder_first
+    variables:
+      title: text
+      starts_at: time
+      pupil_names: text
+    variants:
+      - { id: default, text: message.report.reminder_first }
+  - key: message.report.reminder_second
+    label: message_name.report.reminder_second
+    variables:
+      title: text
+      starts_at: time
+      pupil_names: text
+    variants:
+      - { id: default, text: message.report.reminder_second }
+  - key: message.report.validated
+    label: message_name.report.validated
+    variables:
+      coordinator_name: text
+      subject: text
+    variants:
+      - { id: default, text: message.report.validated }
+  - key: message.report.low_rating
+    label: message_name.report.low_rating
+    variables:
+      link: link
+    variants:
+      - { id: default, text: message.report.low_rating }
+  - key: message.report.daily_available
+    label: message_name.report.daily_available
+    variables:
+      day: date
+    variants:
+      - { id: default, text: message.report.daily_available }

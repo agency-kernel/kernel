@@ -36,6 +36,9 @@ pub enum KeyType {
     MessageTexts,
     /// `{ template: { channel: channel } }`: the channel an agency sends a message on instead of the pack's.
     MessageChannels,
+    /// A set of message templates, at most `max` of them, each once. Each must be declared and not `required` when the
+    /// value is set (`kernel::messaging::switch`).
+    MessageSet,
 }
 
 impl KeyType {
@@ -56,6 +59,7 @@ impl KeyType {
             KeyType::MetricSet => "metric_set",
             KeyType::MessageTexts => "message_texts",
             KeyType::MessageChannels => "message_channels",
+            KeyType::MessageSet => "message_set",
         }
     }
 }
@@ -243,6 +247,14 @@ impl KeyDecl {
             }),
             KeyType::MessageTexts => texts(v, 4),
             KeyType::MessageChannels => texts(v, 2),
+            KeyType::MessageSet => v.as_array().is_some_and(|a| {
+                let keys: std::collections::BTreeSet<&str> =
+                    a.iter().filter_map(|x| x.as_str()).collect();
+                keys.len() == a.len()
+                    && self
+                        .max
+                        .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
+            }),
             KeyType::ModuleSet | KeyType::FlowSet => v.as_array().is_some_and(|a| {
                 a.iter().all(|x| x.is_string())
                     && a.iter()

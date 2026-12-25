@@ -1370,7 +1370,7 @@ pub(crate) fn select_inbox(
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Outbox<'a> {
     /// The messages that will not be sent (`messaging::failed`): `next_at` is when the row was settled. One the same
-    /// message already reached is not a failure.
+    /// message already reached is not a failure, nor one the agency switched off.
     Failed,
     /// Every message of one channel (`connections::log`).
     Channel(&'a str),
@@ -1399,6 +1399,7 @@ pub(crate) fn select_outbox(
         Outbox::Failed => vec![
             "state IN ('refused', 'dead')".to_string(),
             "reason->>'code' IS DISTINCT FROM 'messaging.already_reached'".to_string(),
+            "reason->>'code' IS DISTINCT FROM 'messaging.switched_off'".to_string(),
         ],
         Outbox::Channel(c) => vec![format!("channel = {}", b.bind(Param::Text(c.to_string())))],
     };

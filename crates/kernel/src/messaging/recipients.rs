@@ -34,7 +34,7 @@ pub(crate) struct Resolved {
 }
 
 /// What one Party offers on a channel for a purpose.
-enum Own {
+pub(super) enum Own {
     Usable(String),
     OptedOut,
     Nothing,
@@ -50,7 +50,7 @@ pub(crate) struct Request<'a> {
 }
 
 impl Kernel {
-    async fn own_contact(
+    pub(super) async fn own_contact(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
@@ -234,18 +234,25 @@ impl Kernel {
                 }
             }
         }
-        let party = req.party.to_string();
         Ok(Err(if opted_out {
-            Reason::new("messaging.opted_out")
-                .with("party", party)
-                .with("channel", req.channel)
+            self::opted_out(req)
         } else {
-            Reason::new("messaging.no_contact_point")
-                .with("party", party)
-                .with("channel", req.channel)
-                .with("purpose", req.purpose)
+            no_contact(req)
         }))
     }
+}
+
+pub(super) fn opted_out(req: &Request) -> Reason {
+    Reason::new("messaging.opted_out")
+        .with("party", req.party.to_string())
+        .with("channel", req.channel)
+}
+
+pub(super) fn no_contact(req: &Request) -> Reason {
+    Reason::new("messaging.no_contact_point")
+        .with("party", req.party.to_string())
+        .with("channel", req.channel)
+        .with("purpose", req.purpose)
 }
 
 /// For the lint test: the statement text as the kernel sends it.

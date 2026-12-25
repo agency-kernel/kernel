@@ -105,7 +105,8 @@ impl Kernel {
             }
         }
         self.accept_command(t)?;
-        // The code's message (`identity::codes`): the variable `code`, as text, and nothing else.
+        // The code's message (`identity::codes`): the variable `code`, as text, and nothing else; no agency can switch
+        // it off, as nobody could ask to join then.
         let template = self
             .config
             .as_ref()
@@ -114,9 +115,10 @@ impl Kernel {
             tp.variables.len() == 1
                 && tp.variables.get("code") == Some(&manifest::VarType::Text)
                 && tp.shows == ["code"]
+                && tp.required
         }) {
             return Err(bad(&format!(
-                "the template {} must declare one variable, `code: text`, and show it (`shows: [code]`)",
+                "the template {} must declare one variable, `code: text`, show it (`shows: [code]`) and be `required`",
                 super::CODE_TEMPLATE
             )));
         }

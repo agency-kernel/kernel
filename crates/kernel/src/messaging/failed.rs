@@ -4,7 +4,8 @@
 //! Walls: Cedar `view` on the tenant's `Settings` first, then each row under the reader's own view of the record it
 //! is about, so a coordinator reads only their sites' failures. The answer never carries an address, the message's
 //! parameters or a free text of a provider: of a reason, its code and the parameters in `SHOWN` only. A person the
-//! same message already reached (`messaging.already_reached`) is not a failure and is left out.
+//! same message already reached (`messaging.already_reached`) is not a failure and is left out, as is a message the
+//! agency switched off (`messaging.switched_off`).
 //! A row whose step is no longer in the manifest names no entity to check, so it is not listed (fail closed).
 use std::collections::BTreeMap;
 

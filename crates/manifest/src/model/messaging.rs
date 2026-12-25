@@ -18,6 +18,10 @@ pub struct Notify {
         with = "serde_yaml_ng::with::singleton_map_recursive"
     )]
     pub recipients: Vec<RecipientSet>,
+    /// Sends to the address this text field (`format: email`) of the step's own record holds, not to a contact point of
+    /// the one person it names: someone invited has none yet. Read when the message is sent, never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// Leaves out the person whose act caused the message (an automation on a record event only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub except_actor: bool,
@@ -160,6 +164,9 @@ pub struct TemplateDecl {
     /// Label key of its name, as staff read it in the list of messages (its `key` without one).
     #[serde(default)]
     pub label: Option<String>,
+    /// Always sent: no agency can switch it off (one people cannot do without, as the sign-up code).
+    #[serde(default)]
+    pub required: bool,
     #[serde(default)]
     pub variables: BTreeMap<String, VarType>,
     /// The variables without which the message is of no use, such as a code to type in: an agency's own text shows

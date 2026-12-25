@@ -258,6 +258,9 @@ impl Kernel {
         if d.ty == manifest::KeyType::MessageTexts {
             self.check_message_texts(&value)?;
         }
+        if d.ty == manifest::KeyType::MessageSet {
+            self.check_message_set(&value)?;
+        }
         if d.ty == manifest::KeyType::MessageChannels {
             self.check_message_channels(&value)?;
         }
