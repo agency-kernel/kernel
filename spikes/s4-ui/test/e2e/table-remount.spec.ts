@@ -12,7 +12,7 @@ const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const OCC: Record<string, string> = { rs1: 'occ-7', rs9: 'occ-9' };
 
-async function setUp(page: Page) {
+async function setUp(page: Page, panel = false) {
   const files: any = structuredClone(loadTenant(TENANT));
   const p = files.pages['page.report'];
   p.data = { section: { query: 'q.report_section.one', args: { id: 'params.id' } } };
@@ -23,6 +23,9 @@ async function setUp(page: Page) {
     block: 'table@2',
     props: { query: 'q.report_sections.list', filter_from: { occurrence_id: 'section.occurrence_id' }, columns: [{ field: 'role', sort: true }, 'status'], search: {}, remember: 'session' },
   });
+  // rev6 #195 MUST 2a: a panel over the kept list, so its filter is kept per record too
+  if (panel)
+    p.layout.children[0].tabs[0].children.push({ type: 'block', id: 'sib-panel', block: 'filter-panel@1', props: { targets: ['siblings'], title: 'Find sections', presentation: 'inline', fields: [{ field: 'progress', kind: 'chips' }] } });
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
   const client = core.clients.find((c) => c.id === 'web-1')!;
@@ -38,7 +41,13 @@ async function setUp(page: Page) {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
     if (kind === 'screens') return json(route, 503, {});
-    if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
+    if (kind === 'meta') {
+      if (!blueprints[entity]) return json(route, 404, {});
+      const m: any = meta(entity);
+      // the panel's field is served with `in` (a panel shows only what the list serves)
+      if (entity === 'report_section') m.list.operators = { progress: ['in'] };
+      return json(route, 200, m);
+    }
     if (kind === 'records' && entity === 'report_section' && id) return json(route, 200, { id, role: 'tutor', status: 'draft', occurrence_id: OCC[id] ?? null });
     if (kind === 'records' && entity === 'report_section' && !id) {
       lists.push(u.searchParams);
@@ -115,4 +124,27 @@ test('table remount: another record starts with its own sort, and the first gets
   await page.evaluate(() => (location.hash = '#/page.report?id=rs1'));
   await expect(table.locator('[data-row="row-occ-7"]')).toBeVisible();
   await expect.poll(() => lists.filter((x) => x.get('f.occurrence_id') === 'occ-7').at(-1)?.get('sort') ?? '', { message: 'TABLE REMOUNT: THE FIRST RECORD GETS ITS SORT BACK' }).toContain('role');
+});
+
+// rev6 #195 MUST 2a: the filter as the sort: another record starts with its own kept filter (here none), and the
+// first record gets its filter back.
+test('table remount: G-PCW-25 another record starts with its own filter, and the first gets its filter back', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { lists } = await setUp(page, true);
+  await page.goto(`${WEB}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.report?id=rs1`);
+  const table = page.locator('[data-node="siblings"]');
+  const panel = page.getByRole('region', { name: 'Find sections' });
+  await expect(table.locator('[data-row="row-occ-7"]')).toBeVisible();
+  await panel.getByRole('button').filter({ hasText: /ahead/i }).first().click();
+  const last = (occ: string) => lists.filter((x) => x.get('f.occurrence_id') === occ).at(-1)?.get('filter') ?? '';
+  await expect.poll(() => last('occ-7')).toContain('ahead');
+  await page.evaluate(() => (location.hash = '#/page.report?id=rs9'));
+  await expect(table.locator('[data-row="row-occ-9"]')).toBeVisible();
+  await expect.poll(() => last('occ-9'), { message: 'G-PCW-25 REMOUNT: ANOTHER RECORD STARTS WITHOUT THE LAST FILTER' }).toBe('');
+  await page.waitForTimeout(300);
+  const nine = await page.evaluate(() => Object.entries(sessionStorage).filter(([k]) => k.includes('occ-9')).map(([, v]) => v));
+  expect(nine.filter((v) => v.includes('ahead')), 'G-PCW-25 REMOUNT: THE OTHER RECORD KEEPS NO FILTER IT WAS NOT GIVEN').toEqual([]);
+  await page.evaluate(() => (location.hash = '#/page.report?id=rs1'));
+  await expect(table.locator('[data-row="row-occ-7"]')).toBeVisible();
+  await expect.poll(() => last('occ-7'), { message: 'G-PCW-25 REMOUNT: THE FIRST RECORD GETS ITS FILTER BACK' }).toContain('ahead');
 });

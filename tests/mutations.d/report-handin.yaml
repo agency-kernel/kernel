@@ -46,7 +46,7 @@ mutations:
   - id: report-handin-pack-in-person
     rule: report-handin-1
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, feeling, comment] }\n"
+    search: "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, comment] }\n"
     replace: "      # in-person form dropped\n"
     run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
     fails_with: "IN PERSON FORM: an in-person hand-in requires its own form"
@@ -76,10 +76,19 @@ mutations:
   - id: report-handin-load-declared-values
     rule: report-handin-1
     file: crates/manifest/src/validate.rs
-    search: "                .filter(|fd| !fd.rules.options.is_empty() && !fd.rules.multiple)"
-    replace: "                .filter(|fd| !fd.rules.options.is_empty())"
+    search: "                    (!fd.rules.options.is_empty() && !fd.rules.multiple)\n                        || (fd.ref_to"
+    replace: "                    !fd.rules.options.is_empty()\n                        || (fd.ref_to"
     run: cargo test -p manifest a_command_requires_fields_by_declared_values
     fails_with: "no refusal: command hand_in: requires_when: when activities: not a field with declared values"
+
+  # Load: an entry that asks a reference for a value accepted.
+  - id: report-handin-load-reference-null-only
+    rule: report-handin-1
+    file: crates/manifest/src/validate.rs
+    search: "(fd.ref_to.is_some() && listed.iter().all(Option::is_none))"
+    replace: "fd.ref_to.is_some()"
+    run: cargo test -p manifest a_command_requires_fields_by_declared_values
+    fails_with: "when feeling_id: not a field with declared values"
 
   # Load: a listed value that is not an option accepted.
   - id: report-handin-load-options

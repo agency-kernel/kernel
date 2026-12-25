@@ -1,0 +1,47 @@
+format: mutations/1
+# The agency's form of a pupil's new feedback (`feedback.form`), kept by the row it started.
+mutations:
+  - id: feedback-form-stamped
+    rule: rpr-17
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "  from_settings: { form: feedback.form }\n"
+    replace: "  # not stamped\n"
+    run: cargo test -p server --all-features --test session_feedback new_feedback_takes_the_agencys_form_and_keeps_it
+    fails_with: "A STARTED FEEDBACK KEEPS ITS FORM"
+    needs: [db]
+
+  - id: feedback-form-asks
+    rule: rpr-17
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "when: { form: [full, null] }"
+    replace: "when: { form: [full, short, null] }"
+    run: cargo test -p server --all-features --test session_feedback new_feedback_takes_the_agencys_form_and_keeps_it
+    fails_with: "AN EMPTY SHORT FEEDBACK IS COMPLETE"
+    needs: [db]
+
+  - id: feedback-form-by-video
+    rule: rpr-17
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: " && related.occurrence.delivery_mode == 'remote')\""
+    replace: ")\""
+    run: cargo test -p server --all-features --test session_feedback new_feedback_takes_the_agencys_form_and_keeps_it
+    fails_with: "NOT BY VIDEO"
+    needs: [db]
+
+  - id: feedback-form-off-form
+    rule: rpr-17
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "refused: session_feedback.not_on_form\n    on_set: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]"
+    replace: "refused: session_feedback.not_on_form\n    on_set: [beneficiary_id]"
+    run: cargo test -p server --all-features --test session_feedback new_feedback_takes_the_agencys_form_and_keeps_it
+    fails_with: "OFF THE FORM, LATER"
+    needs: [db]
+
+  # A stamp is always a value its field may hold.
+  - id: stamp-holds-its-options
+    rule: rpr-17
+    file: crates/manifest/src/validate.rs
+    search: "                && (options.is_empty() || d.allowed == options)\n"
+    replace: "                && options.len() < 99\n"
+    run: cargo test -p manifest --lib a_stamped_field_holds_what_its_setting_allows
+    fails_with: "no refusal: create.from_settings form"

@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0087_config_reason_generated.sql
+-- Newest migration when written: 0089_option_answers.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1233,6 +1233,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   rating_motivation int8 CHECK (rating_motivation BETWEEN 1 AND 5),
   rating_autonomy int8 CHECK (rating_autonomy BETWEEN 1 AND 5),
   activities jsonb CHECK (jsonb_typeof(activities) = 'array' AND activities <@ '["reading", "exercises", "discussion", "revision", "test_prep", "lesson"]'::jsonb),
+  activity_ids jsonb,
   cross_curricular text,
   advice_to_pupil text,
   message_to_pupil text,
@@ -1242,6 +1243,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   subject_2_id uuid,
   subject_3_id uuid,
   feeling text CHECK (feeling IN ('very_good', 'good', 'mixed', 'difficult')),
+  feeling_id uuid,
   comment text,
   occurrence_kind text,
   occurrence_mode text CHECK (occurrence_mode IN ('in_person', 'remote')),
@@ -1292,6 +1294,7 @@ CREATE TABLE IF NOT EXISTS session_feedback (
   provider_id uuid NOT NULL,
   beneficiary_id uuid NOT NULL,
   status text NOT NULL,
+  form text CHECK (form IN ('full', 'short')),
   rating_overall int8 CHECK (rating_overall BETWEEN 1 AND 5),
   rating_manner int8 CHECK (rating_manner BETWEEN 1 AND 5),
   rating_clarity int8 CHECK (rating_clarity BETWEEN 1 AND 5),
@@ -1517,10 +1520,13 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   boarding boolean,
   involvement_level int8 CHECK (involvement_level BETWEEN 1 AND 5),
   relationship_quality text CHECK (relationship_quality IN ('good', 'average', 'difficult')),
+  relationship_id uuid,
   social_index numeric(18,1) CHECK (social_index BETWEEN 0 AND 300),
   priority_neighbourhood boolean,
   status text NOT NULL DEFAULT 'active',
   org_unit_label text,
+  relationship_label text,
+  relationship_code text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT site_profiles_status_values CHECK (status IN ('active', 'suspended', 'closed')),

@@ -1704,6 +1704,16 @@ keys:
     scopes: [platform, tenant]
     consumers: [kernel]
     label: config.automations.shadow
+  # The form a pupil's new feedback on a session is written on: the full one, or the short one (nothing asked, on lessons
+  # by video only).
+  - key: feedback.form
+    owner: kernel
+    type: text
+    default: full
+    allowed: [full, short]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.feedback.form
   # Reporting module (planning step 13, crate mod-reports): sections per participant, score rows, deadlines and
   # the daily site staff report. Role lists are participation roles of the pack (`participants` of a blueprint).
   - key: report.section_roles

@@ -24,6 +24,9 @@ fields:
   - { name: provider_id, type: uuid, label: field.occurrence.provider }
   - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
   - { name: status, type: text, label: field.common.status }
+  # The form it is written on, the agency's (`feedback.form`) when the pupil started it. Rows made before hold none: the
+  # full form, whose ratings are all asked. The short one asks nothing, on a lesson by video only.
+  - { name: form, type: text, nullable: true, label: field.session_feedback.form, rules: { options: [full, short] } }
   - { name: rating_overall, type: int, nullable: true, label: field.session_feedback.rating_overall, rules: { min: 1, max: 5 } }
   - { name: rating_manner, type: int, nullable: true, label: field.session_feedback.rating_manner, rules: { min: 1, max: 5 } }
   - { name: rating_clarity, type: int, nullable: true, label: field.session_feedback.rating_clarity, rules: { min: 1, max: 5 } }
@@ -47,8 +50,8 @@ lifecycle:
     - { id: complete, label: state.session_feedback.complete }
   transitions: []
 commands:
-  # The pupil completes their feedback: every answer but the message must be in (one `command.field_required` per
-  # empty one).
+  # The pupil completes their feedback: on the full form every answer but the message must be in (one
+  # `command.field_required` per empty one); on the short one an empty feedback is complete.
   complete:
     label: command.session_feedback.complete
     from: [draft]
@@ -56,7 +59,8 @@ commands:
     by: [user]
     subject_only: true
     subject_field: beneficiary_id
-    requires: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]
+    requires_when:
+      - { when: { form: [full, null] }, fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation] }
     # Still a session that took place (it is checked again here: a draft outlives a later change of the session).
     guards:
       - { require: "related.occurrence.status == 'done'", refused: session_feedback.session_not_done }
@@ -76,6 +80,16 @@ rules:
   - require: "related.occurrence.status == 'done'"
     refused: session_feedback.session_not_done
     on_set: [occurrence_id]
+  # The short form is offered on a lesson by video, holds none of the full form's answers, and takes a shorter message.
+  - require: "record.form != 'short' || (related.occurrence.kind == 'tutorial' && related.occurrence.delivery_mode == 'remote')"
+    refused: session_feedback.not_offered
+    on_set: [occurrence_id]
+  - require: "record.form != 'short' || (record.rating_overall == null && record.rating_manner == null && record.rating_clarity == null && record.rating_exercises == null && record.appreciation == null)"
+    refused: session_feedback.not_on_form
+    on_set: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]
+  - require: "record.form != 'short' || record.message_to_provider == null || size(record.message_to_provider) <= 500"
+    refused: session_feedback.message_too_long
+    on_set: [message_to_provider]
 # Complete: frozen whole, for every writer (409 `field.locked`; no Cedar rule needed).
 locks:
   - { when: "record.status == 'complete'" }
@@ -85,10 +99,11 @@ create:
   # beneficiary (read as the kernel, after the session ref check). Copies a writer sends are held to the session
   # by session_feedback.occurrence_mismatch.
   copy: { site_id: occurrence.site_id, provider_id: occurrence.provider_id, beneficiary_id: occurrence.beneficiary_id }
+  from_settings: { form: feedback.form }
 update:
   fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
 list:
-  filter: [occurrence_id, site_id, provider_id, beneficiary_id, status, appreciation, created_at]
+  filter: [occurrence_id, site_id, provider_id, beneficiary_id, status, form, appreciation, created_at]
   sort: [created_at, completed_at, rating_overall, occurrence_starts_at]
   default_sort: created_at
 read_model:

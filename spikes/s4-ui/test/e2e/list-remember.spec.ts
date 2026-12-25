@@ -23,8 +23,34 @@ function withRemember(files: any, on = true) {
   return files;
 }
 
-async function setUp(page: Page, roles = 'manager', remember = true) {
+/** G-PCW-25: a filter panel over the list, first on the page (its chips filter `level`). */
+const PANEL = { type: 'block', id: 'panel', block: 'filter-panel@1', props: { targets: ['list'], title: 'Find learners', presentation: 'inline', fields: [{ field: 'level', kind: 'chips' }] } };
+
+async function setUp(page: Page, roles = 'manager', remember = true, panel: false | true | string[] = false, noBar = false) {
   const files: any = withRemember(structuredClone(loadTenant(TENANT)), remember);
+  // rev6 #206: the page without its filter bar, its saved views left
+  if (noBar) files.pages['page.learners'].layout.children = files.pages['page.learners'].layout.children.filter((n: any) => n.block !== 'filter-bar@1');
+  if (panel) {
+    const kids = files.pages['page.learners'].layout.children;
+    const p: any = structuredClone(PANEL);
+    if (Array.isArray(panel)) {
+      // rev6 #195 MUST 1: a second list of the same learners, not remembered, read 5 at a time (told apart by `limit`)
+      p.props.targets = panel;
+      const list = files.pages['page.learners'].layout;
+      let other: any;
+      const find = (n: any) => {
+        if (!n || typeof n !== 'object' || other) return;
+        if (n.id === 'list' && n.block === 'table@2') other = structuredClone(n);
+        for (const v of Object.values(n)) if (typeof v === 'object') find(v);
+      };
+      find(list);
+      delete other.props.remember;
+      other.id = 'other';
+      other.props.page_size = 5;
+      kids.push(other);
+    }
+    kids.unshift(p);
+  }
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
   const client = core.clients.find((c) => c.id === 'web-1')!;
@@ -41,8 +67,13 @@ async function setUp(page: Page, roles = 'manager', remember = true) {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
     if (kind === 'screens') return json(route, 503, {});
-    if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
-    if (kind === 'views') return json(route, 200, { items: [{ id: 'v-all', name: 'Everyone', definition: {} }] });
+    if (kind === 'meta') {
+      if (!blueprints[entity]) return json(route, 404, {});
+      // the kernel's operator table, which the panel's widgets need
+      const m: any = meta(entity);
+      return json(route, 200, { ...m, list: { ...m.list, operators: core.records?.[entity]?.operators ?? {} } });
+    }
+    if (kind === 'views') return json(route, 200, { items: [{ id: 'v-all', name: 'Everyone', definition: {} }, { id: 'v-mid', name: 'Middle years', definition: { filter: { field: 'level', op: 'in', values: ['middle'] } } }] });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 25, by: {} });
     if (kind === 'records' && entity === 'learner' && !id) {
       lists.push(u.searchParams);
@@ -148,4 +179,110 @@ test('list-remember: a kept sort is cleared by a saved view without a sort', asy
   await expect.poll(() => lists.at(-1)?.get('sort'), { message: 'REMEMBER: THE SORT IS KEPT' }).toContain('last_name');
   await page.getByRole('combobox', { name: 'Saved views' }).selectOption({ label: 'Everyone' });
   await expect.poll(() => lists.at(-1)?.get('sort') ?? '', { message: 'REMEMBER: A KEPT SORT CAN BE CLEARED' }).toBe('');
+});
+
+// G-PCW-25: a remembered list keeps the filters its panel or filter bar set (page state) with its own controls, and
+// gives them back to both: the panel shows what narrows the list, the next read asks for it, the kept page stays.
+const LEVEL = { field: 'level', op: 'in', values: ['middle'] };
+const filterOf = (l: URLSearchParams | undefined) => JSON.parse(l?.get('filter') || 'null');
+for (const width of [375, 768, 1440] as const)
+  test(`list-remember: G-PCW-25 THE PANEL'S FILTER IS KEPT WITH THE LIST at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { lists, go } = await setUp(page, 'manager', true, true);
+    await go('page.learners');
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    // the keyboard presses a chip
+    await panel.getByRole('button', { name: 'middle' }).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => filterOf(lists.at(-1))).toEqual(LEVEL);
+    await page.locator('[data-node="list"]').getByRole('button', { name: /^Next/ }).first().click();
+    await expect.poll(() => lists.at(-1)?.get('offset')).toBe('10');
+    // a reload drops the page's state; only the tab's memory of the list is left
+    const before = lists.length;
+    await page.reload();
+    await expect.poll(() => filterOf(lists.slice(before).at(-1)), { message: 'G-PCW-25: THE LIST IS READ WITH THE KEPT FILTER' }).toEqual(LEVEL);
+    await expect(panel.getByRole('button', { name: 'middle' }), 'G-PCW-25: THE PANEL SHOWS THE KEPT FILTER').toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-node="filters"]'), 'the filter bar reads it too').toHaveAttribute('data-filter', JSON.stringify(LEVEL));
+    expect(lists.slice(before).every((l) => filterOf(l)?.field === 'level'), 'G-PCW-25: NEVER READ WITHOUT THE KEPT FILTER').toBe(true);
+    expect(lists.slice(before).at(-1)?.get('offset'), 'the kept page stays').toBe('10');
+    await noOverflow(page);
+  });
+
+test('list-remember: G-PCW-25 a cleared filter stays cleared, and a list without remember keeps none', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { lists, go } = await setUp(page, 'manager', true, true);
+  await go('page.learners');
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await panel.getByRole('button', { name: 'middle' }).click();
+  await expect.poll(() => filterOf(lists.at(-1))).toEqual(LEVEL);
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(() => filterOf(lists.at(-1))).toBe(null);
+  await page.reload();
+  await expect(panel.getByRole('button', { name: 'middle' })).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => lists.length).toBeGreaterThan(2);
+  expect(filterOf(lists.at(-1)), 'cleared: none kept').toBe(null);
+});
+
+test('list-remember: G-PCW-25 a list without remember keeps no panel filter', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { lists, go } = await setUp(page, 'manager', false, true);
+  await go('page.learners');
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await panel.getByRole('button', { name: 'middle' }).click();
+  await expect.poll(() => filterOf(lists.at(-1))).toEqual(LEVEL);
+  await page.reload();
+  await expect(panel.getByRole('button', { name: 'middle' })).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => lists.length).toBeGreaterThan(1);
+  expect(filterOf(lists.at(-1))).toBe(null);
+});
+
+// rev6 #195 MUST 1: a panel over two lists, one remembered and one not, in both orders of its targets: after a reload
+// the panel and both lists agree (the kept filter is given back to every list the panel sets).
+for (const targets of [['list', 'other'], ['other', 'list']])
+  test(`list-remember: G-PCW-25 A PANEL OVER ${targets.join(' AND ')} AGREES WITH BOTH LISTS AFTER A RELOAD`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { lists, go } = await setUp(page, 'manager', true, targets);
+    await go('page.learners');
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    await panel.getByRole('button', { name: 'middle' }).click();
+    const kept = (l: URLSearchParams) => l.get('limit') !== '5';
+    await expect.poll(() => filterOf(lists.filter(kept).at(-1))).toEqual(LEVEL);
+    await expect.poll(() => filterOf(lists.filter((l) => !kept(l)).at(-1))).toEqual(LEVEL);
+    const before = lists.length;
+    await page.reload();
+    await expect.poll(() => filterOf(lists.slice(before).filter(kept).at(-1))).toEqual(LEVEL);
+    await expect(panel.getByRole('button', { name: 'middle' }), 'G-PCW-25: THE PANEL AGREES AFTER A RELOAD').toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => filterOf(lists.slice(before).filter((l) => !kept(l)).at(-1)), { message: 'G-PCW-25: EVERY LIST THE PANEL SETS GETS THE KEPT FILTER' }).toEqual(LEVEL);
+  });
+
+// rev6 #195 MUST 2b: a filter that came back with the list can be cleared, and stays cleared.
+test('list-remember: G-PCW-25 A FILTER THAT CAME BACK CAN BE CLEARED', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { lists, go } = await setUp(page, 'manager', true, true);
+  await go('page.learners');
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await panel.getByRole('button', { name: 'middle' }).click();
+  await expect.poll(() => filterOf(lists.at(-1))).toEqual(LEVEL);
+  await page.reload();
+  await expect(panel.getByRole('button', { name: 'middle' })).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(() => filterOf(lists.at(-1)), { message: 'G-PCW-25: A FILTER THAT CAME BACK CAN BE CLEARED' }).toBe(null);
+  await expect(panel.getByRole('button', { name: 'middle' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+// rev6 #206 MUST: saved views target the list too, but a view's filter alone is not kept: on a page with saved views
+// and no filter bar or panel, a reload reads the list unfiltered and the picker says "No view", as they agree.
+test('list-remember: G-PCW-25 A SAVED VIEW\'S FILTER ALONE IS NOT KEPT', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { lists, go } = await setUp(page, 'manager', true, false, true);
+  await go('page.learners');
+  const picker = page.getByRole('combobox', { name: 'Saved views' });
+  await picker.selectOption({ label: 'Middle years' });
+  await expect.poll(() => filterOf(lists.at(-1))).toEqual(LEVEL);
+  await page.waitForTimeout(300);
+  const before = lists.length;
+  await page.reload();
+  await expect.poll(() => lists.length).toBeGreaterThan(before);
+  await page.waitForTimeout(300);
+  expect(lists.slice(before).map(filterOf), 'G-PCW-25: A SAVED VIEW\'S FILTER ALONE IS NOT KEPT').toEqual(lists.slice(before).map(() => null));
 });

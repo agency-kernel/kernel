@@ -127,3 +127,102 @@ mutations:
     run: cargo test -p server --all-features --test option_fields a_value_carries
     fails_with: "a caller names the list code"
     needs: [db]
+
+  - id: option-hand-in-either
+    rule: S64
+    file: crates/kernel/src/command.rs
+    search: "        v if !present(v) => None,\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test reports a_hand_in_takes_the_answers
+    fails_with: "neither answer is given"
+    needs: [db]
+
+  - id: option-own-list-of-feelings
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "ref: option_value, ref_where: { list_code: session_feeling }, "
+    replace: "ref: option_value, "
+    run: cargo test -p server --all-features --test reports a_hand_in_takes_the_answers
+    fails_with: "in_person: another list"
+    needs: [db]
+
+  - id: option-retired-school
+    rule: S64
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "{ list_code: site_relationship }, source: { live: [active], "
+    replace: "{ list_code: site_relationship }, source: { "
+    run: cargo test -p server --all-features --test option_fields a_school_takes
+    fails_with: "a school takes distant"
+    needs: [db]
+
+  - id: option-retired-feeling
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "{ list_code: session_feeling }, source: { live: [active], "
+    replace: "{ list_code: session_feeling }, source: { "
+    run: cargo test -p server --all-features --test reports a_hand_in_takes_the_answers
+    fails_with: "in_person: a retired value"
+    needs: [db]
+
+  - id: option-retired-work-done
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "{ list_code: report_work_done }, rules: { multiple: true }, source: { live: [active], "
+    replace: "{ list_code: report_work_done }, rules: { multiple: true }, source: { "
+    run: cargo test -p server --all-features --test reports a_hand_in_takes_the_answers
+    fails_with: "remote: a retired value"
+    needs: [db]
+
+  - id: option-list-school
+    rule: S64
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "ref: option_value, ref_where: { list_code: site_relationship }, "
+    replace: "ref: option_value, "
+    run: cargo test -p server --all-features --test option_fields a_school_takes
+    fails_with: "a school takes moved"
+    needs: [db]
+
+  - id: option-list-work-done
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "ref: option_value, ref_where: { list_code: report_work_done }, "
+    replace: "ref: option_value, "
+    run: cargo test -p server --all-features --test reports a_hand_in_takes_the_answers
+    fails_with: "remote: another list"
+    needs: [db]
+
+  - id: option-family-feeling
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]"
+    replace: "feeling, activity_ids, comment, occurrence_kind, occurrence_mode]"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "the parent reads feeling_id"
+    needs: [db]
+
+  - id: option-family-work-done
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "feeling, feeling_id, activity_ids, comment, occurrence_kind, occurrence_mode]"
+    replace: "feeling, feeling_id, comment, occurrence_kind, occurrence_mode]"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "the parent reads activity_ids"
+    needs: [db]
+
+  - id: option-locked-feeling
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "feeling, feeling_id, activity_ids, comment], when: "
+    replace: "feeling, activity_ids, comment], when: "
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "feeling_id changes once handed in"
+    needs: [db]
+
+  - id: option-locked-work-done
+    rule: S64
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "feeling, feeling_id, activity_ids, comment], when: "
+    replace: "feeling, feeling_id, comment], when: "
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "activity_ids changes once handed in"
+    needs: [db]

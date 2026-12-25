@@ -1,5 +1,5 @@
 //! Fields that take their value from an agency's own option lists (ADR 035 decision 8, G-PCC-OPTION-FIELDS): why a
-//! session or a participant was absent, how a pair ended. A field offers its own list, the one of the absent side
+//! session or a participant was absent, how a pair ended, how a school gets on with the agency. A field offers its own list, the one of the absent side
 //! where it has a side; a record that holds an answer of the old closed list keeps it.
 #![cfg(feature = "testkit")]
 
@@ -49,7 +49,7 @@ async fn world() -> Option<W> {
     let id: BTreeMap<_, _> = PEOPLE.iter().map(|(k, _)| (*k, Uuid::new_v4())).collect();
     for (who, role) in PEOPLE {
         let (unit, scope) = match who {
-            "manager" => (net, vec![]),
+            "manager" => (net, vec![net]),
             "coord" => (site, vec![site]),
             _ => (site, vec![]),
         };
@@ -89,12 +89,24 @@ async fn world() -> Option<W> {
         ("absence_both", ["storm", "outage"]),
         ("participant_absence", ["concert", "clinic"]),
         ("pair_end", ["moved", "goal_met"]),
+        ("site_relationship", ["close", "distant"]),
     ] {
-        let body = json!({ "code": list, "label": list });
-        let on = w.create("manager", "option_list", body).await;
+        // Through the kernel: the edge limits how many one person writes in a second.
+        let text = |s: &str| Value::Text(s.into());
+        let on = [("code", text(list)), ("label", text(list))];
+        let on: Uuid = w
+            .make("manager", "option_lists", &on)
+            .await
+            .parse()
+            .unwrap();
         for code in codes {
-            let body = json!({ "list_id": on, "code": code, "label": code.to_uppercase() });
-            let v = w.create("manager", "option_value", body).await;
+            let label = text(&code.to_uppercase());
+            let v = [
+                ("list_id", Value::Uuid(on)),
+                ("code", text(code)),
+                ("label", label),
+            ];
+            let v = w.make("manager", "option_values", &v).await;
             w.value.insert(code, v);
         }
     }
@@ -142,7 +154,11 @@ impl W {
     }
 
     async fn kernel_create(&self, table: &str, fields: &[(&str, Value)]) -> String {
-        let ctx = RequestCtx::user(self.tenant, ActorId(self.id["coord"]));
+        self.make("coord", table, fields).await
+    }
+
+    async fn make(&self, who: &str, table: &str, fields: &[(&str, Value)]) -> String {
+        let ctx = RequestCtx::user(self.tenant, ActorId(self.id[who]));
         let rec: Record = (fields.iter())
             .map(|(k, v)| (k.to_string(), v.clone()))
             .collect();
@@ -465,4 +481,33 @@ async fn a_value_carries_its_lists_code() {
         )
         .await;
     assert_eq!(j["items"].as_array().map(Vec::len), Some(2), "{j}");
+}
+
+/// The relationship with a school, beside the old closed field, which stays as it was.
+#[tokio::test]
+async fn a_school_takes_a_relationship_of_the_agency() {
+    let Some(w) = world().await else { return };
+    let body = json!({ "org_unit_id": w.site, "relationship_quality": "good" });
+    let id = w.create("manager", "site_profile", body).await;
+    let path = format!("/v1/records/site_profile/{id}");
+    w.retire("distant").await;
+    for (code, want) in [
+        ("moved", "field.ref_not_found"),
+        ("distant", "field.ref_not_found"),
+        ("close", ""),
+    ] {
+        let body = json!({ "relationship_id": w.value[code], "version": 1 });
+        let (_, j) = w.call("PATCH", &path, "manager", Some(body)).await;
+        assert_eq!(
+            j["code"].as_str().unwrap_or(""),
+            want,
+            "a school takes {code}: {j}"
+        );
+    }
+    let (_, r) = w.call("GET", &path, "manager", None).await;
+    assert_eq!(
+        (&r["relationship_code"], &r["relationship_quality"]),
+        (&json!("close"), &json!("good")),
+        "{r}"
+    );
 }

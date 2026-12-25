@@ -301,10 +301,27 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
 }
 
 /** f-bo-list-tools: the controls a remembered list keeps, as flat strings (`f.<field>` for a filter). */
-function rememberOf(q: string, filters: Record<string, string>, sort: string, page: number, view: string | null): Record<string, string> {
-  const v: Record<string, string> = { q, sort, page: page ? String(page) : '', view: view ?? '' };
+function keptControls(q: string, filters: Record<string, string>, sort: string, page: number, view: string | null, panel: string): Record<string, string> {
+  // `pf`: the filter a panel, a filter bar or a saved view sets on the list from page state (G-PCW-25)
+  const v: Record<string, string> = { q, sort, page: page ? String(page) : '', view: view ?? '', pf: panel };
   for (const [k, x] of Object.entries(filters)) if (x) v[`f.${k}`] = x;
   return v;
+}
+/** G-PCW-25: every list a filter control (a filter-panel@1, a filter-bar@1) that targets `id` sets its filter on,
+ *  `id` included; none when no control targets it. A kept filter is given back to all of them, so the control,
+ *  which reads its first target, and every list it narrows agree after a reload. */
+export function filterTargets(root: unknown, id: string): string[] {
+  const out = new Set<string>();
+  const visit = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(visit);
+    // only a filter control: saved views and a bulk bar target lists too, and a view's filter is not kept (rev6 #206)
+    const t = n.type === 'block' && /^filter-(bar|panel)@/.test(n.block ?? '') ? n.props?.targets : undefined;
+    if (Array.isArray(t) && t.includes(id)) for (const x of t) if (typeof x === 'string') out.add(x);
+    for (const v of Object.values(n)) if (v && typeof v === 'object') visit(v);
+  };
+  visit(root);
+  return [...out];
 }
 const keptFilters = (kept: Record<string, string> | null) =>
   Object.fromEntries(Object.entries(kept ?? {}).filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]));
@@ -346,8 +363,21 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   const [ownSort, setOwnSort] = useState(kept?.sort ?? '');
   const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
   const setSort = (v: string) => (ctx.setState ? ctx.setState(stateKey.sort(node.id), v) : setOwnSort(v));
+  // G-PCW-25: a kept list keeps the filter its panel or filter bar set too (page state, `filter:<list>`). Until the
+  // page state holds it again the list reads it as kept, so the first read is the kept list and the kept page stays.
+  const filterKey = stateKey.filter(node.id);
+  // only a filter a panel or a bar sets is kept (a saved view's alone is not: its picker would not show it)
+  const coTargets = useMemo(() => filterTargets(ctx.doc.root, node.id), [ctx.doc.root, node.id]);
+  const keepsFilter = coTargets.length > 0;
+  const [pendingFilter, setPendingFilter] = useState(() => (keepsFilter ? (kept?.pf ?? '') : ''));
+  const pageFilter: string | undefined = ctx.state?.[filterKey] ?? (pendingFilter || undefined);
+  useEffect(() => {
+    if (pendingFilter && ctx.state?.[filterKey] !== undefined) setPendingFilter('');
+  }, [ctx.state?.[filterKey]]);
+  // what the list keeps: its own controls and the page's filter on it
+  const rememberOf = (q: string, filters: Record<string, string>, sort: string, page: number, view: string | null) => keptControls(q, filters, sort, page, view, keepsFilter ? (pageFilter ?? '') : '');
   // a preset tab's filter (G64) ANDed with the controls'
-  const filter = tableFilter(ctx.state, node.id);
+  const filter = tableFilter(pendingFilter ? { ...ctx.state, [filterKey]: pageFilter ?? '' } : ctx.state, node.id);
   const viewCols = ctx.state?.[stateKey.columns(node.id)];
   const [page, setPage] = useState(() => keptPage(kept));
   // A list declared `collapse: cards` shows cards at the compact size class (a phone; G36), card title from `card`
@@ -397,9 +427,13 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
     // mounted for another record: the page's sort is that record's kept sort, or none (never the last record's)
     if (moved && ctx.setState) {
       ctx.setState(stateKey.sort(node.id), kept?.sort || null);
+      if (keepsFilter) for (const t of coTargets) ctx.setState(stateKey.filter(t), kept?.pf || null);
       setOwnSort('');
       return;
     }
+    // G-PCW-25: the kept filter goes back to page state, where the panel and the filter bar show it
+    // (to every list its controls target: they read and set one filter)
+    if (keepsFilter && kept?.pf && !ctx.state?.[filterKey]) for (const t of coTargets) ctx.setState(stateKey.filter(t), kept.pf);
     if (kept?.sort && ctx.setState && !ctx.state?.[stateKey.sort(node.id)]) {
       ctx.setState(stateKey.sort(node.id), kept.sort);
       setOwnSort('');
@@ -407,7 +441,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   }, []);
   useEffect(() => {
     if (memKey) ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));
-  }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked]);
+  }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked, pageFilter]);
   const { res, loading } = useBinding(p, ctx, extra);
   const total = res.total ?? res.rows.length;
   // a page past the end (a kept page on a list that shrank since) goes to the last page there is (rev8 #51); only

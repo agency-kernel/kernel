@@ -1030,6 +1030,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "feeling_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "occurrence_kind": [
       "eq",
       "in",
@@ -1116,6 +1123,13 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "form": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "appreciation": [
       "eq",
@@ -1498,6 +1512,13 @@
       "is_not_empty"
     ],
     "relationship_quality": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "relationship_id": [
       "eq",
       "in",
       "not_in",
