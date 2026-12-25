@@ -41,7 +41,9 @@ paused is locked: a tenant can pause more flows, never resume one the platform p
 
 `config-messages.json`: the pack's templates (`packs/<pack>/messaging.yaml`: key, typed `variables`) with, per channel
 and language, the pack wording (its default variant's text) and the tenant's (`null`: none), plus the channels, the
-languages, the number of test recipients (`messaging.test_recipients`) and the quiet hours.
+languages, the number of test recipients (`messaging.test_recipients`), the sender name (`messaging.sender_name`;
+empty: the platform's) and the quiet hours. Each template's `sent_on` is what the seeded server answers: the channels the
+pack's steps send it on, each with the one the agency uses instead (none set here).
 | `config-versions.json` | `GET /v1/settings/versions` | on main (`crates/server/src/settings_drafts.rs`): `live` |
 
 `config-versions.json`: the endpoint's own shape. `version` is the live one; `items`, newest first, each with
