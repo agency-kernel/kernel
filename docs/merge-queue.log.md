@@ -782,3 +782,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 15:09 | `approved/bo-provider-health-3/1f1ce63be93c` | 1 | landed | main is now 138184e2803c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51797650572 |
 | 2026-12-25 15:32 | `approved/bos/option-lists-add/5b9501b16beb` | 1 | landed | main is now b26da4668054; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51797650572 |
 | 2026-12-25 15:58 | `approved/ksrc/option-cancel/fd3e6bc39bb8` | 1 | landed | main is now 094ef8f9466f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51797650572 |
+| 2026-12-25 16:27 | `approved/kid/guardian-child-1/f467ac99eb94` | 1 | landed | in a batch of 9; main is now cbb58b219e14; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51810746592 |
