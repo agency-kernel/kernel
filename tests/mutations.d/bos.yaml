@@ -164,3 +164,31 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/shell-help.test.ts
     fails_with: "records help: GET /v1/help"
+  # Shared lists (bo-option-lists): every read names the agency the console shows (X-Tenant), so an operator who opened
+  # an agency reads that agency's lists, never the lists of the agency their sign-in names.
+  - id: bos-lists-tenant-header
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists-api.ts
+    search: "    if (tenant) headers['x-tenant'] = tenant;"
+    replace: "    void tenant;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "product build reads"'
+    fails_with: "lists: every read names the agency"
+  # A late answer of the agency left behind is dropped: without the guard it shows under the next agency's banner.
+  - id: bos-lists-late-answer
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    void load().then((x) => on && setGot(x));"
+    replace: "    void load().then((x) => setGot(x));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "late answer"'
+    fails_with: "lists: a late answer stays with its agency"
+  # Every page of a read is read: without the loop the page shows the first page only, and says nothing.
+  - id: bos-lists-every-page
+    rule: ADR-035-8
+    file: spikes/s4-ui/console/src/screens/lists-api.ts
+    search: "    if (r.data.items.length === 0 || items.length >= (r.data.total ?? Infinity)) break;"
+    replace: "    break;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "page after page"'
+    fails_with: "lists: every page is read"

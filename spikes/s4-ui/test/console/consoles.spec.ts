@@ -3,13 +3,13 @@ import { FIXTURES, LIVE, open } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
 const T2 = '00000000-0000-4000-8000-00000000a002';
-const AGENCY_MENU = ['Home', 'Look & words', 'How we work', 'Messages', 'People & access', 'Connections'];
+const AGENCY_MENU = ['Home', 'Look & words', 'Forms', 'How we work', 'Messages', 'People & access', 'Connections'];
 const PLATFORM_MENU = ['Home', 'Agencies', 'Versions', 'Limits & stops', 'Support & team'];
 
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Console' });
 const hrefs = (page: Page) => page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
 
-test('agency console: its own six-item menu, the current item marked, no platform link anywhere', async ({ page }) => {
+test('agency console: its own seven-item menu, the current item marked, no platform link anywhere', async ({ page }) => {
   await open(page, FIXTURES, `#/agency/${T1}/settings`, 1280, `?tenant=${T1}`);
   await expect(menu(page).getByRole('link')).toHaveText(AGENCY_MENU);
   await expect(menu(page).locator('[aria-current="page"]')).toHaveText('How we work');
@@ -25,7 +25,7 @@ test('agency console: its own six-item menu, the current item marked, no platfor
 for (const [locale, word] of [['en', /platform/i], ['fr', /plateforme/i]] as const)
   test(`agency console (${locale}): the menu and header never say ${word.source}`, async ({ page }) => {
     await open(page, LIVE, `#/agency/${T1}/home`, 1280, `?tenant=${T1}&locale=${locale}`);
-    await expect(menu(page).getByRole('link')).toHaveCount(6);
+    await expect(menu(page).getByRole('link')).toHaveCount(7);
     expect(await page.locator('header.brand').innerText()).not.toMatch(word);
     expect(await menu(page).innerText()).not.toMatch(word);
     // nor the home page an agency sees (its in-page wording is row bo-ux-plain-words)

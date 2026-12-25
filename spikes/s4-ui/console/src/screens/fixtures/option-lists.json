@@ -1,0 +1,157 @@
+{
+  "manager": true,
+  "lists": [
+    {
+      "id": "00000000-0000-4000-8000-0000000b0001",
+      "code": "professional_situation",
+      "label": "Professional situation",
+      "labels": {
+        "fr": "Situation professionnelle"
+      },
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000b0002",
+      "code": "school_type",
+      "label": "School type",
+      "labels": {
+        "fr": "Type d'établissement"
+      },
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000b0003",
+      "code": "session_type",
+      "label": "Session type",
+      "labels": {
+        "fr": "Type de séance"
+      },
+      "status": "active",
+      "version": 1
+    }
+  ],
+  "values": [
+    {
+      "id": "00000000-0000-4000-8000-0000000c0001",
+      "list_id": "00000000-0000-4000-8000-0000000b0001",
+      "code": "employed",
+      "label": "Employed",
+      "labels": {
+        "fr": "Salarié"
+      },
+      "sort_order": 10,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0002",
+      "list_id": "00000000-0000-4000-8000-0000000b0001",
+      "code": "teacher",
+      "label": "Teacher",
+      "labels": {
+        "fr": "Enseignant"
+      },
+      "sort_order": 20,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0003",
+      "list_id": "00000000-0000-4000-8000-0000000b0001",
+      "code": "student",
+      "label": "Student",
+      "labels": {
+        "fr": "Étudiant"
+      },
+      "sort_order": 30,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0004",
+      "list_id": "00000000-0000-4000-8000-0000000b0001",
+      "code": "job_seeker",
+      "label": "Looking for work",
+      "labels": {
+        "fr": "En recherche d’emploi"
+      },
+      "sort_order": 40,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0005",
+      "list_id": "00000000-0000-4000-8000-0000000b0001",
+      "code": "retired",
+      "label": "Retired",
+      "labels": {
+        "fr": "Retraité"
+      },
+      "sort_order": 50,
+      "status": "archived",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0006",
+      "list_id": "00000000-0000-4000-8000-0000000b0002",
+      "code": "primary",
+      "label": "Primary",
+      "labels": {
+        "fr": "Primaire"
+      },
+      "sort_order": 10,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0007",
+      "list_id": "00000000-0000-4000-8000-0000000b0002",
+      "code": "secondary",
+      "label": "Secondary",
+      "labels": {
+        "fr": "Collège"
+      },
+      "sort_order": 20,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0008",
+      "list_id": "00000000-0000-4000-8000-0000000b0002",
+      "code": "high",
+      "label": "High school",
+      "labels": {
+        "fr": "Lycée"
+      },
+      "sort_order": 30,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0009",
+      "list_id": "00000000-0000-4000-8000-0000000b0003",
+      "code": "in_person",
+      "label": "In person",
+      "labels": {
+        "fr": "En présentiel"
+      },
+      "sort_order": 10,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000c0010",
+      "list_id": "00000000-0000-4000-8000-0000000b0003",
+      "code": "remote",
+      "label": "Remote",
+      "labels": {
+        "fr": "À distance"
+      },
+      "sort_order": 20,
+      "status": "active",
+      "version": 1
+    }
+  ]
+}
