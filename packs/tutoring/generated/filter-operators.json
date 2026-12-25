@@ -708,6 +708,13 @@
       "not_in",
       "is_empty",
       "is_not_empty"
+    ],
+    "site_region": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "special_need": {

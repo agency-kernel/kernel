@@ -1,0 +1,13 @@
+# Mutation checks of the people lists' school region (k-people-list-fields, G-PCW-18 part 1; rules:
+# docs/lessons.d/kgap-person-site-region.md).
+format: mutations/1
+mutations:
+  # A school's region is read for a reader whose view of school sheets is none (the kernel's lookup view clause).
+  - id: kgap-site-region-reader-view
+    rule: kgap-person-site-region-1
+    file: crates/kernel/src/query.rs
+    search: "        Residual::Never if c.named.is_empty() => return Ok(format!(\"NULL::{}\", c.ty.sql())),\n        Residual::Always => String::new(),"
+    replace: "        Residual::Always | Residual::Never => String::new(),"
+    run: cargo test -p server --all-features --test people people_filter_on_their_school_s_region
+    fails_with: "SITE REGION: a reader who may not see school sheets finds people by region"
+    needs: [db]
