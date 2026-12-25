@@ -662,3 +662,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-24 23:32 | `approved/boui/console-tenants-create/1bfe1810cdef` | 1 | landed | in a batch of 2; main is now 4b69bac3c849; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51682952117 |
 | 2026-12-24 23:58 | `approved/krpt/retired-sport/a996ba314b75` | 1 | landed | main is now 6dffd4ad044e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51685638642 |
 | 2026-12-24 23:59 | `approved/boui/console-activity/a17cc26f4fd7` | 1 | stale | boui/console-activity moved to 93fa84ab9a3f after the approval of a17cc26f4fd7: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51685638642 |
+| 2026-12-25 00:19 | `approved/kses/session-roster-add/1fee439be834` | 1 | landed | in a batch of 3; main is now a622063deed0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51689298121 |
