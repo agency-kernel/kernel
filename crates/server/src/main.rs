@@ -113,7 +113,14 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
         .with_providers(vec![
             adapter_ai::simulator::DECLARATION,
             adapter_crm::simulator::DECLARATION,
+            adapter_training::simulator::DECLARATION,
         ])
+        .and_then(|k| {
+            k.with_testers(vec![
+                Arc::new(adapter_ai::simulator::Simulator),
+                Arc::new(adapter_crm::simulator::Simulator::default()),
+            ])
+        })
         .unwrap_or_else(|e| panic!("kernel: {e}"));
     // Tenant secrets (ADR 034): sealed with the deployment's keys; unset, none is stored. Invalid keys stop start-up.
     let kernel = match std::env::var("AP_SECRETS_KEYS")

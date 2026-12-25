@@ -1236,6 +1236,12 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     unique: false,
                     partial: None,
                 },
+                Index {
+                    name: "deliveries_log",
+                    columns: vec!["tenant_id", "channel", "created_at", "id"],
+                    unique: false,
+                    partial: None,
+                },
             ],
         ),
         // Saved list views (docs/filters.md): config data per person (`role` NULL) or shared with a role. The

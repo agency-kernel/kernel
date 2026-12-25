@@ -1366,28 +1366,52 @@ pub(crate) fn select_inbox(
     )))
 }
 
-/// The messages that will not be sent (`messaging::failed`), newest first: `next_at` is when the row was settled.
-/// One the same message already reached is not a failure. `after` as for [`select_inbox`].
-pub(crate) fn select_failed(
+/// Which outbox rows staff read, newest first.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Outbox<'a> {
+    /// The messages that will not be sent (`messaging::failed`): `next_at` is when the row was settled. One the same
+    /// message already reached is not a failure.
+    Failed,
+    /// Every message of one channel (`connections::log`).
+    Channel(&'a str),
+}
+
+impl Outbox<'_> {
+    /// The column its rows are read by.
+    pub(crate) fn at(self) -> &'static str {
+        match self {
+            Self::Failed => "next_at",
+            Self::Channel(_) => "created_at",
+        }
+    }
+}
+
+/// The rows of `which`; `after` as for [`select_inbox`].
+pub(crate) fn select_outbox(
     t: &Table,
     tenant: TenantId,
+    which: Outbox<'_>,
     after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
     limit: u32,
 ) -> Result<Built, KernelError> {
     let mut b = Binder::new(tenant);
-    let mut extra = vec![
-        "state IN ('refused', 'dead')".to_string(),
-        "reason->>'code' IS DISTINCT FROM 'messaging.already_reached'".to_string(),
-    ];
+    let mut extra = match which {
+        Outbox::Failed => vec![
+            "state IN ('refused', 'dead')".to_string(),
+            "reason->>'code' IS DISTINCT FROM 'messaging.already_reached'".to_string(),
+        ],
+        Outbox::Channel(c) => vec![format!("channel = {}", b.bind(Param::Text(c.to_string())))],
+    };
+    let by = which.at();
     if let Some((at, last)) = after {
         let (at, last) = (b.bind(Param::Time(at)), b.bind(Param::Uuid(last)));
-        extra.push(format!("(next_at, {}) < ({at}, {last})", t.id_column));
+        extra.push(format!("({by}, {}) < ({at}, {last})", t.id_column));
     }
     let w = where_clause(t, &mut b, extra, &Residual::Always)?;
     let lim = b.bind(Param::Int8(limit.into()));
     let cols = projection(t, &[], &mut b)?;
     Ok(b.finish(format!(
-        "SELECT {cols} FROM {} {w} ORDER BY next_at DESC, {id} DESC LIMIT {lim}",
+        "SELECT {cols} FROM {} {w} ORDER BY {by} DESC, {id} DESC LIMIT {lim}",
         t.name,
         id = t.id_column
     )))

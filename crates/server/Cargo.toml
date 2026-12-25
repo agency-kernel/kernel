@@ -23,6 +23,7 @@ adapter-inbound.workspace = true
 adapter-ai.workspace = true
 adapter-lookup.workspace = true
 adapter-crm.workspace = true
+adapter-training.workspace = true
 adapter-video.workspace = true
 testkit = { workspace = true, optional = true }
 axum.workspace = true

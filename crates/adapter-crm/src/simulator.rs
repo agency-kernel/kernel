@@ -2,13 +2,17 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kernel_api::connections::ProviderDecl;
-use kernel_api::{ConfigKey, Uuid};
+use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested};
+use kernel_api::secrets::OpenedSecrets;
+use kernel_api::{ConfigKey, Reason, Uuid};
 
 use crate::service::{Account, Reply, Service};
 
 pub const ID: &str = "crm-simulator";
 pub const KEY: ConfigKey = ConfigKey("crm.simulator_key");
+
+/// The key whose test fails, to show a refused one.
+pub const REFUSED_KEY: &str = "refused";
 
 pub const DECLARATION: ProviderDecl = ProviderDecl {
     kind: crate::KIND,
@@ -67,5 +71,20 @@ impl Service for Simulator {
         self.change(&account, |people| {
             people.remove(&person);
         })
+    }
+}
+
+impl ConnectionTester for Simulator {
+    fn provider(&self) -> &'static str {
+        ID
+    }
+
+    fn test<'a>(&'a self, _: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a> {
+        let key = secrets.get(KEY.0).map(|k| k.expose());
+        let outcome = match key {
+            Some(k) if k != REFUSED_KEY => Outcome::Succeeded,
+            _ => Outcome::Failed(Reason::new("connection.key_refused")),
+        };
+        Box::pin(async { outcome })
     }
 }

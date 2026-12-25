@@ -387,8 +387,7 @@ async fn a_sensitive_field_is_confirmed_by_name_and_the_trail_says_who() {
     assert_eq!(asks[0]["key"], SENSITIVE);
     let pairs = d["items"].as_array().unwrap().iter();
     let pairs: Vec<&J> = pairs.filter(|i| i["pairs"] == true).collect();
-    assert_eq!(pairs.len(), 1);
-    assert_eq!(pairs[0]["key"], "crm.names");
+    assert!(pairs.iter().any(|i| i["key"] == "crm.names"), "{pairs:?}");
 }
 
 #[tokio::test]

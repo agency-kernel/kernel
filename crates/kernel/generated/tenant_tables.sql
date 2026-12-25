@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0094_report_labels.sql
+-- Newest migration when written: 0095_deliveries_log.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -433,6 +433,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE UNIQUE INDEX IF NOT EXISTS deliveries_once ON deliveries (tenant_id, flow, step, recipient_id, channel, record_id, occurrence_key);
 CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries (tenant_id, state, next_at);
 CREATE INDEX IF NOT EXISTS deliveries_sent_to ON deliveries (tenant_id, reached_id, channel, sent_at);
+CREATE INDEX IF NOT EXISTS deliveries_log ON deliveries (tenant_id, channel, created_at, id);
 SELECT kernel_protect('deliveries');
 
 CREATE TABLE IF NOT EXISTS saved_views (
@@ -1763,6 +1764,7 @@ BEGIN
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS deliveries_once ON %I.deliveries (tenant_id, flow, step, recipient_id, channel, record_id, occurrence_key)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_due ON %I.deliveries (tenant_id, state, next_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_sent_to ON %I.deliveries (tenant_id, reached_id, channel, sent_at)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_log ON %I.deliveries (tenant_id, channel, created_at, id)', s);
   IF to_regclass(format('%I.saved_views', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.saved_views (LIKE public.saved_views INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.saved_views ADD PRIMARY KEY (tenant_id, id)', s);

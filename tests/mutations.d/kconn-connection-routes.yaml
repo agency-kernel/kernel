@@ -1,0 +1,104 @@
+# Mutation checks of c-connection-routes (format and rules: tests/mutations.d/README.md): the test of a connection, its
+# failure taken off, its delivery log (ADR 037 decision 3). The log's other walls (the settings door, the reader's view,
+# the reason's parameters, the cap) are those of `kmsg-failed.yaml`: one read serves both lists.
+format: mutations/1
+mutations:
+
+  - id: connection-routes-door
+    rule: ADR037
+    file: crates/kernel/src/connections/test.rs
+    search: "        if !self.settings_allowed(s, ctx, \"edit\")? {"
+    replace: "        if !self.settings_allowed(s, ctx, \"edit\")? && false {"
+    run: cargo test -p server --all-features --test connection_routes only_a_tenant_wide_admin
+    fails_with: "A TUTOR PASSED THE DOOR OF A CONNECTION'S HEALTH"
+    needs: [db]
+
+  - id: connection-routes-tenant-wide
+    rule: ADR037
+    file: crates/kernel/src/connections/test.rs
+    search: "        self.require_tenant_wide(s, ctx).await?;"
+    replace: "        let _ = self.require_tenant_wide(s, ctx).await;"
+    run: cargo test -p server --all-features --test connection_routes only_a_tenant_wide_admin
+    fails_with: "ONE SITE'S ADMIN ACTED ON THE AGENCY'S CONNECTION"
+    needs: [db]
+
+  - id: connection-routes-off
+    rule: ADR037
+    file: crates/kernel/src/connections/test.rs
+    search: "        if row.state == ConnectionState::Off {"
+    replace: "        if row.state == ConnectionState::Off && false {"
+    run: cargo test -p server --all-features --test connection_routes only_a_tenant_wide_admin
+    fails_with: "AN OFF CONNECTION WAS TESTED"
+    needs: [db]
+
+  - id: connection-routes-missing-key
+    rule: ADR037
+    file: crates/kernel/src/secrets/store.rs
+    search: "        match Reason::gather(missing) {"
+    replace: "        match Reason::gather(missing).filter(|_| false) {"
+    run: cargo test -p server --all-features --test connection_routes a_connection_turns_on
+    fails_with: "A CONNECTION WITHOUT ITS KEY WAS TESTED"
+    needs: [db]
+
+  - id: connection-routes-proves
+    rule: ADR037
+    file: crates/kernel/src/connections/test.rs
+    search: "tested.version, outcome, true)"
+    replace: "tested.version, outcome, false)"
+    run: cargo test -p server --all-features --test connection_routes a_connection_turns_on
+    fails_with: "A SUCCESSFUL TEST DID NOT TURN THE CONNECTION ON"
+    needs: [db]
+
+  - id: connection-routes-changed
+    rule: ADR037
+    file: crates/kernel/src/connections/test.rs
+    search: "        let row = row.filter(|r| r.version == tested.version && r.state != ConnectionState::Off);"
+    replace: "        let row = row.filter(|_| true);"
+    run: cargo test -p server --all-features --test connection_routes an_answer_about_a_changed
+    fails_with: "A TEST OF A CHANGED CONNECTION WAS ANSWERED AS IF IT COUNTED"
+    needs: [db]
+
+  - id: connection-routes-clear-keeps-state
+    rule: ADR037
+    file: crates/kernel/src/connections/test.rs
+    search: "        let (k, mut row) = self.connection_to_change(s, ctx, kind).await?;\n        if let Some(code) = row.last_failure.take() {\n            let t = self.internal(TABLE)?;\n            let rec = Record::from([(\"last_failure\".to_string(), Value::Null)]);"
+    replace: "        let (k, mut row) = self.connection_to_change(s, ctx, kind).await?;\n        if let Some(code) = row.last_failure.take() {\n            let t = self.internal(TABLE)?;\n            let rec = Record::from([(\"last_failure\".to_string(), Value::Null), (\"state\".to_string(), Value::Text(\"on\".into()))]);"
+    run: cargo test -p server --all-features --test connection_routes a_test_uses
+    fails_with: "CLEARING A FAILURE LEFT IT, OR CHANGED THE STATE"
+    needs: [db]
+
+  - id: connection-routes-tester-declared
+    rule: ADR037
+    file: crates/kernel/src/host.rs
+    search: "            if !self.providers.iter().any(|p| p.id == id) || !seen.insert(id) {"
+    replace: "            if !seen.insert(id) {"
+    run: cargo test -p server --all-features --test connection_routes a_test_of_an_undeclared
+    fails_with: "A TEST OF AN UNDECLARED PROVIDER WAS TAKEN"
+    needs: [db]
+
+  - id: connection-routes-log-kind
+    rule: ADR037
+    file: crates/kernel/src/query.rs
+    search: "        Outbox::Channel(c) => vec![format!(\"channel = {}\", b.bind(Param::Text(c.to_string())))],"
+    replace: "        Outbox::Channel(c) => vec![format!(\"channel >= {}\", b.bind(Param::Text(c.chars().take(0).collect())))],"
+    run: cargo test -p server --all-features --test failed_messages a_connections_log_shows_its_kinds_messages_without_whom_they_were_for
+    fails_with: "THE LOG IS NOT ITS KIND'S MESSAGES, NEWEST FIRST"
+    needs: [db]
+
+  - id: connection-routes-log-no-recipients
+    rule: ADR037
+    file: crates/kernel/src/connections/log.rs
+    search: "        if !self.known_kind(kind)?.recipients {"
+    replace: "        if !self.known_kind(kind)?.recipients && false {"
+    run: cargo test -p server --all-features --test failed_messages a_connections_log_shows_its_kinds_messages_without_whom_they_were_for
+    fails_with: "A KIND WITHOUT RECIPIENTS ANSWERED A LOG"
+    needs: [db]
+
+  - id: connection-routes-key-deleted
+    rule: ADR037
+    file: crates/kernel/src/secrets/store.rs
+    search: "        self.connection_secret_changed(&s.tx, ctx, name).await?;\n        Ok(true)"
+    replace: "        Ok(true)"
+    run: cargo test -p server --all-features --test connection_routes a_connection_without_its_key
+    fails_with: "A CONNECTION WHOSE KEY WAS DELETED STAYED ON"
+    needs: [db]

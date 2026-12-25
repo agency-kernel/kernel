@@ -1,0 +1,7 @@
+# Who an agency may enrol on its training platform (ADR 044). Nobody is enrolled until the agency switches it on,
+# connects a platform and gives a mode its group there.
+format: training/1
+entity: individual
+people: { field: kind, values: [tutor] }
+left: { field: status, values: [archived] }
+group_by: modes

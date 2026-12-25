@@ -175,6 +175,9 @@ a provider's words. `messaging.already_reached` is not a failure. Not listed: a 
 (no entity to check the view on), and a step refused before it queued anything (`messaging.too_many_recipients`,
 seen on its automation job).
 
+`GET /v1/settings/connections/{kind}/deliveries` (`kernel/src/connections/log.rs`) lists every message of one channel,
+whatever became of it, by the same read and under the same walls, at most `connections.log_max`. It names no recipient.
+
 ## Where they are reached (`kernel/src/messaging/recipients.rs`)
 
 Resolved at dispatch time from the kernel table `contact_points` (party, channel, value, verified, purposes,

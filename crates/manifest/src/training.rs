@@ -1,0 +1,84 @@
+//! Who a pack lets an agency enrol on an outside training platform (ADR 044): `packs/<pack>/training.yaml`. Its
+//! `group_by` field fills the choices of `training.groups`, so a mode the pack does not have is refused like any
+//! unknown choice. A pack without the file enrols nobody.
+use serde::Deserialize;
+
+use crate::{Blueprint, FieldType, KeyDecl, ManifestError, err};
+
+pub const PATH: &str = "training.yaml";
+const FORMAT: &str = "training/1";
+/// The setting the modes fill.
+pub const GROUPS: &str = "training.groups";
+
+/// The records whose choice `field` has one of `values`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Among {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+/// The entity whose records may be enrolled. Empty without the file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrainingPeople {
+    pub entity: String,
+    /// Its table.
+    pub table: String,
+    /// Who is enrolled.
+    pub people: Among,
+    /// Who has left: removed from the platform.
+    pub left: Among,
+    /// The list field whose options each have their group on the platform.
+    pub group_by: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TrainingFile {
+    format: String,
+    entity: String,
+    people: Among,
+    left: Among,
+    group_by: String,
+}
+
+/// `f`, checked against the pack's blueprints, and the choices of the groups filled from it.
+pub(crate) fn people(
+    f: TrainingFile,
+    blueprints: &[Blueprint],
+    registry: &mut [KeyDecl],
+) -> Result<TrainingPeople, ManifestError> {
+    let bad = |m: String| err(PATH, m);
+    if f.format != FORMAT {
+        return Err(bad(format!("format {}", f.format)));
+    }
+    let b = blueprints
+        .iter()
+        .find(|b| b.entity == f.entity)
+        .ok_or_else(|| bad(format!("entity {} not found", f.entity)))?;
+    let options = |name: &str, ty: FieldType| -> Result<&[String], ManifestError> {
+        let field = b.fields.iter().find(|d| d.name == name && d.ty == ty);
+        let options = field.map(|d| d.rules.options.as_slice()).unwrap_or(&[]);
+        if options.is_empty() {
+            return Err(bad(format!("{name}: not a choice of {}", f.entity)));
+        }
+        Ok(options)
+    };
+    for among in [&f.people, &f.left] {
+        let known = options(&among.field, FieldType::Text)?;
+        if among.values.is_empty() || among.values.iter().any(|v| !known.contains(v)) {
+            return Err(bad(format!("values are options of {}", among.field)));
+        }
+    }
+    let modes = options(&f.group_by, FieldType::Json)?;
+    if let Some(k) = registry.iter_mut().find(|k| k.key == GROUPS) {
+        k.allowed = modes.to_vec();
+    }
+    Ok(TrainingPeople {
+        table: b.table.clone(),
+        entity: f.entity,
+        people: f.people,
+        left: f.left,
+        group_by: f.group_by,
+    })
+}

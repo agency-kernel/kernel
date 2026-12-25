@@ -53,6 +53,8 @@ pub struct Manifest {
     pub popups: crate::popups::PopupsFile,
     /// What may leave for an outside CRM (`crm.yaml`, ADR 041).
     pub crm: crate::CrmPeople,
+    /// Who may be enrolled on an outside training platform (`training.yaml`, ADR 044).
+    pub training: crate::TrainingPeople,
 }
 
 #[derive(Debug, Clone, Deserialize)]

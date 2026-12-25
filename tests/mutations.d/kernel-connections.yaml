@@ -108,8 +108,8 @@ mutations:
   - id: connections-secret-set-bumps
     rule: ADR037
     file: crates/kernel/src/secrets/store.rs
-    search: "        self.connection_secret_set(&s.tx, ctx, name).await?;\n"
-    replace: "        let _ = Self::connection_secret_set;\n"
+    search: "        self.connection_secret_changed(&s.tx, ctx, name).await?;\n        let label"
+    replace: "        let label"
     run: cargo test -p server --all-features --test settings_connections a_change_a_test_must_prove_gives_a_new_version_in_testing
     fails_with: "A NEW SECRET KEPT THE VERSION"
     needs: [db]

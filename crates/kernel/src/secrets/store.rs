@@ -11,7 +11,7 @@ use crate::access::Residual;
 use crate::db::tx::TenantTx;
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, db, query};
-use kernel_api::secrets::Secrets;
+use kernel_api::secrets::{OpenedSecrets, Secrets};
 
 const TABLE: &str = "tenant_secrets";
 const SET: &str = "secrets.set";
@@ -259,7 +259,7 @@ impl Kernel {
         ]);
         self.trail(&s.tx, ctx, t, id, SET, None, None, Some(&inputs))
             .await?;
-        self.connection_secret_set(&s.tx, ctx, name).await?;
+        self.connection_secret_changed(&s.tx, ctx, name).await?;
         let label = self.decl(name)?.1.label.clone();
         let row = self.secret_row(&s.tx, ctx.tenant, name).await?;
         Ok(Self::state(name, &label, row.as_ref()))
@@ -295,6 +295,7 @@ impl Kernel {
         ]);
         self.trail(&s.tx, ctx, t, old.id, UNSET, None, None, Some(&inputs))
             .await?;
+        self.connection_secret_changed(&s.tx, ctx, name).await?;
         Ok(true)
     }
 
@@ -326,6 +327,32 @@ impl Kernel {
             n += 1;
         }
         Ok(n)
+    }
+
+    /// The secrets `names`, opened in the caller's transaction for one test of the connection they serve (ADR 037
+    /// decision 3), or a refusal naming each one that is not set. The caller has checked the settings door; the
+    /// adapter's test is the only reader.
+    pub(crate) async fn open_for_test(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        names: &[&str],
+    ) -> Result<OpenedSecrets, KernelError> {
+        let (mut opened, mut missing) = (vec![], vec![]);
+        for name in names {
+            let row = self.secret_row(tx, tenant, name).await?;
+            match (self.secrets.as_deref(), row) {
+                (Some(keys), Some(r)) => {
+                    let v = keys.open(tenant, name, r.version, &r.key_id, &r.sealed)?;
+                    opened.push((name.to_string(), v));
+                }
+                _ => missing.push(Reason::new("connection.missing_secret").with("key", *name)),
+            }
+        }
+        match Reason::gather(missing) {
+            Some(r) => Err(KernelError::Refused(r)),
+            None => Ok(OpenedSecrets::new(opened)),
+        }
     }
 
     /// The value of the tenant's secret `name`, for the adapter that sends with it, at the moment it sends (ADR 034

@@ -1,0 +1,100 @@
+# Mutation checks of the training platform's gate and its pack file (c-training-platform part 1, ADR 044; format and
+# rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+
+  - id: training-switched-on
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "        if self.ports.setting(ctx, ENROL).await?.as_bool() != Some(true) {"
+    replace: "        if self.ports.setting(ctx, ENROL).await?.as_bool().is_none() {"
+    run: cargo test -p server --all-features --test training nobody_is_enrolled
+    fails_with: "A PERSON WAS ENROLLED WITH ENROLMENT OFF"
+    needs: [db]
+
+  - id: training-proven
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "        if !matches!(c.state, ConnectionState::On | ConnectionState::Failing) {"
+    replace: "        if c.state == ConnectionState::Off {"
+    run: cargo test -p server --all-features --test training nobody_is_enrolled
+    fails_with: "A PERSON WAS ENROLLED OVER AN UNPROVEN CONNECTION"
+    needs: [db]
+
+  - id: training-key-replaced
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "a.version != c.version || a.state"
+    replace: "a.state"
+    run: cargo test -p adapter-training a_key_replaced_during_a_call_is_not_used
+    fails_with: "A PERSON WAS ENROLLED WITH A KEY NOBODY TESTED"
+
+  - id: training-left-group
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "                &mut leaves\n            };\n            side.insert(group.to_string());"
+    replace: "                &mut leaves\n            };\n            side.insert(if modes.iter().any(|m| m == mode) { group.to_string() } else { String::new() });"
+    run: cargo test -p server --all-features --test training each_mode_has_its_group
+    fails_with: "A PERSON STAYED IN THE GROUP OF A MODE THEY LEFT"
+    needs: [db]
+
+  - id: training-no-group
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "        if joins.is_empty() {"
+    replace: "        if joins.is_empty() && leaves.is_empty() {"
+    run: cargo test -p server --all-features --test training each_mode_has_its_group
+    fails_with: "A PERSON WAS ENROLLED IN NO GROUP"
+    needs: [db]
+
+  - id: training-own-account
+    rule: ADR 044
+    file: crates/adapter-training/src/simulator.rs
+    search: "            .entry(account.key.expose().to_string())"
+    replace: "            .entry(String::from(\"key-a\"))"
+    run: cargo test -p server --all-features --test training each_mode_has_its_group
+    fails_with: "TWO AGENCIES SHARED A PLATFORM"
+    needs: [db]
+
+  - id: training-removal-when-off
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "    async fn withdraw(&self, ctx: &RequestCtx, person: Uuid) -> PortResult<()> {\n"
+    replace: "    async fn withdraw(&self, ctx: &RequestCtx, person: Uuid) -> PortResult<()> {\n        self.switched_on(ctx).await?;\n"
+    run: cargo test -p server --all-features --test training a_removal_needs
+    fails_with: "A REMOVAL WAITS FOR ENROLMENT TO BE ON"
+    needs: [db]
+
+  - id: training-answers
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "            Failure::PersonRefused => PortError::refused(\"training.refused\"),"
+    replace: "            Failure::PersonRefused | Failure::Busy => PortError::refused(\"training.refused\"),"
+    run: cargo test -p server --all-features --test training each_answer_of_a_platform
+    fails_with: "WRONG ANSWER FOR Busy"
+    needs: [db]
+
+  - id: training-no-name-printed
+    rule: ADR 044
+    file: crates/kernel-api/src/training.rs
+    search: "write!(f, \"Trainee({}, {:?})\", self.key, self.modes)"
+    replace: "write!(f, \"Trainee({}, {})\", self.key, self.first_name)"
+    run: cargo test -p adapter-training a_key_replaced_during_a_call_is_not_used
+    fails_with: "A NAME WAS PRINTED"
+
+  - id: training-pack-modes
+    rule: ADR 044
+    file: crates/manifest/src/training.rs
+    search: "        k.allowed = modes.to_vec();"
+    replace: "        k.allowed = [modes, &[\"abroad\".to_string()]].concat();"
+    run: cargo test -p manifest the_training_file_names
+    fails_with: "A MODE THE PACK LACKS GOT A GROUP"
+
+  - id: training-two-modes
+    rule: ADR 044
+    file: crates/adapter-training/src/lib.rs
+    search: "            let side = if modes.iter().any(|m| m == mode) {"
+    replace: "            let side = if modes.iter().take(1).any(|m| m == mode) {"
+    run: cargo test -p server --all-features --test training each_mode_has_its_group
+    fails_with: "A PERSON WITH TWO MODES MISSED A GROUP"
+    needs: [db]

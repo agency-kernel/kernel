@@ -36,8 +36,8 @@ connector row waits on it.
    - **State:** `off`, `testing`, `on`, `failing`.
      - A new connection starts in `testing`. It also returns to `testing`, with a new version, when its provider
        changes, when a `retest` or `routes_credential` setting changes, and when one of its provider's secrets is
-       set or replaced. So a key or a host no test has proven is never `on`, and a late report about the old key
-       is ignored as stale.
+       set, replaced or deleted. So a key or a host no test has proven is never `on`, nor is a connection left
+       without its key, and a late report about the old key is ignored as stale.
      - `testing` becomes `on` only after a test of that version succeeded. A failure in `testing` stays `testing`,
        recording the reason; it never moves the connection anywhere else.
      - Only `on` becomes `failing`, after a failure an adapter reports on the current version. `failing` keeps the
@@ -82,6 +82,17 @@ connector row waits on it.
 3. **Tenant side.** Behind the settings door (Cedar `edit` on `Settings`, a tenant-wide admin, ADR 029 decision 6):
    - `GET /v1/settings/connections`, `PUT /v1/settings/connections/{kind}` (provider, settings and `off`), and
      `POST /v1/settings/connections/{kind}/test` (one test send to the test recipients, through the adapter).
+   - **The test** (25 Dec 2026, c-connection-routes): each adapter gives the test of its provider
+     (`ConnectionTester`); a provider without one cannot be tested. The kernel reads the connection and its secrets
+     together, under the tenant's connections lock, hands them to that test alone and asks outside any transaction.
+     A connection changed, set `off` or left without its key meanwhile keeps nothing of the answer
+     (`connection.changed`). A kind without recipients checks the account only. The test send of a kind that sends to
+     people comes with its first provider.
+   - `POST /v1/settings/connections/{kind}/clear-failure` takes the last failure off, for an admin who has read it.
+     The state stays: only the provider's answer turns `failing` into `on`. The change row keeps the code.
+   - `GET /v1/settings/connections/{kind}/deliveries`: the newest messages of a kind that sends to people, each
+     under the reader's own view of its record (Cedar `view` on `Settings` first). State, reason code, attempts and
+     times; never the recipient, an address, the text or a provider's words.
    - Its credentials go through `/v1/settings/secrets` (ADR 034).
    - A change writes a change row (who, when, kind, provider, version; settings without a secret). The platform
      operator sees each connection's state, never its settings.

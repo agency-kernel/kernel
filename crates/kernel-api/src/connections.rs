@@ -4,7 +4,9 @@
 //! ([`ProviderDecl`]); the kernel checks every write against the declaration. Only adapters use this port.
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::pin::Pin;
 
+use crate::secrets::OpenedSecrets;
 use crate::{PortResult, Reason, RequestCtx};
 
 /// Where a connection stands (ADR 037 decision 1). Only `On` and `Failing` send to anyone; `Testing` sends only to
@@ -98,6 +100,20 @@ pub enum Outcome {
     Succeeded,
     /// A declared reason code, never provider text (it may echo a credential).
     Failed(Reason),
+}
+
+/// What a test saw.
+pub type Tested<'a> = Pin<Box<dyn Future<Output = Outcome> + Send + 'a>>;
+
+/// The test of one provider (ADR 037 decision 3), given by its adapter. The kernel calls it for a tenant-wide admin,
+/// outside any transaction, with the connection and its secrets read together.
+pub trait ConnectionTester: Send + Sync {
+    /// The provider's id ([`ProviderDecl`]).
+    fn provider(&self) -> &'static str;
+
+    /// Asks the provider whether it accepts this account. No person's data leaves, and it ends in bounded time: an
+    /// admin waits for it.
+    fn test<'a>(&'a self, connection: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a>;
 }
 
 /// The tenant's connections, read by adapters; the tenant is always `ctx`'s.

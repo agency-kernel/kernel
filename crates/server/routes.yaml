@@ -510,6 +510,10 @@ kernel:
 # route for a role without the action and from another tenant.
   - { method: GET, path: "/v1/settings/connections", action: view, resource: Settings, kind: list }
   - { method: PUT, path: "/v1/settings/connections/{kind}", action: edit, resource: Settings, kind: write, probe_body: { provider: probe } }
+  # c-connection-routes: ask the provider, take the failure off, and the newest messages (no recipient, no text)
+  - { method: POST, path: "/v1/settings/connections/{kind}/test", action: edit, resource: Settings, kind: write, probe_body: {} }
+  - { method: POST, path: "/v1/settings/connections/{kind}/clear-failure", action: edit, resource: Settings, kind: write, probe_body: {} }
+  - { method: GET, path: "/v1/settings/connections/{kind}/deliveries", action: view, resource: Settings, kind: list }
 # end c-provider-config
 # The signed-in person's inbox (back office D19, `crates/server/src/inbox.rs`): their own messages on an inbox channel,
 # under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to

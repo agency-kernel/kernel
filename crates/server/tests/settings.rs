@@ -277,7 +277,9 @@ async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
     assert!(!routes.is_empty());
     for r in routes {
         let method = r["method"].as_str().unwrap();
-        let path = r["path"].as_str().unwrap();
+        // A connection's routes name a kind: one that sends to people has them all.
+        let path = r["path"].as_str().unwrap().replace("{kind}", "sms");
+        let path = path.as_str();
         let body =
             (!r["probe_body"].is_null()).then(|| serde_json::to_value(&r["probe_body"]).unwrap());
         let (st, d) = w.call(method, path, &a_parent, body.clone()).await;
@@ -317,6 +319,9 @@ async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
                     .all(|i| i["provider"].is_null()),
                 "{d}"
             );
+        } else if method == "GET" && path == "/v1/settings/connections/sms/deliveries" {
+            // B's own messages: none (its walls: tests/failed_messages.rs).
+            assert_eq!((st, d), (200, json!({ "items": [], "more": false })));
         } else if method == "GET" && path.starts_with("/v1/settings/access") {
             // Roles and access (tests/settings_access.rs) carries no value: B's own answer, or the check's 422
             // for a query that names nothing.
