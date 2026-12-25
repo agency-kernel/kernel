@@ -1,0 +1,11 @@
+# The outside lookup: its port, simulator and client (ADR 035 decision 9, c-lookup-address; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: lookup-cache-tenant
+    rule: S66
+    file: crates/adapter-lookup/src/cache.rs
+    search: "        let (at, found) = kept.get(&(tenant, kind, key(text)))?;"
+    replace: "        let _ = tenant;\n        let (_, (at, found)) = kept.iter().find(|((_, k, x), _)| *k == kind && *x == key(text))?;"
+    run: cargo test -p adapter-lookup an_answer_is_kept
+    fails_with: "another tenant"

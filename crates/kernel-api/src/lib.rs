@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 
+mod lookup;
+pub use lookup::{Lookup, LookupKind, LookupQuery, Suggestion};
+
 pub use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 pub use serde_json::Value as Json;
 pub use uuid::Uuid;

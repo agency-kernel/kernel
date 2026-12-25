@@ -1,0 +1,16 @@
+[package]
+name = "adapter-lookup"
+description = "Capability-port adapters for outside lookups (addresses, towns): a simulator."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+kernel-api.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

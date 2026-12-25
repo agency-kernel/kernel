@@ -40,6 +40,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-lookup"
+version = "0.1.0"
+dependencies = [
+ "kernel-api",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-video"
 version = "0.1.0"
 dependencies = [
@@ -2801,6 +2809,7 @@ dependencies = [
  "adapter-channels",
  "adapter-crm",
  "adapter-inbound",
+ "adapter-lookup",
  "adapter-video",
  "axum",
  "base64 0.22.1",
