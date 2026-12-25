@@ -96,7 +96,7 @@ pub use lease::Stop;
 pub use messaging::{DispatchReport, Dispatcher};
 pub use metrics::{Figure, Measure, Measured};
 pub use migrate::MigrateReport;
-pub use popups::{PopupAsk, PopupView, PopupsNow};
+pub use popups::{PopupAsk, PopupMark, PopupView, PopupsNow};
 pub use principal::Signer;
 pub use replay::Once;
 pub use settings::{SETTINGS_ENTITY, SettingItem, SettingSource, SettingsChange, SettingsDoc};

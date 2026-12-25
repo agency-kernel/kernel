@@ -142,3 +142,93 @@ mutations:
     run: cargo test -p server --all-features --test popups what_comes_first
     fails_with: "POPUP PLATFORM"
     needs: [db]
+  # One person's close hides the popup from everybody.
+  - id: kform-popup-own-mark
+    rule: ADR-036-6
+    file: crates/kernel/src/query.rs
+    search: "format!(\"actor_id = {}\", b.bind(Param::Uuid(actor))),\n        format!(\"popup"
+    replace: "format!(\"{}::uuid IS NOT NULL\", b.bind(Param::Uuid(actor))),\n        format!(\"popup"
+    run: cargo test -p server --all-features --test popups a_popup_closes_for_one
+    fails_with: "POPUP OWN MARK"
+    needs: [db]
+  # A blocking popup is closed without its action.
+  - id: kform-popup-blocking-close
+    rule: ADR-036-7
+    file: crates/kernel/src/popups.rs
+    search: "            PopupMark::Close if p.blocking => return"
+    replace: "            PopupMark::Close if false => return"
+    run: cargo test -p server --all-features --test popups a_blocking_popup_ends
+    fails_with: "POPUP BLOCKING: it has no close"
+    needs: [db]
+  # A person agrees to a text they did not see.
+  - id: kform-popup-revision
+    rule: ADR-036-6
+    file: crates/kernel/src/popups.rs
+    search: "        if p.revision != revision {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test popups a_blocking_popup_ends
+    fails_with: "POPUP REVISION"
+    needs: [db]
+  # Nobody can say who agreed to a blocking popup.
+  - id: kform-popup-trail
+    rule: ADR-036-7
+    file: crates/kernel/src/popups.rs
+    search: "trail.filter(|_| p.blocking)"
+    replace: "trail.filter(|_| false)"
+    run: cargo test -p server --all-features --test popups a_blocking_popup_ends
+    fails_with: "POPUP TRAIL"
+    needs: [db]
+  # A popup is put off for ever.
+  - id: kform-popup-snooze-max
+    rule: ADR-036-6
+    file: crates/kernel/src/popups.rs
+    search: "p.snooze.filter(|z| cur.snoozes < z.max.into())"
+    replace: "p.snooze.filter(|_| true)"
+    run: cargo test -p server --all-features --test popups a_popup_comes_back
+    fails_with: "POPUP SNOOZE MAX"
+    needs: [db]
+  # A mark on a popup meant for others: the answer tells that it exists.
+  - id: kform-popup-mark-audience
+    rule: ADR-036-3
+    file: crates/kernel/src/popups.rs
+    search: ".filter(|p| on && in_dates(p, today) && meant_for(p, &s.principal.roles, None))"
+    replace: ".filter(|p| on && in_dates(p, today))"
+    run: cargo test -p server --all-features --test popups a_popup_closes_for_one
+    fails_with: "POPUP NOT YOURS"
+    needs: [db]
+  # A popup shown once comes back after it was closed.
+  - id: kform-popup-once
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "        Show::Once => m.closed.is_none() && m.done.is_none(),"
+    replace: "        Show::Once => m.done.is_none(),"
+    run: cargo test -p server --all-features --test popups a_popup_closes_for_one
+    fails_with: "POPUP ONCE"
+    needs: [db]
+  # A daily popup comes back the day it was closed.
+  - id: kform-popup-daily
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "                .all(|t| day(cal, *t) != today)"
+    replace: "                .all(|t| day(cal, *t) != today || true)"
+    run: cargo test -p server --all-features --test popups a_popup_comes_back
+    fails_with: "POPUP DAILY"
+    needs: [db]
+  # A popup put off is shown at once.
+  - id: kform-popup-snooze
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "    if m.snoozed_until.is_some_and(|t| t > cal.now) {"
+    replace: "    if m.snoozed_until.is_some_and(|t| t > cal.now && false) {"
+    run: cargo test -p server --all-features --test popups a_popup_comes_back
+    fails_with: "POPUP SNOOZE: put off"
+    needs: [db]
+  # A popup shown until it is done comes back after it was.
+  - id: kform-popup-until-done
+    rule: ADR-036-5
+    file: crates/kernel/src/popups.rs
+    search: "        Show::UntilDone => m.done.is_none(),"
+    replace: "        Show::UntilDone => true,"
+    run: cargo test -p server --all-features --test popups a_popup_comes_back
+    fails_with: "POPUP UNTIL DONE"
+    needs: [db]

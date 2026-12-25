@@ -19,7 +19,7 @@ use std::sync::Arc;
 use cel_interpreter::Value as Cel;
 use chrono::{DateTime, NaiveDate, Utc};
 use kernel_api::targets::{Dimension, Targets};
-use kernel_api::{Cause, ConfigKey, ListQuery, PortResult, Record, RequestCtx, Value};
+use kernel_api::{Cause, ConfigKey, ListQuery, PortResult, Reason, Record, RequestCtx, Value};
 use manifest::Manifest;
 use manifest::popups::{Moment, Popup, PopupAction, Shape, Show, placeholders};
 use serde_json::{Value as J, json};
@@ -27,11 +27,19 @@ use serde_json::{Value as J, json};
 use crate::access::Residual;
 use crate::catalog::Table;
 use crate::command::{Env, record_cel, value_json};
+use crate::error::refused;
 use crate::filter::{self, Calendar};
+use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, db, query};
 
 const TABLE: &str = "popup_marks";
+/// The `entity` of a `record.stale` refusal.
+pub const POPUP_ENTITY: &str = "popup";
 const ENABLED: ConfigKey = ConfigKey("popups.enabled");
+/// Trail actions, written for a blocking popup only: first shown, and acknowledged.
+const SHOWN: &str = "popup.shown";
+const DONE: &str = "popup.done";
+
 /// What a client asks: its moment, its platform (a presentation choice) and the popups it closed at this moment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PopupAsk {
@@ -76,8 +84,19 @@ pub struct PopupsNow {
     pub banners: Vec<PopupView>,
 }
 
+/// What a person does with a popup, named as the API names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PopupMark {
+    Shown,
+    Close,
+    Snooze,
+    Done,
+}
+
 #[derive(Debug, Clone, Default)]
 struct Mark {
+    shown: Option<DateTime<Utc>>,
     closed: Option<DateTime<Utc>>,
     snoozed_until: Option<DateTime<Utc>>,
     snoozes: i64,
@@ -91,6 +110,7 @@ impl Mark {
             _ => None,
         };
         Self {
+            shown: time("shown_at"),
             closed: time("closed_at"),
             snoozed_until: time("snoozed_until"),
             snoozes: match r.get("snoozes") {
@@ -432,6 +452,130 @@ impl Kernel {
         }
         .await;
         Ok(self.finish(s, r).await?)
+    }
+
+    /// `POST /v1/popups/{id}/shown | close | snooze | done`: the caller's own mark on the revision they saw. A
+    /// revision raised since is `record.stale`, so nobody agrees to a text they did not read.
+    pub async fn mark_popup(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        id: &str,
+        revision: u32,
+        mark: PopupMark,
+    ) -> PortResult<()> {
+        Ok(unit!(self, ctx, true, |s| self
+            .s_mark_popup(s, ctx, m, id, revision, mark)
+            .await)?)
+    }
+
+    async fn s_mark_popup(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        id: &str,
+        revision: u32,
+        mark: PopupMark,
+    ) -> Result<(), KernelError> {
+        if !self.popups_allowed(s, ctx, "edit") {
+            return Err(KernelError::Forbidden);
+        }
+        let cal = self.calendar(&s.tx, ctx.tenant).await?;
+        let today = day(&cal, cal.now);
+        let on = self.popups_on(s, ctx).await?;
+        let p = m
+            .popups
+            .popups
+            .iter()
+            .find(|p| p.id == id)
+            .filter(|p| on && in_dates(p, today) && meant_for(p, &s.principal.roles, None))
+            .ok_or(KernelError::NotFound)?;
+        if p.revision != revision {
+            return Err(KernelError::Refused(
+                refused("record.stale")
+                    .with("entity", POPUP_ENTITY)
+                    .with("expected", revision)
+                    .with("current", p.revision),
+            ));
+        }
+        let refuse = |code: &str| Err(KernelError::Refused(Reason::new(code)));
+        match mark {
+            PopupMark::Close if p.blocking => return refuse("popup.blocking"),
+            PopupMark::Done if !p.actions.iter().any(|a| a.acknowledge) => {
+                return refuse("popup.no_acknowledge");
+            }
+            _ => {}
+        }
+        let t = self.internal(TABLE)?;
+        let new = Record::from([
+            ("actor_id".to_string(), Value::Uuid(ctx.actor.0)),
+            ("popup".to_string(), Value::Text(p.id.clone())),
+            ("revision".to_string(), Value::Int(revision.into())),
+            ("snoozes".to_string(), Value::Int(0)),
+        ]);
+        s.tx.query(&query::ignoring_duplicates(
+            query::insert(t, ctx.tenant, &new)?.0,
+        ))
+        .await?;
+        let rows =
+            s.tx.query(&query::select_popup_marks(
+                t,
+                ctx.tenant,
+                ctx.actor.0,
+                std::slice::from_ref(&p.id),
+                Some(revision),
+            )?)
+            .await?;
+        let row = rows
+            .first()
+            .map(|r| db::decode(t, r))
+            .transpose()?
+            .ok_or_else(|| KernelError::Db(format!("{TABLE}: row")))?;
+        let Some(Value::Uuid(row_id)) = row.get("id").cloned() else {
+            return Err(KernelError::Db(format!("{TABLE}: id")));
+        };
+        let cur = Mark::of(&row);
+        let now = Value::Time(cal.now);
+        // The first `shown` and `done` stay: they say when the person was asked, and when they agreed.
+        let (set, trail) = match mark {
+            PopupMark::Shown if cur.shown.is_some() => return Ok(()),
+            PopupMark::Done if cur.done.is_some() => return Ok(()),
+            PopupMark::Shown => (vec![("shown_at", now)], Some(SHOWN)),
+            PopupMark::Done => (vec![("done_at", now)], Some(DONE)),
+            PopupMark::Close => (vec![("closed_at", now)], None),
+            PopupMark::Snooze => {
+                let Some(z) = p.snooze.filter(|z| cur.snoozes < z.max.into()) else {
+                    return refuse("popup.snooze_not_allowed");
+                };
+                let until = cal.now + chrono::Duration::hours(z.hours.into());
+                (
+                    vec![
+                        ("snoozed_until", Value::Time(until)),
+                        ("snoozes", Value::Int(cur.snoozes + 1)),
+                    ],
+                    None,
+                )
+            }
+        };
+        let set: Record = set.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        s.tx.query(&query::update(
+            t,
+            ctx.tenant,
+            row_id,
+            &set,
+            &Residual::Always,
+        )?)
+        .await?;
+        if let Some(action) = trail.filter(|_| p.blocking) {
+            let said = Record::from([
+                ("popup".to_string(), Value::Text(p.id.clone())),
+                ("revision".to_string(), Value::Int(revision.into())),
+            ]);
+            self.trail(&s.tx, ctx, t, row_id, action, None, None, Some(&said))
+                .await?;
+        }
+        Ok(())
     }
 
     /// The count filters of the pack's popups against the filter contract and its limits (host start): a filter that
