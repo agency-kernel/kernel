@@ -96,6 +96,7 @@ pub const VERSION: &str = "version";
 /// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates. A slice,
 /// not a counted array: two branches that each add a table then merge without a conflict and still compile.
 pub const KERNEL_TABLES: &[&str] = &[
+    "assisted_requests",
     "accounts",
     "platform_operators",
     "operator_requests",

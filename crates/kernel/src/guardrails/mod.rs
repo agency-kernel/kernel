@@ -17,6 +17,7 @@ pub fn kernel_static_sql() -> Vec<&'static str> {
     v.extend(crate::reach::static_sql());
     v.extend(crate::identity::static_sql());
     v.extend(crate::platform::static_sql());
+    v.extend(crate::assisted::static_sql());
     v.extend(crate::refs::static_sql());
     v.extend(crate::diagnostics::static_sql());
     v.extend(crate::tree::static_sql());

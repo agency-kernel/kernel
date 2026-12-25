@@ -281,6 +281,8 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         let rec = db::decode(t, &rows[0])?;
+        // Who changes a birth date is noted (kernel `assisted`).
+        self.note_birth_date(s, ctx, t, id, cur, &rec).await?;
         // A changed kind is one the caller may create (kernel `creators`).
         self.check_new_kind(s, ctx, t, id, cur, &rec).await?;
         self.check_still_unread(s, ctx, t, id, &unread).await?;

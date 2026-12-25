@@ -30,6 +30,8 @@ use crate::auth::{Auth, SignIn};
 use crate::edge::{Class, Limits, rate_limited};
 use crate::oidc::{OidcConfig, OidcVerifier};
 use crate::{Problem, Shared};
+pub(crate) use support::{fields, reason};
+pub(crate) use tenants::no;
 
 /// The operators' rate limits are the platform's, counted apart from every tenant: no tenant has the nil id.
 const PLATFORM: TenantId = TenantId(Uuid::nil());

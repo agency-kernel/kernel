@@ -497,32 +497,52 @@ impl Kernel {
         ctx: &RequestCtx,
         person: Uuid,
     ) -> Result<Option<Vec<Record>>, KernelError> {
+        let r = self
+            .reached_wholly_by(&s.tx, ctx.tenant, ctx.actor.0, None, person)
+            .await?;
+        Ok(r.map(|(_, rows)| rows))
+    }
+
+    /// The same for the memberships of `by`, those in one of `roles` only when given: the role of the one that
+    /// reaches, and the memberships of `person`.
+    pub(crate) async fn reached_wholly_by(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        by: Uuid,
+        roles: Option<&BTreeSet<String>>,
+        person: Uuid,
+    ) -> Result<Option<(String, Vec<Record>)>, KernelError> {
         // Every membership of the person, or none: a read cut at `kernel.memberships_read_max` could miss the row
         // that is out of reach or a tenant-wide admin's. For a writer whose scope covers it (a tenant-wide admin),
         // `records_inside` below finds nothing outside, so only this refusal stops the admin check below from
         // judging a partial list (kd4 #15).
-        let (rows, cut) = self.memberships_read(&s.tx, ctx.tenant, person).await?;
+        let (rows, cut) = self.memberships_read(tx, tenant, person).await?;
         if cut {
             return Ok(None);
         }
         if rows.is_empty() {
             return Ok(None);
         }
-        let unlimited = self.unit_unlimited_roles(&s.tx, ctx.tenant).await?;
-        for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {
+        let unlimited = self.unit_unlimited_roles(tx, tenant).await?;
+        for g in self.memberships_of(tx, tenant, by).await? {
+            let Some(role) = text_of(&g, "role") else {
+                continue;
+            };
+            if roles.is_some_and(|r| !r.contains(&role)) {
+                continue;
+            }
             let mut all = self
-                .records_inside(&s.tx, ctx.tenant, &[person], &uuids(g.get("scope")))
+                .records_inside(tx, tenant, &[person], &uuids(g.get("scope")))
                 .await?;
             for m in &rows {
                 if !all {
                     break;
                 }
-                all = self
-                    .reaches_via(&s.tx, ctx.tenant, &unlimited, &g, m)
-                    .await?;
+                all = self.reaches_via(tx, tenant, &unlimited, &g, m).await?;
             }
             if all {
-                return Ok(Some(rows));
+                return Ok(Some((role, rows)));
             }
         }
         Ok(None)
