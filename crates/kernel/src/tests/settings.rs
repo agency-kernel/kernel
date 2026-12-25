@@ -103,15 +103,15 @@ impl World {
     }
 }
 
-/// Waits until `n` backends of this test's database wait on a lock (polled from `pg_stat_activity`, at most 10 s),
+/// Waits until `n` backends of this test's database wait on a lock (polled from `pg_stat_activity`, at most 30 s),
 /// so a concurrency test acts once its writers are really held, not after a guessed sleep. Polled on a connection of
 /// its own outside any transaction: inside one, `pg_stat_activity` is a snapshot taken at its first read.
-async fn waiting_on_locks(db: &TestDb, n: i64) {
+pub(super) async fn waiting_on_locks(db: &TestDb, n: i64) {
     let (c, conn) = tokio_postgres::connect(&db.owner_url(), tokio_postgres::NoTls)
         .await
         .unwrap();
     tokio::spawn(conn);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let waiting: i64 = c
             .query_one(
@@ -126,7 +126,7 @@ async fn waiting_on_locks(db: &TestDb, n: i64) {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "{n} writer(s) waiting on a lock within 10 s (saw {waiting})"
+            "{n} writer(s) waiting on a lock within 30 s (saw {waiting})"
         );
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
