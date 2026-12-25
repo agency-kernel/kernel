@@ -158,6 +158,7 @@ commands:
 relations:
   report: { entity: report, on: report_id, read: kernel }
   scores: { entity: report_score, on: id, to: section_id, many: true }
+  occurrence: { entity: occurrence, on: occurrence_id, read: kernel }
   subject_1: { entity: ref_item, on: subject_1_id }
   subject_2: { entity: ref_item, on: subject_2_id }
   subject_3: { entity: ref_item, on: subject_3_id }
@@ -165,6 +166,8 @@ relations:
 rules:
   - require: "related.report.occurrence_id == record.occurrence_id && related.report.site_id == record.site_id && related.report.beneficiary_id == record.beneficiary_id"
     refused: report.occurrence_mismatch
+  # Nothing is opened once its session is cancelled.
+  - { require: "related.occurrence.status != 'cancelled'", refused: occurrence.cancelled, on_set: [occurrence_id] }
   # Each subject is an active subject of the agency when it is set (G58; a section keeps one archived later).
   - { require: "record.subject_1_id == null || (related.subject_1.kind == 'subject' && related.subject_1.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_1_id] }
   - { require: "record.subject_2_id == null || (related.subject_2.kind == 'subject' && related.subject_2.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_2_id] }
@@ -172,6 +175,9 @@ rules:
 # Handed in or validated: the written fields are frozen until it is returned or reopened.
 locks:
   - { fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment], when: "record.status != 'draft'", refused: report_section.locked }
+  # A report may open while its session is under way (`report.opens_in`), and that session may still be cancelled:
+  # nothing more is written or handed in then, as on the report itself.
+  - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
   # A signed report freezes its sections whole: no field, no command (no reopening a section of a signed report).
   - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
 # No `create` list: the module writes a section and its score rows in one unit of work, so it gives the section's
@@ -193,6 +199,8 @@ read_model:
     - { name: occurrence_title, of: occurrence_id, label: field.report_section.occurrence_title }
     # ... and its start (G8), kept in step when the session is moved: a list of reports shows when each took place.
     - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.report_section.occurrence_starts_at }
+    # ... and its state: the daily staff report does not wait for a section of a cancelled session.
+    - { name: occurrence_status, of: occurrence_id, field: status, type: text, label: field.report.occurrence_status }
   counts:
     - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
     # ... and those not scored yet: scoring completeness (D13).

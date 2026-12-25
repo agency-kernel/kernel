@@ -12,6 +12,8 @@ fields:
   - { name: section_id, type: uuid, label: field.report_score.section, ref: report_section }
   - { name: report_id, type: uuid, label: field.report_section.report, ref: report }
   - { name: participation_id, type: uuid, label: field.report_score.participation, ref: participation }
+  # Copied from the section when the row is opened (rows opened before the copy hold none), for the lock below.
+  - { name: occurrence_id, type: uuid, nullable: true, label: field.report.occurrence, ref: occurrence }
   - { name: site_id, type: uuid, label: field.common.site }
   - { name: author_id, type: uuid, label: field.report.author }
   - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
@@ -28,15 +30,19 @@ indexes:
 relations:
   section: { entity: report_section, on: section_id, read: kernel }
   report: { entity: report, on: report_id, read: kernel }
+  occurrence: { entity: occurrence, on: occurrence_id, read: kernel }
 rules:
   - require: "related.section.site_id == record.site_id && related.section.author_id == record.author_id && related.section.report_id == record.report_id"
     refused: report.occurrence_mismatch
-# Frozen with its section once handed in, and with the report once it is signed.
+  # No row is added once its session is cancelled.
+  - { require: "record.occurrence_id == null || related.occurrence.status != 'cancelled'", refused: occurrence.cancelled, on_set: [occurrence_id] }
+# Frozen with its section once handed in, with the report once it is signed, and once its session is cancelled.
 locks:
+  - { when: "record.occurrence_id != null && related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
   - { when: "related.section.status != 'draft'", refused: report_section.locked }
   - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
 create:
-  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id]
+  fields: [section_id, report_id, occurrence_id, participation_id, site_id, author_id, beneficiary_id]
 update:
   fields: [score, attitude, comment, removed_at]
   edge_fields: [score, attitude, comment]

@@ -11,6 +11,9 @@ use kernel_api::{ListQuery, Op, PortResult, Record, RequestCtx, Uuid, Value, rea
 
 use crate::{CLEARANCE, DIGEST_READ_MAX, HANDOVER, Reporting, Slot, TIME_ZONE, f, limit, time};
 
+/// The slot of the module that owns the sessions.
+const VOID_ONE: &str = "void_one";
+
 /// Counts for one site.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SiteCounts {
@@ -44,6 +47,8 @@ pub struct States {
     pub draft: String,
     pub handed_in: String,
     pub validated: String,
+    /// The session's state in which a draft is no longer written: nobody is waited for.
+    pub called_off: String,
 }
 
 impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Reporting<R, S, C> {
@@ -86,7 +91,13 @@ impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Repo
         )
         .await?;
         let mut sites: BTreeMap<Uuid, SiteCounts> = BTreeMap::new();
+        let called_off = |r: &Record| -> PortResult<bool> {
+            Ok(read::opt_text(r, f::OCCURRENCE_STATUS)?.is_some_and(|s| s == states.called_off))
+        };
         for r in &drafts {
+            if called_off(r)? {
+                continue;
+            }
             let c = sites.entry(read::uuid(r, f::SITE)?).or_default();
             let due = read::time(r, f::DUE)?;
             if due < now {
@@ -121,6 +132,13 @@ impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Repo
     }
 }
 
+/// The state the command that calls a session off leads to: the one another module of the pack binds to `void_one`.
+fn called_off(m: &manifest::Manifest) -> PortResult<String> {
+    let b = m.modules.iter().find_map(|md| md.binding(VOID_ONE));
+    b.and_then(|b| m.blueprint(&b.entity)?.commands.get(&b.command)?.to.clone())
+        .ok_or_else(|| crate::wiring(format!("no command is bound to {VOID_ONE}")))
+}
+
 impl States {
     /// The states of the section blueprint: its initial one, and where the commands bound to the slots `handover`
     /// and `clearance` lead.
@@ -148,6 +166,7 @@ impl States {
             draft: lc.initial.clone(),
             handed_in: to(HANDOVER)?,
             validated: to(CLEARANCE)?,
+            called_off: called_off(m)?,
         })
     }
 }

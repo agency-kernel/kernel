@@ -26,9 +26,14 @@ fields:
 indexes:
   - { name: reports_occurrence, columns: [tenant_id, occurrence_id], unique: true }
 list:
-  filter: [occurrence_id, site_id, author_id, beneficiary_id, status, signed_at]
+  filter: [occurrence_id, site_id, author_id, beneficiary_id, status, signed_at, occurrence_status]
   sort: [signed_at, status]
   default_sort: signed_at
+# Its session's state, read live under the reader's own view: a session may be cancelled after its report opened
+# (`report.opens_in`), and a list leaves those out.
+read_model:
+  lookups:
+    - { name: occurrence_status, entity: occurrence, by: id, on: occurrence_id, field: status, label: field.report.occurrence_status }
 create: { module_only: true }
 update: { module_only: true }
 lifecycle:

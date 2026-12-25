@@ -7563,8 +7563,7 @@ fn a_create_copy_is_checked() {
     // An internal (masked) field of the parent is never copied: the child's readers would see it unmasked. A
     // score's section has internal fields (`cross_curricular`) next to visible ones (`message_to_parent`).
     const SC: &str = "packs/tutoring/blueprints/report_score.yaml";
-    const F: &str =
-        "  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id]\n";
+    const F: &str = "  fields: [section_id, report_id, occurrence_id, participation_id, site_id, author_id, beneficiary_id]\n";
     let copy = |from: &str| format!("{F}  copy: {{ comment: section.{from} }}\n");
     tutoring_with(SC, F, &copy("message_to_parent"))
         .expect("a copy of a visible text field of the section loads");

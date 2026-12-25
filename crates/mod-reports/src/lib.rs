@@ -60,6 +60,8 @@ pub(crate) mod f {
     /// The session's kind, copied onto each section it opens (summaries list event reports apart).
     pub const OCCURRENCE_KIND: &str = "occurrence_kind";
     pub const KIND: &str = "kind";
+    /// The session's state, a label the kernel keeps in step.
+    pub const OCCURRENCE_STATUS: &str = "occurrence_status";
     /// The session's delivery mode, copied onto each section it opens: it chooses the form the hand-in requires.
     pub const OCCURRENCE_MODE: &str = "occurrence_mode";
     pub const MODE: &str = "delivery_mode";
@@ -328,6 +330,7 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                     entity: t.scores.clone(),
                     fields: Record::from([
                         (f::SECTION.into(), Value::Uuid(*section)),
+                        (f::OCCURRENCE.into(), Value::Uuid(occurrence)),
                         (f::REPORT.into(), Value::Uuid(report)),
                         (f::PARTICIPATION.into(), Value::Uuid(*participation)),
                         (f::SITE.into(), Value::Uuid(site)),

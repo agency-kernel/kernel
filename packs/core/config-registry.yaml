@@ -1551,7 +1551,7 @@ keys:
     owner: mod-occurrences
     type: text_list
     default: [done, beneficiary_absent]
-    allowed: [done, beneficiary_absent, provider_absent]
+    allowed: [in_progress, done, beneficiary_absent, provider_absent]
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.report.opens_in

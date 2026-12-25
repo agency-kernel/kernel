@@ -70,7 +70,7 @@ fields:
   - { name: absence_reason, type: text, nullable: true, label: field.occurrence.absence_reason, rules: { options: [illness, family, technical, forgot, other] } }
   - { name: justified_at, type: timestamp, nullable: true, label: field.occurrence.justified_at }
   - { name: rejustify_allowed, type: bool, default: false, label: field.occurrence.rejustify_allowed }
-  # Set when its report opens (null: none was): its tutor is asked for a report only where there is one.
+  # Set once it is over and has a report (null: neither yet, or none): its tutor is asked for the report then.
   - { name: has_report, type: bool, nullable: true, label: field.occurrence.has_report }
 read_model:
   labels:
@@ -199,7 +199,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
+          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
     # Remote tutorial: presence from the video room's join webhooks; under way once the room opens (join window).
     - applies_when: { kind: tutorial, mode: remote }
       transitions:
@@ -227,7 +227,7 @@ variants:
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
-          - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
+          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
     # In-person meeting: held if anyone is recorded present (or joined, with no attendance recorded), settled after the
     # overrun grace and again when the attendance is recorded later; one held opens its report.
     - applies_when: { kind: meeting, mode: in_person }
@@ -251,7 +251,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [done], states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }, effect: report.draft }
+          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }, effect: report.draft }
     # Remote meeting: under way once the join window opens, held if anyone joined; a report where the agency asks.
     - applies_when: { kind: meeting }
       transitions:
@@ -271,7 +271,7 @@ variants:
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
-          - { states: [done], states_key: report.opens_in, listed: { key: report.opens_for, value: remote_meeting }, effect: report.draft }
+          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: remote_meeting }, effect: report.draft }
     # Joint session, in either mode (the parent of one child occurrence per provider): its status follows its children,
     # derived again whenever a child is created, changes state or leaves (cascade `rederive` below) and at its own
     # instants. Cancelled once every child is; done or missed once none is still open; under way with one child.
@@ -610,7 +610,7 @@ derived:
     - state: in_progress
       when: "now >= starts_at"
   on_enter:
-    - { states: [done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
+    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
 # Alerts at known instants. `offset_key` is a declared config key (minutes after `field`). `when` sees the same
 # variables as the derived rules plus `deadline` (the timer's instant); a participant counts as on time if they
 # joined at or before it.

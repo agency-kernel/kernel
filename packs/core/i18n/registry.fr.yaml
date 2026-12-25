@@ -153,7 +153,7 @@ registry.help.records.filter_max_values: "Le nombre maximal de valeurs qu'une co
 registry.help.records.membership_children_max: "Le nombre maximal d'enfants qu'une adhésion peut lister."
 registry.help.report.digest_read_max: "Le nombre maximal de parties de rapport que le rapport quotidien de l'équipe lit par liste."
 registry.help.report.opens_for: "Les types de séance qui ont un compte rendu : une séance de tutorat, une réunion sur place, une réunion en visio. Les états qui ouvrent un compte rendu sont un autre réglage : les deux doivent s'accorder."
-registry.help.report.opens_in: "Les états d'une séance qui ouvrent son compte rendu : réalisée, élève absent ou tuteur absent. Le premier atteint l'ouvre, une seule fois. Une séance annulée n'en ouvre aucun. Une réunion finit seulement réalisée ou manquée : sans réalisée dans la liste, aucune réunion n'a de compte rendu."
+registry.help.report.opens_in: "Les états d'une séance qui ouvrent son compte rendu : en cours, réalisée, élève absent ou tuteur absent. Le premier atteint l'ouvre, une seule fois. Une séance annulée n'en ouvre aucun. Une réunion finit seulement réalisée ou manquée : sans en cours ni réalisée dans la liste, aucune réunion n'a de compte rendu."
 registry.help.report.period_batch_max: "Le nombre maximal de personnes pour lesquelles un lot de rapports périodiques ouvre des rapports sur un site."
 registry.help.report.scored_roles: "Rôles de participation qui reçoivent une note dans chaque partie du rapport."
 registry.help.report.section_due_days: "Jours après la fin d'une séance avant que les parties du rapport soient dues et que les rappels commencent."

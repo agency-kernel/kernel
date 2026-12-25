@@ -153,7 +153,7 @@ registry.help.records.filter_max_values: "The most values one filter condition m
 registry.help.records.membership_children_max: "The most children one membership may list."
 registry.help.report.digest_read_max: "The most report sections the daily staff report reads per list."
 registry.help.report.opens_for: "The kinds of session that have a report: a tutoring session, a meeting in person, a meeting by video. The states that open a report are another setting: both must agree."
-registry.help.report.opens_in: "The states of a session that open its report: done, pupil absent or tutor absent. The first one reached opens it, once. A cancelled session opens none. A meeting only ever ends as done or missed, so without done in the list no meeting has a report."
+registry.help.report.opens_in: "The states of a session that open its report: under way, done, pupil absent or tutor absent. The first one reached opens it, once. A cancelled session opens none. A meeting only ever ends as done or missed, so without under way or done in the list no meeting has a report."
 registry.help.report.period_batch_max: "The most people one batch of periodic reports opens reports for at a site."
 registry.help.report.scored_roles: "Participation roles that get a score in each report section."
 registry.help.report.section_due_days: "Days after a session ends before its report sections are due and reminders start."
