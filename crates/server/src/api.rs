@@ -128,6 +128,7 @@ fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, video::Wired, Arc<Kernel>
         video::Wired,
         s.kernel.clone(),
         s.occurrence_blueprint.clone(),
+        crate::calendar,
     )
     .with_pairs(mod_occurrences::pair_table(
         s.manifest,

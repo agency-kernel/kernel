@@ -18,6 +18,14 @@ concept, each pack would hard-code its own year logic.
 3. References: Series horizon defaults to the period end; BookingRules can refer to the period; creating a series
    that starts after the period end is refused with the end date in the error; archiving and default list filters use
    the current period.
+4. **Holidays**: a period of kind `holiday` closes its days for the units below its own, in its zone (a site's profile
+   says which zone it is in; a holiday without one is for all), each year when it recurs. They add to the setting
+   `calendar.closed_days`, for series and single sessions alike, and are read as the declared principal `calendar`.
+   Sessions already planned stay: a holiday entered later cancels nothing.
+   Not covered: the `move` command on one session (`/v1/commands/occurrences/{id}/move`) looks at no closed day, neither
+   the setting's nor a holiday's: a command's guards read the record only. An edit of a series' session does.
+   A tenant that published its own policy set must publish again to get the principal's rules (`calendar-*`): until
+   then planning in a range with a holiday is refused.
 
 ## Alternatives considered
 

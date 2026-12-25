@@ -1560,3 +1560,101 @@ mutations:
     run: cargo test -p server --all-features --test booking an_attendance_taken_back_leaves_what_the_booker_came_to
     fails_with: "a pupil is given the day of a meeting their parent booked"
     needs: [db]
+
+  # k-holidays-close-days (holidays.rs): the holidays a manager enters close their days.
+  - id: holidays-line
+    rule: hol-1
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "units.contains(&read::uuid(&h, \"org_unit_id\")?) && ("
+    replace: "("
+    run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
+    fails_with: "a holiday of another school closes this one"
+    needs: [db]
+
+  - id: holidays-zone
+    rule: hol-1
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "(theirs.is_none() || theirs == zone)"
+    replace: "(theirs.is_none() || theirs.is_some())"
+    run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
+    fails_with: "a holiday of another zone closes the school"
+    needs: [db]
+
+  - id: holidays-archived
+    rule: hol-1
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "vec![Value::Text(ARCHIVED.into())],"
+    replace: "vec![Value::Text(\"closed\".into())],"
+    run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
+    fails_with: "an archived holiday closes its days"
+    needs: [db]
+
+  - id: holidays-each-year
+    rule: hol-1
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "ListFilter::Eq(\"recurring\".into(), Value::Bool(true)),"
+    replace: "ListFilter::Eq(\"recurring\".into(), Value::Bool(false)),"
+    run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
+    fails_with: "a holiday that recurs is forgotten the year after"
+    needs: [db]
+
+  - id: holidays-reader
+    rule: hol-1
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "let me = reader(ctx.tenant);"
+    replace: "let me = if site.is_nil() { reader(ctx.tenant) } else { *ctx };"
+    run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
+    fails_with: "who cannot read the unit above cannot plan"
+    needs: [db]
+
+  - id: holidays-single
+    rule: hol-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "match holidays::closed_days(r, s, self.calendar, ctx, at, of).await {"
+    replace: "match settings::dates_at(s, ctx, ConfigKey(\"calendar.closed_days\"), at).await {"
+    run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
+    fails_with: "a session on 2027-01-11"
+    needs: [db]
+
+  - id: holidays-over-new-year
+    rule: hol-2
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "last.checked_add_months(by)"
+    replace: "last.with_year(first.year() + i32::try_from(n).unwrap_or(0))"
+    run: cargo test -p mod-occurrences --lib a_holiday_closes_its_days_each_year
+    fails_with: "a recurring holiday over New Year is cut"
+
+  - id: holidays-once
+    rule: hol-2
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "let years = if recurring {"
+    replace: "let years = if recurring || last > first {"
+    run: cargo test -p mod-occurrences --lib a_holiday_closes_its_days_each_year
+    fails_with: "a holiday that does not recur comes back"
+
+  - id: holidays-hidden-school-session
+    rule: hol-3
+    file: crates/mod-occurrences/src/lib.rs
+    search: "if let Some(why) = closed {\n            self.records.dry_run(ctx, writes).await?;"
+    replace: "if let Some(why) = closed {"
+    run: cargo test -p server --all-features --test periods a_holiday_does_not_tell_a_hidden_school_from_an_unknown_one
+    fails_with: "a session tells coord_a of a hidden school"
+    needs: [db]
+
+  - id: holidays-hidden-school-series
+    rule: hol-3
+    file: crates/mod-occurrences/src/series.rs
+    search: "if let Some(why) = none {\n            self.records.dry_run(ctx, writes).await?;"
+    replace: "if let Some(why) = none {"
+    run: cargo test -p server --all-features --test periods a_holiday_does_not_tell_a_hidden_school_from_an_unknown_one
+    fails_with: "a series tells coord_a of a hidden school"
+    needs: [db]
+
+  - id: holidays-every-page
+    rule: hol-1
+    file: crates/mod-occurrences/src/holidays.rs
+    search: "let last = rows.len() < size as usize;"
+    replace: "let last = true;"
+    run: cargo test -p server --all-features --test periods holidays_close_the_days_of_the_sites_they_cover
+    fails_with: "a holiday of the school's zone is worked"
+    needs: [db]

@@ -16,6 +16,8 @@ principals:
   - { id: session_roster, label: principal.session_roster }
   # Reads the meetings open to a booker and writes their booking (crates/mod-occurrences/src/booking.rs).
   - { id: booking, label: principal.booking }
+  # Reads the holidays that close a site's days (crates/mod-occurrences/src/holidays.rs).
+  - { id: calendar, label: principal.calendar }
 automations:
   # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
   - id: session_reminder

@@ -12,8 +12,8 @@ use crate::recurrence;
 pub const ENTITY: &str = "periods";
 pub const BLUEPRINT: &str = "period";
 /// The read-only state the `archive` command reaches.
-const ARCHIVED: &str = "archived";
-const LIST_MAX: ConfigKey = ConfigKey("period.list_max");
+pub(crate) const ARCHIVED: &str = "archived";
+pub(crate) const LIST_MAX: ConfigKey = ConfigKey("period.list_max");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Period {

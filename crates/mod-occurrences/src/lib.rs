@@ -11,6 +11,7 @@ pub mod booking;
 pub mod checks;
 pub mod derived;
 pub mod groups;
+pub mod holidays;
 pub mod join;
 pub mod pairs;
 pub mod participants;
@@ -361,6 +362,8 @@ pub struct Occurrences<R, V, S> {
     video: V,
     settings: S,
     blueprint: Arc<Blueprint>,
+    /// Who reads the holidays.
+    calendar: holidays::Reader,
     /// A preview (`?dry_run=true`): the same unit of work with every check, rolled back (`Records::dry_run`).
     run: Run,
     /// The roster's commands ([`participants::Roster`]); a host that changes no roster leaves them out.
@@ -400,12 +403,19 @@ impl Run {
 
 impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
     /// `blueprint` is the pack's occurrence blueprint (states come from its lifecycle).
-    pub fn new(records: R, video: V, settings: S, blueprint: Arc<Blueprint>) -> Self {
+    pub fn new(
+        records: R,
+        video: V,
+        settings: S,
+        blueprint: Arc<Blueprint>,
+        calendar: holidays::Reader,
+    ) -> Self {
         Self {
             records,
             video,
             settings,
             blueprint,
+            calendar,
             run: Run::Commit,
             pairs: None,
             roster: None,
@@ -495,39 +505,24 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         session.insert("parent_id".into(), id(new.parent_id));
         let (r, s, b) = (&self.records, &self.settings, &self.blueprint);
         seats::check_session(r, s, ctx, b, &session, None).await?;
-        // One holiday rule for one-offs and series: the site's calendar (inherited down the org tree), in the
+        // One holiday rule for one-offs and series: the site's closed days and holidays (`holidays`), in the
         // site's zone.
+        let mut closed = None;
         if !new.allow_closed_day {
             let zone = settings::text_at(&self.settings, ctx, TENANT_ZONE, new.site_id).await?;
             let day = recurrence::local(new.starts_at, recurrence::zone(&zone)?).date();
-            let closed =
-                settings::dates_at(&self.settings, ctx, series::CLOSED_DAYS, new.site_id).await?;
-            if closed.contains(&day) {
-                return Err(PortError::Refused(
-                    Reason::new("occurrence.closed_day").with("day", day.to_string()),
-                ));
-            }
+            let (at, of) = (new.site_id, (day, day));
+            closed = match holidays::closed_days(r, s, self.calendar, ctx, at, of).await {
+                Ok(days) => days.contains(&day).then(|| {
+                    PortError::Refused(
+                        Reason::new("occurrence.closed_day").with("day", day.to_string()),
+                    )
+                }),
+                Err(e) => Some(e),
+            };
         }
         let id = Uuid::now_v7();
         let data = serde_json::json!({});
-        // A preview opens no room: the capability is an outside effect a rollback cannot undo. Opened before the
-        // create, so an adapter that cannot open one refuses the occurrence.
-        let room = if new.online && self.run == Run::Commit {
-            Some(
-                self.video
-                    .open_room(
-                        ctx,
-                        RoomRequest {
-                            occurrence: RecordId(id),
-                            starts_at: new.starts_at,
-                            ends_at: new.ends_at,
-                        },
-                    )
-                    .await?,
-            )
-        } else {
-            None
-        };
         let mut r = Record::new();
         r.insert("id".into(), Value::Uuid(id));
         r.insert("site_id".into(), Value::Uuid(new.site_id));
@@ -578,6 +573,30 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
                 ORGANISER,
             ));
         }
+        // Told only to whoever may plan there: the calendar sees every school, so a closed day (or a school it does not
+        // find) must not tell a hidden one from an unknown one.
+        if let Some(why) = closed {
+            self.records.dry_run(ctx, writes).await?;
+            return Err(why);
+        }
+        // A preview opens no room: the capability is an outside effect a rollback cannot undo. Opened before the
+        // create, so an adapter that cannot open one refuses the occurrence.
+        let room = if new.online && self.run == Run::Commit {
+            Some(
+                self.video
+                    .open_room(
+                        ctx,
+                        RoomRequest {
+                            occurrence: RecordId(id),
+                            starts_at: new.starts_at,
+                            ends_at: new.ends_at,
+                        },
+                    )
+                    .await?,
+            )
+        } else {
+            None
+        };
         let created = match (self.run, writes.len()) {
             (Run::Commit, 1) => {
                 let Some(Write::Create { fields, .. }) = writes.pop() else {

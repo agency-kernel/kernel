@@ -24,7 +24,6 @@ pub const BLUEPRINT: &str = "series";
 const MAX_OCCURRENCES: ConfigKey = ConfigKey("series.max_occurrences");
 const SHORT_MONTH: ConfigKey = ConfigKey("series.monthly_short_month");
 const TENANT_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
-pub(crate) const CLOSED_DAYS: ConfigKey = ConfigKey("calendar.closed_days");
 const CLOSED_DAY_POLICY: ConfigKey = ConfigKey("series.closed_day_policy");
 const RETRO_DAYS: ConfigKey = ConfigKey("series.retro_edit_days");
 const GROUP_KINDS: ConfigKey = ConfigKey("series.group_kinds");
@@ -391,6 +390,8 @@ pub struct Planner<R, S> {
     pub(crate) settings: S,
     clock: Arc<dyn Clock>,
     pub(crate) manifest: &'static Manifest,
+    /// Who reads the holidays.
+    calendar: crate::holidays::Reader,
     /// The command bound to the module's `void_one` slot ("this" cancellations).
     void_one: crate::Bound,
     /// The command bound to the module's `move_one` slot (an occurrence with children changing slot).
@@ -441,6 +442,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         settings: S,
         clock: Arc<dyn Clock>,
         manifest: &'static Manifest,
+        calendar: crate::holidays::Reader,
     ) -> PortResult<Self> {
         manifest
             .blueprint(crate::BLUEPRINT)
@@ -450,6 +452,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
             settings,
             clock,
             manifest,
+            calendar,
             void_one: crate::bound(manifest, crate::VOID_ONE)?,
             move_one: crate::bound(manifest, crate::MOVE_ONE)?,
             run: crate::Run::Commit,
@@ -553,11 +556,15 @@ impl<R: Records, S: Settings> Planner<R, S> {
         seats::check(&self.records, &self.settings, ctx, at, people).await?;
         // Refuse a rule that does not parse, and a set with no date left once its site's and its period's closed
         // days are taken out (`series.no_occurrence`), before anything is stored.
-        let closed = self.closed_days(ctx, &draft, &period).await?;
-        let first = set_starts(&draft, short, self.horizon(&draft, &period)?, &closed, 1)?;
-        if first.is_empty() {
-            return Err(PortError::refused("series.no_occurrence"));
-        }
+        let horizon = self.horizon(&draft, &period)?;
+        let closed = self.closed_days(ctx, &draft, &period, None).await;
+        let first = closed.and_then(|c| set_starts(&draft, short, horizon, &c, 1));
+        let none = match first {
+            Ok(first) => first
+                .is_empty()
+                .then(|| PortError::refused("series.no_occurrence")),
+            Err(e) => Some(e),
+        };
         // The series and its occurrences are one unit of work: a refusal of any occurrence (a conflict, step 4)
         // keeps nothing, the series included.
         let draft = Series {
@@ -572,6 +579,11 @@ impl<R: Records, S: Settings> Planner<R, S> {
             entity: ENTITY.into(),
             fields: series_record(&draft),
         }];
+        // Told only to whoever may plan there, as for one session (`Occurrences::create`).
+        if let Some(why) = none {
+            self.records.dry_run(ctx, writes).await?;
+            return Err(why);
+        }
         writes.extend(with_roster(
             &draft,
             self.fresh(ctx, &draft, &BTreeSet::new(), 0).await?,
@@ -652,7 +664,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let max = usize::try_from(settings::int(&self.settings, ctx, MAX_OCCURRENCES).await?)
             .unwrap_or(0);
         let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
-        let closed = self.closed_days(ctx, s, &period).await?;
+        let closed = self.closed_days(ctx, s, &period, None).await?;
         let now = self.clock.now(ctx.tenant);
         let missing = |st: &DateTime<Utc>| *st > now && !have.contains(st);
         // Read far enough past the maximum to meet a missing date there, if there is one.
@@ -755,18 +767,23 @@ impl<R: Records, S: Settings> Planner<R, S> {
         Ok((recs.into_iter().next(), occ))
     }
 
-    /// Local dates `s` generates nothing on: its site's calendar (inherited down the org tree) and its period's
-    /// closed days, unless the series allows closed days.
+    /// Local dates of the period `s` generates nothing on: its site's closed days and holidays (`crate::holidays`) and
+    /// its period's closed days, unless the series allows closed days. `day`: one more to look at, inside or outside it.
     async fn closed_days(
         &self,
         ctx: &RequestCtx,
         s: &Series,
         period: &Period,
+        day: Option<NaiveDate>,
     ) -> PortResult<BTreeSet<NaiveDate>> {
         if s.closed_days == ClosedDays::Allow {
             return Ok(BTreeSet::new());
         }
-        let mut d = settings::dates_at(&self.settings, ctx, CLOSED_DAYS, s.site_id).await?;
+        let from = day.map_or(period.starts_on, |d| d.min(period.starts_on));
+        let range = (from, day.map_or(period.ends_on, |d| d.max(period.ends_on)));
+        let (r, set) = (&self.records, &self.settings);
+        let mut d =
+            crate::holidays::closed_days(r, set, self.calendar, ctx, s.site_id, range).await?;
         d.extend(period.closed_days.iter().copied());
         Ok(d)
     }
@@ -1102,7 +1119,11 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     && s.closed_days == ClosedDays::Skip
                 {
                     let period = self.periods().get(ctx, RecordId(s.period_id)).await?;
-                    if self.closed_days(ctx, &s, &period).await?.contains(&day) {
+                    if self
+                        .closed_days(ctx, &s, &period, Some(day))
+                        .await?
+                        .contains(&day)
+                    {
                         return Err(PortError::Refused(
                             Reason::new("occurrence.closed_day").with("day", day.to_string()),
                         ));

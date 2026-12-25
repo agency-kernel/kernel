@@ -1582,3 +1582,190 @@ fn enc(j: J) -> String {
     }
     out
 }
+
+/// The holidays a manager enters close their days (k-holidays-close-days): for the units below theirs, in their zone,
+/// each year when they recur; for a series and a single session alike, whoever plans it.
+#[tokio::test]
+async fn holidays_close_the_days_of_the_sites_they_cover() {
+    let Some(w) = world().await else { return };
+    w.s.test_clock
+        .set(w.tenant, "2027-01-02T10:00:00Z".parse().unwrap());
+    let year = w.year(w.site_a, "2026-2027", "2026-09-01", "2027-06-30");
+    let year = w.create("manager", year).await;
+    w._db
+        .exec(&format!(
+            "INSERT INTO site_profiles (tenant_id, id, org_unit_id, zone) VALUES ('{}', '{}', '{}', 'a ')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.site_a
+        ))
+        .await;
+    let day = |unit: Uuid, name: &str, zone: J, on: &str, recurring: bool| {
+        let mut h = w.holiday(unit, name, "A", on, on);
+        h["zone"] = zone;
+        h["recurring"] = json!(recurring);
+        h
+    };
+    let none = J::Null;
+    for h in [
+        day(w.net, "Each year", none.clone(), "2025-01-11", true),
+        day(w.net, "Zone A", json!("A"), "2027-01-18", false),
+        day(w.net, "Zone B", json!("B"), "2027-01-25", false),
+        day(
+            w.site_b,
+            "The other school",
+            none.clone(),
+            "2027-02-01",
+            false,
+        ),
+        day(w.site_a, "Its own", none.clone(), "2027-02-08", false),
+    ] {
+        w.create("manager", h).await;
+    }
+    let gone = day(w.net, "Archived", none, "2027-02-15", false);
+    let gone = w.create("manager", gone).await;
+    let path = format!("/v1/commands/periods/{gone}/archive");
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert!(st.is_success(), "{j}");
+    // Read one page after the other: here each holds one holiday.
+    w._db
+        .exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'period.list_max', '1')",
+            w.tenant.0,
+            Uuid::now_v7()
+        ))
+        .await;
+    // A coordinator of the school alone, who reads neither the network's unit nor anything of the other school.
+    let series = async |hour: &str, policy: &str| {
+        let b = json!({ "site_id": w.site_a, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"],
+            "period_id": year, "title": "Maths", "starts_at": format!("2027-01-04T{hour}:00:00Z"),
+            "time_zone": "Europe/Paris", "rrule": "FREQ=WEEKLY", "duration_minutes": 60,
+            "until_on": "2027-02-26", "closed_day_policy": policy });
+        let (st, j) = w.call("POST", "/v1/series", "coord_a", Some(b)).await;
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "who cannot read the unit above cannot plan: {j}"
+        );
+        j["occurrences"].as_array().unwrap().clone()
+    };
+    let days = |all: &[J]| {
+        let mut d: Vec<String> = all
+            .iter()
+            .map(|o| o["starts_at"].as_str().unwrap()[..10].to_string())
+            .collect();
+        d.sort();
+        d
+    };
+    let planned = series("16", "skip").await;
+    let on = days(&planned);
+    for (day, runs, why) in [
+        (
+            "2027-01-11",
+            false,
+            "a holiday that recurs is forgotten the year after",
+        ),
+        (
+            "2027-01-18",
+            false,
+            "a holiday of the school's zone is worked",
+        ),
+        (
+            "2027-01-25",
+            true,
+            "a holiday of another zone closes the school",
+        ),
+        (
+            "2027-02-01",
+            true,
+            "a holiday of another school closes this one",
+        ),
+        ("2027-02-08", false, "a school's own holiday is worked"),
+        ("2027-02-15", true, "an archived holiday closes its days"),
+    ] {
+        assert_eq!(on.contains(&day.to_string()), runs, "{why}: {on:?}");
+    }
+    assert_eq!(on.len(), 5);
+    assert_eq!(series("09", "allow").await.len(), 8);
+    // A single session, and one moved, the same.
+    let one = async |on: &str, allow: bool| {
+        let b = json!({ "site_id": w.site_a, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"],
+            "title": "Once", "starts_at": format!("{on}T12:00:00Z"), "ends_at": format!("{on}T13:00:00Z"),
+            "delivery_mode": "in_person", "allow_closed_day": allow });
+        w.call("POST", "/v1/occurrences", "coord_a", Some(b)).await
+    };
+    for (on, closed) in [
+        ("2027-01-11", true),
+        ("2027-01-18", true),
+        ("2027-01-25", false),
+        ("2027-02-08", true),
+        ("2027-02-15", false),
+        ("2028-01-11", true),
+    ] {
+        let (st, j) = one(on, false).await;
+        assert_eq!(
+            code(&j) == Some("occurrence.closed_day"),
+            closed,
+            "a session on {on}: {st} {j}"
+        );
+    }
+    let (st, j) = one("2027-01-11", true).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let path = format!(
+        "/v1/occurrences/{}/edit",
+        planned[0]["id"].as_str().unwrap()
+    );
+    let to = json!({ "scope": "this", "date": "2027-01-18" });
+    let (_, j) = w.call("POST", &path, "coord_a", Some(to)).await;
+    assert_eq!(
+        code(&j),
+        Some("occurrence.closed_day"),
+        "a session moves onto a holiday: {j}"
+    );
+}
+
+/// A closed day is told to whoever may plan there: at a school hidden from them the answer is that of a school that
+/// does not exist, on a holiday as on any other day, for a session and for a series.
+#[tokio::test]
+async fn a_holiday_does_not_tell_a_hidden_school_from_an_unknown_one() {
+    let Some(w) = world().await else { return };
+    w.s.test_clock
+        .set(w.tenant, "2027-01-02T10:00:00Z".parse().unwrap());
+    let year = w.year(w.site_a, "2026-2027", "2026-09-01", "2027-06-30");
+    let year = w.create("manager", year).await;
+    for (unit, name, on) in [
+        (w.net, "Everywhere", "2027-02-09"),
+        (w.site_b, "The other school", "2027-02-16"),
+    ] {
+        let mut h = w.holiday(unit, name, "A", on, on);
+        h["zone"] = J::Null;
+        w.create("manager", h).await;
+    }
+    let unknown = Uuid::new_v4();
+    for who in ["coord_a", "tutor", "parent"] {
+        for on in ["2027-02-09", "2027-02-16", "2027-02-10"] {
+            let ask = async |site: Uuid| {
+                let one = json!({ "site_id": site, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"],
+                    "title": "Once", "starts_at": format!("{on}T12:00:00Z"), "ends_at": format!("{on}T13:00:00Z"),
+                    "delivery_mode": "in_person" });
+                let series = json!({ "site_id": site, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"],
+                    "period_id": year, "title": "Maths", "starts_at": format!("{on}T12:00:00Z"),
+                    "time_zone": "Europe/Paris", "rrule": "FREQ=WEEKLY", "duration_minutes": 60, "until_on": on });
+                (
+                    w.call("POST", "/v1/occurrences", who, Some(one)).await,
+                    w.call("POST", "/v1/series", who, Some(series)).await,
+                )
+            };
+            let (hidden, none) = (ask(w.site_b).await, ask(unknown).await);
+            assert!(hidden.0.0.is_client_error() && hidden.1.0.is_client_error());
+            assert_eq!(
+                hidden.0, none.0,
+                "a session tells {who} of a hidden school on {on}"
+            );
+            assert_eq!(
+                hidden.1, none.1,
+                "a series tells {who} of a hidden school on {on}"
+            );
+        }
+    }
+}
