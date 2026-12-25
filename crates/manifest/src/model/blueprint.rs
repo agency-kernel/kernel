@@ -150,6 +150,10 @@ pub struct FieldRules {
     /// Several values (a json field with `options`): a list of distinct options, any number of them (a multi-select).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub multiple: bool,
+    /// The most values a `multiple` field holds, options or references. No least: a list is written as it is filled,
+    /// and what must hold a value says so (`requires`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_count: Option<u32>,
     /// Known values with a display label (`option.<entity>.<field>.<value>`), served like options to show names, but
     /// NOT a closed list: no write refusal, no database check (G106: a membership's role is tenant data, ADR 004).
     /// Text only, never with `options`.
@@ -426,6 +430,10 @@ pub struct RuleDecl {
     /// changes. Empty: an invariant, checked on every write and when its related records change.
     #[serde(default)]
     pub on_set: Vec<String>,
+    /// Settings of the tenant the rule reads as `settings.<name>`: a name to a declared key of type int, bool, text or
+    /// text_list. Only a rule with `on_set` takes them, so a changed setting refuses no record until its field is set.
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
 }
 
 /// Declared conflict rule (planning step 4, §3.1 #3): the record occupies `[starts, ends)` for each value of its

@@ -186,6 +186,14 @@ impl W {
         assert_eq!(st, StatusCode::CREATED, "{j}");
         j["id"].as_str().unwrap().to_string()
     }
+    /// Moves a group to `site`. A learner joins a group of their own site only, so a learner in another site's group is
+    /// one whose group moved after they joined.
+    async fn move_cohort(&self, tok: &str, group: &str, site: Uuid) {
+        let path = format!("/v1/records/cohort/{group}");
+        let body = json!({ "site_id": site });
+        let (st, j, _) = self.call("PATCH", &path, tok, Some(body)).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
     async fn learner(&self, tok: &str, site: Uuid, first: &str, last: &str, level: &str) -> J {
         let (st, j, _) = self
             .call(
@@ -1073,7 +1081,9 @@ async fn reference_labels_and_computed_columns() {
         a["id"].as_str().unwrap().to_string(),
         b["id"].as_str().unwrap().to_string(),
     );
-    for id in [&a, &b] {
+    // One group for learners of two sites; it ends at the first learner's.
+    for (id, site) in [(&b, w.site_b), (&a, w.site_a)] {
+        w.move_cohort(&m, &ga, site).await;
         let (st, r, _) = w
             .call(
                 "POST",
@@ -1112,16 +1122,7 @@ async fn reference_labels_and_computed_columns() {
         vec![&json!("Morning group"), &json!("Morning group")],
         "label copies follow the target: {l}"
     );
-    // A moved record gets the new site's label; a cleared reference clears its label.
-    let (_, r, _) = w
-        .call(
-            "PATCH",
-            &format!("/v1/records/learner/{a}"),
-            &m,
-            Some(json!({"site_id": w.site_b})),
-        )
-        .await;
-    assert_eq!(r["site_label"], "South site", "{r}");
+    // A cleared reference clears its label; a moved record gets the new site's.
     let (_, r, _) = w
         .call(
             "POST",
@@ -1131,6 +1132,15 @@ async fn reference_labels_and_computed_columns() {
         )
         .await;
     assert_eq!(r["group_label"], J::Null, "{r}");
+    let (_, r, _) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/learner/{a}"),
+            &m,
+            Some(json!({"site_id": w.site_b})),
+        )
+        .await;
+    assert_eq!(r["site_label"], "South site", "{r}");
     w.call(
         "PATCH",
         &format!("/v1/records/learner/{a}"),
@@ -1252,14 +1262,14 @@ async fn reference_labels_and_computed_columns() {
     assert_eq!(kinds, vec!["label", "label", "computed"]);
 }
 
-/// A stored reference label never shows more than its target would: the manager puts a site-A learner in a
-/// site-B group; the site-A coordinator sees the learner but not the group, so its label reads as null in the
+/// A stored reference label never shows more than its target would: a site-A learner is in a group
+/// that moved to site B; the site-A coordinator sees the learner but not the group, so its label reads as null in the
 /// detail, the list, the response of their own write, and sorting on it reveals no order (S66).
 #[tokio::test]
 async fn labels_follow_the_readers_view() {
     let Some(w) = world().await else { return };
     let (m, c) = (w.manager.clone(), w.coord_a.clone());
-    let secret = w.cohort(&m, w.site_b, "Aaa secret south group").await;
+    let secret = w.cohort(&m, w.site_a, "Aaa secret south group").await;
     let visible = w.cohort(&m, w.site_a, "Mmm north group").await;
     let x = w.learner(&m, w.site_a, "Xavi", "Hidden", "high").await;
     let y = w.learner(&m, w.site_a, "Yara", "Shown", "high").await;
@@ -1278,6 +1288,7 @@ async fn labels_follow_the_readers_view() {
             .await;
         assert_eq!(st, StatusCode::OK, "{r}");
     }
+    w.move_cohort(&m, &secret, w.site_b).await;
     // The coordinator cannot see the group itself ...
     let (st, _, _) = w
         .call("GET", &format!("/v1/records/cohort/{secret}"), &c, None)
@@ -1343,23 +1354,33 @@ async fn labels_follow_the_readers_view() {
 async fn the_export_holds_what_the_reader_s_list_shows() {
     let Some(w) = world().await else { return };
     let (m, c) = (w.manager.clone(), w.coord_a.clone());
-    let south = w.cohort(&m, w.site_b, "South group").await;
-    let north = w.cohort(&m, w.site_a, "North group").await;
-    for (site, last, g) in [
-        (w.site_a, "Ash", &south),
-        (w.site_a, "Birch", &north),
-        (w.site_b, "Cedar", &south),
-        (w.site_b, "Dune", &north),
+    // A learner joins a group of their own site; two are left in one that moved to the other site.
+    let south = w.cohort(&m, w.site_a, "South group").await;
+    let north = w.cohort(&m, w.site_b, "North group").await;
+    let mut ids = vec![];
+    for (site, last) in [
+        (w.site_a, "Ash"),
+        (w.site_a, "Birch"),
+        (w.site_b, "Cedar"),
+        (w.site_b, "Dune"),
     ] {
         let l = w.learner(&m, site, "Kim", last, "high").await;
-        let path = format!(
-            "/v1/records/learner/{}/assign_group",
-            l["id"].as_str().unwrap()
-        );
+        ids.push(l["id"].as_str().unwrap().to_string());
+    }
+    for (id, g, moved_to) in [
+        (&ids[0], &south, Some(w.site_b)),
+        (&ids[3], &north, Some(w.site_a)),
+        (&ids[1], &north, None),
+        (&ids[2], &south, None),
+    ] {
+        let path = format!("/v1/records/learner/{id}/assign_group");
         let (st, r, _) = w
             .call("POST", &path, &m, Some(json!({ "group_id": g })))
             .await;
         assert_eq!(st, StatusCode::OK, "{r}");
+        if let Some(site) = moved_to {
+            w.move_cohort(&m, g, site).await;
+        }
     }
     let path =
         "/v1/records/learner/export.csv?fields=full_name,site_label,group_label,level&locale=fr";
@@ -1702,9 +1723,9 @@ async fn typed_filters_combine_and_refuse_what_the_contract_lacks() {
 async fn filters_on_hidden_references_reveal_nothing() {
     let Some(w) = world().await else { return };
     let (m, c) = (w.manager.clone(), w.coord_a.clone());
-    let hidden = w.cohort(&m, w.site_b, "South group").await;
+    let hidden = w.cohort(&m, w.site_a, "South group").await;
     let seen = w.cohort(&m, w.site_a, "North group").await;
-    // The manager may link a site-A learner to the site-B cohort; the site-A coordinator sees the learner.
+    // The group moves to site B once its learners joined; the site-A coordinator still sees them.
     let mut ids = vec![];
     for (f, l, g) in [
         ("Ada", "Brook", &hidden),
@@ -1724,6 +1745,7 @@ async fn filters_on_hidden_references_reveal_nothing() {
         assert_eq!(st, StatusCode::OK, "{e}");
         ids.push(id);
     }
+    w.move_cohort(&m, &hidden, w.site_b).await;
     let (_, all, _) = w.call("GET", "/v1/records/learner", &c, None).await;
     assert_eq!(
         all["total"], 3,

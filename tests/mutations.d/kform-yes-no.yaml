@@ -1,0 +1,83 @@
+# k-form-yes-no (G-PCW-20): yes/no fields of a records form.
+format: mutations/1
+mutations:
+  - id: kform-yes-no-web
+    rule: G-PCW-20
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  if (m?.type === 'bool') return <YesNoInput"
+    replace: "  if (m?.type === 'no such type') return <YesNoInput"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-yes-no -g "yes-no web"'
+    fails_with: "YES NO web: a text box is drawn"
+  - id: kform-yes-no-native
+    rule: G-PCW-20
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "  if (m?.type === 'bool') return <YesNo a11y"
+    replace: "  if (m?.type === 'no such type') return <YesNo a11y"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-yes-no -g "yes-no native"'
+    fails_with: "YES NO native: a text box is drawn"
+  - id: kform-yes-no-start
+    rule: G-PCW-20
+    file: spikes/s4-ui/web/src/inputs/yes-no-logic.ts
+    search: " === '' && m.required && ("
+    replace: " === '' && ("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-yes-no.test.ts
+    fails_with: "YES NO START"
+  - id: kform-yes-no-edit
+    rule: G-PCW-20
+    file: spikes/s4-ui/web/src/inputs/yes-no-logic.ts
+    search: "(p.mode === 'create' || inputs.has(n))"
+    replace: "(true || inputs.has(n))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-yes-no.test.ts
+    fails_with: "YES NO EDIT"
+  - id: kform-yes-no-given
+    rule: G-PCW-20
+    file: spikes/s4-ui/web/src/inputs/yes-no-logic.ts
+    search: '(given ?? '''') === '''' && m.required'
+    replace: 'm.required'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/form-yes-no.test.ts'
+    fails_with: "YES NO GIVEN"
+  - id: kform-yes-no-space
+    rule: G-PCW-20
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: 'onPress={toggle} {...onSpace(toggle)}'
+    replace: 'onPress={toggle}'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-yes-no -g "yes-no native: Space"'
+    fails_with: "YES NO SPACE native"
+  - id: kform-yes-no-fixed-web
+    rule: G-PCW-20
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: 'const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);'
+    replace: 'const fixed = Object.fromEntries(extra.map((k) => [k, given[k]]));'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-yes-no -g "yes-no web: a form.s values"'
+    fails_with: "YES NO FIXED web"
+  - id: kform-yes-no-rules-web
+    rule: G-PCW-20
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: 'rules.of({ ...yesNo(typed), ...fixed })'
+    replace: 'rules.of({ ...typed, ...fixed })'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-yes-no -g "yes-no web: a form.s values"'
+    fails_with: "YES NO RULES web"
+  - id: kform-yes-no-fixed-native
+    rule: G-PCW-20
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: 'const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);'
+    replace: 'const fixed = Object.fromEntries(extra.map((k) => [k, given[k]]));'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-yes-no -g "yes-no native: a form.s values"'
+    fails_with: "YES NO FIXED native"
+  - id: kform-yes-no-rules-native
+    rule: G-PCW-20
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: 'rules.of({ ...yesNo(typed), ...fixed })'
+    replace: 'rules.of({ ...typed, ...fixed })'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-yes-no -g "yes-no native: a form.s values"'
+    fails_with: "YES NO RULES native"

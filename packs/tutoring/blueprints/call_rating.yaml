@@ -1,0 +1,22 @@
+# How one person found a session's call (row k-call-rating): 1 to 5, or none when they chose "not now". One row per
+# person per session (asked once): written by the scheduling module's flow principal when the page sends the answer,
+# never changed. A record of its own, like the room: no person reads it directly (policies.d/call_rating.cedar).
+format: blueprint/1
+entity: call_rating
+table: call_ratings
+label: entity.call_rating
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.call_rating.occurrence, ref: occurrence }
+  - { name: rater_id, type: uuid, label: field.call_rating.rater }
+  # None: the person chose "not now" (asked, no answer).
+  - { name: stars, type: int, nullable: true, label: field.call_rating.stars, rules: { min: 1, max: 5 } }
+  - { name: rated_at, type: timestamp, label: field.call_rating.rated_at }
+indexes:
+  - { name: call_ratings_once, columns: [tenant_id, occurrence_id, rater_id], unique: true }
+create:
+  fields: [occurrence_id, rater_id, stars, rated_at]
+access:
+  entity_type: CallRating
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

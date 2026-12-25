@@ -1,0 +1,136 @@
+# Lane K-PPL, k-person-rules: the limits of a person's record, and the settings a record rule reads.
+format: mutations/1
+mutations:
+  - id: kppl-rules-age
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.kind != 'tutor' || record.birth_date == null"
+    replace: "require: \"true || record.kind != 'tutor' || record.birth_date == null"
+    run: cargo test -p server --all-features --test person_rules a_tutor_has_the_age_the_agency_asks
+    fails_with: "PERSON RULE individual.tutor_too_young"
+    needs: [db]
+
+  - id: kppl-rules-start
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"settings.past_start ||"
+    replace: "require: \"true || settings.past_start ||"
+    run: cargo test -p server --all-features --test person_rules an_engagement_keeps_to_the_agencys_dates
+    fails_with: "PERSON RULE individual.engagement_start_past"
+    needs: [db]
+
+  - id: kppl-rules-months
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.engagement_custom_end_on == null || record.engagement_starts_on == null"
+    replace: "require: \"true || record.engagement_custom_end_on == null || record.engagement_starts_on == null"
+    run: cargo test -p server --all-features --test person_rules an_engagement_keeps_to_the_agencys_dates
+    fails_with: "PERSON RULE individual.engagement_too_short"
+    needs: [db]
+
+  - id: kppl-rules-postal
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"settings.postal_digits == 0 ||"
+    replace: "require: \"true || settings.postal_digits == 0 ||"
+    run: cargo test -p server --all-features --test person_rules a_postal_code_has_the_agencys_digits
+    fails_with: "PERSON RULE individual.postal_code_invalid"
+    needs: [db]
+
+  - id: kppl-rules-exit-comment
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.exit_reason_id == null ||"
+    replace: "require: \"true || record.exit_reason_id == null ||"
+    run: cargo test -p server --all-features --test person_rules another_exit_reason_is_explained
+    fails_with: "PERSON RULE individual.exit_comment_missing"
+    needs: [db]
+
+  - id: kppl-rules-situation
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.kind == 'tutor' || (record.situation_id"
+    replace: "require: \"true || record.kind == 'tutor' || (record.situation_id"
+    run: cargo test -p server --all-features --test person_rules a_situation_is_a_tutors
+    fails_with: "PERSON RULE individual.situation_of_tutor_only"
+    needs: [db]
+
+  - id: kppl-rules-department
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.kind != 'staff' || record.actor_id == null"
+    replace: "require: \"true || record.kind != 'staff' || record.actor_id == null"
+    run: cargo test -p server --all-features --test person_rules a_listed_role_needs_a_department
+    fails_with: "PERSON RULE individual.department_missing"
+    needs: [db]
+
+  - id: kppl-rules-group-site
+    rule: ADR-011
+    file: packs/tutoring/blueprints/learner.yaml
+    search: "require: \"record.group_id == null ||"
+    replace: "require: \"true || record.group_id == null ||"
+    run: cargo test -p server --all-features --test person_rules a_group_is_of_the_learners_site
+    fails_with: "PERSON RULE learner.group_of_other_site"
+    needs: [db]
+
+  - id: kppl-rules-hours
+    rule: ADR-011
+    file: packs/tutoring/blueprints/availability.yaml
+    search: "require: \"record.start_minute >= 0 &&"
+    replace: "require: \"true || record.start_minute >= 0 &&"
+    run: cargo test -p server --all-features --test person_rules an_availability_makes_sense
+    fails_with: "PERSON RULE availability.hours_invalid"
+    needs: [db]
+
+  - id: kppl-rules-days
+    rule: ADR-011
+    file: packs/tutoring/blueprints/availability.yaml
+    search: "require: \"record.valid_until == null ||"
+    replace: "require: \"true || record.valid_until == null ||"
+    run: cargo test -p server --all-features --test person_rules an_availability_makes_sense
+    fails_with: "PERSON RULE availability.dates_invalid"
+    needs: [db]
+
+  - id: kppl-rules-specialty
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: 'require: "record.kind == ''learner'' || record.spec'
+    replace: 'require: "true || record.kind == ''learner'' || record.spec'
+    run: cargo test -p server --all-features --test person_rules a_specialty_is_a_learners
+    fails_with: "PERSON RULE individual.specialty_of_learner_only"
+    needs: [db]
+
+  - id: kppl-rules-specialty-list
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ', ref_where: { kind: specialty }, rules'
+    replace: ', rules'
+    run: cargo test -p server --all-features --test person_rules a_specialty_is_a_learners
+    fails_with: "SPECIALTY LIST"
+    needs: [db]
+
+  # The agency's own value counts, not the platform's.
+  - id: kppl-rules-own-setting
+    rule: ADR-011
+    file: crates/kernel/src/integrity.rs
+    search: "self.setting_in_str(&s.tx, ctx.tenant, key).await?"
+    replace: "self.base_setting(key)?"
+    run: cargo test -p server --all-features --test person_rules a_rule_reads_the_agencys_own_value
+    fails_with: "OWN SETTING"
+    needs: [db]
+
+  - id: kppl-rules-load-on-set
+    rule: gc-1
+    file: crates/manifest/src/validate.rs
+    search: "if !r.settings.is_empty() && r.on_set.is_empty()"
+    replace: "if false && r.on_set.is_empty()"
+    run: cargo test -p manifest --lib rule_settings_are_checked
+    fails_with: "RULE SETTINGS: no refusal: needs on_set"
+
+  - id: kppl-rules-load-one-key
+    rule: gc-1
+    file: crates/manifest/src/validate.rs
+    search: ".is_some_and(|k| k != key)"
+    replace: ".is_some_and(|_| false)"
+    run: cargo test -p manifest --lib rule_settings_are_checked
+    fails_with: "RULE SETTINGS"

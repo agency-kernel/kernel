@@ -23,6 +23,7 @@ mod pairs;
 pub mod platform;
 pub mod popups;
 pub mod prefs;
+pub mod rating;
 pub mod records;
 pub mod reports;
 pub mod role;
@@ -39,6 +40,7 @@ pub mod signup;
 #[cfg(feature = "testkit")]
 pub mod testapi;
 pub mod ui;
+pub mod usage;
 pub mod watch;
 pub mod web_signin;
 pub mod worker;
@@ -297,6 +299,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(records::routes())
         .merge(board::routes())
         .merge(watch::routes())
+        .merge(rating::routes())
         .merge(bulk::routes())
         .merge(pairs::routes())
         .merge(history::routes())
@@ -322,6 +325,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(signup::routes())
         .merge(memberships::routes())
         .merge(ui::routes())
+        .merge(usage::routes())
         .merge(ui::native_routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());

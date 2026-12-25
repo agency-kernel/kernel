@@ -64,6 +64,30 @@ fn with_peers() -> &'static manifest::Manifest {
     Box::leak(Box::new(m))
 }
 
+/// The tutoring pack with at most two subjects and one mode on a person (`max_count`).
+fn with_counts() -> &'static manifest::Manifest {
+    let mut files: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    let path = "packs/tutoring/blueprints/individual.yaml";
+    let f = files.iter_mut().find(|(p, _)| p == path).expect(path);
+    for (name, max) in [("subject_ids", 2), ("modes", 1)] {
+        let at = f.1.find(&format!("  - {{ name: {name},")).expect(name);
+        let rules = at + f.1[at..].find("multiple: true").unwrap();
+        f.1.insert_str(rules, &format!("max_count: {max}, "));
+    }
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: files
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .expect("pack with counted lists");
+    Box::leak(Box::new(m))
+}
+
 struct W {
     s: Shared,
     site: Uuid,
@@ -402,6 +426,58 @@ async fn a_list_of_subjects_takes_subjects_only() {
         ["Empty", "Levels", "Null", "Three"],
         "nothing refused was written"
     );
+}
+
+/// A list holds at most what its field says (`max_count`), references and options alike, when a record is made and when
+/// it is changed; as many as that is taken.
+#[tokio::test]
+async fn a_list_holds_no_more_than_its_field_says() {
+    let Some(w) = world_on(with_counts()).await else {
+        return;
+    };
+    let m = w.manager.clone();
+    let mut subjects = vec![];
+    for code in ["ma", "ph", "ch"] {
+        subjects.push(w.item(&m, "subject", code).await);
+    }
+    let code = |j: &J| (j["code"].clone(), j["params"].clone());
+    let many = |field: &str, max: i64| {
+        (
+            json!("field.too_many"),
+            json!({ "field": field, "max": max }),
+        )
+    };
+    let (st, j) = w.person("Two", json!(subjects[..2])).await;
+    assert_eq!(st, StatusCode::CREATED, "as many as it may hold: {j}");
+    let path = format!("/v1/records/individual/{}", j_id(&j));
+    let (st, j) = w.person("Three", json!(subjects)).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "TOO MANY REFERENCES: {j}"
+    );
+    assert_eq!(code(&j), many(FIELD, 2));
+    let change = async |body: J| {
+        let (_, cur) = w.call("GET", &path, &m, None).await;
+        let mut b = body;
+        b["version"] = cur["version"].clone();
+        w.call("PATCH", &path, &m, Some(b)).await
+    };
+    let (st, j) = change(json!({ FIELD: subjects })).await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::UNPROCESSABLE_ENTITY, many(FIELD, 2)),
+        "{j}"
+    );
+    let (st, j) = change(json!({ "modes": ["remote", "in_person"] })).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "TOO MANY OPTIONS: {j}"
+    );
+    assert_eq!(code(&j), many("modes", 1));
+    let (st, j) = change(json!({ "modes": ["remote"] })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
 }
 
 /// G79 filter side: the meta serves "contains any of" for the list (and its target), the filter finds the people

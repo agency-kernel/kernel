@@ -1,0 +1,48 @@
+# Mutation checks of lane K-SRC: who learns where a value or a field is used (k-value-usage). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: usage-module-off
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: "        if !self.module_on(&s.tx, ctx.tenant, t).await? {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test option_lists a_module_that_is_off
+    fails_with: "a session of a module that is off"
+    needs: [db]
+
+  - id: usage-field-module-off
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: "            self.module_gate(&s.tx, ctx.tenant, t).await?;\n            if self.residual("
+    replace: "            if self.residual("
+    run: cargo test -p server --all-features --test option_lists a_module_that_is_off
+    fails_with: "a field of a module that is off"
+    needs: [db]
+
+  - id: usage-editor-sees
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: "            for action in [\"view\", \"edit\"] {"
+    replace: "            for action in [\"edit\"] {"
+    run: cargo test -p server --all-features --test option_lists a_value_its_editor
+    fails_with: "a report no longer seen"
+    needs: [db]
+
+  - id: usage-views-of-the-list
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: "Some(t.name), field)"
+    replace: "None, field)"
+    run: cargo test -p server --all-features --test option_lists the_views_of_another
+    fails_with: "the views of another list"
+    needs: [db]
+
+  - id: usage-field-editor-only
+    rule: S66
+    file: crates/kernel/src/value_usage.rs
+    search: "            if self.residual(&s, ctx, t, \"edit\")? == Residual::Never {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test option_lists a_value_and_a_field
+    fails_with: "access.forbidden"
+    needs: [db]

@@ -26,7 +26,10 @@ const READERS: [&str; 4] = ["coord", "tutor", "parent", "child"];
 struct W {
     s: Shared,
     site: Uuid,
-    _db: TestDb,
+    site_b: Uuid,
+    db: TestDb,
+    tenant: TenantId,
+    id: BTreeMap<&'static str, Uuid>,
     tok: BTreeMap<&'static str, String>,
 }
 
@@ -34,10 +37,14 @@ async fn world() -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
-    let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
+    let (net, site, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     db.add_org_named(
         tenant,
-        &[(net, None, "Network"), (site, Some(net), "North site")],
+        &[
+            (net, None, "Network"),
+            (site, Some(net), "North site"),
+            (site_b, Some(net), "South site"),
+        ],
     )
     .await;
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
@@ -84,7 +91,10 @@ async fn world() -> Option<W> {
     Some(W {
         s,
         site,
-        _db: db,
+        site_b,
+        db,
+        tenant,
+        id,
         tok,
     })
 }
@@ -409,4 +419,176 @@ async fn a_retired_choice_is_kept_and_not_taken_anew() {
         (404, "field.ref_not_found"),
         "a retired subject for a new person"
     );
+}
+
+/// Before a value is renamed or retired, whoever may edit it reads where it is used: the records they see, the saved
+/// views (counted, never named) and the configuration. Nobody else learns that it exists.
+#[tokio::test]
+async fn a_value_and_a_field_say_where_they_are_used() {
+    let Some(w) = world().await else { return };
+    let level = json!({ "kind": "level", "code": "l1", "label": "Level one" });
+    let level = w.create("manager", "ref_item", level).await;
+    for name in ["Ada", "Eve"] {
+        let person = json!({ "kind": "learner", "site_id": w.site, "first_name": name, "last_name": "One", "level_ids": [level], "level_id": level });
+        w.create("manager", "individual", person).await;
+    }
+    let view = json!({ "name": "Mine", "definition": { "filter": { "field": "level_id", "op": "in", "values": [level] } } });
+    let (st, j) = w
+        .call("POST", "/v1/views/individual", "manager", Some(view))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+
+    let path = format!("/v1/usage/ref_item/{level}");
+    let (st, j) = w.call("GET", &path, "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let held = |entity: &str, field: &str| {
+        let fs = j["fields"].as_array().unwrap();
+        fs.iter()
+            .find(|f| f["entity"] == entity && f["field"] == field)
+            .unwrap_or_else(|| panic!("no {entity}.{field}: {j}"))["records"]
+            .clone()
+    };
+    assert_eq!(held("individual", "level_id"), json!(2));
+    assert_eq!(held("individual", "level_ids"), json!(2), "in a list");
+    assert_eq!(held("individual", "subject_ids"), json!(0));
+    assert_eq!(j["views"], json!(1));
+    for who in ["parent", "tutor", "other"] {
+        let r = w.call("GET", &path, who, None).await;
+        assert_eq!(r.0, StatusCode::NOT_FOUND, "{who}: {}", r.1);
+    }
+
+    let field = |f: &str| format!("/v1/usage/occurrence?field={f}");
+    let (st, j) = w.call("GET", &field("starts_at"), "coord", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let uses = j["fields"][0]["uses"].as_array().unwrap();
+    let by = json!({ "by": "automation", "name": "session_reminder" });
+    assert!(uses.contains(&by), "{j}");
+    // A manager edits no session in this pack.
+    let r = w.call("GET", &field("starts_at"), "manager", None).await;
+    assert_eq!(refused(&r), (403, "access.forbidden"));
+    let r = w.call("GET", &field("nope"), "coord", None).await;
+    assert_eq!(refused(&r), (422, "field.unknown"));
+}
+
+/// A count tells no more than a list: a coordinator counts the people of their site alone, and gets none for a field
+/// they do not read on every record.
+#[tokio::test]
+async fn a_count_tells_only_what_the_caller_sees() {
+    let Some(w) = world().await else { return };
+    let person = |kind: &str, site: Uuid, more: J| {
+        let mut b = json!({ "kind": kind, "site_id": site, "first_name": "Ada", "last_name": "One", "notes": "Seen" });
+        let more = more.as_object().unwrap().clone();
+        b.as_object_mut().unwrap().extend(more);
+        b
+    };
+    let staff = person("staff", w.site, json!({}));
+    let staff = w.create("manager", "individual", staff).await;
+    for site in [w.site, w.site_b] {
+        let p = person("learner", site, json!({ "managed_by": staff }));
+        w.create("manager", "individual", p).await;
+    }
+    let path = format!("/v1/usage/individual/{staff}");
+    for (who, n) in [("manager", 2), ("coord", 1)] {
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let fs = j["fields"].as_array().unwrap();
+        let by = fs.iter().find(|f| f["field"] == "managed_by").unwrap();
+        assert_eq!(by["records"], json!(n), "{who}: a person of another site");
+    }
+    let path = "/v1/usage/individual?field=notes";
+    for (who, n) in [("manager", json!(3)), ("coord", J::Null)] {
+        let (st, j) = w.call("GET", path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let got = &j["fields"][0]["records"];
+        assert_eq!(got, &n, "{who}: a field hidden from the caller");
+    }
+}
+
+/// What a module holds is not told once it is off: the session it left behind is not counted, and a field of its
+/// entity is not described.
+#[tokio::test]
+async fn a_module_that_is_off_is_not_counted() {
+    let Some(w) = world().await else { return };
+    let level = json!({ "kind": "level", "code": "l1", "label": "Level one" });
+    let level = w.create("manager", "ref_item", level).await;
+    let (t, site) = (w.tenant.0, w.site);
+    w.db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, \
+         ends_at, level_ids) VALUES ('{t}', gen_random_uuid(), '{site}', '{}', '{}', 'planned', 'Maths', now(), \
+         now() + interval '1 hour', '[\"{level}\"]')",
+        w.id["tutor"], w.id["child"],
+    ))
+    .await;
+    let path = format!("/v1/usage/ref_item/{level}");
+    let coord = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["coord"]));
+    let mut held = vec![];
+    for on in [true, false] {
+        if !on {
+            w.db.exec(&format!(
+                "INSERT INTO config_values (tenant_id, id, key, value) \
+                 VALUES ('{t}', gen_random_uuid(), 'modules.enabled', '[]'::jsonb)"
+            ))
+            .await;
+        }
+        let (st, j) = w.call("GET", &path, "manager", None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let fs = j["fields"].as_array().unwrap();
+        let f = |f: &&J| f["entity"] == "occurrence" && f["field"] == "level_ids";
+        held.push(fs.iter().find(f).unwrap()["records"].clone());
+        let of =
+            w.s.kernel
+                .field_usage(&coord, w.s.manifest, "occurrence", "starts_at");
+        assert_eq!(of.await.is_ok(), on, "a field of a module that is off");
+    }
+    assert_eq!(
+        held,
+        [json!(1), J::Null],
+        "a session of a module that is off"
+    );
+}
+
+/// `edit` alone is not a right to read: a person may still change a deleted report about them by the policies, but no
+/// longer sees it, so its usage is not found either.
+#[tokio::test]
+async fn a_value_its_editor_no_longer_sees_is_not_found() {
+    let Some(w) = world().await else { return };
+    let id = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO vsc_reports (tenant_id, id, person_id, site_id, period_starts_on, period_ends_on, status) \
+         VALUES ('{}', '{id}', '{}', '{}', '2026-01-01', '2026-01-31', 'to_enter')",
+        w.tenant.0, w.id["tutor"], w.site,
+    ))
+    .await;
+    let path = format!("/v1/usage/vsc_report/{id}");
+    let (st, j) = w.call("GET", &path, "tutor", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.db.exec(&format!(
+        "UPDATE vsc_reports SET status = 'deleted' WHERE id = '{id}'"
+    ))
+    .await;
+    let r = w.call("GET", &path, "tutor", None).await;
+    assert_eq!(
+        r.0,
+        StatusCode::NOT_FOUND,
+        "a report no longer seen: {}",
+        r.1
+    );
+}
+
+/// The views counted for a field are those of its own list: another list may have a field of the same name.
+#[tokio::test]
+async fn the_views_of_another_list_are_not_counted() {
+    let Some(w) = world().await else { return };
+    let planned = json!({ "field": "status", "op": "in", "values": ["planned"] });
+    let active = json!({ "field": "status", "op": "in", "values": ["active"] });
+    for (entity, filter) in [("occurrence", planned), ("individual", active)] {
+        let view = json!({ "name": "Mine", "definition": { "filter": filter } });
+        let path = format!("/v1/views/{entity}");
+        let (st, j) = w.call("POST", &path, "coord", Some(view)).await;
+        assert_eq!(st, StatusCode::CREATED, "{entity}: {j}");
+    }
+    let path = "/v1/usage/occurrence?field=status";
+    let (st, j) = w.call("GET", path, "coord", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["views"], json!(1), "the views of another list");
 }

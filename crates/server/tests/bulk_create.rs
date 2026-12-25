@@ -76,7 +76,15 @@ async fn world() -> Option<W> {
     let clock: Arc<dyn Clock> = test_clock.clone();
     let m = manifest::tutoring();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone())),
+        // the widest rates: the off-edge probes are one person's writes, four per such entity, and they grow with the
+        // pack (this file does not measure the limits)
+        kernel: Arc::new(
+            server::edge::widest_rates(m)
+                .into_iter()
+                .fold(db.kernel(clock.clone()), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: m,

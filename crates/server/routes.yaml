@@ -96,6 +96,17 @@ routes:
     input:
       - { name: up, type: bool, required: true }
       - { name: party_id, type: ref }
+  # Row k-call-rating: how the call went, once per person per session, after hanging up (crates/server/src/rating.rs):
+  # 1 to 5, or none for "not now". Who is asked is the module's check (`video.rating.ways`), until `video.rating.hours`
+  # after the window closes.
+  - method: POST
+    path: "/v1/occurrences/{id}/rating"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { stars: 4 }
+    input:
+      - { name: stars, type: int }
   - method: POST
     path: "/v1/occurrences/{id}/edit"
     action: edit
@@ -401,6 +412,9 @@ generic_api:
   # Measures (ADR 025): figures over the entity's records, computed under the caller's own view of them.
   - { method: GET, path: "/v1/metrics/{entity}", action: view, entity: "{entity}" }
   - { method: GET, path: "/v1/metrics/{entity}/{id}", action: view, entity: "{entity}" }
+  # Where a record is used as a value, or a field of an entity (k-value-usage): for who may edit it.
+  - { method: GET, path: "/v1/usage/{entity}", action: edit, entity: "{entity}" }
+  - { method: GET, path: "/v1/usage/{entity}/{id}", action: edit, entity: "{entity}" }
   # Saved views of an entity's list: the caller must see the entity's records; sharing needs an admin role.
   - { method: GET, path: "/v1/views/{entity}", action: view, entity: "{entity}" }
   - { method: POST, path: "/v1/views/{entity}", action: view, entity: "{entity}" }

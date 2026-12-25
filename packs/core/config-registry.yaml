@@ -403,6 +403,27 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.board.max_points
+  # Row k-call-rating: after hanging up, the page asks the people these settings name, once per session, how the call
+  # went (1 to 5, or "not now"): by the way they joined, as for the controls (a participation role, `organiser`,
+  # `guardian`, `staff`). None by default; the pack turns it on for the pupil and the parent. A rating is taken until
+  # this many hours after the join window closes.
+  - key: video.rating.ways
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.rating.ways
+  - key: video.rating.hours
+    owner: mod-occurrences
+    type: int
+    default: 24
+    min: 1
+    max: 168
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.rating.hours
   - key: api.page_size_max
     owner: server
     type: int
@@ -1742,6 +1763,49 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.people.create_staff_roles
+  # Limits of the person record rules (`rules[].settings` of the individual blueprint), off by default. Read when the
+  # field is written: whoever is stored already stays.
+  - key: person.teaching_min_age
+    owner: kernel
+    type: int
+    default: 0
+    min: 0
+    max: 99
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.teaching_min_age
+  - key: person.engagement_past_start
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.engagement_past_start
+  - key: person.engagement_min_months
+    owner: kernel
+    type: int
+    default: 0
+    min: 0
+    max: 60
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.engagement_min_months
+  - key: person.postal_code_digits
+    owner: kernel
+    type: int
+    default: 0
+    min: 0
+    max: 12
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.postal_code_digits
+  - key: person.department_roles
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.department_roles
   # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
   # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
   # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.

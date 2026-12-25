@@ -72,6 +72,7 @@ pub mod testkit;
 mod tree;
 pub mod ui_overlays;
 mod user_prefs;
+pub mod value_usage;
 mod views;
 
 use std::collections::HashMap;

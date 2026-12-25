@@ -10,6 +10,9 @@ type, limits come from declared keys (H11).
 A filter is JSON, sent as the `filter` query parameter of `GET /v1/records/<entity>`, `/count` and `/export.csv`
 (URL-encoded). It is ANDed with `q` (free-text search) and the older `f.<field>=<value>` equality filters, which the
 kernel turns into `eq` terms of the same filter (one compiler, so the same contract and reference rules apply).
+`q` is read word by word (G-PCW-22): each word must match one of the list's search fields, in any order, so «Chloé
+Laurent» and «Laurent Chloé» both find first name Chloé, last name Laurent. A search of more words than a filter's
+terms (`records.filter_max_terms`) is refused with `filter.too_many_terms`.
 
 ```json
 { "and": [

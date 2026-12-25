@@ -1701,8 +1701,12 @@ fn blueprint(
         if let Some(fd) = r.on_set.iter().find(|fd| b.field(fd).is_none()) {
             return Err(err(f, format!("{what}: on_set names no field {fd}")));
         }
-        crate::cel::check_bool(&r.require, &crate::cel::rule_env(m, b))
-            .map_err(|e| err(f, format!("{what}: {e}")))?;
+        let mut env = crate::cel::rule_env(m, b);
+        env.insert(
+            "settings".into(),
+            rule_settings(m, b, r).map_err(|e| err(f, format!("{what}: {e}")))?,
+        );
+        crate::cel::check_bool(&r.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
         // An invariant (no `on_set`) is checked again when a related record changes, found by the relation's `to`;
         // a relation through a list (G78) has no such key: only a rule checked on its own writes reads one.
         if r.on_set.is_empty()
@@ -2771,6 +2775,18 @@ fn rules(
             ),
         ));
     }
+    let options = u32::try_from(r.options.len()).unwrap_or(u32::MAX);
+    if r.max_count
+        .is_some_and(|n| !r.multiple || n == 0 || (!r.options.is_empty() && n >= options))
+    {
+        return Err(err(
+            f,
+            format!(
+                "{}: max_count is 1 or more, on a multiple field, below the number of its options",
+                fd.name
+            ),
+        ));
+    }
     // A multi-select's default is a list of its options, each once.
     if r.multiple
         && let Some(d) = &fd.default
@@ -2786,6 +2802,7 @@ fn rules(
             let mut seen = BTreeSet::new();
             xs.iter()
                 .all(|x| r.options.contains(x) && seen.insert(x.as_str()))
+                && r.max_count.is_none_or(|n| xs.len() <= n as usize)
         });
         if !ok {
             return Err(err(
@@ -4369,4 +4386,31 @@ fn person_status(
         ));
     }
     Ok(())
+}
+
+/// `settings` of a record rule (`RuleDecl::settings`): declared keys a tenant may set, of a type a condition reads. Only
+/// with `on_set` (a changed setting is no write to refuse), and one name means one key in the whole blueprint: the
+/// kernel hands every rule of a write the same `settings`.
+fn rule_settings(m: &Manifest, b: &Blueprint, r: &RuleDecl) -> Result<crate::cel::Ty, String> {
+    if !r.settings.is_empty() && r.on_set.is_empty() {
+        return Err("reads settings, so it needs on_set".into());
+    }
+    let mut out = BTreeMap::new();
+    for (name, key) in &r.settings {
+        let ty = m
+            .key(key)
+            .filter(|d| d.scopes.contains(&crate::Scope::Tenant))
+            .and_then(|d| crate::cel::setting_ty(d.ty))
+            .ok_or(format!(
+                "settings.{name}: {key} is no int, bool, text or text_list key of a tenant"
+            ))?;
+        if b.rules
+            .iter()
+            .any(|o| o.settings.get(name).is_some_and(|k| k != key))
+        {
+            return Err(format!("settings.{name}: names two keys in this blueprint"));
+        }
+        out.insert(name.clone(), ty);
+    }
+    Ok(crate::cel::Ty::Object("settings".into(), out))
 }

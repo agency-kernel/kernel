@@ -5462,6 +5462,26 @@ fn int_ranges_and_multi_selects_fit_their_field_types() {
         ),
         (
             activities,
+            "rules: { multiple: true, max_count: 6, options: [reading, exercises, discussion, revision, test_prep, lesson] } }\n",
+            "activities: max_count is 1 or more, on a multiple field, below the number of its options",
+        ),
+        (
+            activities,
+            "rules: { multiple: true, max_count: 0, options: [reading, exercises, discussion, revision, test_prep, lesson] } }\n",
+            "activities: max_count is 1 or more, on a multiple field, below the number of its options",
+        ),
+        (
+            rating,
+            "  - { name: rating_focus, type: int, nullable: true, label: field.report_section.rating_focus, rules: { max_count: 2 } }\n",
+            "rating_focus: max_count is 1 or more, on a multiple field, below the number of its options",
+        ),
+        (
+            activities,
+            "default: '[\"reading\", \"lesson\"]', rules: { multiple: true, max_count: 1, options: [reading, exercises, discussion, revision, test_prep, lesson] } }\n",
+            "activities: default is not a list of its options, each once",
+        ),
+        (
+            activities,
             "rules: { multiple: true } }\n",
             "activities: multiple needs a json field with options or a ref (not both) and no schema",
         ),
@@ -6626,6 +6646,56 @@ fn create_by_role_is_checked() {
     assert_eq!(by.check(m, &b), Ok(()));
     b.access.as_mut().unwrap().internal.push("kind".into());
     assert_eq!(by.check(m, &b), Err("kind is internal".into()));
+}
+
+/// A record rule reads only the settings it declares: tenant keys of a type a condition uses, one key per name in the
+/// blueprint, and only where the rule is checked as its fields are set.
+#[test]
+fn rule_settings_are_checked() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const DIGITS: &str = "settings: { postal_digits: person.postal_code_digits }";
+    for (from, to, needle) in [
+        (
+            DIGITS,
+            "settings: { postal_digits: person.nosuch }",
+            "person.nosuch is no int",
+        ),
+        (
+            DIGITS,
+            "settings: { postal_digits: access.role_order }",
+            "access.role_order is no int",
+        ),
+        (
+            DIGITS,
+            "settings: { postal_digits: tenant.time_zone }",
+            "tenant.time_zone is no int",
+        ),
+        (
+            DIGITS,
+            "settings: { postal_digits: legacy.source_name }",
+            "different types",
+        ),
+        (
+            DIGITS,
+            "settings: { digits: person.postal_code_digits }",
+            "settings has no field `postal_digits`",
+        ),
+        (
+            "settings: { min_months: person.engagement_min_months }",
+            "settings: { min_months: person.engagement_min_months, postal_digits: person.engagement_min_months }",
+            "names two keys",
+        ),
+        (
+            "on_set: [postal_code], settings",
+            "settings",
+            "needs on_set",
+        ),
+    ] {
+        let e = tutoring_with(PERSON, from, to)
+            .expect_err(&format!("RULE SETTINGS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "RULE SETTINGS: {e} lacks {needle}");
+    }
 }
 
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain

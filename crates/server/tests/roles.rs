@@ -6,7 +6,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use kernel::testkit::TestDb;
@@ -81,12 +82,46 @@ fn api_with(database_url: &str, owner_url: Option<&str>) -> Api {
         .spawn()
         .unwrap();
     let api = Api { child, addr };
+    wait_until_listening(&api.addr);
+    api
+}
+
+fn wait_until_listening(addr: &str) {
     let t = Instant::now();
-    while TcpStream::connect(&api.addr).is_err() {
+    while TcpStream::connect(addr).is_err() {
         assert!(t.elapsed() < Duration::from_secs(30), "api did not listen");
         std::thread::sleep(Duration::from_millis(50));
     }
-    api
+}
+
+/// What a process writes on stderr, readable while it runs.
+struct Said {
+    text: Arc<Mutex<String>>,
+    reader: JoinHandle<()>,
+}
+
+impl Said {
+    fn by(child: &mut Child) -> Self {
+        let text = Arc::new(Mutex::new(String::new()));
+        let (stderr, into) = (child.stderr.take().unwrap(), text.clone());
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                let line = line.unwrap();
+                *into.lock().unwrap() += &format!("{line}\n");
+            }
+        });
+        Self { text, reader }
+    }
+
+    fn so_far(&self) -> String {
+        self.text.lock().unwrap().clone()
+    }
+
+    /// Everything, once the process ended.
+    fn all(self) -> String {
+        self.reader.join().unwrap();
+        self.text.lock().unwrap().clone()
+    }
 }
 
 /// (status, body) of a GET without a token or origin header (what a health probe sends).
@@ -389,12 +424,26 @@ async fn api_and_worker_check_the_role_once_the_database_answers() {
             addr: listen.clone(),
         };
         let child = &mut proc.child;
-        std::thread::sleep(Duration::from_secs(3));
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "the {role} role must wait for the database, not stop"
-        );
+        // Its first try must have failed before the database answers, however slowly it starts.
+        let said = Said::by(child);
+        let t = Instant::now();
+        loop {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "the {role} role must wait for the database, not stop"
+            );
+            if said.so_far().contains("not checked yet") {
+                break;
+            }
+            let err = said.so_far();
+            assert!(
+                t.elapsed() < Duration::from_secs(30),
+                "the {role} role did not say that its role is unchecked: {err}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
         if role == "api" {
+            wait_until_listening(&listen);
             let (s, b) = request(
                 &listen,
                 "GET",
@@ -419,13 +468,7 @@ async fn api_and_worker_check_the_role_once_the_database_answers() {
             }
             std::thread::sleep(Duration::from_millis(50));
         };
-        let mut err = String::new();
-        child
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut err)
-            .unwrap();
+        let err = said.all();
         assert_eq!(status.code(), Some(2), "{role}: {err}");
         assert!(
             err.contains("not checked yet") && err.contains("is a superuser"),

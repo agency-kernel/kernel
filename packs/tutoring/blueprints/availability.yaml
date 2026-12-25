@@ -45,6 +45,9 @@ commands:
 rules:
   # Whose window it is: a party, a programme, or both; never neither (both are fixed after create).
   - { require: "record.party_id != null || record.programme_id != null", refused: availability.owner_missing, on_set: [party_id, programme_id] }
+  # A window ends after it starts, within one day; a day off (`unavailable`) may be 0 to 0, the whole day.
+  - { require: "record.start_minute >= 0 && record.end_minute <= 1440 && (record.start_minute < record.end_minute || (record.kind == 'unavailable' && record.start_minute == 0 && record.end_minute == 0))", refused: availability.hours_invalid, on_set: [start_minute, end_minute, kind] }
+  - { require: "record.valid_until == null || record.valid_until >= record.valid_from", refused: availability.dates_invalid, on_set: [valid_from, valid_until] }
 create:
   fields: [site_id, party_id, programme_id, kind, weekday, start_minute, end_minute, valid_from, valid_until, time_zone, note]
 update:

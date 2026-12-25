@@ -449,3 +449,99 @@ mutations:
     replace: "video.hidden = false;"
     run: cargo test -p adapter-video --test livekit a_watcher_token_sees_the_call_and_publishes_nothing
     fails_with: "A HIDDEN WATCHER IS LISTED"
+  - id: kcr-only-the-ways-rate
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if !seat.granted(&self.settings.setting(ctx, WAYS).await?) || !self.live(&seat.o)? {"
+    replace: "        if !self.live(&seat.o)? {"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "RATED BY SOMEONE NOT ASKED"
+    needs: [db]
+  - id: kcr-not-a-cancelled-session
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if !seat.granted(&self.settings.setting(ctx, WAYS).await?) || !self.live(&seat.o)? {"
+    replace: "        if !seat.granted(&self.settings.setting(ctx, WAYS).await?) {"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "A CANCELLED SESSION RATED"
+    needs: [db]
+  - id: kcr-not-before-the-window
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if now < opens || now > closes + TimeDelta::hours(hours) {"
+    replace: "        if now > closes + TimeDelta::hours(hours) {"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "RATED BEFORE THE CALL"
+    needs: [db]
+  - id: kcr-until-the-end-of-the-hours
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if now < opens || now > closes + TimeDelta::hours(hours) {"
+    replace: "        if now < opens || now >= closes + TimeDelta::hours(hours) {"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "RATED AT THE END OF THE HOURS"
+    needs: [db]
+  - id: kcr-hours-the-agency-s
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "TimeDelta::hours(hours)"
+    replace: "TimeDelta::hours(24)"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "RATED AFTER THE HOURS"
+    needs: [db]
+  - id: kcr-rated-as-themself
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        f.insert(\"rater_id\".into(), Value::Uuid(ctx.actor.0));"
+    replace: "        f.insert(\"rater_id\".into(), Value::Uuid(ctx.subject.0));"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "RATED AS THE PERSON ACTED FOR"
+    needs: [db]
+  - id: kcr-asked-once
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        Ok(!self.answered(ctx, occurrence).await?)"
+    replace: "        Ok(true)"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "ASKED AGAIN AFTER NOT NOW"
+    needs: [db]
+  - id: kcr-only-the-ways-asked
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if !seat.granted(&self.settings.setting(ctx, WAYS).await?) {\n            return Ok(false);"
+    replace: "        if false {\n            return Ok(false);"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "THE TUTOR IS ASKED"
+    needs: [db]
+  - id: kcr-second-rating-told
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "                Err(PortError::refused(\"call.already_rated\"))"
+    replace: "                Err(PortError::Refused(r))"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "A SECOND RATING NOT TOLD AS SUCH"
+    needs: [db]
+  - id: kcr-only-a-session-with-a-call
+    rule: kcr-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if crate::room_link(&self.records, ctx, occurrence)\n            .await?\n            .is_none()\n"
+    replace: "        if false\n"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "A SESSION WITHOUT A CALL RATED"
+    needs: [db]
+  - id: kcr-timer-reads-no-rating
+    rule: kcr-1
+    file: packs/tutoring/access/policies.d/call_rating.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is CallRating);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is CallRating) when { false };"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "A SYSTEM PRINCIPAL BUT THE FLOW READS THE RATINGS"
+    needs: [db]
+  - id: kcr-no-person-reads-a-rating
+    rule: kcr-1
+    file: packs/tutoring/access/policies.d/call_rating.cedar
+    search: "permit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"create\"], resource is CallRating)"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is CallRating);\npermit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"create\"], resource is CallRating)"
+    run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
+    fails_with: "A PERSON READS THE RATINGS"
+    needs: [db]

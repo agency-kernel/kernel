@@ -18,6 +18,8 @@ split.detail: Details
 split.map: Map
 form.dismiss: Cancel
 form.submit: Save
+form.yes_no.unset: "Not set"
+form.yes_no.clear: "Clear"
 form.filters: Apply filters
 table.empty: Nothing here yet
 table.actions: Actions

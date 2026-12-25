@@ -162,6 +162,7 @@ impl Kernel {
                     Reason::new("list.no_search").with("entity", entity),
                 ));
             }
+            query::search_words(&s, self.limits.filter.terms)?;
             q.search = Some((l.search.clone(), s));
         }
         let sort = b

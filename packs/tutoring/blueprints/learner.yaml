@@ -72,8 +72,11 @@ update:
 # coordinator may give anyone a learner membership at their site, so the link says only "this site's staff said so".
 relations:
   person_site_learner: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: learner }, also: { org_unit_id: site_id } }
+  group: { entity: cohort, on: group_id }
 rules:
   - { require: "record.person_id == null || related.person_site_learner.size() > 0", refused: learner.person_not_eligible, on_set: [person_id, site_id] }
+  # A learner's group is one of their own site; who changes site leaves the group first.
+  - { require: "record.group_id == null || related.group.site_id == record.site_id", refused: learner.group_of_other_site, on_set: [group_id, site_id] }
 # Read model (H8): the site's and the group's labels, kept by the kernel, and the full name.
 read_model:
   labels:

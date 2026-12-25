@@ -38,4 +38,5 @@ values:
   video.controls.devices: [provider, beneficiary, organiser, guardian, staff]
   video.controls.background: [provider, beneficiary, organiser, guardian, staff]
   video.controls.mic_boost: [provider, beneficiary, organiser, guardian, staff]
+  video.rating.ways: [beneficiary, guardian]
   test_api.roles: [test_admin]

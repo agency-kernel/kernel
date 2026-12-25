@@ -304,6 +304,11 @@
       "in"
     ]
   },
+  "call_rating": {
+    "id": [
+      "in"
+    ]
+  },
   "participation": {
     "id": [
       "in"
@@ -496,6 +501,11 @@
       "is_not_empty"
     ],
     "level_ids": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "specialty_ids": [
       "contains_any",
       "is_empty",
       "is_not_empty"

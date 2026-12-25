@@ -41,6 +41,14 @@ fn create_table(t: &Table, out: &mut String) {
                 let _ = write!(out, " CHECK ({} IN ({}))", c.name, list.join(", "));
             }
         }
+        // The most values of a list (`max_count`), options or references; an expression a list of another shape fails.
+        if let Some(n) = t.rules.get(c.name).and_then(|r| r.max_count) {
+            let _ = write!(
+                out,
+                " CHECK (CASE WHEN jsonb_typeof({c}) = 'array' THEN jsonb_array_length({c}) <= {n} ELSE {c} IS NULL END)",
+                c = c.name
+            );
+        }
         // An int's declared range (field rules `min`, `max`): the database refuses what the API refuses.
         if let Some(r) = t.rules.get(c.name) {
             match (r.min, r.max) {

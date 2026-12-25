@@ -662,6 +662,17 @@ fn display_sql(t: &Table, alias: &str, b: &mut Binder) -> Result<String, KernelE
     ))
 }
 
+/// The words of a list search, refused past the most terms one filter may hold (`records.filter_max_terms`): each
+/// word is one condition over the search fields.
+pub(crate) fn search_words(text: &str, max_terms: u32) -> Result<(), KernelError> {
+    if text.split_whitespace().count() > max_terms as usize {
+        return Err(KernelError::Invalid(
+            Reason::new("filter.too_many_terms").with("max", max_terms),
+        ));
+    }
+    Ok(())
+}
+
 /// `%text%` for `ILIKE`, with the pattern characters of `text` escaped (they match literally).
 pub(crate) fn like_pattern(text: &str) -> String {
     let esc = text
@@ -695,8 +706,7 @@ fn list_conditions(
     if let Some((fields, text)) = &q.search
         && !text.trim().is_empty()
     {
-        let ph = b.bind(Param::Text(like_pattern(text)));
-        let mut ors = vec![];
+        let mut cols = vec![];
         for f in fields {
             let col = readable_field(t, f)?;
             if t.column(col).map(|c| c.ty) != Some(crate::catalog::SqlType::Text) {
@@ -704,14 +714,20 @@ fn list_conditions(
                     Reason::new("list.no_search").with("entity", t.name),
                 ));
             }
-            ors.push(format!("{} ILIKE {ph}", cond_col(t, col, masks, b)?));
+            cols.push(cond_col(t, col, masks, b)?);
         }
-        if ors.is_empty() {
+        if cols.is_empty() {
             return Err(KernelError::Invalid(
                 Reason::new("list.no_search").with("entity", t.name),
             ));
         }
-        extra.push(format!("({})", ors.join(" OR ")));
+        // G-PCW-22: each word of the search matches one of the search fields, in any order ("Chloé Laurent" finds
+        // first name Chloé, last name Laurent); the caller bounds the words (`search_words`).
+        for word in text.split_whitespace() {
+            let ph = b.bind(Param::Text(like_pattern(word)));
+            let ors: Vec<String> = cols.iter().map(|c| format!("{c} ILIKE {ph}")).collect();
+            extra.push(format!("({})", ors.join(" OR ")));
+        }
     }
     for f in &q.filters {
         if f.value == Value::Null {
@@ -1113,6 +1129,57 @@ pub(crate) fn related_parties(
     )))
 }
 
+/// What [`count_holding`] looks for in a column.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Holds {
+    /// This reference, as the value or in a list of references.
+    Ref(Uuid),
+    /// Any value.
+    Any,
+}
+
+/// The rows of `t` under `access` whose column `field` holds something (k-value-usage).
+pub(crate) fn count_holding(
+    t: &Table,
+    tenant: TenantId,
+    field: &str,
+    what: Holds,
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    let col = t
+        .column(field)
+        .ok_or_else(|| KernelError::Config(format!("{}: no column {field}", t.name)))?;
+    let mut b = Binder::new(tenant);
+    let cond = match what {
+        Holds::Any => format!("{} IS NOT NULL", col.name),
+        Holds::Ref(id) if col.ty == crate::catalog::SqlType::Jsonb => {
+            let v = b.bind(Param::TextArray(vec![id.to_string()]));
+            format!("jsonb_exists_any({}, {v})", col.name)
+        }
+        Holds::Ref(id) => format!("{} = {}", col.name, b.bind(Param::Uuid(id))),
+    };
+    let w = where_clause(t, &mut b, vec![cond], access)?;
+    Ok(b.finish(format!("SELECT count(*) FROM {} {w}", t.name)))
+}
+
+/// The tenant's saved views (`views`: their table), of one entity's list or all, that name `what`: a field, or a
+/// record's id. Each name and value of a definition is one JSON string, so the quotes keep a part from matching.
+pub(crate) fn count_views_naming(
+    views: &Table,
+    tenant: TenantId,
+    entity: Option<&str>,
+    what: &str,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let named = b.bind(Param::Text(format!("\"{what}\"")));
+    let mut extra = vec![format!("strpos(definition::text, {named}) > 0")];
+    if let Some(e) = entity {
+        extra.push(format!("entity = {}", b.bind(Param::Text(e.into()))));
+    }
+    let w = where_clause(views, &mut b, extra, &Residual::Always)?;
+    Ok(b.finish(format!("SELECT count(*) FROM {} {w}", views.name)))
+}
+
 /// `ids_matching` narrowed to the rows whose columns fit every condition of a field's source (ADR 035): a scalar
 /// column holds one of the values, a json list at least one of them. No value: no row. An unknown column fails closed.
 pub(crate) fn ids_fitting(
@@ -1498,6 +1565,22 @@ fn check_decimal_range(r: &manifest::FieldRules, col: &str, d: &str) -> Result<(
     Ok(())
 }
 
+/// The most values a list holds (`max_count`), options and references alike.
+pub(crate) fn check_count(
+    r: &manifest::FieldRules,
+    col: &str,
+    n: usize,
+) -> Result<(), KernelError> {
+    match r.max_count {
+        Some(max) if n > max as usize => Err(KernelError::Invalid(
+            Reason::new("field.too_many")
+                .with("field", col)
+                .with("max", max),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// A multi-select (`multiple`): a list of the declared options, each at most once.
 fn check_multiple(
     r: &manifest::FieldRules,
@@ -1506,6 +1589,7 @@ fn check_multiple(
 ) -> Result<(), KernelError> {
     let wrong = || KernelError::Invalid(Reason::new("field.wrong_type").with("field", col));
     let items = j.as_array().ok_or_else(wrong)?;
+    check_count(r, col, items.len())?;
     let mut seen = std::collections::BTreeSet::new();
     for x in items {
         let o = x.as_str().ok_or_else(wrong)?;

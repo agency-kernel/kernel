@@ -80,11 +80,6 @@ test('a menu item with several pages shows them as tabs, the item marked on each
   await expect(page.locator('nav.tabs')).toHaveCount(0);
 });
 
-test('connections: not connected, naming no endpoint while none is built', async ({ page }) => {
-  await open(page, LIVE, `#/agency/${T1}/connections`, 1280, `?tenant=${T1}`);
-  await expect(page.locator('[data-state="not-connected"]')).toContainText('What it reads is not built yet.');
-});
-
 test('old addresses redirect, in place, to the same page of the right console', async ({ page }) => {
   const cases: [string, string, string][] = [
     ['', '#/platform/tenants', '#/platform/agencies'],

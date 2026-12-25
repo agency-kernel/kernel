@@ -1,0 +1,32 @@
+format: mutations/1
+# The most values a list holds (`max_count`).
+mutations:
+  # A list of options.
+  - id: count-options
+    rule: rpr-14
+    file: crates/kernel/src/query.rs
+    search: "    check_count(r, col, items.len())?;\n"
+    replace: "    // not counted\n"
+    run: cargo test -p server --all-features --test ref_lists a_list_holds_no_more_than_its_field_says
+    fails_with: "TOO MANY OPTIONS"
+    needs: [db]
+
+  # A list of references.
+  - id: count-references
+    rule: rpr-14
+    file: crates/kernel/src/refs.rs
+    search: "                query::check_count(r, f, items.len())?;\n"
+    replace: "                let _ = (r, items.len());\n"
+    run: cargo test -p server --all-features --test ref_lists a_list_holds_no_more_than_its_field_says
+    fails_with: "TOO MANY REFERENCES"
+    needs: [db]
+
+  # The database refuses what the API refuses.
+  - id: count-database
+    rule: rpr-14
+    file: crates/kernel/src/schema.rs
+    search: "if let Some(n) = t.rules.get(c.name).and_then(|r| r.max_count) {"
+    replace: "if let Some(n) = t.rules.get(c.name).and_then(|r| r.max_count).filter(|_| false) {"
+    run: cargo test -p kernel --all-features --lib a_counted_list_is_checked_by_the_database
+    fails_with: "COUNTED IN THE DATABASE"
+    needs: [db]

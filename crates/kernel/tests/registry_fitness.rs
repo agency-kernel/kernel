@@ -190,6 +190,14 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.roles.values())
         .map(String::as_str)
         .collect();
+    // Named by a record rule's `settings`, read by the kernel's `rule_settings`.
+    let record_rule_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| &b.rules)
+        .flat_map(|r| r.settings.values())
+        .map(String::as_str)
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -215,8 +223,11 @@ fn config_keys_are_declared_and_consumed() {
                 form_keys.contains(k.key.as_str()) && src.contains("rules.settings.get(name)");
             let via_creators =
                 creator_keys.contains(k.key.as_str()) && src.contains("create_by_role");
+            let via_record_rule =
+                record_rule_keys.contains(k.key.as_str()) && src.contains("&r.settings");
             assert!(
                 via_creators
+                    || via_record_rule
                     || literal
                     || via_timer
                     || via_weight

@@ -3602,3 +3602,55 @@ async fn patch_as(w: &W, tok: &str, id: &str, body: J) -> (StatusCode, J) {
     )
     .await
 }
+
+/// G-PCW-22: a search of several words finds a person by full name in either order (each word matches one search
+/// field), never someone only one word fits, never outside the reader's view; past the filter's terms it is refused.
+#[tokio::test]
+async fn a_search_matches_each_word_in_any_order() {
+    let Some(w) = world().await else { return };
+    w.person(w.site_a, "Chloé", "Laurent", "learner").await;
+    w.person(w.site_a, "Laurent", "Moreau", "tutor").await;
+    w.person(w.site_b, "Chloé", "Martin", "learner").await;
+    let q = |s: &str| {
+        let enc: String = s
+            .bytes()
+            .map(|c| match c {
+                b'a'..=b'z' | b'A'..=b'Z' => (c as char).to_string(),
+                _ => format!("%{c:02X}"),
+            })
+            .collect();
+        format!("?sort=display_name&q={enc}")
+    };
+    for s in ["Chloé Laurent", "Laurent Chloé", "  laurent   chlo  "] {
+        assert_eq!(
+            w.names(&w.manager, &q(s)).await,
+            (vec!["Chloé Laurent".into()], 1),
+            "SEARCH WORDS: {s:?} does not find the person by full name"
+        );
+    }
+    assert_eq!(
+        w.names(&w.manager, &q("Laurent")).await.1,
+        2,
+        "one word still matches any field"
+    );
+    assert_eq!(w.names(&w.manager, &q("Chloé Moreau")).await.1, 0);
+    // the words narrow inside the reader's view: the other site's Chloé is not found by a coordinator of site A
+    assert_eq!(w.names(&w.coord_a, &q("Chloé Martin")).await, (vec![], 0));
+    let many = vec!["a"; 21].join(" ");
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/individual{}", q(&many)),
+            &w.manager,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("filter.too_many_terms")
+        ),
+        "SEARCH WORDS: more words than a filter's terms are not refused: {j}"
+    );
+}

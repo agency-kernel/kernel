@@ -69,6 +69,19 @@ test("the admin: below it, the agency's own log from GET /v1/audit says who chan
   expect(log).toEqual(expect.arrayContaining(['GET /v1/audit 200']));
 });
 
+test('the admin: connections from the real server, each kind and each key, and a key it cannot store says so', async ({ page }) => {
+  const log = apiLog(page);
+  await as(page, 'admin', '#/agency/{agency}/connections');
+  await expect(page.locator('tr[data-kind="email"]')).toContainText('Email');
+  await expect(page.locator('tr[data-kind="email"]')).toContainText('No provider on offer yet');
+  const key = page.locator('li[data-key="ai.simulator_key"]');
+  await expect(key.locator('.chip')).toHaveText('Not set');
+  await key.getByLabel('Enter the key').fill('probe');
+  await key.getByRole('button', { name: 'Save the key' }).click();
+  await expect(key.getByRole('alert')).toHaveText('Keys cannot be stored on this platform yet.');
+  expect(log).toEqual(expect.arrayContaining(['GET /v1/settings/connections 200', 'GET /v1/settings/secrets 200']));
+});
+
 test('in French, from the server too', async ({ page }) => {
   await as(page, 'admin', '#/agency/{agency}/home', '?locale=fr');
   await loaded(page);

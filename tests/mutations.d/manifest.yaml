@@ -175,7 +175,7 @@ mutations:
   - id: record-rules-typed-at-load
     rule: gc-1
     file: crates/manifest/src/validate.rs
-    search: "        crate::cel::check_bool(&r.require, &crate::cel::rule_env(m, b))"
+    search: "        crate::cel::check_bool(&r.require, &env)"
     replace: "        crate::cel::check_bool(\"true\", &crate::cel::rule_env(m, b))"
     run: cargo test -p manifest record_rules_are_type_checked_and_their_codes_declared
     fails_with: "no refusal: record has no field `ends_att`"
