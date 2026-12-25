@@ -24,7 +24,13 @@
 //!   rules, refs, the caller's `create` access, RLS) with an id the kernel picks when the job is planned, so each row's
 //!   outcome names the record it made, and a replayed chunk makes the same records. A caller with no `create` right
 //!   on the table is refused before any job is planned; an item carries fields only. At most `bulk.create_max_items`
-//!   items (a declared ceiling, lower than `bulk.max_items`: an import is a hand-checked file, not a sweep).
+//!   items (a declared ceiling, never above `bulk.max_items`). A table may declare an `import`: its duplicate rule
+//!   (`duplicates`) then refuses a row equal to an earlier one of the file, or to a record the importer sees.
+//! - **Preview** (`preview`): the same job, whose items run and are undone. Its results are what a real run would
+//!   answer; nothing it writes stays, no message leaves. The items of one run see each other; those of two runs do not,
+//!   the duplicate rule apart (it reads the file).
+mod duplicates;
+
 use std::collections::BTreeMap;
 
 use kernel_api::{
@@ -61,6 +67,9 @@ pub(crate) struct Spec {
     /// A bulk create (each item a new record), not a command.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     create: bool,
+    /// Every item is tried and undone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    preview: bool,
     items: Vec<Item>,
     #[serde(default)]
     results: Vec<Done>,
@@ -144,6 +153,7 @@ fn view_of(row: &Record) -> Result<BulkJob, KernelError> {
         command: spec.command,
         state: text("state"),
         total: spec.items.len(),
+        preview: spec.preview,
         results,
     })
 }
@@ -158,6 +168,7 @@ impl Kernel {
         entity: &str,
         command: &str,
         items: Vec<BulkItem>,
+        preview: bool,
     ) -> PortResult<BulkJob> {
         let t = self.exposed(entity)?;
         let create = creates(t, command);
@@ -204,6 +215,7 @@ impl Kernel {
             cause: ctx.cause.as_str().to_string(),
             command: command.to_string(),
             create,
+            preview,
             items: items
                 .iter()
                 .map(|i| Item {
@@ -287,6 +299,7 @@ impl Kernel {
         let same = crate::text_of(&held, "entity").as_deref() == Some(t.name)
             && first.command == spec.command
             && first.create == spec.create
+            && first.preview == spec.preview
             && same_items(&first.items, &spec.items, spec.create);
         if !same {
             return Err(KernelError::Invalid(Reason::new("command.replay_mismatch")));
@@ -365,13 +378,26 @@ impl Kernel {
             .and_then(|n| usize::try_from(n).ok())
             .ok_or_else(|| KernelError::Config("bulk.chunk_items: not a count".into()))?;
         let from = spec.results.len();
-        for item in spec.items.iter().skip(from).take(chunk) {
+        let t = self.exposed(&table)?;
+        let compared = match spec.create {
+            true => self.duplicate_fields(s, ctx, t).await?,
+            false => vec![],
+        };
+        if spec.preview {
+            s.tx.preview_savepoint().await?;
+        }
+        for at in from..spec.items.len().min(from.saturating_add(chunk)) {
+            let item = &spec.items[at];
             let refused = match self.bulk_write(&table, &spec, item) {
                 Err(e) => Some(e),
                 Ok(w) => {
                     s.tx.batch_savepoint().await?;
-                    match self.s_batch(s, ctx, vec![w]).await {
-                        Ok(_) => {
+                    let done = match self.check_duplicate(s, ctx, t, &spec, at, &compared).await {
+                        Ok(()) => self.s_batch(s, ctx, vec![w]).await.map(|_| ()),
+                        Err(e) => Err(e),
+                    };
+                    match done {
+                        Ok(()) => {
                             s.tx.release_batch_savepoint().await?;
                             None
                         }
@@ -398,10 +424,11 @@ impl Kernel {
                     })
                     .collect()
             });
-            spec.results.push(Done {
-                id: item.id,
-                refused,
-            });
+            let id = item.id;
+            spec.results.push(Done { id, refused });
+        }
+        if spec.preview {
+            s.tx.rollback_to_preview_savepoint().await?;
         }
         let json =
             serde_json::to_value(&spec).map_err(|e| KernelError::Db(format!("bulk spec: {e}")))?;
@@ -465,6 +492,30 @@ impl Kernel {
                 .collect(),
             fields,
         })
+    }
+}
+
+impl Kernel {
+    /// The columns, the duplicate fields and the row limit of an import, as this agency has them.
+    pub async fn import_settings(
+        &self,
+        ctx: &RequestCtx,
+        i: &manifest::ImportDecl,
+    ) -> PortResult<(J, J, i64)> {
+        let max = settings::int(self, ctx, MAX_ITEMS)
+            .await?
+            .min(settings::int(self, ctx, CREATE_MAX_ITEMS).await?);
+        let tx = self.begin(ctx.tenant, false).await?;
+        let read = async {
+            Ok::<_, KernelError>((
+                self.setting_in_str(&tx, ctx.tenant, &i.columns).await?,
+                self.setting_in_str(&tx, ctx.tenant, &i.duplicates).await?,
+            ))
+        }
+        .await;
+        let _ = tx.commit().await;
+        let (columns, by) = read?;
+        Ok((columns, by, max))
     }
 }
 

@@ -20,6 +20,13 @@ agencies. Now:
 - **Tenant discovery before login:** invitation link, custom domain, agency code or remembered choice decides the
   branding and the tenant; a signed-in person with several agencies gets a switcher. Push tokens, inbox and
   sessions are per (account, tenant).
+- **One contact, one person** (k-contact-unique). A blueprint names a person's contact fields and the setting that says
+  which are unique (`unique_contacts`, kernel `contacts`). A write is refused when the writer sees the contact on someone
+  else, a guardian and their children apart. Held by someone they do not see, it is kept with the answer a free one gets:
+  a refusal there would tell that this person exists. So an entered contact proves nothing; proving it by a code does,
+  and that step (not built yet) is where a second holder is refused, without naming the first. A record taken from the
+  account it names is checked for every contact it holds: it no longer shares with that family. Each contact checked
+  reads the agency's people once, without an index.
 - **Login identifiers are not contact points.** Messaging uses only verified ContactPoints; a Party with none (a
   child) is reached through a guardian Relationship or not at all. A fitness function forbids messaging code from
   reading login fields (synthetic login emails for phone-only or child accounts must never receive mail).

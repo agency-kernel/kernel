@@ -619,6 +619,17 @@
       "is_empty",
       "is_not_empty"
     ],
+    "pupils_wanted": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "programme_ids": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
     "partner_id": [
       "eq",
       "in",

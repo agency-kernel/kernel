@@ -51,6 +51,7 @@ mod role_scope;
 mod row_flags;
 mod session_messages;
 mod settings;
+mod shared_contacts;
 mod shown_names;
 mod signup;
 mod skewed_plan;

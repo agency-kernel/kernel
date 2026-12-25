@@ -12,6 +12,7 @@ reasons:
   - { code: field.kernel_owned, status: 422, params: [field] }
   - { code: field.hidden, status: 403, params: [field] }
   - { code: field.role_only, status: 403, params: [field] }
+  - { code: field.own_person_only, status: 403, params: [field] }
   - { code: field.wrong_type, status: 422, params: [field] }
   - { code: field.reserved_actor, status: 422, params: [field] }
   - { code: field.null_not_allowed, status: 422, params: [field] }
@@ -211,7 +212,10 @@ reasons:
   - { code: individual.exit_comment_missing, status: 422 }
   - { code: individual.situation_of_tutor_only, status: 422 }
   - { code: individual.specialty_of_learner_only, status: 422 }
+  - { code: individual.offer_of_tutor_only, status: 422 }
   - { code: individual.department_missing, status: 422 }
+  - { code: individual.contact_taken, status: 409 }
+  - { code: individual.import_duplicate, status: 409, params: [like_item] }
   - { code: individual.kind_locked_while_linked, status: 409 }
   - { code: individual.manager_not_staff, status: 422 }
   - { code: engagement.same_referent, status: 409, params: [command] }

@@ -12,10 +12,10 @@ export async function runJob(
   entity: string,
   command: string,
   items: BulkItem[],
-  opts: { onProgress?: (j: BulkJob) => void; wait?: (ms: number) => Promise<void>; maxPolls?: number } = {},
+  opts: { onProgress?: (j: BulkJob) => void; wait?: (ms: number) => Promise<void>; maxPolls?: number; dryRun?: boolean } = {},
 ): Promise<{ ok: true; job: BulkJob } | { ok: false; error: ReasonCode }> {
   const wait = opts.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const first = await api.bulk(entity, command, items);
+  const first = await api.bulk(entity, command, items, { dryRun: opts.dryRun });
   if (!first.ok) return first;
   let job = first.job;
   opts.onProgress?.(job);

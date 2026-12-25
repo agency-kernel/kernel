@@ -107,6 +107,14 @@ fields:
   - { name: curriculum_id, type: uuid, nullable: true, label: field.individual.curriculum_id, ref: ref_item, ref_where: { kind: curriculum }, source: { live: [active], search: { labels: labels } } }
   # The sites the person would like to go to, the first choice first: at most three, each once.
   - { name: wish_site_ids, type: json, nullable: true, label: field.individual.wish_site_ids, ref: org_unit, rules: { multiple: true } }
+  # What a tutor offers to take on: how many pupils they would like and in which programmes. A wish, not the ledger
+  # (`capacity`), which is what the team committed them to; `programme_id` above is the one a learner follows.
+  - { name: pupils_wanted, type: int, nullable: true, label: field.individual.pupils_wanted, rules: { min: 1, max: 100 } }
+  - { name: programme_ids, type: json, nullable: true, label: field.individual.programme_ids, ref: programme, rules: { multiple: true } }
+  # What the person lets the family of their active pairs read, a contact at a time (engagement.yaml `provider_phone`,
+  # `provider_email`). Off until they say so, and theirs alone to change (`access.own_only`).
+  - { name: share_phone, type: bool, default: false, label: field.individual.share_phone }
+  - { name: share_email, type: bool, default: false, label: field.individual.share_email }
   # Someone else to call. Internal, like the person's own contacts: it names a third person.
   - { name: second_contact_name, type: text, nullable: true, label: field.individual.second_contact_name, rules: { min_len: 1, max_len: 120 } }
   - { name: second_contact_link, type: text, nullable: true, label: field.individual.second_contact_link, rules: { max_len: 80 } }
@@ -124,13 +132,22 @@ indexes:
 # create and update. Two pupils the writer sees under one name may take a letter more.
 shorten:
   - { field: last_name, with: [first_name], when: { kind: learner }, by: modes, values: person.surname_short_modes, letters: person.surname_letters, mixed: person.surname_mixed, refused: individual.mode_required }
+# One contact, one person: which contacts, the agency says. A duplicate the writer sees is refused; one they do not see
+# is kept without a word, and counts only once a code proves it. A guardian and their children may share.
+unique_contacts:
+  fields: { email: email, phone: phone }
+  setting: person.unique_contacts
+  shared_by: { on: actor_id, entity: membership, by: actor_id, list: children, where: { role: parent } }
+  refused: individual.contact_taken
+# A file of people: its columns and what makes a row a duplicate are the agency's.
+import: { columns: person.import_columns, duplicates: person.import_duplicates, refused: individual.import_duplicate }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, specialty_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id, time_zone]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, specialty_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, pupils_wanted, programme_ids, support_kind, programme_id, time_zone]
   # Who creates which kind of person, as the agency lists it; the access policies stay the ceiling. A changed kind is
   # held to the same list.
   by_role: { field: kind, roles: { tutor: people.create_teaching_roles, learner: people.create_pupil_roles, guardian: people.create_family_roles, staff: people.create_staff_roles } }
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, specialty_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id, time_zone]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, specialty_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, pupils_wanted, programme_ids, share_phone, share_email, support_kind, programme_id, time_zone]
 # The onboarding step dates (ADR 032) are the onboarding module's to write, through its route: a step is done in
 # one unit of work with its fields, by whom the step allows (an acceptance only by the person), never set alone by
 # a generic create or update. The command moves no state (the blueprint has none).
@@ -197,6 +214,7 @@ rules:
   # The professional situation and its employer are asked of tutors only: on another kind of person they are refused.
   - { require: "record.kind == 'tutor' || (record.situation_id == null && record.employer_id == null && record.employer_other == null)", refused: individual.situation_of_tutor_only, on_set: [kind, situation_id, employer_id, employer_other] }
   - { require: "record.kind == 'learner' || record.specialty_ids == null || size(record.specialty_ids) == 0", refused: individual.specialty_of_learner_only, on_set: [kind, specialty_ids] }
+  - { require: "record.kind == 'tutor' || (record.pupils_wanted == null && (record.programme_ids == null || size(record.programme_ids) == 0))", refused: individual.offer_of_tutor_only, on_set: [kind, pupils_wanted, programme_ids] }
   # A linked staff person has a department when the agency lists their role at this site. Asked as "holds a staff role
   # that needs none", since a membership the writer does not see must not refuse them (`read: visible`).
   - { require: "record.kind != 'staff' || record.actor_id == null || record.department != null || related.site_memberships_seen.exists(m, m.role in ['referent', 'coordinator', 'remote_coordinator', 'manager'] && !(m.role in settings.department_roles))", refused: individual.department_missing, on_set: [department, actor_id, site_id, kind], settings: { department_roles: person.department_roles } }
@@ -253,6 +271,7 @@ read_model:
     - { name: level_labels, of: level_ids, label: field.individual.level_labels }
     - { name: wish_site_labels, of: wish_site_ids, label: field.individual.wish_site_labels }
     - { name: specialty_labels, of: specialty_ids, label: field.individual.specialty_labels }
+    - { name: programme_labels, of: programme_ids, label: field.individual.programme_labels }
   # Attendance rate (G-PCA2-1): present or late over recorded, a whole percent, null with none recorded.
   ratios:
     - { name: attendance_rate, of: attendance_present, over: attendance_recorded, label: field.individual.attendance_rate }
@@ -261,7 +280,7 @@ read_model:
     - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids]
   sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry]
   default_sort: last_name
 access:
@@ -286,7 +305,9 @@ access:
   # `actor`, acting as themself. Anything else, and anyone else's record, stays with staff. Their onboarding
   # acceptance (ADR 032) is theirs too, through the module-only `onboarding_step` command alone (`module_fields`), so
   # the module's route checks the journey's order.
-  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone], module_fields: [rules_accepted_on] }
+  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [rules_accepted_on] }
+  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.
+  own_only: [share_phone, share_email]
   # A person whose records of one kind are all suspended or archived loses that kind's roles (k-access-end); with no
   # role left they sign in as nobody and nobody acts for them. A pre-registered person still signs in, to finish
   # joining. A suspended tutor who is also a parent keeps the parent role.

@@ -15,8 +15,8 @@ mutations:
   - id: bulk-resumes-after-its-results
     rule: bulk-2
     file: crates/kernel/src/bulk/mod.rs
-    search: "        for item in spec.items.iter().skip(from).take(chunk) {"
-    replace: "        for item in spec.items.iter().take(chunk) {"
+    search: "        for at in from..spec.items.len().min(from.saturating_add(chunk)) {"
+    replace: "        for at in 0..spec.items.len().min(chunk) {"
     run: cargo test -p server --all-features --test bulk a_crashed_chunk_keeps_nothing_and_items_run_once
     fails_with: 'right: \(String\("cancelled"\), String\("cancelled"\)\)'
     needs: [db]
@@ -73,8 +73,8 @@ mutations:
     file: crates/kernel/src/bulk/mod.rs
     search: "            max = max.min(settings::int(self, ctx, CREATE_MAX_ITEMS).await?);"
     replace: "            let _ = CREATE_MAX_ITEMS;"
-    run: cargo test -p server --all-features --test bulk_create who_imports_how_much_and_replay
-    fails_with: "an import over the ceiling"
+    run: cargo test -p server --all-features --test import the_agency_sets_the_columns_and_lowers_the_limit
+    fails_with: "OVER THE AGENCY'S LIMIT"
     needs: [db]
 
   # A new record's id is the kernel's: a row naming one is refused, as the single create refuses it.

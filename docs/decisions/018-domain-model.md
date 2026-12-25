@@ -91,3 +91,7 @@ every cascade without `run_as`.
 - `rederive` may follow named fields (`on_set`) instead of a change of state, never an internal one.
 - A derived status may apply in settled states too, with timer transitions between them: the outcome of an in-person
   session follows its recorded attendance, also when that comes after the end. A cancelled or archived one stays.
+
+**Added 25 Dec 2026 (k-person-rules):** a record rule with `on_set` holds when one of its fields is written, not as a
+standing state. `learner.group_of_other_site` is such a rule: a learner joins a group of their own site only, and a
+group that moves to another site keeps the learners it has.

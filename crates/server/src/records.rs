@@ -844,6 +844,8 @@ async fn meta(
         "form": forms.time_zone.as_ref().map(|z| json!({ "relations": form_relations, "defaults": forms.defaults, "time_zone": z, "settings": forms.settings })),
         "update_fields": b.update.as_ref().and_then(|u| u.edge_list().cloned()),
         "create_fields": b.create.as_ref().and_then(|u| u.fields.clone()),
+        // What an import into this table takes, as the agency set it (blueprint `import`).
+        "import": import_of(&s, &c, b).await?,
         // One-to-one children a create may carry under their entity's name (`create.with`), with the link the kernel sets.
         "create_with": b.create.iter().flat_map(|c| &c.with).map(|w| json!({ "entity": w.entity, "by": w.by })).collect::<Vec<_>>(),
         "display": b.display,
@@ -861,6 +863,16 @@ async fn meta(
         // Refusal texts come from the pack, so the screen shows the same words the API means (finding B24).
         "messages": s.manifest.labels.keys().filter(|k| k.starts_with("reason.")).map(|k| (k, label(k))).collect::<BTreeMap<_, _>>(),
     })))
+}
+
+/// `import` of an entity's meta: the file's columns, the fields that make a row a duplicate, and the most rows a file may
+/// carry. Null for an entity that declares none.
+async fn import_of(s: &Shared, c: &kernel_api::RequestCtx, b: &Blueprint) -> Result<J, Problem> {
+    let Some(i) = &b.import else {
+        return Ok(J::Null);
+    };
+    let (columns, by, max) = s.kernel.import_settings(c, i).await?;
+    Ok(json!({ "columns": columns, "duplicates": by, "max_rows": max }))
 }
 
 /// Saved views of a list the caller may use (own, and shared with one of their roles), read against today's

@@ -1,0 +1,20 @@
+# Lane K-PPL, for the hand-in checks: what a tutor offers to take on.
+format: mutations/1
+mutations:
+  - id: kppl-wishes-tutor-count
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.kind == 'tutor' || (record.pupils_wanted == null && "
+    replace: "record.kind == 'tutor' || (true && "
+    run: cargo test -p server --all-features --test person_rules a_tutor_says_what_they_offer
+    fails_with: "ONLY A TUTOR has pupils_wanted"
+    needs: [db]
+
+  - id: kppl-wishes-tutor-programmes
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "(record.programme_ids == null || size(record.programme_ids) == 0)"
+    replace: "true"
+    run: cargo test -p server --all-features --test person_rules a_tutor_says_what_they_offer
+    fails_with: "ONLY A TUTOR has programme_ids"
+    needs: [db]

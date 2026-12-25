@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0089_option_answers.sql
+-- Newest migration when written: 0091_tutor_wishes.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1010,6 +1010,10 @@ CREATE TABLE IF NOT EXISTS individuals (
   establishment_department text,
   curriculum_id uuid,
   wish_site_ids jsonb,
+  pupils_wanted int8 CHECK (pupils_wanted BETWEEN 1 AND 100),
+  programme_ids jsonb,
+  share_phone boolean NOT NULL DEFAULT false,
+  share_email boolean NOT NULL DEFAULT false,
   second_contact_name text,
   second_contact_link text,
   second_contact_email text,

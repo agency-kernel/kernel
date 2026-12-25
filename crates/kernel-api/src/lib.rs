@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 
+mod lookup;
+pub use lookup::{Lookup, LookupKind, LookupQuery, Suggestion};
+
 pub use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 pub use serde_json::Value as Json;
 pub use uuid::Uuid;
@@ -1004,6 +1007,8 @@ pub struct BulkJob {
     pub command: String,
     pub state: String,
     pub total: usize,
+    /// Every item is tried and undone: the results say what a real run would answer.
+    pub preview: bool,
     pub results: Vec<BulkResult>,
 }
 

@@ -1,13 +1,15 @@
 // import@1 (block B5) in the browser, against the planned bulk create contract (D18): the template is the export's
-// header row; a chosen CSV is parsed in the page; Import sends one bulk create job whose items are the rows; the job
+// header row; a chosen file is parsed in the page; Import sends one bulk create job whose items are the rows; the job
 // is read until it settles and each row shows its result (added, or the server's reason at that row). Native
 // harness: the same flow with pasted text. The block is added to oakridge's learners page; the API is mocked.
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
 import { NATIVE, WEB } from './util';
 import { signIn } from '../sign-in';
+import { readXlsx, writeTemplate } from '../../web/src/blocks/import/sheet.ts';
 
 const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -33,7 +35,7 @@ async function setUp(page: Page, creates = true) {
     const u = new URL(route.request().url());
     const [, kind, entity, id, jid] = u.pathname.split('/').filter(Boolean);
     if (kind === 'bulk' && route.request().method() === 'POST') {
-      sent.push({ path: u.pathname, body: route.request().postDataJSON() });
+      sent.push({ path: u.pathname, query: u.search, body: route.request().postDataJSON() });
       return json(route, 202, { id: 'j1', entity, command: id, state: 'pending', total: 2, processed: 0, results: [] });
     }
     if (kind === 'bulk' && id === 'jobs' && jid === 'j1') {
@@ -74,7 +76,7 @@ test('web: template, file parsed in the page, one bulk create job, a result per 
   await page.getByRole('button', { name: 'Import from a file' }).click();
   const dlg = page.getByRole('dialog', { name: 'Import from a file' });
   await expect(dlg).toBeVisible();
-  await dlg.getByRole('button', { name: 'Download the template' }).click();
+  await dlg.getByRole('button', { name: 'CSV template' }).click();
   expect(await page.evaluate(() => (globalThis as any).__lastTemplate)).toBe('Last name,First name,Level\r\n');
   await dlg.getByLabel('CSV file').setInputFiles({ name: 'learners.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
   await expect(dlg.getByRole('status')).toContainText('2 rows read.');
@@ -82,12 +84,75 @@ test('web: template, file parsed in the page, one bulk create job, a result per 
   expect(api.sent).toEqual([]); // nothing sent before Import
   await dlg.getByRole('button', { name: 'Import 2 rows' }).click();
   await expect(dlg.getByRole('table')).toBeVisible({ timeout: 10_000 });
-  expect(api.sent).toEqual([{ path: '/v1/bulk/learner/create', body: { items: EXPECTED_ITEMS } }]);
+  expect(api.sent).toEqual([{ path: '/v1/bulk/learner/create', query: '', body: { items: EXPECTED_ITEMS } }]);
   await expect(dlg.getByRole('table').locator('caption')).toHaveText('1 added, 1 refused');
   await expect(dlg.locator('tr[data-row="2"] td')).toHaveText('Added');
   await expect(dlg.locator('tr[data-row="3"]')).toHaveAttribute('data-ok', 'no');
   await dlg.getByRole('button', { name: 'Exit' }).click();
   await expect(dlg).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('web: the Excel template opens with its drop-down, an Excel file is previewed, then imported', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const api = await setUp(page);
+  const errors = await open(page, WEB);
+  await page.getByRole('button', { name: 'Import from a file' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Import from a file' });
+  const saved = page.waitForEvent('download');
+  await dlg.getByRole('button', { name: 'Excel template' }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe('imp-template.xlsx');
+  const bytes = new Uint8Array(readFileSync(await file.path()));
+  expect((await readXlsx(bytes)).rows).toEqual([['Last name', 'First name', 'Level']]);
+  expect(new TextDecoder().decode(bytes)).toContain('type="list"');
+  // no workbook: said, and nothing to import
+  const choose = (name: string, buffer: Buffer) => dlg.getByLabel('CSV file').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+  await choose('broken.xlsx', Buffer.from(bytes.slice(0, 200)));
+  await expect(dlg.getByRole('alert')).toContainText('This file cannot be read');
+  const people = writeTemplate(['Last name', 'First name', 'Level'].map((label) => ({ label, options: [] })), 1, [['Doe', 'Jo', 'middle'], ['Roe, Jr', 'Sam', 'kindergarten']]);
+  await choose('people.xlsx', Buffer.from(people));
+  await expect(dlg.getByRole('status')).toContainText('2 rows read.');
+  await dlg.getByRole('button', { name: 'Preview' }).click();
+  await expect(dlg.getByRole('table').locator('caption')).toHaveText('1 can be added, 1 would be refused', { timeout: 10_000 });
+  await expect(dlg.locator('tr[data-row="2"] td')).toHaveText('Can be added');
+  await dlg.getByRole('button', { name: 'Import 2 rows' }).click();
+  await expect(dlg.getByRole('table').locator('caption')).toHaveText('1 added, 1 refused', { timeout: 10_000 });
+  expect(api.sent.map((x) => [x.query, x.body])).toEqual([['?dry_run=true', { items: EXPECTED_ITEMS }], ['', { items: EXPECTED_ITEMS }]]);
+  expect(errors).toEqual([]);
+});
+
+test('web: a file read late does not replace the one chosen after it, nor come back once the dialog is closed', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  // a file over 1,000 bytes is read slowly, as a large one is
+  await page.addInitScript(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function (this: Blob) {
+      if (this.size > 1000) await new Promise((go) => setTimeout(go, 800)), ((globalThis as any).__late = ((globalThis as any).__late ?? 0) + 1);
+      return read.call(this);
+    };
+  });
+  const api = await setUp(page);
+  const errors = await open(page, WEB);
+  const dlg = page.getByRole('dialog', { name: 'Import from a file' });
+  const choose = (name: string, text: string) => dlg.getByLabel('CSV file').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+  const wrong = `Last name,Level\n${Array.from({ length: 45 }, (_, i) => `wrong person ${i},middle`).join('\n')}`;
+  const late = (n: number) => page.waitForFunction((n) => (globalThis as any).__late === n, n).then(() => page.waitForTimeout(200));
+  await page.getByRole('button', { name: 'Import from a file' }).click();
+  await choose('wrong.csv', wrong);
+  await choose('right.csv', CSV);
+  await expect(dlg.getByRole('status')).toContainText('2 rows read.');
+  await late(1);
+  expect(await dlg.getByRole('status').textContent(), 'THE WRONG FILE').toContain('2 rows read.');
+  // the rows of the file before are not offered while the next one is read
+  await choose('wrong.csv', wrong);
+  await expect(dlg.getByRole('button', { name: /^Import \d+ rows$/ }), 'THE FILE BEFORE').toHaveCount(0, { timeout: 500 });
+  await dlg.getByRole('button', { name: 'Exit' }).click();
+  await late(2);
+  await page.getByRole('button', { name: 'Import from a file' }).click();
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByRole('status'), 'A CLOSED DIALOG').toHaveCount(0);
+  expect(api.sent).toEqual([]);
   expect(errors).toEqual([]);
 });
 

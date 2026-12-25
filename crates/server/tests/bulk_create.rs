@@ -335,8 +335,8 @@ async fn who_imports_how_much_and_replay() {
         StatusCode::NOT_FOUND,
         "another agency's import read here: {j}"
     );
-    // The ceiling (50 by default) and the shape of an item.
-    let many: Vec<J> = (0..51)
+    // The ceiling (500 by default) and the shape of an item.
+    let many: Vec<J> = (0..501)
         .map(|i| w.row(&format!("Pupil{i}"), "Many", "high"))
         .collect();
     let (st, j) = w
@@ -347,7 +347,7 @@ async fn who_imports_how_much_and_replay() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             &json!("bulk.item_count"),
-            &json!(50)
+            &json!(500)
         ),
         "an import over the ceiling: {j}"
     );

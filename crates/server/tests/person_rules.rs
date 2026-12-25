@@ -407,3 +407,55 @@ async fn an_availability_makes_sense() {
         w.add(&w.manager, "availability", body).await;
     }
 }
+
+/// How many pupils a tutor would like and in which programmes: a tutor's answers only, each programme one of the
+/// agency's own.
+#[tokio::test]
+async fn a_tutor_says_what_they_offer() {
+    let Some(w) = world().await else { return };
+    let programme = |tok: String, label: &'static str| {
+        let w = &w;
+        async move { w.add(&tok, "programme", json!({ "label": label })).await }
+    };
+    let maths = programme(w.manager.clone(), "Maths support").await;
+    let reading = programme(w.manager.clone(), "Reading support").await;
+    let foreign = programme(w.other_manager.clone(), "Elsewhere").await;
+    let offer = json!({ "pupils_wanted": 3, "programme_ids": [maths, reading] });
+    let id = w.accepted("Offer", offer.clone()).await;
+    let path = format!("/v1/records/individual/{id}");
+    let (_, j) = w.call("GET", &path, &w.manager, None).await;
+    assert_eq!(j["pupils_wanted"], 3, "{j}");
+    assert_eq!(j["programme_ids"], json!([maths, reading]), "{j}");
+    let list = "/v1/records/individual?q=Offer";
+    let (_, j) = w.call("GET", list, &w.manager, None).await;
+    let labels = &j["items"][0]["programme_labels"];
+    assert_eq!(labels[0]["label"], "Maths support", "{j}");
+
+    let code = "individual.offer_of_tutor_only";
+    let staff = json!({ "kind": "staff" });
+    for one in ["pupils_wanted", "programme_ids"] {
+        let of_pupil = json!({ "kind": "learner", one: offer[one] });
+        let (st, j) = w.join(&w.manager, "Pupil", of_pupil).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::UNPROCESSABLE_ENTITY, &json!(code)),
+            "ONLY A TUTOR has {one}: {j}"
+        );
+    }
+    let (st, j) = w.patch("individual", &id, staff.clone()).await;
+    same(st, &j, code, &staff);
+
+    for (n, st) in [(0, 422), (1, 201), (100, 201), (101, 422)] {
+        let (got, j) = w
+            .join(&w.manager, "Count", json!({ "pupils_wanted": n }))
+            .await;
+        assert_eq!(got.as_u16(), st, "PUPILS WANTED {n}: {j}");
+    }
+    let wish = json!({ "programme_ids": [foreign] });
+    let (st, j) = w.join(&w.manager, "Foreign", wish).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
+        "ANOTHER AGENCY'S programme: {j}"
+    );
+}

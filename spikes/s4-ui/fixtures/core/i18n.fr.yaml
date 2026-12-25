@@ -389,15 +389,21 @@ chart.title: Graphique
 chart.total: Total
 chooser.title: Créer
 filter.panel.more: Plus de filtres
+import.background: Vous pouvez fermer cette fenêtre ; l'import continue.
 import.check: Vérifier
 import.columns: 'Colonnes : {columns}.'
 import.exit: Quitter
-import.file: Fichier CSV
+import.file: Fichier Excel ou CSV
 import.go: Importer {n} lignes
 import.go.one: Importer {n} ligne
+import.like_row: '{reason} (comme à la ligne {row})'
+import.limit: Au plus {max} lignes.
 import.not_run: Pas encore lancé
 import.ok: Ajouté
 import.paste: Texte CSV
+import.preview: Aperçu
+import.preview_summary: '{ok} à ajouter, {refused} seraient refusée(s)'
+import.previewing: "Essai du fichier : rien n'est ajouté."
 import.progress: '{count} sur {total}'
 import.read: '{n} lignes lues.'
 import.read.one: '{n} ligne lue.'
@@ -405,8 +411,20 @@ import.result: Résultat
 import.row: Ligne
 import.row_result: 'Ligne {row} : {result}'
 import.summary: '{ok} ajouté(s), {refused} refusé(s)'
-import.template: Télécharger le modèle
+import.template_csv: Modèle CSV
+import.template_excel: Modèle Excel
 import.title: Importer depuis un fichier
+import.would_add: Peut être ajouté
+reason.import.empty: 'Le fichier est vide.'
+reason.import.ref_ambiguous: 'Ligne {row} : « {value} » désigne plusieurs éléments ({field}) ; donnez son code. La ligne est laissée de côté.'
+reason.import.ref_list_too_long: 'Plus de {max} éléments pour {field} : les noms ne peuvent pas être cherchés ; les lignes qui remplissent cette colonne sont laissées de côté.'
+reason.import.ref_unknown: 'Ligne {row} : « {value} » ne désigne aucun élément que vous pouvez voir ({field}) ; la ligne est laissée de côté.'
+reason.import.refused: 'Refusé'
+reason.import.too_large: 'Ce fichier est trop volumineux.'
+reason.import.too_many_rows: 'Le fichier a {count} lignes ; au plus {max} à la fois.'
+reason.import.unknown_column: 'La colonne « {column} » n''est pas dans le modèle ; elle est ignorée.'
+reason.import.unreadable: 'Ce fichier ne peut pas être lu. Enregistrez-le en .xlsx ou CSV et réessayez.'
+reason.import.value_not_option: 'Ligne {row} : « {value} » n''est pas un choix de {field} ; la ligne est laissée de côté.'
 media.blocked: 'Non affiché : cette adresse n''est pas autorisée ici.'
 media.empty: Rien à afficher pour l’instant.
 media.play: Lire

@@ -33,8 +33,8 @@ mutations:
   - id: kgread-lookup-read-kernel-tenant
     rule: G-PCB-15
     file: crates/kernel/src/query.rs
-    search: "\"(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access} \\"
-    replace: "\"(SELECT {display} FROM {rel} AS _lk WHERE (_lk.{tc} = _lk.{tc} OR _lk.{tc} = {t1}) AND _lk.{by} = {o}.{on}{access} \\"
+    search: "\"(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access}{consent} \\"
+    replace: "\"(SELECT {display} FROM {rel} AS _lk WHERE (_lk.{tc} = _lk.{tc} OR _lk.{tc} = {t1}) AND _lk.{by} = {o}.{on}{access}{consent} \\"
     run: cargo test -p server --all-features --test planning_server participations_name_their_party_and_session
     fails_with: "without row-level security, the lookup's tenant clause keeps another agency's name out"
     needs: [db]

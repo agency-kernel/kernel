@@ -771,6 +771,12 @@ impl Kernel {
             } else {
                 view
             };
+            // A shared field shows to the people the row names, by its person's consent: the reader's own view of the
+            // target opens nothing here.
+            let view = match k.shared {
+                Some(_) => Residual::Never,
+                None => view,
+            };
             out.push(query::Lookup {
                 name: k.name,
                 table: target,
@@ -783,6 +789,7 @@ impl Kernel {
                     true => self.named(s, ctx, t, &k.shown_to).await?,
                     false => vec![],
                 },
+                shared: k.shared.as_ref(),
                 list: k.list,
             });
         }
