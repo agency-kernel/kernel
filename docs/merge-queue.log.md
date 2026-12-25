@@ -681,3 +681,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 03:12 | `approved/kgap/app-language-2/0c38b8791376` | 1 | landed | in a batch of 8; main is now d649a5efc06b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51712054570 |
 | 2026-12-25 03:12 | `approved/kmsg/pair-matched/f95768a74e78` | 1 | landed | in a batch of 8; main is now d649a5efc06b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51712054570 |
 | 2026-12-25 03:12 | `approved/kresp/k-lazy-pickers-once/c463eac01fb2` | 1 | landed | in a batch of 8; main is now d649a5efc06b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51712054570 |
+| 2026-12-25 03:12 | `approved/kvid/k-call-blur-flake/cde08eb78e15` | 1 | landed | in a batch of 8; main is now d649a5efc06b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51712054570 |
