@@ -87,6 +87,8 @@ reasons:
   # Agency settings (PATCH /v1/settings): a key a tenant may not set (unknown keys answer the same), and an int
   # value outside the effective bounds (a `ceiling` key's maximum is the platform value at most).
   - { code: config.not_tenant_scoped, status: 422, params: [key] }
+  # `member_of` (f-app-language): the value must be one of the list key's values while that list is set.
+  - { code: config.not_member, status: 422, params: [key, list, value] }
   - { code: secrets.not_configured, status: 409, params: [] }
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }

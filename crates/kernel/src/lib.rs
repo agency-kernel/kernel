@@ -19,6 +19,7 @@ pub mod catalog;
 mod command;
 mod config;
 pub mod config_explain;
+mod config_member;
 pub mod config_versions;
 mod conflicts;
 pub mod connections;

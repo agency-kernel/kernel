@@ -118,6 +118,10 @@ pub struct KeyDecl {
     /// How values set at org units combine (`nearest` by default; `union` for list keys).
     #[serde(default)]
     pub inherit: Inherit,
+    /// A `text` key whose value must be one of this `text_list` key's values while that list is set (an agency's
+    /// default language among those it offers); checked at load and on every tenant write.
+    #[serde(default)]
+    pub member_of: Option<String>,
     /// A named format of the core list (`FORMATS`) a free `text` value must match; the empty text (not set) always
     /// fits.
     #[serde(default)]

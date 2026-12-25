@@ -20,6 +20,86 @@ mutations:
     run: cargo test -p server --all-features --test languages the_apps_never_open
     fails_with: "LANGUAGES: THE DEFAULT IS AN OFFERED ONE"
     needs: [db]
+  # Part 2 (docs/lessons.d/kgap-app-language-2.md). A caller the pack does not permit read the languages anyway:
+  # the kernel's Cedar check skipped (rev1 #260).
+  - id: kgap-app-language-fail-closed
+    rule: kgap-app-language-2
+    file: crates/kernel/src/languages.rs
+    search: "        if !s\n            .engine\n            .languages_allowed("
+    replace: "        if false && !s\n            .engine\n            .languages_allowed("
+    run: cargo test -p server --all-features --test languages a_member_the_pack_does_not_permit
+    fails_with: "LANGUAGES: NOT PERMITTED, REFUSED"
+    needs: [db]
+  # The settings write takes a default outside the list.
+  - id: kgap-app-language-member-settings
+    rule: kgap-app-language-2
+    file: crates/kernel/src/settings.rs
+    search: "        self.member_check(&s.tx, ctx.tenant, &change.values).await?;"
+    replace: "        let _ = &change.values;"
+    run: cargo test -p server --all-features --test languages the_default_stays
+    fails_with: "MEMBER_OF: list without the default"
+    needs: [db]
+  # A draft saves a list without the default.
+  - id: kgap-app-language-member-draft-save
+    rule: kgap-app-language-2
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                self.lock_version(s, ctx, draft.base_version).await?;\n                self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;"
+    replace: "                self.lock_version(s, ctx, draft.base_version).await?;"
+    run: cargo test -p server --all-features --test languages the_default_stays
+    fails_with: "MEMBER_OF: DRAFT SAVE"
+    needs: [db]
+  # A draft publishes over a default that moved since its save.
+  - id: kgap-app-language-member-draft-publish
+    rule: kgap-app-language-2
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;\n                let version = self"
+    replace: "                let version = self"
+    run: cargo test -p server --all-features --test languages the_default_stays
+    fails_with: "MEMBER_OF: DRAFT PUBLISH"
+    needs: [db]
+  # The kernel's own setter takes a list without the default.
+  - id: kgap-app-language-member-setter
+    rule: kgap-app-language-2
+    file: crates/kernel/src/config.rs
+    search: "            self.member_check(&s.tx, ctx.tenant, &change).await?;"
+    replace: "            let _ = &change;"
+    run: cargo test -p server --all-features --test languages the_default_stays
+    fails_with: "MEMBER_OF: KERNEL SETTER"
+    needs: [db]
+  # A pack's declared default outside the declared list loads.
+  - id: kgap-app-language-member-load
+    rule: kgap-app-language-2
+    file: crates/manifest/src/member_of.rs
+    search: "        if !offered.is_empty() && !offered.contains(value) {"
+    replace: "        if false && !offered.contains(value) {"
+    run: cargo test -p manifest --lib tests::member_of_names_a_text_list_and_the_default_is_a_member
+    fails_with: "no refusal: tenant.default_language"
+  # A restore brings back a version whose default is outside its list (rev8 #291).
+  - id: kgap-app-language-member-restore
+    rule: kgap-app-language-2
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                self.member_check(&s.tx, ctx.tenant, &changes).await?;\n                self.apply_and_snapshot(s, ctx, &changes, &reason, Some(version))"
+    replace: "                self.apply_and_snapshot(s, ctx, &changes, &reason, Some(version))"
+    run: cargo test -p server --all-features --test languages a_restore_keeps
+    fails_with: "MEMBER_OF: RESTORE"
+    needs: [db]
+  # The values are judged before the version, so a stale form is told "not offered" instead of "changed" (rev8 #291).
+  - id: kgap-app-language-member-after-version
+    rule: kgap-app-language-2
+    file: crates/kernel/src/settings.rs
+    search: "        let (_, current) = self.settings_version(&s.tx, ctx.tenant, true).await?;\n        if current != change.version {\n            return Err(KernelError::Refused(\n                refused(\"record.stale\")\n                    .with(\"entity\", SETTINGS_ENTITY)\n                    .with(\"expected\", change.version)\n                    .with(\"current\", current),\n            ));\n        }\n        // After the version: a form opened before a colleague's change is stale, not refused (rev8 #291).\n        self.member_check(&s.tx, ctx.tenant, &change.values).await?;"
+    replace: "        self.member_check(&s.tx, ctx.tenant, &change.values).await?;\n        let (_, current) = self.settings_version(&s.tx, ctx.tenant, true).await?;\n        if current != change.version {\n            return Err(KernelError::Refused(\n                refused(\"record.stale\")\n                    .with(\"entity\", SETTINGS_ENTITY)\n                    .with(\"expected\", change.version)\n                    .with(\"current\", current),\n            ));\n        }"
+    run: cargo test -p server --all-features --test languages a_restore_keeps
+    fails_with: "MEMBER_OF: STALE FORM"
+    needs: [db]
+  # A member_of key an org unit sets loads, and the unit's value is never checked (rev8 #291).
+  - id: kgap-app-language-member-unit-scope
+    rule: kgap-app-language-2
+    file: crates/manifest/src/member_of.rs
+    search: "        if scoped(k) || target.is_some_and(scoped) {"
+    replace: "        if false {"
+    run: cargo test -p manifest --lib tests::member_of_names_a_text_list_and_the_default_is_a_member
+    fails_with: "no refusal: tenant.default_language: member_of is for keys an org unit"
   # The phone app settles again each time the languages are read (a new language rebuilds the API): the choice springs
   # back to the address's language (rev8 #348).
   - id: kgap-app-language-settle-once

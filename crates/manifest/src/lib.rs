@@ -15,6 +15,7 @@ pub mod form_rules;
 pub mod form_rules_inputs;
 pub mod i18n;
 pub mod matching;
+mod member_of;
 mod model;
 pub mod modules;
 pub mod onboarding;

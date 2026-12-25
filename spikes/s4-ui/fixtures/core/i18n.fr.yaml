@@ -190,6 +190,7 @@ settings.conflict: Les paramètres ont été modifiés par quelqu'un d'autre. Il
 reason.config.out_of_range: "{key} doit être compris entre {min} et {max}."
 reason.config.not_tenant_scoped: "{key} ne peut pas être fixé par l'agence."
 reason.config.bad_value: "{key} : cette valeur n'est pas acceptée."
+reason.config.not_member: "{value} ne fait pas partie des valeurs de {list}."
 reason.config.unknown_time_zone: "{key} : fuseau horaire inconnu."
 settings.moved: "Modifié par quelqu'un d'autre : désormais {value}"
 settings.option.series.closed_day_policy.skip: Sauter le jour

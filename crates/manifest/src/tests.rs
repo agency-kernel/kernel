@@ -8433,6 +8433,37 @@ fn a_command_without_a_state_is_a_modules_on_a_blueprint_without_a_lifecycle() {
     );
 }
 
+/// f-app-language: `member_of` names a `text_list` key, on a `text` key, and the declared default is one of the
+/// list while the list is set.
+#[test]
+fn member_of_names_a_text_list_and_the_default_is_a_member() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    refused(
+        REG,
+        "    member_of: tenant.languages\n",
+        "    member_of: tenant.default_language\n",
+        "member_of names a text_list key, on a text key",
+    );
+    refused(
+        REG,
+        "    member_of: tenant.languages\n",
+        "    member_of: tenant.no_such_key\n",
+        "member_of names a text_list key, on a text key",
+    );
+    refused(
+        REG,
+        "  - key: tenant.languages\n    owner: kernel\n    type: text_list\n    default: []\n",
+        "  - key: tenant.languages\n    owner: kernel\n    type: text_list\n    default: [fr]\n",
+        "tenant.default_language: \"en\" is not one of tenant.languages",
+    );
+    refused(
+        REG,
+        "    member_of: tenant.languages\n    scopes: [platform, pack, tenant]\n",
+        "    member_of: tenant.languages\n    scopes: [platform, pack, tenant, org_unit]\n",
+        "tenant.default_language: member_of is for keys an org unit does not set",
+    );
+}
+
 /// Form rules on a command's inputs (ADR 033): what a load refuses, besides what it refuses on a field.
 #[test]
 fn form_rules_of_a_command_are_checked_at_load() {

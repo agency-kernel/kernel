@@ -320,6 +320,7 @@ impl Kernel {
                 }
                 self.change_refusals(&draft.changes)?;
                 self.lock_version(s, ctx, draft.base_version).await?;
+                self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;
                 let t = self.internal(DRAFTS)?;
                 let set = Record::from([
                     ("base_version".to_string(), Value::Int(draft.base_version)),
@@ -377,6 +378,8 @@ impl Kernel {
                 self.lock_version(s, ctx, draft.base_version).await?;
                 // Checked again: bounds and ceilings are today's, not the save's.
                 self.change_refusals(&draft.changes)?;
+                // And the lists (`member_of`): a stored value may have moved since the save.
+                self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;
                 let version = self
                     .apply_and_snapshot(s, ctx, &draft.changes, &reason, None)
                     .await?;
@@ -505,6 +508,8 @@ impl Kernel {
                 }
                 // Today's bounds and ceilings: an old value above a since-lowered ceiling is refused.
                 self.change_refusals(&changes)?;
+                // A restore is a tenant write too: its default must be one of its list (rev8 #291).
+                self.member_check(&s.tx, ctx.tenant, &changes).await?;
                 self.apply_and_snapshot(s, ctx, &changes, &reason, Some(version))
                     .await
             }

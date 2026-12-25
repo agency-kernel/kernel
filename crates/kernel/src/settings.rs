@@ -498,6 +498,8 @@ impl Kernel {
                     .with("current", current),
             ));
         }
+        // After the version: a form opened before a colleague's change is stale, not refused (rev8 #291).
+        self.member_check(&s.tx, ctx.tenant, &change.values).await?;
         let why = match typed {
             Some(w) => w,
             None => {

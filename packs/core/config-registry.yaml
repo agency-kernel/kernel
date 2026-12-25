@@ -1207,7 +1207,8 @@ keys:
     label: config.tenant.week_starts_on
   # f-app-language: the languages an agency offers its users (the apps show a choice with two or more), and the
   # one they open in without a choice of their own. Empty: no choice, as before. `allowed` is the languages the core
-  # pack has text for (a test keeps them equal). The default is used only when it is offered (else the first offered).
+  # pack has text for (a test keeps them equal). A tenant's default is one of its list while the list is set
+  # (`member_of`, refused otherwise); the read still falls back to the first offered.
   - key: tenant.languages
     owner: kernel
     type: text_list
@@ -1221,6 +1222,7 @@ keys:
     type: text
     default: en
     allowed: [en, fr]
+    member_of: tenant.languages
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.tenant.default_language

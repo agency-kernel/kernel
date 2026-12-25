@@ -521,6 +521,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
         label(f, &k.label)?;
     }
+    crate::member_of::member_of(m)?;
     for k in &m.registry {
         if let Some(t) = k.targets.iter().find(|t| Dimension::parse(t).is_none()) {
             return Err(err(
