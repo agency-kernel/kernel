@@ -44,8 +44,9 @@ fields:
   - { name: locale, type: text, nullable: true, label: field.individual.locale, rules: { options: [en, fr] } }
   # The person's own time zone (k-reader-time-zone; messaging.yaml `recipient_time_zone`), an IANA name such as
   # America/New_York: a message's times also read in it where it differs from the agency's. Null, or a name that is no
-  # zone: the agency's time only. Not internal: a zone names no one.
-  - { name: time_zone, type: text, nullable: true, label: field.individual.time_zone, rules: { max_len: 64 } }
+  # zone: the agency's time only. Internal (rev4 kmob #194 NIT 2): a zone hints at where someone lives, so staff and
+  # the person themself (self view) read it; the kernel reads it to write their own messages.
+  - { name: time_zone, type: text, nullable: true, label: field.individual.time_zone, rules: { max_len: 64, format: time_zone } }
   - { name: address_line, type: text, nullable: true, label: field.individual.address_line, rules: { max_len: 200 } }
   - { name: postal_code, type: text, nullable: true, label: field.individual.postal_code, rules: { max_len: 20 } }
   - { name: city, type: text, nullable: true, label: field.individual.city, rules: { max_len: 100 } }
@@ -122,9 +123,9 @@ indexes:
 shorten:
   - { field: last_name, with: [first_name], when: { kind: learner }, by: modes, values: person.surname_short_modes, letters: person.surname_letters, mixed: person.surname_mixed, refused: individual.mode_required }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id, time_zone]
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, support_kind, programme_id, time_zone]
 # The onboarding step dates (ADR 032) are the onboarding module's to write, through its route: a step is done in
 # one unit of work with its fields, by whom the step allows (an acceptance only by the person), never set alone by
 # a generic create or update. The command moves no state (the blueprint has none).
@@ -246,18 +247,18 @@ access:
     status: { field: status, kind: string }
     # The user this person is (`actor_id`): the self profile reads the individual whose actor is the caller (G6).
     actor: { field: actor_id, ref: User }
-  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id]
+  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone]
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.
-  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone] }
+  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone] }
   # A guardian reads the same fields of each child they have legal authority for (f-guardian-child,
   # access/policies.d/individual.cedar `parent-children-contacts`), next to the child's summary. Never the notes,
   # the exit reason or the profile flags, which stay with staff, nor the second contact.
   guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }
-  # The person changes their own first and last name and phone themself (G6 self edit, D49): where they may view the
-  # row, may `self_update` it (the self-edit policies) and are its `actor`, acting as themself. Anything else, and
-  # anyone else's record, stays with staff.
-  self_update: { by: actor, fields: [first_name, last_name, phone] }
+  # The person changes their own first and last name, phone and time zone themself (G6 self edit, D49;
+  # k-reader-time-zone): where they may view the row, may `self_update` it (the self-edit policies) and are its
+  # `actor`, acting as themself. Anything else, and anyone else's record, stays with staff.
+  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone] }
   # A person whose records of one kind are all suspended or archived loses that kind's roles (k-access-end); with no
   # role left they sign in as nobody and nobody acts for them. A pre-registered person still signs in, to finish
   # joining. A suspended tutor who is also a parent keeps the parent role.

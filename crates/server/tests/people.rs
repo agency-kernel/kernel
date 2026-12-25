@@ -2726,7 +2726,7 @@ async fn self_lists_only_their_own_entry_for_a_coordinator_and_a_manager() {
     }
 }
 
-/// G6 self edit (D49): a person changes their own first name, last name and phone, and nothing else: another field,
+/// G6 self edit (D49): a person changes their own first name, last name, phone and time zone, and nothing else: another field,
 /// alone or with theirs, needs `edit` (403, as any visible record the caller may not change); another person's
 /// record answers like an id nobody holds; the name rules still hold; a
 /// suspended person's own record is out of their reach. Staff edit as before.
@@ -2783,6 +2783,25 @@ async fn a_person_edits_their_own_name_and_phone_only() {
     );
     let (_, staff) = w.get(&w.manager, &mine).await;
     assert_eq!(staff["phone"], "+15550199", "stored: {staff}");
+    // Their own time zone (k-reader-time-zone): a zone the kernel knows, else refused at the field.
+    let (st, j) = patch(&mine, json!({ "time_zone": "America/New_York" })).await;
+    assert_eq!(
+        (st, &j["time_zone"]),
+        (StatusCode::OK, &json!("America/New_York")),
+        "a person sets their own time zone: {j}"
+    );
+    for bad in ["Mars/Olympus_Mons", "not a zone"] {
+        let (st, j) = patch(&mine, json!({ "time_zone": bad })).await;
+        assert_eq!(
+            (st, j["code"].as_str(), j["params"]["field"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("field.bad_format"),
+                Some("time_zone")
+            ),
+            "a time zone the kernel does not know ({bad}) is refused at the field: {j}"
+        );
+    }
     // The flag the screens read.
     let (_, _, list) = w.ids(&tok, "?self=true").await;
     assert_eq!(

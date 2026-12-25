@@ -7,7 +7,7 @@ import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadg
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, useFormRules, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { decimalScale, decimalText, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf } from '@s4/runtime';
+import { isZoneField, withDeviceZone, decimalScale, decimalText, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
 import { FormSection, InlinePanel } from './blocks/form-section/web.tsx';
@@ -20,6 +20,7 @@ import { Segmented } from './blocks/segmented/web.tsx';
 import { LinkFrom } from './link-from.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 import { MinutesInput } from './inputs/minutes.tsx';
+import { ZoneInput } from './inputs/zone.tsx';
 import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
@@ -782,6 +783,7 @@ function Input({ m, value, set, id, err, hint, f, zone, locale }: { m: FieldMeta
   // An instant, entered as a wall time in the record's zone (`zone_field`), else the reader's, and sent as UTC.
   if (m?.type === 'timestamp') return <input {...common} type="datetime-local" value={localInput(value, zone)} onChange={(e) => set(fromLocalInput(e.target.value, zone))} />;
   if (typeof f === 'object' && f.widget === 'textarea') return <textarea {...common} rows={3} value={value ?? ''} onChange={(e) => set(e.target.value)} />;
+  if (isZoneField(m)) return <ZoneInput common={common} value={value} set={set} nullable={!!m?.nullable} />;
   return <input {...common} type={m?.rules.format === 'email' ? 'email' : 'text'} value={value ?? ''} onChange={(e) => set(e.target.value)} />;
 }
 
@@ -825,6 +827,21 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
       setLoadedFor(String(src.id));
     }
   }, [src]);
+  // k-reader-time-zone: once the record and its fields are known, a time zone field it holds none for starts with the
+  // device's zone, for the person to save or change; only on their own record (the row's `self_update` flag), never
+  // on someone else's, whose zone the device does not know (rev7 kmob #197).
+  const zoned = useRef(false);
+  useEffect(() => {
+    if (p.mode !== 'edit' || !loadedFor || !meta || zoned.current) return;
+    if (src?.can?.[`${p.entity}.self_update`] !== true) return;
+    zoned.current = true;
+    const cur = latest.current;
+    const next = withDeviceZone(cur.values, p.layout.flatMap((g: any) => g.fields.map(fieldOf)), meta);
+    if (Object.keys(next).some((k) => next[k] !== cur.values[k])) {
+      cur.values = next;
+      setValues(next);
+    }
+  }, [loadedFor, meta]);
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
   // A command input with `choices` offers the list of the record's value (G66); a create reads the form's own.
   const fm = (n: string) => formFieldMeta(meta, p.command, n, { ...values, ...(src ?? {}) });

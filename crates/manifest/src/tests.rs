@@ -5974,7 +5974,7 @@ fn a_count_through_a_list_names_a_uuid_list() {
 #[test]
 fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SV: &str = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone] }";
+    const SV: &str = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone] }";
     tutoring_with(IND, SV, SV).expect("the pack's self view loads");
     let refused = |to: &str, msg: &str, needle: &str| {
         let e = tutoring_with(IND, SV, to).expect_err(msg);
@@ -6381,7 +6381,8 @@ fn a_person_status_names_a_person_and_options_of_a_status_field() {
 #[test]
 fn a_self_update_names_a_person_and_their_own_plain_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone] }";
+    const SU: &str =
+        "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone] }";
     tutoring_with(IND, SU, SU).expect("the pack's self update loads");
     let cases = [
         (
@@ -8262,8 +8263,8 @@ fn form_rules_follow_what_the_blueprint_says() {
         (
             PERSON,
             &programme,
-            "support_kind, programme_id]\n# The onboarding step dates",
-            "support_kind]\n# The onboarding step dates",
+            "support_kind, programme_id, time_zone]\n# The onboarding step dates",
+            "support_kind, time_zone]\n# The onboarding step dates",
             "programme_id never changes after creation",
         ),
     ] {
