@@ -5,10 +5,11 @@
 // document body through <PageBody/>. Nothing here knows a tenant, a role or a page: the documents say which pages a
 // reader has, which one is their home and how they are reached (rule H1).
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, Platform, Text, View, useWindowDimensions } from 'react-native';
 import { Link, Slot, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import type { ClientManifest } from '@s4/schema';
-import { useScreenHost, type Loc } from '@s4/runtime/host';
+import { useReports, useScreenHost, type Loc } from '@s4/runtime/host';
+import { catchCrashes } from './crashes';
 import { NativeChrome, type NavLinkProps } from '../NativeApp.tsx';
 import { nativeRegistry, webLink } from '../registry.tsx';
 import { HOME, locFor, pathFor } from './routes.ts';
@@ -78,6 +79,9 @@ function Hosted({ session, manifest }: { session: Session; manifest: ClientManif
   // test hook, beside the host's own (__s4): the route the host opened, with its args (native/test/**)
   (globalThis as any).__s4route = st.loc;
   const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, session.asked, session.sel.locale, setLocale);
+  // k-client-diagnostics, as in NativeApp: what breaks is reported, naming the page shown, never the person
+  useEffect(catchCrashes, []);
+  useReports(st.status === 'ready' ? (st.ctx.api as any) : undefined, { client: 'native', app_version: manifest.app_version, platform: Platform.OS }, st.status === 'ready' ? st.doc.page : undefined);
   return (
     <HostCtx.Provider value={st}>
       <NativeChrome st={st} Link={RouterNavLink} locale={sel.locale} onSignOut={session.signOut} languages={languages}>

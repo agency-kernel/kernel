@@ -42,7 +42,7 @@ function fakeRoom(answers: boolean[] = []) {
   const conns: { c: Connection; gone: (why: Gone) => void; closed: boolean }[] = [];
   const connect = async (room: LiveRoom) => {
     tokens.push(room.token);
-    if (answers.length && !answers.shift()) throw new Error('refused');
+    if (answers.length && !answers.shift()) throw new Error(`refused ${tokens.length}`);
     let fn: (why: Gone) => void = () => undefined;
     const e = { c: { onGone: (f: (why: Gone) => void) => void (fn = f), hangUp: () => void (e.closed = true) }, gone: (w: Gone) => fn(w), closed: false };
     conns.push(e);
@@ -58,6 +58,8 @@ function line(room: LiveRoom, answers?: boolean[], renewOk = true, extend = 0) {
   const t = fakeTimers();
   const r = fakeRoom(answers);
   const lines: string[] = [];
+  // the provider's error each `failed` and `dropped` carries (k-client-diagnostics reports it)
+  const errors: unknown[] = [];
   let n = 0;
   let end = room.expiresAt;
   const renewals: number[] = [];
@@ -70,10 +72,10 @@ function line(room: LiveRoom, answers?: boolean[], renewOk = true, extend = 0) {
       if (end !== undefined) end += extend;
       return { ...room, token: `t${++n}`, ...(end !== undefined ? { expiresAt: end } : {}) };
     },
-    onLine: (x) => lines.push(x.state === 'reconnecting' ? `reconnecting ${x.attempt}/${x.of}` : x.state),
+    onLine: (x) => (lines.push(x.state === 'reconnecting' ? `reconnecting ${x.attempt}/${x.of}` : x.state), (x.state === 'failed' || x.state === 'dropped') && errors.push(x.error)),
     timers: t.timers,
   });
-  return { l, t, r, lines, renewals };
+  return { l, t, r, lines, renewals, errors };
 }
 
 test('a lost line is joined again by itself, with a new token, and the call goes on', async () => {
@@ -94,12 +96,13 @@ test('a lost line is joined again by itself, with a new token, and the call goes
 });
 
 test('the attempts are used up: the line is dropped and Try again is left to the person', async () => {
-  const { l, t, r, lines } = line(ROOM, [true, false, false, false, true]);
+  const { l, t, r, lines, errors } = line(ROOM, [true, false, false, false, true]);
   l.join();
   await t.run(0);
   r.last().gone('lost');
   await t.run(backoff(1) + backoff(2) + backoff(3));
   assert.deepEqual(lines, ['joining', 'joined', 'reconnecting 1/3', 'reconnecting 2/3', 'reconnecting 3/3', 'dropped'], 'MORE OR FEWER ATTEMPTS THAN DECLARED');
+  assert.deepEqual(errors.map((e) => (e as Error | undefined)?.message), ['refused 4'], 'THE DROPPED LINE DOES NOT CARRY THE LAST ATTEMPT\'S ERROR');
   assert.equal(r.tokens.length, 4, 'one first join, three attempts');
   await t.run(60_000);
   assert.equal(r.tokens.length, 4, 'nothing more by itself');
@@ -193,10 +196,11 @@ test('leaving stops everything: no retry, no renewal, the connection closed', as
 });
 
 test('a first join refused says so and does not retry by itself', async () => {
-  const { l, t, r, lines } = line(ROOM, [false]);
+  const { l, t, r, lines, errors } = line(ROOM, [false]);
   l.join();
   await t.run(30_000);
   assert.deepEqual(lines, ['joining', 'failed']);
+  assert.deepEqual(errors.map((e) => (e as Error | undefined)?.message), ['refused 1'], 'THE FAILED JOIN DOES NOT CARRY ITS ERROR');
   assert.equal(r.tokens.length, 1);
 });
 

@@ -6,6 +6,7 @@ import type { EntityForm, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
 import { offersCreate } from './creates.ts';
+import type { DiagnosticReport } from './diagnostics.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
@@ -478,6 +479,12 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}/v1/settings${lang}`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       return { settings: settingsOf(await r.json()) };
+    },
+    /** A crash or a failed call of this app (k-client-diagnostics): the server scrubs it and keeps it without the person;
+     *  `true` when kept (diagnostics off or the day's reports used up: `false`). */
+    async diagnostic(report: DiagnosticReport): Promise<boolean> {
+      const r = await fetch(`${base}/v1/diagnostics`, { method: 'POST', headers: headers(), body: JSON.stringify(report) });
+      return r.ok && (await r.json().catch(() => null))?.kept === true;
     },
     /** The agency's app languages (`GET /v1/languages`, f-app-language): whoever the pack permits reads them. */
     async languages(): Promise<AppLanguages | { error: ReasonCode }> {

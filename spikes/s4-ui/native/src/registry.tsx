@@ -3,7 +3,7 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { blankValue, bothTimes, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { blankValue, bothTimes, reportCrash, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, drawerWording, toHash, useBinding, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
@@ -812,6 +812,10 @@ class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, 
   }
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  /** The safety net hides the crash from the window: it is reported here (k-client-diagnostics, rev6 kmob #265). */
+  componentDidCatch(e: unknown) {
+    reportCrash(e);
   }
   render() {
     const { C, props } = this.props;

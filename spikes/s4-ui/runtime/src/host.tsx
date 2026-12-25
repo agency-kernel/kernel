@@ -2,6 +2,8 @@
 // API, dispatches actions, and renders nodes through a platform registry. Web and native only differ in
 // their registries (and shell).
 export { useAppLanguages } from './use-languages.ts';
+export { useReports } from './use-reports.ts';
+import { setReportSink } from './diagnostics.ts';
 import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
 import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
@@ -448,6 +450,7 @@ function stored(w: { sessionStorage: Storage }): string | undefined {
  * the provider's own session and sends the person back to sign in), or, without one, the app's start page.
  */
 export function signOut(w: { sessionStorage: Pick<Storage, 'removeItem'>; location: { pathname: string; assign(url: string): void } }, endSession?: string, keys: readonly string[] = [], start?: string): void {
+  setReportSink(null); // k-client-diagnostics: no report leaves with the API of who signed out (rev6 kmob #265 NIT 3)
   forgetRemembered(w.sessionStorage);
   for (const k of [TOKEN_KEY, ...keys]) {
     try {

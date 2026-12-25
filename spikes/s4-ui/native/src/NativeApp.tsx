@@ -6,7 +6,8 @@ import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { useLanguageChoice, useShownLanguage } from './shell/use-language.ts';
 import { languageName, LAYOUT, openingHeader, shellText } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
-import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
+import { toHash, useReports, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
+import { catchCrashes } from './shell/crashes';
 import { buttonShape } from './button-shape.ts';
 import { groupLook, navItemShape, sidebarShadow } from './nav-shape.ts';
 import { headingType } from './heading-type.ts';
@@ -122,6 +123,9 @@ export function NativeApp({ base, sel: start, asked, manifest, location, onSignO
   const st = useScreenHost({ base, sel, width, registry, home: 'page.home', location, openLink: (h) => Linking.openURL(h) });
   const Link = useMemo(() => (p: NavLinkProps) => <HashNavLink {...p} nav={(l) => location.set(l)} />, [location]);
   const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, asked, start.locale, setLocale);
+  // k-client-diagnostics: what breaks is reported to our own server, naming the page shown, never the person
+  useEffect(catchCrashes, []);
+  useReports(st.status === 'ready' ? (st.ctx.api as any) : undefined, { client: 'native', app_version: manifest.app_version, platform: Platform.OS }, st.status === 'ready' ? st.doc.page : undefined);
   return <NativeChrome st={st} Link={Link} locale={sel.locale} onSignOut={onSignOut} languages={languages} />;
 }
 

@@ -15,6 +15,7 @@
 // buttons but leaving; the people in the call are told while a watcher is there (the token's `role: watcher`
 // attribute; a hidden watcher is not in the room's list at all), and a watcher is in no one's list of people.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { reportCall } from '@s4/runtime';
 import { applyBackdrop, canBackdrop, NO_BACKDROP, offered, type Backdrop } from './background.ts';
 import { CallBoard, type BoardApi } from './board-view.tsx';
 import { CallControls, captureOf, louder, NO_DEVICES, VOICE, type CallMedia, type CallPerson, type Devices, type HandApi, type Voice } from './controls.tsx';
@@ -199,6 +200,9 @@ export function LiveCall({
       onLine: (x) => {
         if (!live) return;
         setState(x);
+        // k-client-diagnostics: a call that could not be joined, or was lost for good, with the provider's code
+        if (x.state === 'failed') reportCall(x.error, 'join');
+        if (x.state === 'dropped') reportCall(x.error, 'rejoin');
         if (x.state !== 'joined') setSharing(false);
       },
     });
