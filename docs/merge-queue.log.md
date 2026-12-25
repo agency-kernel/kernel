@@ -823,3 +823,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 20:30 | `approved/boui/bundle-6/4bebf557b6ea` | 1 | landed | in a batch of 3; main is now 5d5d3cdd6025; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51840511613 |
 | 2026-12-25 20:30 | `approved/boui/console-agency-home/088add944783` | 1 | landed | in a batch of 3; main is now 5d5d3cdd6025; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51840511613 |
 | 2026-12-25 20:30 | `approved/kresp/k-ui-refused-read-no-crash-r2/9df789176066` | 1 | landed | in a batch of 3; main is now 5d5d3cdd6025; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51840511613 |
+| 2026-12-25 20:32 | `approved/boui/console-platform-home/402e11c0306c` | 1 | conflict | boui/console-platform-home does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51840511613 |
