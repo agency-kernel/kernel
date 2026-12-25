@@ -37,7 +37,8 @@ automations:
   lists, references, value types, `records.filter_max_*`) when the host starts (`Kernel::check_fanout_filters`).
   The `when` condition still runs per record.
 - **Mode** (`mode`, optional): `live` (default) or `shadow`. Part of the version, so going live is a new version.
-- **Condition** (`when`, optional): CEL over `record` (the record's fields), `event` (`kind`, `fields`, `from`,
+- **Condition** (`when`, optional): CEL over `record` (the record's fields), `related` (a parent of the record through a
+  `read: kernel` relation of its blueprint, `related.occurrence.status`; never a list, never an internal field), `event` (`kind`, `fields`, `from`,
   `to`, `at`, and for record events `actor`: who made the write, so `event.actor == record.provider_id` tells a
   provider's cancel from a staff one; and, for a write made by a command's cascade, `cascade`: that command as
   `<entity>.<command>`, absent otherwise, so `has(event.cascade)` lets a pack tell people once of an ended pair and

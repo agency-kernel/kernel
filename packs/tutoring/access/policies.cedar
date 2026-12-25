@@ -521,7 +521,8 @@ when { resource.tenant == principal.tenant && resource has provider && resource.
 // ---- end: provider's participations ----
 
 // ---- begin: reference data (back office lane KD2, D5 ref_item, D6 programme) ----
-// The agency's reference lists and programmes: every member of the agency reads them (pickers, filters, labels);
+// The agency's reference lists and programmes: every member of the agency reads them (pickers, filters, labels), a
+// programme limited to some roles aside;
 // managers create, change, archive and close them. Nobody else writes them (deny by default).
 @id("members-see-ref-items")
 permit (principal, action == Action::"view", resource is RefItem)
@@ -547,9 +548,38 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is OptionValue)
 when { resource.tenant == principal.tenant };
 
+// A programme that lists roles is seen by those roles and by the managers only.
 @id("members-see-programmes")
 permit (principal, action == Action::"view", resource is Programme)
-when { resource.tenant == principal.tenant };
+when { resource.tenant == principal.tenant && !(resource has roles) };
+
+@id("members-see-programmes-with-no-role-listed")
+permit (principal, action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant && resource has roles && resource.roles.isEmpty() };
+
+@id("learner-sees-listed-programmes")
+permit (principal in Role::"learner", action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant && resource has roles && resource.roles.contains("learner") };
+
+@id("parent-sees-listed-programmes")
+permit (principal in Role::"parent", action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant && resource has roles && resource.roles.contains("parent") };
+
+@id("tutor-sees-listed-programmes")
+permit (principal in Role::"tutor", action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant && resource has roles && resource.roles.contains("tutor") };
+
+@id("referent-sees-listed-programmes")
+permit (principal in Role::"referent", action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant && resource has roles && resource.roles.contains("referent") };
+
+@id("remote-coordinator-sees-listed-programmes")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant && resource has roles && resource.roles.contains("remote_coordinator") };
+
+@id("coordinator-sees-listed-programmes")
+permit (principal in Role::"coordinator", action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant && resource has roles && resource.roles.contains("coordinator") };
 
 @id("manager-programmes")
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Programme)

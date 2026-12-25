@@ -24,8 +24,8 @@ mutations:
   - id: kvl-live-room-screen-share-only-when-told
     rule: kvl-7
     file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
-    search: "screenShare: screen_share === true"
-    replace: "screenShare: screen_share !== false"
+    search: "screenShare: !watching && screen_share === true"
+    replace: "screenShare: !watching && screen_share !== false"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "SCREEN SHARE OFFERED WITHOUT THE ANIMATOR'S ANSWER"
@@ -288,8 +288,8 @@ mutations:
   - id: kcc-page-known-controls-only
     rule: kcc-2
     file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
-    search: "    controls: strings(controls, isControl),"
-    replace: "    controls: strings(controls) as Control[],"
+    search: "    controls: watching ? [] : strings(controls, isControl),"
+    replace: "    controls: watching ? [] : (strings(controls) as Control[]),"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "A CONTROL THE ANSWER DID NOT GIVE IS SHOWN"
@@ -581,3 +581,124 @@ mutations:
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-controls -g "after the line was lost"
     fails_with: "A LOST CONNECTION’S REFUSAL SHOWS THE CAMERA OFF"
+  # Row k-call-guests (watching, the call page): rule kcg-2, docs/lessons.d/kvid-k-call-watch-page.md.
+  - id: kcg-page-watch-on-click-only
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "  const [busy, setBusy] = useState(false);\n  const [said"
+    replace: "  const [busy, setBusy] = useState(false);\n  useEffect(() => void ask(), []);\n  const [said"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "on their click only"
+    fails_with: "THE WATCH ROUTE IS ASKED WITHOUT THE CLICK"
+  - id: kcg-page-no-device-test
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "!watchOnly && <DeviceCheck"
+    replace: "<DeviceCheck"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "on their click only"
+    fails_with: "STAFF NOT IN THE CALL GET THE DEVICE TEST"
+  - id: kcg-page-refusal-only
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "watched.current : room === null && refused);"
+    replace: "watched.current : room === null);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec -g "no join button without an allowed"
+    fails_with: "WATCHING OFFERED FOR A JOIN ANSWER THE PAGE MAY NOT USE"
+  - id: kcg-page-after-call-what-it-was
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "(s.phase === 'in_call' || s.phase === 'after' ? watched.current : room === null && refused)"
+    replace: "(room === null && refused)"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "still gets the report prompt .404"
+    fails_with: "A PARTICIPANT LOSES THE REPORT PROMPT AFTER THE WINDOW CLOSED"
+  - id: kcg-page-refusal-is-not-found
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "setRefused(!r.ok && r.status === 404);"
+    replace: "setRefused(!r.ok);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "not a refusal keeps the device test"
+    fails_with: "A FAILED JOIN ROUTE TAKES THE DEVICE TEST AWAY"
+  - id: kcg-page-no-report-prompt
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "s.phase === 'after' && !watchOnly &&"
+    replace: "s.phase === 'after' &&"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "on their click only"
+    fails_with: "A WATCHER GETS THE REPORT PROMPT"
+  - id: kcg-page-no-board
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "callShell.start({ room: live, renew:"
+    replace: "callShell.start({ board: boardApi(p, ctx), room: live, renew:"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "on their click only"
+    fails_with: "A WATCHER ASKS FOR THE BOARD"
+  - id: kcg-page-no-devices
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "      if (!rm.watcher) {"
+    replace: "      if (rm) {"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "on their click only"
+    fails_with: "A WATCHER TURNS ON A CAMERA OR MICROPHONE"
+  - id: kcg-page-no-buttons
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        {link === 'joined' && !room.watcher && (\n          <>"
+    replace: "        {link === 'joined' && (\n          <>"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "on their click only"
+    fails_with: "A WATCHER GETS \"MUTE\""
+  - id: kcg-page-watched-said
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        setWatched(all.some(isWatcher));"
+    replace: "        setWatched(false);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "people in the call are told"
+    fails_with: "A WATCHER IN THE CALL IS NOT SAID"
+  - id: kcg-page-watcher-not-listed
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "            .filter((p: any) => !isWatcher(p))"
+    replace: "            .filter(() => true)"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "people in the call are told"
+    fails_with: "A WATCHER IS LISTED AMONG THE PEOPLE"
+  - id: kcg-page-hidden-said
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    shown: watching && shown !== false,"
+    replace: "    shown: watching,"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-watch -g "hidden watcher"
+    fails_with: "A HIDDEN WATCHER IS TOLD THEY ARE SHOWN"
+  - id: kcg-page-only-watcher-room
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "  if (live) return live.watcher ? { live } : null;"
+    replace: "  if (live) return { live };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "A PARTICIPANT’S ROOM IS WATCHED"
+  - id: kcg-page-watcher-no-share
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    screenShare: !watching && screen_share === true,"
+    replace: "    screenShare: screen_share === true,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "A WATCHER GETS THE SCREEN SHARE"
+  - id: kcg-page-watcher-no-controls
+    rule: kcg-2
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    controls: watching ? [] : strings(controls, isControl),"
+    replace: "    controls: strings(controls, isControl),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "A WATCHER GETS CONTROLS"

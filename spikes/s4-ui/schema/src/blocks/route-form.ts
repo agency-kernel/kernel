@@ -11,7 +11,7 @@ export const RouteFormProps = z
     title: Label.optional(),
     inputs: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).max(20).optional(),
     on_success: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
-    /** Where each `ref` input picks from: a query, the column sent and the column shown. A source Cedar refuses is
+    /** Where each `ref` or `list` input picks from: a query, the column sent and the column shown. A source Cedar refuses is
      * removed with its query (the input then offers nothing). */
     sources: role(z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.object({ query: QueryRef, value: z.string(), label: z.string() }).strict()), 'map').optional(),
     /** Where a visible conflict links to (`conflict.id` and the like in `args`). */

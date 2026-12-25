@@ -58,6 +58,11 @@ export const VideoCallProps = z
      * the server's check (`video.controls.raise_hand`); the join answer says whether this person gets the hand. A role
      * that may not make the call gets no hand button. */
     hand: z.object({ call: CallRef, args: Args.optional() }).strict().optional(),
+    /** The route that lets staff watch the call (row k-call-guests), with its path placeholders: shown only to a person
+     * the join route gives nothing, and asked only when they choose to watch (each answer with a room is recorded). Who
+     * may is the server's check (`video.watch.roles`, staff in scope); a role that may not make the call gets no watch
+     * button. */
+    watch: z.object({ call: CallRef, args: Args.optional() }).strict().optional(),
     /** Where the report prompt after hanging up leads (the session's report page). */
     after_call: z.object({ route: RouteRef, args: Args.optional(), label: Label }).strict().optional(),
   })

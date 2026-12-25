@@ -51,16 +51,23 @@ export type ScreenDoc = {
   calls?: Record<string, DocCall>;
 };
 /** One input of a module route's request body. `only_if`: shown and sent only while another input has one of these values.
- * A `list` holds ids separated by commas (the rows a page selected). `widget: minutes` on an `int`: minutes after local
- * midnight, drawn as a time of day and sent as the int (G-PCW-36, as a records field's G62 widget). */
-export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'ref' | 'list'; widget?: 'minutes'; required?: boolean; options?: string[]; only_if?: Record<string, string[]> };
+ * A `list` holds ids separated by commas (the rows a page selected, or several references picked from a source).
+ * `widget: minutes` on an `int`: minutes after local midnight, drawn as a time of day and sent as the int (G-PCW-36, as
+ * a records field's G62 widget).
+ * `expected`: the route takes the write without it, but it should have one while every other input named here has one of
+ * these values ('' for none chosen; no input named: always). The form warns while it is empty, it never stops the save. */
+export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'ref' | 'list'; widget?: 'minutes'; required?: boolean; options?: string[]; only_if?: Record<string, string[]>; expected?: Record<string, string[]> };
+/** How a preview's check reads: well, to look at, or nothing to check against. */
+export type CheckTone = 'success' | 'warning' | 'muted';
 /**
  * `at`: the input a refusal is about, by reason code, for the reasons that name none. `preview`: the routes manifest
  * marks the route as honouring `?dry_run=true` (never sent otherwise). `affects`: the key of the answer's list of the
  * records the write makes or changes (a preview shows how many and the last one's start). `conflicts`: the reason code
- * whose `conflicts` (visible ones) and `hidden` (a count) params list clashing records.
+ * whose `conflicts` (visible ones) and `hidden` (a count) params list clashing records. `checks`: the states a preview's
+ * `checks` answer per input (availability, the room's seats), each with its tone; warnings only, a state not named here
+ * is not shown.
  */
-export type DocCall = { method: string; path: string; input: CallInput[]; at?: Record<string, string>; preview?: boolean; affects?: string; conflicts?: string };
+export type DocCall = { method: string; path: string; input: CallInput[]; at?: Record<string, string>; preview?: boolean; affects?: string; conflicts?: string; checks?: Record<string, CheckTone> };
 export type UpdateRequiredDoc = { format: 'screen/1'; kind: 'update_required'; tenant: string; reason: ReasonCode; text: string };
 
 /** The route a renderer asks for when the address names none: the tenant's home (`screens.home`, or its variants

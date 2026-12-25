@@ -500,3 +500,19 @@ automations:
           names:
             pupil_name: beneficiary_label
             tutor_name: provider_label
+
+  # A session may be cancelled after its report opened: nobody is asked for a report of it.
+  - id: report_section_overdue
+    version: 2
+    label: automation.report_section_overdue
+    run_as: reminders
+    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }
+    when: "record.status == 'draft' && related.occurrence.status != 'cancelled'"
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.section_overdue
+          purpose: session_updates
+          payload: { due_at: due_at }

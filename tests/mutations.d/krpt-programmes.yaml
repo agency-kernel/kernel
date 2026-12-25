@@ -1,0 +1,22 @@
+format: mutations/1
+# A programme limited to some roles (packs/tutoring/blueprints/programme.yaml, k-programmes).
+mutations:
+  # The members of no listed role do not see it: lists, counts, search, export, detail, history.
+  - id: programme-roles-hide
+    rule: krpt-programmes-1
+    file: packs/tutoring/access/policies.cedar
+    search: " && !(resource has roles) };"
+    replace: " };"
+    run: cargo test -p server --all-features --test reference_data a_programme_limited_to_some_roles_is_hidden_from_the_others
+    fails_with: "a programme limited to tutors, listed for"
+    needs: [db]
+
+  # A role reads the programmes that list it, never one that lists others: the name on a session is the coordinator's.
+  - id: programme-roles-by-name
+    rule: krpt-programmes-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource has roles && resource.roles.contains(\"coordinator\") };"
+    replace: "resource has roles };"
+    run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
+    fails_with: "a session names a programme its reader does not see"
+    needs: [db]

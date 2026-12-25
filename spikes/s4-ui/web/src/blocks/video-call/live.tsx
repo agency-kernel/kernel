@@ -11,11 +11,14 @@
 // answers and the server's `hands` messages, and the microphone is asked again for noise reduction or a louder voice.
 // What is behind the person (`background.ts`): a blur or one of the agency's pictures, on the camera track, kept
 // through a camera change, the camera off and on, and a rejoin.
+// Row k-call-guests: staff watching (a watcher's room) turn on no camera or microphone and get no controls, board or
+// buttons but leaving; the people in the call are told while a watcher is there (the token's `role: watcher`
+// attribute; a hidden watcher is not in the room's list at all), and a watcher is in no one's list of people.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyBackdrop, canBackdrop, NO_BACKDROP, offered, type Backdrop } from './background.ts';
 import { CallBoard, type BoardApi } from './board-view.tsx';
 import { CallControls, captureOf, louder, NO_DEVICES, VOICE, type CallMedia, type CallPerson, type Devices, type HandApi, type Voice } from './controls.tsx';
-import { handsOf, newerHands, type HandList, type LiveRoom } from './logic.ts';
+import { handsOf, isWatcher, newerHands, type HandList, type LiveRoom } from './logic.ts';
 import { createLine, goneOf, type Connection, type Gone, type Line, type LineControl } from './reconnect.ts';
 
 /** A LiveKit connection: the room, to mute and share on. */
@@ -87,6 +90,8 @@ export function LiveCall({
   // the connections that are over (lost, left, failed): a late failure of one of them changes nothing shown
   const [ended] = useState(() => new WeakSet<object>());
   const [people, setPeople] = useState<CallPerson[]>([]);
+  // staff watching the call now (shown to the people in it)
+  const [watched, setWatched] = useState(false);
   useEffect(() => {
     let live = true;
     // one LiveKit room per connection: a rejoin starts a new one, the old one's cameras go
@@ -115,14 +120,19 @@ export function LiveCall({
         if (!numbers.current.has(who)) numbers.current.set(who, numbers.current.size + 1);
         return s('video.person', 'Person {n}').replace('{n}', String(numbers.current.get(who)));
       };
-      const listPeople = () =>
+      const listPeople = () => {
+        const all = [...r.remoteParticipants.values()];
+        setWatched(all.some(isWatcher));
         setPeople(
-          [...r.remoteParticipants.values()].map((p: any) => ({
-            id: String(p.identity),
-            label: personLabel(String(p.identity)),
-            muted: p.isMicrophoneEnabled === false,
-          })),
+          all
+            .filter((p: any) => !isWatcher(p))
+            .map((p: any) => ({
+              id: String(p.identity),
+              label: personLabel(String(p.identity)),
+              muted: p.isMicrophoneEnabled === false,
+            })),
         );
+      };
       r.on(lk.RoomEvent.TrackSubscribed, (t: any, _p: any, who: any) => show(t, who.identity, false));
       r.on(lk.RoomEvent.TrackUnsubscribed, (t: any) =>
         t.detach().forEach((el: Element) => (el.parentElement?.classList.contains('vc-tile') ? el.parentElement.remove() : el.remove())),
@@ -130,7 +140,8 @@ export function LiveCall({
       r.on(lk.RoomEvent.ParticipantConnected, listPeople);
       r.on(lk.RoomEvent.ParticipantDisconnected, listPeople);
       // a microphone turned off or on, a track come or gone: the panel shows who is muted
-      for (const ev of [lk.RoomEvent.TrackMuted, lk.RoomEvent.TrackUnmuted, lk.RoomEvent.TrackPublished, lk.RoomEvent.TrackUnpublished]) r.on(ev, listPeople);
+      for (const ev of [lk.RoomEvent.TrackMuted, lk.RoomEvent.TrackUnmuted, lk.RoomEvent.TrackPublished, lk.RoomEvent.TrackUnpublished, lk.RoomEvent.ParticipantAttributesChanged])
+        r.on(ev, listPeople);
       // only the server's messages (no participant: the call's own tokens cannot send), on the board's topic
       r.on(lk.RoomEvent.DataReceived, (bytes: Uint8Array, from: unknown, _kind: unknown, topic?: string) => {
         if (from) return;
@@ -162,11 +173,14 @@ export function LiveCall({
         void r.disconnect();
         throw e;
       }
-      void enable(r, 'audioinput', want.current.mic)
-        // a new connection's microphone is a new track: louder again if it was
-        .then(() => (want.current.voice.louder ? applyLouder(r, lk, true) : undefined))
-        .catch(() => undefined);
-      void enable(r, 'videoinput', want.current.cam).catch(() => undefined);
+      // a watcher's token publishes nothing: no device is asked for
+      if (!rm.watcher) {
+        void enable(r, 'audioinput', want.current.mic)
+          // a new connection's microphone is a new track: louder again if it was
+          .then(() => (want.current.voice.louder ? applyLouder(r, lk, true) : undefined))
+          .catch(() => undefined);
+        void enable(r, 'videoinput', want.current.cam).catch(() => undefined);
+      }
       return {
         room: r,
         onGone: (fn) => void (gone = fn),
@@ -372,6 +386,18 @@ export function LiveCall({
   return (
     <div className="vc-live" data-call-live={link} data-call-mount={mount} data-call-attempt={state.state === 'reconnecting' ? state.attempt : undefined}>
       <div className="vc-grid" ref={grid} aria-label={s('video.people', 'People in the call')} />
+      {link === 'joined' && room.watcher && (
+        <p className="vc-note" role="status" data-call-watching={room.shown ? 'shown' : 'hidden'}>
+          {room.shown
+            ? s('video.watch.watching_shown', 'You are watching. No one sees or hears you; the people in the call are told that staff is watching.')
+            : s('video.watch.watching_hidden', 'You are watching. No one sees or hears you.')}
+        </p>
+      )}
+      {link === 'joined' && !room.watcher && watched && (
+        <p className="vc-note" role="status" data-call-watched>
+          {s('video.watched', 'Staff is watching this call.')}
+        </p>
+      )}
       {link === 'joined' && (
         <CallControls
           controls={room.controls}
@@ -403,7 +429,7 @@ export function LiveCall({
         {link === 'taken_over' && s('video.taken_over', 'This call goes on on another device.')}
       </p>
       <div className="vc-actions">
-        {link === 'joined' && (
+        {link === 'joined' && !room.watcher && (
           <>
             <button type="button" aria-pressed={!mic} onClick={toggleMic}>
               {mic ? s('video.mute', 'Mute') : s('video.unmute', 'Unmute')}
@@ -429,7 +455,7 @@ export function LiveCall({
           </button>
         )}
         <button type="button" className="primary" data-call-leave onClick={leave}>
-          {s('video.leave', 'Leave the call')}
+          {room.watcher ? s('video.watch.stop', 'Stop watching') : s('video.leave', 'Leave the call')}
         </button>
       </div>
     </div>

@@ -161,6 +161,16 @@ mutations:
     fails_with: "FROZEN sign"
     needs: [db]
 
+  # Nobody is reminded of it.
+  - id: report-no-reminder-after-cancel
+    rule: rpr-2
+    file: packs/tutoring/automations.yaml
+    search: "record.status == 'draft' && related.occurrence.status != 'cancelled'"
+    replace: "record.status == 'draft'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "NO REMINDER"
+    needs: [db]
+
   # A setting that cannot ask for the state or the kind is refused when the pack loads.
   - id: report-effect-key-checked
     rule: rpr-3
@@ -189,3 +199,21 @@ mutations:
     run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
     fails_with: "NOT OVERDUE once cancelled"
     needs: [db]
+
+  # A condition reads no list and no link that depends on what its principal sees.
+  - id: automation-condition-fixed-parent
+    rule: rpr-5
+    file: crates/manifest/src/validate.rs
+    search: "let kernel = |r: &RelationDecl| r.read == RelationRead::Kernel && !r.many;"
+    replace: "let kernel = |r: &RelationDecl| !r.many;"
+    run: cargo test -p manifest an_automation_condition_reads_a_fixed_parent_only
+    fails_with: "subject_1 is no single read: kernel relation"
+
+  # ... and no internal field of the parent.
+  - id: automation-condition-no-internal-parent-field
+    rule: rpr-5
+    file: crates/manifest/src/validate.rs
+    search: "        if let Some(n) = related_internal(m, b, w) {\n            return Err(format!(\"when reads internal field {n}\"));"
+    replace: "        if let Some(n) = related_internal(m, b, w).filter(|_| false) {\n            return Err(format!(\"when reads internal field {n}\"));"
+    run: cargo test -p manifest an_automation_condition_reads_a_fixed_parent_only
+    fails_with: "no refusal: a parent's internal field"

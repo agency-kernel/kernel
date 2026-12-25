@@ -139,8 +139,8 @@ mutations:
   - id: ui-picker-more-hidden-loading
     rule: ud-2
     file: spikes/s4-ui/web/src/route-form-block.tsx
-    search: "      {res.more && !res.error && !loading && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
-    replace: "      {res.more && !res.error && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
+    search: "      {open && res.more && !res.error && !loading && settled && ("
+    replace: "      {open && res.more && !res.error && settled && ("
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off directory -g "is hidden while the search is typed"
     fails_with: "✘ .*picker: \"More\" is hidden while the search is typed"
@@ -157,8 +157,8 @@ mutations:
   - id: ui-picker-more-settled
     rule: ud-2
     file: spikes/s4-ui/web/src/route-form-block.tsx
-    search: "      {res.more && !res.error && !loading && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
-    replace: "      {res.more && !res.error && !loading && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
+    search: "      {open && res.more && !res.error && !loading && settled && ("
+    replace: "      {open && res.more && !res.error && !loading && ("
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off directory -g "is hidden while the search is typed"
     fails_with: "✘ .*picker: \"More\" is hidden while the search is typed"

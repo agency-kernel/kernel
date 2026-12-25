@@ -1,6 +1,6 @@
 # A programme the agency runs (back office D6): a named scheme people and activities belong to, with the dates it
-# runs. Drafted, then active; suspended and resumed; closed for good. Every member of the agency reads programmes
-# (pickers, filters, labels); managers keep them. A closed programme stays readable: records that name it keep
+# runs. Drafted, then active; suspended and resumed; closed for good. Every member of the agency reads a programme
+# (pickers, filters, labels), or only the roles it lists; managers keep them. A closed programme stays readable: records that name it keep
 # their link.
 format: blueprint/1
 entity: programme
@@ -21,6 +21,9 @@ fields:
   - { name: sort_order, type: int, default: 0, label: field.programme.sort_order, rules: { min: 0, max: 100000 } }
   - { name: starts_on, type: date, nullable: true, label: field.programme.starts_on }
   - { name: ends_on, type: date, nullable: true, label: field.programme.ends_on }
+  # Who sees it (none or empty: every member). A member in none of these roles does not see the programme: no list,
+  # search or filter shows it, and a record that names it shows no name (access policy, ADR 004). Managers always do.
+  - { name: roles, type: json, nullable: true, label: field.programme.roles, rules: { multiple: true, options: [learner, parent, tutor, referent, remote_coordinator, coordinator] } }
   - { name: status, type: text, label: field.common.status }
 indexes:
   - { name: programmes_code, columns: [tenant_id, code], unique: true }
@@ -43,9 +46,9 @@ commands:
 rules:
   - { require: "record.starts_on == null || record.ends_on == null || record.starts_on <= record.ends_on", refused: programme.dates, on_set: [starts_on, ends_on] }
 create:
-  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on]
+  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on, roles]
 update:
-  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on]
+  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on, roles]
 list:
   search: [label, code]
   filter: [status, delivery, track, starts_on, ends_on]
@@ -56,3 +59,4 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
+    roles: { field: roles, kind: list }

@@ -4,12 +4,16 @@
 // button, only with a room the join route gave and the block's hosts allow: a room link opens in its own window
 // (`noopener`: it cannot reach this page), a LiveKit room is joined with the person's own token: the tab's call shell
 // holds it (`shell.ts`, `dock.tsx`), so the call stays up in a small window on other pages, and opening this page again
-// shows it here at full size. After leaving, the report prompt.
+// shows it here at full size. After leaving, the report prompt. Row k-call-guests: a person the join route gives
+// nothing (staff not in the call) and whose page carries the watch route gets "Watch the call" in place of the device
+// test: the route is asked only on that click, since each answer with a room records the watch, and the call is
+// watched in the call shell like any other (no devices, no controls: `live.tsx`). A watch lasts its token: asking
+// again is a new watch, recorded again, so it is never renewed by itself.
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { RecordsApi } from '@s4/runtime';
 import { evalArgs } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { deviceResult, HEARD_LEVEL, levelOf, liveRoom, roomLink, START, step, type DeviceResult, type LiveRoom } from './logic.ts';
+import { deviceResult, HEARD_LEVEL, levelOf, liveRoom, roomLink, START, step, watchAnswer, type DeviceResult, type LiveRoom } from './logic.ts';
 import { callShell } from './shell.ts';
 import type { BoardApi, CallAnswer } from './board-view.tsx';
 import type { HandApi } from './controls.tsx';
@@ -23,7 +27,7 @@ export function VideoCall({ node, ctx }: NodeProps) {
 
 function CallPage({ node, ctx }: NodeProps) {
   const p = node.props;
-  const room = useRoom(p, ctx);
+  const [room, refused] = useRoom(p, ctx);
   const key = callKey(p, ctx);
   // this page's own call still under way (the person went to another page and came back): show it, no test again
   const [s, dispatch] = useReducer(step, START, (st) => (callShell.current()?.key === key ? { ...st, phase: 'in_call' as const } : st));
@@ -41,6 +45,20 @@ function CallPage({ node, ctx }: NodeProps) {
   }, [s.phase, room?.live?.token, key]);
   const link = room && room.link;
   const title: string = p.title ?? ctx.s('video.title', 'Video call');
+  // not in the call (the join route answered not found, not another failure or an answer this page may not use),
+  // and the page may ask to watch it: no device test, no join, the watch part instead. During and after a call, what
+  // that call was decides (review rev8 #155: a participant whose window closed while they were away from the page is
+  // asked the join route again, refused, and must still get the report prompt)
+  const watch = watchApi(p, ctx);
+  const watched = useRef(false);
+  const held = callShell.current();
+  if (held?.key === key) watched.current = held.room.watcher;
+  const watchOnly = !!watch && (s.phase === 'in_call' || s.phase === 'after' ? watched.current : room === null && refused);
+  const startWatch = (live: LiveRoom) => {
+    watched.current = true;
+    callShell.start({ room: live, renew: () => Promise.resolve(null), key, home: window.location.hash, s: ctx.s });
+    dispatch({ kind: 'watch' });
+  };
   const join = () => {
     if (!room) return;
     if (room.link) window.open(room.link, '_blank', 'noopener,noreferrer');
@@ -49,8 +67,9 @@ function CallPage({ node, ctx }: NodeProps) {
   return (
     <section className="block video-call" data-node={node.id} data-phase={s.phase} aria-label={title}>
       <h2>{title}</h2>
-      {(s.phase === 'check' || s.phase === 'ready') && <DeviceCheck key={s.round} ctx={ctx} state={s} dispatch={dispatch} />}
-      {s.phase === 'ready' && (
+      {(s.phase === 'check' || s.phase === 'ready') && !watchOnly && <DeviceCheck key={s.round} ctx={ctx} state={s} dispatch={dispatch} />}
+      {watchOnly && s.phase !== 'in_call' && <WatchPart ctx={ctx} ask={watch} hosts={p.hosts ?? []} after={s.phase === 'after'} onRoom={startWatch} />}
+      {s.phase === 'ready' && !watchOnly && (
         <div className="vc-actions">
           <button type="button" onClick={() => dispatch({ kind: 'retest' })}>
             {ctx.s('video.retest', 'Test again')}
@@ -75,7 +94,7 @@ function CallPage({ node, ctx }: NodeProps) {
           </button>
         </div>
       )}
-      {s.phase === 'after' && (
+      {s.phase === 'after' && !watchOnly && (
         <div className="vc-actions" data-call-report>
           <p role="status">{ctx.s('video.over', 'The call is over.')}</p>
           {p.after_call && (
@@ -140,16 +159,80 @@ function handApi(p: any, ctx: RenderCtx): HandApi | undefined {
   return (up, party) => api.call!(h.call, decls[h.call], args, party ? { up, party_id: party } : { up }) as Promise<CallAnswer>;
 }
 
+/** The session's watch route (the block's `watch` call, row k-call-guests), or undefined: no watch, or a call the
+ * document does not carry (a role that may not make it). */
+function watchApi(p: any, ctx: RenderCtx): (() => Promise<{ ok: boolean; body?: unknown }>) | undefined {
+  const w = p.watch;
+  const api = ctx.api as Partial<RecordsApi>;
+  const decl = w && ctx.doc.calls?.[w.call];
+  if (!decl || typeof api.call !== 'function') return undefined;
+  const args = evalArgs(w.args, ctx.scope);
+  return () => api.call!(w.call, decl, args, {}) as Promise<{ ok: boolean; body?: unknown }>;
+}
+
+/** "Watch the call" for staff not in it: says that watching is recorded, asks the watch route on the click only, and
+ * says when watching opens or that it was refused. */
+function WatchPart({
+  ctx,
+  ask,
+  hosts,
+  after,
+  onRoom,
+}: {
+  ctx: RenderCtx;
+  ask: () => Promise<{ ok: boolean; body?: unknown }>;
+  hosts: readonly string[];
+  after: boolean;
+  onRoom: (live: LiveRoom) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ opensAt: number } | 'refused' | undefined>(undefined);
+  const live = useRef(true);
+  useEffect(() => () => void (live.current = false), []);
+  const go = () => {
+    setBusy(true);
+    ask()
+      .then((r) => watchAnswer(r.ok, r.ok ? r.body : null, hosts))
+      .catch(() => null)
+      .then((a) => {
+        if (!live.current) return;
+        setBusy(false);
+        if (a && 'live' in a) return onRoom(a.live);
+        setSaid(a && 'opensAt' in a ? a : 'refused');
+      });
+  };
+  const time = (at: number) => new Intl.DateTimeFormat(ctx.locale, { hour: '2-digit', minute: '2-digit' }).format(at);
+  return (
+    <div className="vc-actions" data-call-watch>
+      {after && <p role="status">{ctx.s('video.watch.ended', 'You stopped watching.')}</p>}
+      <p>{ctx.s('video.watch.offer', "You can't join this call right now. Staff who may watch it can do so here; each watch is recorded.")}</p>
+      <button type="button" className="primary" disabled={busy} onClick={go}>
+        {ctx.s('video.watch.start', 'Watch the call')}
+      </button>
+      {said && (
+        <p className="vc-note" role="status" data-call-watch-said={said === 'refused' ? 'refused' : 'later'}>
+          {said === 'refused'
+            ? ctx.s('video.watch.refused', 'You may not watch this call right now.')
+            : ctx.s('video.watch.from', 'You may watch from {time}.').replace('{time}', time(said.opensAt))}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The room to join: a link to open or a LiveKit room to join in the page; undefined while the join route has not
- * answered, null when it offered nothing this page may use. */
+ * answered, null when it offered nothing this page may use; and whether the route refused (the person is not in the
+ * call, or not now), as against answering a room this page may not use. */
 type JoinRoom = { link: string; live?: undefined } | { link?: undefined; live: LiveRoom; renew: () => Promise<LiveRoom | null> };
 
-function useRoom(p: any, ctx: RenderCtx): JoinRoom | null | undefined {
+function useRoom(p: any, ctx: RenderCtx): [JoinRoom | null | undefined, boolean] {
   const [room, setRoom] = useState<JoinRoom | null | undefined>(undefined);
+  const [refused, setRefused] = useState(false);
   const args = evalArgs(p.join?.args, ctx.scope);
   const key = JSON.stringify(args);
   useEffect(() => {
     setRoom(undefined);
+    setRefused(false);
     const decl = ctx.doc.calls?.[p.join?.call];
     const api = ctx.api as Partial<RecordsApi>;
     if (!decl || typeof api.call !== 'function') return setRoom(null);
@@ -158,6 +241,8 @@ function useRoom(p: any, ctx: RenderCtx): JoinRoom | null | undefined {
       .call(p.join.call, decl, args, {})
       .then((r) => {
         if (!live) return;
+        // only "not found" says the person is not in the call (or not now); another failure is no refusal
+        setRefused(!r.ok && r.status === 404);
         const body = r.ok ? r.body : null;
         const lk = liveRoom(r.ok, body, p.hosts ?? []);
         const link = lk ? null : roomLink(r.ok, body, p.join.field, p.hosts ?? []);
@@ -175,7 +260,7 @@ function useRoom(p: any, ctx: RenderCtx): JoinRoom | null | undefined {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.join?.call, p.join?.field, (p.hosts ?? []).join(' '), key]);
-  return room;
+  return [room, refused];
 }
 
 type Dispatch = (e: Parameters<typeof step>[1]) => void;

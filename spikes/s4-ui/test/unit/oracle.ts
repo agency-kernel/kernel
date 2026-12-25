@@ -13,7 +13,7 @@ type Table = Record<string, string[]>;
 export type Oracle = { queries: Table; commands: Table; plugins: Table; pages: Table; calls: Table };
 
 /** The entity each declared module route acts on (crates/server/routes.yaml, read by hand): its module decides it. */
-export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'series.create': 'series' };
+export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'occurrences.watch': 'occurrence', 'series.create': 'series' };
 
 export const ORACLE: Record<string, Oracle> = {
   'northwind-care': {
@@ -113,6 +113,7 @@ export const ORACLE: Record<string, Oracle> = {
       'occurrences.board_drawer': ['coordinator', 'tutor'],
       // row k-call-controls: a hand raised or lowered in the call, a `view` on the occurrence under the join rules
       'occurrences.hand': ['coordinator', 'tutor'],
+      'occurrences.watch': ['coordinator', 'tutor'],
     },
     plugins: {},
     pages: { 'page.settings': ['manager', 'coordinator', 'tutor'], 'page.reports': ['manager', 'coordinator', 'tutor'], 'page.report': ['manager', 'coordinator', 'tutor'], 'page.sessions': ['coordinator', 'tutor'], 'page.calendar': ['coordinator', 'tutor'], 'page.learners': ['manager', 'coordinator'], 'page.cohorts': ['manager', 'coordinator'] },

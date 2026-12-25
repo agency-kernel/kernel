@@ -29,3 +29,12 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/route-form.test.ts
     fails_with: "ROUTE TIME: A WIDGET ON TEXT"
+  # A value the page fixes keeps the minutes widget: 1050 goes out as the text "1050", which the route refuses.
+  - id: kgap-route-form-time-fixed
+    rule: kgap-route-form-time-1
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "  const sent = decl.input.filter((i) => isFixed(i.name)).map((i) => ({ ...i, widget: undefined }));"
+    replace: "  const sent = decl.input.filter((i) => isFixed(i.name));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "ROUTE TIME: A FIXED START IS NOT SENT AS ITS MINUTES"

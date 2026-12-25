@@ -10,6 +10,7 @@
 mod doc;
 mod help;
 mod narrow;
+mod public;
 mod terms;
 
 pub use doc::{FORMAT, Labels, OverlayDoc, OverlayLimits, label_in, override_in};
@@ -19,6 +20,7 @@ pub use help::{
 pub use narrow::{
     FORM_BLOCK, MenuOverlay, NodeOverlay, menu, narrow, partial_order, required_fields,
 };
+pub use public::{PAGES as PUBLIC_PAGES, PREFIX as PUBLIC_PREFIX, PublicPage};
 pub use terms::{Surface, TermEntry, Terms, Texts, Words, replace_words};
 
 use std::collections::BTreeSet;

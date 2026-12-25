@@ -136,6 +136,15 @@ mutations:
     run: cargo test -p server --all-features --test help help_stays_in_its_tenant_and_no_system_cause
     fails_with: "cause has no help"
     needs: [db]
+  # Public pages (ADR 030 decision 13): every text a listed public page shows exists in English and in a French of
+  # its own; a page left in English is caught by the kernel's test, never shown half translated.
+  - id: bos-public-texts-in-french
+    rule: ADR-030-13
+    file: packs/core/i18n/public.fr.yaml
+    search: "public.space_closed.title: \"Cet espace est fermé\""
+    replace: "public.space_closed.title: \"This space is closed\""
+    run: cargo test -p kernel --lib every_public_text_is_declared_once_in_each_language
+    fails_with: "public pages: public.space_closed.title has no French text of its own"
   # The web shell's help item opens the help panel (bo-help-content item 3): without it the item only follows its link
   # and nobody reads their own help text, the phone or the page in the app.
   - id: bos-help-panel-opens

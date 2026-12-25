@@ -18,6 +18,8 @@ const node = (d: any, id: string): any => {
   const find = (v: any): any => (Array.isArray(v) ? v.map(find).find(Boolean) : v && typeof v === 'object' ? (v.id === id && v.type === 'block' ? v : Object.values(v).map(find).find(Boolean)) : undefined);
   return find(d.root);
 };
+/** What a session is about (G-PCB-14): asked for every kind. */
+const ABOUT = ['programme_id', 'level_ids', 'subject_ids', 'specialty_ids', 'class_name'];
 const decl = () => loadCalls()['occurrences.create'] as any;
 
 test('G56: the chooser offers one option per kind, each opening the create form with its kind in the address', () => {
@@ -35,10 +37,10 @@ test('G56: the chooser offers one option per kind, each opening the create form 
 
 test('G56: each kind asks only its inputs and sends its kind fixed', () => {
   const shown = (fixed: Record<string, string>) => fixedForm(decl(), undefined, {}, fixed).shown.map((i) => i.name);
-  const common = ['site_id', 'provider_id', 'beneficiary_id', 'classroom_id', 'engagement_id', 'title', 'starts_at', 'ends_at', 'delivery_mode'];
+  const common = ['site_id', 'provider_id', 'beneficiary_id', 'classroom_id', 'engagement_id', 'title', 'starts_at', 'ends_at', 'delivery_mode', ...ABOUT];
   assert.deepEqual(shown({ kind: 'tutorial', meeting_type: '' }), common, 'G56: a one-to-one session asks no meeting or event input');
-  assert.deepEqual(shown({ kind: 'meeting', meeting_type: 'information' }), [...common.slice(0, 8), 'audience', 'max_participants', 'theme_id', 'delivery_mode']);
-  assert.deepEqual(shown({ kind: 'field_event', meeting_type: '' }), [...common.slice(0, 8), 'max_participants', 'theme_id', 'event_type_id', 'activity_id', 'budget_other', 'delivery_mode']);
+  assert.deepEqual(shown({ kind: 'meeting', meeting_type: 'information' }), [...common.slice(0, 8), 'audience', 'max_participants', 'theme_id', 'delivery_mode', ...ABOUT]);
+  assert.deepEqual(shown({ kind: 'field_event', meeting_type: '' }), [...common.slice(0, 8), 'max_participants', 'theme_id', 'event_type_id', 'activity_id', 'budget_other', 'delivery_mode', ...ABOUT]);
   // a fixed value is sent and cannot be changed by the form: a value typed under its name is not what is sent
   const f = fixedForm(decl(), undefined, { kind: 'tutorial', meeting_type: 'welcome', title: 'Open day', audience: 'guardians', budget_other: '40' }, { kind: 'meeting', meeting_type: 'information' });
   assert.equal(f.body.kind, 'meeting', 'G56: the fixed kind is sent, not the form value');

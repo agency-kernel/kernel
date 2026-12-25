@@ -21,6 +21,7 @@ export const CALL_NODE = {
       args: { id: 'params.id' },
     },
     hand: { call: 'occurrences.hand', args: { id: 'params.id' } },
+    watch: { call: 'occurrences.watch', args: { id: 'params.id' } },
     after_call: {
       route: 'page.report',
       args: { id: 'params.report' },

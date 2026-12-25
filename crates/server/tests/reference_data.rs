@@ -28,6 +28,7 @@ struct W {
     s: Shared,
     _db: TestDb,
     tok: BTreeMap<&'static str, String>,
+    site: Uuid,
 }
 
 async fn world() -> Option<W> {
@@ -81,7 +82,12 @@ async fn world() -> Option<W> {
         let t = if who == "other" { other_tenant } else { tenant };
         tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
     }
-    Some(W { s, _db: db, tok })
+    Some(W {
+        s,
+        _db: db,
+        tok,
+        site,
+    })
 }
 
 /// A typed filter as the `filter` query parameter (percent-encoded JSON).
@@ -493,6 +499,174 @@ async fn programmes_follow_their_lifecycle() {
         (StatusCode::CONFLICT, Some("record.duplicate")),
         "{j}"
     );
+}
+
+/// A programme limited to some roles (k-programmes): a member in none of them does not see it anywhere. No list, count,
+/// search, export, detail or history shows it, a record that names it shows no name, and they cannot choose it; a
+/// record they keep that already names it stays theirs to edit. Managers always see it, an emptied list opens it again.
+#[tokio::test]
+async fn a_programme_limited_to_some_roles_is_hidden_from_the_others() {
+    let Some(w) = world().await else { return };
+    let programme = |label: &str, roles: J| json!({ "label": label, "roles": roles });
+    w.create("manager", "programme", programme("Club for all", J::Null))
+        .await;
+    w.create("manager", "programme", programme("Club emptied", json!([])))
+        .await;
+    let club = w
+        .create(
+            "manager",
+            "programme",
+            programme("Club of tutors", json!(["tutor"])),
+        )
+        .await;
+    let person = |programme: &str| json!({ "site_id": w.site, "first_name": "Ana", "last_name": "Reed", "kind": "learner", "programme_id": programme });
+    let pupil = w.create("manager", "individual", person(&club)).await;
+    let window = w
+        .create("manager", "availability", json!({ "site_id": w.site, "programme_id": club, "weekday": "mon", "start_minute": 540, "end_minute": 600, "valid_from": "2026-12-07" }))
+        .await;
+    let text = |who: &'static str, path: String| {
+        let w = &w;
+        async move {
+            let r = Request::builder()
+                .uri(&path)
+                .header("authorization", format!("Bearer {}", w.tok[who]))
+                .body(Body::empty())
+                .unwrap();
+            let r = app(w.s.clone()).oneshot(r).await.unwrap();
+            let st = r.status();
+            let b = r.into_body().collect().await.unwrap().to_bytes();
+            (st, String::from_utf8_lossy(&b).to_string())
+        }
+    };
+    let detail = format!("/v1/records/programme/{club}");
+    for (who, sees) in [
+        ("manager", true),
+        ("tutor", true),
+        ("coord", false),
+        ("parent", false),
+        ("child", false),
+    ] {
+        for path in [
+            "/v1/records/programme",
+            "/v1/records/programme?q=club",
+            "/v1/records/programme?f.status=draft",
+            "/v1/records/programme/export.csv",
+        ] {
+            let (st, t) = text(who, path.into()).await;
+            assert_eq!(st, StatusCode::OK, "{who} {path}: {t}");
+            assert!(
+                t.contains("Club for all") && t.contains("Club emptied"),
+                "{who} {path}: {t}"
+            );
+            assert_eq!(
+                t.contains("Club of tutors"),
+                sees,
+                "a programme limited to tutors, listed for {who} at {path}: {t}"
+            );
+        }
+        let n = if sees { 3 } else { 2 };
+        let (_, j) = w
+            .call("GET", "/v1/records/programme/count", who, None)
+            .await;
+        assert_eq!(j["total"], json!(n), "{who} counts the programmes: {j}");
+        for path in [detail.clone(), format!("/v1/history/programme/{club}")] {
+            let (st, t) = text(who, path.clone()).await;
+            let want = if sees {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(st, want, "{who} opens {path}: {t}");
+        }
+    }
+    // A record the coordinator reads names it: no name, in the list, the detail and the export.
+    for path in [
+        "/v1/records/availability".to_string(),
+        format!("/v1/records/availability/{window}"),
+    ] {
+        let (st, t) = text("manager", path.clone()).await;
+        assert!(
+            st.is_success() && t.contains("Club of tutors"),
+            "{path}: {t}"
+        );
+        let (st, t) = text("coord", path.clone()).await;
+        assert!(st.is_success(), "{path}: {t}");
+        assert!(
+            !t.contains("Club of tutors"),
+            "a window names a programme its reader does not see, at {path}: {t}"
+        );
+    }
+    // They cannot choose it, as if it did not exist; they still keep a pupil who follows it.
+    let mut free = person(&club);
+    free["programme_id"] = J::Null;
+    let free = w.create("manager", "individual", free).await;
+    let (st, j) = w
+        .patch(
+            "coord",
+            "individual",
+            &free,
+            json!({ "programme_id": club }),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::NOT_FOUND, Some("field.ref_not_found")),
+        "a coordinator chooses a programme they do not see: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "coord",
+            "individual",
+            &pupil,
+            json!({ "first_name": "Anna" }),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a pupil of a hidden programme is edited: {j}"
+    );
+    // Only a manager limits one, to roles that exist; the change counts from the next request.
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &detail,
+            "tutor",
+            Some(json!({ "roles": [], "version": 1 })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "a tutor opens their programme to all: {j}"
+    );
+    let (st, j) = w
+        .patch("manager", "programme", &club, json!({ "roles": ["cook"] }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "an unknown role: {j}");
+    for (roles, coord, tutor) in [
+        (
+            json!(["coordinator"]),
+            StatusCode::OK,
+            StatusCode::NOT_FOUND,
+        ),
+        (json!([]), StatusCode::OK, StatusCode::OK),
+    ] {
+        let (st, j) = w
+            .patch("manager", "programme", &club, json!({ "roles": roles }))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{roles}: {j}");
+        assert_eq!(
+            text("coord", detail.clone()).await.0,
+            coord,
+            "coord, {roles}"
+        );
+        assert_eq!(
+            text("tutor", detail.clone()).await.0,
+            tutor,
+            "tutor, {roles}"
+        );
+    }
 }
 
 /// Another agency's manager reads none of these records (an unknown id), lists none of them and cannot change them.

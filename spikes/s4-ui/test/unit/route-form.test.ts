@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { buildBundle, compileScreen, loadCalls, loadTenant, ROUTES, validateBundle } from '@s4/compiler';
-import { bodyOf, callPath, createRecordsApi, shownInputs, summaryOf } from '@s4/runtime';
+import { bodyOf, callPath, createRecordsApi, fixedForm, shownInputs, summaryOf } from '@s4/runtime';
 import { bundleFor, core } from './helpers.ts';
 
 const TENANT = 'oakridge-tutoring';
@@ -118,6 +118,13 @@ test('a time of day is typed as a time and sent as its minutes (G-PCW-36)', () =
   const dir = mkdtempSync(join(tmpdir(), 'calls-'));
   writeFileSync(join(dir, 'calls.yaml'), `${CALL}:\n  method: POST\n  path: /v1/x\n  input: [{ name: at, type: text, widget: minutes }]\n`);
   assert.throws(() => loadCalls(join(dir, 'calls.yaml')), /widget minutes is for an int input only/, 'ROUTE TIME: A WIDGET ON TEXT');
+});
+
+test('a time the page fixes is sent as the minutes it holds, beside a typed one (rev8 #447)', () => {
+  const decl = core.calls['matching.propose'];
+  const { body } = fixedForm(decl, undefined, { end_minute: '18:45' }, { start_minute: '1050' });
+  assert.equal(body.start_minute, 1050, 'ROUTE TIME: A FIXED START IS NOT SENT AS ITS MINUTES');
+  assert.equal(body.end_minute, 1125);
 });
 
 test('a pair the route refused is not counted as extended', () => {
