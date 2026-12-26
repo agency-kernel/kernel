@@ -75,6 +75,12 @@ entity OccurrenceBoard {
 entity OccurrenceWatch {
   tenant: Tenant,
 };
+entity OccurrenceGuestLink {
+  tenant: Tenant,
+};
+entity OccurrenceGuestJoin {
+  tenant: Tenant,
+};
 entity CallRating {
   tenant: Tenant,
 };
@@ -312,6 +318,8 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     NotificationSetting,
     Occurrence,
     OccurrenceBoard,
+    OccurrenceGuestJoin,
+    OccurrenceGuestLink,
     OccurrenceRoom,
     OccurrenceWatch,
     OptionList,

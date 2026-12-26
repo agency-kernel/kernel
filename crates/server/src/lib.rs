@@ -17,6 +17,7 @@ pub mod edge;
 pub mod failed_messages;
 pub mod family_codes;
 pub mod files;
+pub mod guests;
 pub mod health;
 pub mod help_chat;
 pub mod history;
@@ -401,6 +402,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(records::routes())
         .merge(board::routes())
         .merge(watch::routes())
+        .merge(guests::routes())
         .merge(rating::routes())
         .merge(chat::routes())
         .merge(bulk::routes())

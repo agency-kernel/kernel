@@ -949,6 +949,36 @@ CREATE TABLE IF NOT EXISTS occurrence_watches (
 CREATE INDEX IF NOT EXISTS occurrence_watches_occurrence ON occurrence_watches (tenant_id, occurrence_id, watched_at);
 SELECT kernel_protect('occurrence_watches');
 
+CREATE TABLE IF NOT EXISTS occurrence_guest_links (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  occurrence_id uuid NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  secret_hash text NOT NULL,
+  revoked_at timestamptz,
+  revoked_by uuid,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS occurrence_guest_links_occurrence ON occurrence_guest_links (tenant_id, occurrence_id, created_at);
+SELECT kernel_protect('occurrence_guest_links');
+
+CREATE TABLE IF NOT EXISTS occurrence_guest_joins (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  link_id uuid NOT NULL,
+  occurrence_id uuid NOT NULL,
+  joined_at timestamptz NOT NULL,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS occurrence_guest_joins_link ON occurrence_guest_joins (tenant_id, link_id, joined_at);
+SELECT kernel_protect('occurrence_guest_joins');
+
 CREATE TABLE IF NOT EXISTS call_ratings (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -2120,6 +2150,18 @@ BEGIN
     PERFORM kernel_protect(format('%I.occurrence_watches', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS occurrence_watches_occurrence ON %I.occurrence_watches (tenant_id, occurrence_id, watched_at)', s);
+  IF to_regclass(format('%I.occurrence_guest_links', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.occurrence_guest_links (LIKE public.occurrence_guest_links INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.occurrence_guest_links ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.occurrence_guest_links', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS occurrence_guest_links_occurrence ON %I.occurrence_guest_links (tenant_id, occurrence_id, created_at)', s);
+  IF to_regclass(format('%I.occurrence_guest_joins', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.occurrence_guest_joins (LIKE public.occurrence_guest_joins INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.occurrence_guest_joins ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.occurrence_guest_joins', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS occurrence_guest_joins_link ON %I.occurrence_guest_joins (tenant_id, link_id, joined_at)', s);
   IF to_regclass(format('%I.call_ratings', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.call_ratings (LIKE public.call_ratings INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.call_ratings ADD PRIMARY KEY (tenant_id, id)', s);
@@ -2356,7 +2398,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'family_codes', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'family_codes', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'occurrence_guest_links', 'occurrence_guest_joins', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

@@ -63,6 +63,12 @@ routes:
   # watches: the same people, any time (anything else: not found).
   - { method: GET, path: "/v1/occurrences/{id}/watch", action: view, entity: occurrence, kind: detail }
   - { method: GET, path: "/v1/occurrences/{id}/watches", action: view, entity: occurrence, kind: detail }
+  # Row k-call-guests part 2: guest links to a session's call (crates/server/src/guests.rs), while the agency has
+  # `video.guests.enabled` on. An organiser of the session makes one (its secret is given once, in the answer), lists
+  # the session's links (never a secret) and revokes one; anyone else: not found. The guest's own join is `guest` below.
+  - { method: POST, path: "/v1/occurrences/{id}/guest-links", action: view, entity: occurrence, kind: write, probe_body: {} }
+  - { method: GET, path: "/v1/occurrences/{id}/guest-links", action: view, entity: occurrence, kind: detail }
+  - { method: POST, path: "/v1/occurrences/{id}/guest-links/{link}/revoke", action: view, entity: occurrence, kind: write, probe_body: {} }
   # Row k-call-whiteboard: a session's shared whiteboard (crates/server/src/board.rs). Read and drawn on under the join
   # rules inside the window (anything else: not found); who draws, clears and chooses who draws is the module's check.
   - { method: GET, path: "/v1/occurrences/{id}/board", action: view, entity: occurrence, kind: detail }
@@ -679,6 +685,12 @@ health:
 # caller's identity. Only `kind: inbound` entries go here, POST under /v1/inbound/. Walls: `tests/inbound.rs`.
 inbound:
   - { method: POST, path: "/v1/inbound/{tenant}/{source}", kind: inbound }
+# A guest's join to a session's call with a guest link (row k-call-guests part 2, `crates/server/src/guests.rs`): no
+# token and no action, the link's secret (in the body, never the URL) is the right, and it ends with the link. Counted
+# by the edge's guest class (ADR 026: per link, per client address, per tenant) before any database work; every refusal
+# is the same not found. Only `kind: guest` entries go here, POST under /v1/guest-. Walls: `tests/guest_links.rs`.
+guest:
+  - { method: POST, path: "/v1/guest-join", kind: guest }
 # Signed links a browser opens (test API only, `crates/server/src/testapi.rs`): no token and no action, the signature is
 # the right, and it ends with the link. Only `kind: link` entries go here, GET under /test/. Walls: `tests/content.rs`.
 signed_links:
