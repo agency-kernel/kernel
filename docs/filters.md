@@ -39,9 +39,15 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | multi-select (a json list of declared `options`, `multiple: true`) | `contains_any` (`values`: the row's list holds at least one, each a declared option) |
 | list of references (a json field with `ref: <entity>` and `rules: { multiple: true }`, optionally `ref_where: { <text field>: <value> }`) | `contains_any` (`values`: ids; only items the reader can see match) |
 | any nullable field | `is_empty`, `is_not_empty` |
+| related set (`list.related`, G-PCW-18) | `exists` (`where`: a filter on the child rows, naming only the set's `fields`; at least one child row the reader may view, holding the set's fixed `where`, matches it) |
 | read-model count | `eq`, `range` (the list's own count under the reader's view) |
 | read-model lookup (`read_model.lookups`) | as its `field`'s type above, plus `is_empty`, `is_not_empty` (it reads null where the reader sees no target); the display, and a timestamp field (RFC 3339 text), as text: `eq`, `in`, `not_in` (G-PCC-PW1: a unit by its site profile's city, its rooms by `range`) |
 
+- `exists`: `{ "field": "availability", "op": "exists", "where": { "and": [ { "field": "weekday", "op": "eq", "value": "mon" }, { "field": "start_minute", "op": "range", "to": 961 } ] } }`.
+  The inner filter is checked against the child blueprint's list contract with the same limits (its terms count with
+  the outer ones, the `exists` is one level of depth). A field the set does not name is `list.not_filterable`, an
+  `exists` inside another `filter.nested_exists`. Rendered as a correlated `EXISTS` under the reader's own view of
+  the child table: a child row they may not view never makes a row match.
 - `range`: `from` inclusive, `to` exclusive, either may be absent. Dates `YYYY-MM-DD`, timestamps RFC 3339.
 - `relative`: `span` is `today`, `this_week`, `this_month`, `last_3_months` (the three calendar months ending with this
   one), `this_year`, `last_days` or `next_days` (the last two with `n` ≥ 1). A calendar span (all but the last two)
@@ -73,7 +79,7 @@ The kernel compiles the filter to SQL inside the caller's view residual: column 
 value is a bound parameter, and the output goes through the SQL lint (S1).
 
 Refusals (422): `list.not_filterable`, `filter.malformed`, `filter.bad_operator`, `filter.bad_value`,
-`filter.not_an_option`, `filter.not_searchable`, `filter.too_deep`, `filter.too_many_terms`, `filter.too_many_values`,
+`filter.nested_exists`, `filter.not_an_option`, `filter.not_searchable`, `filter.too_deep`, `filter.too_many_terms`, `filter.too_many_values`,
 `filter.value_too_long`.
 
 `GET /v1/meta/<entity>` serves the operators per filterable field (`list.operators: { field: [op] }`) and the

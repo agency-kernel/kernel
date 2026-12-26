@@ -1,0 +1,83 @@
+# Mutation checks of related filters (k-people-list-fields, G-PCW-18 part 2; rules:
+# docs/lessons.d/kgap-related-exists.md).
+format: mutations/1
+mutations:
+  # A child row the reader may not view makes its parent match.
+  - id: kgap-related-exists-view
+    rule: kgap-related-exists-1
+    file: crates/kernel/src/filter.rs
+    search: "                child.access.as_ref().ok_or(KernelError::Forbidden)?;\n                format!(\" AND ({})\", render(v, b)?)"
+    replace: "                child.access.as_ref().ok_or(KernelError::Forbidden)?;\n                let _ = v;\n                String::new()"
+    run: cargo test -p server --all-features --test availability_programme people_are_listed_by_an_availability_slot
+    fails_with: "RELATED EXISTS: a window the reader may not see makes a person match"
+    needs: [db]
+  # The set's fixed condition is dropped: an archived or an "unavailable" window counts.
+  - id: kgap-related-exists-where
+    rule: kgap-related-exists-1
+    file: crates/kernel/src/filter.rs
+    search: "        for (f, vals) in &r.where_in {"
+    replace: "        for (f, vals) in r.where_in.iter().take(0) {"
+    run: cargo test -p server --all-features --test availability_programme people_are_listed_by_an_availability_slot
+    fails_with: "RELATED EXISTS: the people with that slot"
+    needs: [db]
+  # A condition on a field the set does not name is answered.
+  - id: kgap-related-exists-fields
+    rule: kgap-related-exists-1
+    file: crates/kernel/src/filter.rs
+    search: "    names(inner, &r.fields)?;\n"
+    replace: "    let _ = names;\n"
+    run: cargo test -p server --all-features --test availability_programme people_are_listed_by_an_availability_slot
+    fails_with: "RELATED REFUSED: \\{\"field\":\"party_id\""
+    needs: [db]
+  # An `exists` inside another is not refused as such.
+  - id: kgap-related-exists-nested
+    rule: kgap-related-exists-1
+    file: crates/kernel/src/filter.rs
+    search: "            Filter::Term(x) if matches!(x.op, TermOp::Exists(_)) => Err("
+    replace: "            Filter::Term(x) if false && matches!(x.op, TermOp::Exists(_)) => Err("
+    run: cargo test -p server --all-features --test availability_programme people_are_listed_by_an_availability_slot
+    fails_with: "RELATED REFUSED: \\{\"field\":\"availability\""
+    needs: [db]
+  # A set may name an internal field of its child.
+  - id: kgap-related-exists-internal
+    rule: kgap-related-exists-2
+    file: crates/manifest/src/related.rs
+    search: "        if internal(c, f) {\n            return Err(format!(\"field {f}: internal on {}\", r.entity));"
+    replace: "        if false {\n            return Err(format!(\"field {f}: internal on {}\", r.entity));"
+    run: cargo test -p manifest a_related_set_names_plain_visible_fields_only
+    fails_with: "does not mention field city: internal on individual"
+  # A saved view's `exists` term is checked as a plain term again: the view is saved and read without its filter.
+  - id: kgap-related-exists-degrade
+    rule: kgap-related-exists-3
+    file: crates/kernel/src/filter.rs
+    search: "                TermOp::Exists(inner) => exists(t, &x.field, inner, lim, 0, &mut 1).map(|_| ()),\n"
+    replace: "                TermOp::Exists(_) => check_term(t, x, lim).map(|_| ()),\n"
+    run: cargo test -p server --all-features --test availability_programme a_saved_view_keeps_its_exists_filter
+    fails_with: "VIEW EXISTS: a saved view drops its exists filter"
+    needs: [db]
+  # The child's module is not asked: an agency with the module off is answered from its records.
+  - id: kgap-related-exists-module
+    rule: kgap-related-exists-4
+    file: crates/kernel/src/browse.rs
+    search: "            let view = if self.module_on(&s.tx, ctx.tenant, ct).await? {"
+    replace: "            let view = if true {"
+    run: cargo test -p server --all-features --test availability_programme an_exists_term_reads_nothing_of_a_module_that_is_off
+    fails_with: "EXISTS MODULE: an exists term reads the records of a module that is off"
+    needs: [db]
+  # The meta offers every set, whatever the agency's modules.
+  - id: kgap-related-exists-module-meta
+    rule: kgap-related-exists-4
+    file: crates/server/src/records.rs
+    search: ".is_none_or(|r| counted(&r.entity).is_some()))"
+    replace: ".is_none_or(|r| counted(&r.entity).is_some() || true))"
+    run: cargo test -p server --all-features --test availability_programme an_exists_term_reads_nothing_of_a_module_that_is_off
+    fails_with: "EXISTS MODULE META: the meta offers a set of a module that is off"
+    needs: [db]
+  # The subquery's own tenant bound is dropped (RLS would still hold: the bound is the first wall).
+  - id: kgap-related-exists-tenant
+    rule: kgap-related-exists-4
+    file: crates/kernel/src/filter.rs
+    search: "\"EXISTS (SELECT 1 FROM {rel} AS _ex WHERE _ex.{tc} = {t1} AND _ex.{by} = {o}.{on}{narrow}{access} AND {inner})\""
+    replace: "\"EXISTS (SELECT 1 FROM {rel} AS _ex WHERE _ex.{by} = {o}.{on}{narrow}{access} AND {inner} AND {t1} = {t1} AND '{tc}' = '{tc}')\""
+    run: cargo test -p kernel --all-features an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound
+    fails_with: "EXISTS TENANT: the subquery is not bound to the tenant"

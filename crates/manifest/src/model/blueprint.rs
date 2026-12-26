@@ -182,6 +182,27 @@ pub struct ListDecl {
     /// dates or two instants of the record.
     #[serde(default)]
     pub measure: Vec<MeasureField>,
+    /// Child rows a list filters by (G-PCW-18): a term `{ "field": <name>, "op": "exists", "where": <filter> }` keeps
+    /// the rows with at least one such child the reader may view that matches `where`. See [`RelatedDecl`].
+    #[serde(default)]
+    pub related: Vec<RelatedDecl>,
+}
+
+/// Child rows a list may ask about (G-PCW-18: tutors by an availability slot): the rows of `entity` whose `by` holds
+/// this record's `on` (its id by default), only those whose fields hold one of the `where` values, read under the
+/// reader's own view of `entity` (a child row they may not view never makes a row match). A filter's conditions on
+/// them name only `fields`: filterable fields of `entity`, never internal, never a reference (checked at load).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelatedDecl {
+    pub name: String,
+    pub entity: String,
+    pub by: String,
+    #[serde(default)]
+    pub on: Option<String>,
+    #[serde(default, rename = "where")]
+    pub where_in: BTreeMap<String, Vec<String>>,
+    pub fields: Vec<String>,
 }
 
 /// The fields a list narrows by for the reader (G108). Both filterable, at least one set.

@@ -9803,6 +9803,48 @@ fn form_rules_of_a_command_are_checked_at_load() {
     }
 }
 
+/// G-PCW-18: a related set names only what a filter may ask of the reader's child rows: plain filterable fields,
+/// never internal (which rows match would tell what they hold), never a reference; its link and `where` are checked
+/// as a count's.
+#[test]
+fn a_related_set_names_plain_visible_fields_only() {
+    const OU: &str = "packs/tutoring/blueprints/org_unit.yaml";
+    let at = "  sort: [name, ";
+    let set = |fields: &str| {
+        format!(
+            "  related:\n    - {{ name: people, entity: individual, by: site_id, fields: [{fields}] }}\n{at}"
+        )
+    };
+    tutoring_with(OU, at, &set("kind, status")).expect("plain filterable fields load");
+    for (fields, why) in [
+        ("kind, city", "field city: internal on individual"),
+        (
+            "managed_by",
+            "field managed_by: not a filterable plain field of individual",
+        ),
+        (
+            "first_name",
+            "field first_name: not a filterable plain field of individual",
+        ),
+    ] {
+        refused(OU, at, &set(fields), why);
+    }
+    refused(OU, at, &set(""), "list.related people: names no field");
+    let by = format!(
+        "  related:\n    - {{ name: people, entity: individual, by: managed_by, fields: [kind] }}\n{at}"
+    );
+    refused(
+        OU,
+        at,
+        &by,
+        "list.related people: by managed_by: not a ref to org_unit",
+    );
+    let wh = format!(
+        "  related:\n    - {{ name: people, entity: individual, by: site_id, where: {{ kind: [dragon] }}, fields: [kind] }}\n{at}"
+    );
+    refused(OU, at, &wh, "list.related people: where kind:");
+}
+
 /// The roles a session names its people by are options of the participation's `role`: each has its words in both
 /// languages (the load asks a label of every option).
 #[test]

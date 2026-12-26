@@ -363,6 +363,7 @@ reasons:
   - { code: filter.not_an_option, status: 422, params: [field, value] }
   - { code: filter.not_searchable, status: 422, params: [field] }
   - { code: filter.too_deep, status: 422, params: [max] }
+  - { code: filter.nested_exists, status: 422, params: [field] }
   - { code: filter.too_many_terms, status: 422, params: [max] }
   - { code: filter.too_many_values, status: 422, params: [field, max] }
   - { code: filter.value_too_long, status: 422, params: [field, max] }

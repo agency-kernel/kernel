@@ -26,6 +26,7 @@ pub mod popups;
 mod read_model;
 mod recipients;
 pub mod registry_ui;
+mod related;
 mod sources;
 mod sources_fill;
 pub mod targets;

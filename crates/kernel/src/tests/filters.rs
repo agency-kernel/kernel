@@ -73,6 +73,7 @@ fn sql_of(j: J, access: &Residual, target_view: &Residual) -> query::Built {
         targets,
         calendar: Some(calendar("Europe/Paris", Utc::now())),
         internal_view: Residual::Always,
+        related: Default::default(),
     };
     query::select_filtered(
         t,
@@ -398,6 +399,7 @@ fn reference_terms_are_bounded_by_the_target_view() {
         targets: BTreeMap::new(),
         calendar: None,
         internal_view: Residual::Always,
+        related: Default::default(),
     };
     let mut binder = query::Binder::new(TenantId(Uuid::nil()));
     assert!(matches!(c.render(&mut binder), Err(KernelError::Forbidden)));
@@ -477,6 +479,7 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
                 ]),
                 calendar: Some(calendar("America/New_York", Utc::now())),
                 internal_view: Residual::Always,
+                related: Default::default(),
             };
             query::count_grouped(
                 learners,
@@ -501,6 +504,90 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
         }
     }
     assert!(checked >= 6, "linted {checked} statements");
+}
+
+/// G-PCW-18: an `exists` term on a related set, under real residuals of the outer and the child table, passes the
+/// SQL lint, and its subquery is bound to the request's tenant itself (RLS is a second wall, not the only one).
+#[test]
+fn an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound() {
+    let eng = AccessEngine::builtin().unwrap();
+    let cat = Catalog::builtin();
+    let tenant_tables = cat.tenant_table_names();
+    let u = Uuid::new_v4;
+    let (people, windows) = (
+        cat.table("individuals").unwrap(),
+        cat.table("availabilities").unwrap(),
+    );
+    let f = json!({"and": [
+        {"field": "kind", "op": "eq", "value": "tutor"},
+        {"field": "availability", "op": "exists", "where": {"and": [
+            {"field": "weekday", "op": "eq", "value": "mon"},
+            {"field": "start_minute", "op": "range", "to": 600},
+        ]}},
+    ]});
+    let mut checked = 0;
+    for (role, scope) in [
+        ("coordinator", vec![u()]),
+        ("manager", vec![]),
+        ("tutor", vec![]),
+    ] {
+        let p = PrincipalInfo {
+            roles: [role.to_string()].into(),
+            scopes: [(role.to_string(), scope)].into(),
+            children: Default::default(),
+            units: Default::default(),
+            paired: Default::default(),
+            groups: Default::default(),
+            areas: Default::default(),
+            // How far the role reads people is the agency's (k-read-scopes): its own sites.
+            reads: [(role.to_string(), vec!["site".to_string()])].into(),
+        };
+        let r = |t: &Table| {
+            eng.residual(
+                t.access.as_ref().unwrap(),
+                TenantId(u()),
+                ActorId(u()),
+                &p,
+                "view",
+                NOW,
+            )
+            .unwrap()
+        };
+        let (pv, wv) = (r(people), r(windows));
+        if pv == Residual::Never || wv == Residual::Never {
+            continue;
+        }
+        let c = Compiled {
+            plan: check(people, f.clone()).unwrap(),
+            outer: people,
+            counts: vec![],
+            lookups: vec![],
+            targets: BTreeMap::new(),
+            calendar: None,
+            internal_view: Residual::Always,
+            related: BTreeMap::from([("availabilities", wv)]),
+        };
+        let built = query::select_filtered(
+            people,
+            TenantId(Uuid::nil()),
+            &ListQuery::default(),
+            Some(&c),
+            &pv,
+            Limits::declared().list,
+        )
+        .unwrap();
+        assert!(
+            built
+                .sql
+                .contains("FROM availabilities AS _ex WHERE _ex.tenant_id = $1 AND"),
+            "EXISTS TENANT: the subquery is not bound to the tenant: {}",
+            built.sql
+        );
+        let v = lint::lint(&built.sql, &tenant_tables);
+        assert!(v.is_empty(), "{}\n=> {v:?}", built.sql);
+        checked += 1;
+    }
+    assert!(checked >= 2, "linted {checked} statements");
 }
 
 fn utc(s: &str) -> chrono::DateTime<Utc> {

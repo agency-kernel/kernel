@@ -295,6 +295,10 @@ list:
   filter: [kind, site_id, status, created_at, site_region, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids]
   sort: [last_name, first_name, display_name, site_label, level_label, programme_label, site_region, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry]
   default_sort: last_name
+  # People by their weekly availability (G-PCW-18): `{ field: availability, op: exists, where: <conditions> }` keeps
+  # those with an active "available" window, under the reader's own view of windows, on the weekday and minutes asked.
+  related:
+    - { name: availability, entity: availability, by: party_id, on: actor_id, where: { kind: [available], status: [active] }, fields: [weekday, start_minute, end_minute, valid_from, valid_until] }
 access:
   entity_type: Individual
   attrs:

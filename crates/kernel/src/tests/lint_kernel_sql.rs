@@ -546,6 +546,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     targets: Default::default(),
                     calendar: None,
                     internal_view: view.clone(),
+                    related: Default::default(),
                 };
                 sqls.push(
                     query::select_list_with(

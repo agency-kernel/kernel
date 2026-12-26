@@ -31,6 +31,7 @@ struct W {
     id: BTreeMap<&'static str, Uuid>,
     north: Uuid,
     south: Uuid,
+    tenant: TenantId,
 }
 
 async fn world() -> Option<W> {
@@ -97,6 +98,7 @@ async fn world() -> Option<W> {
         id,
         north: site,
         south,
+        tenant,
     })
 }
 
@@ -471,4 +473,207 @@ async fn only_managers_set_a_programmes_windows() {
         window(w.north, json!({ "party_id": party })),
     )
     .await;
+}
+
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// G-PCW-18: people are listed by a weekly window (`list.related` availability, `exists`): a Monday window that
+/// covers 16:00 to 18:00 keeps Ann, not Bob (a Tuesday), nor Cid (an archived window), nor Eve (unavailable then).
+/// Dan's window is at the south site: the manager finds him, the north coordinator, who may not see that window, does
+/// not. A condition on a field the set does not name (whatever it holds), an `exists` inside another, an unknown set
+/// and a set without conditions are refused.
+#[tokio::test]
+async fn people_are_listed_by_an_availability_slot() {
+    let Some(w) = world().await else { return };
+    let mut wins = BTreeMap::new();
+    for (last, site, day, kind) in [
+        ("Ann", w.north, "mon", "available"),
+        ("Bob", w.north, "tue", "available"),
+        ("Cid", w.north, "mon", "available"),
+        ("Dan", w.south, "mon", "available"),
+        ("Eve", w.north, "mon", "unavailable"),
+    ] {
+        let actor = Uuid::new_v4();
+        w._db
+            .bootstrap_member(w.tenant, ActorId(actor), w.north, "tutor", &[])
+            .await;
+        w.create(
+            "manager",
+            "individual",
+            json!({ "site_id": w.north, "first_name": "Sam", "last_name": last, "kind": "tutor", "actor_id": actor }),
+        )
+        .await;
+        let mut b = window(site, json!({ "party_id": actor }));
+        b["weekday"] = json!(day);
+        b["kind"] = json!(kind);
+        b["start_minute"] = json!(960);
+        b["end_minute"] = json!(1140);
+        wins.insert(last, w.create("manager", "availability", b).await);
+    }
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/availability/{}/archive", wins["Cid"]),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let slot = json!({ "and": [
+        { "field": "weekday", "op": "eq", "value": "mon" },
+        { "field": "start_minute", "op": "range", "to": 961 },
+        { "field": "end_minute", "op": "range", "from": 1080 },
+    ] });
+    let ask = |who: &'static str, inner: J| {
+        let w = &w;
+        async move {
+            let f = json!({ "field": "availability", "op": "exists", "where": inner });
+            let q = format!(
+                "/v1/records/individual?sort=last_name&filter={}",
+                enc(&f.to_string())
+            );
+            w.call("GET", &q, who, None).await
+        }
+    };
+    let names = |j: &J| -> Vec<String> {
+        (j["items"].as_array().into_iter().flatten())
+            .map(|r| r["last_name"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+    let (st, j) = ask("manager", slot.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        names(&j),
+        ["Ann", "Dan"],
+        "RELATED EXISTS: the people with that slot"
+    );
+    let (st, j) = ask("coord", slot.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        names(&j),
+        ["Ann"],
+        "RELATED EXISTS: a window the reader may not see makes a person match"
+    );
+    for (inner, code) in [
+        (
+            json!({ "field": "party_id", "op": "eq", "value": Uuid::new_v4() }),
+            "list.not_filterable",
+        ),
+        (
+            json!({ "field": "note", "op": "eq", "value": "x" }),
+            "list.not_filterable",
+        ),
+        (
+            json!({ "field": "status", "op": "eq", "value": "archived" }),
+            "list.not_filterable",
+        ),
+        (
+            json!({ "field": "availability", "op": "exists", "where": { "field": "weekday", "op": "eq", "value": "mon" } }),
+            "filter.nested_exists",
+        ),
+    ] {
+        let (st, j) = ask("manager", inner.clone()).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "RELATED REFUSED: {inner}: {j}"
+        );
+    }
+    for f in [
+        json!({ "field": "slots", "op": "exists", "where": slot }),
+        json!({ "field": "availability", "op": "exists" }),
+    ] {
+        let q = format!("/v1/records/individual?filter={}", enc(&f.to_string()));
+        let (st, j) = w.call("GET", &q, "manager", None).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{f}: {j}");
+    }
+}
+
+/// G-PCW-18: a saved view keeps its `exists` filter whole, on save and on read, and opens filtered.
+#[tokio::test]
+async fn a_saved_view_keeps_its_exists_filter() {
+    let Some(w) = world().await else { return };
+    let f = json!({ "field": "availability", "op": "exists", "where": { "field": "weekday", "op": "eq", "value": "mon" } });
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/views/individual",
+            "manager",
+            Some(json!({ "name": "Mondays", "definition": { "filter": f } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    assert_eq!(
+        j["definition"]["filter"], f,
+        "VIEW EXISTS: a saved view drops its exists filter: {j}"
+    );
+    let (st, j) = w.call("GET", "/v1/views/individual", "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let v = (j["items"].as_array().into_iter().flatten())
+        .find(|v| v["name"] == "Mondays")
+        .unwrap_or_else(|| panic!("{j}"));
+    assert_eq!(v["definition"]["filter"], f, "VIEW EXISTS: read back: {v}");
+    assert_eq!(v["degraded"], json!([]), "{v}");
+}
+
+/// G-PCW-18: with the module of the related set's records off, an `exists` term matches nobody and the meta
+/// offers no set, as a count of that module reads nothing.
+#[tokio::test]
+async fn an_exists_term_reads_nothing_of_a_module_that_is_off() {
+    let Some(w) = world().await else { return };
+    let actor = Uuid::new_v4();
+    w._db
+        .bootstrap_member(w.tenant, ActorId(actor), w.north, "tutor", &[])
+        .await;
+    w.create(
+        "manager",
+        "individual",
+        json!({ "site_id": w.north, "first_name": "Sam", "last_name": "Ann", "kind": "tutor", "actor_id": actor }),
+    )
+    .await;
+    w.create(
+        "manager",
+        "availability",
+        window(w.north, json!({ "party_id": actor })),
+    )
+    .await;
+    let f = json!({ "field": "availability", "op": "exists", "where": { "field": "weekday", "op": "eq", "value": "mon" } });
+    let q = format!("/v1/records/individual?filter={}", enc(&f.to_string()));
+    let (st, on) = w.call("GET", &q, "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{on}");
+    assert!(!on["items"].as_array().unwrap().is_empty(), "{on}");
+    let (_, meta) = w.call("GET", "/v1/meta/individual", "manager", None).await;
+    assert_eq!(
+        meta["list"]["operators"]["availability"],
+        json!(["exists"]),
+        "{meta}"
+    );
+    w._db
+        .exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'modules.enabled', '[]'::jsonb);",
+            w.tenant.0,
+            Uuid::new_v4(),
+        ))
+        .await;
+    let (st, j) = w.call("GET", &q, "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["items"],
+        json!([]),
+        "EXISTS MODULE: an exists term reads the records of a module that is off: {j}"
+    );
+    let (_, meta) = w.call("GET", "/v1/meta/individual", "manager", None).await;
+    assert!(
+        meta["list"]["operators"].get("availability").is_none(),
+        "EXISTS MODULE META: the meta offers a set of a module that is off: {meta}"
+    );
 }
