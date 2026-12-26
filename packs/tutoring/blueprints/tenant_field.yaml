@@ -1,0 +1,66 @@
+# A field the agency adds to an entity the pack opens (ADR 038): a definition is data, never a release. Its values are
+# kept apart from the pack's columns and read as `x.<code>`. Only managers read or write definitions: a definition says
+# that a field exists, which someone who may not read that field is never told. A field is archived, never deleted.
+format: blueprint/1
+entity: tenant_field
+table: tenant_fields
+label: entity.tenant_field
+generic_api: true
+tenant_fields: definitions
+display: "{label}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # The entity it belongs to: exactly the blueprints that say `tenant_fields: open` (checked at load).
+  - { name: entity, type: text, label: field.tenant_field.entity, rules: { options: [individual, learner] } }
+  # The stable key (`x.<code>`), unique in its entity, archived fields included; a condition can name it.
+  - { name: code, type: text, label: field.tenant_field.code, rules: { min_len: 1, max_len: 40, format: name } }
+  - { name: type, type: text, label: field.tenant_field.type, rules: { options: [text, long_text, int, decimal, date, bool, choice, choices] } }
+  - { name: label, type: text, label: field.tenant_field.label, rules: { min_len: 1, max_len: 120 } }
+  # The label in other languages, by language tag; a language it lacks shows `label`.
+  - { name: labels, type: json, nullable: true, schema: labels_by_language, label: field.tenant_field.labels }
+  - { name: required, type: bool, default: false, label: field.tenant_field.required }
+  # For numbers, in whole units.
+  - { name: min_value, type: int, nullable: true, label: field.tenant_field.min_value }
+  - { name: max_value, type: int, nullable: true, label: field.tenant_field.max_value }
+  # For texts, in characters.
+  - { name: max_len, type: int, nullable: true, label: field.tenant_field.max_len, rules: { min: 1, max: 2000 } }
+  # The list a choice takes its values from, fixed at creation.
+  - { name: list_id, type: uuid, nullable: true, label: field.tenant_field.list_id, ref: option_list, source: { live: [active] } }
+  # The roles that read it besides those who read the record's internal fields. None: staff with that right only.
+  - { name: read_by, type: json, nullable: true, label: field.tenant_field.read_by, rules: { multiple: true, options: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }
+  - { name: sort_order, type: int, default: 0, label: field.tenant_field.sort_order, rules: { min: 0, max: 100000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: tenant_fields_code, columns: [tenant_id, entity, code], unique: true }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.tenant_field.active }
+    - { id: archived, label: state.tenant_field.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.tenant_field.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.tenant_field.reactivate, from: [archived], to: active, by: [user] }
+rules:
+  # A choice names its list, and nothing else does.
+  - { require: "(record.type == 'choice' || record.type == 'choices') == (record.list_id != null)", refused: tenant_field.list }
+  - { require: "(record.min_value == null && record.max_value == null) || record.type == 'int' || record.type == 'decimal'", refused: tenant_field.bounds }
+  - { require: "record.min_value == null || record.max_value == null || record.min_value <= record.max_value", refused: tenant_field.bounds }
+  - { require: "record.max_len == null || record.type == 'text' || record.type == 'long_text'", refused: tenant_field.length }
+# What a stored value means never changes: its entity, code, type and list are fixed at creation.
+create:
+  fields: [entity, code, type, label, labels, required, min_value, max_value, max_len, list_id, read_by, sort_order]
+update:
+  fields: [label, labels, required, min_value, max_value, max_len, read_by, sort_order]
+list:
+  search: [label, code]
+  filter: [entity, status, type, code]
+  sort: [sort_order, label, code]
+  default_sort: sort_order
+access:
+  entity_type: TenantField
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

@@ -21,6 +21,7 @@ export type ClosedValues = {
   'ref_items.status': 'active' | 'archived';
   'option_lists.status': 'active' | 'archived';
   'option_values.status': 'active' | 'archived';
+  'tenant_fields.status': 'active' | 'archived';
   'programmes.status': 'draft' | 'active' | 'suspended' | 'closed';
   'vsc_reports.status': 'to_enter' | 'submitted' | 'validated' | 'deleted';
   'assessments.status': 'ongoing' | 'ended';
@@ -123,6 +124,10 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
   'option_values.status': [
     { value: 'active', label: 'state.option_value.active' },
     { value: 'archived', label: 'state.option_value.archived' },
+  ],
+  'tenant_fields.status': [
+    { value: 'active', label: 'state.tenant_field.active' },
+    { value: 'archived', label: 'state.tenant_field.archived' },
   ],
   'programmes.status': [
     { value: 'draft', label: 'state.programme.draft' },

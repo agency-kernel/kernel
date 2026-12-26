@@ -439,8 +439,9 @@ async fn a_create_answers_the_field_mask_before_the_form() {
         answer(&make("Secret").await),
         (
             409,
-            // The person rules of fields this create leaves empty (exit reason, postal code) read nothing.
-            "field.hidden birth_date, field.hidden notes".into()
+            // The form reads the hidden notes; the person rules read only fields this create leaves empty (birth
+            // date, exit reason, postal code), which count for nothing.
+            "field.hidden notes".into()
         ),
         "FORM MASK ON CREATE: the form answered before the field mask"
     );

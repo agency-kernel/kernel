@@ -348,6 +348,8 @@ pub struct Table {
     pub refs: BTreeMap<&'static str, String>,
     /// Reference fields whose target the writer must be able to change (`ref_edit`), not only see.
     pub ref_edit: Vec<&'static str>,
+    /// Reference fields that a create may point at a unit of the writer's own memberships (`ref_member`).
+    pub ref_member: Vec<&'static str>,
     /// References whose target's org unit must cover this record's (`ref_covers`), checked when either side is
     /// written.
     pub ref_covers: Vec<RefCover>,
@@ -814,6 +816,7 @@ fn internal(
         list: manifest::ListDecl::default(),
         refs: BTreeMap::new(),
         ref_edit: vec![],
+        ref_member: vec![],
         ref_covers: vec![],
         ref_lists: BTreeMap::new(),
         ref_where: BTreeMap::new(),
@@ -2041,6 +2044,12 @@ impl Catalog {
                     .fields
                     .iter()
                     .filter(|f| f.ref_edit)
+                    .map(|f| intern(&f.name))
+                    .collect(),
+                ref_member: b
+                    .fields
+                    .iter()
+                    .filter(|f| f.ref_member)
                     .map(|f| intern(&f.name))
                     .collect(),
                 ref_covers: b

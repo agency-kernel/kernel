@@ -31,6 +31,7 @@ mod related;
 mod sources;
 mod sources_fill;
 pub mod targets;
+pub mod tenant_fields;
 pub mod training;
 mod tree;
 pub mod ui;
@@ -39,8 +40,8 @@ mod validate;
 mod variants;
 mod visible;
 pub use validate::{
-    CLOSURES, FORMATS, KERNEL_COLUMNS, KERNEL_TABLES, LOCKED, REF_TYPES, VERSION, base_type,
-    cel_parses, column_type, format_pattern, placeholders,
+    CEL_WORDS, CLOSURES, FORMATS, KERNEL_COLUMNS, KERNEL_TABLES, LOCKED, REF_TYPES, VERSION,
+    base_type, cel_parses, column_type, format_pattern, kept_word, placeholders,
 };
 
 use std::collections::BTreeMap;

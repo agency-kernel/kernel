@@ -438,6 +438,8 @@ routes:
       option_list.reactivate: {}
       option_value.archive: {}
       option_value.reactivate: {}
+      tenant_field.archive: {}
+      tenant_field.reactivate: {}
       programme.activate: {}
       programme.suspend: {}
       programme.resume: {}

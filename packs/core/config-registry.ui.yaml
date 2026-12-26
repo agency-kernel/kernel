@@ -195,6 +195,7 @@ keys:
   content.pages: { group: content, order: 20, risk: medium, help: registry.help.content.pages, level: advanced }
   content.link_seconds: { group: content, order: 30, risk: medium, help: registry.help.content.link_seconds, level: advanced }
   content.simulator_key: { group: content, order: 40, risk: low, help: registry.help.content.simulator_key, level: advanced }
+  push.firebase.service_account: { group: messaging, order: 76, risk: high, help: registry.help.push.firebase.service_account, level: advanced }
   training.enrol: { group: training, order: 10, risk: high, help: registry.help.training.enrol, level: advanced }
   training.groups: { group: training, order: 20, risk: medium, help: registry.help.training.groups, level: advanced }
   training.enrol_settled: { group: training, order: 15, risk: high, help: registry.help.training.enrol_settled, level: advanced }

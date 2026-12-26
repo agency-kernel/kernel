@@ -20,8 +20,8 @@ validation, masking, filtering and export that forgets a wall the first one has.
 
    | Field | Meaning | Changes later |
    |---|---|---|
-   | `entity` | the entity it belongs to: one of those the pack opens (`tenant_fields: true` on the blueprint) | never |
-   | `code` | stable key, unique per entity, retired codes included | never |
+   | `entity` | the entity it belongs to: one of those the pack opens (`tenant_fields: open` on the blueprint; the definitions' own says `definitions`) | never |
+   | `code` | stable key, unique per entity, retired codes included; a letter first, then lowercase letters, digits and single `_`, never a word CEL keeps, so that a condition can name it | never |
    | `type` | `text`, `long_text`, `int`, `decimal`, `date`, `bool`, `choice`, `choices` | never |
    | `label`, `labels` | default label, and one per language | freely |
    | `rules` | `required`, `min`/`max`, `max_len`: the pack's own rule names, closed | checked on later writes only |

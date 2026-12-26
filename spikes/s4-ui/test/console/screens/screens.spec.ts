@@ -120,6 +120,32 @@ test('hide a column, move a field, and reset the screen to pack', async ({ page 
   expect((await draft(page)).nodes).toEqual([]);
 });
 
+test('an entry made for a target survives a general change and the reset to the standard screen (orch #144)', async ({ page }) => {
+  // a change for tutors only, beside the general one (ADR 030 applies_when): the page shows and edits the general one
+  const forTutors = { page: 'page.learners', node: 'list', applies_when: { audience: ['tutor', 'admin'], mode: 'online' }, hide_fields: ['mode'] };
+  await page.addInitScript(
+    ([k, d]) => sessionStorage.setItem(k, d),
+    [`console.screens.draft.${T1}`, JSON.stringify({ ...fixture('screen-overlays').draft, nodes: [forTutors, { page: 'page.learners', node: 'list', hide_fields: ['group_id'] }] })],
+  );
+  await open(page, FIXTURES, SCREENS, 1280);
+  const els = page.getByRole('region', { name: 'Elements' });
+  // the general entry is the one shown: Mode, hidden for tutors only, is still a column here
+  await expect(page.getByTestId('preview').locator('[data-node="list"] th')).toHaveText(['Last name', 'First name', 'Level', 'Mode', 'Status']);
+  await els.locator('[data-el="list.level"]').getByRole('switch').click();
+  await expect(page.getByTestId('preview').locator('[data-node="list"] th')).toHaveText(['Last name', 'First name', 'Mode', 'Status']);
+  expect((await draft(page)).nodes).toEqual([forTutors, { page: 'page.learners', node: 'list', hide_fields: ['group_id', 'level'] }]);
+  await els.getByRole('button', { name: 'Back to the standard screen' }).click();
+  expect((await draft(page)).nodes).toEqual([forTutors]);
+});
+
+test('an entry for a target is one change of its own, beside the general entry of the same element', async ({ page }) => {
+  const live = fixture('screen-overlays').live;
+  const nodes = [{ page: 'page.learners', node: 'list', hide_fields: ['group_id'] }, { page: 'page.learners', node: 'list', applies_when: { role: 'tutor' }, hide_fields: ['mode'] }];
+  await page.addInitScript(([k, d]) => sessionStorage.setItem(k, d), [`console.screens.draft.${T1}`, JSON.stringify({ ...live, nodes })]);
+  await open(page, FIXTURES, SCREENS, 1280);
+  await expect(page.getByTestId('draft-count')).toHaveText('2 changes not live yet · Review');
+});
+
 test('a required field of a form is locked visible; a whole block can be hidden', async ({ page }) => {
   await open(page, FIXTURES, SCREENS, 1280);
   const els = page.getByRole('region', { name: 'Elements' });

@@ -2,9 +2,13 @@
 // and the pure edits of a `screen-overlays/1` draft. The server applies the overlay to what users see; the console
 // only mirrors it on its preview (`narrowPreview`, the same drop-and-permute rule), so an unsaved change shows at once.
 
+/** Who an entry is for (ADR 030, k-screen-targeting): a dimension to a value (`role`, `mode`, `programme`,
+ *  `platform`, `kind`), or `audience` to a list. Absent or empty: everyone, the general entry. */
+export type AppliesWhen = Record<string, string | string[]>;
 export type NodeEntry = {
   page: string;
   node: string;
+  applies_when?: AppliesWhen;
   hidden?: boolean;
   hide_fields?: string[];
   field_order?: string[];
@@ -71,15 +75,26 @@ export type Screen = {
 
 export const emptyDoc = (): Doc => ({ format: 'screen-overlays/1', labels: {} });
 
+/** `applies_when` as one text, the same for the same target whatever the order of its keys and audience ('' for
+ *  everyone): with page and node, what tells one entry from another, as the server's check does. */
+export const targetOf = (e: NodeEntry): string =>
+  JSON.stringify(
+    Object.entries(e.applies_when ?? {})
+      .map(([k, v]) => [k, Array.isArray(v) ? [...v].sort() : v] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  ).replace(/^\[\]$/, '');
+/** An entry for everyone. The Screens pages edit only these; an entry made for a target is kept as it is. */
+export const general = (e: NodeEntry) => targetOf(e) === '';
+const keyOf = (e: NodeEntry) => `${e.page}\u0000${e.node}\u0000${targetOf(e)}`;
+
 /** How many changes the draft holds against live: one per text, one per node entry, one for the menu. */
 export function changeCount(draft: Doc, live: Doc): number {
   let n = 0;
   for (const lang of new Set([...Object.keys(draft.labels), ...Object.keys(live.labels)]))
     for (const k of new Set([...Object.keys(draft.labels[lang] ?? {}), ...Object.keys(live.labels[lang] ?? {})]))
       if (draft.labels[lang]?.[k] !== live.labels[lang]?.[k]) n += 1;
-  const key = (e: NodeEntry) => `${e.page}\u0000${e.node}`;
-  const before = new Map((live.nodes ?? []).map((e) => [key(e), JSON.stringify(e)]));
-  const after = new Map((draft.nodes ?? []).map((e) => [key(e), JSON.stringify(e)]));
+  const before = new Map((live.nodes ?? []).map((e) => [keyOf(e), JSON.stringify(e)]));
+  const after = new Map((draft.nodes ?? []).map((e) => [keyOf(e), JSON.stringify(e)]));
   for (const k of new Set([...before.keys(), ...after.keys()])) if (before.get(k) !== after.get(k)) n += 1;
   if (JSON.stringify(draft.menu ?? {}) !== JSON.stringify(live.menu ?? {})) n += 1;
   for (const id of new Set([...Object.keys(draft.terms ?? {}), ...Object.keys(live.terms ?? {})]))
@@ -96,15 +111,16 @@ export function partialOrder<T>(items: readonly T[], order: readonly string[] | 
   return items.map((x, i) => ({ x, i })).sort((a, b) => at(a.x) - at(b.x) || a.i - b.i).map((e) => e.x);
 }
 
+/** The general entry of (`page`, `node`): what the pages show and edit. */
 export const entryOf = (d: Doc, page: string, node: string): NodeEntry | undefined =>
-  d.nodes?.find((e) => e.page === page && e.node === node);
+  d.nodes?.find((e) => e.page === page && e.node === node && general(e));
 
 /** An entry without anything set is no entry: removing the last change of a node is its reset to the pack. */
 const empty = (e: NodeEntry) => !e.hidden && !e.hide_fields?.length && !e.field_order?.length && !e.child_order?.length;
 
-/** The draft with `change` applied to the entry of (`page`, `node`). */
+/** The draft with `change` applied to the general entry of (`page`, `node`); entries for a target stay. */
 export function setEntry(d: Doc, page: string, node: string, change: (e: NodeEntry) => NodeEntry): Doc {
-  const rest = (d.nodes ?? []).filter((e) => !(e.page === page && e.node === node));
+  const rest = (d.nodes ?? []).filter((e) => !(e.page === page && e.node === node && general(e)));
   const next = change({ ...(entryOf(d, page, node) ?? { page, node }) });
   // each name once: publish refuses a repeat (ui.overlay.unknown_id), which a double press would make (review #102)
   for (const k of ['hide_fields', 'field_order', 'child_order'] as const) if (next[k]) next[k] = [...new Set(next[k])];

@@ -1302,6 +1302,35 @@
       "not_in"
     ]
   },
+  "tenant_field": {
+    "id": [
+      "in"
+    ],
+    "entity": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "code": [
+      "eq",
+      "in",
+      "not_in",
+      "contains"
+    ],
+    "type": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "label": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
   "programme": {
     "id": [
       "in"

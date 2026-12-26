@@ -66,6 +66,11 @@ pub struct Field {
     /// is a change of that group): else `field.ref_not_found` (404), the same answer as a target it cannot see.
     #[serde(default)]
     pub ref_edit: bool,
+    /// A reference to a unit of the org tree that a create may also point at a unit where the writer holds a
+    /// membership, though they may not open that unit's record: they know it from their own membership. The access
+    /// policies still decide the create (a tutor adds a pupil at their own site). A later write asks for the view.
+    #[serde(default)]
+    pub ref_member: bool,
     /// A reference into this record's branch of the org tree: the target's org-unit field must be this record's
     /// org-unit field or one of its ancestors (the org closure), checked whenever either side is written (create,
     /// update, command), else `field.ref_out_of_scope` (422). A series in a period of another branch would put rows
@@ -900,6 +905,8 @@ pub struct Blueprint {
     pub tree: Option<TreeDecl>,
     /// The records are the agency's calendar: what `this_term` and `this_school_year` mean in a filter.
     pub calendar: Option<CalendarDecl>,
+    /// Fields a tenant adds (ADR 038): this entity takes them, or its records are their definitions.
+    pub tenant_fields: Option<crate::tenant_fields::TenantFields>,
 }
 
 /// `tree:` of a blueprint (see [`Blueprint::tree`]).

@@ -84,7 +84,9 @@ literal: the principal carries no list of its roles, so the baseline rule above 
 the ceiling: a create needs the policies' yes for the caller with all their roles, so a published `forbid` keeps
 holding, and for the caller holding only their listed ones, so an unlisted role lends no reach. A change of the kind is
 judged as a create of the new one. A tenant's own policy that lets another role create people now also needs that role
-listed. The page of what each role may do counts the lists in. Tenant-made roles (k-roles-tenant) can be listed the
+listed. The page of what each role may do counts the lists in. A tutor, once listed among who adds pupils, adds one
+without an account at a site where they tutor, and does not read them (25 Dec 2026, k-tutor-adds-pupil); the
+department, the programme and who follows the pupil, which open a person beyond the site, stay with the staff. Tenant-made roles (k-roles-tenant) can be listed the
 same way, without a second mechanism.
 
 **Proposed 24 Dec 2026 (k-policy-overlay; not yet accepted, no code until it is):** a tenant's policies are an
@@ -207,7 +209,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     sets an internal field or one of its checks reads one (a guard, a lock, a record rule, a command's subject
     field or `set`, a relation keyed by it, a dependent's rule reading it through a relation where the write
     changes what that rule reads; a record rule with `on_set` only on a write that names one of its fields, as it
-    runs only then, every rule on a create), right after the record is found visible and before any check reads the stored
+    runs only then; on a create, what a rule reads counts only where the create gives the field a value, by name, a
+    default, a stamp or a parent's copy, as any other is empty on the new row and the caller knows it), right after the record is found visible and before any check reads the stored
     value: the same answer whatever the field holds. Checks that read a related record's internal field
     (`related.<rel>.<field>`) are refused the same way where the caller may see that record but not
     `view_internal` it: through a relation read with the caller's rights, a record they cannot see is not found

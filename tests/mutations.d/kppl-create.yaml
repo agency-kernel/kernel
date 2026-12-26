@@ -103,3 +103,104 @@ mutations:
     run: cargo test -p server --all-features --test create_roles a_forbid_on_one_kind_holds_for_that_kind
     fails_with: "A FORBID WITH A CONDITION"
     needs: [db]
+
+  # A tutor adds a pupil (k-tutor-adds-pupil): off until listed, their own sites, a new pupil only.
+  - id: kppl-create-tutor-off
+    rule: ADR-004
+    file: packs/tutoring/config.yaml
+    search: "people.create_pupil_roles: [manager, parent]"
+    replace: "people.create_pupil_roles: [manager, parent, tutor]"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "A TUTOR ADDS A PUPIL, OFF"
+    needs: [db]
+
+  - id: kppl-create-tutor-site
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == \"learner\" && Role::\"tutor\".units.contains(resource.site)"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == \"learner\""
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "ANOTHER SITE"
+    needs: [db]
+
+  - id: kppl-create-tutor-kind
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == \"learner\" && Role::\"tutor\".units.contains(resource.site)"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor) && Role::\"tutor\".units.contains(resource.site)"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "ANOTHER KIND"
+    needs: [db]
+
+  - id: kppl-create-tutor-account
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == \"learner\" && Role::\"tutor\".units.contains(resource.site)"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource.kind == \"learner\" && Role::\"tutor\".units.contains(resource.site)"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "SOMEONE'S ACCOUNT"
+    needs: [db]
+
+  - id: kppl-create-tutor-open
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == \"learner\" && Role::\"tutor\".units.contains(resource.site) && resource.status != \"suspended\" && resource.status != \"archived\""
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == \"learner\" && Role::\"tutor\".units.contains(resource.site)"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "A CLOSED RECORD"
+    needs: [db]
+
+  - id: kppl-create-tutor-reads-none
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "action == Action::\"create\", resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor)"
+    replace: "action in [Action::\"create\", Action::\"view\"], resource is Individual)\nwhen { resource.tenant == principal.tenant && !(resource has actor)"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "A TUTOR READS WHO THEY ADDED"
+    needs: [db]
+
+  # The site is named only by who belongs there, and only on a create.
+  - id: kppl-create-own-unit
+    rule: ADR-004
+    file: crates/kernel/src/refs.rs
+    search: "t.ref_member.contains(f) && member(id)"
+    replace: "t.ref_member.contains(f)"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "UNSEEN SITE"
+    needs: [db]
+
+  - id: kppl-create-own-unit-create-only
+    rule: ADR-004
+    file: crates/kernel/src/refs.rs
+    search: "held.is_none() && t.ref_member"
+    replace: "t.ref_member"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "MOVED TO THEIR SITE"
+    needs: [db]
+
+  - id: kppl-create-tutor-no-department
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has department) && !(resource has programme) && !(resource has manager) };\n// ---- end: a tutor adds"
+    replace: "!(resource has programme) && !(resource has manager) };\n// ---- end: a tutor adds"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "READ BEYOND THE SITE BY department"
+    needs: [db]
+
+  - id: kppl-create-tutor-no-programme
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: " && !(resource has programme) && !(resource has manager) };\n// ---- end: a tutor adds"
+    replace: " && !(resource has manager) };\n// ---- end: a tutor adds"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "READ BEYOND THE SITE BY programme_id"
+    needs: [db]
+
+  - id: kppl-create-tutor-no-manager
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: " && !(resource has programme) && !(resource has manager) };\n// ---- end: a tutor adds"
+    replace: " && !(resource has programme) };\n// ---- end: a tutor adds"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "READ BEYOND THE SITE BY managed_by"
+    needs: [db]

@@ -27,12 +27,45 @@ macro_rules! hidden {
     };
 }
 
+/// The words CEL keeps for itself or reserves: none may follow a dot in an expression.
+pub const CEL_WORDS: [&str; 21] = [
+    "as",
+    "break",
+    "const",
+    "continue",
+    "else",
+    "false",
+    "for",
+    "function",
+    "if",
+    "import",
+    "in",
+    "let",
+    "loop",
+    "namespace",
+    "null",
+    "package",
+    "return",
+    "true",
+    "var",
+    "void",
+    "while",
+];
+
+/// `s` has the shape of the format `name` and is still refused: a word a condition could not name.
+pub fn kept_word(name: &str, s: &str) -> bool {
+    name == "name" && CEL_WORDS.contains(&s)
+}
+
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 9] = [
+pub const FORMATS: [(&str, &str); 10] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
+    // A stable key a condition reads as a member (`record.x.<name>`): a letter first, then lowercase letters and digits
+    // joined by single `_`. The kernel also refuses the words CEL keeps ([`CEL_WORDS`]).
+    ("name", r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$"),
     ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
     // An IANA time zone name, such as `America/New_York` or `UTC` (k-reader-time-zone). The pattern is its shape; the
     // kernel also refuses a name of that shape that is no zone it knows.
@@ -1079,6 +1112,19 @@ fn blueprint(
         if fd.ref_edit && fd.single_ref().is_none() {
             return Err(err(f, format!("{}: ref_edit needs a ref", fd.name)));
         }
+        if fd.ref_member
+            && (fd.ref_edit
+                || !fd.ref_where.is_empty()
+                || !fd.single_ref().is_some_and(|t| is_unit(m, t)))
+        {
+            return Err(err(
+                f,
+                format!(
+                    "{}: ref_member needs a ref to a unit of the org tree, without ref_edit or ref_where",
+                    fd.name
+                ),
+            ));
+        }
         if let Some(c) = &fd.ref_covers {
             ref_covers(m, b, fd, c).map_err(|e| err(f, format!("{}: ref_covers {e}", fd.name)))?;
         }
@@ -1101,6 +1147,7 @@ fn blueprint(
         }
     }
     crate::sources::check(m, b).map_err(|e| err(f, e))?;
+    crate::tenant_fields::check(m, b).map_err(|e| err(f, format!("fields a tenant adds: {e}")))?;
     crate::tree::check(m, b)?;
     // A command's subject (who may perform it) never changes after create, by a plain update or by a command.
     let subject = |x: &str| {
@@ -3430,6 +3477,16 @@ fn command_writes<'a>(b: &'a Blueprint, c: &'a CommandDecl) -> BTreeSet<&'a str>
     let state = b.lifecycle.iter().map(|l| l.field.as_str());
     let given = c.set.keys().chain(c.fields.iter()).map(String::as_str);
     given.chain(state).collect()
+}
+
+/// Is `entity` the org tree's own: its record is a unit (an access attribute on its `id` with a closure)?
+fn is_unit(m: &Manifest, entity: &str) -> bool {
+    let b = m.blueprints.iter().find(|b| b.entity == entity);
+    b.and_then(|b| b.access.as_ref()).is_some_and(|a| {
+        a.attrs
+            .values()
+            .any(|x| x.field == "id" && x.closure.is_some())
+    })
 }
 
 /// ... and the fields a form rule may clear with them.

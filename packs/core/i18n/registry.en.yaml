@@ -281,6 +281,7 @@ registry.help.sms.text_max: "A longer message is not sent. Providers charge one 
 registry.help.sms.simulator_key: "The key of the simulated provider. It sends nothing: for demonstrations and tests."
 registry.help.ai.anthropic_key: "The API key of the organisation's own Anthropic account, which pays for every question. Tested on a simulator: not yet used with a real account."
 registry.help.ai.groq_key: "The API key of the organisation's own Groq account, which pays for every question. Tested on a simulator: not yet used with a real account."
+registry.help.push.firebase.service_account: "The service account key (JSON) of the organisation's own Firebase project, used only to get a short access token for its push notifications. Tested on a stand-in: not yet used with a real project."
 registry.help.training.enrol: "Sends the first name, last name and email address of the people to train to the training platform. Off, no one is sent; removals still go out."
 registry.help.training.groups: "The platform's own id of the group for each way of teaching, as mode=group. People with no group are not enrolled."
 registry.help.training.enrol_settled: "Off, only people the team has not validated yet are enrolled. On, everyone who teaches today is enrolled too, and the platform writes to each of them."

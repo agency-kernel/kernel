@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SKey, ST } from './i18n';
 import { SupportDetails } from './support';
-import { entryOf, move, partialOrder, setEntry, setLabel, type Doc, type Element, type PreviewNode, type Screen } from './model';
+import { entryOf, general, move, partialOrder, setEntry, setLabel, type Doc, type Element, type PreviewNode, type Screen } from './model';
 
 /**
  * The Screens page's element list (owner's design 21 Dec): one row per element of the selected screen, in the
@@ -75,7 +75,8 @@ export function Elements({ s, name, draft, lang, role, sel, setSel, save, t }: {
   const texts: Texts = new Map(s.texts.map((x) => [x.key, x]));
   const locked = role ? denied(s.preview) : new Set<string>();
   const reset = () => {
-    let d: Doc = { ...draft, nodes: (draft.nodes ?? []).filter((e) => e.page !== s.page) };
+    // back to the standard screen for everyone: an entry made for a target is not shown here, so it stays
+    let d: Doc = { ...draft, nodes: (draft.nodes ?? []).filter((e) => e.page !== s.page || !general(e)) };
     for (const k of texts.keys()) for (const l of Object.keys(d.labels)) d = setLabel(d, l, k, undefined);
     save(d);
   };

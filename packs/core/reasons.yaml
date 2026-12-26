@@ -194,6 +194,7 @@ reasons:
   - { code: push.not_enabled, status: 409 }
   - { code: push.device_taken, status: 409 }
   - { code: push.device_gone, status: 409 }
+  - { code: push.not_connected, status: 409 }
   - { code: occurrence.unknown_status, status: 422, params: [status] }
   - { code: occurrence.ends_before_start, status: 422 }
   - { code: occurrence.already_ended, status: 409, params: [command] }
@@ -477,6 +478,9 @@ reasons:
   - { code: event_summary.occurrence_mismatch, status: 422 }
   # Reference data (back office lane KD2: ref_item, programme).
   - { code: ref_item.age_range, status: 422 }
+  - { code: tenant_field.bounds, status: 422 }
+  - { code: tenant_field.length, status: 422 }
+  - { code: tenant_field.list, status: 422 }
   - { code: ref_item.parent_kind, status: 422 }
   - { code: ref_item.parent_depth, status: 422 }
   - { code: ref_item.link_kind, status: 422 }

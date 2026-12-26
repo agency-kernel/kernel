@@ -5,6 +5,7 @@ entity: learner
 table: learners
 label: entity.learner
 generic_api: true
+tenant_fields: open
 # How a learner is shown where another record references it.
 display: "{last_name} {first_name}"
 fields:
