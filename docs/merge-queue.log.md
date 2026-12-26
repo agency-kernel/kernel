@@ -946,3 +946,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 15:17 | `approved/ksrc/tenant-field-rules/8b581398a8ef` | 1 | landed | main is now 9d49d6767b74; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51959900487 |
 | 2026-12-26 15:44 | `approved/boui/bo-roles-check/e73367867f28` | 1 | stale | boui/bo-roles-check moved to 793fcba38092 after the approval of e73367867f28: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51959900487 |
 | 2026-12-26 15:44 | `approved/bok/config-groups-2/246364fa5c01` | 1 | conflict | bok/config-groups-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51959900487 |
+| 2026-12-26 16:12 | `approved/kmod/write-check/f6f06f61d5fa` | 1 | landed | in a batch of 7; main is now 31ba010b0d27; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51967566723 |
