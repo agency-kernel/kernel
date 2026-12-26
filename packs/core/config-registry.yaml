@@ -2733,6 +2733,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.department_roles
+  # The table a site's department is read from by its postal code (kernel `coded`); none: it is typed by hand.
+  - key: site.department_table
+    owner: kernel
+    type: text
+    default: none
+    allowed: [none, fr_departments]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.site.department_table
   # The documents a tutor may give for their background check, and how old each may be when they enter it.
   - key: background_check.documents
     owner: kernel

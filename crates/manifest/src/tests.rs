@@ -11288,6 +11288,15 @@ fn each_refusal_of_a_follow_stands_alone() {
             "billing_city is already written, or handed on",
             &|b| b.cascades = vec![y("{ relation: guardian, fields: [billing_city] }")],
         ),
+        (
+            "read from another",
+            "billing_city is already written",
+            &|b| {
+                b.coded = vec![y(
+                    "{ field: billing_city, from: city, setting: a.b, tables: {}, refused: a.b }",
+                )]
+            },
+        ),
         ("unique where", "billing_city may have to be unique", &|b| {
             b.indexes.push(y(
                 "{ name: x, columns: [tenant_id], unique: true, where: { billing_city: a } }",
@@ -11519,4 +11528,138 @@ fn a_message_shows_a_visible_field_of_a_fixed_parent_only() {
         e.contains("payload starts_at reads internal field"),
         "an internal field of the parent is told: {e}"
     );
+}
+
+/// `coded` (k-school-core): a nullable free text field read from another by a declared table, which a tenant's setting
+/// names.
+#[test]
+fn a_coded_field_names_its_tables_and_its_setting() {
+    const SITE: &str = "packs/tutoring/blueprints/site_profile.yaml";
+    const REG: &str = "packs/core/config-registry.yaml";
+    for (file, from, to, needle) in [
+        (
+            SITE,
+            "from: postal_code\n",
+            "from: capacity\n",
+            "capacity is not a free text field",
+        ),
+        (
+            SITE,
+            "from: postal_code\n",
+            "from: department\n",
+            "department is nullable and read from others",
+        ),
+        (
+            SITE,
+            "when: { country: [FR, FRA, France] }",
+            "when: { country: [] }",
+            "when: a field with no value",
+        ),
+        (
+            SITE,
+            "digits: 5\n",
+            "digits: 2\n",
+            "table fr_departments: first digits of a number of 2",
+        ),
+        (
+            SITE,
+            "refused: site_profile.department_mismatch",
+            "refused: site_profile.agreement",
+            "is not a declared 422 reason",
+        ),
+        (
+            REG,
+            "allowed: [none, fr_departments]",
+            "allowed: [none, fr_departments, uk]",
+            "must allow none and only the tables",
+        ),
+    ] {
+        let e = tutoring_with(file, from, to).expect_err(needle);
+        assert!(e.to_string().contains(needle), "{to}: {e}");
+    }
+    // Each check alone.
+    use crate::model::{Blueprint, CodedDecl, Scope};
+    type Bad = fn(&mut CodedDecl, &mut Blueprint, &mut crate::Manifest);
+    fn field<'a>(b: &'a mut Blueprint, f: &str) -> &'a mut crate::model::Field {
+        b.fields.iter_mut().find(|x| x.name == f).unwrap()
+    }
+    fn table(c: &mut CodedDecl) -> &mut crate::model::CodeTable {
+        c.tables.get_mut("fr_departments").unwrap()
+    }
+    fn key<'a>(m: &'a mut crate::Manifest, c: &CodedDecl) -> &'a mut crate::model::KeyDecl {
+        m.registry.iter_mut().find(|k| k.key == c.setting).unwrap()
+    }
+    let cases: [(&str, &str, Bad); 16] = [
+        ("options", "department is not a free text", |_, b, _| {
+            field(b, "department").rules.options = vec!["75".into()]
+        }),
+        ("hidden", "department is not a free text", |_, b, _| {
+            b.access.as_mut().unwrap().internal = vec!["department".into()]
+        }),
+        ("hidden source", "postal_code is not a free", |_, b, _| {
+            b.access.as_mut().unwrap().internal = vec!["postal_code".into()]
+        }),
+        ("required", "department is nullable", |_, b, _| {
+            field(b, "department").nullable = false
+        }),
+        ("on itself", "department is nullable", |c, _, _| {
+            c.when.insert("department".into(), vec!["75".into()]);
+        }),
+        ("on a number", "capacity is not a free", |c, _, _| {
+            c.when.insert("capacity".into(), vec!["75".into()]);
+        }),
+        ("a command", "a command writes department", |_, b, _| {
+            b.commands.get_mut("suspend").unwrap().fields = vec!["department".into()]
+        }),
+        ("its source", "a command writes postal_code", |_, b, _| {
+            let set = &mut b.commands.get_mut("suspend").unwrap().set;
+            set.insert("postal_code".into(), "null".into());
+        }),
+        ("a lock", "department can be locked", |_, b, _| {
+            b.locks = vec![
+                serde_yaml_ng::from_str("{ fields: [department], when: 'true', refused: a.b }")
+                    .unwrap(),
+            ]
+        }),
+        ("one digit", "table fr_departments", |c, _, _| {
+            table(c).digits = 1;
+            table(c).prefixes = [("1".into(), "1".into())].into();
+        }),
+        ("no prefix", "table fr_departments", |c, _, _| {
+            table(c).prefixes.clear()
+        }),
+        ("no code", "table fr_departments", |c, _, _| {
+            table(c).prefixes.insert("01".into(), String::new());
+        }),
+        ("a long code", "table fr_departments", |c, _, _| {
+            table(c).prefixes.insert("01".into(), "x".repeat(101));
+        }),
+        ("a site's key", "is not a text key", |c, _, m| {
+            key(m, c).scopes.push(Scope::OrgUnit)
+        }),
+        ("a number key", "is not a text key", |c, _, m| {
+            key(m, c).ty = crate::model::KeyType::Int
+        }),
+        ("no none", "must allow none", |c, _, m| {
+            key(m, c).allowed.retain(|a| a != "none")
+        }),
+    ];
+    for (what, needle, spoil) in cases {
+        let mut m = crate::tutoring().clone();
+        let mut b = m.blueprint("site_profile").unwrap().clone();
+        let mut c = b.coded[0].clone();
+        assert_eq!(c.check(&m, &b), Ok(()));
+        spoil(&mut c, &mut b, &mut m);
+        let e = c.check(&m, &b).err().unwrap_or_default();
+        assert!(e.contains(needle), "NOT REFUSED: {what}: {e}");
+    }
+    // The longest prefix wins, and a number that lost its first zero is read as whole.
+    let table: crate::model::CodeTable =
+        serde_yaml_ng::from_str("{ digits: 5, prefixes: { '0': a, '01': b, '013': c } }").unwrap();
+    for (number, code) in [("1300", "c"), ("01 200", "b"), ("02000", "a")] {
+        assert_eq!(table.code(number), Some(code), "THE CODE OF {number}");
+    }
+    for number in ["99000", "130", "013000", "1300a", ""] {
+        assert_eq!(table.code(number), None, "THE CODE OF {number}");
+    }
 }

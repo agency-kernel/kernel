@@ -40,6 +40,8 @@ values:
   people.read_scopes: ["coordinator:site", "remote_coordinator:agency"]
   # A coordinator reads every pair of their sites; an agency that takes this away leaves them those they are referent of.
   access.read_scopes: ["coordinator:site_pairs"]
+  # A French site's department is the one its postal code is in.
+  site.department_table: fr_departments
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]
   # An outside CRM gets names only, until the agency picks more (ADR 041).
   crm.fields: [first_name, last_name]

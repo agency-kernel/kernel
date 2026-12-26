@@ -141,6 +141,7 @@ config.person.postal_code_digits: "Nombre de chiffres du code postal d'une perso
 config.person.unique_contacts: "Coordonnées propres à une seule personne"
 config.person.import_columns: "Colonnes d'un fichier de personnes"
 config.person.import_duplicates: "Ce qui fait un doublon à l'import"
+config.site.department_table: "D'où vient le département d'un site"
 config.person.department_roles: "Rôles dont les personnes doivent avoir un département"
 config.people.read_scopes: "Quelles personnes chaque rôle peut lire"
 config.access.read_scopes: "Quels binômes les coordinateurs lisent"
@@ -872,6 +873,7 @@ reason.media_item.url: "Cette adresse pointe vers la machine de la personne qui 
 # ---- sites (back-office, lane KD5) ----
 reason.org_unit.parent_required: "Une nouvelle unité se place sous une unité parente"
 reason.site_profile.website: "Utilisez une adresse https pour le site web"
+reason.site_profile.department_mismatch: "{field} ne correspond pas au code postal : {expected}"
 reason.site_profile.agreement_dates: "La convention ne peut pas finir avant d'être signée"
 reason.availability.owner_missing: "Une plage appartient à une personne ou à un programme : indiquez-en un"
 reason.availability.hours_invalid: "La plage doit se terminer après son début, le même jour"

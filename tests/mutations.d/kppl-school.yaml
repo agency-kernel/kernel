@@ -1,0 +1,106 @@
+# Lane K-PPL, k-school-core: what a school's record holds and who may change it.
+format: mutations/1
+mutations:
+  - id: kppl-coded-refuses
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "held.is_some_and(|h| !h.eq_ignore_ascii_case(code)) =>"
+    replace: "held.is_some_and(|h| h.is_empty() && !h.eq_ignore_ascii_case(code)) =>"
+    run: cargo test -p server --all-features --test sites a_sites_department_is_read_from_its_postal_code
+    fails_with: "ANOTHER CODE KEPT"
+    needs: [db]
+
+  - id: kppl-coded-goes-with-it
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "cur.and_then(|cur| read(c, table, cur)) == held =>"
+    replace: "cur.is_none() =>"
+    run: cargo test -p server --all-features --test sites a_sites_department_is_read_from_its_postal_code
+    fails_with: "THE DEPARTMENT OF 20700"
+    needs: [db]
+
+  - id: kppl-coded-typed-stays
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "                    && cur.and_then(|cur| read(c, table, cur)) == held =>"
+    replace: "                    && cur.is_some() =>"
+    run: cargo test -p server --all-features --test sites a_sites_department_is_read_from_its_postal_code
+    fails_with: "A TYPED CODE LOST"
+    needs: [db]
+
+  - id: kppl-coded-country
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "held.is_empty() || values.iter().any(|v| v.to_lowercase() == held)"
+    replace: "held.is_empty() || !values.is_empty()"
+    run: cargo test -p server --all-features --test sites a_sites_department_is_read_from_its_postal_code
+    fails_with: "ANOTHER COUNTRY'S NUMBER"
+    needs: [db]
+
+  - id: kppl-coded-off
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "table.as_str().filter(|v| *v != CodedDecl::NONE)"
+    replace: "table.as_str().map(|v| if v == CodedDecl::NONE { \"fr_departments\" } else { v })"
+    run: cargo test -p server --all-features --test sites a_sites_department_is_read_from_its_postal_code
+    fails_with: "NO TABLE"
+    needs: [db]
+
+  - id: kppl-coded-form
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "v.is_some_and(|v| cur.map_or(*v != Value::Null, |c| c.get(f) != Some(v)))"
+    replace: "v.is_some_and(|v| *v != Value::Null)"
+    run: cargo test -p server --all-features --test sites a_sites_department_is_read_from_its_postal_code
+    fails_with: "A FORM SENT BACK"
+    needs: [db]
+
+  - id: kppl-coded-longest
+    rule: ADR-035
+    file: crates/manifest/src/model/coded.rs
+    search: "            .rev()\n"
+    replace: "            "
+    run: cargo test -p manifest --all-features --lib a_coded_field_names_its_tables_and_its_setting
+    fails_with: "THE CODE OF 1300"
+
+  - id: kppl-coded-tables
+    rule: ADR-035
+    file: crates/manifest/src/validate.rs
+    search: "        c.check(m, b)\n            .map_err(|e| err(f, format!(\"coded {}: {e}\", c.field)))?;"
+    replace: "        let _ = c;"
+    run: cargo test -p manifest --all-features --lib a_coded_field_names_its_tables_and_its_setting
+    fails_with: "capacity is not a free text field"
+
+  - id: kppl-coded-event
+    rule: ADR-035
+    file: crates/kernel/src/records.rs
+    search: "                .chain(crate::coded::recoded(t, &cur, &rec))\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib a_code_read_by_the_kernel_starts_what_watches_it
+    fails_with: "A NEW CODE: 75011"
+    needs: [db]
+
+  - id: kppl-coded-old-row
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "set(f) || (empty && out.contains_key(f))"
+    replace: "set(f)"
+    run: cargo test -p server --all-features --test sites an_older_site_takes_its_department_when_its_address_is_sent
+    fails_with: "AN OLD SITE'S ADDRESS SENT BACK"
+    needs: [db]
+
+  - id: kppl-coded-hidden
+    rule: ADR-035
+    file: crates/manifest/src/model/coded.rs
+    search: "|| !f.rules.options.is_empty() || hidden {"
+    replace: "|| !f.rules.options.is_empty() && !hidden {"
+    run: cargo test -p manifest --all-features --lib a_coded_field_names_its_tables_and_its_setting
+    fails_with: "NOT REFUSED: hidden"
+
+  - id: kppl-coded-command
+    rule: ADR-035
+    file: crates/manifest/src/model/coded.rs
+    search: "c.fields.contains(name) || c.set.contains_key(name)"
+    replace: "c.fields.contains(name) && c.set.contains_key(name)"
+    run: cargo test -p manifest --all-features --lib a_coded_field_names_its_tables_and_its_setting
+    fails_with: "NOT REFUSED: a command"

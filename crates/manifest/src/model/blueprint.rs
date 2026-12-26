@@ -895,6 +895,9 @@ pub struct Blueprint {
     /// Text fields stored short, as the tenant's settings say (`ShortenDecl`), on every create and update.
     #[serde(default)]
     pub shorten: Vec<ShortenDecl>,
+    /// Codes read from another field (a district from a postal code): see [`CodedDecl`].
+    #[serde(default)]
+    pub coded: Vec<CodedDecl>,
     /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
     #[serde(default)]
     pub unique_contacts: Option<UniqueContactsDecl>,

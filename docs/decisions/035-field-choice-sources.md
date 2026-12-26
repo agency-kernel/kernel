@@ -167,6 +167,16 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
     source hidden by a condition and cleared by it is checked as empty. A condition decides whether a field is shown,
     required or locked; the source alone decides which values it takes. The server clears a value only where a form
     rule says so: an outdated choice is refused, never cleared.
+11. **A field another field says is read, not typed** (amendment, 26 Dec 2026, k-school-core). A blueprint's `coded` names
+    the field, the text field it is read from, small tables of first digits and codes, and the tenant's setting that picks
+    one of them or `none`. The kernel reads the code on every create and update that writes one of these fields. A write
+    that sends another code is refused with the declared reason, whatever its letter case; one that sends back the stored
+    code beside a new number, as a form does, takes the new one. The write's event names a field it filled, so an
+    automation on it runs; no command may write these fields, and no lock may hold the code. Where no code is read (another country, an unknown number, no table) the field is
+    typed by hand, and a stored code that only the old number gave is emptied. A site's department is the first use.
+    Turning the setting on changes no stored record: one without a code takes it the next time a write names its number,
+    even unchanged. A place served from a neighbouring district's post office reads that district: an agency with such
+    sites sets the table to `none` and types the code.
 
 ## Alternatives considered
 

@@ -1577,6 +1577,13 @@
       "is_not_empty",
       "contains"
     ],
+    "department": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "region": [
       "eq",
       "in",
