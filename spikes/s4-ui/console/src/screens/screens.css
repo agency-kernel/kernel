@@ -107,8 +107,12 @@
 .chip-pick { min-height: 44px; padding: 0 16px; border: 2px solid #d5dae2; border-radius: 99px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; }
 .chip-pick[aria-pressed='true'] { border-color: var(--accent); background: #eef1fd; }
 
-/* Public pages (board G1): the pages, and the words of the one chosen beside them. */
+/* Public pages (board G1): the pages, the words of the one chosen, and an example on the phone beside them. */
 .public-pages .public-list { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .public-pages .question { flex-direction: column; justify-content: center; }
 .public-pages .form-question { flex: 2 1 300px; }
 .form-question .lab textarea { padding: 8px 10px; border: 1px solid #d5dae2; border-radius: 7px; font: inherit; font-size: 14px; }
+.public-example { flex: 0 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.public-example .phone { min-height: 420px; box-sizing: border-box; border: 10px solid var(--ink); border-radius: 36px; background: #fff; padding: 72px 22px 24px; display: flex; flex-direction: column; gap: 14px; }
+.public-example .phone-title { font-size: 22px; line-height: 1.25; }
+.public-example .phone-button { min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 700; }

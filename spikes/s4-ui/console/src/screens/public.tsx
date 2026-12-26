@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { agencyHash } from '../routes';
 import { loadOverlays, OVERLAYS, type Got } from './api';
 import { useDraftSave } from './draft';
@@ -9,13 +9,13 @@ import './screens.css';
 
 type Key = Parameters<ST>[0];
 const KNOWN = ['join', 'accepted', 'link_expired', 'password_reset', 'maintenance', 'space_closed'];
-/** A page's console name (`public.page.<page>`); a page this console does not know goes by its id. */
-const said = (t: ST, page: string) => (KNOWN.includes(page) ? t(`public.page.${page}` as Key) : page);
+/** A page's console words (`public.<what>.<page>`); a page this console does not know goes by its id. */
+const said = (t: ST, what: 'page' | 'when' | 'rule', page: string) => (KNOWN.includes(page) ? t(`public.${what}.${page}` as Key) : what === 'page' ? page : '');
 
 /**
  * The Public pages tab of Look & words (owner's board G1, 25 Dec; ADR 030 decision 13): the words of the pages people
- * see before they sign in, per language. Only the words change: links, how long a link works and its checks stay the
- * kernel's. Every change is saved to the draft; Changes & publish makes it live.
+ * see before they sign in, per language, beside an example on the phone. Only the words change: links, how long a
+ * link works and its checks stay the kernel's. Every change is saved to the draft; Changes & publish makes it live.
  */
 export function PublicPagesPage({ token, tenant, locale }: { token: string; tenant: string; locale: string }) {
   const t = useMemo(() => screenStrings(locale), [locale]);
@@ -61,8 +61,8 @@ function Pages({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o: O
         <nav className="card public-list" aria-label={t('public.pages')}>
           {pages.map((p) => (
             <button key={p.page} type="button" className="question" aria-pressed={p.page === cur.page} onClick={() => setId(p.page)} data-page={p.page}>
-              <b>{said(t, p.page)}</b>
-              {changed(p) && <span className="muted small">{t('public.changed')}</span>}
+              <b>{said(t, 'page', p.page)}</b>
+              <span className="muted small">{changed(p) ? t('public.changed') : said(t, 'when', p.page)}</span>
             </button>
           ))}
         </nav>
@@ -81,18 +81,30 @@ function Words({ p, o, lang, setLang, t, save }: { p: PublicDecl; o: Overlays; l
   const text = (key: string) => typed[at(key)] ?? own(key) ?? '';
   const type = (key: string, v: string) => setTyped((x) => ({ ...x, [at(key)]: v }));
   const forget = (k: string, sent: string) => setTyped((x) => (x[k] === sent ? { ...x, [k]: undefined } : x));
+  const sending = useRef(0);
+  const shown = (x: PublicDecl['parts'][number]) => text(x.key) || x.pack[lang] || '';
   const commit = (key: string) => {
     const [l, k] = [lang, at(key)];
     const sent = typed[k];
     if (sent === undefined) return;
     const v = sent.trim() || undefined;
-    if (v === own(key)) return forget(k, sent);
-    void save((d) => setLabel(d, l, key, v)).then((ok) => ok && forget(k, sent));
+    if (v === own(key) && sending.current === 0) return forget(k, sent);
+    sending.current += 1;
+    void save((d) => setLabel(d, l, key, v)).then((ok) => ((sending.current -= 1), ok && forget(k, sent)));
   };
+  const reset = () => {
+    const l = lang;
+    setTyped((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith(`${l} `))));
+    sending.current += 1; // a reset waits like any save: words typed back meanwhile are saved after it (review #122)
+    void save((d) => p.parts.reduce((acc, x) => setLabel(acc, l, x.key, undefined), d)).then(() => (sending.current -= 1));
+  };
+  const part = (name: string) => p.parts.find((x) => x.part === name);
+  const edited = p.parts.some((x) => own(x.key) !== undefined);
   return (
-    <section className="card form-question" aria-labelledby="public-title">
+    <>
+      <section className="card form-question" aria-labelledby="public-title">
         <div className="el-head">
-          <h2 id="public-title">{said(t, p.page)}</h2>
+          <h2 id="public-title">{said(t, 'page', p.page)}</h2>
           <div className="pills" role="group" aria-label={t('screens.language')}>
             {o.languages.map((l) => (
               <button key={l} type="button" aria-pressed={l === lang} onClick={() => setLang(l)}>
@@ -111,7 +123,22 @@ function Words({ p, o, lang, setLang, t, save }: { p: PublicDecl; o: Overlays; l
             )}
           </label>
         ))}
+        <p className="muted small">{said(t, 'rule', p.page)}</p>
+        <div className="moves">
+          <button type="button" className="btn quiet" disabled={!edited} onClick={reset}>
+            {t('public.reset')}
+          </button>
+        </div>
         <SupportDetails names={p.parts.map((x) => x.key)} />
-    </section>
+      </section>
+      <aside className="public-example" aria-label={t('public.example')}>
+        <span className="muted small">{t('public.example')}</span>
+        <div className="phone" data-testid="example">
+          <b className="phone-title">{part('title') && shown(part('title')!)}</b>
+          <span>{part('text') && shown(part('text')!)}</span>
+          {part('button') && shown(part('button')!) && <span className="phone-button">{shown(part('button')!)}</span>}
+        </div>
+      </aside>
+    </>
   );
 }

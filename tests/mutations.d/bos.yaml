@@ -321,7 +321,7 @@ mutations:
   - id: bos-public-words-saved
     rule: ADR-030-13
     file: spikes/s4-ui/console/src/screens/public.tsx
-    search: "    void save((d) => setLabel(d, l, key, v)).then((ok) => ok && forget(k, sent));"
+    search: "    void save((d) => setLabel(d, l, key, v)).then((ok) => ((sending.current -= 1), ok && forget(k, sent)));"
     replace: "    void v;"
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "set per language"'
@@ -561,6 +561,51 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "moving to another"'
     fails_with: "screens: an agency's late answer stays with it"
+  # Public pages: a late save of the agency left behind shows nothing under the next (review #109).
+  - id: bos-public-keyed-by-agency
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<PublicPagesPage key={agency} token={token}"
+    replace: "<PublicPagesPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "moving to another"'
+    fails_with: "public pages: an agency's late answer stays with it"
+  # Public pages: a reset waits like any save, so words typed back to the old ones meanwhile are saved (review #122).
+  - id: bos-public-reset-waits
+    rule: ADR-030-13
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "    sending.current += 1; // a reset waits like any save"
+    replace: "    // a reset waits like any save"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "while back to the standard words"'
+    fails_with: "public pages: words typed during a reset are saved"
+  # Public pages: back to the standard words clears that page only, other pages kept.
+  - id: bos-public-reset-this-page
+    rule: ADR-030-13
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "    void save((d) => p.parts.reduce((acc, x) => setLabel(acc, l, x.key, undefined), d))"
+    replace: "    void save((d) => (o.public ?? []).flatMap((q) => q.parts).reduce((acc, x) => setLabel(acc, l, x.key, undefined), d))"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "that language only"'
+    fails_with: "public pages: other pages are kept"
+  # Public pages: back to the standard words clears that language only, other languages kept.
+  - id: bos-public-reset-this-language
+    rule: ADR-030-13
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "    void save((d) => p.parts.reduce((acc, x) => setLabel(acc, l, x.key, undefined), d))"
+    replace: "    void save((d) => o.languages.reduce((a, m) => p.parts.reduce((acc, x) => setLabel(acc, m, x.key, undefined), a), d))"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "that language only"'
+    fails_with: "public pages: other languages are kept"
+  # Public pages: words changed back while their save waits are saved too.
+  - id: bos-public-undo-kept
+    rule: ADR-030-13
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "    if (v === own(key) && sending.current === 0) return forget(k, sent);"
+    replace: "    if (v === own(key)) return forget(k, sent);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "changed back"'
+    fails_with: "public pages: an undo during a save is saved"
   # Screen tabs' saving: a stale save reads the document again, so a colleague's words are kept.
   - id: bos-draft-reread-kept
     rule: ADR-030-2
