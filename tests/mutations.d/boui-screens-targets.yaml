@@ -1,0 +1,40 @@
+# Mutation checks of lane BO-UI: the Screens pages edit the general entry and keep the entries made for a target
+# (ADR 030 applies_when, orch #214; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A general change replaces only the general entry of its element: an entry for tutors stays.
+  - id: boui-screens-set-keeps-target
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/model.ts
+    search: "  const rest = (d.nodes ?? []).filter((e) => !(e.page === page && e.node === node && general(e)));"
+    replace: "  const rest = (d.nodes ?? []).filter((e) => !(e.page === page && e.node === node));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens.spec.ts -g "target survives"'
+    fails_with: "screens: a general change keeps the entry for a target"
+  # The page shows and edits the general entry, never one made for a target.
+  - id: boui-screens-shows-general
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/model.ts
+    search: "  d.nodes?.find((e) => e.page === page && e.node === node && general(e));"
+    replace: "  d.nodes?.find((e) => e.page === page && e.node === node);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens.spec.ts -g "target survives"'
+    fails_with: "screens: the preview shows the general entry"
+  # Back to the standard screen removes the general entries of the page only.
+  - id: boui-screens-reset-keeps-target
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/elements.tsx
+    search: "(draft.nodes ?? []).filter((e) => e.page !== s.page || !general(e))"
+    replace: "(draft.nodes ?? []).filter((e) => e.page !== s.page)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens.spec.ts -g "target survives"'
+    fails_with: "screens: the reset keeps the entry for a target"
+  # An entry for a target is counted as a change of its own, beside the general entry of the same element.
+  - id: boui-screens-count-by-target
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/model.ts
+    search: 'const keyOf = (e: NodeEntry) => `${e.page}\u0000${e.node}\u0000${targetOf(e)}`;'
+    replace: 'const keyOf = (e: NodeEntry) => `${e.page}\u0000${e.node}`;'
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens.spec.ts -g "change of its own"'
+    fails_with: "screens: an entry for a target is a change of its own"
