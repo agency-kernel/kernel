@@ -1,10 +1,11 @@
-//! Re-planning after a change of the tenant's zone (lesson C50). A relative-time job with a `days` offset was
+//! Re-planning after a change of the tenant's zone (lesson C50), or of a setting that gives an offset (`before`,
+//! `after`). A relative-time job with a `days` offset was
 //! planned in the old zone; when `tenant.time_zone` changes, every pending one is recomputed in the new zone, in
 //! the transaction of the change: a job whose instant moves is skipped (`automation.stale`) and its replacement
 //! planned, pinned to the same version. Schedules need nothing here: their firings are keyed by local date and
 //! time, so a firing already done today is not planned again in the new zone.
 use kernel_api::{Dir, ListQuery, Op, Reason, RequestCtx, Value};
-use manifest::{AutomationDecl, Trigger};
+use manifest::{AutomationDecl, Offset, Trigger};
 use uuid::Uuid;
 
 use super::{
@@ -35,6 +36,26 @@ pub(crate) const LIVE: &str = "SELECT id FROM jobs WHERE tenant_id = $1 AND job_
      AND state <> $3 AND state <> $4";
 
 impl Kernel {
+    /// `offset` in minutes when a setting of the agency gives it, else as it is.
+    pub(crate) async fn offset_in(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: kernel_api::TenantId,
+        offset: &Offset,
+    ) -> Result<Offset, KernelError> {
+        let Some(key) = offset.key() else {
+            return Ok(offset.clone());
+        };
+        let v = self.setting_in_str(tx, tenant, key).await?;
+        let n = v
+            .as_i64()
+            .ok_or_else(|| KernelError::Config(format!("{key} is not an int")))?;
+        Ok(Offset {
+            minutes: Some(if offset.before.is_some() { -n } else { n }),
+            ..Default::default()
+        })
+    }
+
     /// Plans the relative-time job of `record` at `at` (pinned to `spec`), in the caller's transaction: inserted,
     /// or an earlier skipped job with the same key made pending again. `true` when a live job (pending, running
     /// or done) of that key exists afterwards; only then may the job it replaces be skipped.
@@ -87,7 +108,8 @@ impl Kernel {
         ctx: &RequestCtx,
         key: &str,
     ) -> Result<(), KernelError> {
-        if key == TIME_ZONE.0 {
+        let offsets = self.config.as_ref().map(|c| &c.automations.offset_keys);
+        if key == TIME_ZONE.0 || offsets.is_some_and(|o| o.contains(key)) {
             self.replan_relative(s, ctx).await?;
         }
         // A module switched on runs the timer jobs it missed now, not after their deferral (gap 4).
@@ -152,6 +174,7 @@ impl Kernel {
                 let Trigger::RelativeTime { field, offset, .. } = &spec.trigger else {
                     continue;
                 };
+                let offset = self.offset_in(&s.tx, ctx.tenant, offset).await?;
                 let t = self.exposed(table)?;
                 let found =
                     s.tx.query(&query::select_by_id(
@@ -166,7 +189,7 @@ impl Kernel {
                 };
                 let record = db::decode(t, row)?;
                 let Some(at) =
-                    time_of(&record, field).and_then(|b| time::relative_instant(b, offset, tz))
+                    time_of(&record, field).and_then(|b| time::relative_instant(b, &offset, tz))
                 else {
                     continue;
                 };

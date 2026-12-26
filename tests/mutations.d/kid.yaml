@@ -793,3 +793,68 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::child_role::a_later_platform_order_is_checked_on_every_read
     fails_with: "a child role ranked above its guardian by a later platform order is read"
     needs: [db]
+
+  # f-family-code: a 6-digit code links a guardian to a person staff hand it for.
+  - id: kid-family-issue-edit
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "        let edit = self.residual(s, ctx, t, \"edit\")?;"
+    replace: "        let edit = crate::access::Residual::Always;"
+    run: cargo test -p server --all-features --test family_codes a_family_code_comes_only_from_who_may_edit_the_person
+    fails_with: "who may not edit the learner gets no family code"
+    needs: [db]
+
+  - id: kid-family-entity
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "            .ok_or_else(|| refusal(\"identity.family_code_entity\"))?;"
+    replace: "            .unwrap_or(\"actor_id\");"
+    run: cargo test -p server --all-features --test family_codes a_family_code_comes_only_from_who_may_edit_the_person
+    fails_with: "no family code for a table guardians do not read"
+    needs: [db]
+
+  - id: kid-family-no-person
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "        let Some(Value::Uuid(person)) = rec.get(by).cloned() else {\n            return Err(refusal(\"identity.family_code_no_person\"));\n        };"
+    replace: "        let person = match rec.get(by) {\n            Some(Value::Uuid(p)) => *p,\n            _ => Uuid::nil(),\n        };"
+    run: cargo test -p server --all-features --test family_codes a_family_code_comes_only_from_who_may_edit_the_person
+    fails_with: "no family code for a record that names no person"
+    needs: [db]
+
+  - id: kid-family-new-closes-open
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "        s.tx.query(&key(CLOSE_OPEN, vec![tenant.clone(), Param::Uuid(person)]))"
+    replace: "        s.tx.query(&key(\"SELECT $1::uuid, $2::uuid\", vec![tenant.clone(), Param::Uuid(person)]))"
+    run: cargo test -p server --all-features --test family_codes a_family_code_comes_only_from_who_may_edit_the_person
+    # With the index family_codes_open, the second code is refused before the test reads the first one.
+    fails_with: "the coordinator gets a code: .*record.duplicate"
+    needs: [db]
+
+  - id: kid-family-person-lock
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "        s.tx.query(&key(PERSON_LOCK, vec![tenant.clone(), Param::Uuid(person)]))"
+    replace: "        s.tx.query(&key(\"SELECT $1::uuid, $2::uuid\", vec![tenant.clone(), Param::Uuid(person)]))"
+    run: cargo test -p server --all-features --test family_codes one_person_keeps_one_open_family_code
+    fails_with: "both issues at once answer a code"
+    needs: [db]
+
+  - id: kid-family-one-open-index
+    rule: kid-1
+    file: crates/kernel/migrations/0112_family_codes.sql
+    search: "CREATE UNIQUE INDEX IF NOT EXISTS family_codes_open ON family_codes (tenant_id, actor_id) WHERE used_at IS NULL;"
+    replace: "CREATE INDEX IF NOT EXISTS family_codes_open ON family_codes (tenant_id, actor_id) WHERE used_at IS NULL;"
+    run: cargo test -p server --all-features --test family_codes one_person_keeps_one_open_family_code
+    fails_with: "one open code per person is the database's rule too"
+    needs: [db]
+
+  - id: kid-family-kept-hashed
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "    digest(&[\"family_code\", code.trim()])"
+    replace: "    code.trim().to_string()"
+    run: cargo test -p server --all-features --test family_codes a_coordinator_gets_a_code_kept_nowhere_in_plain
+    fails_with: "the plain code is not in family_codes"
+    needs: [db]

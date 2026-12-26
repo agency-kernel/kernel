@@ -1,13 +1,14 @@
 // The call's chat (row k-call-chat-files, part 1), shown beside the call by the dock (`live.tsx`), so a page change
-// keeps it with the call. It reads the chat when the call is joined, and again every few seconds (`chat.ts`: the call
-// does not tell it of a new message) and after each send. A "not found" means no chat for this person (the agency
+// keeps it with the call. It reads the chat when the call is joined, each time the call tells of a new message (the
+// server's notice on the `chat` topic, row k-call-chat-trace part 2), now and then in case a notice was missed
+// (`chat.ts`), and after each send. A "not found" means no chat for this person (the agency
 // turned it off, or they are not in the call): nothing is shown. Only the server's answer is ever shown as the chat:
 // a message written here is posted, and its answer (or a refusal) is shown. A person who may not write (staff who
 // watch) reads it and gets no box to write in.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHoldPopups } from '@s4/runtime/host';
 import type { CallAnswer, Person } from './board-view.tsx';
-import { authorOf, CHAT_POLL_MS, chatOf, messageOf, refusalOf, withSent, type Chat } from './chat.ts';
+import { authorOf, CHAT_SAFETY_READ_MS, chatOf, messageOf, refusalOf, withSent, type Chat } from './chat.ts';
 
 /** The chat's routes for this call's session (the block's `chat` calls, with their arguments). */
 export type ChatApi = {
@@ -20,12 +21,15 @@ export function CallChat({
   s,
   people,
   me,
+  onNotice,
 }: {
   api: ChatApi;
   s: (key: string, fallback?: string) => string;
   people: Person[];
   /** This person's id in the call (the author id of their own messages), once joined. */
   me: string | null;
+  /** Follows the call's notices of a new message; returns the unfollow. */
+  onNotice?: (fn: () => void) => () => void;
 }) {
   const [chat, setChat] = useState<Chat | null>(null);
   const [text, setText] = useState('');
@@ -53,9 +57,13 @@ export function CallChat({
   }, [api]);
   useEffect(() => {
     read();
-    const timer = setInterval(read, CHAT_POLL_MS);
-    return () => clearInterval(timer);
-  }, [read]);
+    const timer = setInterval(read, CHAT_SAFETY_READ_MS);
+    const unfollow = onNotice?.(read);
+    return () => {
+      clearInterval(timer);
+      unfollow?.();
+    };
+  }, [read, onNotice]);
   // the newest message in view when one comes
   const count = chat?.messages.length ?? 0;
   useEffect(() => {

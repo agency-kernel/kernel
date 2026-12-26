@@ -1,0 +1,31 @@
+# Mutation checks of K-RESP's k-picker-clear-other (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-picker-clear-other.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # "Other" (no id) shows no clear button: only a set id counts again.
+  - id: kresp-oc-clearable
+    rule: kresp-k-picker-clear-other-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "  !m?.required && (!empty(value) || (!!otherOf(m) && !!shown));"
+    replace: "  !m?.required && !empty(value);"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear-other -g "web 375"'
+    fails_with: 'PICKER CLEAR OTHER web: "OTHER" HAS A CLEAR BUTTON'
+  # Clearing leaves "Other"'s words: the picker still reads "Other" from them, and the form sends them.
+  - id: kresp-oc-words
+    rule: kresp-k-picker-clear-other-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "  const words = v === null && label === '' ? otherOf(meta?.fields.find((f) => f.name === n)) : undefined;"
+    replace: "  const words = undefined as string | undefined;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear-other -g "native 375"'
+    fails_with: "PICKER CLEAR OTHER native: THE CLEARED PICKER IS EMPTY"
+  # The native picker keeps its own test of a set id.
+  - id: kresp-oc-native
+    rule: kresp-k-picker-clear-other-1
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "      {clearable(m, value, shown) && !hint?.waiting ? ("
+    replace: "      {!m?.required && value != null && value !== '' && !hint?.waiting ? ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear-other -g "native 375"'
+    fails_with: 'PICKER CLEAR OTHER native: "OTHER" HAS A CLEAR BUTTON'

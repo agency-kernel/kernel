@@ -3,7 +3,7 @@ import { agencyHash } from '../routes';
 import { loadOverlays, loadScreen, OVERLAYS, type Got } from './api';
 import { useDraftSave } from './draft';
 import { screenStrings, type ST } from './i18n';
-import { changeCount, entryOf, move, partialOrder, setEntry, setLabel, type Doc, type Element, type ElementField, type Overlays, type Screen } from './model';
+import { changeCount, entryOf, move, partialOrder, setEntry, setHidden, setLabel, type Doc, type Element, type ElementField, type Overlays, type Screen } from './model';
 import { screenName, SupportDetails } from './support';
 import './screens.css';
 
@@ -129,7 +129,7 @@ function Form({ form, s, o, locale, t, save }: { form: Element; s: Screen; o: Ov
           t={t}
           rename={(lang, text) => save((d) => setLabel(d, lang, cur.key!, text))}
           shift={(by) => edit((x) => ({ ...x, field_order: move(names, x.field_order, cur.name, by) }))}
-          ask={(yes) => edit((x) => ({ ...x, hide_fields: yes ? x.hide_fields?.filter((n) => n !== cur.name) : [...(x.hide_fields ?? []), cur.name] }))}
+          ask={(yes) => edit((x) => ({ ...x, hide_fields: setHidden(names, x.hide_fields, cur.name, yes) }))}
         />
       )}
     </div>

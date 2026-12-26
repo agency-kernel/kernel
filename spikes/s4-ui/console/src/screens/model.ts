@@ -140,6 +140,17 @@ export function setLabel(d: Doc, lang: string, key: string, text: string | undef
 }
 
 /** Moves `id` one place up (-1) or down (+1) in the order of `all`, giving the full order as the entry's list. */
+/**
+ * A form's or bar's hidden names with `name` shown again or hidden, planned on the newest document answered. The last
+ * one shown is never hidden, as a form or bar with none left shows them all (blockProps); two hidden at once while
+ * the first is saved are caught here, where the buttons cannot know yet (reviews #105, #107).
+ */
+export function setHidden(names: readonly string[], hidden: string[] | undefined, name: string, show: boolean): string[] | undefined {
+  if (show) return hidden?.filter((n) => n !== name);
+  const next = [...(hidden ?? []), name]; // each name once is setEntry's
+  return names.some((n) => !next.includes(n)) ? next : hidden;
+}
+
 export function move(all: readonly string[], order: readonly string[] | undefined, id: string, by: -1 | 1): string[] {
   const now = partialOrder(all, order, (x) => x);
   const i = now.indexOf(id);

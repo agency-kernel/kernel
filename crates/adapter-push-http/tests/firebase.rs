@@ -352,3 +352,22 @@ async fn an_absurd_lifetime_is_capped() {
     send(&f, "project-1", Some(&account())).await.unwrap();
     assert_eq!(s.with(|s| s.grants), 1);
 }
+
+/// A token whose time is up leaves the cache when the next one comes in: a key replaced leaves nothing behind.
+#[tokio::test]
+async fn an_ended_token_leaves_the_cache() {
+    let (s, f) = Stand::start().await;
+    // It lasts no longer than the margin: ended as soon as it is kept.
+    let short = json!({ "access_token": "at-short", "expires_in": 300 });
+    s.with(|s| s.token_says.push((200, short)));
+    send(&f, "project-1", Some(&account())).await.unwrap();
+    let mut replaced: J = serde_json::from_str(account().expose()).unwrap();
+    replaced["note"] = json!("the same account, its file saved again");
+    let replaced = SecretValue::new(replaced.to_string());
+    send(&f, "project-1", Some(&replaced)).await.unwrap();
+    assert_eq!(
+        f.cached_tokens(),
+        1,
+        "PUSH: AN ENDED ACCESS TOKEN STAYED IN THE CACHE"
+    );
+}

@@ -33,6 +33,7 @@ pub(crate) mod codes;
 mod ends;
 pub(crate) use ends::ends_at_unchanged;
 mod children;
+mod family;
 mod signup;
 
 pub(crate) use codes::CODE_TEMPLATE;

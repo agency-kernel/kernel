@@ -1108,3 +1108,10 @@ mutations:
     replace: ".min(u64::MAX)"
     run: cargo test -p adapter-push-http --test firebase an_absurd_lifetime_is_capped
     fails_with: "overflow when adding duration to instant"
+  - id: kmob-fcm-prune
+    rule: kmob-25
+    file: crates/adapter-push-http/src/lib.rs
+    search: "c.retain(|_, t| t.until > now);"
+    replace: "c.retain(|_, _| true);"
+    run: cargo test -p adapter-push-http --test firebase an_ended_token_leaves_the_cache
+    fails_with: "PUSH: AN ENDED ACCESS TOKEN STAYED IN THE CACHE"

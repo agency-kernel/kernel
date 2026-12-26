@@ -817,11 +817,11 @@ mutations:
   - id: kch-page-read-again
     rule: kch-2
     file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
-    search: "    const timer = setInterval(read, CHAT_POLL_MS);"
+    search: "    const timer = setInterval(read, CHAT_SAFETY_READ_MS);"
     replace: "    const timer = 0;"
     dir: spikes/s4-ui
-    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"reads the chat, sends\""
-    fails_with: "A NEW MESSAGE NEVER SHOWN"
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"no chat for this person\""
+    fails_with: "A CHAT TURNED ON NEVER SHOWN"
   - id: kch-page-mine-as-you
     rule: kch-2
     file: spikes/s4-ui/web/src/blocks/video-call/chat.ts
@@ -902,3 +902,19 @@ mutations:
     dir: spikes/s4-ui
     run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a read answered late\""
     fails_with: "A LATE READ TOOK BACK A MESSAGE SENT"
+  - id: kch-notice-reads-the-chat
+    rule: kch-5
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        if (topic === 'chat' && noticeOf(bytes)) chatListeners.current.forEach((fn) => fn());"
+    replace: "        if (topic === 'chat' && noticeOf(bytes)) void 0;"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"reads the chat, sends\""
+    fails_with: "A NEW MESSAGE NOT SHOWN ON ITS NOTICE"
+  - id: kch-notice-only-a-notice
+    rule: kch-5
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "        if (topic === 'chat' && noticeOf(bytes)) chatListeners.current.forEach((fn) => fn());"
+    replace: "        if (topic === 'chat' || topic === 'hands') chatListeners.current.forEach((fn) => fn());"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"only the server\""
+    fails_with: "THE CHAT READ ON SOMETHING ELSE"

@@ -84,12 +84,26 @@ impl Weekday {
 }
 
 /// Offset from a record's time field: an exact duration (`minutes`) or calendar days in the tenant's zone
-/// (`days`: same wall-clock time, so a day across a DST change is 23 or 25 hours). Exactly one is given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+/// (`days`: same wall-clock time, so a day across a DST change is 23 or 25 hours), or the minutes a setting of the
+/// agency gives, `before` or `after` that time. Exactly one is given.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Offset {
     pub minutes: Option<i64>,
     pub days: Option<i64>,
+    /// An `int` key with a `min` of 0 or more: that many minutes before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// The same, after.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+}
+
+impl Offset {
+    /// The setting that gives it, if one does.
+    pub fn key(&self) -> Option<&str> {
+        self.before.as_deref().or(self.after.as_deref())
+    }
 }
 
 /// The closed trigger vocabulary. Entities are blueprint entity names.
@@ -117,6 +131,10 @@ pub enum Trigger {
         entity: String,
         field: String,
         offset: Offset,
+        /// Text fields fixed at creation and the values a record holds for it to be planned at all
+        /// (`{ meeting_type: [welcome] }`): no job waits for the others.
+        #[serde(default, rename = "where", skip_serializing_if = "BTreeMap::is_empty")]
+        where_in: BTreeMap<String, Vec<String>>,
     },
     /// Wall-clock times in the tenant's zone (`tenant.time_zone`), on `days` (all days when empty); each firing
     /// runs the automation for every record of `for_each` the principal can see and `filter` selects (the

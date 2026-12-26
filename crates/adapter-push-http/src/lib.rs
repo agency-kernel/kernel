@@ -124,6 +124,11 @@ impl Firebase {
         })
     }
 
+    /// How many access tokens are kept, ended ones included: for the tests.
+    pub fn cached_tokens(&self) -> usize {
+        self.cache(|c| c.len())
+    }
+
     fn cache<T>(&self, f: impl FnOnce(&mut BTreeMap<[u8; 32], Cached>) -> T) -> T {
         f(&mut self.tokens.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -167,6 +172,8 @@ impl Firebase {
         let token = granted.access_token;
         let until = now + lasts;
         self.cache(|c| {
+            // A key replaced or removed would leave its token here until the process stops: an ended one goes now.
+            c.retain(|_, t| t.until > now);
             c.insert(
                 id,
                 Cached {

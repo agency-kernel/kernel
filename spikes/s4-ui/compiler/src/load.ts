@@ -145,6 +145,9 @@ export type TenantFiles = {
   packThemeId: string | null;
   /** The pack the tenant names, whether a pack root holds it, and which root (an external one or the kernel's). */
   pack: { id: string; exists: boolean; root?: string } | null;
+  /** The `theme_pack` the tenant names when it is another pack than `pack`, and its root (G-PCB-12: its media are
+   *  copied too); null otherwise. */
+  themePack: { id: string; root: string } | null;
   navigation: any;
   screens: any;
   pages: Record<string, any>;
@@ -285,6 +288,7 @@ export function loadTenant(name: string, dir = join(FIXTURES, 'tenants', name), 
     packTheme,
     packThemeId: packTheme === null ? null : theme!.id,
     pack: packId ? { id: packId, exists: !!found, ...(found ? { root: found.root } : {}) } : null,
+    themePack: theme?.named && theme.found && theme.id !== packId ? { id: theme.id, root: theme.found.root } : null,
     navigation,
     screens,
     pages,

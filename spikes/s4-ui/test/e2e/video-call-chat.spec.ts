@@ -1,5 +1,5 @@
-// The call's chat (row k-call-chat-files, part 1): shown beside the call once joined, read again every few seconds
-// (the call does not tell the page of a new message), each message shown as the call shows its author ("You", the
+// The call's chat (row k-call-chat-files, part 1): shown beside the call once joined, read again when the call tells
+// of a new message (the server's notice on the `chat` topic, row k-call-chat-trace part 2) and now and then besides, each message shown as the call shows its author ("You", the
 // call's label, or someone no longer in the call); a person who may write sends, a watcher only reads, a "not found"
 // shows no chat at all. The LiveKit client is the stand-in served in place of its chunk (`fake-livekit.ts`); the
 // routes are stand-ins answering as the server.
@@ -122,12 +122,27 @@ test('a person in the call reads the chat, sends a message, and sees the others�
   await expect(chat.locator('[data-chat-mine]'), 'ONE’S OWN MESSAGE NOT SHOWN AS ONE’S OWN').toHaveText('YouCan you hear me?');
   await expect(chat.getByRole('textbox', { name: 'Write a message' }), 'THE BOX KEPT THE MESSAGE SENT').toHaveValue('');
   expect(sent, 'NOT THE MESSAGE WRITTEN').toEqual([{ body: '  Can you hear me?  ' }]);
-  // a message another person sends comes with the next read
+  // a message another person sends: the call tells of it, and the chat is read at once (long before the safety read)
   server.messages.push(msg(4, 'pupil', 'Yes!'));
-  await expect.poll(() => lines(chat), { timeout: 8000, message: 'A NEW MESSAGE NEVER SHOWN' }).toContain('Person 1Yes!');
+  await page.evaluate(() => (window as any).__lk.server('chat', { t: 'message', id: 'm004', sent_at: '2026-12-01T14:31:00+00:00' }));
+  await expect.poll(() => lines(chat), { timeout: 2000, message: 'A NEW MESSAGE NOT SHOWN ON ITS NOTICE' }).toContain('Person 1Yes!');
   // shown once, even though the read brought the message sent here again
   await expect(chat.locator('[data-chat-message]')).toHaveCount(4);
   expect(errors).toEqual([]);
+});
+
+test('only the server’s notice reads the chat again: not a person’s message, nor anything else on the topic', async ({ page }) => {
+  const server: Server = { messages: [msg(1, 'pupil', 'Hello')], mayWrite: true, max: 1000 };
+  const { chat, asked } = await joined(page, server);
+  await expect(chat.locator('[data-chat-message]')).toHaveCount(1);
+  const before = asked.read;
+  await page.evaluate(() => (window as any).__lk.fromPerson('pupil', 'chat', { t: 'message', id: 'm002' }));
+  await page.evaluate(() => (window as any).__lk.server('chat', { t: 'hands', id: 'm002' }));
+  await page.evaluate(() => (window as any).__lk.server('board', { t: 'message', id: 'm002' }));
+  await page.waitForTimeout(500);
+  expect(asked.read, 'THE CHAT READ ON SOMETHING ELSE THAN THE SERVER’S NOTICE').toBe(before);
+  await page.evaluate(() => (window as any).__lk.server('chat', { t: 'message', id: 'm002' }));
+  await expect.poll(() => asked.read, { timeout: 2000, message: 'THE SERVER’S NOTICE DOES NOT READ THE CHAT' }).toBe(before + 1);
 });
 
 test('a refused message says why and keeps what was written', async ({ page }) => {
@@ -157,11 +172,13 @@ test('no chat for this person: nothing is shown, and a chat taken away while ope
   const { chat, dock, asked, errors } = await joined(page, server);
   await expect.poll(() => asked.read).toBeGreaterThan(0);
   await expect(chat, 'A CHAT SHOWN THAT THE SERVER DOES NOT GIVE').toHaveCount(0);
-  // switched on: shown with the next read; then off again (the call ended, the agency turned it off): gone
+  // switched on: shown with the next read (the safety read: no message tells of it); then off again (the call ended,
+  // the agency turned it off): gone at the next read, here on a notice
   off = false;
-  await expect(chat).toBeVisible({ timeout: 8000 });
+  await expect(chat, 'A CHAT TURNED ON NEVER SHOWN').toBeVisible({ timeout: 20000 });
   off = true;
-  await expect(chat, 'A CHAT TAKEN AWAY STAYS SHOWN').toHaveCount(0, { timeout: 8000 });
+  await page.evaluate(() => (window as any).__lk.server('chat', { t: 'message', id: 'm009' }));
+  await expect(chat, 'A CHAT TAKEN AWAY STAYS SHOWN').toHaveCount(0, { timeout: 2000 });
   await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'joined');
   expect(errors).toEqual([]);
 });
@@ -191,10 +208,15 @@ test('what is typed while a message is on its way stays in the box', async ({ pa
   await expect(box, 'WORDS TYPED DURING A SEND ERASED').toHaveValue('and then');
 });
 
-test('on a slow line, reads that take longer than the time between two still show the chat', async ({ page }) => {
+test('on a slow line, reads that take longer than the time between two notices still show the chat', async ({ page }) => {
   const server: Server = { messages: [msg(1, 'pupil', 'Hello')], mayWrite: true, max: 1000, slow: { read: () => 3500 } };
   const { chat } = await joined(page, server);
-  await expect(chat, 'A SLOW LINE NEVER SHOWS THE CHAT').toBeVisible({ timeout: 13000 });
+  // a notice every second while each read takes 3.5 s: every read is overtaken by the next before it is answered
+  for (let i = 0; i < 6; i++) {
+    await page.evaluate((n) => (window as any).__lk.server('chat', { t: 'message', id: `m${100 + n}` }), i);
+    await page.waitForTimeout(1000);
+  }
+  await expect(chat, 'A SLOW LINE NEVER SHOWS THE CHAT').toBeVisible({ timeout: 8000 });
 });
 
 test('a read answered late never takes back a message a send just showed', async ({ page }) => {
@@ -203,7 +225,8 @@ test('a read answered late never takes back a message a send just showed', async
   // (the reads after it take 1.5 s, so the late answer is the last one for a while)
   const { chat, asked } = await joined(page, server);
   await expect(chat).toBeVisible();
-  await expect.poll(() => asked.read, { timeout: 6000 }).toBe(2);
+  await page.evaluate(() => (window as any).__lk.server('chat', { t: 'message', id: 'm009' }));
+  await expect.poll(() => asked.read, { timeout: 2000 }).toBe(2);
   const box = chat.getByRole('textbox', { name: 'Write a message' });
   await box.fill('just now');
   await box.press('Enter');

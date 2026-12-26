@@ -149,6 +149,7 @@ pub const KERNEL_TABLES: &[&str] = &[
     "contact_points",
     "client_diagnostics",
     "signup_codes",
+    "family_codes",
     "deliveries",
     "saved_views",
     "popup_marks",
@@ -940,14 +941,47 @@ fn automations(
                 }
             }
             Trigger::RelativeTime {
-                field: fd, offset, ..
+                field: fd,
+                offset,
+                where_in,
+                ..
             } => {
                 field(fd, Some(FieldType::Timestamp))?;
-                if offset.minutes.is_some() == offset.days.is_some() {
+                for (name, values) in where_in {
+                    field(name, Some(FieldType::Text))?;
+                    // Read when a job is planned, never again: a value that could change would leave a record without
+                    // its job.
+                    let locked =
+                        |l: &LockDecl| l.when == "true" && !l.later && l.fields.contains(name);
+                    let fixed = b.locks.iter().any(locked)
+                        || b.variants.iter().any(|v| v.by.values().any(|f| f == name));
+                    if !fixed || values.is_empty() {
+                        return Err(err(
+                            f,
+                            format!("{what}: where {name} is no list of values of a fixed field"),
+                        ));
+                    }
+                }
+                let keys = [&offset.before, &offset.after];
+                let given = [offset.minutes.is_some(), offset.days.is_some()];
+                let given = given.into_iter().chain(keys.map(Option::is_some));
+                if given.filter(|x| *x).count() != 1 {
                     return Err(err(
                         f,
-                        format!("{what}: offset needs exactly one of minutes or days"),
+                        format!(
+                            "{what}: offset needs exactly one of minutes, days, before or after"
+                        ),
                     ));
+                }
+                if let Some(k) = offset.key() {
+                    // The side is the pack's: a setting never turns "before" into "after".
+                    let fits = |d: &KeyDecl| d.ty == KeyType::Int && d.min.is_some_and(|m| m >= 0);
+                    if !m.key(k).is_some_and(fits) {
+                        return Err(err(
+                            f,
+                            format!("{what}: offset {k} is no int key with a min of 0 or more"),
+                        ));
+                    }
                 }
             }
             Trigger::Schedule {
@@ -996,7 +1030,7 @@ fn automations(
                     }
                     crate::recipients::check(m, b, n, Some(&a.trigger))
                         .map_err(|e| err(f, format!("{what}: notify {}: {e}", n.id)))?;
-                    notify_step(m, b, &format!("{}/{}", a.flow(), a.step(&n.id)), n)?;
+                    notify_step(m, b, &format!("{}/{}", a.flow(), a.step(&n.id)), n, true)?;
                 }
             }
         }
@@ -1944,7 +1978,7 @@ fn blueprint(
             }
             crate::recipients::check(m, b, n, None)
                 .map_err(|e| err(f, format!("timer {}: notify {}: {e}", t.id, n.id)))?;
-            notify_step(m, b, &format!("{}.{}", t.id, n.id), n)?;
+            notify_step(m, b, &format!("{}.{}", t.id, n.id), n, false)?;
         }
     }
     for (role, fields) in &b.participants {
@@ -3804,9 +3838,12 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
                 None => Ok(()),
             }
         }
-        Trigger::RelativeTime { field, .. } if is_internal(field) => {
-            Err(format!("relative_time on internal field {field}"))
-        }
+        Trigger::RelativeTime {
+            field, where_in, ..
+        } => match where_in.keys().chain([field]).find(|n| is_internal(n)) {
+            Some(n) => Err(format!("relative_time on internal field {n}")),
+            None => Ok(()),
+        },
         Trigger::Schedule {
             filter: Some(src), ..
         } => match reads(src) {
@@ -3818,8 +3855,15 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
 }
 
 /// A sending step: declared channel, purpose and template, and a payload whose types equal the template's
-/// variables (publish-time check, GM6).
-fn notify_step(m: &Manifest, b: &Blueprint, step: &str, n: &Notify) -> Result<(), ManifestError> {
+/// variables (publish-time check, GM6). An automation's payload may also read a field of a parent of its record
+/// (`<relation>.<field>`), through a fixed `read: kernel` link as a condition does; a blueprint timer's may not.
+fn notify_step(
+    m: &Manifest,
+    b: &Blueprint,
+    step: &str,
+    n: &Notify,
+    automation: bool,
+) -> Result<(), ManifestError> {
     let f = b.entity.as_str();
     let mf = &m.messaging;
     if !mf.channels.contains(&n.channel) {
@@ -3840,7 +3884,22 @@ fn notify_step(m: &Manifest, b: &Blueprint, step: &str, n: &Notify) -> Result<()
             format!("step {step}: template {} is not declared", n.template),
         )
     })?;
-    for (var, field) in &n.payload {
+    for (var, source) in &n.payload {
+        let (b, field) = match source.split_once('.') {
+            None => (b, source.clone()),
+            Some((name, field)) => {
+                let kernel = |r: &&RelationDecl| r.read == RelationRead::Kernel && !r.many;
+                let parent = (b.relations.get(name).filter(kernel))
+                    .filter(|_| automation)
+                    .and_then(|r| m.blueprint(&r.entity));
+                let parent = parent.ok_or_else(|| {
+                    let why = "is no single read: kernel relation of an automation's record";
+                    err(f, format!("step {step}: payload {var}: {name} {why}"))
+                })?;
+                (parent, field.to_string())
+            }
+        };
+        let field = &field;
         // ADR 004 field masks: a message carries the value to its recipient, whose `view_internal` on the record
         // the loader cannot prove (Cedar decides it per principal at run time): no payload reads an internal field.
         if b.access

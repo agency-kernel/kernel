@@ -9,7 +9,7 @@ import { SEGMENTED_WIDGET } from '@s4/schema';
 import { decimalInput, describedIds, fieldHelp, decimalInputText, decimalOf, decimalScale, interpolate, isZoneField, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
-import { filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
+import { clearable, filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 import { useAdded, useOnlyOption } from '../../../../web/src/blocks/picker/hooks.ts';
 import { yesNoOf } from '../../../../web/src/inputs/yes-no-logic.ts';
 import { pickerHint } from '../../../../web/src/blocks/picker/hint.ts';
@@ -209,8 +209,8 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
         onFocus={() => setOpen(true)}
         onChangeText={(t: string) => (setOpen(true), setQ(t))}
       />
-      {/* G-PCC-PICKER-CLEAR: an optional reference that is set can be emptied; clearing sends null. A required one has none. */}
-      {!m?.required && value != null && value !== '' && !hint?.waiting ? (
+      {/* G-PCC-PICKER-CLEAR: an optional reference that is set, or set to "Other", can be emptied; clearing sends null. */}
+      {clearable(m, value, shown) && !hint?.waiting ? (
         <Pressable
           role="button"
           testID="ref-clear"

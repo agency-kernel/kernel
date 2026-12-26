@@ -331,6 +331,8 @@ reasons:
   - { code: identity.access_closed, status: 403 }
   - { code: identity.kind_held, status: 409 }
   - { code: identity.not_guardian, status: 403 }
+  - { code: identity.family_code_entity, status: 422 }
+  - { code: identity.family_code_no_person, status: 409 }
   - { code: identity.invitation_not_open, status: 409 }
   - { code: identity.invitation_expired, status: 409 }
   - { code: identity.invitation_replaced, status: 409 }

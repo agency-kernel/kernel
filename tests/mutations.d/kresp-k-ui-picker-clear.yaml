@@ -6,7 +6,7 @@ mutations:
   - id: kresp-pc-web-clear
     rule: kresp-k-ui-picker-clear-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "      {!m?.required && value != null && value !== '' && !hint?.waiting && ("
+    search: "      {clearable(m, value, label) && !hint?.waiting && ("
     replace: "      {false && ("
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "web 1440"'
@@ -24,7 +24,7 @@ mutations:
   - id: kresp-pc-required
     rule: kresp-k-ui-picker-clear-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "      {!m?.required && value != null && value !== '' && !hint?.waiting && ("
+    search: "      {clearable(m, value, label) && !hint?.waiting && ("
     replace: "      {value != null && value !== '' && !hint?.waiting && ("
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "web: A REQUIRED"'
@@ -33,7 +33,7 @@ mutations:
   - id: kresp-pc-native-clear
     rule: kresp-k-ui-picker-clear-1
     file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
-    search: "      {!m?.required && value != null && value !== '' && !hint?.waiting ? ("
+    search: "      {clearable(m, value, shown) && !hint?.waiting ? ("
     replace: "      {false ? ("
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "native 375"'

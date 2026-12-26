@@ -27,6 +27,13 @@ pub enum UsedBy {
 /// Party it goes to, a set of them (which may name fields of another record), or a value it tells.
 fn told(own: &Blueprint, n: &Notify, entity: &str, field: &str, value: Option<&str>) -> bool {
     let here = |f: &str| value.is_none() && own.entity == entity && f == field;
+    let of_parent = |f: &str| {
+        let Some((name, f)) = f.split_once('.') else {
+            return false;
+        };
+        let parent = own.relations.get(name);
+        value.is_none() && f == field && parent.is_some_and(|r| r.entity == entity)
+    };
     let set = |r: &RecipientSet| match r {
         RecipientSet::Field(f) | RecipientSet::GuardiansOf(f) => here(f),
         RecipientSet::Staff(s) => here(&s.at),
@@ -44,6 +51,7 @@ fn told(own: &Blueprint, n: &Notify, entity: &str, field: &str, value: Option<&s
     n.to.as_deref().is_some_and(here)
         || n.recipients.iter().chain(&n.reply_to).any(set)
         || n.payload.values().any(|f| here(f))
+        || n.payload.values().any(|f| of_parent(f))
 }
 
 /// Whether cascade `c` of `own`, over records of `target`, reads or writes `entity.field`, or with `value` compares it
@@ -254,9 +262,19 @@ pub fn uses(m: &Manifest, entity: &str, field: &str, value: Option<&str>) -> Vec
             && on == entity
             && match &a.trigger {
                 Trigger::RecordChanged { fields, .. } => fields.iter().any(|f| f == field),
-                Trigger::RelativeTime { field: f, .. } => f == field,
+                Trigger::RelativeTime {
+                    field: f, where_in, ..
+                } => f == field || where_in.contains_key(field),
                 _ => false,
             };
+        // The fixed values a relative time is planned for.
+        let planned = match (&a.trigger, value) {
+            (Trigger::RelativeTime { where_in, .. }, Some(v)) if on == entity => where_in
+                .get(field)
+                .is_some_and(|vs| vs.iter().any(|x| x == v)),
+            _ => false,
+        };
+        let named = named || planned;
         if tells || named || conditions.into_iter().flatten().any(read) {
             add(UsedBy::Automation, a.id.clone());
         }

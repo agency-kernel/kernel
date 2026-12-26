@@ -3,9 +3,22 @@
 // No I/O here. The server decides who reads and who writes (the people in the call, during it; staff who may watch
 // read only); the page only shows what it answered.
 
-/** How often the chat is read again while it is open: the call's tokens cannot send messages to each other, and the
- * server does not tell the call of a new message, so the others' messages come with the next read. */
-export const CHAT_POLL_MS = 3000;
+/** How often the chat is read again while it is open, whatever the call says: the server tells the call of each new
+ * message (`noticeOf`) and the chat is read then; this slower read only catches a notice the call missed (a lost line,
+ * the provider unreachable) and a chat turned on or off. */
+export const CHAT_SAFETY_READ_MS = 15000;
+
+/** Whether a message on the call's `chat` topic tells of a new message (`{"t":"message","id":..}`, never the text: the
+ * chat is read to see it). Anything else is not a notice. */
+export function noticeOf(bytes: Uint8Array | string): boolean {
+  let m: unknown;
+  try {
+    m = JSON.parse(typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes));
+  } catch {
+    return false;
+  }
+  return !!m && typeof m === 'object' && (m as Record<string, unknown>).t === 'message' && typeof (m as Record<string, unknown>).id === 'string';
+}
 
 export type Message = { id: string; by: string; body: string; sentAt: string };
 export type Chat = {

@@ -1222,6 +1222,43 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // Family codes (f-family-code, kernel `identity::family`): a 6-digit code that links a guardian to the person
+        // (`actor_id`) of a record guardians read. Only the code's hash is kept (the same for every row: codes are
+        // found by it); `used_by` is the guardian membership that used it. Never exposed to the records API.
+        internal(
+            "family_codes",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("actor_id", Uuid, false),
+                col("code_hash", Text, false),
+                col("issued_by", Uuid, false),
+                col("issued_at", Timestamptz, false),
+                col("expires_at", Timestamptz, false),
+                col("used_at", Timestamptz, true),
+                col("used_by", Uuid, true),
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "family_codes_hash",
+                    columns: vec!["tenant_id", "code_hash"],
+                    unique: false,
+                    partial: None,
+                },
+                // At most one open code per person (`identity::family::PERSON_LOCK` orders the issues).
+                Index {
+                    name: "family_codes_open",
+                    columns: vec!["tenant_id", "actor_id"],
+                    unique: true,
+                    partial: Some(Partial {
+                        predicate: "used_at IS NULL",
+                        refused: "identity.code_limit",
+                    }),
+                },
+            ],
+        ),
         // Contact points (ADR 006): the only addresses messaging uses. Login identifiers never are. A point is usable
         // when verified, not opted out, and its `purposes` (text list) holds the step's purpose; `preferred` first.
         internal(

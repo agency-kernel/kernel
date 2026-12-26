@@ -77,6 +77,10 @@ const CHANGES: Record<string, (page: Page) => Promise<void>> = {
     await p.getByTestId('shown').locator('[data-filter]').filter({ hasText: 'Status' }).click();
     await p.getByRole('button', { name: 'Remove from this list' }).click();
   },
+  public: async (p) => {
+    await p.getByLabel('Title').fill('Only for A');
+    await p.getByLabel('Text').click();
+  },
 };
 for (const [tab, change] of Object.entries(CHANGES))
   test(`the ${tab} page under another agency does not count a late answer of the one left`, async ({ page }) => {

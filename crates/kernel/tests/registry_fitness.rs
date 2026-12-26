@@ -190,6 +190,15 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.settings.values())
         .map(String::as_str)
         .collect();
+    // Named by an automation's delay (`before`, `after`), read by the kernel's `offset_in`.
+    let delay_keys: BTreeSet<&str> = m
+        .live_automations()
+        .into_iter()
+        .filter_map(|a| match &a.trigger {
+            manifest::Trigger::RelativeTime { offset, .. } => offset.key(),
+            _ => None,
+        })
+        .collect();
     // Named by a blueprint's `create.by_role`, read by the kernel's `creators`.
     let creator_keys: BTreeSet<&str> = m
         .blueprints
@@ -268,9 +277,11 @@ fn config_keys_are_declared_and_consumed() {
                 && src.contains("&i.duplicates");
             let via_options =
                 option_keys.contains(k.key.as_str()) && src.contains("&t.values_from");
+            let via_delay = delay_keys.contains(k.key.as_str()) && src.contains("offset.key()");
             let via_command = command_keys.contains(k.key.as_str()) && src.contains("fields_key");
             assert!(
-                via_creators
+                via_delay
+                    || via_creators
                     || via_person
                     || via_record_rule
                     || literal

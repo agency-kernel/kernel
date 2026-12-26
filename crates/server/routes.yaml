@@ -474,6 +474,9 @@ generic_api:
   # A person proves a contact of their own record with a code (k-contact-unique, crates/server/src/contact_codes.rs).
   - { method: POST, path: "/v1/records/{entity}/{id}/contact-code", action: self_update, entity: "{entity}" }
   - { method: POST, path: "/v1/records/{entity}/{id}/contact-code/check", action: self_update, entity: "{entity}" }
+  # A family code for the record's person (f-family-code, crates/server/src/family_codes.rs): for a caller who may
+  # edit the record, on a table guardians read; the kernel answers the 6-digit code once.
+  - { method: POST, path: "/v1/records/{entity}/{id}/family-code", action: edit, entity: "{entity}" }
   # History of one record (its trail: action, actor, state change, inputs): the caller must see the record.
   - { method: GET, path: "/v1/history/{entity}/{id}", action: view, entity: "{entity}" }
   # A file field's bytes (ADR 031): upload and delete are an edit of the record, download a view of it.

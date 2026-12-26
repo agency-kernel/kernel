@@ -15,7 +15,7 @@ import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './com
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFile } from './load.ts';
 import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
 import { installFiles } from './install.ts';
-import { copyPackMedia } from './media.ts';
+import { copyPackMedia, mediaPacks } from './media.ts';
 import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
@@ -122,13 +122,15 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   // the brand's files (logo, favicon, fonts) next to the theme, and what the shell reads per scheme
   const refused = copyBrandFiles(files.theme?.assets, join(TENANTS, name), join(OUT, 'brand', name));
   if (refused.length) stop(`${name}: brand assets refused: ${refused.join('; ')}`);
-  // the pack's media files (`<pack>/media/`) under assets/, where `asset:<path>` rows load from (G-PCB-9); each pack
-  // once, through the pack path guard, and a path two packs ship is refused rather than overwritten
-  if (files.pack?.root && !mediaDone.has(files.pack.id)) {
-    mediaDone.add(files.pack.id);
-    const dir = packFile(files.pack.root, files.pack.id, 'media');
-    const media = dir ? copyPackMedia(files.pack.id, dir, OUT, mediaTaken) : { copied: [], refused: [] };
-    if (media.refused.length) stop(`${name}: pack ${files.pack.id} media refused: ${media.refused.join('; ')}`);
+  // the packs' media files (`<pack>/media/`) under assets/, where `asset:<path>` rows load from (G-PCB-9): the
+  // blueprint pack's, then the theme pack's (G-PCB-12); each pack once, through the pack path guard, and a path two
+  // packs ship is refused rather than overwritten
+  for (const p of mediaPacks(files)) {
+    if (mediaDone.has(p.id)) continue;
+    mediaDone.add(p.id);
+    const dir = packFile(p.root, p.id, 'media');
+    const media = dir ? copyPackMedia(p.id, dir, OUT, mediaTaken) : { copied: [], refused: [] };
+    if (media.refused.length) stop(`${name}: pack ${p.id} media refused: ${media.refused.join('; ')}`);
   }
   const fontsCss = `theme/${name}/${BRAND_FONTS_CSS}`;
   write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(files.theme?.assets, s, `brand/${name}/`, fontsCss)])));

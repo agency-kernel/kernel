@@ -2,7 +2,7 @@
 // message's author as the call shows them (`web/src/blocks/video-call/chat.ts`).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorOf, chatOf, messageOf, refusalOf, withSent } from '../../web/src/blocks/video-call/chat.ts';
+import { authorOf, chatOf, messageOf, noticeOf, refusalOf, withSent } from '../../web/src/blocks/video-call/chat.ts';
 
 const m = (id: string, by = 'p1', body = 'hello') => ({ id, by, body, sent_at: '2027-02-01T16:30:00+00:00' });
 
@@ -48,4 +48,11 @@ test('an author is shown as the call shows them, never by a name the call does n
   assert.equal(authorOf('p3', 'p1', people).key, 'video.chat.someone', 'A PERSON GONE NOT SHOWN AS GONE');
   // before the call says who this person is, no message is taken for theirs
   assert.equal(authorOf('p1', null, people).key, 'video.chat.someone');
+});
+
+test('a notice of a new message is the server’s {t:"message", id}; anything else on the topic is none', () => {
+  assert.equal(noticeOf(JSON.stringify({ t: 'message', id: 'm1', sent_at: '2026-12-01T14:30:00Z' })), true);
+  assert.equal(noticeOf(new TextEncoder().encode(JSON.stringify({ t: 'message', id: 'm1' }))), true, 'NOT READ FROM BYTES');
+  for (const bad of ['', 'not json', 'null', '[]', JSON.stringify({ t: 'hands', id: 'm1' }), JSON.stringify({ t: 'message' }), JSON.stringify({ t: 'message', id: 7 })])
+    assert.equal(noticeOf(bad), false, `TAKEN AS A NOTICE: ${bad}`);
 });

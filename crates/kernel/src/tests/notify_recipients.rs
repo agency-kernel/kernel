@@ -680,6 +680,16 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, a.here
     ))
     .await;
+    // A guardian booked the child's place on a meeting, and a tutor's sign-up goes on.
+    let (place, person) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.exec(&format!(
+        "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, booked_by) \
+         VALUES ('{0}', '{place}', '{1}', '{2}', '{3}', 'beneficiary', '{guardian}'); \
+         INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) \
+         VALUES ('{0}', '{person}', '{2}', 'Ana', 'Test', 'tutor', '{4}')",
+        a.id.0, s.id, a.here, s.beneficiary, s.provider
+    ))
+    .await;
     let m = manifest::tutoring();
     for auto in m.live_automations() {
         for act in &auto.actions {
@@ -696,6 +706,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("occurrence", "") if auto.id.starts_with("session_") => {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
+                ("occurrence", "") if auto.id.starts_with("meeting_") => (s.id, vec![guardian]),
+                ("participation", "") => (place, vec![guardian]),
+                ("individual", "") => (person, vec![s.provider]),
                 ("series", "") => (series, vec![s.beneficiary, guardian, s.provider]),
                 ("engagement", "") => (pair, vec![s.beneficiary, guardian, s.provider]),
                 ("occurrence", "beneficiary_id") => (s.id, vec![s.beneficiary]),
