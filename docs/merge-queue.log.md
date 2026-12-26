@@ -871,3 +871,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 02:42 | `approved/orch/unprobed-slice/fc9c54fb45c0` | 1 | landed | main is now b42b63cb33b1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51882176389 |
 | 2026-12-26 02:43 | `approved/kmsg/invite-resend/91fedc74420e` | 1 | conflict | kmsg/invite-resend does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51882176389 |
 | 2026-12-26 02:43 | `approved/ksrc/tenant-field-defs/b09caa20e299` | 1 | conflict | ksrc/tenant-field-defs does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51883063780 |
+| 2026-12-26 03:13 | `approved/kses/planning-within-commitment/d9e27ad73d0c` | 1 | landed | main is now e5dc044efb98; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51886045028 |
