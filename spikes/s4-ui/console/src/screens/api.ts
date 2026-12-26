@@ -18,11 +18,13 @@ async function fixture<D>(name: string): Promise<Got<D>> {
   return f ? { state: 'ok', data: (await f()) as D } : { state: 'error', message: `no fixture ${name}` };
 }
 
-async function call<D>(token: string, method: string, path: string, body?: unknown): Promise<Got<D>> {
+// The server acts in the agency the `X-Tenant` header names (crates/server/src/auth.rs): a sign-in that may open
+// several agencies reads and saves the one on screen, never the one its token names (review #109).
+async function call<D>(token: string, tenant: string, method: string, path: string, body?: unknown): Promise<Got<D>> {
   try {
     const r = await fetch(path, {
       method,
-      headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenant, ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const j = await r.json().catch(() => null);
@@ -44,15 +46,15 @@ export async function loadOverlays(token: string, tenant: string): Promise<Got<O
     return got;
   }
   if (!LIVE) return { state: 'not-connected' };
-  return call<Overlays>(token, 'GET', OVERLAYS);
+  return call<Overlays>(token, tenant, 'GET', OVERLAYS);
 }
 
 /** One screen's texts, elements and preview for a role (`''`: every role) and platform. */
-export async function loadScreen(token: string, route: string, role: string, platform: string, locale: string): Promise<Got<Screen>> {
+export async function loadScreen(token: string, tenant: string, route: string, role: string, platform: string, locale: string): Promise<Got<Screen>> {
   if (FIXTURES) return fixture<Screen>(`screen-${route}`);
   if (!LIVE) return { state: 'not-connected' };
   const q = new URLSearchParams({ ...(role ? { roles: role } : {}), platform, locale });
-  return call<Screen>(token, 'GET', `${OVERLAYS}/${encodeURIComponent(route)}?${q}`);
+  return call<Screen>(token, tenant, 'GET', `${OVERLAYS}/${encodeURIComponent(route)}?${q}`);
 }
 
 /** Saves the whole draft at `version`; the documents after the save. */
@@ -61,7 +63,7 @@ export async function saveDraft(token: string, tenant: string, o: Overlays, draf
     sessionStorage.setItem(draftKey(tenant), JSON.stringify(draft));
     return { state: 'ok', data: { ...o, draft, version: o.version + 1 } };
   }
-  return call<Overlays>(token, 'PUT', `${OVERLAYS}/draft`, { version: o.version, draft });
+  return call<Overlays>(token, tenant, 'PUT', `${OVERLAYS}/draft`, { version: o.version, draft });
 }
 
 export const blank = emptyDoc;

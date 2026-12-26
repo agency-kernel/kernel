@@ -126,15 +126,15 @@ function Console({ token }: { token: string }) {
         <Tabs where={where} t={t} />
         <h1>{t(page.label)}</h1>
         {where.console === 'agency' && where.page === 'screens' ? (
-          <ScreensPage token={token} tenant={agency} locale={locale} />
+          <ScreensPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'terminology' ? (
-          <TerminologyPage token={token} tenant={agency} locale={locale} />
+          <TerminologyPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'help' ? (
-          <HelpPage token={token} tenant={agency} locale={locale} />
+          <HelpPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'filters' ? (
-          <FiltersPage token={token} tenant={agency} locale={locale} />
+          <FiltersPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'forms' ? (
-          <FormsPage token={token} tenant={agency} locale={locale} />
+          <FormsPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'lists' ? (
           <SharedListsPage token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'home' ? (

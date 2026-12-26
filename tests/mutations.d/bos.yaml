@@ -507,3 +507,21 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "last question asked"'
     fails_with: "forms: the last question is kept"
+  # Screens endpoints: every read and save names the agency on screen (review #109).
+  - id: bos-screens-tenant-header
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/api.ts
+    search: "      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenant, ...(body ? { 'content-type': 'application/json' } : {}) },"
+    replace: "      headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "names the agency"'
+    fails_with: "screens: every read and save names the agency"
+  # Screens pages are keyed by the agency: a late save of the agency left behind shows nothing under the next (#109).
+  - id: bos-screens-keyed-by-agency
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<TerminologyPage key={agency} token={token}"
+    replace: "<TerminologyPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "moving to another"'
+    fails_with: "screens: an agency's late answer stays with it"
