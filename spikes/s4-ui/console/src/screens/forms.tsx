@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { agencyHash } from '../routes';
-import { loadOverlays, loadScreen, OVERLAYS, saveDraft, type Got } from './api';
+import { loadOverlays, loadScreen, OVERLAYS, type Got } from './api';
+import { useDraftSave } from './draft';
 import { screenStrings, type ST } from './i18n';
 import { changeCount, entryOf, move, partialOrder, setEntry, setLabel, type Doc, type Element, type ElementField, type Overlays, type Screen } from './model';
 import { screenName, SupportDetails } from './support';
@@ -43,7 +44,6 @@ export function FormsPage({ token, tenant, locale }: { token: string; tenant: st
 function Editor({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o: Overlays) => void; token: string; tenant: string; locale: string; t: ST }) {
   const [route, setRoute] = useState(o.screens[0]?.route ?? '');
   const [screen, setScreen] = useState<Got<Screen>>({ state: 'loading' });
-  const [error, setError] = useState('');
   useEffect(() => {
     if (!route) return;
     let on = true;
@@ -53,29 +53,7 @@ function Editor({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o: 
       on = false;
     };
   }, [token, route, locale]);
-  // Each change is planned in its turn on the newest document the server answered, so a change made while another is
-  // saved keeps both. A stale version (someone else saved) reads the document again and says so. The message is cleared
-  // when a round of changes starts, so a refusal stays said while the changes behind it are saved. Answers: accepted.
-  const latest = useRef(o);
-  const queue = useRef(Promise.resolve());
-  const waiting = useRef(0);
-  const save = (plan: (d: Doc) => Doc): Promise<boolean> => {
-    if (waiting.current === 0) setError('');
-    waiting.current += 1;
-    let done = false;
-    queue.current = queue.current.then(async () => {
-      const r = await saveDraft(token, tenant, latest.current, plan(latest.current.draft));
-      waiting.current -= 1;
-      done = r.state === 'ok';
-      if (r.state === 'ok') (latest.current = r.data), setO(r.data);
-      else if (r.state === 'error' && r.message === 'record.stale') {
-        const again = await loadOverlays(token, tenant);
-        if (again.state === 'ok') (latest.current = again.data), setO(again.data);
-        setError(t('forms.stale'));
-      } else if (r.state === 'error') setError(t('screens.error', { message: r.message }));
-    });
-    return queue.current.then(() => done);
-  };
+  const { save, error } = useDraftSave(token, tenant, o, setO, t);
   const n = changeCount(o.draft, o.live);
   return (
     <div className="screens forms">

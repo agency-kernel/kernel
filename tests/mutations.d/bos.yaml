@@ -230,7 +230,7 @@ mutations:
   # Forms: each change is planned on the newest document answered, so a change made during a save is not refused.
   - id: bos-forms-planned-in-turn
     rule: ADR-030-5
-    file: spikes/s4-ui/console/src/screens/forms.tsx
+    file: spikes/s4-ui/console/src/screens/draft.ts
     search: "      const r = await saveDraft(token, tenant, latest.current, plan(latest.current.draft));"
     replace: "      const r = await saveDraft(token, tenant, o, plan(o.draft));"
     dir: spikes/s4-ui/console
@@ -248,7 +248,7 @@ mutations:
   # Forms: a refusal stays said while the changes behind it in the same round are saved.
   - id: bos-forms-refusal-kept
     rule: ADR-030-5
-    file: spikes/s4-ui/console/src/screens/forms.tsx
+    file: spikes/s4-ui/console/src/screens/draft.ts
     search: "      if (r.state === 'ok') (latest.current = r.data), setO(r.data);"
     replace: "      if (r.state === 'ok') (latest.current = r.data), setError(''), setO(r.data);"
     dir: spikes/s4-ui/console
@@ -257,7 +257,7 @@ mutations:
   # Filters: each change is planned on the newest document answered, so a move made during a save is not refused.
   - id: bos-filters-planned-in-turn
     rule: ADR-030-2
-    file: spikes/s4-ui/console/src/screens/filters.tsx
+    file: spikes/s4-ui/console/src/screens/draft.ts
     search: "      const r = await saveDraft(token, tenant, latest.current, plan(latest.current.draft));"
     replace: "      const r = await saveDraft(token, tenant, o, plan(o.draft));"
     dir: spikes/s4-ui/console
@@ -284,7 +284,7 @@ mutations:
   # Filters: a save refused as stale reads the screens again and says so.
   - id: bos-filters-stale-said
     rule: ADR-030-2
-    file: spikes/s4-ui/console/src/screens/filters.tsx
+    file: spikes/s4-ui/console/src/screens/draft.ts
     search: "        setError(t('forms.stale'));"
     replace: "        setError('');"
     dir: spikes/s4-ui/console
@@ -588,3 +588,39 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "stay in it"'
     fails_with: "public pages: typed words stay in their language"
+  # The screens page is keyed by the agency: a late answer of the agency left is not counted under the next (review #113).
+  - id: bos-screens-keyed-screens
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<ScreensPage key={agency} token={token}"
+    replace: "<ScreensPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "the screens page under another agency"'
+    fails_with: "screens: the screens page keeps its agency's count"
+  # The help page is keyed by the agency: a late answer of the agency left is not counted under the next (review #113).
+  - id: bos-screens-keyed-help
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<HelpPage key={agency} token={token}"
+    replace: "<HelpPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "the help page under another agency"'
+    fails_with: "screens: the help page keeps its agency's count"
+  # The forms page is keyed by the agency: a late answer of the agency left is not counted under the next (review #113).
+  - id: bos-screens-keyed-forms
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<FormsPage key={agency} token={token}"
+    replace: "<FormsPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "the forms page under another agency"'
+    fails_with: "screens: the forms page keeps its agency's count"
+  # The filters page is keyed by the agency: a late answer of the agency left is not counted under the next (review #113).
+  - id: bos-screens-keyed-filters
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<FiltersPage key={agency} token={token}"
+    replace: "<FiltersPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "the filters page under another agency"'
+    fails_with: "screens: the filters page keeps its agency's count"

@@ -12,6 +12,7 @@ const json = (name: string) => JSON.parse(readFileSync(new URL(`../../../console
 async function server(page: Page, delay = 0) {
   const docs: Record<string, ReturnType<typeof json>> = {};
   const seen: string[] = [];
+  const answered: string[] = [];
   await page.route('**/v1/screen-overlays**', async (r) => {
     const t = r.request().headers()['x-tenant'] ?? '';
     const path = new URL(r.request().url()).pathname;
@@ -22,9 +23,10 @@ async function server(page: Page, delay = 0) {
     const body = r.request().postDataJSON();
     await new Promise((d) => setTimeout(d, delay));
     Object.assign(o, { draft: body.draft, version: o.version + 1 });
-    return r.fulfill({ json: o });
+    await r.fulfill({ json: o });
+    answered.push(t);
   });
-  return { seen, terms: (t: string) => docs[t]?.draft.terms as Record<string, Record<string, { one?: string }>> | undefined };
+  return { seen, answered, terms: (t: string) => docs[t]?.draft.terms as Record<string, Record<string, { one?: string }>> | undefined };
 }
 const word = (page: Page) => page.locator('[data-term="session"]').getByLabel('Singular');
 const name = async (page: Page, w: string) => {
@@ -56,3 +58,36 @@ test('a save of one agency that lands after moving to another shows nothing of i
   await expect(word(page), "screens: an agency's late answer stays with it").toHaveValue('');
   expect(JSON.stringify(srv.terms(T2) ?? {})).not.toContain('Only for A');
 });
+
+// Each screens page is keyed by the agency (review #113): a change saved under one agency that is answered after the
+// move to another is not counted there. One change per page, made the way its own tests make it.
+const CHANGES: Record<string, (page: Page) => Promise<void>> = {
+  screens: (p) => p.getByRole('region', { name: 'Elements' }).locator('[data-el="filters.status"]').getByRole('switch').click(),
+  terminology: (p) => name(p, 'Only for A'),
+  help: async (p) => {
+    await p.getByLabel('Help text: Parents').fill('Only for A');
+    await p.getByLabel('Help text: Parents').blur();
+  },
+  forms: async (p) => {
+    await p.locator('[data-question]').filter({ hasText: 'Email' }).first().click();
+    await p.getByLabel('Question', { exact: true }).fill('Only for A');
+    await p.getByLabel('Question', { exact: true }).blur();
+  },
+  filters: async (p) => {
+    await p.getByTestId('shown').locator('[data-filter]').filter({ hasText: 'Status' }).click();
+    await p.getByRole('button', { name: 'Remove from this list' }).click();
+  },
+};
+for (const [tab, change] of Object.entries(CHANGES))
+  test(`the ${tab} page under another agency does not count a late answer of the one left`, async ({ page }) => {
+    const srv = await server(page, 800);
+    await open(page, LIVE, `#/agency/${T2}/${tab}`, 1280);
+    const theirs = await page.getByTestId('draft-count').innerText();
+    await page.evaluate((h) => (location.hash = h), `#/agency/${T1}/${tab}`);
+    await expect(page.getByTestId('draft-count')).toBeVisible();
+    await change(page);
+    await page.evaluate((h) => (location.hash = h), `#/agency/${T2}/${tab}`);
+    await expect.poll(() => srv.answered.filter((t) => t === T1).length).toBe(1);
+    await page.waitForTimeout(100); // the answer reaches the page
+    await expect(page.getByTestId('draft-count'), `screens: the ${tab} page keeps its agency's count`).toHaveText(theirs);
+  });
