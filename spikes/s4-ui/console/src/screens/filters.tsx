@@ -48,7 +48,7 @@ function Editor({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o: 
     if (!route) return;
     let on = true;
     setScreen({ state: 'loading' });
-    loadScreen(token, route, '', 'web', locale).then((x) => on && setScreen(x));
+    loadScreen(token, tenant, route, '', 'web', locale).then((x) => on && setScreen(x));
     return () => {
       on = false;
     };

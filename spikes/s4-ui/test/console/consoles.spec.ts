@@ -67,7 +67,7 @@ test('platform console: its own menu, and an agency opened from Agencies under a
 test('a menu item with several pages shows them as tabs, the item marked on each', async ({ page }) => {
   await open(page, FIXTURES, `#/agency/${T1}/theme`, 1280, `?tenant=${T1}`);
   const tabs = page.getByRole('navigation', { name: 'Look & words' });
-  await expect(tabs.getByRole('link')).toHaveText(['Theme & brand', 'Screens', 'Filters', 'Terminology', 'Help']);
+  await expect(tabs.getByRole('link')).toHaveText(['Theme & brand', 'Screens', 'Filters', 'Terminology', 'Help', 'Public pages']);
   await expect(tabs.locator('[aria-current="page"]')).toHaveText('Theme & brand');
   await tabs.getByRole('link', { name: 'Terminology' }).click();
   await expect(page).toHaveURL(new RegExp(`#/agency/${T1}/terminology$`));

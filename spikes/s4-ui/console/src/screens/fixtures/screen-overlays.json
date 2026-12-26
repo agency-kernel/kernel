@@ -183,5 +183,34 @@
         "fr": "Une question sur les séances de votre enfant ? Contactez-nous ici."
       }
     }
+  ],
+  "public": [
+    { "page": "join", "parts": [
+      {"part": "title", "key": "public.join.title", "pack": {"en": "You are invited", "fr": "Vous êtes invité"}},
+      {"part": "text", "key": "public.join.text", "pack": {"en": "You are invited to join. It takes about two minutes.", "fr": "Vous êtes invité à rejoindre l'application. Cela prend environ deux minutes."}},
+      {"part": "button", "key": "public.join.button", "pack": {"en": "Start", "fr": "Commencer"}}
+    ] },
+    { "page": "accepted", "parts": [
+      {"part": "title", "key": "public.accepted.title", "pack": {"en": "You're in", "fr": "C'est fait"}},
+      {"part": "text", "key": "public.accepted.text", "pack": {"en": "Your account is ready.", "fr": "Votre compte est prêt."}},
+      {"part": "button", "key": "public.accepted.button", "pack": {"en": "Open the app", "fr": "Ouvrir l'application"}}
+    ] },
+    { "page": "link_expired", "parts": [
+      {"part": "title", "key": "public.link_expired.title", "pack": {"en": "This link no longer works", "fr": "Ce lien ne fonctionne plus"}},
+      {"part": "text", "key": "public.link_expired.text", "pack": {"en": "Ask the person who invited you for a new one.", "fr": "Demandez un nouveau lien à la personne qui vous a invité."}}
+    ] },
+    { "page": "password_reset", "parts": [
+      {"part": "title", "key": "public.password_reset.title", "pack": {"en": "Forgot your password?", "fr": "Mot de passe oublié ?"}},
+      {"part": "text", "key": "public.password_reset.text", "pack": {"en": "We take you to the secure sign-in page to choose a new one.", "fr": "Nous vous emmenons vers la page de connexion sécurisée pour en choisir un nouveau."}},
+      {"part": "button", "key": "public.password_reset.button", "pack": {"en": "Continue", "fr": "Continuer"}}
+    ] },
+    { "page": "maintenance", "parts": [
+      {"part": "title", "key": "public.maintenance.title", "pack": {"en": "Back soon", "fr": "De retour bientôt"}},
+      {"part": "text", "key": "public.maintenance.text", "pack": {"en": "We are updating the app. Your information is safe.", "fr": "Nous mettons l'application à jour. Vos informations sont en sécurité."}}
+    ] },
+    { "page": "space_closed", "parts": [
+      {"part": "title", "key": "public.space_closed.title", "pack": {"en": "This space is closed", "fr": "Cet espace est fermé"}},
+      {"part": "text", "key": "public.space_closed.text", "pack": {"en": "Contact your organisation to know more.", "fr": "Contactez votre organisation pour en savoir plus."}}
+    ] }
   ]
 }

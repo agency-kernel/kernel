@@ -317,6 +317,15 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "taken off the list"'
     fails_with: "filters: remove hides the filter in the draft"
+  # Public pages (board G1): the words typed for a public page go to the overlay draft.
+  - id: bos-public-words-saved
+    rule: ADR-030-13
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "    void save((d) => setLabel(d, l, key, v)).then((ok) => ok && forget(k, sent));"
+    replace: "    void v;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "set per language"'
+    fails_with: "public pages: the words go to the draft"
   # Shared lists (bo-option-lists): every read names the agency the console shows (X-Tenant), so an operator who opened
   # an agency reads that agency's lists, never the lists of the agency their sign-in names.
   - id: bos-lists-tenant-header
@@ -507,3 +516,75 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "last question asked"'
     fails_with: "forms: the last question is kept"
+  # Public pages: a field shows what was typed, else the saved words as last answered.
+  - id: bos-public-field-follows
+    rule: ADR-030-13
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "  const text = (key: string) => typed[at(key)] ?? own(key) ?? '';"
+    replace: "  const text = (key: string) => typed[at(key)] ?? '';"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "under way"'
+    fails_with: "public pages: the field shows the saved words"
+  # Screen tabs' saving (screens/draft.ts): each change planned on the newest document answered.
+  - id: bos-draft-planned-in-turn
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/draft.ts
+    search: "      const r = await saveDraft(token, tenant, latest.current, plan(latest.current.draft));"
+    replace: "      const r = await saveDraft(token, tenant, o, plan(o.draft));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "under way"'
+    fails_with: "public pages: each change is planned on the newest answer"
+  # Screen tabs' saving: a save refused as stale reads the document again and says so.
+  - id: bos-draft-stale-said
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/draft.ts
+    search: "        setError(t('forms.stale'));"
+    replace: "        setError('');"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "colleague"'
+    fails_with: "public pages: a stale save is said"
+  # Screens endpoints: every read and save names the agency on screen (review #109).
+  - id: bos-screens-tenant-header
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/api.ts
+    search: "      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenant, ...(body ? { 'content-type': 'application/json' } : {}) },"
+    replace: "      headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "names the agency"'
+    fails_with: "screens: every read and save names the agency"
+  # Screens pages are keyed by the agency: a late save of the agency left behind shows nothing under the next (#109).
+  - id: bos-screens-keyed-by-agency
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<TerminologyPage key={agency} token={token}"
+    replace: "<TerminologyPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "moving to another"'
+    fails_with: "screens: an agency's late answer stays with it"
+  # Screen tabs' saving: a stale save reads the document again, so a colleague's words are kept.
+  - id: bos-draft-reread-kept
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/draft.ts
+    search: "        if (again.state === 'ok') (latest.current = again.data), setO(again.data);"
+    replace: "        void again;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "colleague"'
+    fails_with: "public pages: a colleague's words are read again and kept"
+  # Screen tabs' saving: a refusal stays said while the change behind it is saved.
+  - id: bos-draft-refusal-kept
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/draft.ts
+    search: "      if (r.state === 'ok') (latest.current = r.data), setO(r.data);"
+    replace: "      if (r.state === 'ok') (latest.current = r.data), setError(''), setO(r.data);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "stays said"'
+    fails_with: "public pages: a refusal stays said in its round"
+  # Public pages: words typed in one language stay in it.
+  - id: bos-public-typed-per-language
+    rule: ADR-030-13
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "  const at = (key: string) => `${lang} ${key}`;"
+    replace: "  const at = (key: string) => key;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "stay in it"'
+    fails_with: "public pages: typed words stay in their language"

@@ -34,6 +34,7 @@ import { TerminologyPage } from './screens/terminology';
 import { SharedListsPage } from './screens/lists';
 import { FormsPage } from './screens/forms';
 import { FiltersPage } from './screens/filters';
+import { PublicPagesPage } from './screens/public';
 import { FIXTURES, useResource, type Loaded, type Resource } from './source';
 import './styles.css';
 
@@ -122,19 +123,21 @@ function Console({ token }: { token: string }) {
             {t('fixture.banner')}
           </p>
         )}
-        {where.console === 'agency' && !['publish', 'screens', 'terminology', 'help', 'lists', 'forms', 'filters'].includes(where.page) && <ChangeBar draft={draft.draft} connected={draft.connected} server={draft.server} agency={agency} />}
+        {where.console === 'agency' && !['publish', 'screens', 'terminology', 'help', 'lists', 'forms', 'filters', 'public'].includes(where.page) && <ChangeBar draft={draft.draft} connected={draft.connected} server={draft.server} agency={agency} />}
         <Tabs where={where} t={t} />
         <h1>{t(page.label)}</h1>
         {where.console === 'agency' && where.page === 'screens' ? (
-          <ScreensPage token={token} tenant={agency} locale={locale} />
+          <ScreensPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'terminology' ? (
-          <TerminologyPage token={token} tenant={agency} locale={locale} />
+          <TerminologyPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'help' ? (
-          <HelpPage token={token} tenant={agency} locale={locale} />
+          <HelpPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'filters' ? (
-          <FiltersPage token={token} tenant={agency} locale={locale} />
+          <FiltersPage key={agency} token={token} tenant={agency} locale={locale} />
+        ) : where.console === 'agency' && where.page === 'public' ? (
+          <PublicPagesPage token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'forms' ? (
-          <FormsPage token={token} tenant={agency} locale={locale} />
+          <FormsPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'lists' ? (
           <SharedListsPage token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'home' ? (
