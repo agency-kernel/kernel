@@ -153,9 +153,7 @@ impl AppState {
         let sms = adapter_channels::sms::Gate::new(
             self.kernel.clone(),
             Box::new(PackTexts(self.manifest)),
-            vec![Box::new(
-                adapter_channels::sms::simulator::Simulator::shared(),
-            )],
+            vec![Box::new(adapter_channels::sms::simulator::shared())],
         );
         Ok(Dispatcher::new(self.kernel.clone(), capture)?.with_adapter("sms", Arc::new(sms)))
     }

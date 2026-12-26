@@ -23,7 +23,11 @@ use kernel_api::messaging::{
 use kernel_api::{PortError, PortResult, Reason, RequestCtx, TenantId};
 
 pub mod conformance;
+#[cfg(test)]
+mod fakes;
+pub mod provider;
 pub mod push;
+pub mod simulated;
 pub mod sms;
 pub mod wording;
 
@@ -34,6 +38,14 @@ fn poisoned() -> PortError {
 fn key_present(m: &Message) -> PortResult<()> {
     if m.idempotency_key.is_empty() {
         return Err(PortError::invalid("messaging.idempotency_key_missing"));
+    }
+    Ok(())
+}
+
+/// Second wall behind the dispatcher's environment rule (GM4).
+fn live_only(m: &Message) -> PortResult<()> {
+    if m.environment != Environment::Production {
+        return Err(PortError::refused("messaging.live_outside_production"));
     }
     Ok(())
 }
@@ -250,9 +262,8 @@ impl Channels for ProviderStub {
                 }
                 .await;
             }
-            // Second wall behind the dispatcher's environment rule (GM4).
-            if self.mode == ChannelMode::Live && msg.environment != Environment::Production {
-                return Err(PortError::refused("messaging.live_outside_production"));
+            if self.mode == ChannelMode::Live {
+                live_only(msg)?;
             }
             let mut s = self.state.lock().map_err(|_| poisoned())?;
             s.calls.push(msg.idempotency_key.clone());

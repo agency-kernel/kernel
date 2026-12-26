@@ -1,82 +1,16 @@
 //! The gate on made-up ports: which messages leave, and what each answer of a provider becomes.
-use std::sync::{Arc, Mutex};
-
-use kernel_api::{TenantId, Uuid, targets};
+use kernel_api::connections::{ConnectionState, Outcome};
+use kernel_api::messaging::{Environment, RESULT_UNKNOWN};
+use kernel_api::{Reason, TenantId, Uuid};
 
 use super::*;
 use crate::conformance::{check, sample};
+use crate::fakes::{ON, Ports, code};
 use crate::wording::Template;
 use simulator::{ID, Simulator};
 
-type Read = Option<(ConnectionState, i64)>;
-
-/// A tenant whose connection reads as `first`, then as `then`.
-#[derive(Clone)]
-struct Ports {
-    first: Read,
-    then: Read,
-    reads: Arc<Mutex<usize>>,
-    reports: Arc<Mutex<Vec<Outcome>>>,
-}
-
-fn ports(first: Read, then: Read) -> Ports {
-    Ports {
-        first,
-        then,
-        reads: Arc::default(),
-        reports: Arc::default(),
-    }
-}
-
-impl Connections for Ports {
-    async fn connection(&self, _: &RequestCtx, kind: &str) -> PortResult<Option<Connection>> {
-        let mut n = self.reads.lock().unwrap();
-        *n += 1;
-        let read = if *n % 2 == 1 { self.first } else { self.then };
-        Ok(read.map(|(state, version)| Connection {
-            kind: kind.into(),
-            provider: ID.into(),
-            state,
-            version,
-            settings: Default::default(),
-        }))
-    }
-    async fn connections(&self, _: &RequestCtx) -> PortResult<Vec<Connection>> {
-        Ok(vec![])
-    }
-    async fn report(&self, _: &RequestCtx, _: &str, _: i64, o: Outcome) -> PortResult<()> {
-        self.reports.lock().unwrap().push(o);
-        Ok(())
-    }
-}
-
-impl Secrets for Ports {
-    async fn secret_for(&self, _: &RequestCtx, _: &str) -> PortResult<Option<SecretValue>> {
-        Ok(Some(SecretValue::new("key")))
-    }
-}
-
-impl Settings for Ports {
-    async fn setting_for(
-        &self,
-        _: &RequestCtx,
-        key: ConfigKey,
-        _: &targets::Targets,
-    ) -> PortResult<kernel_api::Json> {
-        Ok(match key.0 {
-            "sms.country_code" => "33".into(),
-            "sms.allowed_prefixes" => vec!["+336", "+1555"].into(),
-            _ => 40.into(),
-        })
-    }
-    async fn setting_at(
-        &self,
-        ctx: &RequestCtx,
-        key: ConfigKey,
-        _: Uuid,
-    ) -> PortResult<kernel_api::Json> {
-        self.setting(ctx, key).await
-    }
+fn ports(first: crate::fakes::Read, then: crate::fakes::Read) -> Ports {
+    crate::fakes::ports(ID, first, then)
 }
 
 struct Pack;
@@ -96,8 +30,6 @@ impl Texts for Pack {
     }
 }
 
-const ON: Read = Some((ConnectionState::On, 1));
-
 fn gate(p: &Ports) -> (Gate<Ports>, Simulator) {
     let sim = Simulator::default();
     let gate = Gate::new(p.clone(), Box::new(Pack), vec![Box::new(sim.clone())]);
@@ -113,11 +45,6 @@ fn message(to: &str) -> Message {
     m.address = Some(to.into());
     m.params["name"] = "Ana".into();
     m
-}
-
-fn code<T: std::fmt::Debug>(r: PortResult<T>) -> (bool, String) {
-    let e = r.expect_err("an error");
-    (matches!(e, PortError::Unavailable(_)), e.reason().code)
 }
 
 #[tokio::test]
@@ -240,7 +167,7 @@ async fn a_connection_changed_during_a_send_is_not_used_and_the_message_waits() 
 async fn each_answer_of_a_provider() {
     let failed = |c: &'static str| vec![Outcome::Failed(Reason::new(c))];
     for (answer, retried, want, reports) in [
-        (Failure::NumberRefused, false, "sms.refused", vec![]),
+        (Failure::AddressRefused, false, "sms.refused", vec![]),
         (
             Failure::MessageRefused,
             false,
