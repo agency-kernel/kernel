@@ -432,6 +432,7 @@
   "state.not_built_body": "Cette page n'affiche que des données réelles. Ce qu'elle lit n'est pas encore construit.",
   "state.not_connected": "Non connecté",
   "state.not_connected_body": "Cette page n'affiche que des données réelles. Son point d'accès, {endpoint}, n'est pas encore disponible.",
+  "state.not_offered": "Ce serveur ne propose pas cette page à votre connexion.",
   "state.refused": "le serveur l’a refusé ({code}).",
   "state.signed_out": "Votre connexion n’est pas acceptée ici. Reconnectez-vous avec le compte qu’il faut pour cette console.",
   "state.stale": "Quelqu’un a publié d’autres modifications entre-temps : la page montre ce qui est en ligne. Refaites votre modification.",

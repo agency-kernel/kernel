@@ -432,6 +432,7 @@
   "state.not_built_body": "This page shows real data only. What it reads is not built yet.",
   "state.not_connected": "Not connected",
   "state.not_connected_body": "This page shows real data only. Its endpoint, {endpoint}, is not available yet.",
+  "state.not_offered": "This server does not offer this page to your sign-in.",
   "state.refused": "the server refused it ({code}).",
   "state.signed_out": "Your sign-in isn't accepted here. Sign in again with the account this console needs.",
   "state.stale": "Someone published other changes meanwhile: the page now shows what is live. Make your change again.",
