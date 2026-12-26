@@ -49,3 +49,76 @@ mutations:
     replace: "let _ = &h.slots.programme;"
     run: cargo test -p manifest onboarding_hand_in_checks_load
     fails_with: "availability has no Uuid field note"
+  # The count at the hand-in and at the validation.
+  - id: profile-checks-count-distinct
+    rule: kmod-profile-checks-1
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "Some(Value::Uuid(a)) => distinct(rows.windows(&w.owner, *a).await?),"
+    replace: "Some(Value::Uuid(a)) => rows.windows(&w.owner, *a).await?,"
+    run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
+    fails_with: "the same slot twice counts once"
+    needs: [db]
+
+  - id: profile-checks-current-slots
+    rule: kmod-profile-checks-1
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: ".filter(\"status\", Op::Eq, Value::Text(self.decl.current.clone()))"
+    replace: ".filter(\"kind\", Op::Eq, Value::Text(self.decl.offered.clone()))"
+    run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
+    fails_with: "an archived slot is not offered"
+    needs: [db]
+
+  - id: profile-checks-ended-slots
+    rule: kmod-profile-checks-1
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "Some(Value::Date(d)) if *d < self.today"
+    replace: "Some(Value::Date(d)) if *d < NaiveDate::MIN"
+    run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
+    fails_with: "an ended slot is not offered"
+    needs: [db]
+
+  - id: profile-checks-at-review
+    rule: kmod-profile-checks-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "hand_in::check(&self.records, &self.settings, self.man, ctx, j, raw, on).await?;"
+    replace: "if decl.kind == StepKind::Accept { hand_in::check(&self.records, &self.settings, self.man, ctx, j, raw, on).await?; }"
+    run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
+    fails_with: "the validation reads the slots as they are now"
+    needs: [db]
+
+  - id: profile-checks-flow-reads-slots
+    rule: kmod-profile-checks-2
+    file: packs/tutoring/access/policies.d/onboarding-hand-in.cedar
+    search: "when { resource.tenant == principal.tenant };"
+    replace: "when { false };"
+    run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
+    fails_with: "the check reads the tutor's slots, whoever asks"
+    needs: [db]
+
+  # rev1 #167: the slots are the tutor's own, offered ones, and never counted from a cut list.
+  - id: profile-checks-owner-only
+    rule: kmod-profile-checks-1
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: ".filter(field, Op::Eq, Value::Uuid(id))"
+    replace: ".filter(\"kind\", Op::Eq, Value::Text(self.decl.offered.clone()))"
+    run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
+    fails_with: "another person's slot is not the tutor's"
+    needs: [db]
+
+  - id: profile-checks-offered-kind
+    rule: kmod-profile-checks-1
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: ".filter(\"kind\", Op::Eq, Value::Text(self.decl.offered.clone()))"
+    replace: ".filter(field, Op::Eq, Value::Uuid(id))"
+    run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
+    fails_with: "an unavailable row is not offered"
+    needs: [db]
+
+  - id: profile-checks-read-cap
+    rule: kmod-profile-checks-1
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "if rows.len() > self.cap as usize {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test onboarding more_slots_than_the_read_cap_are_refused
+    fails_with: "more slots than the cap are refused, not cut"
+    needs: [db]

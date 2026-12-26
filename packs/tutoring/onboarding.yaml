@@ -3,6 +3,14 @@
 # on the person's record is set; it is locked until the steps in `after` are done. The dossier status is the first
 # rule that holds, over `steps` (step id to done) and `record`: the order is the precedence.
 format: onboarding/1
+# The profile checks when a tutor hands in their profile (the charter) and when the team validates it (#120): at
+# least as many distinct weekly slots as the pupils wanted.
+hand_in:
+  journeys: [remote_tutor, in_person_tutor]
+  wanted: pupils_wanted
+  programmes: programme_ids
+  modes: { field: modes, remote: remote, in_person: in_person }
+  slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }
 journeys:
   - id: guardian
     label: onboarding.guardian

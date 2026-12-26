@@ -22,6 +22,11 @@ provides:
     - training.not_for_them
     - onboarding.subject_only
     - onboarding.staff_only
+    - onboarding.availabilities_short
+    - onboarding.slots_over_read_max
+  config_keys:
+    - onboarding.hand_in_read_max
 needs:
   capabilities:
     records: "^1.0"
+    settings: "^1.0"

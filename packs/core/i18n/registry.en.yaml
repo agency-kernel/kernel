@@ -194,6 +194,7 @@ registry.help.person.surname_letters: "How many letters of the surname are store
 registry.help.person.surname_mixed: "What happens to a pupil who is in a mode that shortens the surname and in another one: keep the full surname or shorten it. Names already stored do not change."
 registry.help.people.create_roles: "Only the roles listed here add this kind of person, and only where their own role already lets them. Empty: nobody."
 registry.help.person.teaching_min_age: "A tutor younger than this is refused when the birth date or the kind of person is saved. 0: no minimum. People already stored do not change."
+registry.help.onboarding.hand_in_read_max: "The most weekly slots read when a profile is handed in or approved; more is refused."
 registry.help.person.engagement_past_start: "When off, a start date before today is refused when it is saved, on an import too."
 registry.help.person.engagement_min_months: "An agreed end closer to the start than this many months is refused when it is saved. 0: any date after the start."
 registry.help.person.postal_code_digits: "A person's postal code must have exactly this many digits when it is saved. 0: any text."
