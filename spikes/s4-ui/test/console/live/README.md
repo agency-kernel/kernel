@@ -33,3 +33,11 @@ Not walked yet: the operator. The seeded server signs agency tokens only (`DevAu
 operator audience from an OIDC verifier, so an agency token there gets 404 (no operator door), where a production
 server answers 401. The operator walk comes once the seeded example can sign operator tokens. Not in CI yet, like
 `test/live.config.ts`.
+
+`walk.spec.ts` walks every agency page as the admin (bo-console-e2e). Each page shows its heading and then content
+or a worded state, with no fixture banner and no bare status. No call answers with a server error or a 404: a 404
+would mean the console reads a route that is not on main. The pages still waiting for their endpoint are listed
+(`WAITING`, each with the endpoint it names), so the walk fails when one lands until the list follows.
+`platform.spec.ts` walks every platform page with that admin's token. The seeded server is started without an
+operator sign-in, so it opens no platform route (`route.not_found`): each page says so in words and lists nothing.
+The operator's own walk waits for the seeded server to sign operator tokens.

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use adapter_channels::sms::{Failure, KIND, Line, Reply, Service, Sms};
 use kernel_api::ConfigKey;
-use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType, SettingValue};
+use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType};
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 
@@ -67,12 +67,8 @@ impl Twilio {
         Ok(Self { base, http })
     }
 
-    async fn post(&self, line: Line<'_>, sms: &Sms<'_>) -> Result<String, Failure> {
-        let text = |name: &str| match line.settings.get(name) {
-            Some(SettingValue::Text(v)) => v.trim(),
-            _ => "",
-        };
-        let (account, sender) = (text(ACCOUNT), text(SENDER));
+    async fn post(&self, line: Line<'_>, sms: &Sms) -> Result<String, Failure> {
+        let (account, sender) = (line.text(ACCOUNT), line.text(SENDER));
         // It becomes a part of the address, and names whose token this is.
         if !is_sid(account, "AC") {
             return Err(Failure::KeyRefused);
@@ -135,7 +131,7 @@ struct Said {
 fn refusal(status: StatusCode, code: Option<i64>) -> Failure {
     match code {
         // Not a number, no country allowed for it, unsubscribed, no way to it, not a mobile.
-        Some(21211 | 21214 | 21217 | 21408 | 21610 | 21612 | 21614) => Failure::NumberRefused,
+        Some(21211 | 21214 | 21217 | 21408 | 21610 | 21612 | 21614) => Failure::AddressRefused,
         // The sender: not a number, not the account's, not one that may send.
         Some(21212 | 21603 | 21606 | 21659 | 21660 | 21701..=21705) => Failure::SenderRefused,
         Some(20003 | 20005) => Failure::KeyRefused,
@@ -150,12 +146,12 @@ fn refusal(status: StatusCode, code: Option<i64>) -> Failure {
     }
 }
 
-impl Service for Twilio {
+impl Service<Sms> for Twilio {
     fn declaration(&self) -> ProviderDecl {
         DECLARATION
     }
 
-    fn send<'a>(&'a self, line: Line<'a>, sms: &'a Sms<'a>) -> Reply<'a, String> {
+    fn send<'a>(&'a self, line: Line<'a>, sms: &'a Sms) -> Reply<'a, String> {
         Box::pin(self.post(line, sms))
     }
 

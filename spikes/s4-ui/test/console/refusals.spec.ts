@@ -27,3 +27,15 @@ test('product build: a server without the draft route: home says the console doe
   await open(page, LIVE, '#/agency/a-1/home', 1280);
   await expect(page.locator('[data-state="not-wired"]')).toHaveText('Not connected: this console does not read GET /v1/settings/draft yet.');
 });
+
+// What the walk of the platform pages against the real server found (live/platform.spec.ts): a server started without
+// an operator sign-in opens no platform route, and each page read "Could not load this page: 404".
+test('product build: a route the server does not open (route.not_found) reads in plain words, a bare 404 keeps its status', async ({ page }) => {
+  await page.route('**/v1/platform/values', (r) => r.fulfill({ status: 404, json: { code: 'route.not_found', params: {}, status: 404 } }));
+  await page.route('**/v1/platform/tenants', (r) => r.fulfill({ status: 404, body: 'gone' }));
+  await open(page, LIVE, '#/platform/limits', 1280);
+  await expect(page.locator('main').getByRole('alert')).toHaveText('This server does not offer this page to your sign-in.');
+  await page.goto('about:blank');
+  await open(page, LIVE, '#/platform/agencies', 1280);
+  await expect(page.locator('main').getByRole('alert')).toHaveText('Could not load this page: 404');
+});

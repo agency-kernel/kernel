@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 
 use kernel_api::Reason;
+use kernel_api::targets::Dimension;
 use manifest::Manifest;
 use manifest::i18n::{ENGLISH, canonical_tag};
+use manifest::targets::{AppliesWhen, Audiences, Entry, check_slot};
 use serde::{Deserialize, Serialize};
 
-use super::narrow::{FORM_BLOCK, MenuOverlay, NodeOverlay, kept_fields};
+use super::narrow::{CALLER_TARGETS, FORM_BLOCK, MenuOverlay, NodeOverlay, kept_fields};
 use super::terms::{self, Terms, Texts};
 
 /// The document's format tag.
@@ -38,7 +40,7 @@ pub struct OverlayDoc {
     /// Level 1: texts per language.
     #[serde(default)]
     pub labels: Labels,
-    /// Level 2: per (page, node id), at most one entry each.
+    /// Level 2: per (page, node id, target), at most one entry each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<NodeOverlay>,
     #[serde(default, skip_serializing_if = "MenuOverlay::is_empty")]
@@ -62,6 +64,28 @@ impl Default for OverlayDoc {
 
 fn format_refusal(path: impl Into<serde_json::Value>) -> Reason {
     Reason::new("ui.overlay.format").with("path", path)
+}
+
+/// Every condition is one a screen is chosen by, with a value the pack declares.
+fn targets_known(m: &Manifest, w: &AppliesWhen) -> bool {
+    let taken = |d| d == Dimension::Audience || CALLER_TARGETS.contains(&d);
+    w.conditions().all(|(d, _)| taken(d)) && m.targets.check(w, Audiences::Roles).is_ok()
+}
+
+/// No reader is given two values of one property by equally specific entries (ADR 011).
+fn settled<T: PartialEq>(
+    m: &Manifest,
+    entries: &[&NodeOverlay],
+    get: impl Fn(&NodeOverlay) -> Option<&T>,
+) -> bool {
+    let set: Vec<Entry<'_, T>> = entries
+        .iter()
+        .filter_map(|e| {
+            let when = &e.applies_when;
+            get(e).map(|value| Entry { when, value })
+        })
+        .collect();
+    check_slot(&m.targets, Audiences::Roles, "", &set).is_ok()
 }
 
 impl OverlayDoc {
@@ -135,7 +159,7 @@ impl OverlayDoc {
         let unknown = |path: String| Reason::new("ui.overlay.unknown_id").with("path", path);
         let mut seen = std::collections::BTreeSet::new();
         for (i, e) in self.nodes.iter().enumerate() {
-            if !seen.insert((&e.page, &e.node)) {
+            if !seen.insert((&e.page, &e.node, e.applies_when.describe())) {
                 out.push(format_refusal(format!("nodes.{i}")));
             }
             let Some(page) = m.ui.pages.get(&e.page) else {
@@ -148,7 +172,10 @@ impl OverlayDoc {
                 out.push(unknown(format!("nodes.{i}.node")));
                 continue;
             };
-            if e.hidden && n.id == page.root.id {
+            if !targets_known(m, &e.applies_when) {
+                out.push(unknown(format!("nodes.{i}.applies_when")));
+            }
+            if e.hidden == Some(true) && n.id == page.root.id {
                 out.push(Reason::new("ui.overlay.root_hidden").with("page", e.page.as_str()));
             }
             let kids: Vec<&String> = n.children.iter().map(|c| &c.id).collect();
@@ -161,7 +188,8 @@ impl OverlayDoc {
                 (&e.field_order, "field_order", n.fields.iter().collect()),
                 (&e.child_order, "child_order", kids),
             ] {
-                for (j, id) in list.iter().enumerate() {
+                for (j, id) in list.iter().flatten().enumerate() {
+                    let list = list.as_deref().unwrap_or_default();
                     if !of.contains(&id) || list[..j].contains(id) {
                         out.push(unknown(format!("nodes.{i}.{name}.{j}")));
                     }
@@ -172,7 +200,12 @@ impl OverlayDoc {
                     .blueprint(&page.entity)
                     .map(kept_fields)
                     .unwrap_or_default();
-                for f in e.hide_fields.iter().filter(|f| required.contains(*f)) {
+                for f in e
+                    .hide_fields
+                    .iter()
+                    .flatten()
+                    .filter(|f| required.contains(*f))
+                {
                     out.push(
                         Reason::new("ui.overlay.required_hidden")
                             .with("page", e.page.as_str())
@@ -182,6 +215,7 @@ impl OverlayDoc {
                 }
             }
         }
+        out.extend(self.ambiguous(m));
         for (name, list) in [("order", &self.menu.order), ("hidden", &self.menu.hidden)] {
             for (j, r) in list.iter().enumerate() {
                 if !m.ui.routes.contains_key(r) || list[..j].contains(r) {
@@ -190,6 +224,31 @@ impl OverlayDoc {
             }
         }
         out
+    }
+
+    /// One refusal per node with a property two entries set differently for a same reader, neither more specific.
+    fn ambiguous(&self, m: &Manifest) -> Vec<Reason> {
+        let mut by_node: BTreeMap<(&str, &str), Vec<&NodeOverlay>> = BTreeMap::new();
+        for e in &self.nodes {
+            // An unknown target has its own refusal.
+            if targets_known(m, &e.applies_when) {
+                by_node.entry((&e.page, &e.node)).or_default().push(e);
+            }
+        }
+        by_node
+            .into_iter()
+            .filter(|(_, es)| {
+                !(settled(m, es, |e| e.hidden.as_ref())
+                    && settled(m, es, |e| e.hide_fields.as_ref())
+                    && settled(m, es, |e| e.field_order.as_ref())
+                    && settled(m, es, |e| e.child_order.as_ref()))
+            })
+            .map(|((page, node), _)| {
+                Reason::new("ui.overlay.ambiguous")
+                    .with("page", page)
+                    .with("node", node)
+            })
+            .collect()
     }
 
     /// What this document names that the pack `m` no longer has (a pack upgrade removed it): one path each,

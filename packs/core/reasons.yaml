@@ -518,6 +518,7 @@ reasons:
   - { code: ui.overlay.unknown_term, status: 422, params: [term] }
   - { code: ui.overlay.label_length, status: 422, params: [lang, key, max] }
   - { code: ui.overlay.unknown_id, status: 422, params: [path] }
+  - { code: ui.overlay.ambiguous, status: 422, params: [page, node] }
   - { code: ui.overlay.root_hidden, status: 422, params: [page] }
   - { code: ui.overlay.required_hidden, status: 422, params: [page, node, field] }
   # Provider connections (ADR 037, c-provider-config): an undeclared kind, a provider that is not one of the kind's,

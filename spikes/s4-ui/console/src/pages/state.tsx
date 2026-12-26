@@ -12,10 +12,13 @@ export function Resourced<D>({ v, t, children }: { v: Loaded<D>; t: T; children:
 
 /**
  * Why a page has nothing to show, in plain words: a refusal says who can see it, never a bare status (the walk of
- * every page against the real server, test/console/live). Anything else keeps the server's status or the error.
+ * every page against the real server, test/console/live); so does a route this server does not open. Anything else
+ * keeps the server's status or the error.
  */
-export function failed(v: { message: string; status?: number }, t: T): string {
+export function failed(v: { message: string; status?: number; code?: string }, t: T): string {
   if (v.status === 403) return t('state.forbidden');
+  // a route this server does not open: the platform's, on a server started without an operator sign-in
+  if (v.code === 'route.not_found') return t('state.not_offered');
   if (v.status === 401) return t('state.signed_out');
   return t('state.error', { message: v.message });
 }

@@ -433,6 +433,7 @@ reason.tenant.moving: "Le compte est en cours de déplacement ; réessayez dans 
 reason.tenant.read_only: "Le compte est en lecture seule pour le moment"
 reason.test_api.production_tenant: "L'API de test est désactivée pour ce compte"
 reason.test_api.unknown_scenario: "Scénario inconnu : {name}"
+reason.ui.overlay.ambiguous: "Deux modifications de {node} sur {page} visent les mêmes personnes et diffèrent : ajoutez-en une pour les deux conditions"
 reason.ui.overlay.format: "Les modifications d'écran n'ont pas la forme attendue ({path})"
 reason.ui.overlay.label_length: "Le texte de {key} ({lang}) doit faire de 1 à {max} caractères, sans retour à la ligne"
 reason.ui.overlay.required_hidden: "{field} est obligatoire : il ne peut pas être masqué du formulaire {node}"

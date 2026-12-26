@@ -6,8 +6,8 @@ mutations:
   - id: kresp-overlay-live-no-internal
     rule: kresp-overlay-in-apps-1
     file: crates/kernel/src/ui_overlays/mod.rs
-    search: "                    e.field_order.retain(|f| !hidden.contains(&f.as_str()));"
-    replace: "                    e.field_order.retain(|f| !f.is_empty());"
+    search: "                            l.retain(|f| !hidden.contains(&f.as_str()));"
+    replace: "                            l.retain(|f| !f.is_empty());"
     run: 'cargo test -q -p server --features testkit --test screens the_live_changes'
     fails_with: "LIVE NAMES NO INTERNAL FIELD"
   # The apps keep a node the agency hid.

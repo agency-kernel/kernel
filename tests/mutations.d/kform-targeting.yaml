@@ -1,0 +1,48 @@
+# Mutation checks of lane K-FORM (ADR 030 decision 2: who a tenant's screen change is for; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The audience comes from the reader's own roles: without it an entry for a role reaches nobody.
+  - id: kform-target-own-roles
+    rule: ADR-030-2
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "            t.audience = roles;"
+    replace: "            let _ = roles;"
+    run: cargo test -p server --all-features --test screen_overlays a_change_for_a_target
+    fails_with: "TARGET NARROW"
+    needs: [db]
+  # An entry for one role changes everybody's screen.
+  - id: kform-target-only-its-readers
+    rule: ADR-030-2
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: " && e.applies_when.matches(t))"
+    replace: ")"
+    run: cargo test -p server --all-features --test screen_overlays a_change_for_a_target
+    fails_with: "TARGET ROLE"
+    needs: [db]
+  # A tie in a stored document hides what either entry hides.
+  - id: kform-target-tie-hides
+    rule: ADR-030-2
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: "|a, b| a || *b)"
+    replace: "|a, _| a)"
+    run: cargo test -p kernel --lib ui_overlays::narrow
+    fails_with: "TARGET TIE"
+  # Two entries that differ for a same reader are published.
+  - id: kform-target-ambiguous
+    rule: ADR-030-6
+    file: crates/kernel/src/ui_overlays/doc.rs
+    search: "        out.extend(self.ambiguous(m));"
+    replace: "        let _ = Self::ambiguous;"
+    run: cargo test -p server --all-features --test screen_overlays publish_refuses_an_unknown
+    fails_with: "TARGET CHECK: ui.overlay.ambiguous"
+    needs: [db]
+  # The apps are given only the entries for their reader.
+  - id: kform-target-live
+    rule: ADR-030-11
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "            let nodes = entries_for(&row.live.nodes, &chosen)"
+    replace: "            let nodes = [&chosen].into_iter().flat_map(|_| row.live.nodes.clone()).collect::<Vec<_>>()"
+    run: cargo test -p server --all-features --test screen_overlays a_change_for_a_target
+    fails_with: "TARGET LIVE"
+    needs: [db]

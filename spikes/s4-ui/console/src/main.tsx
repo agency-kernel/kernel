@@ -5,6 +5,7 @@ import { LangContext, pickLanguage, SAVED_LANGUAGE, strings, useLang } from './i
 import { LanguageChoice, Nav, OperatorBanner, Tabs } from './nav';
 import { NotConnected } from './pages/state';
 import { PlatformHome, type Overview } from './pages/platform-home';
+import { PacksPage, type Packs } from './pages/packs';
 import { SettingsPage, type Explain } from './pages/settings';
 import { MessagesPage, type MessagesConfig } from './pages/messages';
 import { PublishPage, type Versions } from './pages/publish';
@@ -168,8 +169,16 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'values') return <Limits />;
   if (page === 'health') return <PlatformConnections />;
   if (page === 'overview') return <PlatformOverview />;
+  if (page === 'packs') return <Versions list={list} />;
   if (page === 'grants') return <AgencySupport tenant={tenant} />;
   return <NotConnected t={t} endpoint={endpoint} />;
+}
+
+function Versions({ list }: { list: Loaded<TenantList> }) {
+  const { t, locale } = useLang();
+  // the packs this server runs: the platform's, so no X-Tenant; the agency list comes from the shell
+  const v = useResource<Packs>('packs', token, '', locale);
+  return <PacksPage v={v} list={list} t={t} token={token} />;
 }
 
 function PlatformOverview() {

@@ -51,7 +51,7 @@ async fn send_from(t: &Twilio, account: &str, sender: &str) -> Result<String, Fa
         key: &key,
     };
     let sms = Sms {
-        key: "k1",
+        key: "k1".into(),
         to: Mobile::parse("06 39 98 00 12", "33", &["+336".into()]).unwrap(),
         text: "Séance à 17:00 & 18:00 = 2 €\nTo=+33639980099".into(),
     };
@@ -110,10 +110,10 @@ async fn an_account_id_that_is_none_is_never_put_in_an_address() {
 async fn each_answer() {
     let refused = |code: u32| format!(r#"{{"code":{code},"message":"+33639980012 is ..."}}"#);
     for (status, body, want) in [
-        (400, refused(21211), Failure::NumberRefused),
-        (400, refused(21408), Failure::NumberRefused),
-        (400, refused(21610), Failure::NumberRefused),
-        (400, refused(21614), Failure::NumberRefused),
+        (400, refused(21211), Failure::AddressRefused),
+        (400, refused(21408), Failure::AddressRefused),
+        (400, refused(21610), Failure::AddressRefused),
+        (400, refused(21614), Failure::AddressRefused),
         (400, refused(21606), Failure::SenderRefused),
         (400, refused(21212), Failure::SenderRefused),
         (400, refused(21617), Failure::MessageRefused),

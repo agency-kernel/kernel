@@ -9,8 +9,8 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use kernel::ui_overlays::{
-    HELP_TEXT_PREFIX, NodeOverlay, OverlayDoc, PUBLIC_PAGES, SCREENS_ENTITY, ScreenOverlays,
-    Surface, Texts, kept_fields, menu, narrow, replace_words,
+    CALLER_TARGETS, HELP_TEXT_PREFIX, NodeOverlay, OverlayDoc, PUBLIC_PAGES, SCREENS_ENTITY,
+    ScreenOverlays, Surface, Texts, kept_fields, menu, narrow, replace_words,
 };
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{PortError, Reason};
@@ -263,8 +263,8 @@ fn node_json(
 }
 
 /// The pack's node tree of a page, before any target or overlay: each field with its label key and whether a form
-/// keeps it (`kept_fields`: a create or a command requires it), each node with the draft's entry for it (the
-/// console's element list).
+/// keeps it (`kept_fields`: a create or a command requires it), each node with the draft's entry for everyone and
+/// those for a target (the console's element list).
 fn element_json(m: &Manifest, page: &str, entity: &str, n: &Node, draft: &[NodeOverlay]) -> J {
     let b = m.blueprint(entity);
     let required = b.map(kept_fields).unwrap_or_default();
@@ -279,9 +279,11 @@ fn element_json(m: &Manifest, page: &str, entity: &str, n: &Node, draft: &[NodeO
                     "internal": b.and_then(|b| b.access.as_ref()).is_some_and(|a| a.internal.contains(f)) })
         })
         .collect();
+    let entries = || draft.iter().filter(|e| e.page == page && e.node == n.id);
     json!({
         "id": n.id, "block": n.block, "fields": fields,
-        "draft": draft.iter().find(|e| e.page == page && e.node == n.id),
+        "draft": entries().find(|e| e.applies_when.is_empty()),
+        "targeted": entries().filter(|e| !e.applies_when.is_empty()).collect::<Vec<_>>(),
         "children": n.children.iter().map(|c| element_json(m, page, entity, c, draft)).collect::<Vec<_>>(),
     })
 }
@@ -289,15 +291,9 @@ fn element_json(m: &Manifest, page: &str, entity: &str, n: &Node, draft: &[NodeO
 /// Query members naming a target (ADR 011's dimensions a caller may pass); `org_unit` and `period` name records and
 /// are not taken here.
 fn targets_of(p: &BTreeMap<String, String>, also: &[&str]) -> Result<Targets, Problem> {
-    const TAKEN: [Dimension; 4] = [
-        Dimension::Programme,
-        Dimension::Mode,
-        Dimension::Platform,
-        Dimension::Kind,
-    ];
     let mut t = Targets::default();
     for (k, v) in p {
-        match Dimension::parse(k).filter(|d| TAKEN.contains(d)) {
+        match Dimension::parse(k).filter(|d| CALLER_TARGETS.contains(d)) {
             Some(d) => t.set(d, v),
             None if also.contains(&k.as_str()) => {}
             None => {
@@ -341,7 +337,8 @@ async fn page(
 /// `GET /v1/screens/{entity}/live?locale=` (ADR 030 decision 11): the live changes an app applies over its own
 /// compiled pages of the entity. Node entries as stored (internal fields the caller cannot read taken out by the
 /// kernel); the texts of the entity's page keys the tenant changed, in `locale`; the menu by page (each route's
-/// default page): its order and hidden pages, only among the routes the caller may open. No menu text.
+/// default page): its order and hidden pages, only among the routes the caller may open. No menu text. An entry for a
+/// target reaches its readers only: the caller's own roles, and the targets the app names as for the page.
 async fn live(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -353,7 +350,8 @@ async fn live(
     let b = crate::records::bp(&s, &e)?;
     let m = s.manifest;
     // a caller who may not view the entity gets the answer of an unknown entity: nothing tells the two apart
-    let l = match s.kernel.screen_live(&c, m, &e).await {
+    let t = targets_of(&p, &["locale"])?;
+    let l = match s.kernel.screen_live(&c, m, &e, &t).await {
         Err(PortError::Forbidden | PortError::NotFound) => {
             return Err(invalid(
                 Reason::new("entity.unknown").with("entity", e.as_str()),
@@ -531,7 +529,15 @@ async fn screen(
         .blueprint(&preview.entity)
         .map(kept_fields)
         .unwrap_or_default();
-    narrow(&mut preview.root, &preview.page, &o.draft.nodes, &required);
+    let mut chosen = targets.clone();
+    chosen.audience = roles;
+    narrow(
+        &mut preview.root,
+        &preview.page,
+        &o.draft.nodes,
+        &required,
+        &chosen,
+    );
     let locale = p.get("locale").map(String::as_str);
     let pack_page =
         m.ui.pages

@@ -20,7 +20,7 @@ mutations:
 
   - id: sms-connection-off
     rule: ADR 010
-    file: crates/adapter-channels/src/sms/mod.rs
+    file: crates/adapter-channels/src/provider.rs
     search: "if c.state == ConnectionState::Off {"
     replace: "if c.version < 0 {"
     run: cargo test -p adapter-channels a_message_that_may_not_leave_never_reaches_the_provider
@@ -28,7 +28,7 @@ mutations:
 
   - id: sms-key-replaced
     rule: ADR 010
-    file: crates/adapter-channels/src/sms/mod.rs
+    file: crates/adapter-channels/src/provider.rs
     search: "a.version != c.version || "
     replace: "a.version < 0 || "
     run: cargo test -p adapter-channels a_connection_changed_during_a_send_is_not_used_and_the_message_waits
@@ -36,15 +36,15 @@ mutations:
 
   - id: sms-lost-answer
     rule: ADR 010
-    file: crates/adapter-channels/src/sms/mod.rs
+    file: crates/adapter-channels/src/provider.rs
     search: "            Failure::NoAnswer | Failure::CannotTell => later(RESULT_UNKNOWN),\n"
-    replace: "            Failure::NoAnswer | Failure::CannotTell => later(\"sms.unavailable\"),\n"
+    replace: "            Failure::NoAnswer | Failure::CannotTell => later(self.codes.unavailable),\n"
     run: cargo test -p adapter-channels each_answer_of_a_provider
     fails_with: "WRONG ANSWER FOR NoAnswer"
 
   - id: sms-lookup-unknown
     rule: ADR 010
-    file: crates/adapter-channels/src/sms/mod.rs
+    file: crates/adapter-channels/src/provider.rs
     search: "let found = self.settled(ctx, &c, reply).await.map_err(unknown)?;"
     replace: "let found = self.settled(ctx, &c, reply).await.unwrap_or(None);"
     run: cargo test -p adapter-channels each_answer_of_a_provider
@@ -60,7 +60,7 @@ mutations:
 
   - id: sms-own-account
     rule: ADR 010
-    file: crates/adapter-channels/src/sms/simulator.rs
+    file: crates/adapter-channels/src/simulated.rs
     search: "s.lines.entry(line.key.expose().to_string())"
     replace: "s.lines.entry(String::from(\"one\"))"
     run: cargo test -p server --all-features --test sms each_agency_sends_through_its_own_account
@@ -69,7 +69,7 @@ mutations:
 
   - id: sms-stopped-meanwhile
     rule: ADR 010
-    file: crates/adapter-channels/src/sms/mod.rs
+    file: crates/adapter-channels/src/provider.rs
     search: "a.version != c.version || a.state == ConnectionState::Off"
     replace: "a.version != c.version"
     run: cargo test -p adapter-channels a_connection_changed_during_a_send_is_not_used_and_the_message_waits

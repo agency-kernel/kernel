@@ -251,3 +251,11 @@ tr[aria-current='true'] th { font-weight: 700; }
 .home-find input[type='search'] { min-height: 48px; max-width: 640px; padding: 6px 14px; font: inherit; font-weight: 400; }
 .home-find .tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 .home-find .task { display: flex; flex-direction: column; gap: 2px; padding: 14px 18px; min-height: 44px; text-decoration: none; color: inherit; }
+
+/* Versions: the packs this server runs and the try of a next version on one agency */
+.packs { display: flex; flex-direction: column; gap: 16px; }
+.packs label { display: flex; flex-direction: column; gap: 6px; max-width: 360px; font-weight: 600; }
+.packs .finding { border-left: 3px solid var(--accent); padding-left: 10px; margin: 8px 0; }
+.packs .finding.kind-refused, .packs .finding.kind-overlay_refused { border-left-color: #a3201a; }
+.packs .finding.kind-stale { border-left-color: #8a5a00; }
+.packs .ok { color: #2d6a5a; }

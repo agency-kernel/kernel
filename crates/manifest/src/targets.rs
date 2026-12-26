@@ -19,7 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use kernel_api::targets::{
     AMBIGUOUS_TARGET, Dimension, TARGET_IN_NAME, TARGET_NOT_ALLOWED, Targets, UNKNOWN_TARGET,
 };
-use serde::Deserialize;
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::model::{Json, TemplateDecl, Variant};
 
@@ -72,6 +73,24 @@ impl TryFrom<serde_yaml_ng::Mapping> for AppliesWhen {
             }
         }
         Ok(out)
+    }
+}
+
+/// As it is written: one value per dimension, a list for several audience roles.
+impl Serialize for AppliesWhen {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut m = s.serialize_map(None)?;
+        for (d, v) in &self.one {
+            m.serialize_entry(d.as_str(), v)?;
+        }
+        match self.audience.first() {
+            Some(a) if self.audience.len() == 1 => {
+                m.serialize_entry(Dimension::Audience.as_str(), a)?
+            }
+            Some(_) => m.serialize_entry(Dimension::Audience.as_str(), &self.audience)?,
+            None => {}
+        }
+        m.end()
     }
 }
 

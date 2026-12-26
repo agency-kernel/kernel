@@ -7,6 +7,15 @@ const MESSAGES = `#/agency/${T1}/messages`;
 const draft = (page: import('@playwright/test').Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem('console.draft.00000000-0000-4000-8000-00000000a001') ?? '{}'));
 
+test('each channel the server sends on has its own name, push included; its texts are the standard ones', async ({ page }) => {
+  await open(page, FIXTURES, MESSAGES, 1280);
+  const tabs = page.getByRole('group', { name: 'Channel' }).getByRole('button');
+  await expect(tabs).toHaveText(['In-app', 'SMS', 'Email', 'Phone notification']);
+  await tabs.filter({ hasText: 'Phone notification' }).click();
+  // no text of the agency's own: the standard push text is shown to start from
+  await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue('Your tutor has not joined {title} yet; the centre has been told');
+});
+
 test('template list with Edited / Standard tags; the tenant text of a channel and language', async ({ page }) => {
   await open(page, FIXTURES, MESSAGES, 1280);
   const list = page.getByRole('navigation', { name: 'Templates' });
