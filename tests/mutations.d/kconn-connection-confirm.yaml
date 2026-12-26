@@ -1,0 +1,39 @@
+# Mutation checks of `kconn-connection-confirm` (format and rules: tests/mutations.d/README.md): a provider that asks for
+# a yes is not used without it, its words are shown and exist, and the trail holds who said yes (ADR 037 decision 3).
+format: mutations/1
+mutations:
+
+  - id: connection-confirm-asked
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "if used && d.ty == SettingType::Confirmed && !yes {"
+    replace: "if used && d.ty == SettingType::Confirmed && !yes && false {"
+    run: cargo test -p server --all-features --test settings_connections a_provider_that_asks_for_a_yes
+    fails_with: "USED WITHOUT A YES"
+    needs: [db]
+
+  - id: connection-confirm-only-true
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "let yes = put.settings.get(d.name) == Some(&SettingValue::Bool(true));"
+    replace: "let yes = put.settings.contains_key(d.name);"
+    run: cargo test -p server --all-features --test settings_connections a_provider_that_asks_for_a_yes
+    fails_with: "USED WITHOUT A YES: .*false"
+    needs: [db]
+
+  - id: connection-confirm-words-shown
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "                .filter(|(_, d)| d.ty == SettingType::Confirmed)\n"
+    replace: "                .filter(|(_, d)| d.ty == SettingType::Host)\n"
+    run: cargo test -p server --all-features --test settings_connections a_provider_that_asks_for_a_yes
+    fails_with: "THE WORDS TO CONFIRM ARE NOT SHOWN"
+    needs: [db]
+
+  - id: connection-confirm-words-exist
+    rule: ADR037
+    file: crates/kernel/src/connections/mod.rs
+    search: "if s.ty == SettingType::Confirmed && !confirm.contains_key(s.name) {"
+    replace: "if s.ty == SettingType::Confirmed && !confirm.contains_key(s.name) && false {"
+    run: cargo test -p kernel --lib a_provider_has_one_declared_kind
+    fails_with: "A CONFIRMATION NOBODY CAN READ WAS ACCEPTED"

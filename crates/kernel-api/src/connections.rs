@@ -48,6 +48,10 @@ pub enum SettingType {
     Int,
     Bool,
     Host,
+    /// What the admin must have read and said yes to before the provider is used (ADR 037 decision 3): only `true` is
+    /// taken, and without it the connection is refused unless it is written `off`. Its words are the label
+    /// `connection.confirm.<name>`, in every language of the pack.
+    Confirmed,
 }
 
 /// A setting's value: never a secret (a secret key is refused in settings).

@@ -182,6 +182,7 @@ reason.connection.no_log: "{kind} n'envoie pas de messages : il n'y a pas de jou
 reason.connection.no_test: "Ce fournisseur n'a pas encore de test"
 reason.connection.none_chosen: "Choisissez d'abord un fournisseur"
 reason.connection.switched_off: "La connexion est désactivée : activez-la pour la tester"
+reason.connection.not_confirmed: "Lisez et confirmez ce que fait ce fournisseur ({setting}) avant de l'utiliser"
 reason.connection.not_on: "Non envoyé : la connexion n'est pas active ({why})"
 reason.connection.private_host: "Le réglage {setting} désigne une adresse privée ou interne"
 reason.connection.undeclared_reason: "Le code {code} n'est pas un code d'échec de connexion"

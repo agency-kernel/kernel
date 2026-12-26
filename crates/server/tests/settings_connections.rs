@@ -53,6 +53,11 @@ const MAIL_SETTINGS: &[SettingDecl] = &[
 ];
 const OTHER_SETTINGS: &[SettingDecl] = &[setting("host", SettingType::Host, true, true, false)];
 
+const TRACKED: &[SettingDecl] = &[
+    setting("sender", SettingType::Text, false, false, false),
+    setting("tracking", SettingType::Confirmed, true, false, false),
+];
+
 fn providers() -> Vec<ProviderDecl> {
     vec![
         ProviderDecl {
@@ -76,8 +81,20 @@ fn providers() -> Vec<ProviderDecl> {
             secrets: &[],
             hosts: &["video.example.test"],
         },
+        ProviderDecl {
+            kind: "sms",
+            id: "sms-tracked",
+            settings: TRACKED,
+            secrets: &[],
+            hosts: &[],
+        },
     ]
 }
+
+const WORDS: [(&str, &str); 2] = [
+    ("packs/core/i18n/en.yaml", "It tracks who opens a message"),
+    ("packs/core/i18n/fr.yaml", "Il suit qui ouvre un message"),
+];
 
 fn pack() -> &'static manifest::Manifest {
     let from = "    label: config.tenant.week_starts_on\n";
@@ -94,6 +111,9 @@ fn pack() -> &'static manifest::Manifest {
             if *p == "packs/core/config-registry.yaml" {
                 assert!(t.contains(from), "{p} lost {from:?}");
                 t = t.replacen(from, to, 1);
+            }
+            if let Some((_, text)) = WORDS.iter().find(|(f, _)| f == p) {
+                t += &format!("\nconnection.confirm.tracking: \"{text}\"\n");
             }
             (p.to_string(), t)
         })
@@ -749,4 +769,62 @@ async fn every_change_writes_a_change_row_and_a_secret_set_while_off_stays_off()
         ConnectionState::Off,
         "A SECRET SET WHILE OFF TURNED THE CONNECTION BACK ON"
     );
+}
+
+/// ADR 037 decision 3: a provider that does more than carry a message is used only after an admin read it and said yes,
+/// and the trail holds who and when. Off needs no yes.
+#[tokio::test]
+async fn a_provider_that_asks_for_a_yes_is_not_used_without_it() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let (st, d) = w.call("GET", PATH, &t.admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    let of = |d: &J, kind: &str| {
+        let items = d["items"].as_array().unwrap();
+        items.iter().find(|x| x["kind"] == kind).unwrap().clone()
+    };
+    let words = json!([{ "provider": "sms-tracked", "setting": "tracking",
+        "texts": { "en": WORDS[0].1, "fr": WORDS[1].1 } }]);
+    assert_eq!(
+        of(&d, "sms")["confirm"],
+        words,
+        "THE WORDS TO CONFIRM ARE NOT SHOWN"
+    );
+    assert_eq!(of(&d, "email")["confirm"], json!([]));
+    let put = |yes: J, off: J| json!({ "provider": "sms-tracked", "settings": yes, "off": off });
+    for (settings, code) in [
+        (json!({}), "connection.not_confirmed"),
+        (json!({ "tracking": false }), "connection.not_confirmed"),
+    ] {
+        for off in [J::Null, json!(false)] {
+            let (st, d) = w
+                .put(&t.admin, "sms", put(settings.clone(), off.clone()))
+                .await;
+            assert_eq!(
+                (st, codes(&d)),
+                (422, vec![code.to_string()]),
+                "USED WITHOUT A YES: {settings} {off} {d}"
+            );
+        }
+    }
+    let (st, d) = w.put(&t.admin, "sms", put(json!({}), json!(true))).await;
+    assert_eq!((st, &d["state"]), (200, &json!("off")), "{d}");
+    let (st, d) = w.put(&t.admin, "sms", put(json!({}), json!(false))).await;
+    assert_eq!(
+        (st, codes(&d)),
+        (422, vec!["connection.not_confirmed".to_string()]),
+        "SWITCHED ON WITHOUT A YES: {d}"
+    );
+    let yes = json!({ "tracking": true });
+    let (st, d) = w.put(&t.admin, "sms", put(yes, json!(false))).await;
+    assert_eq!((st, &d["state"]), (200, &json!("testing")), "{d}");
+    let n =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM trail WHERE tenant_id = '{}' AND action = 'connections.put' \
+             AND actor_id = '{}' AND inputs->'settings'->>'tracking' = 'true'",
+            t.tenant.0,
+            d["changed_by"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(n, 1, "WHO CONFIRMED IS NOT IN THE TRAIL");
 }

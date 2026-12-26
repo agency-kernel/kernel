@@ -43,6 +43,14 @@ pub struct ConnectionPut {
     pub off: Option<bool>,
 }
 
+/// A setting of `provider` that is a confirmation, and its words by language.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Confirm {
+    pub provider: String,
+    pub setting: String,
+    pub texts: BTreeMap<String, String>,
+}
+
 /// What the settings readers see of one declared kind: its connection, if any, and the providers they may choose.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ConnectionView {
@@ -51,6 +59,8 @@ pub struct ConnectionView {
     pub label: String,
     pub recipients: bool,
     pub providers: Vec<String>,
+    /// What an admin must confirm before one of those providers is used.
+    pub confirm: Vec<Confirm>,
     pub provider: Option<String>,
     pub state: Option<&'static str>,
     pub version: Option<i64>,
@@ -211,6 +221,22 @@ impl Kernel {
                 .filter(|p| p.kind == k.id)
                 .map(|p| p.id.to_string())
                 .collect(),
+            confirm: self
+                .providers
+                .iter()
+                .filter(|p| p.kind == k.id)
+                .flat_map(|p| p.settings.iter().map(move |d| (p, d)))
+                .filter(|(_, d)| d.ty == SettingType::Confirmed)
+                .map(|(p, d)| Confirm {
+                    provider: p.id.to_string(),
+                    setting: d.name.to_string(),
+                    texts: self
+                        .config
+                        .as_ref()
+                        .and_then(|c| c.confirm_texts.get(d.name).cloned())
+                        .unwrap_or_default(),
+                })
+                .collect(),
             provider: row.map(|r| r.provider.clone()),
             state: row.map(|r| r.state.as_str()),
             version: row.map(|r| r.version),
@@ -282,11 +308,20 @@ impl Kernel {
                 }
                 (SettingType::Text | SettingType::Host, SettingValue::Text(_))
                 | (SettingType::Int, SettingValue::Int(_))
-                | (SettingType::Bool, SettingValue::Bool(_)) => {}
+                | (SettingType::Bool | SettingType::Confirmed, SettingValue::Bool(_)) => {}
                 _ => out.push(r("connection.bad_setting")),
             }
         }
-        for d in p.settings.iter().filter(|d| d.required) {
+        // Switching off never waits for a yes.
+        let used = put.off != Some(true);
+        for d in p.settings {
+            let yes = put.settings.get(d.name) == Some(&SettingValue::Bool(true));
+            if used && d.ty == SettingType::Confirmed && !yes {
+                out.push(Reason::new("connection.not_confirmed").with("setting", d.name));
+            }
+        }
+        let asked = |d: &&super::SettingDecl| d.required && d.ty != SettingType::Confirmed;
+        for d in p.settings.iter().filter(asked) {
             if !put.settings.contains_key(d.name) {
                 out.push(Reason::new("connection.missing_setting").with("setting", d.name));
             }

@@ -93,6 +93,11 @@ connector row waits on it.
    - `GET /v1/settings/connections/{kind}/deliveries`: the newest messages of a kind that sends to people, each
      under the reader's own view of its record (Cedar `view` on `Settings` first). State, reason code, attempts and
      times; never the recipient, an address, the text or a provider's words.
+   - **A yes before use** (decided 25 Dec 2026, c-email-hubspot): a provider that does more than carry a message, such
+     as following who opens it, declares a setting of type `Confirmed`. `GET` gives its words in every language of the
+     pack (`confirm`), and `PUT` refuses the provider without a `true` (`connection.not_confirmed`), unless it is
+     switched off. The change row holds who confirmed and when. A help text alone was refused: nobody has to read it.
+     A provider whose words are missing in one language stops the start.
    - Its credentials go through `/v1/settings/secrets` (ADR 034).
    - A change writes a change row (who, when, kind, provider, version; settings without a secret). The platform
      operator sees each connection's state, never its settings.

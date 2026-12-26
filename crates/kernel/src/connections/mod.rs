@@ -15,7 +15,7 @@ pub(crate) use store::Gate;
 pub use store::{ConnectionPut, ConnectionView};
 pub use test::ConnectionTest;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::Reason;
 use manifest::{ConnectionKind, KeyDecl, Scope};
@@ -44,9 +44,31 @@ pub(crate) async fn lock(
     Ok(())
 }
 
+/// The words of each confirmation, by setting name, then language.
+pub(crate) type ConfirmTexts = BTreeMap<String, BTreeMap<String, String>>;
+
+/// The labels `connection.confirm.<setting>` that every language of the manifest has: nobody confirms words they
+/// cannot read, so one that a language lacks counts as unwritten and its provider is refused at start.
+pub(crate) fn confirm_texts(m: &manifest::Manifest) -> ConfirmTexts {
+    let mut out: ConfirmTexts = BTreeMap::new();
+    for lang in m.languages() {
+        let labels = m.translations.get(lang).unwrap_or(&m.labels);
+        for (key, text) in labels {
+            if let Some(setting) = key.strip_prefix("connection.confirm.") {
+                out.entry(setting.to_string())
+                    .or_default()
+                    .insert(lang.to_string(), text.clone());
+            }
+        }
+    }
+    out.retain(|_, texts| texts.len() == m.languages().len());
+    out
+}
+
 pub(crate) fn check_providers(
     kinds: &[ConnectionKind],
     registry: &[KeyDecl],
+    confirm: &ConfirmTexts,
     ps: &[ProviderDecl],
 ) -> Result<(), Reason> {
     let refuse = |p: &ProviderDecl, why: &str| {
@@ -82,6 +104,9 @@ pub(crate) fn check_providers(
             }
             if registry.iter().any(|d| d.key == s.name && d.secret) {
                 return Err(refuse(p, "a setting that is a secret key"));
+            }
+            if s.ty == SettingType::Confirmed && !confirm.contains_key(s.name) {
+                return Err(refuse(p, "a confirmation without its words"));
             }
         }
     }
@@ -121,8 +146,9 @@ mod tests {
     fn a_provider_has_one_declared_kind_and_reads_only_tenant_secret_keys() {
         let kinds = &manifest::tutoring().connection_kinds;
         let r = registry();
+        let words = ConfirmTexts::from([("tracking".to_string(), BTreeMap::new())]);
         let why = |ps: &[ProviderDecl]| {
-            check_providers(kinds, &r, ps)
+            check_providers(kinds, &r, &words, ps)
                 .err()
                 .map(|e| e.params["why"].clone())
         };
@@ -155,5 +181,22 @@ mod tests {
         let mut bad = p("email", "a", &[]);
         bad.settings = S;
         assert_eq!(why(&[bad]), Some("a setting that is a secret key".into()));
+        const fn yes(name: &'static str) -> SettingDecl {
+            SettingDecl {
+                name,
+                ty: SettingType::Confirmed,
+                required: true,
+                routes_credential: false,
+                retest: false,
+            }
+        }
+        bad.settings = const { &[yes("tracking")] };
+        assert_eq!(why(&[bad]), None);
+        bad.settings = const { &[yes("unwritten")] };
+        assert_eq!(
+            why(&[bad]),
+            Some("a confirmation without its words".into()),
+            "A CONFIRMATION NOBODY CAN READ WAS ACCEPTED"
+        );
     }
 }
