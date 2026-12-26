@@ -1,0 +1,22 @@
+# Mutation checks of a command input's label column (k-command-input-label, G-PCW-31; rules:
+# docs/lessons.d/kgap-command-input-label.md).
+format: mutations/1
+mutations:
+  # An input of the record's field keeps no label column: its picker opens on a bare id.
+  - id: kgap-input-label-column
+    rule: kgap-command-input-label-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "...(same ? { label_column: same } : {}) } as FieldMeta;"
+    replace: "...(same ? {} : {}) } as FieldMeta;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/preview.test.ts
+    fails_with: "INPUT LABEL COLUMN: the field of the same name gives its label column"
+  # The field's label column is taken whatever the input writes: an input of another target opens on the wrong label.
+  - id: kgap-input-label-ref
+    rule: kgap-command-input-label-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "meta?.fields.find((f) => f.name === name && f.ref === input.ref)?.label_column"
+    replace: "meta?.fields.find((f) => f.name === name)?.label_column"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/preview.test.ts
+    fails_with: "INPUT LABEL REF: a field of another target gives none"
