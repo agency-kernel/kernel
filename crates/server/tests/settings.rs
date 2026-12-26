@@ -104,7 +104,7 @@ async fn the_document_has_the_documented_shape_and_changes_answer_typed_refusals
         zone,
         json!({ "key": "tenant.time_zone", "type": "time_zone", "label": "Default time zone",
                 "value": "UTC", "source": "platform", "default": "UTC", "min": null, "max": null,
-                "options": [], "can_edit": true })
+                "options": [], "can_edit": true, "unit": null })
     );
     // The labels in the reader's language (`?locale=`, as /v1/meta takes it): the closest translation, else English.
     let label = |d: &J| {

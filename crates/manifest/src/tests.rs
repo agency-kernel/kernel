@@ -10041,6 +10041,39 @@ fn member_of_names_a_text_list_and_the_default_is_a_member() {
     );
 }
 
+/// G-PCL-30: a duration says its unit. Only an `int` key declares one, and a key named for a unit declares that one:
+/// a missing or a different unit is refused at load.
+#[test]
+fn a_duration_key_declares_the_unit_its_name_says() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    const JUSTIFY: &str = "  - key: occurrence.justify_window_minutes\n    owner: mod-occurrences\n    type: int\n    unit: minutes\n";
+    refused(
+        REG,
+        JUSTIFY,
+        "  - key: occurrence.justify_window_minutes\n    owner: mod-occurrences\n    type: int\n",
+        "occurrence.justify_window_minutes: config.unit_missing: a key named for minutes declares `unit: minutes`",
+    );
+    refused(
+        REG,
+        JUSTIFY,
+        "  - key: occurrence.justify_window_minutes\n    owner: mod-occurrences\n    type: int\n    unit: hours\n",
+        "occurrence.justify_window_minutes: config.unit_missing: a key named for minutes declares `unit: minutes`",
+    );
+    refused(
+        REG,
+        "    member_of: tenant.languages\n",
+        "    member_of: tenant.languages\n    unit: days\n",
+        "tenant.default_language: config.unit_not_int: a unit is for an int key",
+    );
+    // a name may end in `.hours` as well as `_hours` (rev9 #258)
+    refused(
+        REG,
+        "  - key: video.rating.hours\n    owner: mod-occurrences\n    type: int\n    unit: hours\n",
+        "  - key: video.rating.hours\n    owner: mod-occurrences\n    type: int\n",
+        "video.rating.hours: config.unit_missing: a key named for hours declares `unit: hours`",
+    );
+}
+
 /// Form rules on a command's inputs (ADR 033): what a load refuses, besides what it refuses on a field.
 #[test]
 fn form_rules_of_a_command_are_checked_at_load() {

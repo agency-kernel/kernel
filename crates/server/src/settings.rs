@@ -47,6 +47,7 @@ fn doc_json(s: &Shared, d: &SettingsDoc, locale: Option<&str>) -> J {
                 "max": x.max,
                 "options": x.options,
                 "can_edit": x.can_edit,
+                "unit": x.unit,
             })
         })
         .collect();

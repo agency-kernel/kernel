@@ -44,13 +44,15 @@ Not a record: the effective value of each config key the tenant may set (`scopes
   { "items": [
       { "key": "tenant.time_zone", "type": "time_zone", "label": "Time zone",
         "value": "Europe/Paris", "source": "tenant", "default": "UTC", "min": null, "max": null,
-        "options": [], "can_edit": true }
+        "options": [], "can_edit": true, "unit": null }
   ], "version": 7 }
   ```
   `source` says which layer the value comes from: `platform`, `pack` or `tenant`. `label` is resolved from the
   key's `label` in the caller's `?locale=` (as `/v1/meta` takes it: the closest translation, else English); the
   PATCH below answers the same document and takes the same parameter. `min`/`max` are the effective bounds: a tenant value can only lower the
-  platform's. `can_edit` is the Cedar decision on the key for this principal, like the row flags.
+  platform's. `can_edit` is the Cedar decision on the key for this principal, like the row flags. `unit` is a
+  duration's unit (`seconds`, `minutes`, `hours`, `days`, its value counts in it; G-PCL-30), `null` on any other key:
+  settings@1 shows and takes the value in a unit people read (7 days for 10080 minutes) and sends the key's unit.
 - `PATCH /v1/settings` with `{ "version": 7, "values": { "<key>": <value> } }`: the same unit of work and refusal
   codes as records. Typed refusals per key (`config.out_of_range {key, min, max}`, `config.not_tenant_scoped`),
   `?dry_run=true` for live form validation, `409` on a stale `version`, and a trail entry per change. `null`

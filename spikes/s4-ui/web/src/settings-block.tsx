@@ -3,7 +3,7 @@
 // is edited with the widget its type calls for; changes are previewed on the server (dry run) and every refusal is
 // shown at its key. The block holds no rule, bound or role of its own: the API decides all of it.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPreview, formatValue, interpolate, type PreviewState, type RecordsApi, type SettingItem, type Settings, type WriteOutcome } from '@s4/runtime';
+import { createPreview, formatValue, interpolate, isDurationUnit, readable, stored, storedText, unitName, unitsFrom, type DurationUnit, type PreviewState, type RecordsApi, type SettingItem, type Settings, type WriteOutcome } from '@s4/runtime';
 import { useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { ReasonCode } from '@s4/schema';
 
@@ -13,6 +13,8 @@ const optionLabel = (ctx: RenderCtx, it: SettingItem, v: string) => ctx.s(`setti
 /** A value as the user reads it (a list joined, an unset value as a dash). */
 function shown(ctx: RenderCtx, it: SettingItem, v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
+  // G-PCL-30: a duration in the unit people read (7 days, not 10080 minutes)
+  if (it.type === 'int' && isDurationUnit(it.unit) && typeof v === 'number') return storedText(v, it.unit, ctx.locale);
   if (Array.isArray(v)) return v.map((x) => formatValue(x, it.type === 'date_list' ? 'date' : undefined, ctx.locale)).join(', ');
   return it.options.some((o) => o.value === String(v)) ? optionLabel(ctx, it, String(v)) : formatValue(v, undefined, ctx.locale);
 }
@@ -43,6 +45,7 @@ function Widget({ ctx, it, value, set, id, err, disabled }: { ctx: RenderCtx; it
     );
   switch (it.type) {
     case 'int':
+      if (isDurationUnit(it.unit)) return <DurationInput ctx={ctx} it={it} unit={it.unit} value={value} set={set} common={common} />;
       return (
         <input
           {...common}
@@ -76,6 +79,58 @@ function Widget({ ctx, it, value, set, id, err, disabled }: { ctx: RenderCtx; it
     default:
       return null;
   }
+}
+
+/** G-PCL-30: a duration entered as an amount and a unit (the key's own or a larger one), stored in the key's unit.
+ *  It opens in the unit the value reads best in; the bounds are the key's, in the unit chosen. */
+function DurationInput({ ctx, it, unit, value, set, common }: { ctx: RenderCtx; it: SettingItem; unit: DurationUnit; value: unknown; set: (v: unknown) => void; common: Record<string, unknown> & { id: string; disabled: boolean } }) {
+  const n = typeof value === 'number' ? value : null;
+  const [shownUnit, setShownUnit] = useState<DurationUnit>(() => (n === null ? unit : readable(n, unit).unit));
+  // What is being typed, kept as typed while the value is this field's own: "1.0" is not redrawn as "1" under the
+  // caret (rev9 #258). A value from elsewhere (Undo, reset, a reload) is drawn anew, in the unit it reads best in.
+  const [draft, setDraft] = useState<string | null>(null);
+  const mine = useRef<unknown>(value);
+  useEffect(() => {
+    if (Object.is(value, mine.current)) return;
+    mine.current = value;
+    setDraft(null);
+    setShownUnit(typeof value === 'number' ? readable(value, unit).unit : unit);
+  }, [value, unit]);
+  const own = (v: unknown) => ((mine.current = v), set(v));
+  const per = stored(1, shownUnit, unit);
+  const amount = n === null ? '' : String(Number.isInteger(n / per) ? n / per : Math.round((n / per) * 100) / 100);
+  return (
+    <span className="duration-input">
+      <input
+        {...common}
+        type="number"
+        inputMode="decimal"
+        step="any"
+        min={it.min == null ? undefined : Math.ceil(it.min / per)}
+        max={it.max == null ? undefined : Math.floor(it.max / per)}
+        value={draft ?? (value === EMPTY ? '' : amount)}
+        onChange={(e) => (setDraft(e.target.value), own(e.target.value === '' ? EMPTY : stored(Number(e.target.value), shownUnit, unit)))}
+        onBlur={() => setDraft(null)}
+      />
+      <select
+        aria-label={interpolate(ctx.s('settings.duration_unit', 'Unit: {label}'), { label: it.label })}
+        disabled={common.disabled}
+        value={shownUnit}
+        onChange={(e) => {
+          const u = e.target.value as DurationUnit;
+          setShownUnit(u);
+          // the amount typed stays: 7 days becomes 7 hours
+          if (n !== null) own(stored(draft !== null && draft !== '' ? Number(draft) : n / per, u, unit));
+        }}
+      >
+        {unitsFrom(unit).map((u) => (
+          <option key={u} value={u}>
+            {unitName(u, ctx.locale)}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
 }
 
 /** A list of dates: one date input per entry, remove each, add one. */

@@ -6,7 +6,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { DEV, WEB } from './util';
 import { signIn } from '../sign-in';
 
-type Item = { key: string; type: string; label: string; value: unknown; source: string; default: unknown; min: number | null; max: number | null; options: string[]; can_edit: boolean };
+type Item = { key: string; type: string; label: string; value: unknown; source: string; default: unknown; min: number | null; max: number | null; options: string[]; can_edit: boolean; unit?: string };
 const ITEMS = (): Item[] => [
   { key: 'tenant.time_zone', type: 'time_zone', label: 'Time zone', value: 'Europe/London', source: 'tenant', default: 'UTC', min: null, max: null, options: [], can_edit: true },
   { key: 'occurrence.late_alert_minutes', type: 'int', label: 'Late alert after (minutes)', value: 15, source: 'platform', default: 15, min: 0, max: 120, options: [], can_edit: true },
@@ -14,6 +14,8 @@ const ITEMS = (): Item[] => [
   // the API sends allowed values only (`allowed: Vec<String>`); their labels are the renderer's platform strings
   { key: 'series.closed_day_policy', type: 'text', label: 'On a closed day', value: 'skip', source: 'pack', default: 'skip', min: null, max: null, options: ['skip', 'allow'], can_edit: true },
   { key: 'report.section_due_days', type: 'int', label: 'Reports due after (days)', value: 3, source: 'pack', default: 3, min: 0, max: 30, options: [], can_edit: false },
+  // G-PCL-30: a duration, counted in minutes (its `unit`)
+  { key: 'occurrence.justify_window_minutes', type: 'int', label: 'Absences justified within', value: 10080, source: 'tenant', default: 4320, min: 60, max: 43200, options: [], can_edit: true, unit: 'minutes' },
   { key: 'modules.enabled', type: 'module_set', label: 'Modules', value: ['scheduling', 'reporting'], source: 'tenant', default: [], min: null, max: null, options: [], can_edit: true },
 ];
 
@@ -272,4 +274,62 @@ test('allowed values read as words; a person who may not edit sees every field d
   for (const l of ['Time zone', 'Late alert after (minutes)', 'On a closed day']) await expect(form.getByLabel(l)).toBeDisabled();
   await expect(form.locator('[data-reset]')).toHaveCount(0);
   await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+// G-PCL-30: a duration setting reads and is entered in a unit people read; what is sent stays in the key's unit.
+for (const width of [375, 768, 1440])
+  test(`G-PCL-30 ${width}: A DURATION IN THE UNIT PEOPLE READ`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { dries } = await mockSettings(page);
+    await open(page);
+    const it = item(page, 'occurrence.justify_window_minutes');
+    const amount = page.getByRole('form', { name: 'Agency settings' }).getByLabel('Absences justified within', { exact: true });
+    const unit = it.getByRole('combobox', { name: 'Unit: Absences justified within' });
+    await expect(amount, 'G-PCL-30: 10080 MINUTES READ AS 7 DAYS').toHaveValue('7');
+    await expect(unit).toHaveValue('days');
+    await expect(unit.locator('option')).toHaveText(['minutes', 'hours', 'days']);
+    await expect(it, 'G-PCL-30: THE DEFAULT IN THE UNIT PEOPLE READ').toContainText('Default: 3 days');
+    // typed in days, sent in minutes
+    await amount.fill('2');
+    await expect.poll(() => dries().at(-1)?.body.values?.['occurrence.justify_window_minutes'], { message: 'G-PCL-30: SENT IN THE KEY\'S UNIT' }).toBe(2880);
+    // the keyboard picks another unit: the amount stays, the value follows it
+    await unit.focus();
+    await unit.selectOption('hours');
+    await expect.poll(() => dries().at(-1)?.body.values?.['occurrence.justify_window_minutes']).toBe(120);
+    await expect(amount).toHaveValue('2');
+    const o = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(o, `G-PCL-30: NO PAGE OVERFLOW at ${width}`).toBeLessThanOrEqual(0);
+  });
+
+// rev9 #258, 1: an amount typed a key at a time is sent as typed: "1.0" is not redrawn as "1" under the caret.
+test('G-PCL-30: AN AMOUNT TYPED KEY BY KEY IS SENT AS TYPED', async ({ page }) => {
+  const { dries } = await mockSettings(page);
+  await open(page);
+  const it = item(page, 'occurrence.justify_window_minutes');
+  const amount = page.getByRole('form', { name: 'Agency settings' }).getByLabel('Absences justified within', { exact: true });
+  await it.getByRole('combobox', { name: 'Unit: Absences justified within' }).selectOption('hours');
+  for (const [typed, minutes] of [['1.05', 63], ['10.02', 601]] as const) {
+    await amount.fill('');
+    await amount.pressSequentially(typed, { delay: 40 });
+    await expect(amount, 'G-PCL-30: AN AMOUNT TYPED KEY BY KEY IS SENT AS TYPED').toHaveValue(typed);
+    await expect.poll(() => dries().at(-1)?.body.values?.['occurrence.justify_window_minutes'], { message: 'G-PCL-30: AN AMOUNT TYPED KEY BY KEY IS SENT AS TYPED' }).toBe(minutes);
+  }
+});
+
+// rev9 #258, 2: a value that comes back other than by this field (Undo) is read in the unit it reads best in again.
+test('G-PCL-30: UNDO DRAWS THE VALUE IN ITS OWN UNIT AGAIN', async ({ page }) => {
+  const { dries } = await mockSettings(page);
+  await open(page);
+  const it = item(page, 'occurrence.justify_window_minutes');
+  const amount = page.getByRole('form', { name: 'Agency settings' }).getByLabel('Absences justified within', { exact: true });
+  const unit = it.getByRole('combobox', { name: 'Unit: Absences justified within' });
+  await unit.selectOption('hours');
+  await expect.poll(() => dries().at(-1)?.body.values?.['occurrence.justify_window_minutes']).toBe(420);
+  await it.locator('[data-undo]').click();
+  await expect(unit, 'G-PCL-30: UNDO DRAWS THE VALUE IN ITS OWN UNIT AGAIN').toHaveValue('days');
+  await expect(amount, 'G-PCL-30: UNDO DRAWS THE VALUE IN ITS OWN UNIT AGAIN').toHaveValue('7');
+  // and the unit picked next works from the stored value, not a stale amount
+  await unit.selectOption('days');
+  await amount.fill('3');
+  await expect.poll(() => dries().at(-1)?.body.values?.['occurrence.justify_window_minutes']).toBe(4320);
 });

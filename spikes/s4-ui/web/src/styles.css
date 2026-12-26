@@ -317,6 +317,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .app .ff:has([aria-invalid='true']) > .ff-label, .app label:has(+ [aria-invalid='true']) { color: var(--field-invalid-label); }
 
 .ref-picker { position: relative; }
+/* G-PCL-30: a duration setting's amount and unit side by side, wrapping on a narrow screen */
+.duration-input { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; max-width: 100%; }
+.duration-input input { width: 8ch; min-width: 0; }
 .ref-picker input { width: 100%; }
 /* G-PCC-PICKER-CLEAR: the clear button sits at the input's end, the input's text keeps clear of it */
 .ref-picker .btn.icon-btn.ref-clear { position: absolute; top: 0; inset-inline-end: 0; width: var(--control-height-md); min-width: 0; height: var(--control-height-md); border-color: transparent; background: transparent; }

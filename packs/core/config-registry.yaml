@@ -5,6 +5,7 @@ keys:
   - key: occurrence.late_alert_minutes
     owner: mod-occurrences
     type: int
+    unit: minutes
     default: 5
     min: 0
     max: 120
@@ -15,6 +16,7 @@ keys:
   - key: occurrence.join_window_minutes
     owner: mod-occurrences
     type: int
+    unit: minutes
     default: 10
     min: 0
     max: 120
@@ -24,6 +26,7 @@ keys:
   - key: occurrence.overrun_grace_minutes
     owner: mod-occurrences
     type: int
+    unit: minutes
     default: 15
     min: 0
     max: 240
@@ -35,6 +38,7 @@ keys:
   - key: occurrence.justify_window_minutes
     owner: mod-occurrences
     type: int
+    unit: minutes
     default: 10080
     min: 60
     max: 43200
@@ -96,6 +100,7 @@ keys:
   - key: series.retro_edit_days
     owner: mod-occurrences
     type: int
+    unit: days
     default: 7
     min: 0
     max: 366
@@ -108,6 +113,7 @@ keys:
   - key: occurrence.entry_back_days
     owner: mod-occurrences
     type: int
+    unit: days
     default: 366
     min: 0
     max: 3660
@@ -297,6 +303,7 @@ keys:
   - key: support.grant_max_minutes
     owner: kernel
     type: int
+    unit: minutes
     default: 480
     min: 1
     max: 480
@@ -307,6 +314,7 @@ keys:
   - key: operators.request_hours
     owner: kernel
     type: int
+    unit: hours
     default: 72
     min: 1
     max: 336
@@ -317,6 +325,7 @@ keys:
   - key: support.single_approval_max_minutes
     owner: kernel
     type: int
+    unit: minutes
     default: 30
     min: 0
     max: 30
@@ -349,6 +358,7 @@ keys:
   - key: video.staff_pass_minutes
     owner: server
     type: int
+    unit: minutes
     default: 10
     min: 2
     max: 60
@@ -491,6 +501,7 @@ keys:
   - key: video.rating.hours
     owner: mod-occurrences
     type: int
+    unit: hours
     default: 24
     min: 1
     max: 168
@@ -518,6 +529,7 @@ keys:
   - key: video.chat.keep_days
     owner: mod-occurrences
     type: int
+    unit: days
     default: 30
     min: 1
     max: 365
@@ -728,6 +740,7 @@ keys:
   - key: lookup.cache_seconds
     owner: server
     type: int
+    unit: seconds
     default: 300
     min: 0
     max: 86400
@@ -783,6 +796,7 @@ keys:
   - key: edge.limits_refresh_seconds
     owner: server
     type: int
+    unit: seconds
     default: 30
     min: 0
     max: 600
@@ -795,6 +809,7 @@ keys:
   - key: identity.jwks_cache_seconds
     owner: server
     type: int
+    unit: seconds
     default: 600
     min: 60
     max: 86400
@@ -804,6 +819,7 @@ keys:
   - key: identity.jwks_refetch_seconds
     owner: server
     type: int
+    unit: seconds
     default: 30
     min: 5
     max: 3600
@@ -813,6 +829,7 @@ keys:
   - key: identity.token_leeway_seconds
     owner: server
     type: int
+    unit: seconds
     default: 30
     min: 0
     max: 300
@@ -867,6 +884,7 @@ keys:
   - key: identity.code_ttl_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 600
     min: 60
     max: 3600
@@ -934,6 +952,7 @@ keys:
   - key: identity.jwks_fetch_timeout_seconds
     owner: server
     type: int
+    unit: seconds
     default: 5
     min: 1
     max: 30
@@ -1011,6 +1030,7 @@ keys:
   - key: messaging.inbox_keep_days
     owner: kernel
     type: int
+    unit: days
     default: 90
     min: 7
     max: 730
@@ -1021,6 +1041,7 @@ keys:
   - key: messaging.inbox_refresh_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 30
     min: 10
     max: 600
@@ -1159,6 +1180,7 @@ keys:
   - key: messaging.retry_base_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 30
     min: 1
     max: 3600
@@ -1169,6 +1191,7 @@ keys:
   - key: messaging.retry_max_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 3600
     min: 1
     max: 86400
@@ -1179,6 +1202,7 @@ keys:
   - key: messaging.lease_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 120
     min: 1
     max: 3600
@@ -1539,6 +1563,7 @@ keys:
   - key: inbound.window_seconds
     owner: adapter-inbound
     type: int
+    unit: seconds
     default: 300
     min: 30
     max: 900
@@ -1699,6 +1724,7 @@ keys:
   - key: training.check_hours
     owner: kernel
     type: int
+    unit: hours
     default: 24
     min: 1
     max: 168
@@ -1744,6 +1770,7 @@ keys:
   - key: content.link_seconds
     owner: adapter-content
     type: int
+    unit: seconds
     default: 60
     min: 10
     max: 600
@@ -1781,6 +1808,7 @@ keys:
   - key: connections.hold_recheck_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 300
     scopes: [platform, pack]
     consumers: [kernel]
@@ -1790,6 +1818,7 @@ keys:
   - key: connections.hold_max_hours
     owner: kernel
     type: int
+    unit: hours
     default: 48
     scopes: [platform, pack]
     consumers: [kernel]
@@ -1948,6 +1977,7 @@ keys:
   - key: automations.lease_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 120
     min: 1
     max: 3600
@@ -1967,6 +1997,7 @@ keys:
   - key: automations.retry_base_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 30
     min: 1
     max: 3600
@@ -1976,6 +2007,7 @@ keys:
   - key: automations.retry_max_seconds
     owner: kernel
     type: int
+    unit: seconds
     default: 3600
     min: 1
     max: 86400
@@ -2009,6 +2041,7 @@ keys:
   - key: command.replay_window_minutes
     owner: kernel
     type: int
+    unit: minutes
     default: 1440
     min: 1
     max: 10080
@@ -2090,6 +2123,7 @@ keys:
   - key: matching.proposal_ttl_hours
     owner: mod-matching
     type: int
+    unit: hours
     default: 72
     min: 1
     max: 720
@@ -2207,6 +2241,7 @@ keys:
   - key: report.section_due_days
     owner: mod-reports
     type: int
+    unit: days
     default: 2
     min: 0
     max: 30
@@ -2346,6 +2381,7 @@ keys:
   - key: names.provider_past_days
     owner: kernel
     type: int
+    unit: days
     default: -1
     min: -1
     max: 3650
@@ -2373,6 +2409,7 @@ keys:
   - key: names.substitute_window_hours
     owner: kernel
     type: int
+    unit: hours
     default: 24
     min: 0
     max: 24
@@ -2534,6 +2571,7 @@ keys:
   - key: diagnostics.retention_days
     owner: kernel
     type: int
+    unit: days
     default: 30
     min: 1
     max: 90

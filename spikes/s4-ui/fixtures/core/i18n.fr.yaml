@@ -203,6 +203,7 @@ reason.config.bad_value: "{key} : cette valeur n'est pas acceptée."
 reason.config.not_member: "{value} ne fait pas partie des valeurs de {list}."
 reason.config.unknown_time_zone: "{key} : fuseau horaire inconnu."
 settings.moved: "Modifié par quelqu'un d'autre : désormais {value}"
+settings.duration_unit: "Unité : {label}"
 settings.option.series.closed_day_policy.skip: Sauter le jour
 settings.option.series.closed_day_policy.allow: Autoriser une séance
 settings.option.series.monthly_short_month.skip: Sauter le mois
