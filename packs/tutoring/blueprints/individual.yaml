@@ -70,9 +70,9 @@ fields:
   # kernel computes (`engagement_ends_on`), with a target of hours.
   - { name: entered_on, type: date, nullable: true, label: field.individual.entered_on }
   - { name: exited_on, type: date, nullable: true, label: field.individual.exited_on }
-  # Why they left: an item of the agency's list, and a comment. Both internal and staff-only, so no label column
-  # shows the item (a label of an internal field would); a screen reads the list itself.
-  - { name: exit_reason_id, type: uuid, nullable: true, label: field.individual.exit_reason_id, ref: ref_item, ref_where: { kind: exit_reason }, source: { live: [active], search: { labels: labels } } }
+  # Why they left: an item of the agency's list, and a comment. Both internal and staff-only, and so is the name
+  # of the item (`exit_reason_label`). A reason is offered to the kinds of people and the modes it names.
+  - { name: exit_reason_id, type: uuid, nullable: true, label: field.individual.exit_reason_id, ref: ref_item, ref_where: { kind: exit_reason }, source: { live: [active], depends: [{ on: kind, match: person_kinds, or_empty: true }, { on: modes, match: modes, or_empty: true, when_empty: any }], search: { labels: labels } } }
   - { name: exit_reason, type: text, nullable: true, label: field.individual.exit_reason, rules: { max_len: 500 } }
   - { name: engagement_starts_on, type: date, nullable: true, label: field.individual.engagement_starts_on }
   - { name: engagement_months, type: int, nullable: true, label: field.individual.engagement_months, rules: { min: 1, max: 24 } }
@@ -279,6 +279,8 @@ read_model:
     - { name: sector_label, of: sector_id, label: field.individual.sector_label }
     - { name: establishment_label, of: establishment_id, label: field.individual.establishment_label }
     - { name: curriculum_label, of: curriculum_id, label: field.individual.curriculum_label }
+    # Why the person left, for the staff who read the reason itself.
+    - { name: exit_reason_label, of: exit_reason_id, label: field.individual.exit_reason_label }
     - { name: partner_label, of: partner_id, label: field.individual.partner_label }
     - { name: club_label, of: club_id, label: field.individual.club_label }
   computed:
@@ -354,7 +356,7 @@ access:
     manager: { field: managed_by, through: { entity: individual, on: id, to: actor_id } }
     programme: { field: programme_id, ref: Group }
     department: { field: department, kind: string }
-  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]
+  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.
   self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone, email_proven_at, phone_proven_at] }

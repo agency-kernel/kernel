@@ -95,8 +95,8 @@ mutations:
   - id: kppl-profile-second-contact
     rule: ADR-004
     file: packs/tutoring/blueprints/individual.yaml
-    search: "gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]\n  # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its\n  # `actor`. Never the notes or the exit reason, which stay with staff.\n  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone, email_proven_at, phone_proven_at] }"
-    replace: "gender, profile_flags, exit_reason_id, time_zone, email_proven_at, phone_proven_at]\n  # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its\n  # `actor`. Never the notes or the exit reason, which stay with staff.\n  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, time_zone] }"
+    search: "gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]\n  # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its\n  # `actor`. Never the notes or the exit reason, which stay with staff.\n  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone, email_proven_at, phone_proven_at] }"
+    replace: "gender, profile_flags, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]\n  # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its\n  # `actor`. Never the notes or the exit reason, which stay with staff.\n  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, time_zone] }"
     run: cargo test -p server --all-features --test person_profile the_second_contact_is_read_by_own_staff_and_the_person
     fails_with: "A THIRD PERSON shown to a remote coordinator"
     needs: [db]
@@ -114,7 +114,7 @@ mutations:
   - id: kppl-profile-exit-reason
     rule: ADR-004
     file: packs/tutoring/blueprints/individual.yaml
-    search: "second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]"
+    search: "second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]"
     replace: "second_contact_phone, time_zone, email_proven_at, phone_proven_at]"
     run: cargo test -p server --all-features --test person_profile an_exit_reason_is_for_the_staff_of_the_person_only
     fails_with: "WHY THEY LEFT"

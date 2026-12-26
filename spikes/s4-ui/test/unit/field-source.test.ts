@@ -129,3 +129,16 @@ test('adding to the list: the record fits the source, and an entry that differs 
   assert.equal(like.q, 'Judo');
   assert.ok(!like.filter.includes('active'), 'an archived entry is found too');
 });
+
+test('a list parent asks for a target that fits one of its values', () => {
+  const s = src({ depends: [{ on: 'modes', match: 'modes', or_empty: true, when_empty: 'any' }] });
+  const asked = (values: Record<string, unknown>) => pickerArgs(s, values, null as any, '');
+  const target: any = { list: { operators: { modes: ['contains_any'], cycle: ['in'] } } };
+  const filter = (x: Source, values: Record<string, unknown>) => JSON.parse(pickerArgs(x, values, target, '')!.filter ?? 'null');
+  assert.equal(asked({ modes: ['remote'] }), null, 'no target yet');
+  assert.deepEqual(filter(s, { modes: ['in_person', 'remote'] }), { or: [{ field: 'modes', op: 'contains_any', values: ['in_person', 'remote'] }, { field: 'modes', op: 'is_empty' }] });
+  assert.equal(filter(s, { modes: [] }), null, 'an empty list lifts the filter');
+  const mapped = src({ depends: [{ on: 'modes', match: 'cycle', map: { a: ['x', 'y'], b: ['y'] } }] });
+  assert.deepEqual(filter(mapped, { modes: ['a', 'b', 'c'] }), { field: 'cycle', op: 'in', values: ['x', 'y'] });
+  assert.equal(pickerArgs(mapped, { modes: ['c'] }, target, ''), null, 'no line for any of them');
+});

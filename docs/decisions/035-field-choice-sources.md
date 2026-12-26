@@ -58,6 +58,8 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
      (`map` is required). `/v1/meta` answers the caller's resolved values, never the map. There is no `$mode`: a mode
      is sent by the client today (`audience_mode`), so it can narrow what is shown (the picker query) and is no wall.
      A mode that is a field of the record is an ordinary `on`.
+   - `on` may be a multi-select of the record: the target fits when it fits one of its values (an exit reason for a
+     person seen in person or remotely).
    - An empty parent allows no choice (`when_empty: any` lifts the filter instead, declared case by case).
    - Entries form no loop, and `on` and `match` are not internal fields (ADR 004): a refusal would tell their value.
 4. **The server refuses what the picker would not offer.** After the row is written and the edit right is checked, in

@@ -82,18 +82,18 @@ impl Source {
         })
     }
 
+    /// The record's own fields this source follows: a write of one asks the choice again.
+    pub(crate) fn parents(&self) -> impl Iterator<Item = &str> {
+        let on = self.depends.iter().map(|(d, _)| d.on.as_str());
+        on.filter(|on| *on != ROLES)
+    }
+
     /// What the field `d` depends on asks of the target; none: nothing. An empty parent asks for a value nothing holds.
     fn asked(d: &DependsDecl, column: &'static str, rec: &Record) -> Option<Cond> {
-        let v = match rec.get(&d.on) {
-            Some(Value::Text(v)) if !v.is_empty() => Some(v.clone()),
-            Some(Value::Uuid(v)) => Some(v.to_string()),
-            _ => None,
-        };
-        let any = match v {
-            None if d.when_empty == WhenEmpty::Any => return None,
-            None => vec![],
-            Some(v) if d.map.is_empty() => vec![v],
-            Some(v) => d.map.get(&v).cloned().unwrap_or_default(),
+        let any = match held_by(rec, &d.on) {
+            v if v.is_empty() && d.when_empty == WhenEmpty::Any => return None,
+            v if d.map.is_empty() => v,
+            v => (v.iter().filter_map(|v| d.map.get(v)).flatten().cloned()).collect(),
         };
         // `or_empty` widens a set parent's choices, never an empty parent's.
         let or_empty = d.or_empty && !any.is_empty();
@@ -134,6 +134,24 @@ impl Source {
             })
             .collect()
     }
+}
+
+/// The values the parent `on` holds, sorted, each once: a target fits a list when it fits one of them, whatever their
+/// order. An id reads the same however it was written.
+fn held_by(rec: &Record, on: &str) -> Vec<String> {
+    let mut held = match rec.get(on) {
+        Some(Value::Text(v)) if !v.is_empty() => vec![v.clone()],
+        Some(Value::Uuid(v)) => vec![v.to_string()],
+        Some(Value::Json(serde_json::Value::Array(xs))) => xs
+            .iter()
+            .filter_map(|x| x.as_str())
+            .map(|x| Uuid::parse_str(x).map_or_else(|_| x.to_string(), |id| id.to_string()))
+            .collect(),
+        _ => vec![],
+    };
+    held.sort();
+    held.dedup();
+    held
 }
 
 /// The values a `$roles` entry allows the holder of `roles`: the union over them.
@@ -206,7 +224,8 @@ impl Kernel {
                 .depends
                 .iter()
                 .filter(|(d, _)| {
-                    d.on != ROLES && before.is_some_and(|b| b.get(&d.on) != rec.get(&d.on))
+                    d.on != ROLES
+                        && before.is_some_and(|b| held_by(b, &d.on) != held_by(rec, &d.on))
                 })
                 .collect();
             if let Some((first, _)) = moved.first()
@@ -387,5 +406,30 @@ mod lookup_tests {
                 "system_{role} asks a lookup"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod parent_tests {
+    use super::held_by;
+    use kernel_api::{Record, Value};
+    use serde_json::json;
+
+    /// A list is read as a set, and an id the same in capitals: else a choice that fits is refused, and a list put in
+    /// another order counts as a change.
+    #[test]
+    fn a_list_parent_is_a_set_of_values() {
+        let held = |v: serde_json::Value| {
+            let rec = Record::from([("on".to_string(), Value::Json(v))]);
+            held_by(&rec, "on")
+        };
+        let id = "01a2b322-0000-4000-8000-00000000000a";
+        assert_eq!(held(json!([id.to_uppercase()])), [id], "AN ID IN CAPITALS");
+        assert_eq!(
+            held(json!(["b", "a", "b"])),
+            held(json!(["a", "b"])),
+            "A LIST IN ANOTHER ORDER"
+        );
+        assert!(held(json!([])).is_empty() && held(json!(null)).is_empty());
     }
 }
