@@ -166,7 +166,8 @@ fn config_keys_are_declared_and_consumed() {
             forms.chain(c.roles_key.as_deref())
         })
         .collect();
-    // Named by an effect of a derived state, read by the consumer through `states_key` and `listed`.
+    // Named by an effect of a derived state, read by the consumer through `states_key`, `listed` and
+    // `setting`.
     let effect_keys: BTreeSet<&str> = m
         .blueprints
         .iter()
@@ -180,8 +181,9 @@ fn config_keys_are_declared_and_consumed() {
         })
         .flat_map(|d| &d.on_enter)
         .flat_map(|e| {
-            let listed = e.listed.as_ref().map(|l| l.key.as_str());
-            e.states_key.as_deref().into_iter().chain(listed)
+            let keyed = e.listed.iter().chain(&e.setting);
+            let keyed = keyed.map(|l| l.key.as_str());
+            e.states_key.as_deref().into_iter().chain(keyed)
         })
         .collect();
     // Named by a form rule's `settings`, read by the kernel's `form_setting`.

@@ -4501,6 +4501,77 @@ fn an_effect_follows_only_a_list_that_may_ask_for_it() {
     }
 }
 
+/// An effect that opens a record names an entity one session alone can open, once; a setting it waits for is one that
+/// can hold the value.
+#[test]
+fn an_effect_opens_only_what_a_session_alone_fills_once() {
+    const FEEDBACK: &str = "packs/tutoring/blueprints/session_feedback.yaml";
+    const OPENS: &str = "value: remote }, effect: record.open, opens: session_feedback }";
+    let tutoring = tutoring();
+    let session = tutoring.blueprint("occurrence").unwrap();
+    let (to, by) = crate::opened_by(tutoring, session, "session_feedback").unwrap();
+    assert_eq!(
+        (to.entity.as_str(), by),
+        ("session_feedback", "occurrence_id")
+    );
+    let bad = "on_enter: session_feedback needs the effect record.open";
+    for (file, from, to, needle) in [
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: record.open }",
+            "record.open needs its entity",
+        ),
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: summary.open, opens: session_feedback }",
+            bad,
+        ),
+        // Two may stand for one session; a person the create does not copy; no such entity.
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: record.open, opens: participation }",
+            "on_enter: participation needs",
+        ),
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: record.open, opens: no_such }",
+            "on_enter: no_such needs",
+        ),
+        (
+            FEEDBACK,
+            "columns: [tenant_id, occurrence_id, beneficiary_id], unique: true",
+            "columns: [tenant_id, occurrence_id, beneficiary_id]",
+            bad,
+        ),
+        (FEEDBACK, "provider_id: occurrence.provider_id, ", "", bad),
+        // Copied, from a field the session may leave empty.
+        (
+            FEEDBACK,
+            "provider_id: occurrence.provider_id, ",
+            "provider_id: occurrence.substitute_id, ",
+            "is not a field of the linked record's type",
+        ),
+        (
+            OCC,
+            "setting: { key: feedback.form, value: full }",
+            "setting: { key: feedback.form, value: long }",
+            "is no text key that may hold long",
+        ),
+        (
+            OCC,
+            "setting: { key: feedback.form, value: full }",
+            "setting: { key: feedback.opens_for, value: remote }",
+            "is no text key that may hold remote",
+        ),
+    ] {
+        refused(file, from, to, needle);
+    }
+}
+
 /// A relation read with the kernel's rights (`read: kernel`) must be a fixed link to one parent; anything a caller
 /// can point elsewhere is refused at load, so no rule reads a record its writer chose (lesson rv-2).
 #[test]

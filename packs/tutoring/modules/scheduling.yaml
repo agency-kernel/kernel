@@ -54,6 +54,7 @@ provides:
     - occurrence.related_read_max
     - report.opens_in
     - report.opens_for
+    - feedback.opens_for
     - series.max_occurrences
     - series.monthly_short_month
     - series.read_max_occurrences
@@ -134,8 +135,9 @@ provides:
     - occurrence.meeting_type_not_meeting
     - report.already_signed
     - event_summary.occurrence_mismatch
-  # Timer jobs its code schedules (crate mod-occurrences, `derived`): derived status, and each blueprint timer.
-  jobs: [occurrence.derive, occurrence.timer.]
+  # Timer jobs its code schedules (crate mod-occurrences, `derived`): derived status, each blueprint timer,
+  # and the records a state opens (`record.open`).
+  jobs: [occurrence.derive, occurrence.timer., occurrence.starts.]
 needs:
   capabilities:
     records: "^1.0"

@@ -61,7 +61,7 @@ is about half done and the filter part of step 14 has merged (§5.1).
 | Time | UTC instants plus an IANA zone per occurrence; wall time kept over DST; device zone plays no part | E8, F16, H27, K5, K9 |
 | Derived status | CEL rules over participations and the clock, materialised by timers; presence from join webhooks; the provider-late alert | G4, G6, F13 |
 | Lifecycle | Transitions declare causes; trail with actor, subject and cause; 404 / 403 / 409 with reason codes; one transition table that every cascade goes through | B6, K2, K3, F5, F20 |
-| Reports | One report per occurrence, drafted on entering a state of `report.opens_in` (done or beneficiary-absent by default) for the kinds of `report.opens_for`; `subject_only` sign | G29 |
+| Reports | One report per occurrence, drafted on entering a state of `report.opens_in` (done or beneficiary-absent by default) for the kinds of `report.opens_for`; `subject_only` sign. A held lesson also opens its pupil's feedback, one draft (`feedback.opens_for`) | G29 |
 | Access | Provider and beneficiary scoping; acting for a child; deny by default; hand-written same-tenant scope probes | I2, I7, I8, I9 |
 | Ops | No business switches in the environment; channel capture outside production | J13 |
 

@@ -127,6 +127,7 @@ keys:
   report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max, level: platform }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max, level: platform }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }
+  feedback.opens_for: { group: reports, order: 61, risk: medium, help: registry.help.feedback.opens_for, level: advanced }
   feedback.form: { group: reports, order: 62, risk: medium, help: registry.help.feedback.form, level: advanced }
   metrics.own: { group: reports, order: 70, risk: low, help: registry.help.metrics.own, level: advanced }
   matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max, level: advanced }

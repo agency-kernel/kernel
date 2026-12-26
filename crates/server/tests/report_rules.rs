@@ -1,4 +1,5 @@
 //! What an agency declares about the reports of its sessions: when a report opens and for which kinds of session.
+//! And when a pupil's feedback does.
 //! Real database, real HTTP router, controlled clock.
 #![cfg(feature = "testkit")]
 
@@ -580,4 +581,314 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         !j["sites"].as_array().unwrap().iter().any(waiting),
         "NOT AWAITED once archived: {j}"
     );
+}
+
+/// A lesson that was held opens its pupil's feedback, one draft on the agency's form, however often the lesson is
+/// settled again; no other session does: a pupil who was absent, a tutor who was, a cancelled lesson, a meeting. The
+/// agency lists the lessons it is for, and none of them is a choice.
+#[tokio::test]
+async fn a_held_lesson_opens_its_pupils_feedback_once() {
+    let Some(w) = world().await else { return };
+    let drafts = async |s: Uuid| {
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM session_feedback WHERE occurrence_id = '{s}' AND status = 'draft'"
+        ))
+        .await
+    };
+    let on = |day: &str, kind: &str, mode: &str| {
+        let mut b = json!({ "kind": kind, "delivery_mode": mode,
+            "starts_at": format!("{day}T16:00:00Z"), "ends_at": format!("{day}T17:00:00Z") });
+        if kind == "meeting" {
+            b["meeting_type"] = json!("information");
+        }
+        b
+    };
+    // Who came, as the room or the attendance sheet tells it. Answers the pupil's participation.
+    let came = async |s: Uuid, day: &str, mode: &str, tutor: bool, pupil: bool| {
+        let mut last = Uuid::nil();
+        for (role, there) in [("provider", tutor), ("beneficiary", pupil)] {
+            last = w.enrol(s, Uuid::new_v4(), role).await;
+            if mode == "in_person" {
+                let value = if there { "present" } else { "absent_excused" };
+                w.attendance(last, value).await;
+            } else if there {
+                w.db.exec(&format!(
+                    "UPDATE participations SET joined_at = '{day}T16:05:00Z' WHERE id = '{last}'"
+                ))
+                .await;
+            }
+        }
+        last
+    };
+
+    let day = "2027-01-05";
+    for (kind, mode, tutor, pupil, state, want) in [
+        ("tutorial", "in_person", true, true, "done", 1),
+        ("tutorial", "remote", true, true, "done", 1),
+        (
+            "tutorial",
+            "in_person",
+            true,
+            false,
+            "beneficiary_absent",
+            0,
+        ),
+        ("tutorial", "remote", true, false, "beneficiary_absent", 0),
+        ("tutorial", "in_person", false, true, "provider_absent", 0),
+        ("meeting", "in_person", true, true, "done", 0),
+    ] {
+        let s = w.session_of_new_people(on(day, kind, mode)).await;
+        came(s, day, mode, tutor, pupil).await;
+        let now = json!({ "set": format!("{day}T20:00:00Z") });
+        w.ok("POST", "/test/clock", Some(now)).await;
+        let ran = w.ok("POST", "/test/timers/run", Some(json!({}))).await;
+        assert_eq!(
+            ran["jobs"]["dead"],
+            json!(0),
+            "NOTHING REFUSED: {mode} {kind}, {state}: {ran}"
+        );
+        assert_eq!(w.state(s).await, state, "{mode} {kind}");
+        assert_eq!(
+            drafts(s).await,
+            want,
+            "OPENS FEEDBACK: {mode} {kind}, {state}"
+        );
+    }
+    let s = w
+        .session_of_new_people(on("2027-01-06", "tutorial", "remote"))
+        .await;
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    w.ok(
+        "POST",
+        &format!("/v1/commands/occurrences/{s}/cancel"),
+        Some(why),
+    )
+    .await;
+    w.at("2027-01-06T20:00:00Z").await;
+    assert_eq!(drafts(s).await, 0, "OPENS FEEDBACK: cancelled");
+
+    // The clock found the pupil absent, then staff answer that the lesson took place: it opens then, once.
+    let day = "2027-01-06";
+    let s = w.session_of_new_people(on(day, "tutorial", "remote")).await;
+    came(s, day, "remote", true, false).await;
+    w.at(&format!("{day}T20:30:00Z")).await;
+    assert_eq!(
+        (w.state(s).await.as_str(), drafts(s).await),
+        ("beneficiary_absent", 0)
+    );
+    for now in ["20:40", "20:50"] {
+        let path = format!("/v1/commands/occurrences/{s}/confirm_held");
+        w.ok("POST", &path, Some(json!({ "inputs": {} }))).await;
+        w.at(&format!("{day}T{now}:00Z")).await;
+        assert_eq!(
+            (w.state(s).await.as_str(), drafts(s).await),
+            ("done", 1),
+            "OPENS FEEDBACK: answered"
+        );
+    }
+
+    // The pupil's own, and only theirs: they find it, the session's people copied, on the agency's form, and fill it in.
+    let day = "2027-01-07";
+    let mut b = on(day, "tutorial", "in_person");
+    let s = w.session(b.clone()).await;
+    let sheet = came(s, day, "in_person", true, true).await;
+    w.at(&format!("{day}T20:00:00Z")).await;
+    let pupil = w.s.auth.issue(w.tenant, ActorId(w.child), 3600).unwrap();
+    let list = "/v1/records/session_feedback?limit=100";
+    let (st, j) = w.call(&pupil, "GET", list, None).await;
+    assert_eq!(
+        (st, j["items"].as_array().unwrap().len()),
+        (StatusCode::OK, 1),
+        "{j}"
+    );
+    let row = &j["items"][0];
+    let want = json!([s, w.site, w.tutor, w.child, "draft", "full", null]);
+    let got = json!([
+        row["occurrence_id"],
+        row["site_id"],
+        row["provider_id"],
+        row["beneficiary_id"],
+        row["status"],
+        row["form"],
+        row["rating_overall"]
+    ]);
+    assert_eq!(got, want, "{row}");
+    assert_eq!(
+        w.ok("GET", list, None).await["items"],
+        json!([]),
+        "a draft is the pupil's alone"
+    );
+    let path = format!(
+        "/v1/records/session_feedback/{}",
+        row["id"].as_str().unwrap()
+    );
+    let answers = json!({ "version": row["version"], "rating_overall": 4, "rating_manner": 4, "rating_clarity": 4,
+        "rating_exercises": 4, "appreciation": "reading" });
+    let (st, j) = w.call(&pupil, "PATCH", &path, Some(answers)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // Settled again, twice, by a corrected attendance, each time later: still that one, with its answers.
+    for (now, value, state) in [
+        ("21:00", "absent_excused", "beneficiary_absent"),
+        ("21:10", "present", "done"),
+    ] {
+        w.attendance(sheet, value).await;
+        w.at(&format!("{day}T{now}:00Z")).await;
+        assert_eq!(w.state(s).await, state);
+        assert_eq!(drafts(s).await, 1, "ONE DRAFT once {state}");
+        let (st, j) = w
+            .call(
+                &pupil,
+                "POST",
+                &format!("{path}/complete"),
+                Some(json!({ "inputs": {} })),
+            )
+            .await;
+        let want = if state == "done" {
+            StatusCode::OK
+        } else {
+            StatusCode::CONFLICT
+        };
+        assert_eq!(st, want, "{state}: {j}");
+    }
+
+    // The agency's choices: the kinds of lesson listed, none at all, and the short form, which is for video only.
+    for (day, list, form, want) in [
+        ("2027-01-12", json!(["remote"]), "full", [0, 1]),
+        ("2027-01-13", json!([]), "full", [0, 0]),
+        (
+            "2027-01-14",
+            json!(["remote", "in_person"]),
+            "short",
+            [0, 1],
+        ),
+        ("2027-01-15", json!(["in_person"]), "full", [1, 0]),
+    ] {
+        w.set("feedback.opens_for", list).await;
+        w.set("feedback.form", json!(form)).await;
+        for (mode, n) in ["in_person", "remote"].into_iter().zip(want) {
+            let s = w.session_of_new_people(on(day, "tutorial", mode)).await;
+            came(s, day, mode, true, true).await;
+            w.at(&format!("{day}T20:00:00Z")).await;
+            assert_eq!(w.state(s).await, "done", "SETTLED {day} {mode}");
+            assert_eq!(
+                drafts(s).await,
+                n,
+                "OPENS FOR the lessons listed: {day} {mode}"
+            );
+        }
+    }
+
+    // An agency without the module its feedback belongs to still settles its lessons.
+    b["starts_at"] = json!("2027-01-19T16:00:00Z");
+    b["ends_at"] = json!("2027-01-19T17:00:00Z");
+    let s = w.session_of_new_people(b).await;
+    came(s, "2027-01-19", "in_person", true, true).await;
+    w.set("modules.enabled", json!(["scheduling"])).await;
+    w.at("2027-01-19T20:00:00Z").await;
+    assert_eq!(w.state(s).await, "done", "SETTLED without the module");
+    assert_eq!(drafts(s).await, 0);
+}
+
+/// An agency with policies of its own, published before the platform could open a feedback, still settles its lessons:
+/// the report opens as before, no feedback does, and each refusal shows on its job.
+#[tokio::test]
+async fn a_lesson_settles_whatever_refuses_its_feedback() {
+    let Some(w) = world().await else { return };
+    let (day, own) = ("2027-01-05", &w.s.manifest.policies);
+    let from = own.find("@id(\"system-timer-feedback\")").unwrap();
+    let to = from + own[from..].find("};").unwrap() + 2;
+    let own = format!("{}{}", &own[..from], &own[to..]);
+    let ctx = RequestCtx::user(w.tenant, w.admin);
+    w.s.kernel.publish_policies(&ctx, &own).await.unwrap();
+    let mut held = vec![];
+    for mode in ["in_person", "remote"] {
+        let s = w
+            .session_of_new_people(json!({ "delivery_mode": mode,
+                "starts_at": format!("{day}T16:00:00Z"), "ends_at": format!("{day}T17:00:00Z") }))
+            .await;
+        for role in ["provider", "beneficiary"] {
+            let p = w.enrol(s, Uuid::new_v4(), role).await;
+            w.db.exec(&format!(
+                "UPDATE participations SET joined_at = '{day}T16:05:00Z', attendance = {} WHERE id = '{p}'",
+                if mode == "remote" { "NULL" } else { "'present'" }
+            ))
+            .await;
+        }
+        held.push(s);
+    }
+    let now = json!({ "set": format!("{day}T20:00:00Z") });
+    w.ok("POST", "/test/clock", Some(now)).await;
+    w.ok("POST", "/test/timers/run", Some(json!({}))).await;
+    for s in held {
+        assert_eq!(w.state(s).await, "done", "SETTLES whatever is refused");
+        assert_eq!(w.reports(s).await, 1);
+        let open = "flow = 'occurrence.starts.session_feedback' AND state = 'dead' AND reason->>'code' = 'access.forbidden'";
+        let seen = format!("SELECT count(*) FROM jobs WHERE record_id = '{s}' AND {open}");
+        assert_eq!(w.db.scalar(&seen).await, 1, "the refusal shows on its job");
+        let rows = format!("SELECT count(*) FROM session_feedback WHERE occurrence_id = '{s}'");
+        assert_eq!(w.db.scalar(&rows).await, 0);
+    }
+}
+
+/// The feedback is opened a little after its lesson settles. What changed in between counts: a lesson corrected since,
+/// or an agency that asks for none any more, opens nothing, and nothing is refused.
+#[tokio::test]
+async fn a_feedback_waiting_to_open_looks_at_its_lesson_and_the_settings_again() {
+    let Some(w) = world().await else { return };
+    // The jobs that open a feedback wait two hours here, so that something can happen before they run.
+    w.db.exec(
+        "CREATE FUNCTION public.test_wait() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN NEW.next_at := NEW.next_at + interval '2 hours'; RETURN NEW; END $$; \
+         CREATE TRIGGER test_wait BEFORE INSERT ON jobs FOR EACH ROW \
+         WHEN (NEW.flow = 'occurrence.starts.session_feedback') EXECUTE FUNCTION public.test_wait()",
+    )
+    .await;
+    let count = async |of: &str, s: Uuid| {
+        w.db.scalar(&format!("SELECT count(*) FROM {of} = '{s}'"))
+            .await
+    };
+    let drafts = "session_feedback WHERE occurrence_id";
+    let waiting = "jobs WHERE flow = 'occurrence.starts.session_feedback' AND state = 'pending' AND record_id";
+    for (day, change, want) in [
+        ("2027-01-05", "nothing", 1),
+        ("2027-01-06", "corrected", 0),
+        ("2027-01-07", "not asked for", 0),
+    ] {
+        let s = w
+            .session_of_new_people(json!({ "delivery_mode": "in_person",
+                "starts_at": format!("{day}T16:00:00Z"), "ends_at": format!("{day}T17:00:00Z") }))
+            .await;
+        let mut sheet = Uuid::nil();
+        for role in ["provider", "beneficiary"] {
+            sheet = w.enrol(s, Uuid::new_v4(), role).await;
+            w.attendance(sheet, "present").await;
+        }
+        w.at(&format!("{day}T20:00:00Z")).await;
+        assert_eq!(w.state(s).await, "done");
+        assert_eq!(
+            (count(waiting, s).await, count(drafts, s).await),
+            (1, 0),
+            "the opening waits"
+        );
+        match change {
+            "corrected" => w.attendance(sheet, "absent_excused").await,
+            "not asked for" => w.set("feedback.opens_for", json!([])).await,
+            _ => {}
+        }
+        w.at(&format!("{day}T21:00:00Z")).await;
+        assert_eq!(count(waiting, s).await, 1, "still waits");
+        let now = json!({ "set": format!("{day}T23:00:00Z") });
+        w.ok("POST", "/test/clock", Some(now)).await;
+        let ran = w.ok("POST", "/test/timers/run", Some(json!({}))).await;
+        assert_eq!(
+            (count(waiting, s).await, count(drafts, s).await),
+            (0, want),
+            "LOOKS AGAIN: {change}: {ran}"
+        );
+        assert_eq!(
+            ran["jobs"]["dead"],
+            json!(0),
+            "LOOKS AGAIN: {change}: {ran}"
+        );
+    }
 }

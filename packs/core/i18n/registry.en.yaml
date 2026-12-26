@@ -237,6 +237,7 @@ registry.help.records.filter_max_value_length: "The longest text value in one fi
 registry.help.records.filter_max_back: "The most periods (weeks, months, years) a relative filter condition may go back, as a dashboard comparing with an earlier period does."
 registry.help.records.filter_max_values: "The most values one filter condition may list."
 registry.help.records.membership_children_max: "The most children one membership may list."
+registry.help.feedback.opens_for: "The lessons, on site or by video, whose feedback opens by itself once the lesson was held: the pupil finds one draft per lesson to fill in. With an empty list none opens and the pupil starts each one. On site, none opens while the agency uses the short form, which is for lessons by video."
 registry.help.report.digest_read_max: "The most report sections the daily staff report reads per list."
 registry.help.report.opens_for: "The kinds of session that have a report: a tutoring session, a meeting in person, a meeting by video. The states that open a report are another setting: both must agree."
 registry.help.report.opens_in: "The states of a session that open its report: under way, done, pupil absent or tutor absent. The first one reached opens it, once. A cancelled session opens none. A meeting only ever ends as done or missed, so without under way or done in the list no meeting has a report."

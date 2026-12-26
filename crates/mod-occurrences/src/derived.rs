@@ -31,6 +31,8 @@ const ANSWERED: &str = "justified_at";
 pub const REPORT_DRAFT: &str = "report.draft";
 /// Effect id (blueprint `on_enter`): open the event's empty summary (G46).
 pub const SUMMARY_OPEN: &str = "summary.open";
+/// The kernel's answer for an entity of a module that is off for the agency.
+const MODULE_OFF: &str = "route.not_found";
 
 /// A field value as a template parameter (times RFC 3339, uuids and dates as strings).
 fn json_of(v: &Value) -> serde_json::Value {
@@ -383,6 +385,19 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 SUMMARY_OPEN => {
                     crate::summaries::open(&self.records, ctx, r).await?;
                 }
+                OnEnter::OPEN => {
+                    // In a unit of work of its own: whatever refuses the record, the new state stands. A right an
+                    // agency's own policies do not give shows on the job, with its reason.
+                    let job = TimerJob {
+                        tenant: ctx.tenant,
+                        at: self.clock.now(ctx.tenant),
+                        kind: self
+                            .blueprint
+                            .open_job(e.opens.as_deref().unwrap_or_default()),
+                        record: RecordId(read::uuid(r, "id")?),
+                    };
+                    self.records.batch(ctx, vec![Write::Timer(job)]).await?;
+                }
                 other => return Err(PortError::Internal(format!("unknown effect {other}"))),
             }
         }
@@ -390,7 +405,49 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         Ok(())
     }
 
-    /// Do the agency's settings ask for this effect in `state` (`states_key`, `listed`)?
+    /// The job of [`OnEnter::OPEN`]: the session as it is now still asks for a record of `entity`, or nothing is opened.
+    async fn open_due(&self, ctx: &RequestCtx, id: RecordId, entity: &str) -> PortResult<()> {
+        let r = match self.records.get(ctx, ENTITY, id).await {
+            Ok(r) => r,
+            Err(PortError::NotFound) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let (Some(lc), Some(d)) = (&self.blueprint.lifecycle, derived_for(&self.blueprint, &r)?)
+        else {
+            return Ok(());
+        };
+        let state = read::text(&r, &lc.field)?;
+        for e in d.on_enter.iter().filter(|e| e.states.contains(&state)) {
+            if e.opens.as_deref() == Some(entity) && self.asked(ctx, e, &state).await? {
+                self.open_record(ctx, &r, e).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Opens the record `e.opens` names for the session `r`, once: it is looked for first. An agency whose module of
+    /// that entity is off has none.
+    async fn open_record(&self, ctx: &RequestCtx, r: &Record, e: &OnEnter) -> PortResult<()> {
+        let (to, by) = e
+            .opens
+            .as_deref()
+            .and_then(|o| manifest::opened_by(self.manifest, &self.blueprint, o))
+            .ok_or_else(|| PortError::Internal(format!("{}: no such entity", e.effect)))?;
+        let session = Value::Uuid(read::uuid(r, "id")?);
+        let q = ListQuery::default()
+            .filter(by, Op::Eq, session.clone())
+            .limit(1);
+        match self.records.list(ctx, &to.table, q).await {
+            Ok(rows) if rows.is_empty() => {}
+            Ok(_) => return Ok(()),
+            Err(PortError::Refused(x)) if x.code == MODULE_OFF => return Ok(()),
+            Err(x) => return Err(x),
+        }
+        let new = Record::from([(by.to_string(), session)]);
+        self.records.create(ctx, &to.table, new).await.map(|_| ())
+    }
+
+    /// Do the agency's settings ask for this effect in `state` (`states_key`, `listed`, `setting`)?
     async fn asked(&self, ctx: &RequestCtx, e: &OnEnter, state: &str) -> PortResult<bool> {
         let by_state = e.states_key.iter().map(|k| (k.as_str(), state));
         let by_kind = e.listed.iter().map(|l| (l.key.as_str(), l.value.as_str()));
@@ -402,6 +459,10 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             if !v.as_array().is_some_and(|a| a.iter().any(|x| x == value)) {
                 return Ok(false);
             }
+        }
+        if let Some(s) = &e.setting {
+            let key = declared(self.manifest, &s.key)?;
+            return Ok(settings::text(&self.settings, ctx, key).await? == s.value);
         }
         Ok(true)
     }
@@ -442,6 +503,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         let ctx = RequestCtx::system(job.tenant, Cause::Timer);
         if job.kind == self.blueprint.derive_job() {
             return self.derive(&ctx, job.record).await.map(|_| ());
+        }
+        if let Some(entity) = job.kind.strip_prefix(&self.blueprint.open_job("")) {
+            return self.open_due(&ctx, job.record, entity).await;
         }
         let Some(t) = self
             .blueprint
@@ -585,6 +649,8 @@ pub struct OccurrenceTimers<S> {
     /// completes doing nothing).
     derive: String,
     timer_prefix: String,
+    /// The prefix of the jobs that open a record a state asks for.
+    open_prefix: String,
 }
 
 impl<S: Settings + Clone> OccurrenceTimers<S> {
@@ -602,13 +668,15 @@ impl<S: Settings + Clone> OccurrenceTimers<S> {
             manifest,
             derive: bp.derive_job(),
             timer_prefix: bp.timer_job(""),
+            open_prefix: bp.open_job(""),
         })
     }
 }
 
 impl<S: Settings + Clone> TimerHandler for OccurrenceTimers<S> {
     fn handles(&self, kind: &str) -> bool {
-        kind == self.derive || kind.starts_with(&self.timer_prefix)
+        let prefixes = [&self.timer_prefix, &self.open_prefix];
+        kind == self.derive || prefixes.iter().any(|p| kind.starts_with(p.as_str()))
     }
 
     async fn run<U: Records>(&self, unit: &U, ctx: &RequestCtx, job: &TimerJob) -> PortResult<()> {

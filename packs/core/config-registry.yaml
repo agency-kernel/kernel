@@ -2346,8 +2346,18 @@ keys:
     default: full
     allowed: [full, short]
     scopes: [platform, pack, tenant]
-    consumers: [kernel]
+    consumers: [kernel, mod-occurrences]
     label: config.feedback.form
+  # The lessons whose feedback opens by itself, as a draft for the pupil, once the lesson was held. None: the pupil
+  # starts each one.
+  - key: feedback.opens_for
+    owner: mod-occurrences
+    type: text_list
+    default: [remote, in_person]
+    allowed: [remote, in_person]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.feedback.opens_for
   # Reporting module (planning step 13, crate mod-reports): sections per participant, score rows, deadlines and
   # the daily site staff report. Role lists are participation roles of the pack (`participants` of a blueprint).
   - key: report.section_roles

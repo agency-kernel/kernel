@@ -1,6 +1,7 @@
 # A pupil's feedback on one session (G13): how it went, rated 1 to 5 on four points, what they liked best and an
 # optional word for their tutor. One row per beneficiary per session, so one per report (a report is unique per
-# occurrence). Written by the beneficiary only, never by a guardian (a parent never fills it in), through the
+# occurrence). A lesson that was held opens it, empty (`feedback.opens_for`, occurrence.yaml), or the pupil does.
+# Written by the beneficiary only, never by a guardian (a parent never fills it in), through the
 # generic records edge (module reporting); read, once complete, by the session's provider (the message to them only:
 # the answers are internal, below), by staff in scope and by the pupil's guardian (owner decision D21: view only;
 # policies.cedar, session feedback block). Anyone else, a
@@ -24,7 +25,7 @@ fields:
   - { name: provider_id, type: uuid, label: field.occurrence.provider }
   - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
   - { name: status, type: text, label: field.common.status }
-  # The form it is written on, the agency's (`feedback.form`) when the pupil started it. Rows made before hold none: the
+  # The form it is written on, the agency's (`feedback.form`) when it was opened. Rows made before hold none: the
   # full form, whose ratings are all asked. The short one asks nothing, on a lesson by video only.
   - { name: form, type: text, nullable: true, label: field.session_feedback.form, rules: { options: [full, short] } }
   - { name: rating_overall, type: int, nullable: true, label: field.session_feedback.rating_overall, rules: { min: 1, max: 5 } }

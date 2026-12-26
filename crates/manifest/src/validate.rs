@@ -763,6 +763,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
             label("matching.yaml", &format!("{}.rule.{}", mt.label, s.name))?;
         }
     }
+    crate::variants::opens(m)?;
     metrics(m, &label)?;
     crate::matching::validate(m).map_err(|e| err("matching.yaml", e))?;
     for j in &m.onboarding.journeys {

@@ -757,7 +757,7 @@ impl Kernel {
     }
 
     /// `Write::Timer`: a timer job a module plans in its unit of work. The kind must be one the record's table
-    /// declares (derive or a blueprint timer, any variant), the tenant must be the caller's and the record visible
+    /// declares (`Blueprint::has_job`, any variant), the tenant must be the caller's and the record visible
     /// to the caller; the job is planned one chain level deeper, like any job a write plans.
     pub(crate) async fn s_plan_timer(
         &self,
@@ -772,12 +772,7 @@ impl Kernel {
         }
         let table = self
             .automation_decls()
-            .and_then(|d| {
-                d.timers.iter().find(|(_, b)| {
-                    job.kind == b.derive_job()
-                        || b.timers.iter().any(|t| b.timer_job(&t.id) == job.kind)
-                })
-            })
+            .and_then(|d| d.timers.iter().find(|(_, b)| b.has_job(&job.kind)))
             .map(|(table, _)| table)
             .ok_or_else(|| refused("automation.spec_invalid"))?;
         let t = self.exposed(table)?;
