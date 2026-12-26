@@ -973,3 +973,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 20:26 | `approved/bok/config-groups-2/1f6c9e534f66` | 1 | landed | in a batch of 10; main is now a8e989117ddc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51999229348 |
 | 2026-12-26 20:26 | `approved/kses/tutor-oneoff-session/6f928556450f` | 1 | landed | in a batch of 10; main is now a8e989117ddc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51999229348 |
 | 2026-12-26 20:26 | `approved/kmsg/invite-person/5928071288be` | 1 | landed | in a batch of 10; main is now a8e989117ddc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51999229348 |
+| 2026-12-26 20:26 | `approved/krpt/feedback-opens/d15a112beaa1` | 1 | landed | in a batch of 10; main is now a8e989117ddc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51999229348 |
