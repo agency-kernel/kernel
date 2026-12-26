@@ -79,6 +79,8 @@ export function changedTexts(live: OwnTexts, drafted: OwnTexts): string[][] {
   });
 }
 const CHANNEL_KEY: Record<string, Key> = { sms: 'messages.channel.sms', email: 'messages.channel.email', in_app: 'messages.channel.in_app', push: 'messages.channel.push' };
+// the line under a text, for each channel but SMS (its count): what the person sees it in
+const CHANNEL_NOTE: Record<string, Key> = { email: 'messages.email_note', in_app: 'messages.in_app_note', push: 'messages.push_note' };
 const SAMPLE_KEY: Record<string, Key> = { text: 'messages.sample.text', time: 'messages.sample.time' };
 /** The server's checks of a text (kernel messaging/texts.rs), in words. */
 const TEXT_REFUSAL: Record<string, Key> = {
@@ -225,7 +227,7 @@ function Editor({ d, tpl, channel, locale, setChannel, setLocale, t, edit, live,
         </div>
         <div className="editor-foot">
           <span className="range" data-testid="counter">
-            {channel === 'sms' ? t('messages.sms_count', { chars: sms.chars, limit: sms.limit, parts: sms.parts }) : t(channel === 'email' ? 'messages.email_note' : 'messages.in_app_note')}
+            {channel === 'sms' ? t('messages.sms_count', { chars: sms.chars, limit: sms.limit, parts: sms.parts }) : t(CHANNEL_NOTE[channel] ?? 'messages.in_app_note')}
           </span>
           {own && !disabled && (
             <button type="button" className="link" onClick={() => change(text0.pack)}>

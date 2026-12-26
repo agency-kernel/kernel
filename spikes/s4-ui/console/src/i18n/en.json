@@ -269,6 +269,7 @@
   "messages.language": "Language",
   "messages.no_default": "Each text of this message has a condition: none is edited here yet.",
   "messages.preview": "Preview · sample data",
+  "messages.push_note": "Shown as a notification on the phones where the app may notify",
   "messages.quiet_hours": "Quiet hours {start} – {end} apply to this channel",
   "messages.refused.empty": "Not saved: a text cannot be blank. To use the standard wording, reset it. Your earlier changes are kept.",
   "messages.refused.lacks_variable": "Not saved: this message must show {variable}, so every text of it keeps {variable}. Your earlier changes are kept.",
