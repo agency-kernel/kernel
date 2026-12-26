@@ -90,6 +90,7 @@ pub use access::{AccessEngine, PrincipalInfo, Residual};
 pub use automations::{Automations, JobOutcome, JobUnit, RunReport};
 pub use browse::{Browse, Page, record_json};
 pub use bulk::CREATE as BULK_CREATE;
+pub use bulk::UPDATE as BULK_UPDATE;
 pub use catalog::Catalog;
 pub use error::KernelError;
 pub use history::{History, HistoryEntry};

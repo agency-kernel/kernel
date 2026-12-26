@@ -74,7 +74,7 @@ fn module_only(b: &Blueprint, decl: Option<&manifest::UpdateDecl>) -> Result<(),
 /// A plain update on the edge sets only the blueprint's edge fields where it declares them (`update.edge_fields`,
 /// a1-4): the others are written by modules and webhooks through their own checks (presence from joins), never by a
 /// client. Every field outside the list at once, as the kernel's own field refusals (422).
-fn edge_fields(b: &Blueprint, fields: &Record) -> Result<(), Problem> {
+pub(crate) fn edge_fields(b: &Blueprint, fields: &Record) -> Result<(), Problem> {
     let Some(allowed) = b.update.as_ref().and_then(|u| u.edge_fields.as_ref()) else {
         return Ok(());
     };

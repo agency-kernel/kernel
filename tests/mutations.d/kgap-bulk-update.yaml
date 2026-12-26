@@ -1,0 +1,48 @@
+# Mutation checks of the bulk update (k-bulk-action-form, G-PCW-40; rules: docs/lessons.d/kgap-bulk-update.md).
+format: mutations/1
+mutations:
+  # A module's update is planned like any other: the bulk route writes what only the module's route may.
+  - id: kgap-bulk-update-module
+    rule: kgap-bulk-update-1
+    file: crates/kernel/src/bulk/mod.rs
+    search: "        if update && t.update_module_only {"
+    replace: "        if update && t.update_module_only && false {"
+    run: cargo test -p server --all-features --test bulk a_bulk_update_is_each_records_single_update
+    fails_with: "BULK UPDATE MODULE: refused otherwise"
+    needs: [db]
+  # The update route's edge fields are not checked: a client sets a field only modules and webhooks write.
+  - id: kgap-bulk-update-edge-fields
+    rule: kgap-bulk-update-1
+    file: crates/server/src/bulk.rs
+    search: "            .try_for_each(|i| crate::records::edge_fields(b, &i.fields))?;"
+    replace: "            .try_for_each(|i| crate::records::edge_fields(b, &i.fields).or(Ok::<(), Problem>(())))?;"
+    run: cargo test -p server --all-features --test bulk a_bulk_update_is_each_records_single_update
+    fails_with: "BULK UPDATE EDGE FIELDS: refused otherwise"
+    needs: [db]
+  # An item takes inputs: the edge accepts what the single update has no place for.
+  - id: kgap-bulk-update-keys
+    rule: kgap-bulk-update-1
+    file: crates/server/src/bulk.rs
+    search: "            } else if update {\n                &[\"id\", \"fields\"]"
+    replace: "            } else if update {\n                &[\"id\", \"inputs\", \"fields\"]"
+    run: cargo test -p server --all-features --test bulk a_bulk_update_is_each_records_single_update
+    fails_with: "BULK UPDATE INPUTS: refused otherwise"
+    needs: [db]
+  # An emptied optional text in an update's item is stored as text, where the single update stores no value.
+  - id: kgap-bulk-update-empty-text
+    rule: kgap-bulk-update-1
+    file: crates/kernel/src/bulk/mod.rs
+    search: "                    if (spec.create || spec.update)"
+    replace: "                    if (spec.create || false)"
+    run: cargo test -p server --all-features --test bulk a_bulk_update_stores_what_the_single_update_stores
+    fails_with: "BULK UPDATE EMPTY TEXT: an emptied optional text is stored as text"
+    needs: [db]
+  # A bulk update carries a kept-short surname onto its job row (and cuts it for no one, or the wrong person).
+  - id: kgap-bulk-update-shortened
+    rule: kgap-bulk-update-1
+    file: crates/kernel/src/bulk/mod.rs
+    search: "                .find(|f| spec.items.iter().any(|i| i.fields.contains_key(**f)))"
+    replace: "                .find(|f| spec.items.iter().any(|i| i.fields.contains_key(**f) && false))"
+    run: cargo test -p server --all-features --test bulk a_bulk_update_stores_what_the_single_update_stores
+    fails_with: "BULK UPDATE SHORTENED: a bulk update carries a kept-short surname"
+    needs: [db]

@@ -313,6 +313,22 @@ impl Kernel {
         Ok(())
     }
 
+    /// The fields of `t` the tenant keeps short now (their rule on), read in the write's transaction.
+    pub(crate) async fn shortened_now(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        t: &Table,
+    ) -> Result<Vec<&'static str>, KernelError> {
+        let mut on = vec![];
+        for sh in &t.shorten {
+            if self.shorten_policy(tx, tenant, sh).await?.is_some() {
+                on.push(sh.field);
+            }
+        }
+        Ok(on)
+    }
+
     /// The shortened fields of `entity` with the caller's tenant's values, by field: what the entity metadata serves,
     /// so a form shows the limit the write applies. A field whose rule is off is not there.
     pub async fn shortened_fields(

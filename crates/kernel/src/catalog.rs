@@ -365,6 +365,8 @@ pub struct Table {
     pub create_fields: Option<Vec<String>>,
     /// The create is a module's (`create.module_only`): no generic path makes one (`record.module_only`).
     pub create_module_only: bool,
+    /// The update is a module's (`update.module_only`): no generic path, a bulk update included, writes it.
+    pub update_module_only: bool,
     /// Which roles create which kind of record (`create.by_role`, kernel `creators`).
     pub create_by_role: Option<manifest::CreateByRole>,
     /// Who reads a record about a person, as the agency lists it (blueprint `access.readers`, kernel `readers`).
@@ -820,6 +822,7 @@ fn internal(
         create_fields: None,
         create_with: vec![],
         create_module_only: false,
+        update_module_only: false,
         create_by_role: None,
         readers: None,
         create_copy: vec![],
@@ -2102,6 +2105,7 @@ impl Catalog {
                     .filter_map(|w| Some((intern(&w.entity), table_of(&w.entity)?, intern(&w.by))))
                     .collect(),
                 create_module_only: b.create.as_ref().is_some_and(|c| c.module_only),
+                update_module_only: b.update.as_ref().is_some_and(|u| u.module_only),
                 set_by: b.access.iter().flat_map(|a| a.set_by.clone()).collect(),
                 own_only: (b.access.iter())
                     .flat_map(|a| a.own_only.iter().map(|f| intern(f)))
