@@ -34,9 +34,14 @@ and the step; (4) the certificate by hand, and the reminders. A real platform co
 8. **Not the people already taken on.** The pack names the date that says the team has validated someone (`settled`).
    Switching enrolment on does not write to them, unless `training.enrol_settled` is on. Someone validated after they
    were enrolled keeps their place.
-9. **Done is a date (part 3).** As every onboarding step (ADR 032), the step is done when its date field on the person is
-   set. The completion sets it in the transaction that records the message, so the same message counts once; a later one
-   for a person who is done already changes nothing. A completion for a key this agency does not know is refused.
+9. **Done is a date (part 3).** The person has a date of their own for it (`done` in `training.yaml`), written only by the
+   module-only command the signed message runs (`training.completed`, the key of point 3 and the time). It is set in the
+   transaction that records the message, so the same message counts once; a later one for a person who is done already
+   changes nothing. A completion for a key this agency does not know is refused (`training.unknown_person`). Whoever is
+   done keeps their place on the platform and is not enrolled again.
+   **The steps that wait** are a setting, `training.steps` (`journey/step`, none by default): the dossier shows them locked,
+   with `needs_training`, and the step route refuses them, until the date is set. Only the people the pack trains wait, and
+   a step done before stays done.
 10. **By hand, the same field (part 4).** The certificate is a file of the person's record (ADR 031). Staff check it and
    record the step. The step does not know which way it was done, so it works with no platform at all.
 11. **No value in a log or an error.** The gate answers a declared code, never the platform's words. `Trainee` prints its
@@ -59,5 +64,6 @@ and the step; (4) the certificate by hand, and the reminders. A real platform co
 
 ## How it is enforced or revisited
 
-`crates/server/tests/training.rs`, `crates/server/tests/training_sync.rs`, `crates/adapter-training/tests/gate.rs` and `the_training_file_names_choices_of_its_entity`;
+`crates/server/tests/training.rs`, `crates/server/tests/training_sync.rs`,
+`crates/server/tests/training_step.rs`, `crates/adapter-training/tests/gate.rs` and `the_training_file_names_choices_of_its_entity`;
 mutations in `tests/mutations.d/adapter-training.yaml`. Revisit when a platform cannot take a key of ours.

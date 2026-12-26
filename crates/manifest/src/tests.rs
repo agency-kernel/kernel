@@ -8999,6 +8999,18 @@ fn the_training_file_names_choices_of_its_entity() {
         !takes("abroad=group-1"),
         "A MODE THE PACK LACKS GOT A GROUP"
     );
+    let steps = m
+        .registry
+        .iter()
+        .find(|d| d.key == "training.steps")
+        .unwrap();
+    assert!(steps.accepts(&serde_json::json!(["remote_tutor/validation"])));
+    for bad in ["validation", "remote_tutor/rules", "nobody/validation"] {
+        assert!(
+            !steps.accepts(&serde_json::json!([bad])),
+            "A STEP THE PACK LACKS WAITS: {bad}"
+        );
+    }
     for (from, to, why) in [
         ("training/1", "training/2", "format"),
         ("entity: individual", "entity: nobody", "not found"),
@@ -9011,6 +9023,11 @@ fn the_training_file_names_choices_of_its_entity() {
             "settled: record_validated_on",
             "settled: email",
             "not a Date field",
+        ),
+        (
+            "done: trained_on",
+            "done: birth_date",
+            "no module-only command",
         ),
     ] {
         let e = tutoring_with(path, from, to).expect_err(why);
@@ -9801,6 +9818,48 @@ fn form_rules_of_a_command_are_checked_at_load() {
             "{e} does not mention {needle}"
         );
     }
+}
+
+/// G-PCW-18: a related set names only what a filter may ask of the reader's child rows: plain filterable fields,
+/// never internal (which rows match would tell what they hold), never a reference; its link and `where` are checked
+/// as a count's.
+#[test]
+fn a_related_set_names_plain_visible_fields_only() {
+    const OU: &str = "packs/tutoring/blueprints/org_unit.yaml";
+    let at = "  sort: [name, ";
+    let set = |fields: &str| {
+        format!(
+            "  related:\n    - {{ name: people, entity: individual, by: site_id, fields: [{fields}] }}\n{at}"
+        )
+    };
+    tutoring_with(OU, at, &set("kind, status")).expect("plain filterable fields load");
+    for (fields, why) in [
+        ("kind, city", "field city: internal on individual"),
+        (
+            "managed_by",
+            "field managed_by: not a filterable plain field of individual",
+        ),
+        (
+            "first_name",
+            "field first_name: not a filterable plain field of individual",
+        ),
+    ] {
+        refused(OU, at, &set(fields), why);
+    }
+    refused(OU, at, &set(""), "list.related people: names no field");
+    let by = format!(
+        "  related:\n    - {{ name: people, entity: individual, by: managed_by, fields: [kind] }}\n{at}"
+    );
+    refused(
+        OU,
+        at,
+        &by,
+        "list.related people: by managed_by: not a ref to org_unit",
+    );
+    let wh = format!(
+        "  related:\n    - {{ name: people, entity: individual, by: site_id, where: {{ kind: [dragon] }}, fields: [kind] }}\n{at}"
+    );
+    refused(OU, at, &wh, "list.related people: where kind:");
 }
 
 /// The roles a session names its people by are options of the participation's `role`: each has its words in both

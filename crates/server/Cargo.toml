@@ -50,6 +50,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 http-body-util = { workspace = true, features = ["channel"] }
 # Not on offer yet: `tests/ai.rs` checks that the core pack takes their declarations.
 adapter-ai-http.workspace = true
+# Not on offer yet: `tests/sms.rs` checks that the core pack takes its declaration.
+adapter-sms-twilio.workspace = true
 # The contract check and its frozen files (`tests/contract_http.rs`, docs/contract-v1.md).
 fitness = { path = "../fitness" }
 chrono-tz.workspace = true

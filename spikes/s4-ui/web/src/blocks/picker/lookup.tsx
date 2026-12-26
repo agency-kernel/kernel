@@ -6,14 +6,19 @@ import type { RenderCtx } from '@s4/runtime/host';
 import { useSuggestions } from './hooks.ts';
 import { sourceOf, suggested } from './logic.ts';
 
-export function LookupInput({ m, n, value, set, id, err, ctx }: { m: FieldMeta; n: string; value: unknown; set: (v: string, filled?: Record<string, unknown>) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function LookupInput({ m, n, value, set, id, err, hint, ctx }: { m: FieldMeta; n: string; value: unknown; set: (v: string, filled?: Record<string, unknown>) => void; id: string; err?: string; hint?: boolean; ctx: RenderCtx }) {
   const [asking, setAsking] = useState(false);
   const source = sourceOf(m)!;
   const text = typeof value === 'string' ? value : '';
   const items = useSuggestions(ctx, source.connector, text, asking);
   const list = `${id}-options`;
   return (
-    <div className="ref-picker" data-connector={source.connector} onKeyDown={(e) => e.key === 'Escape' && setAsking(false)}>
+    <div
+      className="ref-picker"
+      data-connector={source.connector}
+      onKeyDown={(e) => e.key === 'Escape' && setAsking(false)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setAsking(false)}
+    >
       <input
         id={id}
         role="combobox"
@@ -23,7 +28,7 @@ export function LookupInput({ m, n, value, set, id, err, ctx }: { m: FieldMeta; 
         aria-controls={list}
         aria-autocomplete="list"
         aria-invalid={err ? true : undefined}
-        aria-describedby={err ? `${id}-err` : undefined}
+        aria-describedby={[hint && `${id}-hint`, err && `${id}-err`].filter(Boolean).join(' ') || undefined}
         aria-required={m.required || undefined}
         value={text}
         onChange={(e) => (setAsking(true), set(e.target.value))}
@@ -34,6 +39,7 @@ export function LookupInput({ m, n, value, set, id, err, ctx }: { m: FieldMeta; 
             <li key={x.label} role="option" aria-selected={false}>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault() /* keeps the input's focus: leaving it closes the list before the click */}
                 onClick={() => {
                   const to = suggested(source, n, x);
                   setAsking(false);

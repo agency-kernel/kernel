@@ -54,6 +54,9 @@ pub enum TermOp {
     Relative(Period),
     /// A multi-select (`multiple`) holding at least one of the values (each a declared option).
     ContainsAny(Vec<J>),
+    /// At least one child row of a related set (`list.related`, G-PCW-18) that the reader may view and that matches
+    /// the inner filter, whose terms name only the set's fields.
+    Exists(Box<Filter>),
 }
 
 /// Calendar periods in the tenant's zone. Days are local days: bounds are local midnights.
@@ -139,6 +142,7 @@ impl TermOp {
             TermOp::Contains(_) => "contains",
             TermOp::Relative(_) => "relative",
             TermOp::ContainsAny(_) => "contains_any",
+            TermOp::Exists(_) => "exists",
         }
     }
 }
@@ -190,6 +194,7 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
         "range" => &["from", "to"],
         "is_empty" | "is_not_empty" => &[],
         "relative" => &["span", "n", "back"],
+        "exists" => &["where"],
         _ => {
             return Err(KernelError::Invalid(
                 Reason::new("filter.bad_operator")
@@ -215,6 +220,11 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
         "in" => TermOp::In(list()?),
         "not_in" => TermOp::NotIn(list()?),
         "contains_any" => TermOp::ContainsAny(list()?),
+        // The conditions on the child rows: a filter of their own, required (an empty one would ask "any child").
+        "exists" => TermOp::Exists(Box::new(node(
+            o.get("where").ok_or_else(|| malformed(at))?,
+            &format!("{at}.where"),
+        )?)),
         "range" => {
             let (from, to) = (need("from"), need("to"));
             if from.is_none() && to.is_none() {
@@ -326,6 +336,7 @@ pub fn to_json(f: &Filter) -> J {
                     }
                 }
                 TermOp::IsEmpty | TermOp::IsNotEmpty => {}
+                TermOp::Exists(inner) => o["where"] = to_json(inner),
                 TermOp::Relative(p) => {
                     let (span, back) = match p {
                         Period::Earlier(c, b) => (c.current(), Some(*b)),
@@ -387,6 +398,8 @@ pub(crate) enum Operand {
     /// same correlated read under the reader's view of the looked-up table the list shows, so a row whose target the
     /// reader cannot see reads null and matches no value.
     Lookup { name: &'static str, ty: SqlType },
+    /// A related set (`list.related`, G-PCW-18): asked only with `exists`.
+    Related { name: &'static str },
 }
 
 impl Operand {
@@ -394,7 +407,8 @@ impl Operand {
         match self {
             Operand::Column { name, .. }
             | Operand::Count { name }
-            | Operand::Lookup { name, .. } => name,
+            | Operand::Lookup { name, .. }
+            | Operand::Related { name } => name,
         }
     }
     fn ty(&self) -> SqlType {
@@ -402,6 +416,7 @@ impl Operand {
             Operand::Column { ty, .. } => *ty,
             Operand::Count { .. } => SqlType::Int8,
             Operand::Lookup { ty, .. } => *ty,
+            Operand::Related { .. } => SqlType::Bool,
         }
     }
     fn nullable(&self) -> bool {
@@ -409,6 +424,7 @@ impl Operand {
             Operand::Column { nullable, .. } => *nullable,
             Operand::Count { .. } => false,
             Operand::Lookup { .. } => true,
+            Operand::Related { .. } => false,
         }
     }
 }
@@ -464,6 +480,10 @@ fn kind(t: &Table, field: &str, o: Operand) -> Kind {
 
 /// Operators a field accepts on `t` (empty: not filterable). Served to clients by the meta endpoint.
 pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
+    // A related set (G-PCW-18) is asked whether a matching child row exists, nothing else.
+    if t.related.iter().any(|r| r.name == field) {
+        return vec!["exists"];
+    }
     let Some(o) = operand(t, field) else {
         return vec![];
     };
@@ -511,6 +531,7 @@ pub(crate) fn field_operators(t: &Table) -> Vec<(&'static str, Vec<&'static str>
         .iter()
         .map(|c| c.name)
         .chain(t.counts.iter().map(|c| c.name))
+        .chain(t.related.iter().map(|r| r.name))
         .chain(t.lookups.iter().map(|c| c.name))
         .map(|n| (n, operators(t, n)))
         .filter(|(_, ops)| !ops.is_empty())
@@ -569,9 +590,39 @@ enum Test {
     Relative(Period),
     /// A multi-select holding at least one of these declared options.
     ContainsAny(Vec<String>),
+    /// A child row of the related set `outer.related[set]` matching `inner` (checked against the child table).
+    Exists {
+        set: usize,
+        inner: Box<Plan>,
+    },
 }
 
 impl Plan {
+    fn inner(&self) -> Option<&Plan> {
+        match self {
+            Plan::Leaf(Leaf {
+                test: Test::Exists { inner, .. },
+                ..
+            }) => Some(inner),
+            _ => None,
+        }
+    }
+
+    /// The child tables of the `exists` terms (each needs the caller's view residual to render).
+    pub(crate) fn related(&self, t: &Table, out: &mut Vec<&'static str>) {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().for_each(|x| x.related(t, out)),
+            Plan::Leaf(l) => {
+                if let Test::Exists { set, .. } = l.test
+                    && let Some(r) = t.related.get(set)
+                    && !out.contains(&r.table)
+                {
+                    out.push(r.table);
+                }
+            }
+        }
+    }
+
     /// Whether a term filters on a read-model count (its rendering needs the reader's counts).
     pub(crate) fn reads_counts(&self) -> bool {
         match self {
@@ -605,7 +656,9 @@ impl Plan {
     pub(crate) fn has_relative(&self) -> bool {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::has_relative),
-            Plan::Leaf(l) => matches!(l.test, Test::Relative(_)),
+            Plan::Leaf(l) => {
+                matches!(l.test, Test::Relative(_)) || self.inner().is_some_and(Plan::has_relative)
+            }
         }
     }
 
@@ -613,7 +666,10 @@ impl Plan {
     pub(crate) fn has_calendar(&self) -> bool {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::has_calendar),
-            Plan::Leaf(l) => matches!(l.test, Test::Relative(Period::Calendar(_))),
+            Plan::Leaf(l) => {
+                matches!(l.test, Test::Relative(Period::Calendar(_)))
+                    || self.inner().is_some_and(Plan::has_calendar)
+            }
         }
     }
 }
@@ -719,6 +775,8 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
         vs.iter().map(one).collect()
     };
     let test = match &x.op {
+        // Checked by `exists` before any term check (walk): never a plain term.
+        TermOp::Exists(_) => return Err(refused("list.not_filterable")),
         TermOp::Eq(v) => Test::Eq(one(v)?),
         TermOp::In(vs) => Test::In {
             values: many(vs)?,
@@ -841,9 +899,61 @@ fn walk(
                     Reason::new("filter.too_many_terms").with("max", lim.terms),
                 ));
             }
+            if let TermOp::Exists(inner) = &x.op {
+                return exists(t, &x.field, inner, lim, depth, terms).map(Plan::Leaf);
+            }
             check_term(t, x, lim).map(Plan::Leaf)
         }
     }
+}
+
+/// An `exists` term (G-PCW-18): `field` names a related set of `t`, and its inner filter is checked against the
+/// child table with the same limits (an `exists` is one level of depth, its terms count with the outer ones). The
+/// inner terms name only the set's fields: any other field, a hidden or internal one included, is refused as an
+/// unknown field is (`list.not_filterable`), so no condition is ever answered on what the reader may not see. An
+/// `exists` inside another is refused (`filter.nested_exists`).
+fn exists(
+    t: &Table,
+    field: &str,
+    inner: &Filter,
+    lim: &FilterLimits,
+    depth: u32,
+    terms: &mut u32,
+) -> Result<Leaf, KernelError> {
+    let refused = |code: &str, f: &str| KernelError::Invalid(Reason::new(code).with("field", f));
+    let (set, r) = (t.related.iter().enumerate())
+        .find(|(_, r)| r.name == field)
+        .ok_or_else(|| refused("list.not_filterable", field))?;
+    // Fail closed: a set whose child table is not known renders nothing.
+    let child = r.child.as_deref().ok_or(KernelError::Forbidden)?;
+    fn names(f: &Filter, fields: &[&str]) -> Result<(), KernelError> {
+        match f {
+            Filter::All(xs) | Filter::Any(xs) => xs.iter().try_for_each(|x| names(x, fields)),
+            Filter::Term(x) if matches!(x.op, TermOp::Exists(_)) => Err(KernelError::Invalid(
+                Reason::new("filter.nested_exists").with("field", x.field.as_str()),
+            )),
+            Filter::Term(x) if !fields.contains(&x.field.as_str()) => Err(KernelError::Invalid(
+                Reason::new("list.not_filterable").with("field", x.field.as_str()),
+            )),
+            Filter::Term(_) => Ok(()),
+        }
+    }
+    names(inner, &r.fields)?;
+    if depth >= lim.depth {
+        return Err(KernelError::Invalid(
+            Reason::new("filter.too_deep").with("max", lim.depth),
+        ));
+    }
+    let plan = walk(child, inner, lim, depth + 1, terms)?;
+    Ok(Leaf {
+        operand: Operand::Related { name: r.name },
+        target: None,
+        internal: false,
+        test: Test::Exists {
+            set,
+            inner: Box::new(plan),
+        },
+    })
 }
 
 fn code_of(e: &KernelError) -> String {
@@ -871,8 +981,13 @@ pub(crate) fn degrade(t: &Table, f: &Filter, lim: &FilterLimits) -> (Option<Filt
                     _ => Filter::Any(kept),
                 })
             }
-            Filter::Term(x) => match check_term(t, x, lim) {
-                Ok(_) => Some(f.clone()),
+            // An `exists` term (G-PCW-18) is checked as a filter checks it, its inner filter with it: kept or
+            // dropped whole, never pruned inside (a narrower inner filter would match more rows than were saved).
+            Filter::Term(x) => match match &x.op {
+                TermOp::Exists(inner) => exists(t, &x.field, inner, lim, 0, &mut 1).map(|_| ()),
+                _ => check_term(t, x, lim).map(|_| ()),
+            } {
+                Ok(()) => Some(f.clone()),
                 Err(e) => {
                     out.push(
                         Reason::new("view.filter_dropped")
@@ -1094,6 +1209,8 @@ pub(crate) struct Compiled<'a> {
     pub calendar: Option<Calendar>,
     /// The caller's `view_internal` on the filtered table, for terms on internal fields.
     pub internal_view: Residual,
+    /// The caller's `view` on the child table of each `exists` term (G-PCW-18), by table name.
+    pub related: BTreeMap<&'static str, Residual>,
 }
 
 fn param(v: &Value) -> Result<Param, KernelError> {
@@ -1179,6 +1296,53 @@ impl Compiled<'_> {
         })
     }
 
+    /// `EXISTS (SELECT 1 FROM <child> AS _ex WHERE <tenant> AND _ex.by = outer.on AND <where> AND <view> AND
+    /// <inner>)`: the inner terms and the view residual name the child's columns unqualified, which resolve to `_ex`.
+    /// Fail closed: without the caller's view of the child the term is never true.
+    fn exists(&self, set: usize, inner: &Plan, b: &mut Binder) -> Result<String, KernelError> {
+        let r = (self.outer.related.get(set))
+            .ok_or_else(|| KernelError::Config("no related set".into()))?;
+        let child = r.child.as_deref().ok_or(KernelError::Forbidden)?;
+        let access = match self.related.get(child.name).ok_or(KernelError::Forbidden)? {
+            Residual::Never => return Ok("false".into()),
+            Residual::Always => String::new(),
+            Residual::Conditional(v) => {
+                child.access.as_ref().ok_or(KernelError::Forbidden)?;
+                format!(" AND ({})", render(v, b)?)
+            }
+        };
+        let cfg = |c: &str| KernelError::Config(format!("related {}: no column {c}", r.name));
+        let by = child.column(r.by).ok_or_else(|| cfg(r.by))?.name;
+        let on = match r.on {
+            None => self.outer.id_column,
+            Some(f) => self.outer.column(f).ok_or_else(|| cfg(f))?.name,
+        };
+        let mut narrow = String::new();
+        for (f, vals) in &r.where_in {
+            let col = child.column(f).ok_or_else(|| cfg(f))?.name;
+            let ph = b.bind(Param::TextArray(vals.clone()));
+            narrow.push_str(&format!(" AND _ex.{col} = ANY({ph})"));
+        }
+        let inner = Compiled {
+            plan: inner.clone(),
+            outer: child,
+            counts: vec![],
+            lookups: vec![],
+            targets: BTreeMap::new(),
+            calendar: self.calendar,
+            internal_view: Residual::Never,
+            related: BTreeMap::new(),
+        }
+        .render(b)?;
+        Ok(format!(
+            "EXISTS (SELECT 1 FROM {rel} AS _ex WHERE _ex.{tc} = {t1} AND _ex.{by} = {o}.{on}{narrow}{access} AND {inner})",
+            rel = child.name,
+            tc = child.tenant_column,
+            t1 = Binder::TENANT,
+            o = self.outer.name,
+        ))
+    }
+
     fn term(&self, l: &Leaf, b: &mut Binder) -> Result<String, KernelError> {
         let col = match l.operand {
             Operand::Column { name, .. } => name.to_string(),
@@ -1198,9 +1362,22 @@ impl Compiled<'_> {
                     .ok_or_else(|| KernelError::Config(format!("lookup {name} not read")))?;
                 crate::query::lookup_expr(c, self.outer, &[], b)?
             }
+            Operand::Related { .. } => {
+                let Test::Exists { set, inner } = &l.test else {
+                    return Err(KernelError::Config(
+                        "a related set takes exists only".into(),
+                    ));
+                };
+                return self.exists(*set, inner, b);
+            }
         };
         let col = col.as_str();
         Ok(match &l.test {
+            Test::Exists { .. } => {
+                return Err(KernelError::Config(
+                    "exists renders on a related set only".into(),
+                ));
+            }
             Test::Eq(v) => {
                 let ph = b.bind(param(v)?);
                 self.visible(l, format!("{col} = {ph}"), b)?

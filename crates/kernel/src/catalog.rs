@@ -411,6 +411,8 @@ pub struct Table {
     /// Lookups (read model, G73): the display of a related record, computed per request under the caller's view of
     /// the related table, on list rows.
     pub lookups: Vec<LookupCol>,
+    /// Child rows a list filters by with `exists` (G-PCW-18, blueprint `list.related`).
+    pub related: Vec<RelatedCol>,
     /// The nodes of a kernel closure (blueprint `tree`): a create adds the node's closure rows (kernel `tree`).
     pub tree: Option<Tree>,
     /// The `file` fields and what each takes (ADR 031): written by the files port only (kernel `files`).
@@ -527,6 +529,21 @@ pub struct OverCols {
     pub zone: &'static str,
     pub status: &'static str,
     pub state: String,
+}
+
+/// Child rows a list filters by (G-PCW-18): the rows of `table` whose `by` column holds this record's `on` column
+/// (its id by default) and whose `where_in` columns hold one of the listed values; a filter's conditions on them name
+/// only `fields` (filterable plain fields, never internal: checked at load).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelatedCol {
+    pub name: &'static str,
+    pub table: &'static str,
+    pub by: &'static str,
+    pub on: Option<&'static str>,
+    pub where_in: Vec<(&'static str, Vec<String>)>,
+    pub fields: Vec<&'static str>,
+    /// The child table (`table`), filled once every table is built.
+    pub child: Option<Box<Table>>,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -823,6 +840,7 @@ fn internal(
         label_dependents: vec![],
         counts: vec![],
         lookups: vec![],
+        related: vec![],
         tree: None,
         files: BTreeMap::new(),
     }
@@ -2304,6 +2322,21 @@ impl Catalog {
                     .filter(|f| f.ty == FieldType::File)
                     .filter_map(|f| Some((intern(&f.name), f.file.clone()?)))
                     .collect(),
+                related: (b.list.related.iter())
+                    .filter_map(|r| {
+                        Some(RelatedCol {
+                            name: intern(&r.name),
+                            table: table_of(&r.entity)?,
+                            by: intern(&r.by),
+                            on: r.on.as_deref().map(intern),
+                            where_in: (r.where_in.iter())
+                                .map(|(k, v)| (intern(k), v.clone()))
+                                .collect(),
+                            fields: r.fields.iter().map(|f| intern(f)).collect(),
+                            child: None,
+                        })
+                    })
+                    .collect(),
                 tree: b.tree.as_ref().map(|x| Tree {
                     closure: intern(&x.closure),
                     parent: intern(&x.parent),
@@ -2363,6 +2396,14 @@ impl Catalog {
         for (target, d) in rule_deps {
             if let Some(t) = tables.iter_mut().find(|t| t.name == target) {
                 t.rule_dependents.push(d);
+            }
+        }
+        // A related set carries its child table, so a filter checks and renders its conditions with the table alone
+        // (copied as it stands before this pass: an `exists` never nests, so the copy's own sets are never read).
+        let children: BTreeMap<&str, Table> = tables.iter().map(|t| (t.name, t.clone())).collect();
+        for t in &mut tables {
+            for r in &mut t.related {
+                r.child = children.get(r.table).cloned().map(Box::new);
             }
         }
         Self {

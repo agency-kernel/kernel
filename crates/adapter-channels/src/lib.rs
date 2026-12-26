@@ -8,6 +8,7 @@
 //! - [`ProviderStub`]: an in-memory stand-in for a provider in sandbox or live mode (no network). It behaves as a
 //!   provider is required to: one effect per idempotency key, live refuses non-production tenants. Tests inject
 //!   outages, refusals, timeouts with an unknown result and slow sends with it.
+//! - [`push::PushSimulator`]: the `push-simulator` provider (ADR 045), with a token the phone gave up.
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -22,6 +23,7 @@ use kernel_api::messaging::{
 use kernel_api::{PortError, PortResult, Reason, RequestCtx, TenantId};
 
 pub mod conformance;
+pub mod push;
 pub mod sms;
 pub mod wording;
 

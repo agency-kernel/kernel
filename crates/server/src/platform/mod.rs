@@ -8,6 +8,7 @@
 mod audit;
 mod connections;
 mod overview;
+mod packs;
 mod requests;
 mod support;
 mod tenants;
@@ -82,6 +83,8 @@ pub fn routes(state: Shared) -> Router<Shared> {
         .route("/v1/platform/audit", get(audit::of_platform))
         .route("/v1/platform/connections", get(connections::list))
         .route("/v1/platform/overview", get(overview::read))
+        .route("/v1/platform/packs", get(packs::list))
+        .route("/v1/platform/packs/{id}/dry-run", get(packs::dry_run))
         .route(
             "/v1/platform/values",
             get(values::list).patch(values::change),

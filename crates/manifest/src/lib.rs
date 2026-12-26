@@ -26,6 +26,7 @@ pub mod popups;
 mod read_model;
 mod recipients;
 pub mod registry_ui;
+mod related;
 mod sources;
 mod sources_fill;
 pub mod targets;
@@ -48,7 +49,7 @@ pub use connections::ConnectionKind;
 pub use crm::{CrmField, CrmLeft, CrmPeople};
 pub use model::*;
 pub use modules::{Binding, Module, ModuleRefusal, Needs, Provides, RouteDecl, in_range};
-pub use packs::{LoadedPack, PackOrigin, load_packs};
+pub use packs::{LoadedPack, PackOrigin, load_candidates, load_packs};
 pub use sources::{Connector, DependsDecl, ROLES, SearchDecl, SourceDecl, WhenEmpty};
 pub use sources_fill::{DISPLAY, FillDecl, writable};
 pub use targets::TargetedValue;
@@ -279,7 +280,7 @@ impl Manifest {
             None => CrmPeople::default(),
         };
         let training = match trained {
-            Some(f) => training::people(f, &ordered, &mut registry)?,
+            Some(f) => training::people(f, &ordered, &onboarding, &mut registry)?,
             None => TrainingPeople::default(),
         };
         let m = Manifest {

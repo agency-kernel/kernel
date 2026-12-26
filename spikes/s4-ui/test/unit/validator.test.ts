@@ -143,6 +143,24 @@ test('reference fields of records forms use the generic ref-picker, checked agai
     // The picker query must read what the target's display shows.
     const pq = pickerOf(bundleFor(t).bundle.files).picker.query;
     has((f) => (f.tenant.queries[pq].fields = ['id']), 'ui.form.picker_missing_field', 'name');
+    // adding from the picker: a create of the field's target, into a text field that create takes
+    has((f) => (pickerOf(f).picker.create = { command: 'learner.update', field: 'name' }), 'ui.form.picker_bad_create', pickerOf(bundleFor(t).bundle.files).field);
+    // … each of the three alone, and only one at a time: a list picker offers no adding
+    const own = pickerOf(bundleFor(t).bundle.files);
+    const target = bundleFor(t).bundle.files.tenant.queries[own.picker.query].entity;
+    const tc = core.records![target];
+    const text = tc.create!.find((n) => tc.fields[n].type === 'text')!;
+    const other = tc.create!.find((n) => tc.fields[n].type !== 'text')!;
+    assert.ok(text && other, `${t}: ${target} has the fields these cases need`);
+    const adds = (field: string) => (f: any) => (pickerOf(f).picker.create = { command: `${target}.create`, field });
+    assert.ok(!errs(adds(text)).some((e) => e.code === 'ui.form.picker_bad_create'), `${t}: ${text} may be added`);
+    has(adds(other), 'ui.form.picker_bad_create', own.field);
+    const shut = structuredClone(core);
+    shut.records![target].create = tc.create!.filter((n) => n !== text);
+    const files = structuredClone(bundleFor(t).bundle.files);
+    adds(text)(files);
+    assert.ok(validateBundle(buildBundle(shut, files).bundle).some((e) => e.code === 'ui.form.picker_bad_create'), `${t}: a create does not take ${text}`);
+    has((f) => (adds(text)(f), (pickerOf(f).picker.multiple = true)), 'ui.form.picker_bad_create', own.field);
     // A create form sets only the blueprint's create.fields (the group goes through its command).
     has((f) => findForm(f).props.layout[0].fields.push('group_id'), 'ui.form.field_not_writable', 'group_id');
     // Pickers search on interaction: they do not count against the page-load query budget, but against their own.

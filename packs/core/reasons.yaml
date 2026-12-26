@@ -59,6 +59,13 @@ reasons:
   - { code: popup.blocking, status: 409 }
   - { code: popup.snooze_not_allowed, status: 409 }
   - { code: popup.no_acknowledge, status: 409 }
+  - { code: popup.document_format, status: 422, params: [detail] }
+  - { code: popup.document_too_large, status: 422, params: [max] }
+  - { code: popup.invalid, status: 422, params: [popup, detail] }
+  - { code: popup.locked, status: 422, params: [popup] }
+  - { code: popup.no_text, status: 422, params: [popup, key] }
+  - { code: popup.text_length, status: 422, params: [lang, key, max] }
+  - { code: popup.unknown_id, status: 422, params: [path] }
   - { code: field.immutable, status: 422, params: [field] }
   - { code: report.already_signed, status: 409, params: [from] }
   - { code: report.occurrence_mismatch, status: 422 }
@@ -117,12 +124,15 @@ reasons:
   - { code: sms.no_text, status: 422 }
   - { code: sms.text_too_long, status: 409 }
   - { code: sms.refused, status: 409 }
+  - { code: sms.message_refused, status: 409 }
+  - { code: sms.sender_refused, status: 503 }
   - { code: sms.unavailable, status: 503 }
   # Enrolment on a training platform (ADR 044).
   - { code: training.not_connected, status: 409 }
   - { code: training.switched_off, status: 409 }
   - { code: training.no_group, status: 409 }
   - { code: training.no_email, status: 409 }
+  - { code: training.unknown_person, status: 409 }
   - { code: training.refused, status: 409 }
   - { code: training.unavailable, status: 503 }
   - { code: config.out_of_range, status: 422, params: [key, min, max] }
@@ -174,6 +184,7 @@ reasons:
   - { code: channels.not_enabled, status: 409 }
   - { code: push.not_enabled, status: 409 }
   - { code: push.device_taken, status: 409 }
+  - { code: push.device_gone, status: 409 }
   - { code: occurrence.unknown_status, status: 422, params: [status] }
   - { code: occurrence.ends_before_start, status: 422 }
   - { code: occurrence.already_ended, status: 409, params: [command] }
@@ -324,6 +335,9 @@ reasons:
   - { code: identity.code_invalid, status: 422 }
   - { code: identity.code_limit, status: 429 }
   - { code: platform.unknown_tenant, status: 404 }
+  - { code: platform.no_candidates, status: 404 }
+  - { code: platform.unknown_pack, status: 404 }
+  - { code: platform.pack_not_run, status: 409 }
   - { code: diagnostics.invalid, status: 422, params: [field] }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }
@@ -345,6 +359,7 @@ reasons:
   - { code: messaging.unknown_step, status: 422, params: [flow, step] }
   - { code: messaging.payload_invalid, status: 422, params: [variable] }
   - { code: messaging.idempotency_key_missing, status: 422 }
+  - { code: messaging.address_missing, status: 422 }
   - { code: messaging.live_outside_production, status: 409 }
   - { code: messaging.attempts_exhausted, status: 503, params: [attempts, last] }
   - { code: messaging.quiet_hours, status: 409, params: [until] }
@@ -363,6 +378,7 @@ reasons:
   - { code: filter.not_an_option, status: 422, params: [field, value] }
   - { code: filter.not_searchable, status: 422, params: [field] }
   - { code: filter.too_deep, status: 422, params: [max] }
+  - { code: filter.nested_exists, status: 422, params: [field] }
   - { code: filter.too_many_terms, status: 422, params: [max] }
   - { code: filter.too_many_values, status: 422, params: [field, max] }
   - { code: filter.value_too_long, status: 422, params: [field, max] }

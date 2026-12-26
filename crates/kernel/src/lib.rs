@@ -103,7 +103,9 @@ pub use lease::Stop;
 pub use messaging::{DispatchReport, Dispatcher, FailedMessage, FailedPage};
 pub use metrics::{Figure, Measure, Measured};
 pub use migrate::MigrateReport;
+mod popups_tenant;
 pub use popups::{PopupAsk, PopupMark, PopupView, PopupsNow};
+pub use popups_tenant::{PopupLimits, PopupTexts, TenantPopups, text_in};
 pub use principal::Signer;
 pub use replay::Once;
 pub use settings::{SETTINGS_ENTITY, SettingItem, SettingSource, SettingsChange, SettingsDoc};
@@ -140,6 +142,8 @@ pub struct Kernel {
     secrets: Option<Arc<secrets::Keyring>>,
     /// The providers the deployment's adapters declare (ADR 037); empty: nothing can be connected.
     providers: Arc<Vec<connections::ProviderDecl>>,
+    /// The packs the server loaded and their candidates (`with_packs`); empty: the operators see none.
+    packs: Arc<platform::packs::PackSet>,
     /// The tests of those providers; one without a test cannot be tested, so never turns `on`.
     testers: Vec<Arc<dyn connections::ConnectionTester>>,
 }

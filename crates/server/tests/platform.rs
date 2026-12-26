@@ -227,7 +227,7 @@ async fn an_operator_reads_who_they_are_and_the_operators() {
         (
             &json!("op-1@example.test"),
             &json!("platform_admin"),
-            &json!({ "Audit": ["view"], "Grants": ["countersign", "end", "read", "request", "view"], "Health": ["view"], "Operators": ["countersign", "end", "request", "view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
+            &json!({ "Audit": ["view"], "Grants": ["countersign", "end", "read", "request", "view"], "Health": ["view"], "Operators": ["countersign", "end", "request", "view"], "Packs": ["view"], "Tenants": ["create", "set_status", "view"], "Values": ["edit", "view"] })
         )
     );
     let (st, l) = w.call(&s, "GET", "/v1/platform/operators", Some(&t)).await;
@@ -961,4 +961,272 @@ fn the_api_role_does_not_start_with_equal_audiences() {
         said.contains("AP_OIDC_OPERATOR_AUDIENCE equals"),
         "THE API STARTED with equal audiences: {said:?}"
     );
+}
+
+/// A copy of `from` at `to`, every file.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let t = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &t);
+        } else {
+            std::fs::copy(e.path(), t).unwrap();
+        }
+    }
+}
+
+/// The packs route (row bo-packs-versions): the loaded packs with their digest and the contract version, the
+/// candidates, and the dry run of a candidate on one tenant's own stored values, writing nothing.
+#[tokio::test]
+async fn an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant() {
+    let Some(w) = world().await else { return };
+    let op = token("op-1", json!([OPERATORS]));
+    let staff = token("staff-1", json!([TENANTS]));
+    let of = |t: &str| format!("/v1/platform/packs/tutoring/dry-run?tenant={t}");
+
+    // No candidate path: the list says so, and there is nothing to dry run.
+    let loaded = manifest::load_packs(None).unwrap();
+    let plain = w.state(sign_in(&w.base).with_operators(OPERATORS).unwrap(), |k| {
+        k.with_packs(loaded.clone(), None)
+    });
+    let (st, l) = w.call(&plain, "GET", "/v1/platform/packs", Some(&op)).await;
+    assert_eq!(st, 200, "{l}");
+    assert_eq!(
+        (
+            &l["items"][0]["id"],
+            &l["items"][0]["origin"],
+            &l["items"][0]["digest"],
+            &l["candidates"]
+        ),
+        (
+            &json!("tutoring"),
+            &json!("built-in"),
+            &json!(loaded[0].digest),
+            &J::Null
+        )
+    );
+    assert!(l["contract"].as_u64().unwrap_or(0) > 0, "{l}");
+    let (st, b) = w
+        .call(&plain, "GET", &of(&w.tenant.0.to_string()), Some(&op))
+        .await;
+    assert_eq!(
+        (st, &b["code"]),
+        (404, &json!("platform.no_candidates")),
+        "{b}"
+    );
+
+    // The next version of tutoring changes one pack value.
+    let dir = std::env::temp_dir().join(format!("packs-route-{}", Uuid::new_v4()));
+    let next = dir.join("tutoring");
+    copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/tutoring"),
+        &next,
+    );
+    let cfg = next.join("config.yaml");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    assert!(text.contains("occurrence.late_alert_minutes: 5"));
+    std::fs::write(
+        &cfg,
+        text.replace(
+            "occurrence.late_alert_minutes: 5",
+            "occurrence.late_alert_minutes: 9",
+        ),
+    )
+    .unwrap();
+    // ...and drops one flow, which the tenant's open draft pauses below.
+    let flows = next.join("automations.yaml");
+    let text = std::fs::read_to_string(&flows).unwrap();
+    let (from, to) = (
+        text.find("  # A cancellation asked for").unwrap(),
+        text.find("  # Working days at 18:00").unwrap(),
+    );
+    std::fs::write(&flows, format!("{}{}", &text[..from], &text[to..])).unwrap();
+    // ...and shows no birth date on a learner, which the tenant's live overlay hides below.
+    let page = next.join("ui/pages/learners.yaml");
+    let text = std::fs::read_to_string(&page).unwrap();
+    let detail = "fields: [first_name, last_name, level, mode, email, birth_date, notes]";
+    assert!(text.contains(detail));
+    std::fs::write(
+        &page,
+        text.replace(
+            detail,
+            "fields: [first_name, last_name, level, mode, email, notes]",
+        ),
+    )
+    .unwrap();
+    let candidates = manifest::load_candidates(Some(next.as_os_str()), &loaded)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let s = w.state(sign_in(&w.base).with_operators(OPERATORS).unwrap(), |k| {
+        k.with_packs(loaded.clone(), candidates)
+    });
+    let (st, l) = w.call(&s, "GET", "/v1/platform/packs", Some(&op)).await;
+    assert_eq!(st, 200, "{l}");
+    let c = &l["candidates"][0];
+    assert_eq!(
+        (&c["id"], &c["origin"]),
+        (&json!("tutoring"), &json!("tutoring"))
+    );
+    assert_ne!(
+        c["digest"], l["items"][0]["digest"],
+        "A CHANGED PACK KEPT ITS DIGEST"
+    );
+    assert!(
+        !l.to_string().contains(&dir.display().to_string()),
+        "A SERVER PATH SHOWN: {l}"
+    );
+
+    let changed = |b: &J| {
+        b["findings"].as_array().unwrap().iter().any(|f| {
+            f["kind"] == json!("default_changed")
+                && f["code"] == json!("upgrade.default_changed")
+                && f["params"]["key"] == json!("occurrence.late_alert_minutes")
+        })
+    };
+    let (_, before) = w.call(&s, "GET", "/v1/settings", Some(&staff)).await;
+    let audit = format!("/v1/platform/audit?tenant={}", w.tenant.0);
+    let (_, log_before) = w.call(&s, "GET", &audit, Some(&op)).await;
+    let (st, b) = w
+        .call(&s, "GET", &of(&w.tenant.0.to_string()), Some(&op))
+        .await;
+    assert_eq!(st, 200, "{b}");
+    assert_eq!(
+        (&b["pack"], &b["tenant"]),
+        (&json!("tutoring"), &json!(w.tenant.0))
+    );
+    assert_eq!(b["candidate"]["digest"], c["digest"]);
+    assert!(
+        changed(&b),
+        "THE TENANT GETS THE NEW PACK VALUE, NOT REPORTED: {b}"
+    );
+    // The run wrote nothing: the tenant's settings and the log are as before.
+    let (_, after) = w.call(&s, "GET", "/v1/settings", Some(&staff)).await;
+    assert_eq!(after, before, "A DRY RUN CHANGED THE SETTINGS");
+    let (_, log_after) = w.call(&s, "GET", &audit, Some(&op)).await;
+    assert_eq!(log_after, log_before);
+
+    // Read from this tenant's open draft: a flow it pauses there is gone from the candidate.
+    let (st, d) = w
+        .send(&s, "PUT", "/v1/settings/draft", Some(&staff),
+            json!({ "base_version": before["version"], "changes": { "automations.paused": ["requested_cancellation"] } }))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let (st, b) = w
+        .call(&s, "GET", &of(&w.tenant.0.to_string()), Some(&op))
+        .await;
+    assert_eq!(st, 200, "{b}");
+    let drafted = b["findings"].as_array().unwrap().iter().any(|f| {
+        f["kind"] == json!("refused")
+            && f["params"]["key"] == json!("automations.paused")
+            && f["params"]["level"] == json!("unpublished")
+    });
+    assert!(drafted, "THE DRY RUN DID NOT READ THE TENANT'S DRAFT: {b}");
+
+    // Read from this tenant's own values: one that sets the key keeps its value, so the change is not theirs.
+    let (st, p) = w
+        .send(&s, "PATCH", "/v1/settings", Some(&staff),
+            json!({ "version": before["version"], "values": { "occurrence.late_alert_minutes": 30 }, "reason": "ours" }))
+        .await;
+    assert_eq!(st, 200, "{p}");
+    let (st, b) = w
+        .call(&s, "GET", &of(&w.tenant.0.to_string()), Some(&op))
+        .await;
+    assert_eq!(st, 200, "{b}");
+    assert!(
+        !changed(&b),
+        "THE DRY RUN DID NOT READ THE TENANT'S OWN VALUE: {b}"
+    );
+
+    // Read from this tenant's live overlay: a field it hides that the candidate drops makes that line stale.
+    let stale = |b: &J| -> Vec<J> {
+        b["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["code"] == json!("upgrade.overlay_stale"))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(stale(&b), Vec::<J>::new(), "{b}");
+    let draft = json!({ "version": 0, "draft": { "format": "screen-overlays/1",
+        "nodes": [{ "page": "page.learners", "node": "detail", "hide_fields": ["birth_date"] }] } });
+    let (st, d) = w
+        .send(&s, "PUT", "/v1/screen-overlays/draft", Some(&staff), draft)
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let (st, d) = w
+        .send(
+            &s,
+            "POST",
+            "/v1/screen-overlays/publish",
+            Some(&staff),
+            json!({ "version": d["version"], "reason": "no birth date" }),
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let (st, b) = w
+        .call(&s, "GET", &of(&w.tenant.0.to_string()), Some(&op))
+        .await;
+    assert_eq!(st, 200, "{b}");
+    assert_eq!(
+        stale(&b),
+        vec![json!({ "kind": "stale", "code": "upgrade.overlay_stale",
+            "params": { "path": "nodes.0.hide_fields.0" } })],
+        "THE DRY RUN DID NOT READ THE TENANT'S LIVE OVERLAY: {b}"
+    );
+
+    for (path, want) in [
+        (
+            format!("/v1/platform/packs/nope/dry-run?tenant={}", w.tenant.0),
+            (404, "platform.unknown_pack"),
+        ),
+        (
+            of(&Uuid::new_v4().to_string()),
+            (404, "platform.unknown_tenant"),
+        ),
+        (
+            "/v1/platform/packs/tutoring/dry-run".to_string(),
+            (422, "field.missing"),
+        ),
+        (of("not-a-uuid"), (422, "field.wrong_type")),
+        (
+            format!("{}&x=1", of(&w.tenant.0.to_string())),
+            (422, "field.unknown"),
+        ),
+    ] {
+        let (st, b) = w.call(&s, "GET", &path, Some(&op)).await;
+        assert_eq!(
+            (st, b["code"].as_str().unwrap_or("")),
+            want,
+            "REFUSAL {} MISSING for {path}: {b}",
+            want.1
+        );
+    }
+
+    // An external pack is loaded and validated, but no tenant runs it: its candidate is not dry-run on one.
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/packs/facilities");
+    let ext = manifest::load_packs(Some(fixture.as_os_str())).unwrap_or_else(|e| panic!("{e}"));
+    let dir = std::env::temp_dir().join(format!("packs-route-{}", Uuid::new_v4()));
+    let next = dir.join("facilities");
+    copy_dir(&fixture, &next);
+    let candidates =
+        manifest::load_candidates(Some(next.as_os_str()), &ext).unwrap_or_else(|e| panic!("{e}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let s = w.state(sign_in(&w.base).with_operators(OPERATORS).unwrap(), |k| {
+        k.with_packs(ext, candidates)
+    });
+    let path = format!(
+        "/v1/platform/packs/facilities/dry-run?tenant={}",
+        w.tenant.0
+    );
+    let (st, b) = w.call(&s, "GET", &path, Some(&op)).await;
+    assert_eq!(
+        (st, b["code"].as_str().unwrap_or("")),
+        (409, "platform.pack_not_run"),
+        "AN EXTERNAL PACK NO TENANT RUNS WAS DRY-RUN ON A TENANT: {b}"
+    );
+    w.db.drop_db().await;
 }

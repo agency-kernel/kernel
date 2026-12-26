@@ -2055,6 +2055,7 @@ fn blueprint(
         }
     }
     measures(b).map_err(|e| err(f, e))?;
+    crate::related::related(m, b).map_err(|e| err(f, e))?;
     for x in &l.measure {
         if let MeasureField::Span(s) = x {
             label(f, &s.label)?;

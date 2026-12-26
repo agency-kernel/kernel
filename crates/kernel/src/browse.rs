@@ -815,6 +815,21 @@ impl Kernel {
             };
             targets.insert(n, (tt, view));
         }
+        // `exists` terms (G-PCW-18) render under the caller's own view of each child table, exposed or not, gated as
+        // counts and lookups are: nothing for a tenant with the child's module off, and the child's list readers
+        // (`access.readers`) applied, so a set never answers what a list would not show.
+        let mut children = vec![];
+        plan.related(t, &mut children);
+        let mut related = BTreeMap::new();
+        for n in children {
+            let ct = self.internal(n)?;
+            let view = if self.module_on(&s.tx, ctx.tenant, ct).await? {
+                self.residual(s, ctx, ct, "view")?
+            } else {
+                Residual::Never
+            };
+            related.insert(n, self.on_lists(s, ct, view)?);
+        }
         let calendar = if plan.has_relative() {
             let mut cal = self.calendar(&s.tx, ctx.tenant).await?;
             if plan.has_calendar() {
@@ -849,6 +864,7 @@ impl Kernel {
             targets,
             calendar,
             internal_view,
+            related,
         })
     }
 

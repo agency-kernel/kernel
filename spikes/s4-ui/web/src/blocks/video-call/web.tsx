@@ -16,6 +16,7 @@ import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { deviceResult, HEARD_LEVEL, levelOf, liveRoom, roomLink, START, step, watchAnswer, type DeviceResult, type LiveRoom } from './logic.ts';
 import { callShell } from './shell.ts';
 import type { BoardApi, CallAnswer } from './board-view.tsx';
+import type { ChatApi } from './chat-view.tsx';
 import type { HandApi } from './controls.tsx';
 import './styles.css';
 
@@ -40,7 +41,7 @@ function CallPage({ node, ctx }: NodeProps) {
     wasMine.current = mine;
   }, [mine]);
   useEffect(() => {
-    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, renew: room.renew, board: boardApi(p, ctx), hand: handApi(p, ctx), key, home: window.location.hash, s: ctx.s });
+    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, renew: room.renew, board: boardApi(p, ctx), hand: handApi(p, ctx), chat: chatApi(p, ctx), key, home: window.location.hash, s: ctx.s });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.phase, room?.live?.token, key]);
   const link = room && room.link;
@@ -62,7 +63,8 @@ function CallPage({ node, ctx }: NodeProps) {
   const watchOnly = !!watch && (s.phase === 'in_call' || s.phase === 'after' ? watched.current : room === null && refused);
   const startWatch = (live: LiveRoom) => {
     watched.current = true;
-    callShell.start({ room: live, renew: () => Promise.resolve(null), key, home: window.location.hash, s: ctx.s });
+    // staff who watch read the chat (the server answers them read only), nothing else of the call's
+    callShell.start({ room: live, renew: () => Promise.resolve(null), chat: chatApi(p, ctx), key, home: window.location.hash, s: ctx.s });
     dispatch({ kind: 'watch' });
   };
   const join = () => {
@@ -164,6 +166,18 @@ function handApi(p: any, ctx: RenderCtx): HandApi | undefined {
   if (!h || typeof api.call !== 'function' || !decls[h.call]) return undefined;
   const args = evalArgs(h.args, ctx.scope);
   return (up, party) => api.call!(h.call, decls[h.call], args, party ? { up, party_id: party } : { up }) as Promise<CallAnswer>;
+}
+
+/** The session's chat routes (the block's `chat` calls, row k-call-chat-files), or undefined: no chat, or a call the
+ * document does not carry (a role that may not make it gets no chat). Who reads and who writes is the server's. */
+function chatApi(p: any, ctx: RenderCtx): ChatApi | undefined {
+  const c = p.chat;
+  const api = ctx.api as Partial<RecordsApi>;
+  const decls = ctx.doc.calls ?? {};
+  if (!c || typeof api.call !== 'function' || ![c.read, c.send].every((x) => decls[x?.call])) return undefined;
+  const args = evalArgs(c.args, ctx.scope);
+  const call = (id: string, body: Record<string, unknown>) => api.call!(id, decls[id], args, body) as Promise<CallAnswer>;
+  return { read: () => call(c.read.call, {}), send: (body) => call(c.send.call, { body }) };
 }
 
 /** The session's rating route (the block's `rating` call, row k-call-rating), or undefined: no rating, or a call the

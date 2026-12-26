@@ -1,0 +1,6 @@
+# Lessons of kresp/k-drawer-form-submit
+
+| id | What was missing | Rule | Check |
+|---|---|---|---|
+| kresp-k-drawer-form-submit-1 | A long create or edit form in a drawer put its submit after the last field, screens below the drawer's Close; and the browser build of the native app drew a drawer inside the page's scroll view, whose transform made `position: fixed` hold to the page, so the drawer was as tall as the page (G-PCL-19) | A form may pin its submit bar (`submit_bar: pinned`, opt-in, `inline` by default): in a drawer it sits at the drawer's foot, the fields scroll above it and the last field and its error stay clear of it (web sticky, native the drawer's foot); outside a drawer it draws inline. An overlay is drawn at the document's body in the browser, never inside a scroll view | e2e `drawer-submit-bar.spec.ts` (web and native at 375, 768 and 1440 px, keyboard); mutations `kresp-sb-web-sticks`, `kresp-sb-native-foot`, `kresp-sb-overlay-at-body` |
+| kresp-k-drawer-form-submit-2 | A multi-select picker's chip list kept the browser's list margins, an empty line between its label and its box (G-PCL-19) | A field's label sits as close to its control as every other field's; a list inside a control has no list margins and takes no room while empty | e2e `multi-picker.spec.ts` "G-PCL-19" at 375, 768 and 1440 px; mutation `kresp-sb-picker-label-spacing` |

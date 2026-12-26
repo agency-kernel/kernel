@@ -14,7 +14,13 @@ use super::*;
 /// Every adapter of every crate, each run through the conformance suite below. A new `impl Channels for` must be
 /// added here (fitness test `every_adapter_runs_the_conformance_suite`).
 /// `Gate` (sms) runs it in `sms/tests.rs`.
-const CHECKED: [&str; 4] = ["CaptureChannels", "NoChannels", "ProviderStub", "Gate"];
+const CHECKED: [&str; 5] = [
+    "CaptureChannels",
+    "NoChannels",
+    "ProviderStub",
+    "Gate",
+    "PushSimulator",
+];
 /// Test doubles in this file that break the contract on purpose (to show the suite fails).
 const BROKEN_ON_PURPOSE: [&str; 3] = ["ForgetfulLive", "ShiftyMode", "RawHtml"];
 
@@ -30,6 +36,36 @@ async fn every_adapter_conforms() {
         check(&ProviderStub::new(ChannelMode::Live)).await,
         Vec::<String>::new()
     );
+    assert_eq!(
+        check(&push::PushSimulator::new()).await,
+        Vec::<String>::new()
+    );
+}
+
+/// A token the phone gave up is refused with `push.device_gone`, for good; other tokens still go, once per key.
+#[tokio::test]
+async fn the_simulator_refuses_a_token_the_phone_gave_up() {
+    let p = push::PushSimulator::new();
+    let ctx = RequestCtx::user(TenantId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
+    let mut m = sample(Environment::Production, "k-1");
+    m.channel = "push".into();
+    m.address = Some("tok-gone".into());
+    p.forget("tok-gone");
+    for _ in 0..2 {
+        let code = p.send(&ctx, &m).await.err().map(|e| e.reason().code);
+        assert_eq!(
+            code.as_deref(),
+            Some(push::DEVICE_GONE),
+            "PUSH: A GONE TOKEN WAS SENT"
+        );
+    }
+    m.address = Some("tok-live".into());
+    p.send(&ctx, &m).await.unwrap();
+    p.send(&ctx, &m).await.unwrap();
+    assert_eq!(p.sent().len(), 1);
+    m.address = None;
+    m.idempotency_key = "k-2".into();
+    assert!(p.send(&ctx, &m).await.is_err(), "a push without a token");
 }
 
 /// A live adapter that forgets the environment and its idempotency keys.

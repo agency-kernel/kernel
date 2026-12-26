@@ -67,6 +67,10 @@ export const VideoCallProps = z
      * once, of a person the join answer says to ask (`room.rating`, the server's `video.rating.ways`). A role that may
      * not make the call is not asked. */
     rating: z.object({ call: CallRef, args: Args.optional() }).strict().optional(),
+    /** The routes of the call's chat (row k-call-chat-files): read, and send one message, with their path
+     * placeholders. Who reads and who writes is the server's check (the people in the call during it; staff who may
+     * watch read only; `video.chat.enabled`); a role that may not make the calls gets no chat. */
+    chat: z.object({ read: z.object({ call: CallRef }).strict(), send: z.object({ call: CallRef }).strict(), args: Args.optional() }).strict().optional(),
     /** Where the report prompt after hanging up leads (the session's report page). */
     after_call: z.object({ route: RouteRef, args: Args.optional(), label: Label }).strict().optional(),
   })

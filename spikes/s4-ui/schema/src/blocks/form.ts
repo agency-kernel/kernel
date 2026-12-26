@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { Args, BlockRef, Cel, essential, IconName, Label, map, NodeId, PerClass } from '../common.ts';
 import { BindingRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
 
+/** What was typed and is not in the list may be added to it: `field` is the target's text field the words go in. The
+ *  part is dropped for a principal who may not run `command`, a create of the target. */
+const PickerCreate = z.object({ command: CommandRef, field: z.string().regex(/^[a-z][a-z0-9_]*$/) }).strict();
+
 export const FormField = z.union([
   z.string(),
   z
@@ -20,7 +24,7 @@ export const FormField = z.union([
        *  field whose picker the principal may not search is not sent (never a ref field with no way to choose).
        *  A people picker (G16): on a uuid person field with no ref, `query` is a directory query and `send` the
        *  person's link field the form sends (`actor_id`), which the query returns and never leaves empty. */
-      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(), multiple: z.boolean().optional() }).strict().optional()),
+      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(), multiple: z.boolean().optional(), create: PickerCreate.optional() }).strict().optional()),
       /** form@2 (G66): the field is required while another field of the form holds `equals` (a detail when the
        *  reason is "other"). A display hint only: the form marks it required, and the server refuses the write
        *  (an input's `required_when`), so the form is never the only check. `field` is laid out in the same form. */
@@ -59,6 +63,10 @@ export const FormProps = z
       .min(1),
     autosave: z.enum(['draft', 'off']).optional(),
     submit_label: Label.optional(),
+    /** G-PCL-19: where the submit button sits. `inline` (default) after the last field; `pinned` at the foot of the
+     *  drawer the form is in, the fields scrolling above it (a long form's submit stays in reach). Outside a drawer a
+     *  pinned form draws as an inline one. */
+    submit_bar: z.enum(['inline', 'pinned']).optional(),
     /** Edit mode: the record to load (a query + args); validation rules come from the entity metadata. Essential: a
      *  principal who may not read the record gets no form (never an edit form that submits blind). */
     record: essential(z.object({ query: QueryRef, args: Args.optional() }).strict().optional()),

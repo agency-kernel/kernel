@@ -9,6 +9,7 @@ import { View } from 'react-native';
 import { createPreview, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
+import { useDrawerFoot } from '../../registry.tsx';
 import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
 import { LookupInput } from './lookup.tsx';
@@ -158,6 +159,18 @@ function RecordForm({ node, ctx }: NodeProps) {
 export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, touched, afterSubmit, state, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
   const p = node.props;
   const th = useT();
+  // G-PCL-19: a pinned submit bar goes to the foot of the drawer the form is in (inline outside a drawer); the button
+  // there presses this form's latest submit
+  const submitLabel = p.submit_label ?? ctx.s('form.submit');
+  const pin = useDrawerFoot(p.submit_bar === 'pinned');
+  const press = useRef(submit);
+  press.current = submit;
+  const off = !enabled || state === 'pending';
+  useEffect(() => {
+    if (!pin) return;
+    pin({ label: submitLabel, disabled: off, press: () => press.current() });
+    return () => pin(null);
+  }, [pin, submitLabel, off]);
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
   // A field whose `show_if` does not hold over the form's values is not drawn; a refusal at it shows above the form.
   const drawn = drawnValues(values, rules);
@@ -234,7 +247,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
             })}
           </View>
         ))}
-        <Btn label={p.submit_label ?? ctx.s('form.submit')} primary disabled={!enabled || state === 'pending'} onPress={submit} />
+        {pin ? null : <Btn label={submitLabel} primary disabled={!enabled || state === 'pending'} onPress={submit} />}
       </View>
     </Card>
   );

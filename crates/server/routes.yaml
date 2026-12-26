@@ -596,6 +596,8 @@ platform:
   - { method: GET, path: "/v1/platform/audit", action: view, resource: Audit, kind: list }
   - { method: GET, path: "/v1/platform/connections", action: view, resource: Health, kind: list }
   - { method: GET, path: "/v1/platform/overview", action: view, resource: Tenants, kind: detail }
+  - { method: GET, path: "/v1/platform/packs", action: view, resource: Packs, kind: detail }
+  - { method: GET, path: "/v1/platform/packs/{id}/dry-run", action: view, resource: Packs, kind: detail }
   - { method: GET, path: "/v1/platform/values", action: view, resource: Values, kind: list }
   - { method: PATCH, path: "/v1/platform/values", action: edit, resource: Values, kind: write }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }

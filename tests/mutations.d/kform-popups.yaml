@@ -232,3 +232,50 @@ mutations:
     run: cargo test -p server --all-features --test popups a_popup_comes_back
     fails_with: "POPUP UNTIL DONE"
     needs: [db]
+  # A tenant publishes a condition that costs minutes, or names what the pack lacks.
+  - id: kform-popup-tenant-check
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/doc.rs
+    search: "check_one(m, p).and_then(|()| tenant_rules(p))"
+    replace: "check_one(m, p)"
+    run: cargo test -p kernel --lib popups_tenant
+    fails_with: "POPUP TENANT CHECK"
+  # A tenant's condition of a few hundred brackets, or of a long chain, stops the process for every tenant on it.
+  - id: kform-popup-condition-depth
+    rule: ADR-036-8
+    file: crates/manifest/src/popups.rs
+    search: "    cel::bounded(src, max).map_err"
+    replace: "    cel::bounded(\"\", max).map_err"
+    run: cargo test -p kernel --lib popups_tenant::doc::tests::a_condition_too_deep
+    fails_with: "overflowed its stack"
+  # A popup the pack locks (a consent, a rule) is switched off by an agency.
+  - id: kform-popup-locked-refused
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/doc.rs
+    search: "                Some(p) if p.locked => {"
+    replace: "                Some(p) if p.locked && p.id.is_empty() => {"
+    run: cargo test -p kernel --lib popups_tenant::doc::tests::a_locked_pack_popup
+    fails_with: "POPUP LOCKED REFUSED"
+  - id: kform-popup-locked-stays
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/doc.rs
+    search: "        !p.locked && self.doc.off.contains(&p.id)"
+    replace: "        self.doc.off.contains(&p.id)"
+    run: cargo test -p kernel --lib popups_tenant::doc::tests::a_locked_pack_popup
+    fails_with: "POPUP LOCKED STAYS ON"
+  # A condition reads an internal field of the person by a way the load check does not name.
+  - id: kform-popup-person-whole
+    rule: ADR-036-4
+    file: crates/manifest/src/popups.rs
+    search: "    if cel::used_whole(src, \"person\") {"
+    replace: "    if cel::used_whole(src, \"nobody\") {"
+    run: cargo test -p manifest popups
+    fails_with: "POPUP LOAD: no refusal: person.status"
+  # A popup on a field its reader never sees would stay hidden without a word.
+  - id: kform-popup-load-internal
+    rule: ADR-036-4
+    file: crates/manifest/src/popups.rs
+    search: "    if hidden {\n        return Err(format!("
+    replace: "    if hidden && f.is_empty() {\n        return Err(format!("
+    run: cargo test -p manifest popups_are_checked_at_load
+    fails_with: "POPUP LOAD: no refusal"

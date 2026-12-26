@@ -357,3 +357,112 @@ async fn an_id_on_another_channel_is_never_rewritten() {
     assert_eq!(kept, 2, "PUSH: A NON-PUSH POINT REWRITTEN");
     assert_eq!(w.points(a.id, "true").await, 0);
 }
+
+/// A device the provider no longer knows (ADR 045 decision 4): the row settles refused, `push.device_gone`, that device
+/// goes, it is not tried on the next device, and the next message goes to the device seen last of the rest (not the
+/// lowest id). Any other refusal deletes nothing.
+#[tokio::test]
+async fn a_device_the_provider_gave_up_goes() {
+    use adapter_channels::ProviderStub;
+    use adapter_channels::push::PushSimulator;
+    use kernel_api::messaging::{ChannelMode, Channels, Environment};
+    use std::sync::Arc;
+    const STEP: &str = "provider_late.tell_beneficiary";
+    let pushed = super::commands::pack_with(&[(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "      - id: tell_beneficiary\n        to: beneficiary_id\n        channel: in_app\n",
+        "      - id: tell_beneficiary\n        to: beneficiary_id\n        channel: push\n",
+    )]);
+    let Some(w) = world_on(pushed).await else {
+        return;
+    };
+    let a = w.agency().await;
+    w.db.set_test(a.id, false).await;
+    w.db.set_environment(a.id, Environment::Production).await;
+    let who = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    // The oldest device has the lowest id: a pick by id, not by when seen, would choose it.
+    let (x, y) = (Uuid::new_v4(), Uuid::new_v4());
+    let (old, phone, tablet) = (x.min(y), x.max(y), Uuid::new_v4());
+    for (d, tok) in [
+        (old, "tok-old"),
+        (phone, "tok-phone"),
+        (tablet, "tok-tablet"),
+    ] {
+        w.k.put_device(&me(&a, who), d, tok, "android")
+            .await
+            .unwrap();
+    }
+    let send = |n: &str| {
+        let i = DeliveryIntent {
+            flow: "occurrence".into(),
+            step: STEP.into(),
+            recipient: who,
+            record: RecordId(Uuid::new_v4()),
+            occurrence: n.into(),
+            params: serde_json::json!({ "title": "Maths", "starts_at": "2026-12-01T16:00:00+00:00" }),
+            targets: Targets::default(),
+        };
+        let sys = RequestCtx::system(a.id, Cause::Timer);
+        let k = w.k.clone();
+        async move {
+            k.batch(&sys, vec![Write::Deliver(Box::new(i))])
+                .await
+                .unwrap();
+        }
+    };
+    let drain = |push: Arc<dyn Channels>| {
+        let cap: Arc<dyn Channels> = Arc::new(adapter_channels::CaptureChannels::new());
+        let d = crate::Dispatcher::new(w.k.clone(), cap)
+            .unwrap()
+            .with_adapter("push", push);
+        async move { d.drain(a.id).await.unwrap() }
+    };
+    let settled = |reason: &'static str| {
+        let db = &w.db;
+        async move {
+            db.deliveries(a.id)
+                .await
+                .into_iter()
+                .filter(|r| r.reason.as_deref() == Some(reason))
+                .map(|r| r.state)
+                .collect::<Vec<_>>()
+        }
+    };
+
+    // A refusal for another reason: the row settles, every device stays.
+    let refusing = Arc::new(ProviderStub::new(ChannelMode::Sandbox));
+    refusing.refuse_all();
+    send("late-0").await;
+    drain(refusing).await;
+    assert_eq!(settled("messaging.provider_refused").await.len(), 1);
+    assert_eq!(
+        ids(&w.k.devices(&me(&a, who)).await.unwrap()).len(),
+        3,
+        "PUSH: ANOTHER REFUSAL DELETED A DEVICE"
+    );
+
+    let sim = Arc::new(PushSimulator::new());
+    sim.forget("tok-tablet");
+    send("late-1").await;
+    drain(sim.clone()).await;
+    assert_eq!(
+        settled("push.device_gone").await,
+        vec!["refused".to_string()],
+        "PUSH: A GONE DEVICE DID NOT SETTLE REFUSED"
+    );
+    assert!(sim.sent().is_empty(), "tried on the next device");
+    assert_eq!(
+        ids(&w.k.devices(&me(&a, who)).await.unwrap()),
+        vec![phone, old],
+        "PUSH: THE GONE DEVICE STAYS"
+    );
+    send("late-2").await;
+    drain(sim.clone()).await;
+    let to: Vec<_> = sim.sent().iter().map(|m| m.address.clone()).collect();
+    assert_eq!(
+        to,
+        vec![Some("tok-phone".to_string())],
+        "PUSH: THE NEXT PUSH DID NOT GO TO THE DEVICE SEEN LAST"
+    );
+    w.db.drop_db().await;
+}

@@ -18,8 +18,8 @@ use axum::routing::post;
 use axum::{Json, Router};
 use kernel_api::inbound::{InboundHandler, InboundMessage};
 use kernel_api::{
-    Cause, ConfigKey, DateTime, PortError, PortResult, Reason, RecordId, Records, RequestCtx,
-    TenantId, Utc, Uuid,
+    Cause, ConfigKey, DateTime, PortError, PortResult, Reason, Record, RecordId, Records,
+    RequestCtx, TenantId, Utc, Uuid, Value,
 };
 use mod_occurrences::derived::Derivation;
 use serde::Deserialize;
@@ -32,6 +32,8 @@ const REFUSED_PER_MINUTE: ConfigKey = ConfigKey("inbound.refused_per_minute_addr
 
 /// A person entered a session's room.
 const JOINED: &str = "participant.joined";
+/// Someone completed their training on the agency's platform (ADR 044).
+const TRAINED: &str = "training.completed";
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/v1/inbound/{tenant}/{source}", post(receive))
@@ -136,9 +138,56 @@ struct Joined {
     at: DateTime<Utc>,
 }
 
+/// `person`: the key they were enrolled with.
+#[derive(Deserialize)]
+struct Trained {
+    person: Uuid,
+    at: DateTime<Utc>,
+}
+
+fn data<T: serde::de::DeserializeOwned>(m: &InboundMessage) -> PortResult<T> {
+    serde_json::from_value(m.data.clone()).map_err(|_| PortError::invalid("inbound.malformed"))
+}
+
+impl Handler<'_> {
+    /// Sets the day the person completed the training, in the message's own transaction. Once: a later message about
+    /// someone who has completed it changes nothing.
+    async fn trained<U: Records>(
+        &self,
+        unit: &U,
+        ctx: &RequestCtx,
+        message: &InboundMessage,
+    ) -> PortResult<()> {
+        let t: Trained = data(message)?;
+        let s = self.0;
+        let people = &s.manifest.training;
+        let id = RecordId(s.kernel.trained_person(ctx, t.person).await?);
+        let person = unit.get(ctx, &people.table, id).await?;
+        if matches!(person.get(&people.done), Some(Value::Date(_))) {
+            return Ok(());
+        }
+        // Never a day to come, whatever the platform's clock says.
+        let day = t.at.min(s.clock.now(ctx.tenant)).date_naive();
+        let mut fields = Record::from([(people.done.clone(), Value::Date(day))]);
+        if let Some(v) = person.get("version") {
+            fields.insert("version".into(), v.clone());
+        }
+        unit.command(
+            ctx,
+            &people.table,
+            id,
+            &people.done_command,
+            Record::new(),
+            fields,
+        )
+        .await?;
+        Ok(())
+    }
+}
+
 impl InboundHandler for Handler<'_> {
     fn handles(&self, kind: &str) -> bool {
-        kind == JOINED
+        kind == JOINED || (kind == TRAINED && !self.0.manifest.training.entity.is_empty())
     }
 
     async fn run<U: Records>(
@@ -147,8 +196,10 @@ impl InboundHandler for Handler<'_> {
         ctx: &RequestCtx,
         message: &InboundMessage,
     ) -> PortResult<()> {
-        let j: Joined = serde_json::from_value(message.data.clone())
-            .map_err(|_| PortError::invalid("inbound.malformed"))?;
+        if message.kind == TRAINED {
+            return self.trained(unit, ctx, message).await;
+        }
+        let j: Joined = data(message)?;
         let s = self.0;
         Derivation::new(unit, s.kernel.clone(), s.clock.clone(), s.manifest)?
             .joined(ctx, RecordId(j.occurrence_id), j.party_id, j.at)

@@ -13,7 +13,7 @@ type Table = Record<string, string[]>;
 export type Oracle = { queries: Table; commands: Table; plugins: Table; pages: Table; calls: Table };
 
 /** The entity each declared module route acts on (crates/server/routes.yaml, read by hand): its module decides it. */
-export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'occurrences.watch': 'occurrence', 'occurrences.rating': 'occurrence', 'series.create': 'series' };
+export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'occurrences.watch': 'occurrence', 'occurrences.rating': 'occurrence', 'occurrences.chat': 'occurrence', 'occurrences.chat_send': 'occurrence', 'series.create': 'series' };
 
 export const ORACLE: Record<string, Oracle> = {
   'northwind-care': {
@@ -116,6 +116,9 @@ export const ORACLE: Record<string, Oracle> = {
       'occurrences.watch': ['coordinator', 'tutor'],
       // row k-call-rating: how the call went, a `view` on the occurrence under the join rules (who is asked: the server)
       'occurrences.rating': ['coordinator', 'tutor'],
+      // row k-call-chat-files: the call's chat, a `view` on the occurrence under the join rules (who reads and writes: the server)
+      'occurrences.chat': ['coordinator', 'tutor'],
+      'occurrences.chat_send': ['coordinator', 'tutor'],
     },
     plugins: {},
     pages: { 'page.settings': ['manager', 'coordinator', 'tutor'], 'page.reports': ['manager', 'coordinator', 'tutor'], 'page.report': ['manager', 'coordinator', 'tutor'], 'page.sessions': ['coordinator', 'tutor'], 'page.calendar': ['coordinator', 'tutor'], 'page.learners': ['manager', 'coordinator'], 'page.cohorts': ['manager', 'coordinator'] },

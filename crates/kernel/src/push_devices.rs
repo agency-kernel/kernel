@@ -52,6 +52,10 @@ pub(crate) const DELETE_DEVICE: &str = "DELETE FROM contact_points WHERE tenant_
 /// Every device of the person `$2` goes (their last membership ended).
 pub(crate) const DELETE_DEVICES: &str =
     "DELETE FROM contact_points WHERE tenant_id = $1 AND channel = 'push' AND party_id = $2";
+/// The person's (`$2`) device of token `$3` goes: the provider no longer knows it (ADR 045 decision 4).
+pub(crate) const GONE_DEVICE: &str = "DELETE FROM contact_points WHERE tenant_id = $1 AND channel = 'push' AND party_id = $2 AND value = $3";
+/// The refusal of a push provider for a token the phone gave up.
+pub(crate) const DEVICE_GONE: &str = "push.device_gone";
 /// The person's (`$2`) devices, seen last first: never the token.
 pub(crate) const LIST_DEVICES: &str = "SELECT id, platform, seen_at FROM contact_points \
      WHERE tenant_id = $1 AND channel = 'push' AND party_id = $2 ORDER BY seen_at DESC NULLS LAST, id";
@@ -60,6 +64,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
     vec![
         TOKEN_LOCK,
         MOVE_DEVICE,
+        GONE_DEVICE,
         PUT_DEVICE,
         TRIM_DEVICES,
         PREFER_LATEST,
@@ -208,6 +213,28 @@ impl Kernel {
         .await;
         self.finish(s, r).await?;
         self.devices(ctx).await
+    }
+}
+
+impl Kernel {
+    /// The provider refused `token` of `party` as gone: that device goes, and the device seen last of the rest is the
+    /// preferred one. A system write of the dispatcher, after the send.
+    pub(crate) async fn device_gone(
+        &self,
+        tenant: kernel_api::TenantId,
+        party: Uuid,
+        token: &str,
+    ) -> Result<(), KernelError> {
+        let tx = self.begin(tenant, true).await?;
+        for (sql, token) in [(GONE_DEVICE, Some(token)), (PREFER_LATEST, None)] {
+            let mut b = Binder::new(tenant);
+            b.bind(Param::Uuid(party));
+            if let Some(t) = token {
+                b.bind(Param::Text(t.to_string()));
+            }
+            tx.query(&b.finish(sql.to_string())).await?;
+        }
+        tx.commit().await
     }
 }
 

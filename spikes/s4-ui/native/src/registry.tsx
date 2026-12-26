@@ -1,10 +1,11 @@
 // Native registry: React Native components for the same primitives and blocks, same prop contracts.
 // Roles and names are set explicitly so the accessibility tree matches the web renderer's.
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
 import { blankValue, bothTimes, reportCrash, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, drawerWording, toHash, useBinding, useHoldPopups, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { Overlay } from './overlay';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
 import { NativeWidgetCard } from '../../web/src/blocks/widget-card/native.tsx';
@@ -253,22 +254,42 @@ const Split = ({ node, ctx }: NodeProps) => {
 /** Drawer region: shown while the route argument `open_on` is set, with a link to its `close` route; nothing at all
  *  while closed (the web renderer's Drawer, records-blocks.tsx). On a device it opens as a sheet (a system modal over
  *  the whole screen; back and swipe-down go to `close`), in a browser as a fixed overlay (drawer-sheet.ts, G44). */
+/** G-PCL-19: a form's pinned submit button, drawn at the foot of the drawer the form is in. */
+export type DrawerFootButton = { label: string; disabled: boolean; press(): void };
+const DrawerFoot = createContext<((b: DrawerFootButton | null) => void) | null>(null);
+/** The drawer's foot for a form that pins its submit bar (`submit_bar: pinned`); null outside a drawer or unpinned. */
+export function useDrawerFoot(pinned: boolean) {
+  const set = useContext(DrawerFoot);
+  return pinned ? set : null;
+}
+
 function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNode }) {
   const th = useT();
+  const [foot, setFoot] = useState<DrawerFootButton | null>(null);
   const params = (ctx.scope.params ?? {}) as Record<string, string>;
   useHoldPopups(!!params[node.drawer.open_on]); // ADR 036: one system modal at a time
   if (!params[node.drawer.open_on]) return null;
   const close = node.drawer.close;
+  // the fields scroll above a pinned submit bar; on a phone the keyboard pushes the bar up rather than covering it
   const content = (
-    <ScrollView contentContainerStyle={{ padding: LAYOUT.pad, gap: LAYOUT.gap }}>
-      <View style={{ alignItems: 'flex-end' }}>
-        <Link ctx={ctx} to={{ route: close.route, args: scopeArgs(close.args, ctx) }}>
-          {ctx.s('region.close_drawer', 'Close')}
-        </Link>
-      </View>
-      {/* G-PCL-16: the drawer's blocks word values as the list that opened it */}
-      <WordedBy wording={drawerWording(ctx, node.drawer.open_on)}>{body}</WordedBy>
-    </ScrollView>
+    <DrawerFoot.Provider value={setFoot}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: LAYOUT.pad, gap: LAYOUT.gap }}>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Link ctx={ctx} to={{ route: close.route, args: scopeArgs(close.args, ctx) }}>
+              {ctx.s('region.close_drawer', 'Close')}
+            </Link>
+          </View>
+          {/* G-PCL-16: the drawer's blocks word values as the list that opened it */}
+          <WordedBy wording={drawerWording(ctx, node.drawer.open_on)}>{body}</WordedBy>
+        </ScrollView>
+        {foot ? (
+          <View testID="drawer-foot" style={{ padding: LAYOUT.pad, borderTopWidth: 1, borderColor: th.c('surface.border'), backgroundColor: th.c('surface.base') }}>
+            <Btn label={foot.label} primary disabled={foot.disabled} onPress={foot.press} />
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+    </DrawerFoot.Provider>
   );
   const frame = drawerFrame(Platform.OS);
   if (frame.kind === 'sheet')
@@ -280,14 +301,16 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
       </SHEET.Modal>
     );
   return (
-    <View
-      role="dialog"
-      aria-modal
-      aria-label={node.label}
-      style={{ position: Platform.OS === 'web' ? 'fixed' : 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, backgroundColor: th.c('surface.base') } as any}
-    >
-      {content}
-    </View>
+    <Overlay>
+      <View
+        role="dialog"
+        aria-modal
+        aria-label={node.label}
+        style={{ position: Platform.OS === 'web' ? 'fixed' : 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, backgroundColor: th.c('surface.base') } as any}
+      >
+        {content}
+      </View>
+    </Overlay>
   );
 }
 

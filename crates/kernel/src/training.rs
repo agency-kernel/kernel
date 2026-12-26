@@ -34,6 +34,8 @@ const RETRY_MAX: ConfigKey = ConfigKey("automations.retry_max_seconds");
 /// The gate's answer for a person none of whose modes has a group.
 const NO_GROUP: &str = "training.no_group";
 
+/// `$2` the key a platform's message carries.
+const WHOSE: &str = "SELECT person_id FROM training_people WHERE tenant_id = $1 AND id = $2";
 /// `$2` the time before which a row given up is tried again: a removal is, until the platform accepts it.
 const REVIVE: &str = "UPDATE training_people SET state = 'pending', attempts = 0 \
      WHERE tenant_id = $1 AND state = 'dead' AND next_at <= $2 RETURNING id";
@@ -49,7 +51,7 @@ const GONE: &str = "DELETE FROM training_people \
      WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = 'sending' RETURNING id";
 
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    let mut v = vec![REVIVE, STARTED, LOOKED, GONE];
+    let mut v = vec![WHOSE, REVIVE, STARTED, LOOKED, GONE];
     v.extend(QUEUE.static_sql());
     v
 }
@@ -111,6 +113,21 @@ impl Kernel {
         (!people.entity.is_empty()).then_some(people)
     }
 
+    /// The person `key` stands for on the tenant's training platform: only its signed message may ask, as the tenant's
+    /// webhook principal.
+    pub async fn trained_person(&self, ctx: &RequestCtx, key: Uuid) -> PortResult<Uuid> {
+        if *ctx != RequestCtx::system(ctx.tenant, Cause::Webhook) {
+            return Err(KernelError::Forbidden.into());
+        }
+        let tx = self.begin(ctx.tenant, false).await?;
+        let mut b = Binder::new(ctx.tenant);
+        b.bind(Param::Uuid(key));
+        let rows = tx.query(&b.finish(WHOSE.into())).await;
+        let rows = Kernel::end(tx, rows).await?;
+        let person = rows.first().map(|r| r.get::<_, Uuid>(0));
+        person.ok_or_else(|| PortError::refused("training.unknown_person"))
+    }
+
     async fn training_flag(
         &self,
         tx: &TenantTx,
@@ -145,12 +162,13 @@ impl Kernel {
         let sql = format!(
             "INSERT INTO training_people (tenant_id, id, person_id, next_at) \
              SELECT p.tenant_id, gen_random_uuid(), p.id, $2 FROM {t} p \
-             WHERE p.tenant_id = $1 AND p.{kind} = ANY($3) AND NOT (p.{left} = ANY($4)) {unsettled} \
+             WHERE p.tenant_id = $1 AND p.{kind} = ANY($3) AND NOT (p.{left} = ANY($4)) AND p.{trained} IS NULL {unsettled} \
              AND NOT EXISTS (SELECT 1 FROM training_people x WHERE x.tenant_id = $1 AND x.person_id = p.id) \
              ORDER BY p.id LIMIT $5 ON CONFLICT DO NOTHING RETURNING id",
             t = self.exposed(&people.table)?.name,
             kind = people.people.field,
             left = people.left.field,
+            trained = people.done,
             unsettled = if settled {
                 String::new()
             } else {
@@ -202,7 +220,12 @@ impl Kernel {
         if !self.training_flag(tx, tenant, ENROL).await? {
             return Ok(Turn::Leave(None));
         }
-        let settled = !matches!(rec.get(&people.settled), None | Some(Value::Null));
+        let set = |f: &str| !matches!(rec.get(f), None | Some(Value::Null));
+        // Trained: they keep their place, and nothing more is asked.
+        if set(&people.done) {
+            return Ok(Turn::Leave(None));
+        }
+        let settled = set(&people.settled);
         if settled && !self.training_flag(tx, tenant, ENROL_SETTLED).await? {
             return Ok(Turn::Leave(None));
         }

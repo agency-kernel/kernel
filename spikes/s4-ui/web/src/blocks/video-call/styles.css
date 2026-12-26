@@ -47,6 +47,14 @@
 .vc-tile { margin: 0; position: relative; }
 .vc-tile figcaption { position: absolute; left: var(--space-2); bottom: var(--space-2); padding: 0 var(--space-2); background: rgb(0 0 0 / 0.6); color: #fff; border-radius: var(--radius-card); }
 .vc-dock[data-call-dock='mini'] .vc-board { display: none; }
+/* the call's chat (row k-call-chat-files): the newest messages in a box that scrolls, hidden in the small window */
+.vc-chat { display: grid; gap: var(--space-2); margin-top: var(--space-3); max-width: 40rem; }
+.vc-chat ol { list-style: none; margin: 0; padding: var(--space-2); max-height: 16rem; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-card); display: grid; gap: var(--space-2); }
+.vc-chat li { display: grid; gap: 0.125rem; overflow-wrap: anywhere; }
+.vc-chat-by { font-size: 0.875em; color: var(--color-text-muted); }
+.vc-chat form { display: flex; gap: var(--space-2); }
+.vc-chat input { flex: 1; min-width: 0; }
+.vc-dock[data-call-dock='mini'] .vc-chat { display: none; }
 /* the board's paper and its eight inks (a stroke's `color` index): the same on every screen, whatever the scheme */
 .vc-board-paper { fill: #ffffff; }
 .vc-ink-0 { fill: #1f2328; background: #1f2328; }

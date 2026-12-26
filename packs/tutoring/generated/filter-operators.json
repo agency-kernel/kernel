@@ -707,6 +707,9 @@
       "eq",
       "range"
     ],
+    "availability": [
+      "exists"
+    ],
     "legacy_id": [
       "eq",
       "in",

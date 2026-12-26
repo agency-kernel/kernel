@@ -1004,6 +1004,23 @@ impl Dispatcher {
                 self.retry_or_dead(&OUTBOX, tenant, c, r, e.reason(), Outcome::Retry)
                     .await
             }
+            // ADR 045 decision 4: the provider no longer knows the device. It goes, and the row settles here,
+            // refused: not tried on the person's next device, and not a fault of the connection.
+            Err(PortError::Refused(reason))
+                if p.msg.channel == crate::push_devices::PUSH
+                    && reason.code == crate::push_devices::DEVICE_GONE =>
+            {
+                if let Some(token) = p.msg.address.as_deref() {
+                    self.kernel.device_gone(tenant, p.msg.to, token).await?;
+                }
+                let rel = Release {
+                    state: "refused",
+                    next_at: r.now,
+                    reason: Some(&reason),
+                    give_back: false,
+                };
+                self.mark(&OUTBOX, tenant, c, rel, Outcome::Refused).await
+            }
             Err(e) => {
                 let reason = e.reason();
                 let rel = Release {

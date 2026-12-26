@@ -1,7 +1,8 @@
 //! The one binary of the platform image, in one of three roles (ADR 027, `server::role`): `--role api|worker|migrate`
 //! or `AP_ROLE`.
 //! - Every role loads and validates every pack first: the built-in ones and the external pack directories listed in
-//!   `AP_PACKS_PATH` (colon-separated, packs/README.md); any refusal stops start-up with the reason and exit code 2.
+//!   `AP_PACKS_PATH` (colon-separated, packs/README.md), then the candidates of `AP_PACKS_CANDIDATE_PATH` (the next
+//!   versions of loaded packs, for the operators' dry run only); any refusal stops start-up with the reason and exit code 2.
 //! - `migrate` connects with the owner's URL (`MIGRATE_DATABASE_URL`, read by this role only), applies the
 //!   migrations this build carries (`kernel::migrate`), and exits: 0 when the database is at this build's version,
 //!   1 when a migration failed or was refused.
@@ -46,7 +47,18 @@ async fn main() {
     let packs = manifest::load_packs(std::env::var_os("AP_PACKS_PATH").as_deref())
         .unwrap_or_else(|e| exit(format!("packs: {e}")));
     for p in &packs {
-        eprintln!("pack {} ({})", p.manifest.pack, p.origin);
+        eprintln!("pack {} ({}) {}", p.manifest.pack, p.origin, p.digest);
+    }
+    let candidates = manifest::load_candidates(
+        std::env::var_os("AP_PACKS_CANDIDATE_PATH").as_deref(),
+        &packs,
+    )
+    .unwrap_or_else(|e| exit(format!("candidate packs: {e}")));
+    for p in candidates.iter().flatten() {
+        eprintln!(
+            "candidate pack {} ({}) {}",
+            p.manifest.pack, p.origin, p.digest
+        );
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let role = Role::select(&args, std::env::var("AP_ROLE").ok().as_deref())
@@ -54,7 +66,7 @@ async fn main() {
     eprintln!("role {role}");
     match role {
         Role::Migrate => migrate().await,
-        Role::Api => api().await,
+        Role::Api => api(packs, candidates).await,
         Role::Worker => worker().await,
     }
 }
@@ -79,7 +91,12 @@ async fn migrate() {
     }
 }
 
-fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
+/// `packs` and `candidates` are shown to the operators (`/v1/platform/packs`): the api passes them, the worker none.
+fn state(
+    auth: impl FnOnce(&Kernel) -> Auth,
+    packs: Vec<manifest::LoadedPack>,
+    candidates: Option<Vec<manifest::LoadedPack>>,
+) -> Arc<AppState> {
     let url = std::env::var("DATABASE_URL")
         .unwrap_or_else(|_| exit("set DATABASE_URL to the app role's connection URL"));
     // The kernel serves the tutoring pack. External packs are validated above, so a broken one stops start-up;
@@ -106,6 +123,7 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
     )
     .unwrap_or_else(|e| panic!("kernel: {e}"))
     .with_manifest(m)
+    .with_packs(packs, candidates)
     .roles_from_tenant_data()
     .unwrap_or_else(|e| panic!("kernel: {e}"));
     // The providers a tenant may connect (ADR 037), each declared by its adapter.
@@ -115,6 +133,7 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
             adapter_crm::simulator::DECLARATION,
             adapter_channels::sms::simulator::DECLARATION,
             adapter_training::simulator::DECLARATION,
+            adapter_channels::push::DECLARATION,
         ])
         .and_then(|k| {
             k.with_testers(vec![
@@ -182,7 +201,7 @@ fn refuse(e: kernel::KernelError) -> ! {
     exit(format!("database role: {e}"))
 }
 
-async fn api() {
+async fn api(packs: Vec<manifest::LoadedPack>, candidates: Option<Vec<manifest::LoadedPack>>) {
     // A partial or invalid video setup stops start-up instead of failing every call later.
     server::api::video::from_env().unwrap_or_else(|e| exit(e));
     server::lookup::from_env().unwrap_or_else(|e| exit(e));
@@ -196,7 +215,7 @@ async fn api() {
         // The header's name is configuration, never a value: logged once, so a deployment shows what it trusts.
         eprintln!("sign-in: client address from header {h}");
     }
-    let state = state(sign_in);
+    let state = state(sign_in, packs, candidates);
     // Listen at once (`/livez`); every other route waits for the role check, retried until the database answers.
     let role = RoleCheck::new();
     let (check, kernel) = (role.clone(), state.kernel.clone());
@@ -222,7 +241,7 @@ async fn worker() {
     tokio::pin!(stop);
     server::api::video::from_env().unwrap_or_else(|e| exit(e));
     let grace = server::worker::grace_from_env().unwrap_or_else(|e| exit(e));
-    let state = state(|_| Auth::Closed);
+    let state = state(|_| Auth::Closed, vec![], None);
     // No round runs before the role check has passed; it is retried until the database answers. A stop meanwhile
     // has nothing to drain.
     let role = RoleCheck::new();

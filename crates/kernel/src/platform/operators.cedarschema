@@ -16,10 +16,12 @@ entity Values;
 entity Grants;
 // Every tenant's provider connections: their state, never their settings.
 entity Health;
+// The packs the server runs and their candidates; the dry run reads one tenant's config, never its records.
+entity Packs;
 
 action "view" appliesTo {
   principal: [Operator],
-  resource: [Operators, Audit, Tenants, Values, Grants, Health],
+  resource: [Operators, Audit, Tenants, Values, Grants, Health, Packs],
 };
 // Changes a platform value, for every tenant.
 action "edit" appliesTo {

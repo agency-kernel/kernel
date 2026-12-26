@@ -833,7 +833,11 @@ async fn meta(
         "list": {
             "search": b.list.search, "filter": b.list.filter, "sort": b.list.sort, "default_sort": b.list.default_sort,
             // The kernel's own operator table (docs/filters.md), so clients never re-derive it.
-            "operators": s.kernel.filter_operators(&b.table)?, "spans": s.kernel.filter_spans(),
+            // A related set (G-PCW-18) into a module that is off is not offered: its `exists` reads nothing.
+            "operators": s.kernel.filter_operators(&b.table)?.into_iter()
+                .filter(|(f, _)| b.list.related.iter().find(|r| &r.name == f).is_none_or(|r| counted(&r.entity).is_some()))
+                .collect::<BTreeMap<_, _>>(),
+            "spans": s.kernel.filter_spans(),
             // What a measure may sum, average or take the median of (ADR 025).
             "measure": b.list.measure.iter().map(|m| match m {
                 manifest::MeasureField::Field(n) => json!({ "name": n, "label": b.field(n).map(|f| label(&f.label)) }),

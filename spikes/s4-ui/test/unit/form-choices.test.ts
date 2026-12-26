@@ -69,6 +69,12 @@ test('a suggestion fills even when its text was typed already; typing it fills n
   assert.equal(typed.values.town, undefined);
   const picked = edited(meta, typed, ['line', 'town', 'kind'], 'line', '1 Quay Street', undefined, { town: 'Rivertown' });
   assert.equal(picked.values.town, 'Rivertown', 'the suggestion filled nothing');
+  const bare = { town: null };
+  const next = edited(meta, picked, ['line', 'town', 'kind'], 'line', 'Mill Farm', undefined, bare);
+  assert.equal(next.values.town, null, 'the town of another address stays');
+  const wrote = edited(meta, picked, ['line', 'town', 'kind'], 'town', 'Hillside');
+  const kept = edited(meta, wrote, ['line', 'town', 'kind'], 'line', 'Mill Farm', undefined, bare);
+  assert.equal(kept.values.town, 'Hillside', 'a suggestion without a town empties what the person wrote');
   const again = edited(meta, { ...picked, values: { ...picked.values, kind: 'k' } }, ['line', 'town', 'kind'], 'kind', 'k', undefined, { town: 'Elsewhere' });
   assert.equal(again.values.town, 'Rivertown', 'the same choice filled again');
 });

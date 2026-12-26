@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
-use kernel_api::ConfigKey;
+use kernel_api::{ConfigKey, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::ManifestError;
@@ -168,6 +168,13 @@ pub struct Popup {
     pub text: Option<String>,
     #[serde(default)]
     pub actions: Vec<PopupAction>,
+    /// In a tenant's popup only (a pack knows no ids): the caller belongs to one of these org units or to a unit under
+    /// it. It narrows `for`, never widens it.
+    #[serde(default)]
+    pub units: Vec<Uuid>,
+    /// In a tenant's popup only: the caller is one of these people. It narrows `for` too.
+    #[serde(default)]
+    pub people: Vec<Uuid>,
     /// A tenant may not switch it off.
     #[serde(default)]
     pub locked: bool,
@@ -239,16 +246,41 @@ fn command(m: &Manifest, c: &str) -> Result<(), String> {
     }
 }
 
+/// A popup reads what the person themself may read of their own record: an internal field their `self_view` does not
+/// show would hide the popup from them without a word (ADR 004, ADR 036).
+fn own_field(b: &Blueprint, f: &str) -> Result<(), String> {
+    if b.field(f).is_none() {
+        return Err(format!("person.{f} is no field of the person"));
+    }
+    let hidden = b.access.as_ref().is_some_and(|a| {
+        let own = a
+            .self_view
+            .as_ref()
+            .is_some_and(|v| v.fields.iter().any(|x| x == f));
+        !own && a.internal.iter().any(|x| x == f)
+    });
+    if hidden {
+        return Err(format!(
+            "person.{f} is internal: the person does not read it"
+        ));
+    }
+    Ok(())
+}
+
 fn condition(m: &Manifest, p: &Popup, person: Option<&Blueprint>) -> Result<(), String> {
     let Some(src) = &p.when else { return Ok(()) };
-    if let Some(b) = person
-        && let Some(f) = p.person_reads().iter().find(|f| b.field(f).is_none())
-    {
-        return Err(format!("when: person.{f} is no field of the person"));
-    }
+    // Before anything parses it: a tenant writes one too.
     let max = m.limit(ConfigKey("popups.condition_max_length"))?;
-    if src.chars().count() > max {
-        return Err(format!("when: longer than {max} characters"));
+    cel::bounded(src, max).map_err(|e| format!("when: {e}"))?;
+    if cel::used_whole(src, "person") {
+        return Err(
+            "when: person is read as person.<field>, or the condition does not parse".into(),
+        );
+    }
+    if let Some(b) = person {
+        for f in p.person_reads() {
+            own_field(b, &f).map_err(|e| format!("when: {e}"))?;
+        }
     }
     let counts = p.counts.keys().map(|k| (k.clone(), cel::Ty::Int)).collect();
     let mut env = cel::Env::from([
@@ -373,15 +405,17 @@ pub fn check_one(m: &Manifest, p: &Popup) -> Result<(), String> {
 /// The names a text of `p` may hold: its counts and the person's fields.
 pub fn check_text(m: &Manifest, p: &Popup, text: &str) -> Result<(), String> {
     let person = m.popups.person.as_deref().and_then(|e| m.blueprint(e));
-    match placeholders(text)
-        .iter()
-        .find(|n| !p.counts.contains_key(*n) && person.is_none_or(|b| b.field(n).is_none()))
-    {
-        Some(n) => Err(format!(
+    for n in placeholders(text) {
+        if p.counts.contains_key(&n) {
+            continue;
+        }
+        let known = person.filter(|b| b.field(&n).is_some());
+        let b = known.ok_or(format!(
             "{{{n}}} is neither a count nor a field of the person"
-        )),
-        None => Ok(()),
+        ))?;
+        own_field(b, &n)?;
     }
+    Ok(())
 }
 
 /// Every i18n key a popup shows.
@@ -416,6 +450,9 @@ pub(crate) fn check(m: &Manifest) -> Result<(), ManifestError> {
         let at = |e: String| refuse(format!("{}: {e}", p.id));
         if !ids.insert(&p.id) {
             return Err(at("declared twice".into()));
+        }
+        if !p.units.is_empty() || !p.people.is_empty() {
+            return Err(at("units and people are for a tenant's popup".into()));
         }
         check_one(m, p).map_err(at)?;
         for k in keys(p) {
@@ -524,7 +561,15 @@ popups:
             ("field: status, op", "field: nowhere, op", "no filter of"),
             ("counts.open > 0", "counts.closed > 0", "when:"),
             ("person.status ==", "person.nowhere ==", "when:"),
+            ("person.status ==", "person.notes ==", "is internal"),
             ("person.status ==", "record.status ==", "when:"),
+            ("person.status ==", "person['notes'] ==", "read as person"),
+            ("person.status ==", "[person][0].notes ==", "read as person"),
+            (
+                "person.status ==",
+                "{'a': person}.a.notes ==",
+                "read as person",
+            ),
             ("until: 2026-12-31", "until: 2026-08-31", "before from"),
             ("hours: 24", "hours: 0", "snooze"),
             ("id: rules", "id: to_complete", "declared twice"),
@@ -600,5 +645,10 @@ popups:
             .map(|e| e.message)
             .unwrap_or_default();
         assert!(e.contains("{secret} is neither"), "POPUP TEXT: {e}");
+        let e = load(FILE, &TEXTS.replace("{first_name}", "{notes}"))
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        assert!(e.contains("person.notes is internal"), "POPUP TEXT: {e}");
     }
 }

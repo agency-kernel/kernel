@@ -11,3 +11,5 @@ last_name: last_name
 email: email
 # Set once the team has taken the person on: not enrolled then, unless `training.enrol_settled` is on.
 settled: record_validated_on
+# Set when the platform says they completed: not enrolled again, and the steps of `training.steps` open.
+done: trained_on

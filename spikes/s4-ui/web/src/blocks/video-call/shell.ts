@@ -4,6 +4,7 @@
 import type { LiveRoom } from './logic.ts';
 import type { BoardApi } from './board-view.tsx';
 import type { HandApi } from './controls.tsx';
+import type { ChatApi } from './chat-view.tsx';
 
 /** A call to start: its room, the page it was started from (to go back), the join it came from (`key`, so the call
  * page knows its own call when it is opened again) and the page's strings. */
@@ -17,6 +18,8 @@ export type CallStart = {
   board?: BoardApi;
   /** The session's hand route (row k-call-controls), when the call page has one. */
   hand?: HandApi;
+  /** The session's chat routes (row k-call-chat-files), when the call page has a chat. */
+  chat?: ChatApi;
   s: (key: string, fallback?: string) => string;
 };
 /** The call under way: what started it, and its own id (one per call: the dock mounts one room per id). */

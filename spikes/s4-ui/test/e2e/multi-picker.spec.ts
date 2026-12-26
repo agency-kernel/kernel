@@ -136,3 +136,24 @@ test('G79: the filter bar offers the list field as "contains any of" and sends c
   await bar.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => api.lists.map((p) => p.get('filter')).filter(Boolean).at(-1)).toBe(JSON.stringify({ field: FIELD, op: 'contains_any', values: ['r-math', 'r-fr'] }));
 });
+
+// G-PCL-19 part 2: a multi-select picker's label sits as close to its box as any other field's label (no empty line
+// between them, whether chips are chosen or not), at every width.
+for (const width of [375, 768, 1440])
+  test(`G-PCL-19 ${width}: THE PICKER'S LABEL SPACING IS THE OTHER FIELDS'`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setUp(page);
+    await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners?new=1`);
+    const form = page.locator('[data-node="new_form"]');
+    await expect(form.locator(`#new_form-${FIELD}`)).toBeVisible();
+    const gap = (control: string) =>
+      form.locator(control).evaluate((el) => {
+        const label = document.querySelector(`label[for="${el.id}"]`)!;
+        return Math.round(el.getBoundingClientRect().top - label.getBoundingClientRect().bottom);
+      });
+    const text = await gap(`#new_form-first_name`);
+    const picker = await gap(`#new_form-${FIELD}`);
+    expect(Math.abs(picker - text), `G-PCL-19 ${width}: NO EMPTY LINE UNDER THE PICKER'S LABEL (text ${text}, picker ${picker})`).toBeLessThanOrEqual(2);
+    const o = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(o, `G-PCL-19 ${width}: NO PAGE OVERFLOW`).toBeLessThanOrEqual(0);
+  });

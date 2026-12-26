@@ -44,13 +44,14 @@ count or a name the reader may not see.
      `self_view` or `self_update` person, read in their own full view), `counts`, `now` and `today`. Mode, programme
      and status are read here, on the record;
    - in a tenant's popup only, `units` (org units: the caller belongs to one or to a unit under it) and `people`
-     (accounts of the tenant), since a pack knows no ids.
+     (accounts of the tenant), since a pack knows no ids. Each one given must hold beside `for`: they only narrow.
    Here an expression that fails counts as **false**: a popup not shown is safer than one that blocks a person by
    mistake. (A form rule fails the other way, ADR 033.)
 4. **Never more than the reader may read.** A count runs through the ordinary count of that entity under the caller's
    own view, module gate and filter checks; an entity they may not view gives no popup, not a zero. A text holds only
-   declared count names and fields of `person`; a field masked for the caller makes the popup not shown. Texts are
-   plain, never markup. The answer names no audience, unit, person, rule or other popup.
+   declared count names and fields of `person`; a field masked for the caller makes the popup not shown, and one
+   the person does not read of their own record is refused when the popup is loaded or published. Texts are plain,
+   never markup. The answer names no audience, unit, person, rule or other popup.
 5. **One at a time.** `GET /v1/popups/now?at=…&platform=…` answers at most one dialog, sheet or screen (blocking
    ones first, then priority, then id) and at most `popups.banner_max` banners. After it is closed the client asks
    again, naming in `seen` what it closed at this moment, or an `every_time` popup would come straight back. `seen`
@@ -81,7 +82,11 @@ count or a name the reader may not see.
 8. **A tenant's popups.** One document per tenant (`popups/1`, with its texts per language in the document) as `draft`
    and `live`, with a version, checked at publish and written to the trail: the storage, access (`Settings`), stale
    check and later move into the config draft of ADR 030 decision 1. It may also switch a pack popup off by id, unless
-   the pack marks it `locked`. It cannot change a pack popup's audience or text (texts: ADR 030 labels). Ids of the
+   the pack marks it `locked`. Its condition may not walk a list (`all`, `exists`, `map`, `filter`; `in` stays),
+   since nested walks cost far more than their length says. Its length and what can nest in it are bounded
+   before it is parsed: the parser recurses, and a stack overflow stops the process. A text needs one language only, and is read in the
+   reader's, then English, then any. A popup the pack no longer fits after an upgrade is not shown. The trail entry
+   of a publish holds the document, so the words someone agreed to stay readable. It cannot change a pack popup's audience or text (texts: ADR 030 labels). Ids of the
    two levels never meet: a tenant's are answered with the prefix `tenant.`.
 9. **Limits are declared keys** with a min and max (ADR 024): `popups.enabled` (a kill switch), `popups.live_max`,
    `popups.banner_max`, `popups.text_max`, `popups.document_max_bytes`, and for a pack's file `popups.declared_max`,

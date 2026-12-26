@@ -1652,6 +1652,15 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.training.check_hours
+  # `journey/step`: the sign-up steps that wait for the training to be completed. None by default.
+  - key: training.steps
+    owner: mod-onboarding
+    type: text_list
+    default: []
+    pack_choices: true
+    scopes: [tenant]
+    consumers: [mod-onboarding]
+    label: config.training.steps
   - key: training.simulator_key
     owner: adapter-training
     type: text
@@ -1660,6 +1669,14 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-training]
     label: config.training.simulator_key
+  - key: sms.twilio_token
+    owner: adapter-sms-twilio
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-sms-twilio]
+    label: config.sms.twilio_token
   - key: secrets.value_max_bytes
     owner: kernel
     type: int
@@ -1717,6 +1734,33 @@ keys:
     min: 1
     max: 10
     label: config.popups.banner_max
+  - key: popups.live_max
+    owner: kernel
+    type: int
+    default: 20
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 100
+    label: config.popups.live_max
+  - key: popups.text_max
+    owner: kernel
+    type: int
+    default: 2000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 50
+    max: 10000
+    label: config.popups.text_max
+  - key: popups.document_max_bytes
+    owner: kernel
+    type: int
+    default: 65536
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1024
+    max: 262144
+    label: config.popups.document_max_bytes
   # Read when a pack loads, before any platform value: a pack is the only level.
   - key: forms.expression_max_length
     owner: kernel

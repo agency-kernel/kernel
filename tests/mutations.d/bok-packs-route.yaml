@@ -1,0 +1,83 @@
+# Mutation checks of the operators' packs route (row bo-packs-versions, ADR 029): crates/kernel/src/platform/packs.rs,
+# crates/manifest/src/packs.rs, crates/server/src/platform/packs.rs. Format and rules: README.md here.
+format: mutations/1
+mutations:
+  # A tenant nobody has is refused as one, before any transaction is opened for it.
+  - id: bok-packs-unknown-tenant
+    rule: ADR029
+    file: crates/kernel/src/platform/packs.rs
+    search: "        if !self.router.every()?.contains(&tenant) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant
+    fails_with: "REFUSAL platform.unknown_tenant MISSING"
+
+  # The dry run reads the tenant's own values: a key the tenant sets is theirs, the pack's new value is not reported.
+    needs: [db]
+
+  - id: bok-packs-reads-tenant-values
+    rule: ADR029
+    file: crates/kernel/src/platform/packs.rs
+    search: "                out.values.insert(k.clone(), v.clone());"
+    replace: "                let _ = (k, v);"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant
+    fails_with: "THE DRY RUN DID NOT READ THE TENANT'S OWN VALUE"
+
+  # The dry run reads the tenant's open draft: a drafted value the candidate refuses is reported at its level.
+    needs: [db]
+
+  - id: bok-packs-reads-tenant-draft
+    rule: ADR029
+    file: crates/kernel/src/platform/packs.rs
+    search: "            && let Some(Value::Json(J::Object(c))) = r.get(\"changes\")"
+    replace: "            && let Some(Value::Json(J::Object(c))) = r.get(\"changes\").filter(|_| false)"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant
+    fails_with: "THE DRY RUN DID NOT READ THE TENANT'S DRAFT"
+
+  # An operator sees an external pack's entry name, never the server's directory path.
+    needs: [db]
+
+  - id: bok-packs-origin-name
+    rule: ADR029
+    file: crates/manifest/src/packs.rs
+    search: "            PackOrigin::External(p) => p\n                .file_name()"
+    replace: "            PackOrigin::External(p) => p\n                .as_os_str()\n                .to_str()\n                .map(std::ffi::OsStr::new)"
+    run: cargo test -p manifest --test external_packs a_pack_is_versioned_by_the_digest_of_its_own_files
+    fails_with: "THE OPERATOR SEES A SERVER PATH"
+
+  # The digest covers the content of each file, not only its name.
+  - id: bok-packs-digest-content
+    rule: ADR029
+    file: crates/manifest/src/packs.rs
+    search: "        h.update(t.as_bytes());"
+    replace: "        let _ = t;"
+    run: cargo test -p manifest --test external_packs a_pack_is_versioned_by_the_digest_of_its_own_files
+    fails_with: "A CHANGED FILE KEPT THE DIGEST"
+
+  # A candidate must be the next version of a pack the server loads.
+  - id: bok-packs-candidate-loaded
+    rule: ADR029
+    file: crates/manifest/src/packs.rs
+    search: "        if !loaded.iter().any(|p| p.manifest.pack == id) {"
+    replace: "        if false {"
+    run: cargo test -p manifest --test external_packs a_candidate_is_the_next_version_of_a_loaded_pack
+    fails_with: "no such pack"
+
+  # The dry run reads the tenant's live overlay: a hidden field the candidate drops is reported stale (rev9 #174).
+  - id: bok-packs-reads-overlay
+    rule: ADR029
+    file: crates/kernel/src/platform/packs.rs
+    search: "            out.overlay = Some(doc);"
+    replace: "            let _ = doc;"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant
+    fails_with: "THE DRY RUN DID NOT READ THE TENANT'S LIVE OVERLAY"
+    needs: [db]
+
+  # Every tenant runs the built-in pack: an external pack's candidate is refused, not dry-run on a tenant.
+  - id: bok-packs-external-not-run
+    rule: ADR029
+    file: crates/kernel/src/platform/packs.rs
+    search: "        if !matches!(current.origin, PackOrigin::BuiltIn) {"
+    replace: "        if false && !matches!(current.origin, PackOrigin::BuiltIn) {"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant
+    fails_with: "AN EXTERNAL PACK NO TENANT RUNS WAS DRY-RUN ON A TENANT"
+    needs: [db]

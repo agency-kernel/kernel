@@ -33,7 +33,7 @@ import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
 import { LookupInput } from './blocks/picker/lookup.tsx';
 import { edited, filledBy, missingWords, newEdit, optionText, otherAsked, otherOf, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
-import { useOnlyOption } from './blocks/picker/hooks.ts';
+import { useAdded, useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
 import { selectionScope, useSelection } from './blocks/bulk-bar/hooks.ts';
@@ -825,6 +825,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
   const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
   const hint = pickerHint(m, meta, values, q, ctx);
   useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
+  const added = useAdded({ m, query: f.picker.query, target, values, ctx, filling }, dq === q && !read.loading ? f.picker.create : undefined, q, rows.map(show), (r, text) => (set(String(r.id), text, filledBy(sourceOf(m), target, r)), setOpen(false), setQ('')));
   const list = `${id}-options`;
   // Several references in one field (G79): a list of ids, chosen as chips.
   if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} text={show} set={(v) => set(v)} target={target} values={values} filling={filling} meta={meta} />;
@@ -859,6 +860,13 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
               </li>
             );
           })}
+          {added.offer && (
+            <li role="option" aria-selected={false}>
+              <button type="button" onClick={() => void added.add()}>
+                {interpolate(ctx.s('picker.add', 'Add “{label}”'), { label: added.text })}
+              </button>
+            </li>
+          )}
           {other && (
             <li role="option" aria-selected={false}>
               <button type="button" onClick={() => (set(null, ctx.s('picker.other', 'Other')), setOpen(false), setQ(''))}>
@@ -869,6 +877,11 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
         </ul>
       )}
       {hint && (hint.waiting || open) && <span className="ff-hint">{hint.text}</span>}
+      {open && added.note && (
+        <span className="ff-hint" role="status">
+          {added.note}
+        </span>
+      )}
     </div>
   );
 }
@@ -1210,7 +1223,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                         set={(v, l, filled, auto) => change(n, v, l ?? '', filled, auto)}
                       />
                     ) : sourceOf(m)?.connector ? (
-                      <LookupInput m={m!} n={n} id={id} ctx={ctx} value={drawn[n]} err={errors[n]} set={(v, filled) => change(n, v, undefined, filled)} />
+                      <LookupInput m={m!} n={n} id={id} ctx={ctx} value={drawn[n]} err={errors[n]} hint={!!hint} set={(v, filled) => change(n, v, undefined, filled)} />
                     ) : (
                       <Input m={m} f={f} id={id} value={drawn[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} ctx={ctx} set={(v) => change(n, v)} />
                     )}
@@ -1236,9 +1249,12 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
           </div>
         </FormSection>
       ))}
-      <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} disabled={!enabled}>
-        {p.submit_label ?? ctx.s('form.submit')}
-      </button>
+      {/* G-PCL-19: a pinned bar sticks to the foot of the drawer it is in (styles.css); elsewhere it is inline */}
+      <div className="form-submit-bar" data-pinned={p.submit_bar === 'pinned' ? '' : undefined}>
+        <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} disabled={!enabled}>
+          {p.submit_label ?? ctx.s('form.submit')}
+        </button>
+      </div>
     </form>
   );
 };

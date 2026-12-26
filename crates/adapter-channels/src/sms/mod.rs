@@ -118,8 +118,15 @@ impl<P: Connections + Secrets + Settings> Gate<P> {
             Ok(_) if c.state == ConnectionState::Failing => Some(Outcome::Succeeded),
             Err(Failure::KeyRefused) => failed("connection.key_refused"),
             Err(Failure::NotReached | Failure::NoAnswer) => failed("connection.no_answer"),
-            // The connection works: this number, or this moment, does not.
-            Ok(_) | Err(Failure::NumberRefused | Failure::Busy) => None,
+            Err(Failure::SenderRefused) => failed("sms.sender_refused"),
+            // The connection works: this message, or this moment, does not.
+            Ok(_)
+            | Err(
+                Failure::NumberRefused
+                | Failure::MessageRefused
+                | Failure::Busy
+                | Failure::CannotTell,
+            ) => None,
         };
         if let Some(o) = outcome
             && let Err(e) = self.ports.report(ctx, KIND, c.version, o).await
@@ -128,8 +135,10 @@ impl<P: Connections + Secrets + Settings> Gate<P> {
         }
         reply.map_err(|f| match f {
             Failure::NumberRefused => PortError::refused("sms.refused"),
+            Failure::MessageRefused => PortError::refused("sms.message_refused"),
             // It may have left: asked again, never sent again.
-            Failure::NoAnswer => later(RESULT_UNKNOWN),
+            Failure::NoAnswer | Failure::CannotTell => later(RESULT_UNKNOWN),
+            Failure::SenderRefused => later("sms.sender_refused"),
             Failure::KeyRefused | Failure::Busy | Failure::NotReached => later("sms.unavailable"),
         })
     }

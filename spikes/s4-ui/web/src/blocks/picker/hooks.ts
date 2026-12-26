@@ -2,9 +2,9 @@
 // its parents are set, and drops from a list what no longer fits a changed parent. Each is asked once per state of the
 // parents; the answer of an earlier state is ignored.
 import { useEffect, useRef, useState } from 'react';
-import type { EntityMeta, RecordsApi, Row, Suggestion } from '@s4/runtime';
+import { interpolate, refusalParams, type EntityMeta, type RecordsApi, type Row, type Suggestion } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
-import { keptArgs, onlyArgs, sourceOf } from './logic.ts';
+import { addedRecord, keptArgs, likeArgs, onlyArgs, optionText, sameText, sourceOf } from './logic.ts';
 
 type Given = {
   m: unknown;
@@ -61,6 +61,43 @@ export function usePruned(g: Given, ids: string[], keep: (ids: string[]) => void
     const left = ids.filter((x) => fit.has(x) || !asked.current.includes(x));
     if (left.length !== ids.length) keep(left);
   });
+}
+
+/** Adding what was typed to the list (`picker.create`): `offer` while the text is new to the options shown; `add` looks
+ *  once more, archived entries included, then creates it and chooses it. `note` says why it did not. */
+export function useAdded(g: Given, create: { command: string; field: string } | undefined, typed: string, shown: string[], choose: (r: Row, text: string) => void) {
+  const [state, setState] = useState<{ of: string; note?: string }>();
+  const s = sourceOf(g.m);
+  const text = typed.trim();
+  const rec = create && text ? addedRecord(s, g.values, create.field, text) : null;
+  const busy = state?.of === text && state.note === undefined;
+  const add = async () => {
+    if (!create || !rec || busy) return;
+    setState({ of: text });
+    const say = (note: string) => setState({ of: text, note });
+    const failed = () => say(g.ctx.s('picker.add_failed', 'Could not be added.'));
+    try {
+      const api = g.ctx.api as RecordsApi;
+      // Every page of the entries that hold these words: the one that is these words may be on any of them.
+      let same: string | undefined;
+      for (let read = 0, more = true; more && same === undefined; ) {
+        const like = await api.query(g.query, { ...likeArgs(s, g.values, g.target, text), offset: String(read) });
+        if (like.error) return failed();
+        same = (like.rows as Row[]).map((r) => optionText(s, g.target, r, g.ctx.locale)).find((x) => sameText(x, text));
+        read += like.rows.length;
+        more = like.rows.length > 0 && read < (like.total ?? 0);
+      }
+      if (same !== undefined) return say(interpolate(g.ctx.s('picker.exists', 'Already in the list: {label}'), { label: same }));
+      const r = await api.command(create.command, {}, rec);
+      if (r.ok && r.record) return (setState(undefined), choose(r.record, optionText(s, g.target, r.record, g.ctx.locale)));
+      const e = r.ok ? undefined : r.error;
+      if (!e) return failed();
+      say(interpolate(g.ctx.s(`reason.${e.code}`, g.target?.messages?.[`reason.${e.code}`] ?? e.code), refusalParams(g.target, create.command, e.params as Record<string, string>)));
+    } catch {
+      failed();
+    }
+  };
+  return { offer: !!rec && !shown.some((x) => sameText(x, text)), text, note: state?.of === text ? state.note : undefined, add };
 }
 
 /** Wait after the last letter before an outside lookup is asked (each one counts against the person's limit). */
