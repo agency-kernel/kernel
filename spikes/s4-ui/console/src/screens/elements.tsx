@@ -8,12 +8,15 @@ import { entryOf, general, move, partialOrder, setEntry, setLabel, type Doc, typ
  * draft's order: its kind, up and down, its text in the chosen language (blue border once the tenant has its own,
  * the pack's text as placeholder and note) and its visibility switch. The switch is locked for a required field of a
  * form ("can be renamed, not hidden") and for a field the previewed role cannot read ("access rule, can't be shown
- * here"): the overlay only drops and reorders, it never widens access. "Reset screen to pack" drops every change
+ * here"): the overlay only drops and reorders, it never widens access. It is also locked for the last field shown
+ * of a form, table or filter bar, which the apps would show whole with none left. "Reset screen to pack" drops every change
  * of the screen. Every change goes to the draft at once.
  */
 type Texts = Map<string, Screen['texts'][number]>;
 
 const KIND: Record<string, 'kind.column' | 'kind.filter'> = { table: 'kind.column', filters: 'kind.filter' };
+/** The blocks the apps show whole when every field is hidden (overlay.ts blockProps); a detail block shows none. */
+const FALLS_BACK = new Set(['form', 'table', 'filters']);
 
 /** The fields the preview flags `internal` (the previewed role cannot read them), as `node.field`. */
 function denied(n: PreviewNode, out = new Set<string>()): Set<string> {
@@ -136,7 +139,10 @@ function Node({ e, c, parent }: { e: Element; c: Common; parent?: Element }) {
           const off = entry?.hide_fields?.includes(f.name) ?? false;
           const required = e.block === 'form' && f.required;
           const no = locked.has(id);
-          const lock = no ? t('screens.note.denied', { role }) : required ? t('screens.note.required') : null;
+          // a form, a table or a filter bar with no field left shows them all in the apps (overlay.ts blockProps), a
+          // detail block shows none: the last one shown stays only where it falls back; a form's required fields stay
+          const last = FALLS_BACK.has(e.block) && !off && e.fields.filter((x) => (e.block === 'form' && x.required) || !entry?.hide_fields?.includes(x.name)).length === 1;
+          const lock = no ? t('screens.note.denied', { role }) : required ? t('screens.note.required') : last ? t('screens.note.last_shown') : null;
           const key = f.key;
           return (
             <Row

@@ -705,3 +705,48 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "does not know yet"'
     fails_with: "public: a page unknown here goes by its pack title"
+  # Screens: the last field shown of a form, table or filter bar is locked and says why, as the apps show them all when none is left (review #131).
+  - id: bos-screens-last-shown-kept
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/elements.tsx
+    search: "const last = FALLS_BACK.has(e.block) && !off && e.fields.filter((x) => (e.block === 'form' && x.required) || !entry?.hide_fields?.includes(x.name)).length === 1;"
+    replace: "const last = false;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens -g "last field shown"'
+    fails_with: "screens: the last field shown says why it stays"
+  # Public pages: an unknown page's pack title is read in the console's language (review #131).
+  - id: bos-public-unknown-in-locale
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "return (title && (title[locale] ?? Object.values(title)[0])) || p.page;"
+    replace: "return (title && Object.values(title)[0]) || p.page;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "in the console language"'
+    fails_with: "public: the title is in the console language"
+  # Screens: a detail block shows none of its fields when all are hidden, so it is not held to one (pre-review).
+  - id: bos-screens-last-shown-only-falling-back
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/elements.tsx
+    search: "const FALLS_BACK = new Set(['form', 'table', 'filters']);"
+    replace: "const FALLS_BACK = new Set(['form', 'table', 'filters', 'detail']);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens -g "a detail block shows none"'
+    fails_with: "screens: a detail block is not held to one field"
+  # Screens: a form's required fields stay in the apps, so they count as shown (pre-review).
+  - id: bos-screens-last-shown-required-count
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/elements.tsx
+    search: "e.fields.filter((x) => (e.block === 'form' && x.required) || !entry?.hide_fields?.includes(x.name)).length === 1;"
+    replace: "e.fields.filter((x) => !entry?.hide_fields?.includes(x.name)).length === 1;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens -g "required fields count as shown"'
+    fails_with: "screens: required fields keep a form shown"
+  # Screens: a table and a form keep their last field shown, not only a filter bar (review #139).
+  - id: bos-screens-last-shown-table-form
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/elements.tsx
+    search: "const FALLS_BACK = new Set(['form', 'table', 'filters']);"
+    replace: "const FALLS_BACK = new Set(['filters']);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens -g "keep their last"'
+    fails_with: "screens: the last field shown of list says why it stays"

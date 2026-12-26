@@ -139,7 +139,6 @@ export function setLabel(d: Doc, lang: string, key: string, text: string | undef
   return { ...d, labels };
 }
 
-/** Moves `id` one place up (-1) or down (+1) in the order of `all`, giving the full order as the entry's list. */
 /**
  * A form's or bar's hidden names with `name` shown again or hidden, planned on the newest document answered. The last
  * one shown is never hidden, as a form or bar with none left shows them all (blockProps); two hidden at once while
@@ -151,6 +150,7 @@ export function setHidden(names: readonly string[], hidden: string[] | undefined
   return names.some((n) => !next.includes(n)) ? next : hidden;
 }
 
+/** Moves `id` one place up (-1) or down (+1) in the order of `all`, giving the full order as the entry's list. */
 export function move(all: readonly string[], order: readonly string[] | undefined, id: string, by: -1 | 1): string[] {
   const now = partialOrder(all, order, (x) => x);
   const i = now.indexOf(id);

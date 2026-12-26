@@ -195,3 +195,12 @@ test('a page this console does not know yet goes by its pack title, with no when
   await pages(page).last().click();
   await expect(page.locator('#public-title')).toHaveText('Room full');
 });
+
+test('a page this console does not know yet goes by its pack title in the console language', async ({ page }) => {
+  const o = overlays();
+  const pack = { en: 'Room full', fr: 'Salle complète' };
+  o.public.push({ page: 'room_full', parts: [{ part: 'title', key: 'public.room_full.title', pack }] });
+  await page.route('**/v1/screen-overlays**', (r) => r.fulfill({ json: o }));
+  await open(page, LIVE, PUBLIC, 1280, '?locale=fr');
+  await expect(page.locator('[data-page="room_full"] b'), 'public: the title is in the console language').toHaveText('Salle complète');
+});
