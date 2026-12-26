@@ -26,7 +26,7 @@ mutations:
   - id: report-handin-flag
     rule: report-handin-1
     file: crates/kernel/src/browse.rs
-    search: "        if !crate::command::required(c, row)\n            .into_iter()\n            .all(|f| crate::command::present(row.get(f)))"
+    search: "        if !crate::command::required(c, asked, row)\n            .into_iter()\n            .all(|f| crate::command::present(row.get(f)))"
     replace: "        if !c\n            .requires\n            .iter()\n            .all(|f| crate::command::present(row.get(f.as_str())))"
     run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
     fails_with: "FLAG: a blank comment keeps the flag off"
@@ -46,7 +46,7 @@ mutations:
   - id: report-handin-pack-in-person
     rule: report-handin-1
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, comment] }\n"
+    search: "      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], fields_key: report.required_on_site }\n"
     replace: "      # in-person form dropped\n"
     run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
     fails_with: "IN PERSON FORM: an in-person hand-in requires its own form"
@@ -56,8 +56,8 @@ mutations:
   - id: report-handin-pack-no-mode
     rule: report-handin-1
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "when: { occurrence_mode: [remote, null] }"
-    replace: "when: { occurrence_mode: [remote] }"
+    search: "when: { occurrence_mode: [remote, null], "
+    replace: "when: { occurrence_mode: [remote], "
     run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
     fails_with: "NO MODE: a section with no mode skips the remote form"
     needs: [db]
@@ -66,8 +66,8 @@ mutations:
   - id: report-handin-pack-remote
     rule: report-handin-1
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "when: { occurrence_mode: [remote, null] }"
-    replace: "when: { occurrence_mode: [null] }"
+    search: "when: { occurrence_mode: [remote, null], "
+    replace: "when: { occurrence_mode: [null], "
     run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
     fails_with: "REMOTE FORM: a remote hand-in skips its own form"
     needs: [db]

@@ -71,7 +71,7 @@ fn tenant() -> TenantChanges {
         "draft": { "occurrence.join_window_minutes": 40, "series.max_occurrences": null },
         "overlay": {
             "format": "screen-overlays/1",
-            "nodes": [{ "page": "page.reports", "node": "write_form", "hide_fields": ["homework"] }],
+            "nodes": [{ "page": "page.reports", "node": "write_form", "hide_fields": ["cross_curricular"] }],
         },
     }))
 }
@@ -391,8 +391,8 @@ fn overlay_entries_the_candidate_drops_or_refuses_are_reported() {
     let cand = candidate(&[
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "{ name: homework, type: text, nullable: true,",
-            "{ name: homework, type: text, nullable: false,",
+            "{ name: cross_curricular, type: text, nullable: true,",
+            "{ name: cross_curricular, type: text, nullable: false,",
         ),
         (
             "packs/tutoring/ui/pages/reports.yaml",
@@ -409,7 +409,7 @@ fn overlay_entries_the_candidate_drops_or_refuses_are_reported() {
         "overlay": {
             "format": "screen-overlays/1",
             "nodes": [
-                { "page": "page.reports", "node": "write_form", "hide_fields": ["homework"] },
+                { "page": "page.reports", "node": "write_form", "hide_fields": ["cross_curricular"] },
                 { "page": "page.reports", "node": "reopen_form", "hidden": true },
             ],
         },

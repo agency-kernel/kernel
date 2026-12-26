@@ -110,6 +110,9 @@ keys:
   report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days, level: simple, sentence: registry.sentence.report.section_due_days, effect: registry.effect.report.section_due_days, words: registry.words.report.section_due_days }
   report.opens_in: { group: reports, order: 32, risk: medium, help: registry.help.report.opens_in, level: advanced }
   report.opens_for: { group: reports, order: 34, risk: medium, help: registry.help.report.opens_for, level: advanced }
+  report.required_by_video: { group: reports, order: 36, risk: medium, help: registry.help.report.required_by_video, level: advanced }
+  report.required_on_site: { group: reports, order: 37, risk: medium, help: registry.help.report.required_on_site, level: advanced }
+  report.required_for_meetings: { group: reports, order: 38, risk: medium, help: registry.help.report.required_for_meetings, level: advanced }
   report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max, level: platform }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max, level: platform }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }

@@ -6079,7 +6079,7 @@ fn a_command_requires_fields_of_its_record() {
         refused(
             SECTION,
             AT,
-            &with(&format!("requires: [{bad}, homework]")),
+            &with(&format!("requires: [{bad}, cross_curricular]")),
             needle,
         );
     }
@@ -6087,15 +6087,51 @@ fn a_command_requires_fields_of_its_record() {
     refused(
         SECTION,
         AT,
-        &with("requires: [homework, homework]"),
-        "command hand_in: requires homework twice",
+        &with("requires: [cross_curricular, cross_curricular]"),
+        "command hand_in: requires cross_curricular twice",
     );
     refused(
         SECTION,
         AT,
-        &with("requires: [homework]\n    fields: [homework]"),
-        "command hand_in: homework is both required and given with the command",
+        &with("requires: [cross_curricular]\n    fields: [cross_curricular]"),
+        "command hand_in: cross_curricular is both required and given with the command",
     );
+}
+
+/// `given_by`: a field the command requires, answered for by another that may hold no value and is asked by nothing.
+#[test]
+fn a_command_takes_another_answer_for_a_field_it_requires() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const GIVEN: &str = "    given_by: { activities: activity_ids, feeling: feeling_id }\n";
+    for (to, e) in [
+        (
+            "{ progress: activity_ids }",
+            "progress is not a field the command requires",
+        ),
+        (
+            "{ activities: feeling }",
+            "feeling cannot answer for activities",
+        ),
+        (
+            "{ activities: report_id }",
+            "report_id cannot answer for activities",
+        ),
+        (
+            "{ activities: submitted_at }",
+            "submitted_at cannot answer for activities",
+        ),
+        (
+            "{ activities: nonsense }",
+            "nonsense cannot answer for activities",
+        ),
+    ] {
+        refused(
+            SECTION,
+            GIVEN,
+            &format!("    given_by: {to}\n"),
+            &format!("command hand_in: given_by: {e}"),
+        );
+    }
 }
 
 /// `requires_when` (G67): a command requires an entry's fields when the record's `when` fields each hold a listed
@@ -6104,24 +6140,36 @@ fn a_command_requires_fields_of_its_record() {
 #[test]
 fn a_command_requires_fields_by_declared_values() {
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
-    const IN_PERSON: &str =
-        "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, comment] }";
+    const MEETING: &str = "      - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }";
     let b = tutoring().blueprint("report_section").cloned().unwrap();
     let rw = &b.commands["hand_in"].requires_when;
-    assert_eq!(rw.len(), 4);
+    assert_eq!(rw.len(), 3);
     assert_eq!(
         rw[0].when_in["occurrence_mode"],
         vec![Some("remote".to_string()), None]
     );
-    assert!(rw[0].fields.contains(&"summary".to_string()));
-    assert_eq!(rw[1].when_in["activity_ids"], vec![None]);
-    assert_eq!(rw[1].fields, ["activities"]);
-    assert_eq!(rw[2].fields, ["subject_1_id", "comment"]);
+    assert!(rw[0].fields.contains(&"activities".to_string()));
+    assert_eq!(rw[1].fields_key.as_deref(), Some("report.required_on_site"));
+    // Today's requirements are the defaults of the three settings.
+    let default = |k: &str| tutoring().key(k).unwrap().default.clone();
+    for k in ["report.required_on_site", "report.required_for_meetings"] {
+        assert_eq!(
+            default(k),
+            serde_json::json!(["subject_1_id", "feeling", "comment"])
+        );
+    }
+    assert_eq!(
+        default("report.required_by_video")
+            .as_array()
+            .unwrap()
+            .len(),
+        11
+    );
     let needle = |e: &str| format!("command hand_in: requires_when: {e}");
     for (to, e) in [
         (
-            "      - { when: { occurrence_kind: [tutorial] }, fields: [subject_1_id, comment] }",
-            "when occurrence_kind: not a field with declared values",
+            "      - { when: { role: [provider] }, fields: [subject_1_id, feeling, comment] }",
+            "when role: not a field with declared values",
         ),
         (
             "      - { when: { activities: [reading] }, fields: [subject_1_id, comment] }",
@@ -6160,8 +6208,20 @@ fn a_command_requires_fields_by_declared_values() {
             "      - { when: { occurrence_mode: [in_person] }, fields: [feeling, feeling] }",
             "feeling is required twice",
         ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], fields_key: report.no_such_key }",
+            "report.no_such_key is no text_list key",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], fields_key: report.section_roles }",
+            "report.section_roles is no text_list key",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], fields_key: report.required_for_meetings }",
+            "report.required_for_meetings does not allow exactly",
+        ),
     ] {
-        refused(SECTION, IN_PERSON, to, &needle(e));
+        refused(SECTION, MEETING, to, &needle(e));
     }
     // Null only on a field that may hold none.
     refused(

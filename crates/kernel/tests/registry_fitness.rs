@@ -153,6 +153,14 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|b| b.access.as_ref())
         .flat_map(|a| a.set_by.values().map(String::as_str))
         .collect();
+    // Named by a command, read by the kernel's command path.
+    let command_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| b.commands.values())
+        .flat_map(|c| &c.requires_when)
+        .filter_map(|w| w.fields_key.as_deref())
+        .collect();
     // Named by an effect of a derived state, read by the consumer through `states_key` and `listed`.
     let effect_keys: BTreeSet<&str> = m
         .blueprints
@@ -260,6 +268,7 @@ fn config_keys_are_declared_and_consumed() {
                 && src.contains("&i.duplicates");
             let via_options =
                 option_keys.contains(k.key.as_str()) && src.contains("&t.values_from");
+            let via_command = command_keys.contains(k.key.as_str()) && src.contains("fields_key");
             assert!(
                 via_creators
                     || via_person
@@ -277,7 +286,8 @@ fn config_keys_are_declared_and_consumed() {
                     || via_effect
                     || via_form
                     || via_readers
-                    || via_options,
+                    || via_options
+                    || via_command,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

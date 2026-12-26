@@ -311,7 +311,7 @@ async fn a_field_a_command_requires_stays_in_its_form() {
         (
             required("rating_overall"),
             required("summary"),
-            required("homework")
+            required("cross_curricular")
         ),
         (json!(true), json!(true), json!(false)),
         "a command's required field reads as required: {form}"
@@ -324,7 +324,7 @@ async fn a_field_a_command_requires_stays_in_its_form() {
         ["ui.overlay.required_hidden", "ui.overlay.required_hidden"],
         "{d}"
     );
-    let ok = json!([{ "page": "page.reports", "node": "write_form", "hide_fields": ["homework"] }]);
+    let ok = json!([{ "page": "page.reports", "node": "write_form", "hide_fields": ["cross_curricular"] }]);
     let (st, d) = publish(&w, &admin, 1, ok, json!({})).await;
     assert_eq!(st, 200, "an optional field can still be hidden: {d}");
 }
@@ -335,7 +335,7 @@ async fn a_field_a_command_requires_stays_in_its_form() {
 async fn a_stored_hide_of_a_kept_field_is_ignored_by_every_reader() {
     let Some(w) = world().await else { return };
     let (tenant, admin, tutor, _) = w.tenant().await;
-    let nodes = json!([{ "page": "page.reports", "node": "write_form", "hide_fields": ["rating_overall", "homework"] }]);
+    let nodes = json!([{ "page": "page.reports", "node": "write_form", "hide_fields": ["rating_overall", "cross_curricular"] }]);
     let draft = json!({ "format": "screen-overlays/1", "nodes": nodes });
     let (st, d) = w
         .call(
@@ -363,7 +363,7 @@ async fn a_stored_hide_of_a_kept_field_is_ignored_by_every_reader() {
     assert_eq!(st, 200, "{d}");
     let built = form(&d["root"]);
     assert!(
-        built.contains(&"rating_overall".into()) && !built.contains(&"homework".into()),
+        built.contains(&"rating_overall".into()) && !built.contains(&"cross_curricular".into()),
         "built screen: {built:?}"
     );
     let (st, d) = w
@@ -378,7 +378,7 @@ async fn a_stored_hide_of_a_kept_field_is_ignored_by_every_reader() {
         .unwrap();
     assert_eq!(
         entry["hide_fields"],
-        json!(["homework"]),
+        json!(["cross_curricular"]),
         "live: a kept field is never hidden from a form: {d}"
     );
     let (st, d) = w

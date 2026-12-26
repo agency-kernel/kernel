@@ -61,7 +61,7 @@ mutations:
     search: "            if !seen.insert(x.as_str()) {\n"
     replace: "            if false && !seen.insert(x.as_str()) {\n"
     run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
-    fails_with: "no refusal: command hand_in: requires subject twice"
+    fails_with: "no refusal: command hand_in: requires cross_curricular twice"
 
   - id: requires-not-given
     rule: rft-3
@@ -69,7 +69,7 @@ mutations:
     search: "            if c.fields.contains(x) {\n"
     replace: "            if false && c.fields.contains(x) {\n"
     run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
-    fails_with: "no refusal: command hand_in: homework is both required and given with the command"
+    fails_with: "no refusal: command hand_in: cross_curricular is both required and given with the command"
 
   - id: multi-select-default-options
     rule: rft-1

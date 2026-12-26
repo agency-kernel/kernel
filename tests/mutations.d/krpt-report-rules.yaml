@@ -217,3 +217,60 @@ mutations:
     replace: "        if let Some(n) = related_internal(m, b, w).filter(|_| false) {\n            return Err(format!(\"when reads internal field {n}\"));"
     run: cargo test -p manifest an_automation_condition_reads_a_fixed_parent_only
     fails_with: "no refusal: a parent's internal field"
+
+  # A field the agency left out of a form's list is not required, and only those it listed are.
+  - id: report-form-follows-its-list
+    rule: rpr-4
+    file: crates/kernel/src/command.rs
+    search: "Some(k) => asked.get(k).is_some_and(|l| l.iter().any(|x| x == f)),"
+    replace: "Some(_) => true,"
+    run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
+    fails_with: "IN PERSON FORM"
+    needs: [db]
+
+  # The list read is the agency's own, not the pack's.
+  - id: report-form-reads-the-tenant
+    rule: rpr-4
+    file: crates/kernel/src/command.rs
+    search: "let v = k.setting_in_str(tx, tenant, key).await?;"
+    replace: "let v = k.base_setting_for(key, &Targets::default())?;"
+    run: cargo test -p server --all-features --test reports an_agency_chooses_what_each_form_requires
+    fails_with: "OWN FORM"
+    needs: [db]
+
+  # A meeting is held to its own form only.
+  - id: report-meeting-form-apart
+    rule: rpr-4
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null]"
+    replace: "occurrence_mode: [in_person]"
+    run: cargo test -p server --all-features --test reports an_agency_chooses_what_each_form_requires
+    fails_with: "MEETING FORM"
+    needs: [db]
+
+  # A form whose setting may list other fields than the form declares is refused when the pack loads.
+  - id: report-form-key-checked
+    rule: rpr-4
+    file: crates/manifest/src/validate.rs
+    search: "if !same(&k.allowed, &w.fields) || !same(&w.fields, &k.allowed) {"
+    replace: "if !same(&w.fields, &k.allowed) {"
+    run: cargo test -p manifest a_command_requires_fields_by_declared_values
+    fails_with: "does not allow exactly"
+
+  # The agency's own list answers for the fixed choices.
+  - id: required-given-by
+    rule: rpr-4
+    file: crates/kernel/src/command.rs
+    search: "    out.retain(|f| !c.given_by.get(*f).is_some_and(|o| present(rec.get(o))));\n"
+    replace: "    // whatever answers for it\n"
+    run: cargo test -p kernel --lib a_required_field_may_be_given_by_another
+    fails_with: "GIVEN BY"
+
+  # A field that cannot be empty would answer always: nothing would be required any more.
+  - id: given-by-checked
+    rule: rpr-4
+    file: crates/manifest/src/validate.rs
+    search: "if !free || beside || c.fields.contains(other) || c.set.contains_key(other) {"
+    replace: "if beside {"
+    run: cargo test -p manifest a_command_takes_another_answer_for_a_field_it_requires
+    fails_with: "no refusal: command hand_in: given_by: report_id"

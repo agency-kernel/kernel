@@ -579,7 +579,9 @@ impl Kernel {
         // Declared `requires` first (one refusal per empty field), then the guards.
         let mut given = cur.clone();
         given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
-        command::check_requires(name, cmd, &given)?;
+        let mut asked = command::Asked::new();
+        command::ask_fields(self, &s.tx, ctx.tenant, cmd, &mut asked).await?;
+        command::check_requires(name, cmd, &asked, &given)?;
         command::check_guards(name, cmd, &env)?;
         let caller = fields.clone();
         fields.extend(command::set_fields(t, cmd, &env)?);

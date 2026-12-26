@@ -1075,6 +1075,8 @@ impl Kernel {
         let cause = crate::cause_name(ctx.cause);
         let offsets = self.instant_offsets(s, ctx, t, t.commands.values()).await?;
         let mut out = Vec::with_capacity(rows.len());
+        // What each form requires is a setting of the agency: read once for the page.
+        let mut asked = crate::command::Asked::new();
         for (row, id) in rows.iter().zip(&ids) {
             let internal_ok = shown.contains(id);
             let can_edit = editable.contains(id);
@@ -1129,6 +1131,9 @@ impl Kernel {
                             .await?;
                         rh.is_empty()
                     };
+                if allowed {
+                    crate::command::ask_fields(self, &s.tx, ctx.tenant, c, &mut asked).await?;
+                }
                 let met = allowed
                     && self
                         .command_ok(
@@ -1138,6 +1143,7 @@ impl Kernel {
                             row,
                             name,
                             c,
+                            &asked,
                             state.as_deref(),
                             &offsets,
                             &mut rel,
@@ -1274,12 +1280,13 @@ impl Kernel {
         row: &Record,
         name: &str,
         c: &manifest::CommandDecl,
+        asked: &crate::command::Asked,
         state: Option<&str>,
         offsets: &crate::command::Offsets,
         rel: &mut RowRelations,
     ) -> Result<bool, KernelError> {
         // A required field left empty refuses the command whatever its guards say (`requires`).
-        if !crate::command::required(c, row)
+        if !crate::command::required(c, asked, row)
             .into_iter()
             .all(|f| crate::command::present(row.get(f)))
         {
