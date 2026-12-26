@@ -10481,3 +10481,593 @@ fn a_lock_lets_through_the_commands_it_names() {
         "except names no command corect",
     );
 }
+
+/// Following fields (ADR 046, decisions 5 to 8): what a load accepts and refuses. A learner's address is their
+/// guardian's while they live together; each case changes one thing.
+#[test]
+fn follows_are_checked_at_load() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const LINK: &str = "  - { name: guardian_id, type: uuid, nullable: true, label: field.individual.club_id, ref: individual }\n  - { name: with_guardian, type: bool, label: field.individual.club_id, default: false }\n  - { name: billing_city, type: text, nullable: true, label: field.individual.city, rules: { max_len: 200 } }\n  - { name: old_code, type: text, nullable: true, label: field.individual.city, rules: { max_len: 20 } }\nindexes:\n  - { name: individuals_tenant_guardian, columns: [tenant_id, guardian_id] }\n";
+    const HOME: &str = "  - { id: home, from: guardian, when: { kind: learner }, source: { kind: guardian }, while: \"record.with_guardian == true\", fields: { address_line: address_line, postal_code: postal_code, city: city } }\n";
+    const BILLING: &str = "  - { id: billing, fields: { billing_city: address_line } }\n";
+    let load = |follows: &str, more: &[(&str, &str)]| {
+        let follows = format!(
+            "follows:\n{follows}relations:\n  guardian: {{ entity: individual, on: guardian_id }}\n"
+        );
+        let mut edits = vec![
+            (PERSON, "indexes:\n", LINK),
+            (PERSON, "\nrelations:\n", ""),
+            (
+                PERSON,
+                "second_contact_phone, partner_id, club_id",
+                "second_contact_phone, guardian_id, with_guardian, billing_city, old_code, partner_id, club_id",
+            ),
+        ];
+        let relations = format!("\n{follows}");
+        edits[1].2 = &relations;
+        edits.extend(more.iter().map(|(a, b)| (PERSON, *a, *b)));
+        tutoring_with_all(&edits)
+    };
+    let internal = [("internal: [email,", "internal: [billing_city, email,")];
+    let m = load(HOME, &[]).expect("a home address follows");
+    let e = &m.blueprint("individual").unwrap().follows[0];
+    assert_eq!(e.holds.as_deref(), Some("record.with_guardian == true"));
+    let own = BILLING.replace("address_line", "city");
+    load(&own, &internal).expect("a start value from the record's own field");
+
+    let home = |a: &str, b: &str| {
+        assert!(HOME.contains(a), "{a}");
+        HOME.replacen(a, b, 1)
+    };
+    let fields = |f: &str| {
+        home(
+            "address_line: address_line, postal_code: postal_code, city: city",
+            f,
+        )
+    };
+    let holds = |cel: &str| home("record.with_guardian == true", cel);
+    let two = |other: &str| format!("{HOME}{other}");
+    let listed = [(
+        "ref: partner, ref_where: { kind: sport_club } }",
+        "ref: partner, ref_where: { kind: sport_club }, source: { depends: [{ on: locale, match: kind }] } }",
+    )];
+    let none: &[(&str, &str)] = &[];
+    type Case<'a> = (String, &'a [(&'a str, &'a str)], &'a str);
+    let cases: Vec<Case> = vec![
+        (two(HOME), none, "home: declared twice"),
+        (home("id: home", "id: Home"), none, "an id is lowercase"),
+        (two(&home("id: home", "id: b")), none, "already follows"),
+        (fields(""), none, "names no field"),
+        // The link.
+        (
+            home("from: guardian", "from: nobody"),
+            none,
+            "no relation nobody",
+        ),
+        (
+            home("from: guardian", "from: guardian_people"),
+            none,
+            "not one record named by a reference",
+        ),
+        (
+            home("from: guardian", "from: manager"),
+            none,
+            "needs an index on [tenant_id, managed_by]",
+        ),
+        (
+            home("from: guardian, when: { kind: learner }, ", ""),
+            none,
+            "source goes with from",
+        ),
+        // Who follows whom: never both.
+        (
+            home("when: { kind: learner }, ", ""),
+            none,
+            "could follow and be followed",
+        ),
+        (
+            home("source: { kind: guardian }, ", ""),
+            none,
+            "could follow and be followed",
+        ),
+        (
+            home("kind: guardian", "kind: learner"),
+            none,
+            "could follow and be followed",
+        ),
+        (
+            home("{ kind: learner }", "{ kind: pupil }"),
+            none,
+            "pupil is not an option of kind",
+        ),
+        (
+            home(
+                "{ kind: learner }",
+                "{ kind: learner, support_kind: individual }",
+            ),
+            none,
+            "one field and its value",
+        ),
+        (
+            home("{ kind: learner }", "{ city: Paris }"),
+            none,
+            "city is not a field with options",
+        ),
+        (home("{ kind: learner }", "{ gender: x }"), none, "gender"),
+        (
+            two(BILLING),
+            &internal,
+            "address_line follows, and billing follows it",
+        ),
+        (
+            format!("{BILLING}{HOME}"),
+            &internal,
+            "address_line follows, and billing follows it",
+        ),
+        (
+            BILLING.replace("address_line", "billing_city"),
+            &internal,
+            "would follow itself",
+        ),
+        // The condition.
+        (holds("related.guardian != null"), none, "related"),
+        (holds("now > now"), none, "now"),
+        (holds("today == '2026-01-01'"), none, "today"),
+        (holds("record.city == 'Paris'"), none, "city follows itself"),
+        (holds("size(record.last_name)"), none, "bool"),
+        // What a copy may be.
+        (fields("id: city"), none, "id is not a plain field"),
+        (
+            fields("site_id: city"),
+            none,
+            "site_id is not a plain field",
+        ),
+        (
+            fields("nonsense: city"),
+            none,
+            "nonsense is not a plain field",
+        ),
+        (
+            fields("city: nonsense"),
+            none,
+            "nonsense is not a plain field",
+        ),
+        (
+            fields("subject_ids: subject_ids"),
+            none,
+            "subject_ids is not a plain field",
+        ),
+        (fields("status: status"), none, "status"),
+        (fields("kind: kind"), none, "kind decides access"),
+        (
+            fields("share_phone: with_guardian"),
+            none,
+            "only some may set it",
+        ),
+        (fields("email: email"), none, "email may have to be unique"),
+        (
+            fields("last_name: last_name"),
+            none,
+            "written, or handed on, by a rule",
+        ),
+        (
+            fields("email_proven_at: birth_date"),
+            none,
+            "email_proven_at",
+        ),
+        (
+            fields("city: email_proven_at"),
+            none,
+            "is written by no one",
+        ),
+        (fields("birth_date: birth_date"), none, "record rule"),
+        (fields("postal_code: old_code"), none, "record rule"),
+        (
+            fields("city: address_line"),
+            none,
+            "does not take every value",
+        ),
+        (fields("city: pupils_wanted"), none, "of another type"),
+        (fields("first_name: city"), none, "first_name"),
+        (
+            fields("department: city"),
+            none,
+            "department decides access",
+        ),
+        (
+            fields("billing_city: city"),
+            none,
+            "would show the internal field city",
+        ),
+        (
+            fields("locale: locale"),
+            &listed,
+            "the list of club_id depends on locale",
+        ),
+    ];
+    for (follows, more, part) in cases {
+        let e = load(&follows, more)
+            .expect_err(&format!("{follows} loaded"))
+            .to_string();
+        assert!(e.contains("follows: ") && e.contains(part), "{part}: {e}");
+    }
+    let locks = "\nlocks:\n  - { fields: [city], when: \"record.first_name == 'x'\" }\n";
+    let form = "\nform_rules:\n  - { id: a, fields: [city], required: \"true\" }\nlist:";
+    let unique = [(
+        "  - { name: individuals_actor, columns",
+        "  - { name: individuals_city, columns: [tenant_id, city], unique: true }\n  - { name: individuals_actor, columns",
+    )];
+    let copied = [(
+        "  by_role: { field: kind",
+        "  from_settings: { city: legacy.source_name }\n  by_role: { field: kind",
+    )];
+    // A rule of another record that reads the copy could refuse the source's own write.
+    let asked = "\nrules:\n  - { require: \"related.guardian == null || related.guardian.city != 'x'\", refused: individual.exit_before_entry }\n";
+    for (more, part) in [
+        (&[("\nrules:\n", asked)][..], "a record rule of individual"),
+        (&[("\nlocks:\n", locks)], "city can be locked"),
+        (&[("\nlist:", form)], "the form rule a"),
+        (&unique, "city may have to be unique"),
+        (&copied, "city"),
+    ] {
+        let e = load(HOME, more).expect_err(part).to_string();
+        assert!(e.contains(part), "{part}: {e}");
+    }
+    // The source's write sets a visible copy and an internal one together: nothing may fire on the visible one.
+    let mixed = load(&fields("city: city, old_code: old_code"), &[]).expect("a mixed entry");
+    let mut b = mixed.blueprint("individual").unwrap().clone();
+    b.update.as_mut().unwrap().fields = Some(vec!["status".into()]);
+    let writer = |n: &str| crate::validate::hidden_writer(&b, n);
+    assert_eq!(
+        writer("old_code").as_deref(),
+        Some("follows home"),
+        "FOLLOW LOAD MIXED"
+    );
+    assert_eq!(writer("status"), None);
+    // A state moves by itself.
+    const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
+    let pair = |rest: &str| {
+        let to = format!("\nfollows:\n  - {{ id: a, {rest} }}\nrules:\n");
+        tutoring_with(PAIR, "\nrules:\n", &to).map(|_| ())
+    };
+    let notes = "fields: { notes: title }";
+    pair(notes).expect("notes start as the title");
+    let e = pair(&format!("while: \"record.status == 'active'\", {notes}"));
+    let e = e.expect_err("a state").to_string();
+    assert!(e.contains("status changes by itself"), "{e}");
+}
+
+/// Every refusal of `follows` on its own (ADR 046, decisions 5 to 8): one accepted declaration, one thing changed.
+#[test]
+fn each_refusal_of_a_follow_stands_alone() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    fn y<T: serde::de::DeserializeOwned>(s: &str) -> T {
+        serde_yaml_ng::from_str(s).unwrap()
+    }
+    // `billing_city` follows the guardian's `city`; no field is internal until a case says so.
+    let m = tutoring_with_all(&[
+        (PERSON, "indexes:\n", "  - { name: guardian_id, type: uuid, nullable: true, label: field.individual.club_id, ref: individual }\n  - { name: with_guardian, type: bool, label: field.individual.club_id, default: false }\n  - { name: billing_city, type: text, nullable: true, label: field.individual.city, rules: { max_len: 200 } }\nindexes:\n  - { name: individuals_tenant_guardian, columns: [tenant_id, guardian_id] }\n"),
+        (PERSON, "\nrelations:\n", "\nfollows:\n  - { id: home, from: guardian, when: { kind: learner }, source: { kind: guardian }, while: \"record.with_guardian == true\", fields: { billing_city: address_line } }\nrelations:\n  guardian: { entity: individual, on: guardian_id }\n"),
+        (PERSON, "second_contact_phone, partner_id, club_id", "second_contact_phone, guardian_id, with_guardian, billing_city, partner_id, club_id"),
+        (PERSON, "internal: [email,", "internal: [billing_city, email,"),
+    ])
+    .expect("the declaration every case changes");
+    let at = |m: &Manifest, e: &str| m.blueprints.iter().position(|b| b.entity == e).unwrap();
+    let person = at(&m, "individual");
+    let check = |change: &dyn Fn(&mut Blueprint)| {
+        let mut m = m.clone();
+        let b = &mut m.blueprints[person];
+        b.access.as_mut().unwrap().internal.clear();
+        b.follows[0].fields = y("{ billing_city: city }");
+        change(b);
+        crate::follows::check(&m, &m.blueprints[person])
+    };
+    check(&|_| {}).expect("nothing changed");
+    fn field<'a>(b: &'a mut Blueprint, f: &str) -> &'a mut Field {
+        b.fields.iter_mut().find(|x| x.name == f).unwrap()
+    }
+    fn link(b: &mut Blueprint) -> &mut RelationDecl {
+        b.relations.get_mut("guardian").unwrap()
+    }
+    fn internal(b: &mut Blueprint, f: &str) {
+        b.access.as_mut().unwrap().internal.push(f.into());
+    }
+    fn rule(b: &mut Blueprint, require: &str) {
+        b.rules.push(RuleDecl {
+            require: require.into(),
+            refused: "a.rule".into(),
+            on_set: vec![],
+            settings: Default::default(),
+        });
+    }
+    fn same_name(b: &mut Blueprint) {
+        b.follows[0].fields = y("{ city: city }");
+    }
+    let state: Lifecycle = m
+        .blueprint("engagement")
+        .unwrap()
+        .lifecycle
+        .clone()
+        .unwrap();
+    let clash = m
+        .blueprint("occurrence")
+        .unwrap()
+        .conflicts
+        .clone()
+        .unwrap();
+    type Case<'a> = (&'a str, &'a str, &'a dyn Fn(&mut Blueprint));
+    let cases: &[Case] = &[
+        // Masking walls (ADR 004): what the condition and the two sides read is served to every form.
+        (
+            "while internal",
+            "billing_city is shown to every reader, with_guardian is internal",
+            &|b| internal(b, "with_guardian"),
+        ),
+        ("when internal", "when: kind is internal", &|b| {
+            internal(b, "kind")
+        }),
+        ("source internal", "source: kind is internal", &|b| {
+            b.follows[0].when.clear();
+            internal(b, "kind");
+        }),
+        ("source value", "source: pupil is not an option", &|b| {
+            b.follows[0].source = y("{ kind: pupil }")
+        }),
+        // One record, by its id, through a reference to that entity.
+        ("many", "not one record", &|b| link(b).many = true),
+        ("through", "not one record", &|b| {
+            link(b).through = Some(y("{ entity: guardianship, by: a, list: b }"))
+        }),
+        ("not by id", "not one record", &|b| {
+            link(b).to = "actor_id".into()
+        }),
+        ("some of them", "not one record", &|b| {
+            link(b).where_eq = y("{ kind: guardian }")
+        }),
+        ("also", "not one record", &|b| {
+            link(b).also = y("{ site_id: site_id }")
+        }),
+        ("another entity", "not one record", &|b| {
+            link(b).entity = "partner".into()
+        }),
+        // The source.
+        (
+            "source the kernel stamps",
+            "city of individual is written by no one",
+            &|b| {
+                for f in ["city", "billing_city"] {
+                    field(b, f).ty = FieldType::Timestamp;
+                }
+                field(b, "city").default = Some("now".into());
+            },
+        ),
+        (
+            "source a state",
+            "city of individual is written by no one",
+            &|b| {
+                b.lifecycle = Some(state.clone());
+                b.lifecycle.as_mut().unwrap().field = "city".into();
+            },
+        ),
+        // A plain field.
+        ("an id", "id is not a plain field", &|b| {
+            field(b, "id").ty = FieldType::Text;
+            b.follows[0].fields = y("{ billing_city: id }");
+        }),
+        ("a reference", "billing_city is not a plain field", &|b| {
+            field(b, "billing_city").ref_to = Some("partner".into())
+        }),
+        ("a list", "billing_city is not a plain field", &|b| {
+            field(b, "billing_city").ty = FieldType::Json
+        }),
+        // Decision 8: what else decides the copy.
+        ("status of a person", "billing_city decides access", &|b| {
+            b.access
+                .as_mut()
+                .unwrap()
+                .person_status
+                .as_mut()
+                .unwrap()
+                .field = "billing_city".into()
+        }),
+        ("kind of a person", "billing_city decides access", &|b| {
+            b.access
+                .as_mut()
+                .unwrap()
+                .person_status
+                .as_mut()
+                .unwrap()
+                .kind = "billing_city".into()
+        }),
+        ("set by some", "billing_city decides access", &|b| {
+            b.access.as_mut().unwrap().set_by = y("{ billing_city: manager }")
+        }),
+        (
+            "copy a state",
+            "billing_city is the kernel's to write",
+            &|b| {
+                b.lifecycle = Some(state.clone());
+                b.lifecycle.as_mut().unwrap().field = "billing_city".into();
+            },
+        ),
+        (
+            "copy the kernel stamps",
+            "billing_city is the kernel's to write",
+            &|b| {
+                field(b, "billing_city").ty = FieldType::Timestamp;
+                field(b, "billing_city").default = Some("now".into());
+            },
+        ),
+        (
+            "a kernel column",
+            "version is the kernel's to write",
+            &|b| {
+                field(b, "billing_city").name = "version".into();
+                b.follows[0].fields = y("{ version: city }");
+            },
+        ),
+        ("a variant's field", "billing_city never changes", &|b| {
+            b.variants = Some(y("{ by: { kind: billing_city }, list: [] }"))
+        }),
+        ("a fixed field", "billing_city never changes", &|b| {
+            let fields = b.update.as_mut().unwrap().fields.as_mut().unwrap();
+            fields.retain(|f| f != "billing_city");
+        }),
+        (
+            "copied at the create",
+            "billing_city is already written",
+            &|b| b.create.as_mut().unwrap().copy = y("{ billing_city: site_id }"),
+        ),
+        ("from a setting", "billing_city is already written", &|b| {
+            b.create.as_mut().unwrap().from_settings = y("{ billing_city: legacy.source_name }")
+        }),
+        ("the caller", "billing_city is already written", &|b| {
+            b.create.as_mut().unwrap().as_caller = vec!["billing_city".into()]
+        }),
+        (
+            "filled by a choice",
+            "billing_city is already written",
+            &|b| {
+                field(b, "club_id").source = Some(y("{ fill: [{ to: billing_city, pick: name }] }"))
+            },
+        ),
+        (
+            "handed on",
+            "billing_city is already written, or handed on",
+            &|b| b.cascades = vec![y("{ relation: guardian, fields: [billing_city] }")],
+        ),
+        ("unique where", "billing_city may have to be unique", &|b| {
+            b.indexes.push(y(
+                "{ name: x, columns: [tenant_id], unique: true, where: { billing_city: a } }",
+            ))
+        }),
+        ("a proof", "billing_city may have to be unique", &|b| {
+            b.unique_contacts.as_mut().unwrap().proven = y("{ email: billing_city }")
+        }),
+        (
+            "an overlap's start",
+            "billing_city can be refused by the overlap rule",
+            &|b| {
+                b.conflicts = Some(clash.clone());
+                b.conflicts.as_mut().unwrap().starts = "billing_city".into();
+            },
+        ),
+        (
+            "an overlap's end",
+            "billing_city can be refused by the overlap rule",
+            &|b| {
+                b.conflicts = Some(clash.clone());
+                b.conflicts.as_mut().unwrap().ends = "billing_city".into();
+            },
+        ),
+        ("hidden by a form rule", "the form rule a", &|b| {
+            b.form_rules = vec![y("{ id: a, fields: [billing_city], visible: 'true' }")]
+        }),
+        // Decision 7: the copy takes every value.
+        ("scale", "is of another type", &|b| {
+            field(b, "billing_city").rules.scale = Some(2)
+        }),
+        ("required", "is required, and not", &|b| {
+            field(b, "billing_city").nullable = false
+        }),
+        ("at least so long", "does not take every value", &|b| {
+            field(b, "billing_city").rules.min_len = Some(2)
+        }),
+        ("a longer least", "does not take every value", &|b| {
+            field(b, "billing_city").rules.min_len = Some(2);
+            field(b, "city").rules.min_len = Some(1);
+        }),
+        ("at most", "does not take every value", &|b| {
+            field(b, "billing_city").rules.max = Some(2);
+            field(b, "city").rules.max = Some(3);
+        }),
+        ("at least", "does not take every value", &|b| {
+            field(b, "billing_city").rules.min = Some(2);
+            field(b, "city").rules.min = Some(1);
+        }),
+        ("a closed list", "does not take every value", &|b| {
+            field(b, "billing_city").rules.options = vec!["a".into()]
+        }),
+        ("a shorter list", "does not take every value", &|b| {
+            field(b, "billing_city").rules.options = vec!["a".into()];
+            field(b, "city").rules.options = vec!["a".into(), "b".into()];
+        }),
+        ("a format", "does not take every value", &|b| {
+            field(b, "billing_city").rules.format = Some("email".into())
+        }),
+        // A record rule was asked of the source only where it is the same one, on the same values.
+        (
+            "the record before",
+            "the record rule a.rule reads billing_city",
+            &|b| rule(b, "before.billing_city != 'x'"),
+        ),
+        ("the hour", "the record rule a.rule reads city", &|b| {
+            same_name(b);
+            rule(b, "record.city != 'x' || now > now");
+        }),
+        ("another field", "the record rule a.rule reads city", &|b| {
+            same_name(b);
+            rule(b, "record.city != record.first_name");
+        }),
+        (
+            "another entity's rules",
+            "the record rule a.rule reads city",
+            &|b| {
+                field(b, "guardian_id").ref_to = Some("partner".into());
+                link(b).entity = "partner".into();
+                b.follows[0].source.clear();
+                field(b, "city").rules.max_len = None;
+                same_name(b);
+                rule(b, "record.city != 'x'");
+            },
+        ),
+        (
+            "the whole record",
+            "a record rule of individual (a.rule) reads it",
+            &|b| rule(b, "related.guardian == null"),
+        ),
+        // Decision 5: a copy is no one's source, of a related record either.
+        (
+            "a chain",
+            "address_line follows, and home follows it",
+            &|b| {
+                b.follows[0].fields = y("{ billing_city: address_line }");
+                b.follows
+                    .push(y("{ id: own, fields: { address_line: city } }"));
+            },
+        ),
+    ];
+    for (name, part, change) in cases {
+        let r = check(change);
+        let e = r.expect_err(&format!("FOLLOW REFUSAL {name}: accepted"));
+        assert!(e.contains(part), "FOLLOW REFUSAL {name}: {e}");
+    }
+    // What is close to a refusal and is not one.
+    check(&|b| {
+        internal(b, "with_guardian");
+        internal(b, "billing_city");
+    })
+    .expect("a condition as hidden as every copy");
+    check(&|b| {
+        same_name(b);
+        rule(b, "record.city != 'x' && before.city != 'y'");
+    })
+    .expect("a rule asked of the source already");
+    // The writes ask who may see each side, so each needs access rules.
+    let refused = |of: &str| {
+        // The manifest's record is the source, the one checked the follower.
+        let (mut m, mut b) = (m.clone(), m.blueprints[person].clone());
+        let side = if of == "the source" {
+            &mut m.blueprints[person]
+        } else {
+            &mut b
+        };
+        side.access = None;
+        crate::follows::check(&m, &b)
+            .expect_err(&format!("FOLLOW REFUSAL access of {of}: accepted"))
+    };
+    for of in ["the source", "the copy"] {
+        let e = refused(of);
+        assert!(e.contains("both entities need access rules"), "{e}");
+    }
+}
