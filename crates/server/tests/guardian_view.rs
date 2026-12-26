@@ -26,6 +26,8 @@ struct W {
     child: Uuid,
     tenant: TenantId,
     site: Uuid,
+    /// The parent's own user id.
+    parent: Uuid,
     _db: TestDb,
 }
 
@@ -128,6 +130,7 @@ async fn world(remote: bool) -> Option<W> {
         child,
         tenant,
         site,
+        parent,
         _db: db,
     })
 }
@@ -391,5 +394,74 @@ async fn a_parent_adds_a_child_only_while_the_agency_lists_parents() {
         (st, j["code"].as_str()),
         (StatusCode::FORBIDDEN, Some("access.forbidden")),
         "an agency that lists no parent: {j}"
+    );
+}
+
+/// A parent adding their child never opens the record to readers beyond the site (k-parent-adds-child-fields): a
+/// department, a programme or a follower (`managed_by`) is what lets other sites' coordinators read a person
+/// (read_scopes.cedar), and none is the parent's to set. A follower is refused with an account and without one: on a
+/// create, `manager` holds for any follower named. The same child without them is added.
+#[tokio::test]
+async fn a_parent_adds_a_child_the_site_alone_reads() {
+    let Some(w) = world(false).await else { return };
+    let (t, site, kid) = (w.tenant.0, w.site, Uuid::new_v4());
+    let (programme, staff, staff_bare, staff_actor) = (
+        Uuid::now_v7(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    // The parent is also a coordinator at another site, so they see that site's staff and may name one.
+    let site_b = Uuid::new_v4();
+    w._db
+        .add_org_named(w.tenant, &[(site_b, None, "South site")])
+        .await;
+    w._db
+        .bootstrap_member(
+            w.tenant,
+            ActorId(w.parent),
+            site_b,
+            "coordinator",
+            &[site_b],
+        )
+        .await;
+    w._db
+        .exec(&format!(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role) VALUES \
+             ('{t}', '{}', '{kid}', '{site}', 'learner');
+             UPDATE memberships SET children = children || '[\"{kid}\"]'::jsonb \
+             WHERE tenant_id = '{t}' AND role = 'parent';
+             INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{t}', '{programme}', 'Reading', 'active');
+             INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) VALUES \
+             ('{t}', '{staff}', '{site_b}', 'Ada', 'Staff', 'staff', '{staff_actor}'), \
+             ('{t}', '{staff_bare}', '{site_b}', 'Bo', 'Staff', 'staff', NULL);",
+            Uuid::now_v7()
+        ))
+        .await;
+    let rec = || {
+        json!({
+            "site_id": site, "first_name": "Noa", "last_name": "Martin", "kind": "learner", "actor_id": kid
+        })
+    };
+    for (field, value, by) in [
+        ("department", json!("North"), "a department"),
+        ("programme_id", json!(programme), "a programme"),
+        ("managed_by", json!(staff), "a follower with an account"),
+        ("managed_by", json!(staff_bare), "a follower without one"),
+    ] {
+        let mut body = rec();
+        body[field] = value;
+        let (st, j) = w.post("/v1/records/individual", body).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "a parent opens their child beyond the site by {by}: {j}"
+        );
+    }
+    let (st, j) = w.post("/v1/records/individual", rec()).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "the child the site alone reads: {j}"
     );
 }

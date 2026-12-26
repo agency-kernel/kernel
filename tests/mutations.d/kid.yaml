@@ -567,8 +567,8 @@ mutations:
   - id: kid-parent-creates-no-closed-record
     rule: kid-1
     file: packs/tutoring/access/policies.d/individual.cedar
-    search: " && resource.status != \"suspended\" && resource.status != \"archived\" };"
-    replace: " };"
+    search: " && resource.status != \"suspended\" && resource.status != \"archived\" &&\n  !(resource has department) && !(resource has programme) && !(resource has manager) };"
+    replace: " &&\n  !(resource has department) && !(resource has programme) && !(resource has manager) };"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_no_second_record_of_a_kind_and_none_closed
     fails_with: "a parent creates a suspended record"
     needs: [db]
@@ -657,4 +657,31 @@ mutations:
     replace: "  - key: identity.child_role\n    owner: kernel\n    type: text\n    default: \"\"\n    scopes: [platform, pack]\n"
     run: cargo test -p kernel --all-features --lib tests::child_role::the_platform_may_not_name_the_child_role
     fails_with: "the platform named the child role"
+    needs: [db]
+
+  - id: kid-parent-adds-no-department
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has department) && !(resource has programme) && !(resource has manager) };"
+    replace: "!(resource has programme) && !(resource has manager) };"
+    run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_the_site_alone_reads
+    fails_with: "a parent opens their child beyond the site by a department"
+    needs: [db]
+
+  - id: kid-parent-adds-no-programme
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: " && !(resource has programme) && !(resource has manager) };"
+    replace: " && !(resource has manager) };"
+    run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_the_site_alone_reads
+    fails_with: "a parent opens their child beyond the site by a programme"
+    needs: [db]
+
+  - id: kid-parent-adds-no-manager
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: " && !(resource has programme) && !(resource has manager) };"
+    replace: " && !(resource has programme) };"
+    run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_the_site_alone_reads
+    fails_with: "a parent opens their child beyond the site by a follower with an account"
     needs: [db]
