@@ -973,6 +973,15 @@ mutations:
     fails_with: "THE COUNTS are wrong"
     needs: [db]
 
+  - id: bop-closed-admin-keeps-no-agency
+    rule: ADR-004
+    file: crates/kernel/src/identity/ends.rs
+    search: "                    && !self.closed_admin(&s.tx, tenant, &m).await?\n"
+    replace: "                    && !(self.closed_admin(&s.tx, tenant, &m).await? && false)\n"
+    run: cargo test -p server --all-features --test signin an_admin_whose_access_is_closed_does_not_keep_the_agency
+    fails_with: "A CLOSED ADMIN KEEPS THE AGENCY"
+    needs: [db]
+
   - id: bop-closed-inviter-vouches-not
     rule: ADR-004
     file: crates/kernel/src/reach.rs

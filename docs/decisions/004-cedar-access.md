@@ -309,8 +309,9 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     judged at the kernel clock's time (`principal::live!`, `Kernel::live_memberships`). A read that limits a right
     (is the subject a tenant-wide admin, does a writer reach every membership of a person) keeps every row and fails
     closed. Only the kernel's `end` cuts a live role short (`POST /v1/memberships/{id}/end`, for a writer who could
-    grant the row, held to the same reach); no update or command changes `ends_at` (`field.not_updatable`). The agency's last lasting tenant-wide admin (no end set) is kept (`membership.last_admin`,
-    ends of admin rows one at a time per tenant).
+    grant the row, held to the same reach); no update or command changes `ends_at` (`field.not_updatable`). The agency's last lasting tenant-wide admin is kept
+    (`membership.last_admin`, ends of admin rows one at a time per tenant): lasting means no end set and a record that is
+    not closed (`access.person_status` below; k-last-admin-closed, 26 Dec 2026).
   - *Access closes with a person's status (amendment, 23 Dec 2026, k-access-end).* A blueprint may declare
     `access.person_status { by, field, closed, kind, roles }`: the person attribute, a text field with options and
     the values that close access, a kind field, and the roles each kind carries. When every row a person has of one
