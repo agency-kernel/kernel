@@ -59,6 +59,10 @@ export const FormProps = z
       .min(1),
     autosave: z.enum(['draft', 'off']).optional(),
     submit_label: Label.optional(),
+    /** G-PCL-19: where the submit button sits. `inline` (default) after the last field; `pinned` at the foot of the
+     *  drawer the form is in, the fields scrolling above it (a long form's submit stays in reach). Outside a drawer a
+     *  pinned form draws as an inline one. */
+    submit_bar: z.enum(['inline', 'pinned']).optional(),
     /** Edit mode: the record to load (a query + args); validation rules come from the entity metadata. Essential: a
      *  principal who may not read the record gets no form (never an edit form that submits blind). */
     record: essential(z.object({ query: QueryRef, args: Args.optional() }).strict().optional()),

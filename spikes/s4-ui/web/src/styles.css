@@ -222,7 +222,7 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 .radios [role='radio'] { min-height: var(--control-height-md); min-width: var(--target-min-pointer); padding: 0 12px; border-radius: var(--radius-card); border: 1px solid var(--color-surface-border); background: var(--color-surface-base); font: inherit; cursor: pointer; }
 .radios [role='radio'][aria-checked='true'] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); }
 .sigpad { min-height: 96px; border: 2px dashed var(--color-surface-border); background: var(--color-surface-base); border-radius: var(--radius-card); font: inherit; }
-.form > .btn { margin-top: 12px; }
+.form > .btn, .form > .form-submit-bar { margin-top: 12px; }
 .settings-list { display: grid; gap: var(--space-3); }
 .settings-item { padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-surface-border); }
 .settings-item .btn { align-self: flex-start; }
@@ -300,6 +300,10 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pager.numbered .gap { padding: 0 var(--space-1); color: var(--color-text-muted); }
 .pager.numbered .go-to { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
 .pager.numbered .go-to input { width: 4.5em; }
+/* G-PCL-19: a form's pinned submit bar, in a drawer only: it sticks to the drawer's foot (over the drawer's own
+   padding) while the fields scroll above it, and a field or error scrolled to stays clear of it */
+.drawer .form-submit-bar[data-pinned] { position: sticky; bottom: calc(-1 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); margin-block-end: calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); background: var(--color-surface-base); border-top: 1px solid var(--color-surface-border); z-index: 1; }
+.drawer form:has(> .form-submit-bar[data-pinned]) :is(input, select, textarea, button, [role='alert']) { scroll-margin-block-end: calc(var(--control-height-md) + 2 * var(--space-3) + var(--space-2)); }
 .drawer { position: fixed; inset: 0 0 0 auto; width: min(32rem, 100%); overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); padding: var(--space-4); z-index: 20; border-left: 1px solid var(--color-surface-border); }
 .ff-hint { color: var(--color-text-muted); font-size: var(--font-size-small); }
 /* what a preview says of a field without refusing it (a call form), each in its tone's colour */
@@ -312,6 +316,10 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .ref-picker { position: relative; }
 .ref-picker input { width: 100%; }
+/* G-PCL-19: a multi-select picker's chosen chips, a list above its search box: no list margins, so its label sits as
+   close to the box as any other field's, and no room at all while nothing is chosen */
+.multi-picker .mp-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.multi-picker .mp-chips:not(:empty) { margin-block-end: var(--space-1); }
 .ref-options { list-style: none; margin: 2px 0 0; padding: 0; border: 1px solid var(--color-surface-border); border-radius: var(--radius-sm); max-height: 14em; overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); }
 .ref-options > li[id] { padding: 6px 10px; min-height: var(--target-min-touch); display: flex; align-items: center; cursor: pointer; }
 .ref-options > li[id]:is(:hover, [data-at]) { background: var(--color-brand-soft); }

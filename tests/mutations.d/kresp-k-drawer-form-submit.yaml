@@ -1,0 +1,58 @@
+# Mutation checks of K-RESP's k-drawer-form-submit (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-drawer-form-submit.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # G-PCL-19 part 1: on the web a pinned submit bar no longer sticks to the drawer's foot.
+  - id: kresp-sb-web-sticks
+    rule: kresp-k-drawer-form-submit-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".drawer .form-submit-bar[data-pinned] { position: sticky;"
+    replace: ".drawer .form-submit-bar[data-pinned] { position: static;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-submit-bar -g "web 375: A PINNED"'
+    fails_with: "G-PCL-19 web: THE PINNED SUBMIT IS IN REACH BEFORE ANY SCROLL"
+  # On native the form keeps its submit inline: the drawer's foot is never given it.
+  - id: kresp-sb-native-foot
+    rule: kresp-k-drawer-form-submit-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "  return pinned ? set : null;"
+    replace: "  return pinned ? null : null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-submit-bar -g "native 1440: A PINNED"'
+    fails_with: "G-PCL-19 native: THE PINNED SUBMIT IS IN REACH BEFORE ANY SCROLL"
+  # The browser build draws the drawer in the page's scroll view again: on a phone the drawer is as tall as the page.
+  - id: kresp-sb-overlay-at-body
+    rule: kresp-k-drawer-form-submit-1
+    file: spikes/s4-ui/native/src/overlay.web.ts
+    search: "  return createPortal(children, document.body);"
+    replace: "  return (void createPortal, children);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-submit-bar -g "native 375: A PINNED"'
+    fails_with: "G-PCL-19 native: THE DRAWER FITS THE WINDOW"
+  # G-PCL-19 part 2: the picker's chip list keeps the browser's list margins, an empty line under the label.
+  - id: kresp-sb-picker-label-spacing
+    rule: kresp-k-drawer-form-submit-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".multi-picker .mp-chips { list-style: none; margin: 0; padding: 0;"
+    replace: ".multi-picker .mp-chips { list-style: none;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off multi-picker -g "G-PCL-19 768"'
+    fails_with: "G-PCL-19 768: NO EMPTY LINE UNDER THE PICKER'S LABEL"
+  # The native drawer's pinned Save does nothing (rev8 #245).
+  - id: kresp-sb-native-press
+    rule: kresp-k-drawer-form-submit-1
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "    pin({ label: submitLabel, disabled: off, press: () => press.current() });"
+    replace: "    pin({ label: submitLabel, disabled: off, press: () => void 0 });"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-submit-bar -g "native: THE PINNED SAVE"'
+    fails_with: "G-PCL-19 native: THE PINNED SAVE SENDS THE FORM"
+  # A pinned form's fields and alerts keep no margin from the bar: tabbing down leaves fields under it (rev8 #245).
+  - id: kresp-sb-scroll-margin
+    rule: kresp-k-drawer-form-submit-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".drawer form:has(> .form-submit-bar[data-pinned]) :is(input, select, textarea, button, [role='alert']) { scroll-margin-block-end:"
+    replace: ".drawer form:has(> .form-submit-bar[data-pinned]) :is(input, select, textarea, button, [role='alert']) { --off-scroll-margin-block-end:"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-submit-bar -g "web: NO FOCUSED"'
+    fails_with: "G-PCL-19 web: A FOCUSED FIELD ENDS ABOVE THE BAR"

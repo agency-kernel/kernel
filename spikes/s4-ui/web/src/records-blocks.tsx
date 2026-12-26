@@ -1236,9 +1236,12 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
           </div>
         </FormSection>
       ))}
-      <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} disabled={!enabled}>
-        {p.submit_label ?? ctx.s('form.submit')}
-      </button>
+      {/* G-PCL-19: a pinned bar sticks to the foot of the drawer it is in (styles.css); elsewhere it is inline */}
+      <div className="form-submit-bar" data-pinned={p.submit_bar === 'pinned' ? '' : undefined}>
+        <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} disabled={!enabled}>
+          {p.submit_label ?? ctx.s('form.submit')}
+        </button>
+      </div>
     </form>
   );
 };
