@@ -92,6 +92,7 @@ keys:
   occurrence.entry_back_days: { group: sessions, order: 72, risk: medium, help: registry.help.occurrence.entry_back_days, level: advanced }
   occurrence.room_seats_policy: { group: sessions, order: 73, risk: medium, help: registry.help.occurrence.room_seats_policy, level: advanced }
   occurrence.provider_adds_people: { group: sessions, order: 74, risk: medium, help: registry.help.occurrence.provider_adds_people, level: advanced }
+  occurrence.provider_plans: { group: sessions, order: 91, risk: medium, help: registry.help.occurrence.provider_plans, level: advanced }
   occurrence.provider_removes_people: { group: sessions, order: 76, risk: medium, help: registry.help.occurrence.provider_removes_people, level: advanced }
   series.extend_max_pairs: { group: sessions, order: 75, risk: low, help: registry.help.series.extend_max_pairs, level: advanced }
   occurrence.justify_window_minutes: { group: sessions, order: 78, risk: medium, help: registry.help.occurrence.justify_window_minutes, level: advanced }

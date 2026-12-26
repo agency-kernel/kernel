@@ -224,6 +224,7 @@ reasons:
   - { code: occurrence.report_validated, status: 409 }
   - { code: occurrence.participant_fixed, status: 409 }
   - { code: occurrence.move_to_past, status: 409, params: [command] }
+  - { code: occurrence.planned_in_past, status: 409 }
   - { code: occurrence.same_slot, status: 409, params: [command] }
   - { code: occurrence.not_in_joint, status: 422 }
   - { code: occurrence.parent_not_planned, status: 422 }
@@ -249,6 +250,9 @@ reasons:
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }
   - { code: engagement.site_required, status: 422 }
+  - { code: engagement.not_active, status: 409 }
+  - { code: engagement.not_remote, status: 409 }
+  - { code: engagement.staff_plan, status: 409 }
   - { code: learner.person_not_eligible, status: 422 }
   - { code: learner.group_of_other_site, status: 422 }
   - { code: individual.actor_not_member, status: 422 }

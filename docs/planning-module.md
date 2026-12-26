@@ -292,6 +292,8 @@ taken is left out and reported, the others are planned, and the pair's commitmen
 (automations cannot run module code yet); removing
 occurrences after a shortened last day (cascades, step 8); a scoped right for site managers to edit their own
 calendar.
+The tutor of an active remote pair may plan one session of it themselves (`POST /v1/pairs/{id}/sessions`, off by default:
+`occurrence.provider_plans`): the people, the school and the mode are the pair's, and every check of a new session holds.
 **Step 8 status (built, branch `feat/occurrence-parent-child`, lessons opc-1 to opc-5).** A joint session is an
 occurrence of kind `joint` (the parent of one slot) with one child occurrence per provider (`parent_id`). Generic
 kernel feature `cascades` (ADR 018 amendment, tier 1): a blueprint declares, per relation, a command run on the

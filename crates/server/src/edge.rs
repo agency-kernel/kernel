@@ -740,6 +740,7 @@ mod tests {
             ("POST", "/v1/people/{id}/engagement"),
             ("POST", "/v1/bookings/{id}/attendance"),
             ("POST", "/v1/pairs/{id}/extend"),
+            ("POST", "/v1/pairs/{id}/sessions"),
             ("POST", "/v1/period-reports"),
             ("POST", "/v1/records/{entity}"),
             ("PATCH", "/v1/records/{entity}/{id}"),

@@ -234,6 +234,19 @@ routes:
     input:
       - { name: ids, type: list, items: ref, required: true }
       - { name: until_on, type: date, required: true, field: commitment_ends_on }
+  # k-tutor-oneoff-session (crates/server/src/pairs.rs): the provider of an active remote pair plans one session of it. The
+  # pair is read with their rights; whether it is theirs is the module's answer, so this asks for no right to create one.
+  - method: POST
+    path: "/v1/pairs/{id}/sessions"
+    action: view
+    entity: engagement
+    kind: write
+    preview: true
+    probe_body: { starts_at: "2027-01-04T16:00:00Z", ends_at: "2027-01-04T17:00:00Z" }
+    input:
+      - { name: starts_at, type: datetime, required: true }
+      - { name: ends_at, type: datetime, required: true }
+      - { name: title, type: text }
   # k-series-follow-engagement (crates/server/src/pairs.rs): a tutor's commitment dates, and their series follow. The series,
   # pairs and sessions it moves are each held to the caller's own rights by the kernel.
   - method: POST

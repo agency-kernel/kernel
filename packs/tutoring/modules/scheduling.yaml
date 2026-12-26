@@ -38,6 +38,7 @@ provides:
     - { method: POST, path: "/v1/series/{id}/extend" }
     - { method: POST, path: "/v1/pairs/{id}/extend" }
     - { method: POST, path: "/v1/pairs/extend" }
+    - { method: POST, path: "/v1/pairs/{id}/sessions" }
     - { method: GET, path: "/v1/bookings/open" }
     - { method: POST, path: "/v1/bookings/{id}" }
     - { method: POST, path: "/v1/bookings/{id}/cancel" }
@@ -66,6 +67,7 @@ provides:
     - occurrence.entry_back_days
     - occurrence.room_seats_policy
     - occurrence.provider_adds_people
+    - occurrence.provider_plans
     - occurrence.provider_removes_people
     - series.extend_max_pairs
     - occurrence.justify_window_minutes

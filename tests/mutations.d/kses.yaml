@@ -1973,6 +1973,124 @@ mutations:
     fails_with: "a session that took place is cancelled"
     needs: [db]
 
+  # k-tutor-oneoff-session (own_pairs.rs): only the provider of a live remote pair plans one session of it.
+  - id: own-session-not-theirs
+    rule: own-1
+    file: crates/mod-occurrences/src/own_pairs.rs
+    search: "if provider != ctx.actor.0 || ctx.actor != ctx.subject {"
+    replace: "if false \u0026\u0026 (provider != ctx.actor.0 || ctx.actor != ctx.subject) {"
+    run: cargo test -p server --all-features --test pair_sessions a_pair_that_is_not_theirs_live_and_remote_is_refused
+    fails_with: "someone who only sees the pair plans it here"
+    needs: [db]
+
+  - id: own-session-acting-for
+    rule: own-1
+    file: crates/mod-occurrences/src/own_pairs.rs
+    search: "if provider != ctx.actor.0 || ctx.actor != ctx.subject {"
+    replace: "if provider != ctx.actor.0 {"
+    run: cargo test -p server --all-features --test pair_sessions a_pair_that_is_not_theirs_live_and_remote_is_refused
+    fails_with: "PLANNED WHILE ACTING FOR SOMEONE ELSE"
+    needs: [db]
+
+  - id: own-session-of-the-school
+    rule: own-1
+    file: crates/mod-occurrences/src/own_pairs.rs
+    search: "if !settings::bool_at(&self.settings, ctx, ALLOWED, site).await? {"
+    replace: "if self.settings.setting(ctx, ALLOWED).await?.as_bool() != Some(true) {"
+    run: cargo test -p server --all-features --test pair_sessions each_school_says_whether_its_tutors_plan
+    fails_with: "THE SCHOOL'S OWN ANSWER IS NOT READ"
+    needs: [db]
+
+  - id: own-session-planner-mode
+    rule: own-3
+    file: packs/tutoring/access/policies.d/pair-planner.cedar
+    search: ' && resource.kind == "tutorial" && resource.mode == "remote" };'
+    replace: ' && resource.kind == "tutorial" };'
+    run: cargo test -p server --all-features --test pair_sessions the_planner_writes_remote_tutorials_of_active_remote_pairs_only
+    fails_with: "THE PLANNER CREATES A SESSION AT THE SCHOOL"
+    needs: [db]
+
+  - id: own-session-planner-kind
+    rule: own-3
+    file: packs/tutoring/access/policies.d/pair-planner.cedar
+    search: ' && resource.kind == "tutorial" && resource.mode == "remote" };'
+    replace: ' && resource.mode == "remote" };'
+    run: cargo test -p server --all-features --test pair_sessions the_planner_writes_remote_tutorials_of_active_remote_pairs_only
+    fails_with: "THE PLANNER CREATES A MEETING"
+    needs: [db]
+
+  - id: own-session-planner-pair
+    rule: own-3
+    file: packs/tutoring/access/policies.d/pair-planner.cedar
+    search: ' && resource.status == "active" && resource.mode == "remote" };'
+    replace: ' };'
+    run: cargo test -p server --all-features --test pair_sessions the_planner_writes_remote_tutorials_of_active_remote_pairs_only
+    fails_with: "THE PLANNER NAMES A PAIR WITH status = 'paused'"
+    needs: [db]
+
+  - id: own-session-planner-pair-mode
+    rule: own-3
+    file: packs/tutoring/access/policies.d/pair-planner.cedar
+    search: ' && resource.status == "active" && resource.mode == "remote" };'
+    replace: ' && resource.status == "active" };'
+    run: cargo test -p server --all-features --test pair_sessions the_planner_writes_remote_tutorials_of_active_remote_pairs_only
+    fails_with: "THE PLANNER NAMES A PAIR WITH delivery_mode = 'in_person'"
+    needs: [db]
+
+  - id: own-session-live-pair
+    rule: own-1
+    file: crates/mod-occurrences/src/own_pairs.rs
+    search: "if !live.states.contains(&read::text(&row, \"status\")?) {"
+    replace: "if live.states.contains(&\"none\".to_string()) {"
+    run: cargo test -p server --all-features --test pair_sessions a_pair_that_is_not_theirs_live_and_remote_is_refused
+    fails_with: "a pair with status = 'paused'"
+    needs: [db]
+
+  - id: own-session-remote-pair
+    rule: own-1
+    file: crates/mod-occurrences/src/own_pairs.rs
+    search: "if read::text(&row, \"delivery_mode\")? != REMOTE {"
+    replace: "if read::text(&row, \"delivery_mode\")? == \"none\" {"
+    run: cargo test -p server --all-features --test pair_sessions a_pair_that_is_not_theirs_live_and_remote_is_refused
+    fails_with: "a pair with delivery_mode = 'in_person'"
+    needs: [db]
+
+  - id: own-session-switched-on
+    rule: own-1
+    file: crates/mod-occurrences/src/own_pairs.rs
+    search: "if !settings::bool_at(&self.settings, ctx, ALLOWED, site).await? {"
+    replace: "if !settings::bool_at(&self.settings, ctx, ALLOWED, site).await? && false {"
+    run: cargo test -p server --all-features --test pair_sessions a_pair_that_is_not_theirs_live_and_remote_is_refused
+    fails_with: "a tutor plans where it was not switched on"
+    needs: [db]
+
+  - id: own-session-clash-as-seen
+    rule: own-1
+    file: crates/mod-occurrences/src/own_pairs.rs
+    search: "Err(PortError::Refused(r)) => Err(PortError::Refused(self.as_seen(ctx, r).await?)),"
+    replace: "Err(PortError::Refused(r)) => Err(PortError::Refused(r)),"
+    run: cargo test -p server --all-features --test pair_sessions a_planned_session_meets_every_check_and_a_clash_names_only_what_the_tutor_sees
+    fails_with: "the clashes the tutor is told of"
+    needs: [db]
+
+  - id: own-session-commitment
+    rule: own-1
+    file: crates/server/src/pairs.rs
+    search: "        .with_commitments(s.manifest)?\n        .with_run(run)\n        .plan_own"
+    replace: "        .with_run(run)\n        .plan_own"
+    run: cargo test -p server --all-features --test pair_sessions a_planned_session_meets_every_check_and_a_clash_names_only_what_the_tutor_sees
+    fails_with: "a tutor plans past their commitment"
+    needs: [db]
+
+  - id: own-session-body
+    rule: own-1
+    file: crates/server/src/pairs.rs
+    search: "#[serde(deny_unknown_fields)]\nstruct Session {"
+    replace: "struct Session {"
+    run: cargo test -p server --all-features --test pair_sessions a_tutor_plans_a_session_of_their_own_remote_pair
+    fails_with: "a body that names"
+    needs: [db]
+
   - id: follow-gives-date-back
     rule: foll-2
     file: crates/mod-occurrences/src/engagement.rs

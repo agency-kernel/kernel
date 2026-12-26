@@ -156,6 +156,13 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.provider_adds_people
+  - key: occurrence.provider_plans
+    owner: mod-occurrences
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.occurrence.provider_plans
   - key: occurrence.provider_removes_people
     owner: mod-occurrences
     type: bool

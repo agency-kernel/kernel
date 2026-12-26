@@ -17,6 +17,7 @@ pub mod groups;
 pub mod holidays;
 pub mod idle;
 pub mod join;
+pub mod own_pairs;
 pub mod pairs;
 pub mod participants;
 pub mod periods;

@@ -890,6 +890,10 @@ async fn same_tenant_scope_probes() {
             "matching records are not in this world: covered by matching.rs matching_records_follow_the_role_families",
         ),
         (
+            "/v1/pairs/{id}/sessions",
+            "no pair in this world: covered by pair_sessions.rs a_pair_that_is_not_theirs_live_and_remote_is_refused (another tutor and another tenant get 404)",
+        ),
+        (
             "/v1/pairs/{id}/extend",
             "no pair in this world: covered by pair_extend.rs a_refused_extension_changes_nothing (another school's coordinator and another tutor get 404)",
         ),
