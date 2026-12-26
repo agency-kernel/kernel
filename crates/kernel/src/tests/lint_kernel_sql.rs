@@ -573,6 +573,59 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         masked += 1;
     }
     assert!(masked >= 2, "internal masks linted on {masked} tables");
+    // A field the tenant added, of each type, on the rows where one of its readers reads it.
+    let mut own_terms = 0;
+    for p in principals() {
+        let v = eng.residual(map, tenant, actor, &p, "view", NOW).unwrap();
+        for (ty, term) in [
+            (
+                "text",
+                serde_json::json!({ "op": "contains", "value": "x" }),
+            ),
+            ("int", serde_json::json!({ "op": "range", "from": 1 })),
+            ("decimal", serde_json::json!({ "op": "eq", "value": "1.5" })),
+            (
+                "date",
+                serde_json::json!({ "op": "range", "from": "2026-01-01" }),
+            ),
+            ("bool", serde_json::json!({ "op": "eq", "value": true })),
+            ("choice", serde_json::json!({ "op": "in", "values": [id] })),
+            (
+                "choices",
+                serde_json::json!({ "op": "contains_any", "values": [id] }),
+            ),
+        ] {
+            let mut j = term;
+            j["field"] = serde_json::json!("x.own");
+            let Ok(crate::filter::Filter::Term(x)) = crate::filter::parse(&j) else {
+                panic!("{j}");
+            };
+            let own = crate::filter::Own {
+                values: "tenant_field_values",
+                code: "own".into(),
+                readers: vec![Residual::Never, v.clone()],
+            };
+            let lim = &crate::Limits::declared().filter;
+            let c = crate::filter::Compiled {
+                plan: crate::filter::Plan::Leaf(
+                    crate::filter::check_own(&x, ty, own, lim).unwrap(),
+                ),
+                outer: t,
+                counts: vec![],
+                lookups: vec![],
+                targets: Default::default(),
+                calendar: None,
+                internal_view: Residual::Never,
+                related: Default::default(),
+            };
+            let all = ListQuery::default();
+            let q =
+                query::count_list_of(t, tenant, &all, Some(&c), &Residual::Always, &[], &[], None);
+            sqls.push(q.unwrap().sql);
+            own_terms += 1;
+        }
+    }
+    assert!(own_terms > 0);
     assert!(
         both >= 1,
         "a conditional view with a conditional view_internal linted {both} times"

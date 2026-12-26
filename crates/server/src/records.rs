@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use kernel::tenant_fields_meta::{MEMBER, TenantField};
 use kernel::{Browse, record_json};
 use kernel_api::{
     ConfigKey, Dir, PortError, Reason, Record, RecordId, Records, Settings, Uuid, Value, Write,
@@ -199,10 +200,8 @@ pub(crate) fn browse_of(
         if let Some(f) = k.strip_prefix("f.")
             && !v.is_empty()
         {
-            out.filters.push((
-                f.to_string(),
-                s.kernel.value_of(&b.table, f, &J::String(v.clone()))?,
-            ));
+            out.filters
+                .push((f.to_string(), s.kernel.filter_value(&b.table, f, v)?));
         }
     }
     if let Some(f) = p.get("filter").filter(|f| !f.is_empty()) {
@@ -373,26 +372,36 @@ fn csv_cell(v: &J) -> String {
     format!("\"{}\"", t.replace('"', "\"\""))
 }
 
-/// A column of an export: a field of the record, or a computed column its list shows.
+/// A column of an export: a field of the record, a computed column its list shows, or a field the tenant added.
 enum Column<'a> {
     Field(&'a manifest::Field),
     Read { name: &'a str, label: &'a str },
+    Tenant(&'a TenantField),
 }
 
 impl<'a> Column<'a> {
-    fn of(b: &'a Blueprint, name: &str) -> Option<Self> {
+    fn of(b: &'a Blueprint, own: &'a [TenantField], name: &str) -> Option<Self> {
         let read = || b.read_labels().find(|(n, _)| *n == name);
         (b.field(name).map(Column::Field))
             .or_else(|| read().map(|(name, label)| Column::Read { name, label }))
+            .or_else(|| own.iter().find(|o| o.name == name).map(Column::Tenant))
     }
-    fn label(&self) -> &'a str {
+    /// Its heading. An added field's label is the tenant's own text, not a key.
+    fn heading(&self, label: &dyn Fn(&str) -> String) -> String {
         match self {
-            Column::Field(f) => &f.label,
-            Column::Read { label, .. } => label,
+            Column::Field(f) => label(&f.label),
+            Column::Read { label: key, .. } => label(key),
+            Column::Tenant(f) => f.label.clone(),
         }
     }
-    /// The text of this column on a row as the list reads it.
-    fn cell(&self, b: &Blueprint, row: &J, label: &dyn Fn(&str) -> String) -> String {
+    /// The text of this column on a row as the list reads it; `chosen` has the labels of the added fields' choices.
+    fn cell(
+        &self,
+        b: &Blueprint,
+        row: &J,
+        label: &dyn Fn(&str) -> String,
+        chosen: &BTreeMap<String, String>,
+    ) -> String {
         match self {
             Column::Field(f) => {
                 let v = &row[&f.name];
@@ -414,8 +423,57 @@ impl<'a> Column<'a> {
                 }
                 None => csv_cell(&row[*name]),
             },
+            Column::Tenant(f) => {
+                let v = &row[MEMBER][&f.code];
+                if f.choices.is_none() {
+                    return csv_cell(v);
+                }
+                let texts = held_choices(v).map(|id| chosen.get(id).map_or(id, |l| l));
+                csv_cell(&J::String(texts.collect::<Vec<_>>().join("; ")))
+            }
         }
     }
+}
+
+/// The ids in a choice field's value: one, a list of them, or none.
+fn held_choices(v: &J) -> impl Iterator<Item = &str> {
+    let many = v.as_array().map_or(std::slice::from_ref(v), Vec::as_slice);
+    many.iter().filter_map(J::as_str)
+}
+
+/// The label of each choice the tenant's fields hold in `rows`, by id, as far as the caller sees the choices.
+async fn choice_labels(
+    s: &Shared,
+    c: &kernel_api::RequestCtx,
+    columns: &[Column<'_>],
+    rows: &[J],
+    locale: Option<&str>,
+) -> Result<BTreeMap<String, String>, Problem> {
+    let mut ids: BTreeMap<&str, std::collections::BTreeSet<Uuid>> = BTreeMap::new();
+    for f in columns {
+        if let Column::Tenant(f) = f
+            && let Some(from) = &f.choices
+        {
+            let held = rows.iter().flat_map(|j| held_choices(&j[MEMBER][&f.code]));
+            ids.entry(from.table)
+                .or_default()
+                .extend(held.filter_map(|v| Uuid::parse_str(v).ok()));
+        }
+    }
+    let mut out = BTreeMap::new();
+    for (table, ids) in ids {
+        let ids: Vec<Uuid> = ids.into_iter().collect();
+        for r in s.kernel.records_by_ids(c, table, &ids).await? {
+            let j = record_json(&r);
+            let text = locale
+                .and_then(|l| j["labels"][l].as_str())
+                .or_else(|| j["label"].as_str());
+            if let (Some(id), Some(text)) = (j["id"].as_str(), text) {
+                out.insert(id.to_string(), text.to_string());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The current search and filters as CSV, read in one transaction (rows and total from one snapshot), at most
@@ -432,33 +490,42 @@ async fn export(
 ) -> Result<Response, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
+    let locale = p.get(LOCALE).map(String::as_str);
+    // The fields the tenant added that the caller reads (ADR 038), after the pack's own.
+    let own = s.kernel.tenant_fields(&c, &b.table, locale).await?;
     let columns: Vec<Column> = match p.get(EXPORT_FIELDS).filter(|f| !f.is_empty()) {
         Some(list) => list
             .split(',')
             .map(|f| {
-                Column::of(b, f).ok_or_else(|| {
+                Column::of(b, &own, f).ok_or_else(|| {
                     Problem(PortError::Invalid(
                         Reason::new("field.unknown").with("field", f),
                     ))
                 })
             })
             .collect::<Result<_, _>>()?,
-        None => b.fields.iter().map(Column::Field).collect(),
+        None => (b.fields.iter().map(Column::Field))
+            .chain(own.iter().map(Column::Tenant))
+            .collect(),
     };
     let over = s.kernel.screen_labels(&c).await?;
     let label = |k: &str| label_in(&s, &over, k, p.get(LOCALE).map(String::as_str));
     let mut out = columns
         .iter()
-        .map(|f| csv_cell(&J::String(label(f.label()))))
+        .map(|f| csv_cell(&J::String(f.heading(&label))))
         .collect::<Vec<_>>()
         .join(",");
     out.push_str("\r\n");
     let mut q = browse_of(&s, b, &p, u32::MAX, &[EXPORT_FIELDS, LOCALE])?;
     (q.offset, q.export) = (0, true);
     let page = s.kernel.browse(&c, &b.table, q).await?;
-    for r in &page.rows {
-        let j = record_json(r);
-        let cells: Vec<String> = columns.iter().map(|f| f.cell(b, &j, &label)).collect();
+    let rows: Vec<J> = page.rows.iter().map(record_json).collect();
+    let chosen = choice_labels(&s, &c, &columns, &rows, locale).await?;
+    for j in &rows {
+        let cells: Vec<String> = columns
+            .iter()
+            .map(|f| f.cell(b, j, &label, &chosen))
+            .collect();
         out.push_str(&cells.join(","));
         out.push_str("\r\n");
     }
@@ -780,6 +847,20 @@ async fn meta(
             })
         })
         .collect();
+    // The fields the tenant added that the caller reads (ADR 038): `x.<code>`, sent and answered under `x`.
+    let own = s.kernel.tenant_fields(&c, &b.table, locale).await?;
+    let own_fields: Vec<J> = own
+        .iter()
+        .map(|f| {
+            let from = f.choices.as_ref().and_then(|o| {
+                let e = s.manifest.blueprints.iter().find(|x| x.table == o.table)?;
+                Some(json!({ "entity": e.entity, "by": o.column, "list": o.list }))
+            });
+            json!({ "name": f.name, "code": f.code, "type": f.ty, "label": f.label, "required": f.required,
+                "rules": f.rules, "choices": from, "operators": f.operators,
+                "options": f.options.iter().map(|o| json!({ "value": o.value, "label": o.label, "retired": o.retired })).collect::<Vec<_>>() })
+        })
+        .collect();
     let states: Vec<J> = b
         .lifecycle
         .iter()
@@ -834,6 +915,7 @@ async fn meta(
         .collect();
     Ok(Json(json!({
         "entity": b.entity, "label": label(&b.label), "fields": fields, "states": states,
+        "own_fields": own_fields,
         "status_field": b.lifecycle.as_ref().map(|l| l.field.clone()),
         "list": {
             "search": b.list.search, "filter": b.list.filter, "sort": b.list.sort, "default_sort": b.list.default_sort,

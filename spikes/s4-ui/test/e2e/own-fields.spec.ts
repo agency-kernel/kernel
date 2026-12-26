@@ -1,0 +1,165 @@
+// ADR 038: the fields a tenant added show in a form and on a record page that ask for them (`own_fields`), as the
+// server serves them to the reader: their labels, their choices, the values of the record. A write holds them under
+// `x`; a refusal of one shows at it. The records API is mocked; who reads and writes one is the server's
+// (crates/server/tests/tenant_fields.rs).
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
+import { core } from '../unit/helpers';
+import { blueprints, meta } from './blueprints';
+import { NATIVE, WEB } from './util';
+
+const TENANT = 'oakridge-tutoring';
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const option = (value: string, label: string, retired = false) => ({ value, label, retired });
+const COLOURS = [option('c-red', 'Red'), option('c-blue', 'Blue'), option('c-old', 'Sepia', true)];
+const own = (code: string, type: string, label: string, more: object = {}) => ({ name: `x.${code}`, code, type, label, required: false, rules: {}, options: [], ...more });
+const FIELDS = [
+  own('badge', 'text', 'Badge number', { required: true }),
+  own('fee', 'decimal', 'Fee'),
+  own('keen', 'bool', 'Keen'),
+  own('since', 'date', 'Member since'),
+  own('colour', 'choice', 'Colour', { options: COLOURS }),
+  own('shades', 'choices', 'Shades', { options: COLOURS }),
+];
+const X = { badge: 'B1', fee: '10.5000', keen: true, since: '2026-03-02', colour: 'c-old', shades: ['c-red'] };
+
+/** `x`: what the reader reads of the record; `fields`: what the metadata offers them; `stays`: the edit form stays open after its save. */
+async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: boolean } = {}) {
+  const files: any = structuredClone(loadTenant(TENANT));
+  const find = (n: any, is: (x: any) => boolean): any => (Array.isArray(n) ? n.map((x) => find(x, is)).find(Boolean) : n && typeof n === 'object' ? (is(n) ? n : Object.values(n).map((x) => find(x, is)).find(Boolean)) : undefined);
+  const learners = files.pages['page.learners'];
+  const form = find(learners, (n) => n.id === 'new_form');
+  for (const g of form.props.layout) g.fields = g.fields.filter((x: any) => (typeof x === 'string' ? x : x.field) !== 'site_id');
+  for (const id of ['new_form', 'edit_form']) find(learners, (n) => n.id === id).props.own_fields = { group: { t: 'sec.notes' }, columns: { compact: 1, expanded: 2 } };
+  find(learners, (n) => n.block === 'detail@1').props.own_fields = { label: { t: 'sec.notes' } };
+  if (more.stays) delete find(learners, (n) => n.id === 'edit_form').props.on_success;
+  const { bundle, errors } = buildBundle(core, files);
+  expect(errors).toEqual([]);
+  const client = core.clients.find((c) => c.id === 'web-1')!;
+  const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
+  await page.route(`**/docs/${TENANT}/web-1/**/*.json`, (route) => {
+    const parts = new URL(route.request().url()).pathname.split('/');
+    const size = parts.pop()!.replace('.json', '');
+    return json(route, 200, compileScreen(bundle, { roles: ['manager'], size: size as any, client, locale: 'en', route: parts.pop()! }).doc);
+  });
+  await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
+  const record = { id: 'l5', version: 3, status: 'active', first_name: 'Ola', last_name: 'Learner', x: more.x ?? X };
+  const sent: any[] = [];
+  await page.route('**/v1/**', (route) => {
+    const req = route.request();
+    const u = new URL(req.url());
+    const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
+    const dry = u.searchParams.get('dry_run') === 'true';
+    if (kind === 'meta' && entity === 'learner') return json(route, 200, { ...meta('learner'), own_fields: more.fields ?? FIELDS, messages: { 'reason.field.missing': '{field} is required' } });
+    if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
+    if (kind === 'records' && entity === 'learner' && ['POST', 'PATCH'].includes(req.method())) {
+      const body = req.postDataJSON();
+      if (!dry) sent.push(body);
+      if (!id && !body.x?.badge) return json(route, 422, { code: 'field.missing', params: { field: 'x.badge' } });
+      const rec = { ...record, ...body, x: { ...record.x, ...body.x } };
+      return json(route, 200, dry ? { record: rec } : rec);
+    }
+    if (kind === 'records' && entity === 'learner' && id === 'l5') return json(route, 200, { ...record, _can: { edit: true } });
+    if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
+    return json(route, 200, { items: [], total: 0, can: { create: true } });
+  });
+  return sent;
+}
+const go = (page: Page, base: string, args: string) => page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners?${args}`);
+
+test('ADR 038: an edit shows the values the reader reads, and sends what changed under x', async ({ page }) => {
+  const sent = await setUp(page);
+  await go(page, WEB, 'edit=l5');
+  const at = (code: string) => page.locator(`[id="edit_form-x.${code}"]`);
+  await expect(at('badge')).toHaveValue('B1');
+  await expect(at('fee')).toHaveValue('10.5000');
+  await expect(at('since')).toHaveValue('2026-03-02');
+  await expect(at('keen')).toBeChecked();
+  // the retired choice stays while the record holds it, and is offered nowhere else
+  await expect(at('colour').locator('option')).toHaveText(['—', 'Red', 'Blue', 'Sepia']);
+  await expect(at('shades').locator('label')).toHaveText(['Red', 'Blue']);
+  await at('badge').fill('');
+  await at('keen').uncheck();
+  await at('colour').selectOption({ label: 'Blue' });
+  await at('shades').getByLabel('Blue').check();
+  await page.locator('[data-node="edit_form"]').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].x).toEqual({ badge: null, keen: false, colour: 'c-blue', shades: ['c-red', 'c-blue'] });
+  expect(Object.keys(sent[0]).filter((k) => k.startsWith('x.')), 'none beside x').toEqual([]);
+});
+
+test('ADR 038: a create asks for a required field at that field, and leaves out what is empty', async ({ page }) => {
+  const sent = await setUp(page);
+  await go(page, WEB, 'new=1');
+  const form = page.locator('[data-node="new_form"]');
+  await expect(form.getByText('Badge number *')).toBeVisible();
+  await form.getByLabel('First name').fill('Gia');
+  await form.getByRole('button', { name: /save|create|add/i }).last().click();
+  await expect(page.locator('[id="new_form-x.badge-err"]')).toHaveText('Badge number is required');
+  await page.locator('[id="new_form-x.badge"]').fill('B7');
+  await form.getByRole('button', { name: /save|create|add/i }).last().click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].x).toEqual({ badge: 'B7' });
+});
+
+test('ADR 038: a form and a page show only the fields the reader reads on that record', async ({ page }) => {
+  const sent = await setUp(page, { x: { badge: 'B1' } });
+  await go(page, WEB, 'edit=l5');
+  await expect(page.locator('[id="edit_form-x.badge"]')).toHaveValue('B1');
+  await expect(page.locator('[id^="edit_form-x."]:not([id$="-label"])')).toHaveCount(1);
+  await page.locator('[id="edit_form-x.badge"]').fill('B2');
+  await page.locator('[data-node="edit_form"]').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].x, 'a hidden field is never sent').toEqual({ badge: 'B2' });
+});
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 038 ${name}: a form that stays after its save sends a value put back`, async ({ page }) => {
+    const sent = await setUp(page, { stays: true });
+    await go(page, base, 'edit=l5');
+    const badge = page.getByRole('textbox', { name: 'Badge number' });
+    await expect(badge).toHaveValue('B1');
+    for (const [i, v] of ['B2', 'B1'].entries()) {
+      await badge.fill(v);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect.poll(() => sent.length).toBe(i + 1);
+      expect(sent[i].x, 'PUT BACK, NOT SENT').toEqual({ badge: v });
+    }
+  });
+
+  // Required since the record was made: only who edits that field owes it a value.
+  test(`ADR 038 ${name}: a field left as it is stored is not sent, so it refuses no other change`, async ({ page }) => {
+    const sent = await setUp(page, { x: { ...X, badge: null } });
+    await go(page, base, 'edit=l5');
+    await expect(page.getByLabel('Fee', { exact: true })).toHaveValue('10.5000');
+    await page.getByLabel('First name').fill('Olga');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].first_name).toBe('Olga');
+    expect(sent[0], 'UNCHANGED SENT').not.toHaveProperty('x');
+  });
+}
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 038 ${name}: a record page shows them in their own words`, async ({ page }) => {
+    await setUp(page);
+    await go(page, base, 'id=l5');
+    for (const [label, text] of [['Badge number', 'B1'], ['Fee', '10.5000'], ['Keen', '✓'], ['Member since', 'Mar 2'], ['Colour', 'Sepia'], ['Shades', 'Red']]) {
+      const k = page.getByText(label, { exact: true });
+      await expect(k).toBeVisible();
+      await expect(k.locator('xpath=..')).toContainText(text);
+    }
+  });
+}
+
+test('ADR 038 native: the form holds them too', async ({ page }) => {
+  const sent = await setUp(page);
+  await go(page, NATIVE, 'edit=l5');
+  const badge = page.getByRole('textbox', { name: 'Badge number' });
+  await expect(badge).toHaveValue('B1');
+  await badge.fill('B2');
+  await page.getByRole('checkbox', { name: 'Keen' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].x).toEqual({ badge: 'B2', keen: false });
+});

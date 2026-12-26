@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { useDrawerFoot } from '../../registry.tsx';
@@ -21,10 +21,9 @@ export function NativeRecordsForm(props: NodeProps) {
 }
 
 function RecordForm({ node, ctx }: NodeProps) {
-  const p = node.props;
-  const meta = useMeta(ctx, undefined, p.entity);
-  const rec = useRecords({ query: p.record?.query, args: p.record?.args }, ctx);
+  const rec = useRecords({ query: node.props.record?.query, args: node.props.record?.args }, ctx);
   const src = rec.res.rows[0];
+  const { p, meta } = tenantForm(node.props, useMeta(ctx, undefined, node.props.entity), src);
   const given = formValues(p.values, { ...ctx.scope, row: src });
   const latest = useRef(newEdit(given));
   const [typedValues, setValues] = useState<Record<string, any>>(() => ({ ...given }));
@@ -82,7 +81,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   const bodyOf = (typed: Record<string, any>) => {
     const { states, v } = drawnFor(typed);
     const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
-    return sentBody(body, states);
+    return sentBody(changedOwn(body, p.mode, typed), states);
   };
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
@@ -145,14 +144,14 @@ function RecordForm({ node, ctx }: NodeProps) {
     if (p.on_success && !editedSince) return ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
     const cur = latest.current;
     if (p.mode !== 'create' && r.record?.version !== undefined) {
-      cur.values = { ...cur.values, version: r.record.version };
+      cur.values = savedOver(cur.values, r.record);
       setValues(cur.values);
     }
     if (editedSince && enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   if (rec.error) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
   // no loading state: the form is usable while its record is on its way, and keeps edits made meanwhile (form-race)
-  return <FormView node={node} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} touched={touched} afterSubmit={submitted} state={state} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
+  return <FormView node={{ ...node, props: p }} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} touched={touched} afterSubmit={submitted} state={state} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
 }
 
 /** The form as drawn from its state (no fetching, no writes): what the unit tests render from catalogue cases. */

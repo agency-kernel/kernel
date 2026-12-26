@@ -85,6 +85,14 @@ Refusals (422): `list.not_filterable`, `filter.malformed`, `filter.bad_operator`
 `GET /v1/meta/<entity>` serves the operators per filterable field (`list.operators: { field: [op] }`) and the
 relative spans (`list.spans`), so clients never re-derive the type → operator table.
 
+### Fields a tenant adds (ADR 038)
+
+`x.<code>` names one, in a term or as `f.x.<code>=`. Its operators follow its declared type and come with its entry of
+`own_fields` in `/v1/meta/<entity>`: a text takes `contains` too; a choice is an id (`eq`, `in`, `not_in`), several
+choices `contains_any`; all take `is_empty` and `is_not_empty`. The whole term is false on a row where the caller does
+not read the field, so `is_empty` and `not_in` tell nothing of a hidden value: here, unlike above, a hidden value is
+not an empty one. A field the caller reads nowhere is refused as one that does not exist (`list.not_filterable`).
+
 ### Hook for computed columns
 
 Filter terms resolve their field through `filter::operand` (kernel). Today it returns a catalog column. Declared

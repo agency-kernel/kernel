@@ -9,7 +9,7 @@
 //! - A module that is off for the tenant is not there: asking about its entity is refused, and what its records hold
 //!   is not counted (none, as for a hidden field), whatever rows it left behind.
 //! - Saved views are counted for the whole tenant, never named: a colleague's own view is theirs.
-use kernel_api::{PortResult, Reason, RequestCtx, TenantId, Uuid};
+use kernel_api::{PortResult, Reason, RequestCtx, TenantId, Uuid, Value};
 use manifest::Manifest;
 use manifest::usage::{Use, uses};
 use serde::Serialize;
@@ -123,6 +123,25 @@ impl Kernel {
                         records: self.holders(&s, ctx, ht, &f.name, Holds::Ref(id)).await?,
                         uses: found,
                     });
+                }
+            }
+            // A pack without option lists has no such choice.
+            if let Ok(values) = self.catalog.list_values()
+                && values.table == t.name
+                && let Some(Value::Uuid(list)) = value.get(values.to)
+            {
+                for holder in &m.blueprints {
+                    let ht = self.exposed(&holder.table)?;
+                    for (field, records) in
+                        self.tenant_fields_holding(&s, ctx, ht, *list, id).await?
+                    {
+                        fields.push(FieldUsage {
+                            entity: holder.entity.clone(),
+                            field,
+                            records,
+                            uses: vec![],
+                        });
+                    }
                 }
             }
             let views = self

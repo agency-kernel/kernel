@@ -42,9 +42,12 @@ validation, masking, filtering and export that forgets a wall the first one has.
    `read_by: [tutor]` field on the records they reach as a tutor, not on their own child's, and a role held at one
    site opens nothing at another. It adds no record. An unreadable field is absent from the answer and from
    `/v1/meta`; to filter, sort, group or export by it is refused as for an unknown one, so nothing tells that it
-   exists. The same reader rule holds wherever a value leaves the kernel: a record's history shows the change of a
-   tenant field only to who reads that field there, an outbox event names the changed codes and never a value, and a
-   message template cannot use one. The record's own person reads it only through a role in `read_by`.
+   exists. Whether a field is offered (in `/v1/meta`, as an export's column) goes by role, not by row: a holder of a
+   `read_by` role that may view some records of this kind is offered it, also while they view none. The agency named
+   that role; no value follows from it. The same reader rule holds wherever a value leaves the kernel: a record's
+   history shows the change of a tenant field only to who reads that field there, an outbox event names the changed
+   codes and never a value, and a message template cannot use one. The record's own person reads it only through a
+   role in `read_by`.
    Widening `read_by` opens values already stored: the console says so, with how many records hold one, before it
    saves, and the trail keeps the old and the new list.
 5. **Written by who may edit the record and reads the field.** Both, on the row as it is stored: a person who cannot
@@ -80,7 +83,10 @@ validation, masking, filtering and export that forgets a wall the first one has.
 ## Consequences
 
 - Each blueprint decides whether tenants may extend it; none does until its policies have a `view_internal` answer.
-- One more read per page of records on an entity with at least one active tenant field; none otherwise.
+- An entity the pack opens costs one read of its definitions per request, and one of the values per page of records when
+  the caller reads at least one field; any other entity costs nothing.
+- A filter on a tenant field matches a row only where the caller reads the field on that row. A row where they do not
+  matches nothing, `not_in` and `is_empty` included: an answer would tell a hidden value from none.
 - `/v1/meta` depends on the tenant and the caller for such entities: it is already served per caller.
 - Exports get the caller's readable fields, after the pack's columns, under their label.
 - Not yet: a tenant field that references a record, computed fields, promotion of a tenant field to a pack field.
