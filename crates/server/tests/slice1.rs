@@ -794,6 +794,10 @@ async fn same_tenant_scope_probes() {
             "background checks are not in this world: covered by background_check.rs only_the_tutor_writes_the_entry (staff, another tutor, a guardian and another agency cannot)",
         ),
         (
+            "/v1/commands/background_checks/{id}/change_site",
+            "background checks are not in this world: covered by background_check.rs a_tutor_who_moved_sends_the_check_to_their_new_site (staff, another tutor and a guardian cannot)",
+        ),
+        (
             "/v1/commands/background_checks/{id}/approve",
             "background checks are not in this world: covered by background_check.rs staff_in_scope_decide_and_nobody_their_own (404 outside scope, 409 own_check)",
         ),

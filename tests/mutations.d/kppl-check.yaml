@@ -22,8 +22,8 @@ mutations:
   - id: kppl-check-subject-only
     rule: ADR-004
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "    subject_only: true\n    subject_field: person_id\n"
-    replace: "    subject_only: false\n    subject_field: person_id\n"
+    search: "    subject_only: true\n    subject_field: person_id\n    inputs:\n      - { name: document"
+    replace: "    subject_only: false\n    subject_field: person_id\n    inputs:\n      - { name: document"
     run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
     fails_with: "CHANGED THE ENTRY"
     needs: [db]
@@ -134,4 +134,40 @@ mutations:
     replace: "related.person_site_tutor.size() >= 0\", refused: background_check.person_not_eligible"
     run: cargo test -p server --all-features --test background_check the_entry_goes_to_a_site_they_tutor_at
     fails_with: "SENT TO A SITE THEY DO NOT TUTOR AT"
+    needs: [db]
+
+  - id: kppl-check-move-own-unit
+    rule: ADR-004
+    file: crates/kernel/src/refs.rs
+    search: "by_member && t.ref_member.contains(f) && member(id)"
+    replace: "by_member && t.ref_member.contains(f)"
+    run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
+    fails_with: "SENT TO A SITE THEY ARE NOT AT"
+    needs: [db]
+
+  - id: kppl-check-move-tutor-at-site
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "refused: background_check.person_not_eligible, on_set: [person_id, site_id] }"
+    replace: "refused: background_check.person_not_eligible, on_set: [person_id] }"
+    run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
+    fails_with: "SENT WHERE THEY DO NOT TUTOR"
+    needs: [db]
+
+  - id: kppl-check-move-decides-again
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    from: [to_check, validated, turned_down]\n    to: to_check\n"
+    replace: "    from: [to_check, validated, turned_down]\n    to: validated\n"
+    run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
+    fails_with: "THE DECISION FOLLOWED"
+    needs: [db]
+
+  - id: kppl-check-move-subject-only
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    to: to_check\n    by: [user]\n    subject_only: true\n    subject_field: person_id\n    inputs:\n      - { name: site_id"
+    replace: "    to: to_check\n    by: [user]\n    subject_only: false\n    subject_field: person_id\n    inputs:\n      - { name: site_id"
+    run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
+    fails_with: "MOVED THE CHECK"
     needs: [db]

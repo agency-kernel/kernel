@@ -54,6 +54,22 @@ commands:
       decided_by: "null"
       decided_at: "null"
       refused_reason: "null"
+  # A tutor who moved sends their check to the staff of another site they tutor at, who look at it themselves: a
+  # decision made elsewhere does not follow (they could not see who decided on what).
+  change_site:
+    label: command.background_check.change_site
+    from: [to_check, validated, turned_down]
+    to: to_check
+    by: [user]
+    subject_only: true
+    subject_field: person_id
+    inputs:
+      - { name: site_id, type: uuid, required: true, label: input.background_check.change_site.site_id }
+    set:
+      site_id: inputs.site_id
+      decided_by: "null"
+      decided_at: "null"
+      refused_reason: "null"
   approve:
     label: command.background_check.approve
     from: [to_check]

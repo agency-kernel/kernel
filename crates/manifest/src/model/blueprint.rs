@@ -68,7 +68,8 @@ pub struct Field {
     pub ref_edit: bool,
     /// A reference to a unit of the org tree that a create may also point at a unit where the writer holds a
     /// membership, though they may not open that unit's record: they know it from their own membership. The access
-    /// policies still decide the create (a tutor adds a pupil at their own site). A later write asks for the view.
+    /// policies still decide the create (a tutor adds a pupil at their own site). So may a `subject_only` command, which
+    /// only the person runs on their own record; any other later write asks for the view.
     #[serde(default)]
     pub ref_member: bool,
     /// A reference into this record's branch of the org tree: the target's org-unit field must be this record's

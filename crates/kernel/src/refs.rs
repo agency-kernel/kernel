@@ -212,14 +212,16 @@ impl Kernel {
         t: &Table,
         held: Option<&Record>,
         fields: &Record,
+        by_member: bool,
     ) -> Result<(), KernelError> {
         for (f, target) in &t.refs {
             let Some(Value::Uuid(id)) = fields.get(*f) else {
                 continue;
             };
-            // A unit of the writer's own memberships, on a create (`ref_member`): known to them, seen or not.
+            // A unit of the writer's own memberships (`ref_member`): known to them, seen or not. `by_member`: a
+            // create, or a command on their own record.
             let member = |id: &Uuid| s.principal.units.values().any(|u| u.contains(id));
-            if held.is_none() && t.ref_member.contains(f) && member(id) {
+            if by_member && t.ref_member.contains(f) && member(id) {
                 continue;
             }
             // Every target is an exposed table with an access map (manifest validation); fail closed otherwise.

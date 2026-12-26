@@ -453,6 +453,7 @@ routes:
       programme.resume: {}
       programme.close: {}
       background_check.resubmit: { inputs: { document: criminal_record, issued_on: "2026-01-05", sworn: true } }
+      background_check.change_site: { inputs: { site_id: 00000000-0000-4000-8000-000000000001 } }
       background_check.approve: {}
       background_check.turn_down: { inputs: { reason: unreadable } }
       background_check.reopen: {}

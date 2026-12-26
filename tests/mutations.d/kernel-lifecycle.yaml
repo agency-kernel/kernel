@@ -14,7 +14,7 @@ mutations:
   - id: set-values-ref-check
     rule: S12
     file: crates/kernel/src/lifecycle.rs
-    search: "        self.check_refs(s, ctx, t, Some(&cur), &fields).await?;\n        if let (Some(f), Some(to)) = (state_field, &cmd.to) {"
+    search: "        self.check_refs(s, ctx, t, Some(&cur), &fields, cmd.subject_only)\n            .await?;\n        if let (Some(f), Some(to)) = (state_field, &cmd.to) {"
     replace: "        if let (Some(f), Some(to)) = (state_field, &cmd.to) {"
     run: cargo test -p kernel --all-features --lib tests::commands::set_values_pass_the_reference_check
     fails_with: "expected field.ref_not_found"

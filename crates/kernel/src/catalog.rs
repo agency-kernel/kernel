@@ -348,7 +348,8 @@ pub struct Table {
     pub refs: BTreeMap<&'static str, String>,
     /// Reference fields whose target the writer must be able to change (`ref_edit`), not only see.
     pub ref_edit: Vec<&'static str>,
-    /// Reference fields that a create may point at a unit of the writer's own memberships (`ref_member`).
+    /// Reference fields that a create, or a command on the person's own record, may point at a unit of the writer's
+    /// own memberships (`ref_member`).
     pub ref_member: Vec<&'static str>,
     /// References whose target's org unit must cover this record's (`ref_covers`), checked when either side is
     /// written.
