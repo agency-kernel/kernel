@@ -171,6 +171,7 @@ pub(crate) fn command_touches(
         c.requires_when
             .iter()
             .flat_map(|w| w.fields.iter().chain(w.when_in.keys()))
+            .chain(c.given_by.values())
             .map(String::as_str),
     ));
     out.extend(among(t, c.subject_field.iter().map(String::as_str)));

@@ -79,7 +79,8 @@ pub fn required_fields(b: &Blueprint) -> BTreeSet<String> {
 
 /// The fields a form of `b` keeps whatever an overlay says (ADR 030 decision 5): those a create requires, and those a
 /// command requires, under `requires` or any `requires_when` entry (a command refuses a record without them, so a
-/// form that drops one could leave its records unable to move on).
+/// form that drops one could leave its records unable to move on). An entry narrowed by a setting (`fields_key`) counts
+/// whole: the agency may ask for any of them tomorrow, under an overlay it published today.
 pub fn kept_fields(b: &Blueprint) -> BTreeSet<String> {
     let mut out = required_fields(b);
     for c in b.commands.values() {
@@ -234,7 +235,7 @@ mod tests {
             report.contains("rating_overall") && report.contains("summary"),
             "{report:?}"
         );
-        assert!(!report.contains("homework"), "{report:?}");
+        assert!(!report.contains("cross_curricular"), "{report:?}");
     }
 
     fn entry(node: &str, hide: &[&str], order: &[&str]) -> NodeOverlay {

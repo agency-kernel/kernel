@@ -343,6 +343,9 @@ pub struct CommandDecl {
     /// kind of record, for example an in-person and a remote report. Refused the same way as `requires`.
     #[serde(default)]
     pub requires_when: Vec<RequiresWhen>,
+    /// `{ field: other }`: `other`, when it holds a value, answers for `field` wherever this command requires it.
+    #[serde(default)]
+    pub given_by: BTreeMap<String, String>,
     /// Predicates that must hold before anything is written (409 with the guard's reason code otherwise).
     #[serde(default)]
     pub guards: Vec<GuardDecl>,
@@ -368,7 +371,10 @@ pub struct CommandDecl {
 pub struct RequiresWhen {
     #[serde(rename = "when")]
     pub when_in: BTreeMap<String, Vec<Option<String>>>,
+    /// The fields the entry may require, whatever the settings say.
     pub fields: Vec<String>,
+    /// A `text_list` key: only those of `fields` it lists are required (what an agency asks for on one form).
+    pub fields_key: Option<String>,
 }
 
 /// Rules of one command input. Types are the blueprint field types.

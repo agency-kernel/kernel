@@ -15,6 +15,9 @@ provides:
     - report.section_roles
     - report.scored_roles
     - report.section_due_days
+    - report.required_by_video
+    - report.required_on_site
+    - report.required_for_meetings
     - report.sections_read_max
     - report.digest_read_max
     - report.period_batch_max

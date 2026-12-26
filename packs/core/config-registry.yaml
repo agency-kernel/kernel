@@ -2231,6 +2231,31 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.report.opens_for
+  # What handing in a report requires, per form: a session by video, one on site, a meeting (blueprint `fields_key`).
+  - key: report.required_by_video
+    owner: kernel
+    type: text_list
+    default: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities]
+    allowed: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps, comment]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.required_by_video
+  - key: report.required_on_site
+    owner: kernel
+    type: text_list
+    default: [subject_1_id, feeling, comment]
+    allowed: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.required_on_site
+  - key: report.required_for_meetings
+    owner: kernel
+    type: text_list
+    default: [subject_1_id, feeling, comment]
+    allowed: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.required_for_meetings
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

@@ -561,9 +561,32 @@ fn holds_one_of(rec: &Record, field: &str, listed: &[Option<String>]) -> bool {
     listed.iter().any(|l| l.as_deref() == v)
 }
 
+/// What each `fields_key` of a command lists for the caller's tenant.
+pub(crate) type Asked = std::collections::BTreeMap<String, Vec<String>>;
+
+/// Adds to `asked` the lists command `c` names that it does not hold yet (a page of rows reads each once).
+pub(crate) async fn ask_fields(
+    k: &crate::Kernel,
+    tx: &TenantTx,
+    tenant: kernel_api::TenantId,
+    c: &CommandDecl,
+    asked: &mut Asked,
+) -> Result<(), KernelError> {
+    for key in c.requires_when.iter().filter_map(|w| w.fields_key.as_ref()) {
+        if asked.contains_key(key) {
+            continue;
+        }
+        let v = k.setting_in_str(tx, tenant, key).await?;
+        let list = serde_json::from_value(v)
+            .map_err(|e| KernelError::Config(format!("{key}: not a list: {e}")))?;
+        asked.insert(key.clone(), list);
+    }
+    Ok(())
+}
+
 /// The fields command `c` requires of `rec`: its `requires`, then the fields of each `requires_when` entry whose
-/// `when` fields all hold one of their listed values.
-pub(crate) fn required<'a>(c: &'a CommandDecl, rec: &Record) -> Vec<&'a str> {
+/// `when` fields all hold one of their listed values, narrowed to what the entry's setting asks for (`asked`).
+pub(crate) fn required<'a>(c: &'a CommandDecl, asked: &Asked, rec: &Record) -> Vec<&'a str> {
     let mut out: Vec<&str> = c.requires.iter().map(String::as_str).collect();
     for w in &c.requires_when {
         if w.when_in.iter().all(|(f, l)| holds_one_of(rec, f, l)) {
@@ -572,10 +595,15 @@ pub(crate) fn required<'a>(c: &'a CommandDecl, rec: &Record) -> Vec<&'a str> {
                     .iter()
                     .map(String::as_str)
                     .filter(|f| !out.contains(f))
+                    .filter(|f| match &w.fields_key {
+                        Some(k) => asked.get(k).is_some_and(|l| l.iter().any(|x| x == f)),
+                        None => true,
+                    })
                     .collect::<Vec<_>>(),
             );
         }
     }
+    out.retain(|f| !c.given_by.get(*f).is_some_and(|o| present(rec.get(o))));
     out
 }
 
@@ -584,9 +612,10 @@ pub(crate) fn required<'a>(c: &'a CommandDecl, rec: &Record) -> Vec<&'a str> {
 pub(crate) fn check_requires(
     command: &str,
     c: &CommandDecl,
+    asked: &Asked,
     rec: &Record,
 ) -> Result<(), KernelError> {
-    let missing = required(c, rec)
+    let missing = required(c, asked, rec)
         .into_iter()
         .filter(|f| !present(rec.get(*f)))
         .map(|f| {
@@ -717,27 +746,47 @@ mod tests {
         };
         let text = |s: &str| Some(Value::Text(s.into()));
         assert_eq!(
-            required(&c, &rec(text("remote"), "meeting")),
+            required(&c, &Asked::new(), &rec(text("remote"), "meeting")),
             ["a"],
             "REQUIRES WHEN ALL: every `when` field must match"
         );
         assert_eq!(
-            required(&c, &rec(text("in_person"), "tutorial")),
+            required(&c, &Asked::new(), &rec(text("in_person"), "tutorial")),
             ["a", "b", "c"],
             "REQUIRES WHEN: a matching entry adds its fields"
         );
-        assert_eq!(required(&c, &rec(text("remote"), "tutorial")), ["a", "d"]);
         assert_eq!(
-            required(&c, &rec(Some(Value::Null), "tutorial")),
+            required(&c, &Asked::new(), &rec(text("remote"), "tutorial")),
+            ["a", "d"]
+        );
+        assert_eq!(
+            required(&c, &Asked::new(), &rec(Some(Value::Null), "tutorial")),
             ["a", "d"],
             "REQUIRES WHEN NULL: a null value matches a listed null"
         );
         assert_eq!(
-            required(&c, &rec(None, "tutorial")),
+            required(&c, &Asked::new(), &rec(None, "tutorial")),
             ["a", "d"],
             "an absent field is no value"
         );
-        assert_eq!(required(&c, &rec(Some(Value::Int(1)), "tutorial")), ["a"]);
+        assert_eq!(
+            required(&c, &Asked::new(), &rec(Some(Value::Int(1)), "tutorial")),
+            ["a"]
+        );
+    }
+
+    /// `given_by`: the other field answers for a required one while it holds a value; an empty list holds none.
+    #[test]
+    fn a_required_field_may_be_given_by_another() {
+        let c: CommandDecl = serde_yaml_ng::from_str(
+            "label: x\nfrom: [draft]\nto: done\nby: [user]\nrequires: [a, b]\ngiven_by: { a: a_ids }\n",
+        )
+        .unwrap();
+        let with = |v: serde_json::Value| Record::from([("a_ids".to_string(), Value::Json(v))]);
+        let left = |r: &Record| required(&c, &Asked::new(), r).join(" ");
+        assert_eq!(left(&with(serde_json::json!(["x"]))), "b", "GIVEN BY");
+        assert_eq!(left(&with(serde_json::json!([]))), "a b", "an empty list");
+        assert_eq!(left(&Record::new()), "a b");
     }
 
     fn cancel() -> CommandDecl {

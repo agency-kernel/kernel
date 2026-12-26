@@ -2032,7 +2032,9 @@ fn blueprint(
                 ));
             }
         }
-        requires_when(b, c).map_err(|e| err(f, format!("command {name}: requires_when: {e}")))?;
+        requires_when(m, b, c)
+            .map_err(|e| err(f, format!("command {name}: requires_when: {e}")))?;
+        given_by(b, c).map_err(|e| err(f, format!("command {name}: given_by: {e}")))?;
     }
     for (name, c) in &b.commands {
         for x in &c.fields {
@@ -3372,12 +3374,47 @@ fn hidden_set(m: &Manifest, b: &Blueprint) -> Result<(), String> {
     Ok(())
 }
 
+/// A command's `given_by`: each entry names a field the command requires and another one that may hold no value,
+/// not asked for beside it (another form may ask for it), nor given or set by the command (the flag reads the current
+/// row).
+fn given_by(b: &Blueprint, c: &CommandDecl) -> Result<(), String> {
+    let asked =
+        |f: &String| c.requires.contains(f) || c.requires_when.iter().any(|w| w.fields.contains(f));
+    for (f, other) in &c.given_by {
+        if !asked(f) {
+            return Err(format!("{f} is not a field the command requires"));
+        }
+        let beside = c.requires.contains(f) && asked(other)
+            || c.requires.contains(other)
+            || c.requires_when
+                .iter()
+                .any(|w| w.fields.contains(f) && w.fields.contains(other));
+        let free = b.field(other).is_some_and(|fd| fd.nullable);
+        if !free || beside || c.fields.contains(other) || c.set.contains_key(other) {
+            return Err(format!("{other} cannot answer for {f}"));
+        }
+    }
+    Ok(())
+}
+
 /// A command's `requires_when` entries: each `when` names fields of the record with declared values (options, not a
 /// multi-select; or a reference, only to ask that it holds none), never one the caller gives with the command or one the command sets (the flag, which reads the
 /// stored row, could not tell), each listed value one of them or `null` on a field that may hold none; each entry
-/// requires at least one field, each a field `requires` could name, not already required, listed once.
-fn requires_when(b: &Blueprint, c: &CommandDecl) -> Result<(), String> {
+/// requires at least one field, each a field `requires` could name, not already required, listed once; a `fields_key`
+/// is a list setting that allows exactly those fields.
+fn requires_when(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Result<(), String> {
     for w in &c.requires_when {
+        if let Some(key) = &w.fields_key {
+            let k = m
+                .key(key)
+                .filter(|k| k.ty == KeyType::TextList && !k.allowed.is_empty())
+                .ok_or_else(|| format!("{key} is no text_list key with allowed values"))?;
+            // Either way a field the agency lists would be silently left optional, or one it may never list declared.
+            let same = |a: &[String], b: &[String]| a.iter().all(|x| b.contains(x));
+            if !same(&k.allowed, &w.fields) || !same(&w.fields, &k.allowed) {
+                return Err(format!("{key} does not allow exactly the entry's fields"));
+            }
+        }
         if w.when_in.is_empty() || w.fields.is_empty() {
             return Err("an entry needs a `when` and `fields`".into());
         }
@@ -3449,6 +3486,7 @@ fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<Strin
                 .iter()
                 .flat_map(|w| w.fields.iter().chain(w.when_in.keys())),
         )
+        .chain(c.given_by.values())
         .find(|f| internal.contains(f))
     {
         return Some(f.clone());

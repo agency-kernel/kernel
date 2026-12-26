@@ -1391,6 +1391,95 @@ async fn a_hand_in_takes_the_answers_of_the_agencys_lists() {
     }
 }
 
+/// What a hand-in requires is each agency's own list per form: another on site leaves the forms by video and of a
+/// meeting as they were, a meeting has its own whatever its mode, and the row's flag follows. A rating stays 1 to 5.
+#[tokio::test]
+async fn an_agency_chooses_what_each_form_requires() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-03T17:00:00Z")).await;
+    let end = "2026-11-03T16:00:00Z";
+    let mut secs = BTreeMap::new();
+    for (form, mode, kind) in [
+        ("on site", "in_person", "tutorial"),
+        ("by video", "remote", "tutorial"),
+        ("meeting on site", "in_person", "meeting"),
+        ("meeting by video", "remote", "meeting"),
+    ] {
+        let parts = [("tutor", "provider")];
+        let (_, rep) = w
+            .session_in(mode, w.site_a, "tutor", "child", &parts, end)
+            .await;
+        w.open(rep, "tutor").await;
+        let sec = w.sections(rep, "tutor").await["tutor"].clone();
+        w.db.exec(&format!(
+            "UPDATE report_sections SET occurrence_kind = '{kind}' WHERE id = '{}'",
+            sec["id"].as_str().unwrap()
+        ))
+        .await;
+        secs.insert(form, (rep, sec));
+    }
+    let asked = async |form: &str| {
+        let (_, j) = w
+            .command(&secs[form].1["id"], "hand_in", "tutor", json!({}))
+            .await;
+        required_fields(&j)
+    };
+    let today = ["comment", "feeling", "subject_1_id"];
+    assert_eq!(asked("on site").await, today);
+    assert_eq!(asked("by video").await.len(), 11);
+    assert_eq!(asked("meeting on site").await, today);
+    assert_eq!(asked("meeting by video").await, today);
+
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    set(
+        "report.required_on_site",
+        json!(["rating_overall", "subject_1_id", "comment"]),
+    )
+    .await;
+    set(
+        "report.required_for_meetings",
+        json!(["summary", "rating_engagement"]),
+    )
+    .await;
+    assert_eq!(
+        asked("on site").await,
+        ["comment", "rating_overall", "subject_1_id"],
+        "OWN FORM: the agency's list on site"
+    );
+    assert_eq!(
+        asked("by video").await.len(),
+        11,
+        "another form is untouched"
+    );
+    for form in ["meeting on site", "meeting by video"] {
+        assert_eq!(
+            asked(form).await,
+            ["rating_engagement", "summary"],
+            "MEETING FORM: {form} follows the meetings' list only"
+        );
+    }
+
+    // Without how it felt, now optional, the session on site is handed in; a rating of 6 is none.
+    let (rep, sec) = &secs["on site"];
+    let six = json!({ "rating_overall": 6 });
+    let (st, j) = w.patch("report_section", &sec["id"], "tutor", six).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+    let body = json!({ "rating_overall": 5, "subject_1_id": w.subject, "comment": "Fractions" });
+    let (st, j) = w.patch("report_section", &sec["id"], "tutor", body).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let row = w.sections(*rep, "tutor").await["tutor"].clone();
+    assert_eq!(
+        row["_can"]["hand_in"],
+        json!(true),
+        "the flag follows: {row}"
+    );
+    let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}
+
 /// G67: handing a section in requires the form of its session's delivery mode, copied onto the section when it is
 /// opened. In person: a first subject, how it felt and a comment (none of the remote form). Remote: today's
 /// ratings, the subject, the summary and the activities (none of the in-person form). A section that holds no mode

@@ -57,7 +57,7 @@ fields:
   - { name: comment, type: text, nullable: true, label: field.report_section.comment, rules: { max_len: 2000 } }
   # The session's kind, copied when the section is opened (a session's kind never changes): summaries list event
   # reports apart (G61).
-  - { name: occurrence_kind, type: text, nullable: true, label: field.report_section.occurrence_kind }
+  - { name: occurrence_kind, type: text, nullable: true, label: field.report_section.occurrence_kind, rules: { options: [tutorial, meeting, field_event, joint] } }
   # The session's delivery mode, copied when the section is opened (fixed at the session's creation): it chooses the
   # form the hand-in requires (G67). Sections opened before the copy hold none and keep the remote form.
   - { name: occurrence_mode, type: text, nullable: true, label: field.report_section.occurrence_mode, rules: { options: [in_person, remote] } }
@@ -95,10 +95,13 @@ commands:
     # subject, the summary and the activities (also a section with no mode copied, as before). In person: a first
     # subject, how the session felt and a comment.
     requires_when:
-      - { when: { occurrence_mode: [remote, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy] }
-      - { when: { occurrence_mode: [remote, null], activity_ids: [null] }, fields: [activities] }
-      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, comment] }
-      - { when: { occurrence_mode: [in_person], feeling_id: [null] }, fields: [feeling] }
+      # Which of them are required is the agency's choice per form (`fields_key`; the defaults are the ones above). A
+      # meeting has a form of its own, whatever its mode.
+      - { when: { occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps, comment], fields_key: report.required_by_video }
+      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], fields_key: report.required_on_site }
+      - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }
+    # What was done and how it felt: from the choices here or from the agency's own list, either one is the answer.
+    given_by: { activities: activity_ids, feeling: feeling_id }
     guards:
       - { require: "related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
     set:
