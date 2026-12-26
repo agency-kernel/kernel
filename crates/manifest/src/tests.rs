@@ -122,12 +122,18 @@ fn a_field_source_is_checked_at_load() {
         let labels = "read_model:\n  labels:\n";
         assert!(t.contains(labels), "the labels moved");
         let t = t.replacen(labels, &format!("{labels}{}", copies(fields)), 1);
+        let named = |x: &str| {
+            let of = |o: &str| format!("option.learner.pick_from.{o}: \"{o}\"\n");
+            format!("{x}\n{}{}", of("in_person"), of("remote"))
+        };
+        let files = src.files.iter().map(|(p, x)| match *p {
+            p if p == path => (p, t.clone()),
+            p if p.starts_with("packs/tutoring/i18n/") => (p, named(x)),
+            p => (p, x.to_string()),
+        });
+        let files: Vec<_> = files.collect();
         Manifest::from_sources(&Sources {
-            files: src
-                .files
-                .iter()
-                .map(|(p, x)| (*p, if *p == path { t.as_str() } else { *x }))
-                .collect(),
+            files: files.iter().map(|(p, x)| (*p, x.as_str())).collect(),
         })
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -142,6 +148,30 @@ fn a_field_source_is_checked_at_load() {
         .expect("a full source");
     with("depends: [{ on: $roles, match: modes, map: { manager: [remote] } }]").expect("by role");
     with("code: pick_code").expect("a code nothing writes");
+    // A list as the parent: a multi-select or a list of references, compared with a field of the same sort.
+    let after = |parent: &str, match_field: &str| {
+        let list = format!(
+            "  - {{ name: pick_from, type: json, nullable: true, label: field.learner.notes{parent} }}"
+        );
+        let s = format!("depends: [{{ on: pick_from, match: {match_field} }}]");
+        load(&[plain.to_string(), list, field("pick_id", "ref_item", &s)])
+    };
+    let options = ", rules: { multiple: true, options: [in_person, remote] }";
+    let ids = ", ref: ref_item, rules: { multiple: true }";
+    after(options, "modes").expect("a multi-select");
+    after(ids, "link_id").expect("a list of references");
+    for (parent, match_field, why) in [
+        (
+            ", schema: text_list",
+            "modes",
+            "is not a text, uuid or multiple field",
+        ),
+        (ids, "cycle", "cycle is of another type"),
+        (options, "link_id", "link_id is of another type"),
+    ] {
+        let e = after(parent, match_field).expect_err(why);
+        assert!(e.contains(why), "LIST PARENT{parent} on {match_field}: {e}");
+    }
     for (source, why) in [
         ("live: [gone]", "gone is not a state of ref_item"),
         (
@@ -204,7 +234,7 @@ fn a_field_source_is_checked_at_load() {
         ),
         (
             "depends: [{ on: created_at, match: cycle }]",
-            "is not a text or uuid field",
+            "is not a text, uuid or multiple field",
         ),
         (
             "search: { fields: [cycle] }",

@@ -1,0 +1,77 @@
+# k-exit-reason-labels: an exit reason read by its name, and offered to the people it is for.
+format: mutations/1
+mutations:
+  - id: exit-reason-by-kind
+    rule: S64
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "depends: [{ on: kind, match: person_kinds, or_empty: true }, "
+    replace: "depends: ["
+    run: cargo test -p server --all-features --test person_profile an_exit_reason_fits
+    fails_with: 'REASONS FOR A TUTOR in \["in_person"\]'
+    needs: [db]
+
+  - id: source-list-parent
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "        Some(Value::Json(serde_json::Value::Array(xs))) => xs\n            .iter()\n            .filter_map(|x| x.as_str())"
+    replace: "        Some(Value::Json(serde_json::Value::Array(xs))) => xs\n            .iter()\n            .take(1)\n            .filter_map(|x| x.as_str())"
+    run: cargo test -p server --all-features --test person_profile an_exit_reason_fits
+    fails_with: 'REASONS FOR A TUTOR in \["in_person","remote"\]'
+    needs: [db]
+
+  - id: source-list-id-case
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: ".map(|x| Uuid::parse_str(x).map_or_else(|_| x.to_string(), |id| id.to_string()))"
+    replace: ".map(str::to_string)"
+    run: cargo test -p kernel --all-features --lib a_list_parent_is_a_set
+    fails_with: "AN ID IN CAPITALS"
+
+  - id: source-list-order
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "    held.sort();\n    held.dedup();\n    held\n"
+    replace: "    held\n"
+    run: cargo test -p kernel --all-features --lib a_list_parent_is_a_set
+    fails_with: "A LIST IN ANOTHER ORDER"
+
+  - id: source-hidden-choice
+    rule: S64
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(choice_touches(t, &written));\n"
+    replace: "    // not counted\n"
+    run: cargo test -p kernel --all-features --lib a_hidden_choice_counts
+    fails_with: "HIDDEN CHOICE: a parent"
+
+  - id: source-hidden-choice-command
+    rule: S64
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(choice_touches(t, &command_writes(t, c, fields)));\n"
+    replace: "    // not counted\n"
+    run: cargo test -p kernel --all-features --lib a_hidden_choice_counts
+    fails_with: "HIDDEN CHOICE BY COMMAND"
+
+  - id: source-list-multiple-only
+    rule: S64
+    file: crates/manifest/src/sources.rs
+    search: "of.ty == FieldType::Json && of.rules.multiple"
+    replace: "of.ty == FieldType::Json"
+    run: cargo test -p manifest --all-features --lib a_field_source_is_checked
+    fails_with: "is not a text, uuid or multiple field"
+
+  - id: source-list-of-ids
+    rule: S64
+    file: crates/manifest/src/sources.rs
+    search: "(of.ty == FieldType::Uuid || of.ref_list().is_some())"
+    replace: "(of.ty == FieldType::Uuid)"
+    run: cargo test -p manifest --all-features --lib a_field_source_is_checked
+    fails_with: "a list of references"
+
+  - id: exit-reason-label-tenant
+    rule: S64
+    file: crates/kernel/migrations/NEXT_exit_reason_labels.sql
+    search: "i.tenant_id = $1 AND r.tenant_id = i.tenant_id AND "
+    replace: "$1 IS NOT NULL AND "
+    run: cargo test -p server --all-features --test person_profile the_reasons_already_kept
+    fails_with: "no name in public"
+    needs: [db]
