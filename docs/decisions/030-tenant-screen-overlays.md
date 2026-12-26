@@ -1,6 +1,7 @@
 # 030. Tenant screen overlays: texts, show/hide and order
 
-- **Status:** accepted (decisions 1-9 landed with bo-screen-texts and bo-screen-overlays, decision 10 with bo-screen-terminology, decision 11 with kresp/overlay-ids and k-overlay-in-apps)
+- **Status:** accepted (decisions 1-9 landed with bo-screen-texts and bo-screen-overlays, decision 10 with bo-screen-terminology, decision 11 with kresp/overlay-ids and k-overlay-in-apps;
+  amended 2026-12-22: decision 2 lets a node entry say who it is for)
 - **Date:** 2026-12-21
 - **Amended by:** [ADR 039](039-agency-filters.md) (proposed): an agency may add filters, and a filter may name roles and devices
 
@@ -47,8 +48,22 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    `child_order` are partial orders: the ids listed come first in that order, every other one follows in the pack's
    order, so a field or node a pack upgrade adds is shown, in the pack's place, without the tenant doing anything.
    `menu` orders and hides routes in the menu; hiding a menu item is presentation, the route stays reachable to
-   whoever may open it. An entry may not name a target (`applies_when`): a tenant entry applies to every target,
-   after the pack's targeted overlays (ADR 011 "not yet": tenant-level targeting).
+   whoever may open it.
+   A node entry may say who it is for with ADR 011's `applies_when`: `audience` (roles), `mode`, `programme`,
+   `platform` and `kind`, with values the pack declares; without one it is for everyone. A node has at most one entry
+   per target. The rules are those of the pack's overlays: per property (`hidden`, `hide_fields`, `field_order`,
+   `child_order`) the matching entry naming the most conditions answers, a property an entry leaves out is not set by
+   it, and one it sets to `false` or `[]` lifts the tenant's own general change for that target:
+   ```yaml
+     - { page: page.learners, node: detail, hide_fields: [level] }
+     - { page: page.learners, node: detail, applies_when: { audience: tutor, platform: mobile }, hidden: true }
+     - { page: page.learners, node: detail, applies_when: { programme: mentoring }, hide_fields: [] }
+   ```
+   It is applied after the pack's targeted overlays, by the same `narrow`: lifting a change gives back what the pack
+   and Cedar show that reader, never more (decision 4). The audience is the reader's own roles, set by the kernel;
+   the other dimensions are what the app says about its screen, as for the pack's overlays, so a target presents and
+   never protects. An org unit or a period cannot be named: they are records, not kinds of readers. Labels, the
+   glossary and the menu stay for everyone.
 3. **Which texts.** A label override names a key the pack declares in its English file (`i18n/en.yaml`), in a
    language the pack has a file for; other keys are refused (`ui.overlay.unknown_label`). The server answers the
    override wherever it resolves that key for the tenant: `/v1/meta` (field, option, state and command labels) and the
@@ -84,9 +99,12 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    - each label at most 120 characters (`screens.label_max_length`) and not empty, no control characters
      (`ui.overlay.label_length`);
    - each page, node, field and route id exists in the pack (`ui.overlay.unknown_id`), each id once per list;
+   - an entry's target names a dimension above and a declared value (`ui.overlay.unknown_id`, its path); two entries
+     a same reader could match, naming as many conditions, may not set a property differently
+     (`ui.overlay.ambiguous`, the check of the pack's overlays);
    - no required field hidden from a form (decision 5); the page root cannot be hidden.
 7. **Pack upgrades report stale ids, never fail.** An id the live document names that the current pack no longer has
-   (a removed field, node, page, route or label key) is skipped when the overlay is applied, and listed with its path
+   (a removed field, node, page, route, target value or label key) is skipped when the overlay is applied, and listed with its path
    in `stale` by the admin read of the overlay (`GET /v1/screen-overlays`): the console shows it beside "reset". The
    next publish refuses a draft that still names it (decision 6), so the admin clears it once, on their own time.
 8. **Routes.** Every route is declared in `routes.yaml` (block `# bo-screens`):
@@ -148,7 +166,10 @@ required field was hidden (every create is refused), and a pack upgrade that bre
      `view` on the entity gets the answer of an unknown entity. The menu is the tenant's, the same whichever entity
      is asked, and names only routes the caller may open (module on, `view` on the route page's entity); hiding a
      route stays presentation, the route and the API keep their own checks. Only `live` is answered, never the draft
-     or whether one exists. It holds ids and texts, never a record value.
+     or whether one exists. It holds ids and texts, never a record value. An entry for a target (decision 2) is
+     answered only to its readers: the server settles the entries of a node for the caller's own roles and the
+     targets the app names in the query, as `/v1/screens/{entity}` does, and answers one entry per node without
+     `applies_when`. An app that names no target gets what is for everyone and for its reader's roles.
    - **Applying.** At start the app reads the route once per entity its page's queries read, kept with the API of
      that principal (tenant, token, roles, locale): a second sign-in in the same browser starts with nothing cached,
      and shows the page only once the read is answered: hidden nodes go (never the root), `hide_fields` drop
@@ -213,6 +234,7 @@ required field was hidden (every create is refused), and a pack upgrade that bre
 
 - Tests: a role without `view_internal` gets no internal field whatever the overlay lists (with its mutation entry
   in `tests/mutations.d/bos.yaml`); a required field hidden from a form is refused at publish and kept by `narrow`;
+  an entry for a role reaches that role whatever the request says, and no other;
   every check of decision 6 has a refusal test; a stale id is reported and skipped, never an error; a stale save is
   refused; another tenant's overlay is never read or applied (RLS, scope probe); a role without `Settings` edit
   cannot save or publish (generated route probes); an override holding markup or braces is answered literally and

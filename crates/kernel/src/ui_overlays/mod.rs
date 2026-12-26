@@ -18,7 +18,8 @@ pub use help::{
     Help, LINK as HELP_LINK, PHONE as HELP_PHONE, TEXT_PREFIX as HELP_TEXT_PREFIX, audiences_of,
 };
 pub use narrow::{
-    FORM_BLOCK, MenuOverlay, NodeOverlay, kept_fields, menu, narrow, partial_order, required_fields,
+    CALLER_TARGETS, FORM_BLOCK, MenuOverlay, NodeOverlay, entries_for, kept_fields, menu, narrow,
+    partial_order, required_fields,
 };
 pub use public::{PAGES as PUBLIC_PAGES, PREFIX as PUBLIC_PREFIX, PublicPage};
 pub use terms::{Surface, TermEntry, Terms, Texts, Words, replace_words};
@@ -277,14 +278,9 @@ impl Kernel {
             if !m.ui.routes.contains_key(route) {
                 return Err(KernelError::NotFound);
             }
-            m.targets.check_targets(targets).map_err(|(d, v)| {
-                KernelError::Invalid(
-                    Reason::new(UNKNOWN_TARGET)
-                        .with("dimension", d.as_str())
-                        .with("value", v),
-                )
-            })?;
-            let roles = s.principal.roles.iter().cloned().collect();
+            known_targets(m, targets)?;
+            let roles: std::collections::BTreeSet<String> =
+                s.principal.roles.iter().cloned().collect();
             let mut page = m
                 .screen(route, targets, &roles)
                 .map_err(KernelError::Config)?;
@@ -307,7 +303,10 @@ impl Kernel {
                 .blueprint(&page.entity)
                 .map(kept_fields)
                 .unwrap_or_default();
-            narrow(&mut page.root, &page.page, &live.nodes, &required);
+            // The tenant's targeted entries follow the reader's own roles too, never the request's.
+            let mut t = targets.clone();
+            t.audience = roles;
+            narrow(&mut page.root, &page.page, &live.nodes, &required, &t);
             Ok(page)
         }
         .await;
@@ -319,12 +318,15 @@ impl Kernel {
     /// pack's pages of that entity, the menu and the live texts. A field the caller can never read
     /// (`view_internal` is `Never`) is named in no entry, so nothing about it reaches the app. A field a form keeps
     /// (`kept_fields`, decision 5) is never in a form node's `hide_fields`, so an app keeps it as the built screen does.
-    /// An entity the caller may not view at all, or of an off module, is refused like its list.
+    /// An entity the caller may not view at all, or of an off module, is refused like its list. An entry for a target
+    /// is answered only to its readers ([`entries_for`]), the audience being the caller's own roles, never the
+    /// request's.
     pub async fn screen_live(
         &self,
         ctx: &RequestCtx,
         m: &Manifest,
         entity: &str,
+        targets: &Targets,
     ) -> PortResult<LiveScreens> {
         let s = self.open(ctx, false).await?;
         let r = async {
@@ -371,21 +373,29 @@ impl Kernel {
             let mut menu = row.live.menu.clone();
             menu.order.retain(|r| routes.contains(r));
             menu.hidden.retain(|r| routes.contains(r));
-            let nodes = row
-                .live
-                .nodes
-                .iter()
+            known_targets(m, targets)?;
+            let mut chosen = targets.clone();
+            chosen.audience = s.principal.roles.iter().cloned().collect();
+            let nodes = entries_for(&row.live.nodes, &chosen)
+                .into_iter()
                 .filter(|e| m.ui.pages.get(&e.page).is_some_and(|p| p.entity == entity))
-                .map(|e| {
-                    let mut e = e.clone();
+                .map(|mut e| {
                     let mut all = vec![];
                     if let Some(p) = m.ui.pages.get(&e.page) {
                         p.root.walk(&mut all);
                     }
                     let form = all.iter().any(|n| n.id == e.node && n.block == FORM_BLOCK);
-                    e.hide_fields
-                        .retain(|f| !hidden.contains(&f.as_str()) && !(form && kept.contains(f)));
-                    e.field_order.retain(|f| !hidden.contains(&f.as_str()));
+                    if let Some(l) = &mut e.hide_fields {
+                        l.retain(|f| !(form && kept.contains(f)));
+                    }
+                    for list in [&mut e.hide_fields, &mut e.field_order] {
+                        if let Some(l) = list {
+                            l.retain(|f| !hidden.contains(&f.as_str()));
+                        }
+                        if list.as_ref().is_some_and(Vec::is_empty) {
+                            *list = None;
+                        }
+                    }
                     e
                 })
                 .collect();
@@ -401,6 +411,17 @@ impl Kernel {
         .await;
         Ok(self.finish(s, r).await?)
     }
+}
+
+/// Each target a request names is a value the pack declares.
+fn known_targets(m: &Manifest, t: &Targets) -> Result<(), KernelError> {
+    m.targets.check_targets(t).map_err(|(d, v)| {
+        KernelError::Invalid(
+            Reason::new(UNKNOWN_TARGET)
+                .with("dimension", d.as_str())
+                .with("value", v),
+        )
+    })
 }
 
 /// What `screen_live` answers: the overlay's version, the node entries of one entity's pages (internal fields the

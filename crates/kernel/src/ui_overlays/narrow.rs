@@ -4,28 +4,43 @@
 //! id a pack upgrade removed) stays out.
 use std::collections::BTreeSet;
 
+use kernel_api::targets::{Dimension, Targets};
 use manifest::Blueprint;
+use manifest::targets::AppliesWhen;
 use manifest::ui::ResolvedNode;
 use serde::{Deserialize, Serialize};
 
-/// What a tenant sets on one node of one page.
+/// The targets a reader's app passes for a screen. With the audience (the kernel's: the reader's own roles) they are
+/// what an entry may name; an org unit or a period names a record of the tenant, not a kind of reader.
+pub const CALLER_TARGETS: [Dimension; 4] = [
+    Dimension::Programme,
+    Dimension::Mode,
+    Dimension::Platform,
+    Dimension::Kind,
+];
+
+/// What a tenant sets on one node of one page, for everyone or for a target. A property an entry leaves out is not
+/// set by it: per property, the matching entry naming the most conditions answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NodeOverlay {
     pub page: String,
     pub node: String,
+    /// Who the entry is for (empty: everyone).
+    #[serde(default, skip_serializing_if = "AppliesWhen::is_empty")]
+    pub applies_when: AppliesWhen,
     /// The node and everything under it are not shown (never the page root).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
     /// Fields of the node not shown (a table's default columns are its fields but these).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub hide_fields: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_fields: Option<Vec<String>>,
     /// These fields first, in this order; the others follow in the pack's order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub field_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_order: Option<Vec<String>>,
     /// These children first, in this order; the others follow in the pack's order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub child_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_order: Option<Vec<String>>,
 }
 
 /// The menu: routes first in `order`, and routes not shown (presentation: a hidden route stays reachable).
@@ -83,28 +98,96 @@ pub fn partial_order(items: &mut [String], order: &[String]) {
     items.sort_by_key(|x| order.iter().position(|o| o == x).unwrap_or(usize::MAX));
 }
 
-/// Applies the entries of `page` in `nodes` to the resolved tree under `n` (the page root: never hidden). Only
-/// drops and permutes what `n` holds; a required field stays in a form whatever the overlay says.
+/// What the entries of one node come to for one reader.
+#[derive(Default)]
+struct Set {
+    hidden: bool,
+    hide_fields: Vec<String>,
+    field_order: Vec<String>,
+    child_order: Vec<String>,
+}
+
+/// The value of the matching entry naming the most conditions, among those that set it. Publish refuses two that
+/// name as many and differ; should a stored document hold them, `both` decides (what hides more).
+fn most_specific<T: Clone>(
+    matching: &[&NodeOverlay],
+    get: impl Fn(&NodeOverlay) -> &Option<T>,
+    both: impl Fn(T, &T) -> T,
+) -> Option<T> {
+    let set = || matching.iter().filter(|e| get(e).is_some());
+    let top = set().map(|e| e.applies_when.specificity()).max()?;
+    set()
+        .filter(|e| e.applies_when.specificity() == top)
+        .filter_map(|e| get(e).as_ref())
+        .fold(None, |a, v| {
+            Some(a.map_or_else(|| v.clone(), |a| both(a, v)))
+        })
+}
+
+/// The entries of `node` that hold for `t`, as one.
+fn set_for(nodes: &[NodeOverlay], page: &str, node: &str, t: &Targets) -> Set {
+    let matching: Vec<&NodeOverlay> = nodes
+        .iter()
+        .filter(|e| e.page == page && e.node == node && e.applies_when.matches(t))
+        .collect();
+    let first = |a: Vec<String>, _: &Vec<String>| a;
+    Set {
+        hidden: most_specific(&matching, |e| &e.hidden, |a, b| a || *b).unwrap_or_default(),
+        hide_fields: most_specific(
+            &matching,
+            |e| &e.hide_fields,
+            |a, b| a.into_iter().chain(b.iter().cloned()).collect(),
+        )
+        .unwrap_or_default(),
+        field_order: most_specific(&matching, |e| &e.field_order, first).unwrap_or_default(),
+        child_order: most_specific(&matching, |e| &e.child_order, first).unwrap_or_default(),
+    }
+}
+
+/// The entries that hold for `t`, one per node and written as for everyone: what an app applies over its own page
+/// (ADR 030 decision 11). It is not told who a change is for, nor of a change for others.
+pub fn entries_for(nodes: &[NodeOverlay], t: &Targets) -> Vec<NodeOverlay> {
+    let mut out: Vec<NodeOverlay> = vec![];
+    for e in nodes.iter().filter(|e| e.applies_when.matches(t)) {
+        if out.iter().any(|o| o.page == e.page && o.node == e.node) {
+            continue;
+        }
+        let set = set_for(nodes, &e.page, &e.node, t);
+        let some = |v: Vec<String>| (!v.is_empty()).then_some(v);
+        out.push(NodeOverlay {
+            page: e.page.clone(),
+            node: e.node.clone(),
+            applies_when: AppliesWhen::default(),
+            hidden: set.hidden.then_some(true),
+            hide_fields: some(set.hide_fields),
+            field_order: some(set.field_order),
+            child_order: some(set.child_order),
+        });
+    }
+    out
+}
+
+/// Applies the entries of `page` that hold for `t` in `nodes` to the resolved tree under `n` (the page root: never
+/// hidden). Only drops and permutes what `n` holds; a required field stays in a form whatever the overlay says.
 pub fn narrow(
     n: &mut ResolvedNode,
     page: &str,
     nodes: &[NodeOverlay],
     required: &BTreeSet<String>,
+    t: &Targets,
 ) {
-    let entry = |id: &str| nodes.iter().find(|e| e.page == page && e.node == id);
-    if let Some(e) = entry(&n.id) {
-        let form = n.block == FORM_BLOCK;
-        n.fields
-            .retain(|f| !e.hide_fields.contains(f) || (form && required.contains(f)));
-        partial_order(&mut n.fields, &e.field_order);
-        let order = &e.child_order;
-        n.children
-            .sort_by_key(|c| order.iter().position(|o| *o == c.id).unwrap_or(usize::MAX));
-    }
+    let e = set_for(nodes, page, &n.id, t);
+    let form = n.block == FORM_BLOCK;
+    n.fields
+        .retain(|f| !e.hide_fields.contains(f) || (form && required.contains(f)));
+    partial_order(&mut n.fields, &e.field_order);
+    let order = &e.child_order;
     n.children
-        .retain(|c| !entry(&c.id).is_some_and(|e| e.hidden));
+        .sort_by_key(|c| order.iter().position(|o| *o == c.id).unwrap_or(usize::MAX));
+    n.children
+        .retain(|c| !set_for(nodes, page, &c.id, t).hidden);
     for c in &mut n.children {
-        narrow(c, page, nodes, required);
+        narrow(c, page, nodes, required, t);
     }
 }
 
@@ -158,10 +241,11 @@ mod tests {
         NodeOverlay {
             page: "p".into(),
             node: node.into(),
-            hidden: false,
-            hide_fields: hide.iter().map(|f| f.to_string()).collect(),
-            field_order: order.iter().map(|f| f.to_string()).collect(),
-            child_order: vec![],
+            applies_when: AppliesWhen::default(),
+            hidden: None,
+            hide_fields: Some(hide.iter().map(|f| f.to_string()).collect()),
+            field_order: Some(order.iter().map(|f| f.to_string()).collect()),
+            child_order: None,
         }
     }
 
@@ -181,7 +265,7 @@ mod tests {
             entry("f", &["a", "b"], &["z", "c"]),
             entry("t", &["a"], &["secret", "b"]),
         ];
-        narrow(&mut root, "p", &nodes, &required);
+        narrow(&mut root, "p", &nodes, &required, &Targets::default());
         assert_eq!(
             root.children[0].fields,
             ["c", "a"],
@@ -194,7 +278,65 @@ mod tests {
         );
         // Another page's entries do nothing.
         let mut other = node("t", "table", &["a"], vec![]);
-        narrow(&mut other, "q", &nodes, &required);
+        narrow(&mut other, "q", &nodes, &required, &Targets::default());
         assert_eq!(other.fields, ["a"]);
+    }
+
+    #[test]
+    fn the_most_specific_entry_that_sets_a_property_answers() {
+        let on = |conds: &[(Dimension, &str)], hidden: Option<bool>, hide: Option<&[&str]>| {
+            NodeOverlay {
+                applies_when: AppliesWhen::new(conds.iter().map(|(d, v)| (*d, v.to_string()))),
+                hidden,
+                hide_fields: hide.map(|h| h.iter().map(|f| f.to_string()).collect()),
+                field_order: None,
+                ..entry("t", &[], &[])
+            }
+        };
+        let (phone, tutor) = (
+            (Dimension::Platform, "mobile"),
+            (Dimension::Audience, "tutor"),
+        );
+        let shown = |nodes: &[NodeOverlay], conds: &[(Dimension, &str)]| {
+            let mut t = Targets::default();
+            conds.iter().for_each(|(d, v)| t.set(*d, v));
+            let mut root = node(
+                "root",
+                "stack",
+                &[],
+                vec![node("t", "table", &["a", "b"], vec![])],
+            );
+            narrow(&mut root, "p", nodes, &BTreeSet::new(), &t);
+            root.children.first().map(|c| c.fields.clone())
+        };
+        let nodes = [
+            on(&[], None, Some(&["a"])),
+            on(&[phone], None, Some(&[])),
+            on(&[tutor], Some(true), None),
+            on(&[phone, tutor], Some(false), None),
+        ];
+        let some = |f: &[&str]| Some(f.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        assert_eq!(shown(&nodes, &[]), some(&["b"]));
+        assert_eq!(
+            shown(&nodes, &[phone]),
+            some(&["a", "b"]),
+            "a target's empty list hides nothing"
+        );
+        assert_eq!(shown(&nodes, &[tutor]), None);
+        assert_eq!(
+            shown(&nodes, &[tutor, phone]),
+            some(&["a", "b"]),
+            "each property has its own most specific entry"
+        );
+        // A stored document with a tie (publish refuses it) hides what either hides.
+        let tie = [
+            on(&[phone], Some(false), Some(&["a"])),
+            on(&[tutor], Some(true), Some(&["b"])),
+        ];
+        assert_eq!(
+            shown(&tie, &[tutor, phone]),
+            None,
+            "TARGET TIE: a tie shows what one entry hides"
+        );
     }
 }

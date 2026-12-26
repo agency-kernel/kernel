@@ -50,8 +50,8 @@ mutations:
   - id: bos-overlay-live-keeps
     rule: ADR-030-11
     file: crates/kernel/src/ui_overlays/mod.rs
-    search: ".retain(|f| !hidden.contains(&f.as_str()) && !(form && kept.contains(f)));"
-    replace: ".retain(|f| !hidden.contains(&f.as_str()));"
+    search: "l.retain(|f| !(form && kept.contains(f)));"
+    replace: "l.retain(|f| !(form && !form && kept.contains(f)));"
     run: cargo test -p server --all-features --test screen_overlays a_stored_hide_of_a_kept_field_is_ignored_by_every_reader
     fails_with: "live: a kept field is never hidden from a form"
     needs: [db]
@@ -69,8 +69,8 @@ mutations:
   - id: bos-narrow-never-adds-fields
     rule: ADR-030-4
     file: crates/kernel/src/ui_overlays/narrow.rs
-    search: "        partial_order(&mut n.fields, &e.field_order);"
-    replace: "        n.fields = e.field_order.clone();"
+    search: "    partial_order(&mut n.fields, &e.field_order);"
+    replace: "    if !e.field_order.is_empty() { n.fields = e.field_order.clone(); }"
     run: cargo test -p server --all-features --test screen_overlays an_overlay_never_shows_a_field_cedar_hides
     fails_with: "a tutor's screen shows no field Cedar hides from them, whatever the overlay lists"
     needs: [db]

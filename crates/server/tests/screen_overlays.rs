@@ -523,3 +523,160 @@ async fn the_admin_preview_carries_no_record_value() {
         );
     }
 }
+
+/// A tenant's change for some readers only (ADR 030 decision 2): by role, platform and programme.
+#[tokio::test]
+async fn a_change_for_a_target_reaches_only_its_readers_and_still_only_narrows() {
+    let Some(w) = world().await else { return };
+    let (_, admin, tutor, _) = w.tenant().await;
+    let entry = |who: J, set: J| {
+        let mut e = json!({ "page": "page.learners", "node": "detail", "applies_when": who });
+        e.as_object_mut()
+            .unwrap()
+            .extend(set.as_object().unwrap().clone());
+        e
+    };
+    let nodes = json!([
+        { "page": "page.learners", "node": "detail", "hide_fields": ["level"] },
+        entry(json!({ "audience": "tutor" }), json!({ "hide_fields": ["mode"], "field_order": ["notes", "last_name"] })),
+        entry(json!({ "audience": "tutor", "programme": "mentoring" }), json!({ "hidden": true })),
+    ]);
+    let (st, d) = publish(&w, &admin, 0, nodes.clone(), json!({})).await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(d["live"]["nodes"], nodes, "the entries are kept as written");
+    let detail =
+        async |tok: &str, query: &str| find(&learners(&w, tok, query).await, "detail").map(names);
+    let all = |f: &[&str]| Some(f.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+    let office = detail(&admin, "").await;
+    assert!(
+        office
+            .as_ref()
+            .is_some_and(|f| f.contains(&"mode".into()) && !f.contains(&"level".into())),
+        "TARGET ROLE: a tutor's entry reached another role: {office:?}"
+    );
+    assert_eq!(
+        detail(&tutor, "").await,
+        all(&["last_name", "first_name", "level"]),
+        "TARGET NARROW: a tutor's entry replaces the general one and shows nothing Cedar hides"
+    );
+    assert_eq!(detail(&tutor, "&programme=mentoring").await, None);
+    assert!(detail(&admin, "&programme=mentoring").await.is_some());
+    // The role is the reader's own: a request cannot name one.
+    let (st, _) = w
+        .call(
+            "GET",
+            "/v1/screens/learner?route=route.learners&audience=parent",
+            &tutor,
+            None,
+        )
+        .await;
+    assert_eq!(st, 422);
+
+    // The apps get the same answer from the live changes, never whom an entry is for nor one for others.
+    let live = async |tok: &str, query: &str| {
+        let path = format!("/v1/screens/learner/live{query}");
+        w.call("GET", &path, tok, None).await
+    };
+    let mentoring = "?programme=mentoring";
+    let (st, d) = live(&admin, mentoring).await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        d["nodes"],
+        json!([nodes[0]]),
+        "TARGET LIVE: an app is given an entry for another role"
+    );
+    let own = |more: J| {
+        let mut e = json!({ "page": "page.learners", "node": "detail", "hide_fields": ["mode"], "field_order": ["last_name"] });
+        let more = more.as_object().unwrap().clone();
+        e.as_object_mut().unwrap().extend(more);
+        json!([e])
+    };
+    assert_eq!(live(&tutor, "").await.1["nodes"], own(json!({})));
+    let (_, d) = live(&tutor, mentoring).await;
+    assert_eq!(d["nodes"], own(json!({ "hidden": true })));
+    assert_eq!(live(&tutor, "?audience=parent").await.0, 422);
+    assert_eq!(live(&tutor, "?programme=nothing").await.0, 422);
+
+    // The console: the preview of a chosen role, and each entry of a node.
+    let (_, d) = w
+        .call(
+            "GET",
+            &format!("{ADMIN}/route.learners?roles=tutor"),
+            &admin,
+            None,
+        )
+        .await;
+    assert!(
+        !names(find(&d["preview"], "detail").unwrap()).contains(&"mode".into()),
+        "TARGET PREVIEW: the preview of a role shows its entry"
+    );
+    let e = find(&d["elements"], "detail").unwrap();
+    assert_eq!(e["draft"], nodes[0]);
+    assert_eq!(e["targeted"], json!([nodes[1], nodes[2]]));
+}
+
+#[tokio::test]
+async fn publish_refuses_an_unknown_or_ambiguous_target() {
+    let Some(w) = world().await else { return };
+    let (_, admin, ..) = w.tenant().await;
+    let on = |who: J, hide: J| json!({ "page": "page.learners", "node": "detail", "applies_when": who, "hide_fields": hide });
+    let mut version = 0;
+    for (nodes, code, path) in [
+        (
+            json!([on(json!({ "audience": "pilot" }), json!([]))]),
+            "ui.overlay.unknown_id",
+            json!("nodes.0.applies_when"),
+        ),
+        (
+            json!([on(json!({ "org_unit": "north" }), json!([]))]),
+            "ui.overlay.unknown_id",
+            json!("nodes.0.applies_when"),
+        ),
+        (
+            json!([
+                on(json!({ "audience": "tutor" }), json!([])),
+                on(json!({ "audience": "tutor" }), json!([]))
+            ]),
+            "ui.overlay.format",
+            json!("nodes.1"),
+        ),
+        (
+            json!([
+                on(json!({ "audience": "tutor" }), json!(["level"])),
+                on(json!({ "platform": "mobile" }), json!(["mode"]))
+            ]),
+            "ui.overlay.ambiguous",
+            J::Null,
+        ),
+    ] {
+        let (st, d) = publish(&w, &admin, version, nodes, json!({})).await;
+        version += 1;
+        assert_eq!(
+            (st, codes(&d)),
+            (422, vec![code.to_string()]),
+            "TARGET CHECK: {code} {path}: {d}"
+        );
+        assert_eq!(d["params"]["path"], path, "{d}");
+    }
+    // The same pair with an entry for both conditions is settled.
+    let nodes = json!([
+        on(json!({ "audience": "tutor" }), json!(["level"])),
+        on(json!({ "platform": "mobile" }), json!(["mode"])),
+        on(
+            json!({ "audience": "tutor", "platform": "mobile" }),
+            json!(["level", "mode"])
+        ),
+    ]);
+    let (st, d) = publish(&w, &admin, version, nodes, json!({})).await;
+    assert_eq!(st, 200, "{d}");
+    // A target that is no dimension is no document at all.
+    let bad = json!({ "format": "screen-overlays/1", "nodes": [on(json!({ "colour": "red" }), json!([]))] });
+    let body = json!({ "version": version + 2, "draft": bad });
+    let (st, d) = w
+        .call("PUT", &format!("{ADMIN}/draft"), &admin, Some(body))
+        .await;
+    assert_eq!(
+        (st, codes(&d)),
+        (422, vec!["ui.overlay.format".to_string()])
+    );
+}
