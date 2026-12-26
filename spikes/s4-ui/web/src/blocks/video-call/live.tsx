@@ -19,6 +19,7 @@ import { reportCall } from '@s4/runtime';
 import { applyBackdrop, canBackdrop, NO_BACKDROP, offered, type Backdrop } from './background.ts';
 import { CallBoard, type BoardApi } from './board-view.tsx';
 import { CallChat, type ChatApi } from './chat-view.tsx';
+import { noticeOf } from './chat.ts';
 import { CallControls, captureOf, louder, NO_DEVICES, VOICE, type CallMedia, type CallPerson, type Devices, type HandApi, type Voice } from './controls.tsx';
 import { handsOf, isWatcher, newerHands, type HandList, type LiveRoom } from './logic.ts';
 import { createLine, goneOf, type Connection, type Gone, type Line, type LineControl } from './reconnect.ts';
@@ -91,6 +92,12 @@ export function LiveCall({
     boardListeners.current.add(fn);
     return () => void boardListeners.current.delete(fn);
   }, []);
+  // the call's notices of a new chat message (the chat reads itself again on each)
+  const chatListeners = useRef(new Set<() => void>());
+  const onChatNotice = useCallback((fn: () => void) => {
+    chatListeners.current.add(fn);
+    return () => void chatListeners.current.delete(fn);
+  }, []);
   const numbers = useRef(new Map<string, number>());
   // the connections that are over (lost, left, failed): a late failure of one of them changes nothing shown
   const [ended] = useState(() => new WeakSet<object>());
@@ -147,10 +154,12 @@ export function LiveCall({
       // a microphone turned off or on, a track come or gone: the panel shows who is muted
       for (const ev of [lk.RoomEvent.TrackMuted, lk.RoomEvent.TrackUnmuted, lk.RoomEvent.TrackPublished, lk.RoomEvent.TrackUnpublished, lk.RoomEvent.ParticipantAttributesChanged])
         r.on(ev, listPeople);
-      // only the server's messages (no participant: the call's own tokens cannot send), on the board's topic
+      // only the server's messages (no participant: the call's own tokens cannot send): the board's, the hands', the
+      // chat's notices
       r.on(lk.RoomEvent.DataReceived, (bytes: Uint8Array, from: unknown, _kind: unknown, topic?: string) => {
         if (from) return;
         if (topic === 'board') boardListeners.current.forEach((fn) => fn(bytes));
+        if (topic === 'chat' && noticeOf(bytes)) chatListeners.current.forEach((fn) => fn());
         if (topic === 'hands') {
           const h = handsOf(bytes);
           if (h && live) takeHands(h);
@@ -426,7 +435,7 @@ export function LiveCall({
         />
       )}
       {board && <CallBoard api={board} s={s} people={people} onData={onBoardData} />}
-      {chat && (link === 'joined' || state.state === 'reconnecting') && <CallChat api={chat} s={s} people={people} me={me} />}
+      {chat && (link === 'joined' || state.state === 'reconnecting') && <CallChat api={chat} s={s} people={people} me={me} onNotice={onChatNotice} />}
       <p role="status">
         {link === 'joining' && s('video.joining', 'Joining the call...')}
         {link === 'failed' && s('video.join_failed', 'The call could not be joined.')}
