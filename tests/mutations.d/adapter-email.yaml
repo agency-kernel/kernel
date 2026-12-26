@@ -65,3 +65,75 @@ mutations:
     replace: "            let text = match &msg.text.clone().filter(|t| t.is_empty()) {"
     run: cargo test -p adapter-channels the_agencys_own_text_goes_first_and_is_never_markup
     fails_with: "THE AGENCY'S OWN EMAIL TEXT WAS REPLACED"
+
+  - id: email-smtp-private-answer
+    rule: ADR 037
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "if found.iter().any(|a| host::refused(&a.ip().to_string())) {"
+    replace: "if found.iter().all(|a| host::refused(&a.ip().to_string())) {"
+    run: cargo test -p adapter-email-smtp a_private_address_or_another_port_is_never_reached
+    fails_with: "A NAME WITH A PRIVATE ADDRESS WAS USED"
+
+  - id: email-smtp-private-name
+    rule: ADR 037
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "if host::refused(host) {"
+    replace: "if host.is_empty() {"
+    run: cargo test -p adapter-email-smtp a_private_address_or_another_port_is_never_reached
+    fails_with: "REACHED intranet:587"
+
+  - id: email-smtp-ports
+    rule: ADR 037
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "if !PORTS.contains(&port) {"
+    replace: "if port == 0 {"
+    run: cargo test -p adapter-email-smtp a_private_address_or_another_port_is_never_reached
+    fails_with: "REACHED smtp.example.test:5432"
+
+  - id: email-smtp-tls
+    rule: ADR 037
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "            up.map_err(|_| Failure::NotReached)?;"
+    replace: "            let _ = up;"
+    run: cargo test -p adapter-email-smtp no_password_without_tls_to_the_server_named
+    fails_with: "A PASSWORD LEFT"
+
+  - id: email-smtp-lost-answer
+    rule: ADR 037
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "                Failure::NotReached => Failure::NoAnswer,\n"
+    replace: "                Failure::KeyRefused => Failure::NoAnswer,\n"
+    run: cargo test -p adapter-email-smtp each_answer
+    fails_with: "A MESSAGE THAT MAY HAVE LEFT WOULD LEAVE AGAIN"
+
+  - id: email-smtp-late-answer
+    rule: ADR 007
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "in_time(self.message, Failure::NoAnswer, async {"
+    replace: "in_time(self.message, Failure::NotReached, async {"
+    run: cargo test -p adapter-email-smtp each_answer
+    fails_with: "A MESSAGE THAT MAY HAVE LEFT WOULD LEAVE AGAIN: .*stalls"
+
+  - id: email-smtp-unknown-certificate
+    rule: ADR 037
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "let tls = TlsParameters::builder(host.to_string());"
+    replace: "let tls = TlsParameters::builder(host.to_string()).dangerous_accept_invalid_certs(true);"
+    run: cargo test -p adapter-email-smtp no_password_without_tls_to_the_server_named
+    fails_with: "A PASSWORD LEFT TO AN UNKNOWN CERTIFICATE"
+
+  - id: email-smtp-own-key
+    rule: ADR 037
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "let hash = Sha256::digest(mail.key.as_bytes());\n    let hex: String = hash.iter().map(|b| format!(\"{b:02x}\")).collect();"
+    replace: "let _ = Sha256::digest(b\"\");\n    let hex = mail.key.clone();"
+    run: cargo test -p adapter-email-smtp one_message_over_tls_on_either_kind_of_port
+    fails_with: "OUR KEY LEFT WITH THE MESSAGE"
+
+  - id: email-smtp-reply-to
+    rule: ADR 010
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "Some(a) => message.reply_to(a),"
+    replace: "Some(_) => message,"
+    run: cargo test -p adapter-email-smtp one_message_over_tls_on_either_kind_of_port
+    fails_with: "NO REPLY ADDRESS"

@@ -209,6 +209,14 @@ Added since (row k-call-controls, 24 Dec 2026), to `spikes/s4-ui`: `@livekit/tra
 the call page, and the build copies MediaPipe's wasm (`vision_wasm_*`) next to the app: shipped to users' devices,
 so their notices go in the client's notices file (rule 5).
 
+### Rust exceptions
+
+Accepted in `deny.toml`, one entry for each crate:
+
+| Crate | Licence | OSI | Why acceptable | Obligation |
+|---|---|---|---|---|
+| quoted_printable (via lettre, the SMTP library) | 0BSD | yes | permissive, as jsc-safe-url and tslib below | none |
+
 ### npm exceptions
 
 Licences outside the allow-list, accepted in `tools/licences/gate.toml` (matched on package and exact licence

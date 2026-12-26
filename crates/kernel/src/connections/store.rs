@@ -6,12 +6,12 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use kernel_api::connections::Connections;
+use kernel_api::connections::{Connections, host};
 use kernel_api::{ListQuery, Op, PortResult, Reason, Record, RequestCtx, TenantId, Value};
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::{Connection, ConnectionState, Outcome, ProviderDecl, SettingType, SettingValue, host};
+use super::{Connection, ConnectionState, Outcome, ProviderDecl, SettingType, SettingValue};
 use crate::access::Residual;
 use crate::db::tx::TenantTx;
 use crate::session::{CONTENDED_RETRIES, unit};

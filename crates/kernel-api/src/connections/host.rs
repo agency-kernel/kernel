@@ -1,6 +1,8 @@
 //! A host that is tenant input (ADR 037 decision 5): private, loopback, link-local and internal addresses are
-//! refused when the setting is written. The adapter checks again when it resolves the name at send. The ranges of a host the server
-//! itself calls are in `adapter_lookup::net`: a range added to one list belongs in the other.
+//! refused by the kernel when the setting is written, and by the adapter for every address it resolved, at send. One
+//! rule for both. Pure: no lookup, no I/O.
+//! The ranges of a host the server itself calls are in `adapter_lookup::net`: a range added to one list belongs in the
+//! other.
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// The longest DNS name (RFC 1035).
@@ -81,7 +83,7 @@ fn v6_private(a: Ipv6Addr) -> bool {
 
 /// Whether `h` is not a public host name or address: a private, loopback, link-local or internal address, an
 /// internal name (one label, or an internal suffix), or no valid name at all.
-pub(super) fn refused(h: &str) -> bool {
+pub fn refused(h: &str) -> bool {
     // Not trimmed: a host is stored as sent, so a space or a line break is refused, never kept.
     let h = h.trim_end_matches('.').to_ascii_lowercase();
     let bare = h.trim_start_matches('[').trim_end_matches(']');

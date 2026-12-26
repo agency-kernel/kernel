@@ -257,15 +257,19 @@ async fn each_agency_writes_from_its_own_sender() {
     assert_eq!(r.unwrap_err().reason().code, "email.not_connected");
 }
 
-/// Twilio is not on offer yet; what it declares (its kind and its secret key) is what the core pack knows.
+/// Twilio and SMTP are not on offer yet; what they declare (kinds and secret keys) is what the core pack knows.
 #[tokio::test]
-async fn the_core_pack_takes_twilios_declaration() {
+async fn the_core_pack_takes_the_declarations_not_yet_on_offer() {
     let Some(db) = TestDb::new().await else {
         return;
     };
     let k = db
         .kernel(Arc::new(SystemClock))
         .with_manifest(manifest::tutoring())
-        .with_providers(vec![DECLARED, adapter_sms_twilio::DECLARATION]);
+        .with_providers(vec![
+            DECLARED,
+            adapter_sms_twilio::DECLARATION,
+            adapter_email_smtp::DECLARATION,
+        ]);
     assert!(k.is_ok(), "{:?}", k.err());
 }

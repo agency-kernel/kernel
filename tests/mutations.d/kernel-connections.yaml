@@ -116,10 +116,10 @@ mutations:
 
   - id: connections-private-host
     rule: ADR037
-    file: crates/kernel/src/connections/host.rs
+    file: crates/kernel-api/src/connections/host.rs
     search: "    a.is_private()\n"
     replace: "    false\n"
-    run: cargo test -p kernel --lib connections::host::tests::private_and_internal_hosts_are_refused
+    run: cargo test -p kernel-api --lib connections::host::tests::private_and_internal_hosts_are_refused
     fails_with: "PRIVATE HOST ACCEPTED"
 
   - id: connections-one-kind
@@ -168,18 +168,18 @@ mutations:
 
   - id: connections-numeric-name
     rule: ADR037
-    file: crates/kernel/src/connections/host.rs
+    file: crates/kernel-api/src/connections/host.rs
     search: "        || numeric\n"
     replace: "        || (numeric && false)\n"
-    run: cargo test -p kernel --lib connections::host::tests::a_name_ending_in_a_number_is_refused
+    run: cargo test -p kernel-api --lib connections::host::tests::a_name_ending_in_a_number_is_refused
     fails_with: "SHORT OR HEX PRIVATE ADDRESS ACCEPTED"
 
   - id: connections-carried-v4
     rule: ADR037
-    file: crates/kernel/src/connections/host.rs
+    file: crates/kernel-api/src/connections/host.rs
     search: "    if let Some(v4) = v6_carried_v4(a) {"
     replace: "    if let Some(v4) = v6_carried_v4(a).filter(|_| false) {"
-    run: cargo test -p kernel --lib connections::host::tests::a_private_address_carried_in_ipv6_is_refused
+    run: cargo test -p kernel-api --lib connections::host::tests::a_private_address_carried_in_ipv6_is_refused
     fails_with: "PRIVATE ADDRESS CARRIED IN IPV6 ACCEPTED"
 
   - id: connections-shared-secret

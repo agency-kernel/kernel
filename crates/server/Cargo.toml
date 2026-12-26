@@ -55,6 +55,8 @@ adapter-ai-http.workspace = true
 adapter-sms-twilio.workspace = true
 # Not on offer yet either: `tests/push_devices.rs` checks that the core pack takes the Firebase declaration.
 adapter-push-http.workspace = true
+# Not on offer yet: `tests/sms.rs` checks that the core pack takes their declarations.
+adapter-email-smtp.workspace = true
 # The contract check and its frozen files (`tests/contract_http.rs`, docs/contract-v1.md).
 fitness = { path = "../fitness" }
 chrono-tz.workspace = true
