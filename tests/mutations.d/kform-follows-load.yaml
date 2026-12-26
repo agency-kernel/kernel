@@ -1,0 +1,99 @@
+# Mutation checks of followed fields at load (lane K-FORM, ADR 046; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Load: the walls that let a follower always take its value, and keep a hidden one hidden.
+  - id: kform-follow-load-internal
+    rule: ADR-046-7
+    file: crates/manifest/src/follows.rs
+    search: "        if internal(sb, of) && !internal(b, copy) {"
+    replace: "        if false && internal(sb, of) {"
+    run: cargo test -p manifest --lib follows_are_checked_at_load
+    fails_with: "fields: { billing_city: city }"
+  - id: kform-follow-load-both-sides
+    rule: ADR-046-5
+    file: crates/manifest/src/follows.rs
+    search: "                && !apart(&e.when, &o.source)"
+    replace: "                && false"
+    run: cargo test -p manifest --lib follows_are_checked_at_load
+    fails_with: "loaded"
+  - id: kform-follow-load-locked
+    rule: ADR-046-8
+    file: crates/manifest/src/follows.rs
+    search: "    if b.locks.iter().any(|l| has(&l.fields)) {"
+    replace: "    if false {"
+    run: cargo test -p manifest --lib follows_are_checked_at_load
+    fails_with: "city can be locked"
+  - id: kform-follow-load-listed
+    rule: ADR-046-8
+    file: crates/manifest/src/follows.rs
+    search: "        on.into_iter().any(|d| d.on == f)"
+    replace: "        on.into_iter().any(|_| false)"
+    run: cargo test -p manifest --lib follows_are_checked_at_load
+    fails_with: "fields: { locale: locale }"
+  # A visible copy moved together with an internal one tells when the internal one moved.
+  - id: kform-follow-load-mixed
+    rule: ADR-046-7
+    file: crates/manifest/src/validate.rs
+    search: "        .find(mixed)"
+    replace: "        .find(|e| mixed(e) && false)"
+    run: cargo test -p manifest --lib follows_are_checked_at_load
+    fails_with: "FOLLOW LOAD MIXED"
+  # The condition and the two sides are served to every form: an internal field in one would tell its value (ADR 004).
+  - id: kform-follow-load-while-internal
+    rule: ADR-046-6
+    file: crates/manifest/src/follows.rs
+    search: "        if internal(b, &f)\n"
+    replace: "        if false && internal(b, &f)\n"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL while internal: accepted"
+  - id: kform-follow-load-source-internal
+    rule: ADR-046-7
+    file: crates/manifest/src/follows.rs
+    search: "    kind(sb, &e.source).map_err(|x| format!(\"source: {x}\"))?;\n"
+    replace: "    let _ = kind(sb, &e.source);\n"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL source internal: "
+  - id: kform-follow-load-kind-internal
+    rule: ADR-046-7
+    file: crates/manifest/src/follows.rs
+    search: "        if internal(b, f) {\n            return Err(format!(\"{f} is internal\"));"
+    replace: "        if false {\n            return Err(format!(\"{f} is internal\"));"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL when internal: accepted"
+  # Part 2 asks who may see the source, and the trail who may see the copy: neither side may lack access rules.
+  - id: kform-follow-load-access-source
+    rule: ADR-046-7
+    file: crates/manifest/src/follows.rs
+    search: "sb.access.is_none() || b.access.is_none()"
+    replace: "b.access.is_none()"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL access of the source: accepted"
+  - id: kform-follow-load-access-copy
+    rule: ADR-046-7
+    file: crates/manifest/src/follows.rs
+    search: "sb.access.is_none() || b.access.is_none()"
+    replace: "sb.access.is_none()"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL access of the copy: accepted"
+  # Decision 8: who may set a field, and what a rule was asked of.
+  - id: kform-follow-load-set-by
+    rule: ADR-046-8
+    file: crates/manifest/src/follows.rs
+    search: "            || a.set_by.contains_key(f)\n"
+    replace: "\n"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL set by some: accepted"
+  - id: kform-follow-load-rule-entity
+    rule: ADR-046-8
+    file: crates/manifest/src/follows.rs
+    search: "        if !same || !alone"
+    replace: "        if !alone"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL another entity's rules: accepted"
+  - id: kform-follow-load-chain
+    rule: ADR-046-5
+    file: crates/manifest/src/follows.rs
+    search: "let of_this = own || of.is_some_and(|sb| sb.entity == b.entity);"
+    replace: "let of_this = own;"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow
+    fails_with: "FOLLOW REFUSAL a chain: accepted"

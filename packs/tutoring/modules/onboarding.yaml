@@ -10,12 +10,16 @@ provides:
   routes:
     - { method: GET, path: "/v1/onboarding/{id}" }
     - { method: POST, path: "/v1/onboarding/{id}/steps/{step}" }
+    - { method: POST, path: "/v1/onboarding/{id}/training" }
   reasons:
     - onboarding.no_journey
     - onboarding.unknown_step
     - onboarding.step_kind_not_here
     - onboarding.step_done
     - onboarding.step_locked
+    - training.no_certificate
+    - training.done_already
+    - training.not_for_them
     - onboarding.subject_only
     - onboarding.staff_only
 needs:

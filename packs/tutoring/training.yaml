@@ -13,3 +13,5 @@ email: email
 settled: record_validated_on
 # Set when the platform says they completed: not enrolled again, and the steps of `training.steps` open.
 done: trained_on
+# The file staff check before they record a training done elsewhere.
+certificate: training_certificate

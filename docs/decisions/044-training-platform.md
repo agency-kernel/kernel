@@ -42,8 +42,11 @@ and the step; (4) the certificate by hand, and the reminders. A real platform co
    **The steps that wait** are a setting, `training.steps` (`journey/step`, none by default): the dossier shows them locked,
    with `needs_training`, and the step route refuses them, until the date is set. Only the people the pack trains wait, and
    a step done before stays done.
-10. **By hand, the same field (part 4).** The certificate is a file of the person's record (ADR 031). Staff check it and
-   record the step. The step does not know which way it was done, so it works with no platform at all.
+10. **By hand, the same field (part 4).** The certificate is a file of the person's record (ADR 031), private to the
+   staff; `training.yaml` names it. Staff check it and record the training (`POST /v1/onboarding/{id}/training`), which
+   runs the command of point 9 as them. A file alone opens nothing, nobody records their own, not even acting for a
+   colleague, and it happens once, whichever way comes first. It needs no platform at all. Handing in the file by the
+   person themself waits for the apps to upload files.
 11. **No value in a log or an error.** The gate answers a declared code, never the platform's words. `Trainee` prints its
    key and modes.
 

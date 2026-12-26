@@ -135,7 +135,7 @@ function Console({ token }: { token: string }) {
         ) : where.console === 'agency' && where.page === 'filters' ? (
           <FiltersPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'public' ? (
-          <PublicPagesPage token={token} tenant={agency} locale={locale} />
+          <PublicPagesPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'forms' ? (
           <FormsPage key={agency} token={token} tenant={agency} locale={locale} />
         ) : where.console === 'agency' && where.page === 'lists' ? (

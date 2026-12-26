@@ -81,8 +81,8 @@ impl W {
         k.set_tenant_setting(&a.admin, key, v).await.unwrap();
     }
 
-    /// An agency that enrols who teaches remotely, and hears the platform's messages.
-    async fn agency(&self, key: &'static str) -> Agency {
+    /// An agency with no training platform.
+    async fn bare(&self, key: &'static str) -> Agency {
         let tenant = TenantId(Uuid::new_v4());
         self.db.add_tenant(tenant, true).await;
         let net = Uuid::new_v4();
@@ -93,13 +93,18 @@ impl W {
         self.db
             .bootstrap_member(tenant, who, net, "coordinator", &[net])
             .await;
-        let a = Agency {
+        Agency {
             tenant,
             net,
             admin: RequestCtx::user(tenant, who),
             token: self.s.auth.issue(tenant, who, 3600).unwrap(),
             key,
-        };
+        }
+    }
+
+    /// An agency that enrols who teaches remotely, and hears the platform's messages.
+    async fn agency(&self, key: &'static str) -> Agency {
+        let a = self.bare(key).await;
         let k = &self.s.kernel;
         let put = ConnectionPut {
             provider: simulator::ID.into(),
@@ -112,7 +117,7 @@ impl W {
                 .await
                 .unwrap();
         }
-        let t = tenant.0;
+        let t = a.tenant.0;
         self.db
             .exec(&format!(
                 "UPDATE tenant_connections SET state = 'on' WHERE tenant_id = '{t}'"
@@ -152,6 +157,26 @@ impl W {
             .uri(path)
             .header("authorization", format!("Bearer {}", a.token));
         self.http(req.body(Body::empty()).unwrap()).await
+    }
+
+    /// Staff put a certificate on the person's record.
+    async fn certificate(&self, a: &Agency, person: Uuid) {
+        let path = format!("/v1/files/individual/{person}/training_certificate?name=done.pdf");
+        let req = Request::builder()
+            .method("PUT")
+            .uri(path)
+            .header("authorization", format!("Bearer {}", a.token));
+        let (st, j) = self
+            .http(req.body(Body::from("%PDF-1.7\n  ")).unwrap())
+            .await;
+        assert_eq!(st, 200, "{j}");
+    }
+
+    /// Staff record that the person completed the training elsewhere: the status and the refusal's code.
+    async fn by_hand(&self, a: &Agency, person: Uuid) -> (u16, J) {
+        let path = format!("/v1/onboarding/{person}/training");
+        let (st, j) = self.call(a, "POST", &path).await;
+        (st, j["code"].clone())
     }
 
     /// The validation step: its state, and whether it waits for the training.
@@ -353,5 +378,178 @@ async fn who_completed_is_not_asked_for_again() {
         "ENROLLED AGAIN AFTER THE TRAINING"
     );
     assert_eq!(w.key(&a), key);
+    w.db.drop_db().await;
+}
+
+/// With no platform at all: staff check the certificate and record the training.
+#[tokio::test]
+async fn a_certificate_checked_by_staff_opens_the_step() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.bare("key-a").await, w.bare("key-b").await);
+    w.set(&a, "training.steps", json!(["remote_tutor/validation"]))
+        .await;
+    let ana = w.person(&a, "tutor").await;
+    assert_eq!(w.validation(&a, ana).await, waits());
+    assert_eq!(
+        w.by_hand(&a, ana).await,
+        (409, json!("training.no_certificate")),
+        "A TRAINING RECORDED WITHOUT ITS CERTIFICATE"
+    );
+    w.certificate(&a, ana).await;
+    assert_eq!(w.validation(&a, ana).await, waits(), "A FILE IS NO PROOF");
+    // Another agency's staff learn nothing of her.
+    assert_eq!(w.by_hand(&b, ana).await.0, 404);
+    assert_eq!(w.by_hand(&a, ana).await, (200, J::Null));
+    assert_eq!(w.validation(&a, ana).await, open());
+    // Once: the day of the first time stays.
+    let earlier = format!("UPDATE individuals SET trained_on = '2026-11-02' WHERE id = '{ana}'");
+    w.db.exec(&earlier).await;
+    assert_eq!(
+        w.by_hand(&a, ana).await,
+        (409, json!("training.done_already")),
+        "A TRAINING RECORDED TWICE"
+    );
+    // Nobody the pack does not train.
+    let gina = w.person(&a, "guardian").await;
+    w.certificate(&a, gina).await;
+    assert_eq!(
+        w.by_hand(&a, gina).await,
+        (409, json!("training.not_for_them")),
+        "A PERSON NOBODY TRAINS WAS TRAINED"
+    );
+    // Staff who teach too do not check their own.
+    let me = w.person(&a, "tutor").await;
+    w.certificate(&a, me).await;
+    let actor = a.admin.actor.0;
+    let own = format!("UPDATE individuals SET actor_id = '{actor}' WHERE id = '{me}'");
+    w.db.exec(&own).await;
+    assert_eq!(
+        w.by_hand(&a, me).await,
+        (409, json!("onboarding.staff_only")),
+        "SOMEONE RECORDED THEIR OWN TRAINING"
+    );
+    w.db.drop_db().await;
+}
+
+/// Acting for a colleague changes nothing: neither one's own training nor the colleague's is recorded that way.
+#[tokio::test]
+async fn nobody_records_their_own_training_through_a_colleague() {
+    let Some(w) = world().await else { return };
+    let a = w.bare("key-a").await;
+    let (t, net, me) = (a.tenant.0, a.net, a.admin.actor.0);
+    // A second site: nobody acts for who manages the whole agency.
+    w.db.add_org_named(a.tenant, &[(Uuid::new_v4(), None, "Other")])
+        .await;
+    let colleague = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(a.tenant, colleague, net, "coordinator", &[net])
+        .await;
+    w.db.exec(&format!(
+        "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id) \
+         VALUES ('{t}', gen_random_uuid(), '{me}', '{}', '{net}')",
+        colleague.0
+    ))
+    .await;
+    let acting = async |person: Uuid| {
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("/v1/onboarding/{person}/training"))
+            .header("authorization", format!("Bearer {}", a.token))
+            .header("x-acting-for", colleague.0.to_string());
+        let (st, j) = w.http(req.body(Body::empty()).unwrap()).await;
+        (st, j["code"].clone())
+    };
+    for (whose, actor) in [("MY", me), ("THE COLLEAGUE'S", colleague.0)] {
+        let person = w.person(&a, "tutor").await;
+        w.certificate(&a, person).await;
+        let own = format!("UPDATE individuals SET actor_id = '{actor}' WHERE id = '{person}'");
+        w.db.exec(&own).await;
+        assert_eq!(
+            acting(person).await,
+            (409, json!("onboarding.staff_only")),
+            "{whose} OWN TRAINING WAS RECORDED THROUGH A COLLEAGUE"
+        );
+    }
+    let done = "individuals WHERE trained_on IS NOT NULL";
+    assert_eq!(w.count(done).await, 0);
+    // Anyone else's is recorded, so the delegation itself works.
+    let ana = w.person(&a, "tutor").await;
+    w.certificate(&a, ana).await;
+    assert_eq!(acting(ana).await, (200, J::Null));
+    w.db.drop_db().await;
+}
+
+/// The certificate is between the staff: the person reads their own record without it, and gets no file.
+#[tokio::test]
+async fn the_person_does_not_see_the_certificate_staff_hold() {
+    let Some(w) = world().await else { return };
+    let a = w.bare("key-a").await;
+    let ana = w.person(&a, "tutor").await;
+    w.certificate(&a, ana).await;
+    let her = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(a.tenant, her, a.net, "tutor", &[])
+        .await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET actor_id = '{}' WHERE id = '{ana}'",
+        her.0
+    ))
+    .await;
+    let as_her = Agency {
+        token: w.s.auth.issue(a.tenant, her, 3600).unwrap(),
+        admin: RequestCtx::user(a.tenant, her),
+        ..a
+    };
+    let record = format!("/v1/records/individual/{ana}");
+    let file = format!("/v1/files/individual/{ana}/training_certificate");
+    let (st, j) = w.call(&a, "GET", &record).await;
+    assert_eq!(st, 200, "{j}");
+    assert!(!j["training_certificate"].is_null(), "{j}");
+    assert_eq!(w.call(&a, "GET", &file).await.0, 200);
+    let (st, j) = w.call(&as_her, "GET", &record).await;
+    assert_eq!((st, &j["first_name"]), (200, &json!("Ana")), "{j}");
+    assert!(
+        j["training_certificate"].is_null(),
+        "THE PERSON SEES THE CERTIFICATE STAFF HOLD: {j}"
+    );
+    let (st, _) = w.call(&as_her, "GET", &file).await;
+    assert_eq!(st, 404, "THE PERSON GETS THE FILE STAFF HOLD");
+    w.db.drop_db().await;
+}
+
+/// The date is written by the two routes only, never by a generic edge.
+#[tokio::test]
+async fn no_generic_edge_records_a_training() {
+    let Some(w) = world().await else { return };
+    let a = w.bare("key-a").await;
+    let ana = w.person(&a, "tutor").await;
+    let path = format!("/v1/records/individual/{ana}");
+    for (method, path, body) in [
+        (
+            "PATCH",
+            path.clone(),
+            json!({ "trained_on": "2026-11-02", "version": 1 }),
+        ),
+        (
+            "POST",
+            format!("/v1/records/individual/{ana}/training_done"),
+            json!({ "trained_on": "2026-11-02" }),
+        ),
+        (
+            "POST",
+            format!("/v1/commands/individuals/{ana}/training_done"),
+            json!({ "trained_on": "2026-11-02" }),
+        ),
+    ] {
+        let req = Request::builder()
+            .method(method)
+            .uri(&path)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", a.token));
+        let (st, j) = w
+            .http(req.body(Body::from(body.to_string())).unwrap())
+            .await;
+        assert!((400..500).contains(&st), "{method} {path}: {st} {j}");
+    }
+    let done = "individuals WHERE trained_on IS NOT NULL";
+    assert_eq!(w.count(done).await, 0, "A GENERIC EDGE RECORDED A TRAINING");
     w.db.drop_db().await;
 }

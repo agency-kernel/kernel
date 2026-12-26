@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { FIXTURES, LIVE, open } from '../console.ts';
+import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from '../console.ts';
 
 // The Public pages tab of Look & words (board G1, ADR 030 decision 13): the words of the pages people see before they
-// sign in, per language. Each change is saved to the screen overlay draft.
+// sign in, per language, beside an example on the phone. Each change is saved to the screen overlay draft.
 const T1 = '00000000-0000-4000-8000-00000000a001';
+const T2 = '00000000-0000-4000-8000-00000000a002';
 const PUBLIC = `#/agency/${T1}/public`;
 const draft = (page: Page) => page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? 'null'), `console.screens.draft.${T1}`);
 const overlays = () => JSON.parse(readFileSync(new URL('../../../console/src/screens/fixtures/screen-overlays.json', import.meta.url), 'utf8'));
@@ -15,7 +16,7 @@ test('the product build lists the public pages the server answers, in its order'
   await open(page, LIVE, PUBLIC, 1280);
   await expect(page.getByRole('navigation', { name: 'Look & words' }).getByRole('link', { name: 'Public pages' })).toHaveAttribute('aria-current', 'page');
   await expect(pages(page).locator('b')).toHaveText(['Join link', "You're in", 'Link no longer works', 'Forgot your password', 'Being updated', 'Space closed']);
-  await expect(page.getByLabel('Title')).toHaveAttribute('placeholder', 'You are invited');
+  await expect(page.getByTestId('example')).toContainText('You are invited');
 });
 
 test('a server that lists no public pages: the tab waits, offering no words', async ({ page }) => {
@@ -25,19 +26,29 @@ test('a server that lists no public pages: the tab waits, offering no words', as
   await expect(page.getByLabel('Title')).toHaveCount(0);
 });
 
-test('the words are set per language, the standard words shown until then', async ({ page }) => {
+test('the words are set per language and shown in the example; back to the standard words clears them', async ({ page }) => {
   await open(page, FIXTURES, PUBLIC, 1280);
   const title = page.getByLabel('Title');
   await expect(title).toHaveAttribute('placeholder', 'You are invited');
   await title.fill('Welcome to Harbor Learning');
   await title.blur();
+  await expect(page.getByTestId('example')).toContainText('Welcome to Harbor Learning');
   expect((await draft(page)).labels.en['public.join.title'], 'public pages: the words go to the draft').toBe('Welcome to Harbor Learning');
   await expect(pages(page).first()).toContainText('Changed, not live yet');
   await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
   await expect(title).toHaveValue('');
-  await expect(title).toHaveAttribute('placeholder', 'Vous êtes invité');
+  await expect(page.getByTestId('example')).toContainText('Vous êtes invité');
   await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'EN' }).click();
-  await expect(title).toHaveValue('Welcome to Harbor Learning');
+  await page.getByRole('button', { name: 'Back to the standard words' }).click();
+  await expect(page.getByTestId('example')).toContainText('You are invited');
+  expect((await draft(page)).labels.en?.['public.join.title']).toBeUndefined();
+});
+
+test('a page without a button offers none, and says what stays as it is', async ({ page }) => {
+  await open(page, FIXTURES, PUBLIC, 1280);
+  await pages(page).filter({ hasText: 'Space closed' }).click();
+  await expect(page.getByLabel('Button')).toHaveCount(0);
+  await expect(page.getByText('Shown to everyone, administrators included, while the space is paused.')).toBeVisible();
 });
 
 // A server that keeps each agency's draft (by X-Tenant) and checks its version, `delay` ms before each answer.
@@ -69,6 +80,18 @@ async function server(page: Page, delay: number, labels: Record<string, Record<s
 const title = (page: Page) => page.getByLabel('Title');
 const leave = (page: Page) => page.getByLabel('Text').click();
 
+test("a save of one agency that lands after moving to another shows nothing of it there", async ({ page }) => {
+  const srv = await server(page, 800);
+  await open(page, LIVE, PUBLIC, 1280);
+  await title(page).fill('Only for A');
+  await leave(page);
+  await page.evaluate((h) => (location.hash = h), `#/agency/${T2}/public`);
+  await expect.poll(() => srv.stored().en?.['public.join.title']).toBe('Only for A');
+  await expect(title(page), "public pages: an agency's late answer stays with it").toHaveValue('');
+  await expect(page.getByTestId('draft-count'), 'only its own change waits').toHaveText(/^1 change not live yet/);
+  expect(srv.stored(T2).en?.['public.join.title']).toBeUndefined();
+});
+
 test('words typed in two parts while a save is under way are both kept, and the fields show the saved words', async ({ page }) => {
   const srv = await server(page, 300);
   await open(page, LIVE, PUBLIC, 1280);
@@ -91,6 +114,20 @@ test('words typed in one language stay in it while its save is under way', async
   await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'EN' }).click();
   // read at once, while both saves wait
   expect(await title(page).inputValue(), 'public pages: typed words stay in their language').toBe('Welcome');
+});
+
+test('words changed back while their save waits are saved as they end', async ({ page }) => {
+  const srv = await server(page, 400);
+  await open(page, LIVE, PUBLIC, 1280);
+  await title(page).fill('X');
+  await leave(page);
+  await expect.poll(() => srv.stored().en?.['public.join.title']).toBe('X');
+  await title(page).fill('Y');
+  await leave(page);
+  await title(page).fill('X');
+  await leave(page);
+  await expect.poll(() => srv.puts.length).toBe(3);
+  await expect.poll(() => srv.stored().en?.['public.join.title'], { message: 'public pages: an undo during a save is saved' }).toBe('X');
 });
 
 test("after a colleague's save the tab reads the pages again and says so; their words and the change made again are both kept", async ({ page }) => {
@@ -117,3 +154,33 @@ test('a refused change stays said while the change behind it in the same round i
   await expect.poll(() => srv.stored().en?.['public.join.text']).toBe('Join us here.');
   await expect(page.getByRole('alert'), 'public pages: a refusal stays said in its round').toHaveText(/Someone else saved changes/);
 });
+
+test('back to the standard words clears that page in that language only', async ({ page }) => {
+  const srv = await server(page, 0, { en: { 'public.join.title': 'A', 'public.accepted.title': 'C' }, fr: { 'public.join.title': 'B' } });
+  await open(page, LIVE, PUBLIC, 1280);
+  await expect(title(page)).toHaveValue('A');
+  await page.getByRole('button', { name: 'Back to the standard words' }).click();
+  await expect.poll(() => srv.stored().en?.['public.join.title']).toBeUndefined();
+  expect(srv.stored().en?.['public.accepted.title'], 'public pages: other pages are kept').toBe('C');
+  expect(srv.stored().fr?.['public.join.title'], 'public pages: other languages are kept').toBe('B');
+});
+
+test('words typed back to the old ones while back to the standard words is saved are saved after it', async ({ page }) => {
+  const srv = await server(page, 600, { en: { 'public.join.title': 'A' } });
+  await open(page, LIVE, PUBLIC, 1280);
+  await expect(title(page)).toHaveValue('A');
+  await page.getByRole('button', { name: 'Back to the standard words' }).click();
+  await title(page).fill('');
+  await title(page).pressSequentially('A');
+  await leave(page);
+  await expect.poll(() => srv.puts.length).toBe(2);
+  await expect.poll(() => srv.stored().en?.['public.join.title'], { message: 'public pages: words typed during a reset are saved' }).toBe('A');
+  await expect(title(page)).toHaveValue('A');
+});
+
+for (const w of WIDTHS)
+  test(`the Public pages tab fits at ${w}px`, async ({ page }) => {
+    await open(page, FIXTURES, PUBLIC, w);
+    await expect(pages(page).first()).toBeVisible();
+    expect(await noSidewaysScroll(page)).toBe(true);
+  });

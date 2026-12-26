@@ -866,6 +866,9 @@ pub struct Blueprint {
     /// When a field is shown, required or read-only (ADR 033): enforced on every write, served by the metadata.
     #[serde(default)]
     pub form_rules: Vec<crate::form_rules::FormRule>,
+    /// Fields that start from, or stay equal to, those of a related record or of this one (ADR 046).
+    #[serde(default)]
+    pub follows: Vec<crate::follows::FollowDecl>,
     /// What a write does to the records a relation links (planning step 8): commands run on them, fields copied
     /// to them, their derived status computed again. In the write's unit of work (`CascadeDecl`).
     #[serde(default)]

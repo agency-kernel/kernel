@@ -85,7 +85,9 @@ fields:
   - { name: record_validated_on, type: date, nullable: true, label: field.individual.record_validated_on }
   - { name: contract_signed_on, type: date, nullable: true, label: field.individual.contract_signed_on }
   - { name: certificate_on, type: date, nullable: true, label: field.individual.certificate_on }
-  # The day the outside training platform said they completed (ADR 044).
+  # What a person trained elsewhere hands in: staff check it, then record the training (ADR 044).
+  - { name: training_certificate, type: file, nullable: true, label: field.individual.training_certificate, file: { max_mb: 10, types: [pdf, png, jpeg] } }
+  # The day they completed the training: the outside platform said so, or staff checked the certificate (ADR 044).
   - { name: trained_on, type: date, nullable: true, label: field.individual.trained_on }
   - { name: notes, type: text, nullable: true, label: field.individual.notes, rules: { max_len: 2000 } }
   # A learner's schooling (G88): their school level (a reference item of kind level), profile flags, the kind of
@@ -156,7 +158,7 @@ create:
   # held to the same list.
   by_role: { field: kind, roles: { tutor: people.create_teaching_roles, learner: people.create_pupil_roles, guardian: people.create_family_roles, staff: people.create_staff_roles } }
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, specialty_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, pupils_wanted, programme_ids, share_phone, share_email, support_kind, programme_id, time_zone]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, exit_reason, engagement_starts_on, engagement_months, engagement_custom_end_on, hours_target, notes, level_id, profile_flags, situation_id, employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department, curriculum_id, wish_site_ids, specialty_ids, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, partner_id, club_id, pupils_wanted, programme_ids, training_certificate, share_phone, share_email, support_kind, programme_id, time_zone]
 # The onboarding step dates (ADR 032) are the onboarding module's to write, through its route: a step is done in
 # one unit of work with its fields, by whom the step allows (an acceptance only by the person), never set alone by
 # a generic create or update. The command moves no state (the blueprint has none).
@@ -166,10 +168,11 @@ commands:
     by: [user]
     module_only: true
     fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]
-  # The training platform's signed message only (`training.yaml`).
+  # The training platform's signed message, or staff who checked the certificate, through their two routes only
+  # (`training.yaml`).
   training_done:
     label: command.individual.training_done
-    by: [webhook]
+    by: [webhook, user]
     module_only: true
     fields: [trained_on]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
@@ -323,7 +326,7 @@ access:
     manager: { field: managed_by, through: { entity: individual, on: id, to: actor_id } }
     programme: { field: programme_id, ref: Group }
     department: { field: department, kind: string }
-  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]
+  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.
   self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, time_zone, email_proven_at, phone_proven_at] }

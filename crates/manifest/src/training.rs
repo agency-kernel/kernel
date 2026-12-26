@@ -41,6 +41,8 @@ pub struct TrainingPeople {
     /// The date that says they completed the training, and the module-only command that writes it.
     pub done: String,
     pub done_command: String,
+    /// The file staff check before they record a training done elsewhere.
+    pub certificate: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -56,6 +58,7 @@ pub(crate) struct TrainingFile {
     email: String,
     settled: String,
     done: String,
+    certificate: String,
 }
 
 /// `f`, checked against the pack's blueprints, and the choices of the groups filled from it.
@@ -93,6 +96,7 @@ pub(crate) fn people(
         (&f.email, FieldType::Text),
         (&f.settled, FieldType::Date),
         (&f.done, FieldType::Date),
+        (&f.certificate, FieldType::File),
     ] {
         if !b.fields.iter().any(|d| &d.name == name && d.ty == ty) {
             return Err(bad(format!("{name}: not a {ty:?} field of {}", f.entity)));
@@ -125,5 +129,6 @@ pub(crate) fn people(
         settled: f.settled,
         done: f.done,
         done_command,
+        certificate: f.certificate,
     })
 }

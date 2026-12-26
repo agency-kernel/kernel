@@ -1869,6 +1869,7 @@ fn blueprint(
         conflict_code(m, f, &what, lk.refused.as_deref().unwrap_or(LOCKED))?;
     }
     crate::form_rules::check(m, b).map_err(|e| err(f, format!("form_rules: {e}")))?;
+    crate::follows::check(m, b).map_err(|e| err(f, format!("follows: {e}")))?;
     for r in &b.rules {
         let what = format!("rule `{}`", r.require);
         if let Some(fd) = r.on_set.iter().find(|fd| b.field(fd).is_none()) {
@@ -3545,7 +3546,7 @@ fn sets_internal(b: &Blueprint, c: &CommandDecl) -> bool {
 /// reader's history): a command that may set one writes its `set`, its `fields` and the lifecycle field; an update
 /// whose list names one, or is open, writes its list; each also what a form rule clears with them. `None` when no
 /// hidden write writes `n`.
-fn hidden_writer(b: &Blueprint, n: &str) -> Option<String> {
+pub(crate) fn hidden_writer(b: &Blueprint, n: &str) -> Option<String> {
     let internal = b
         .access
         .as_ref()
@@ -3566,7 +3567,14 @@ fn hidden_writer(b: &Blueprint, n: &str) -> Option<String> {
     if hidden_update && update.is_none_or(|fs| fs.contains(n)) {
         return Some("an update".into());
     }
-    None
+    // The source's write sets every copy of an entry together (ADR 046).
+    let mixed = |e: &&crate::follows::FollowDecl| {
+        e.fields.contains_key(n) && e.fields.keys().any(|f| internal.contains(f))
+    };
+    b.follows
+        .iter()
+        .find(mixed)
+        .map(|e| format!("follows {}", e.id))
 }
 
 /// ADR 004 field masks: a cascade writes the records its relation links, whose histories other readers see, and it

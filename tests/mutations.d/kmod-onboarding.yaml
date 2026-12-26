@@ -87,8 +87,8 @@ mutations:
   - id: onboarding-own-is-the-records-person
     rule: kmod-onboarding-step-1
     file: crates/mod-onboarding/src/lib.rs
-    search: "        let own = ctx.actor == ctx.subject\n            && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0);"
-    replace: "        let own = ctx.actor == ctx.subject;"
+    search: "    ctx.actor == ctx.subject\n        && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0)"
+    replace: "    { let _ = (j, raw); ctx.actor == ctx.subject }"
     run: cargo test -p server --all-features --test onboarding a_guardian_acting_for_her_child_does_not_accept_her_own_rules
     fails_with: "acting as oneself makes any record one's own"
     needs: [db]
@@ -96,8 +96,8 @@ mutations:
   - id: onboarding-own-is-acting-as-themself
     rule: kmod-onboarding-step-1
     file: crates/mod-onboarding/src/lib.rs
-    search: "        let own = ctx.actor == ctx.subject\n"
-    replace: "        let own = true\n"
+    search: "    ctx.actor == ctx.subject\n        && matches!"
+    replace: "    true\n        && matches!"
     run: cargo test -p server --all-features --test onboarding a_guardian_acting_for_her_child_does_not_accept_her_own_rules
     fails_with: "gina accepts her own rules while acting for her child"
     needs: [db]

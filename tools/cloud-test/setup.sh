@@ -94,7 +94,10 @@ ensure_pg() {
       local fast=(--tmpfs /var/lib/postgresql/data)
       local opts=(-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300)
       if [ -n "${CLOUD_PG_DURABLE:-}" ]; then fast=(); opts=(-c max_connections=300); fi
-      docker run -d --name "$NAME" ${fast[@]+"${fast[@]}"} -e POSTGRES_PASSWORD="$PASSWORD" \
+      # --shm-size: Docker's default /dev/shm is 64 MB, and a full `check.sh test` run fills it late with 32 MB
+      # dynamic shared memory segments (E53100 "could not resize shared memory segment", then a backend crash in a
+      # migration). It is a cap, not a reservation: Postgres uses a few MB of it.
+      docker run -d --name "$NAME" --shm-size=1g ${fast[@]+"${fast[@]}"} -e POSTGRES_PASSWORD="$PASSWORD" \
         -p "127.0.0.1:$PORT:5432" "$IMAGE" postgres "${opts[@]}" >/dev/null ;;
     *) docker start "$NAME" >/dev/null ;;
   esac
