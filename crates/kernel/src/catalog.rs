@@ -1020,6 +1020,26 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // A tenant's own popups (ADR 036 decision 8, `popups_tenant`): one row per tenant, the draft and live
+        // `popups/1` documents and their version (compared on every save and publish).
+        internal(
+            "popups",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("draft", Jsonb, false),
+                col("live", Jsonb, false),
+                col("version", Int8, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "popups_tenant",
+                columns: vec!["tenant_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // Popup marks (ADR 036, `popups`): one row per person, popup and revision, written by that person only.
         internal(
             "popup_marks",

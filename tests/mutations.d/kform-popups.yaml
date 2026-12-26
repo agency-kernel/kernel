@@ -83,8 +83,8 @@ mutations:
   - id: kform-popup-blocking-first
     rule: ADR-036-5
     file: crates/kernel/src/popups.rs
-    search: "(Reverse(p.blocking), Reverse(p.priority), p.id.clone())"
-    replace: "(Reverse(p.priority), p.id.clone())"
+    search: "                        Reverse(p.blocking),"
+    replace: "                        Reverse(false),"
     run: cargo test -p server --all-features --test popups what_comes_first
     fails_with: "POPUP BLOCKING FIRST"
     needs: [db]
@@ -92,8 +92,8 @@ mutations:
   - id: kform-popup-blocking-seen
     rule: ADR-036-5
     file: crates/kernel/src/popups.rs
-    search: "            .filter(|p| p.blocking || !ask.seen.contains(&p.id))"
-    replace: "            .filter(|p| !ask.seen.contains(&p.id))"
+    search: "                .filter(|o| o.p.blocking || !ask.seen.contains(&o.id()))"
+    replace: "                .filter(|o| !ask.seen.contains(&o.id()))"
     run: cargo test -p server --all-features --test popups what_comes_first
     fails_with: "POPUP BLOCKING SEEN"
     needs: [db]
@@ -101,7 +101,7 @@ mutations:
   - id: kform-popup-blocking-page
     rule: ADR-036-7
     file: crates/kernel/src/popups.rs
-    search: "p.blocking && page.is_some_and("
+    search: "o.p.blocking && page.is_some_and("
     replace: "false && page.is_some_and("
     run: cargo test -p server --all-features --test popups what_comes_first
     fails_with: "POPUP BLOCKING PAGE"
@@ -110,8 +110,8 @@ mutations:
   - id: kform-popup-seen
     rule: ADR-036-5
     file: crates/kernel/src/popups.rs
-    search: "            .filter(|p| p.blocking || !ask.seen.contains(&p.id))"
-    replace: "            .filter(|_| true)"
+    search: "                .filter(|o| o.p.blocking || !ask.seen.contains(&o.id()))"
+    replace: "                .filter(|_| true)"
     run: cargo test -p server --all-features --test popups what_comes_first
     fails_with: "POPUP SEEN"
     needs: [db]
@@ -119,8 +119,8 @@ mutations:
   - id: kform-popup-dates
     rule: ADR-036-5
     file: crates/kernel/src/popups.rs
-    search: "                in_dates(p, today) && meant_for(p, &s.principal.roles, ask.platform.as_deref())"
-    replace: "                (in_dates(p, today) || true) && meant_for(p, &s.principal.roles, ask.platform.as_deref())"
+    search: "                in_dates(o.p, today) && meant_for(o.p, &s.principal.roles, ask.platform.as_deref())"
+    replace: "                (in_dates(o.p, today) || true) && meant_for(o.p, &s.principal.roles, ask.platform.as_deref())"
     run: cargo test -p server --all-features --test popups what_comes_first
     fails_with: "POPUP DATES"
     needs: [db]
@@ -279,3 +279,156 @@ mutations:
     replace: "    if hidden && f.is_empty() {\n        return Err(format!("
     run: cargo test -p manifest popups_are_checked_at_load
     fails_with: "POPUP LOAD: no refusal"
+  # A tenant's own popups (decision 8). Someone without the settings writes them for everyone.
+  - id: kform-popup-tenant-access
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/mod.rs
+    search: "        if !self.settings_allowed(s, ctx, \"edit\")? {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test popups a_tenant_publishes
+    fails_with: "POPUP TENANT ACCESS"
+    needs: [db]
+  # A coordinator of one site writes a popup for every site.
+  - id: kform-popup-tenant-wide
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/mod.rs
+    search: "        self.require_tenant_wide(s, ctx).await?;\n"
+    replace: "        // any admin\n"
+    run: cargo test -p server --all-features --test popups a_tenant_publishes
+    fails_with: "POPUP TENANT WIDE"
+    needs: [db]
+  # One admin's save silently replaces another's.
+  - id: kform-popup-tenant-stale
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/mod.rs
+    search: "        if docs.version != version {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test popups a_tenant_publishes
+    fails_with: "POPUP TENANT STALE"
+    needs: [db]
+  # A draft is shown before anyone published it.
+  - id: kform-popup-tenant-draft
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/mod.rs
+    search: "            Some((_, r)) => doc_of(&r, \"live\"),"
+    replace: "            Some((_, r)) => doc_of(&r, \"draft\"),"
+    run: cargo test -p server --all-features --test popups a_tenant_publishes
+    fails_with: "POPUP DRAFT"
+    needs: [db]
+  # A popup meant for one person reaches everyone with the role.
+  - id: kform-popup-tenant-people
+    rule: ADR-036-3
+    file: crates/kernel/src/popups.rs
+    search: "        if !p.people.is_empty() && !p.people.contains(&ctx.actor.0) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test popups a_tenant_popup_is_for
+    fails_with: "POPUP PEOPLE"
+    needs: [db]
+  # A popup meant for one unit reaches every unit.
+  - id: kform-popup-tenant-units
+    rule: ADR-036-3
+    file: crates/kernel/src/popups.rs
+    search: "p.units.iter().any(|u| a.contains(u))"
+    replace: "p.units.iter().any(|u| a.contains(u) || !a.is_empty())"
+    run: cargo test -p server --all-features --test popups a_tenant_popup_is_for
+    fails_with: "POPUP UNITS: another unit"
+    needs: [db]
+  # The mark tells someone outside the audience that the popup exists.
+  - id: kform-popup-tenant-mark-audience
+    rule: ADR-036-6
+    file: crates/kernel/src/popups.rs
+    search: "        if !self.among(s, ctx, p, None, &mut Reads::default()).await? {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test popups a_tenant_popup_is_for
+    fails_with: "POPUP PEOPLE: the mark"
+    needs: [db]
+  # A popup is published for people and units of nobody.
+  - id: kform-popup-tenant-unknown
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/mod.rs
+    search: "            for r in self.rows_for(s, ctx, sql, ids).await? {"
+    replace: "            for r in self.rows_for(s, ctx, sql, vec![]).await? {"
+    run: cargo test -p server --all-features --test popups a_tenant_popup_is_for
+    fails_with: "POPUP UNKNOWN IDS"
+    needs: [db]
+  # A tenant switches off what the pack requires.
+  - id: kform-popup-tenant-locked
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/doc.rs
+    search: "                Some(p) if p.locked => {"
+    replace: "                Some(p) if p.locked && p.id.is_empty() => {"
+    run: cargo test -p server --all-features --test popups a_tenant_switches
+    fails_with: "POPUP LOCKED"
+    needs: [db]
+  # An agency's publish leaves no row in the audit log.
+  - id: kform-popup-tenant-audit
+    rule: ADR-029-4
+    file: crates/kernel/src/popups_tenant/mod.rs
+    search: "                        action: PUBLISH,"
+    replace: "                        action: SAVE,"
+    run: cargo test -p server --all-features --test popups a_tenant_publishes
+    fails_with: "POPUP TENANT AUDIT"
+    needs: [db]
+  # An agency's loud popup keeps one the pack locks from ever being shown.
+  - id: kform-popup-locked-first
+    rule: ADR-036-8
+    file: crates/kernel/src/popups.rs
+    search: "                        Reverse(p.locked),"
+    replace: "                        Reverse(false),"
+    run: cargo test -p server --all-features --test popups a_locked_pack_popup_comes
+    fails_with: "POPUP LOCKED FIRST"
+    needs: [db]
+  # A blocking popup comes back as soon as it is answered: nobody gets past it.
+  - id: kform-popup-blocking-ends
+    rule: ADR-036-7
+    file: crates/manifest/src/popups.rs
+    search: "        if p.show == Show::EveryTime {"
+    replace: "        if p.show == Show::EveryTime && p.id.is_empty() {"
+    run: cargo test -p server --all-features --test popups a_locked_pack_popup_comes
+    fails_with: "POPUP TRAP: comes back at once"
+    needs: [db]
+  # An agency's blocking popup waits for a condition that never ends.
+  - id: kform-popup-blocking-tenant
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/doc.rs
+    search: "    if p.blocking && !p.actions"
+    replace: "    if false && !p.actions"
+    run: cargo test -p server --all-features --test popups a_locked_pack_popup_comes
+    fails_with: "POPUP TRAP: ends by no action"
+    needs: [db]
+  # A popup leads to a page the pack no longer has.
+  - id: kform-popup-fit-read
+    rule: ADR-036-8
+    file: crates/kernel/src/popups.rs
+    search: "        if !self.still_fits(m, &o) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test popups a_tenant_popup_the_pack
+    fails_with: "POPUP FIT: the read"
+    needs: [db]
+  # The same, for the marks.
+  - id: kform-popup-fit-mark
+    rule: ADR-036-8
+    file: crates/kernel/src/popups.rs
+    search: "o.id() == id && self.still_fits(m, o)"
+    replace: "o.id() == id"
+    run: cargo test -p server --all-features --test popups a_tenant_popup_the_pack
+    fails_with: "POPUP FIT MARK"
+    needs: [db]
+  # A popup for the coordinators of a site reaches a tutor there who coordinates another one.
+  - id: kform-popup-units-role
+    rule: ADR-036-3
+    file: crates/kernel/src/popups.rs
+    search: "            .filter(|(role, _)| named(role))"
+    replace: "            .filter(|(role, _)| named(role) || !role.is_empty())"
+    run: cargo test -p server --all-features --test popups a_popup_for_a_units_role
+    fails_with: "POPUP UNITS ROLE"
+    needs: [db]
+  # A coordinator of one site reads whom the popups of the others are for.
+  - id: kform-popup-tenant-read-wide
+    rule: ADR-036-8
+    file: crates/kernel/src/popups_tenant/mod.rs
+    search: "            self.require_tenant_wide(&s, ctx).await?;"
+    replace: "            // any reader of the settings"
+    run: cargo test -p server --all-features --test popups a_tenant_publishes
+    fails_with: "POPUP TENANT READ"
+    needs: [db]

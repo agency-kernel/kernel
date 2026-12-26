@@ -189,13 +189,17 @@ fn unseen(c: char) -> bool {
 }
 
 /// What only a tenant's popup must hold: a condition that walks a list is refused, since nested walks cost far more
-/// than their length says (`x in list` stays), and `locked` is the pack's word.
+/// than their length says (`x in list` stays), and `locked` is the pack's word. One that blocks can be acknowledged:
+/// nobody checks that an agency's condition ever stops holding.
 fn tenant_rules(p: &Popup) -> Result<(), String> {
     if p.locked {
         return Err("locked is for a pack's popup".into());
     }
     if p.when.as_deref().is_some_and(cel::walks_a_list) {
         return Err("when: no all, exists, map or filter".into());
+    }
+    if p.blocking && !p.actions.iter().any(|a| a.acknowledge) {
+        return Err("a blocking popup of an agency needs acknowledge".into());
     }
     Ok(())
 }
@@ -267,6 +271,26 @@ mod tests {
         ] {
             assert_eq!(codes(&d), [code], "POPUP TENANT CHECK: {d}");
         }
+        // One that blocks ends by its own action, whatever its condition does.
+        let blocking = |show: &str, action: Json| {
+            let mut d = doc();
+            let p = &mut d["popups"][0];
+            (p["blocking"], p["show"], p["actions"]) = (json!(true), json!(show), json!([action]));
+            codes(&d)
+        };
+        let ok = json!({ "acknowledge": true, "label": "news.t" });
+        let away = json!({ "route": "route.sessions", "label": "news.t" });
+        assert_eq!(blocking("until_done", ok.clone()), Vec::<String>::new());
+        assert_eq!(
+            blocking("every_time", ok),
+            ["popup.invalid"],
+            "POPUP BLOCKING ENDS"
+        );
+        assert_eq!(
+            blocking("until_done", away),
+            ["popup.invalid"],
+            "POPUP BLOCKING TENANT"
+        );
         let mut d = doc();
         d["off"] = json!(["nothing"]);
         d["texts"]["xx"] = json!({});

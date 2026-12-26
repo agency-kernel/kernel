@@ -292,13 +292,15 @@ pub fn selected(src: &str, root: &str) -> BTreeSet<String> {
 }
 
 /// The most weight [`bounded`] lets an expression have: 25 brackets, or a chain of 100. On a stack of 2 MiB (a worker
-/// thread) a release build parses, checks and drops 257 nested brackets and a chain of 1341 before it overflows.
+/// thread) a release build parses, checks and drops 257 nested brackets and a chain of 1341 before it overflows. A debug
+/// build overflows from 14 nested brackets on: the bound is for release builds.
 const WEIGHT_MAX: usize = 100;
 
 /// Refuses an expression a tenant may write before anything parses it: longer than `chars`, or able to nest too deep.
 /// The parser recurses at every bracket and at every link of a chain (`1+1+1`, `a.b.c`, `a ? b : c ? d : e`), and a
 /// stack overflow aborts the process: no `catch_unwind` holds it. What can nest is counted without reading the
-/// expression, inside a text too, so the count is never too low: an opening bracket weighs 4, an operator 1.
+/// expression, inside a text too: an opening bracket weighs 4, an operator 1. `&&` and `||` weigh nothing, since the
+/// parser balances a chain of them.
 pub fn bounded(src: &str, chars: usize) -> Result<(), String> {
     if src.chars().count() > chars {
         return Err(format!("longer than {chars} characters"));
