@@ -813,6 +813,33 @@ async fn a_cycle_of_automations_stops_at_the_platform_depth() {
     w.done().await;
 }
 
+/// k-school-core: a code the kernel reads from another field is a change like any other: what watches it runs.
+#[tokio::test]
+async fn a_code_read_by_the_kernel_starts_what_watches_it() {
+    let coded = (
+        OCC,
+        "commands:\n",
+        "coded:\n  - { field: class_name, from: title, setting: site.department_table, refused: site_profile.department_mismatch, tables: { fr_departments: { digits: 5, prefixes: { '75': '75' } } } }\ncommands:\n  hold:\n    label: command.occurrence.cancel\n    from: [planned]\n    to: planned\n    by: [flow]\n",
+    );
+    let autos = format!("automations:\n{}", on_status_change("ping"))
+        .replace("fields: [status]", "fields: [class_name]");
+    let m = pack_with(&[coded, HOLD_LISTED, (AUTO, "automations:\n", &autos)]);
+    let Some(w) = world_on(m).await else {
+        return;
+    };
+    let id = w.occurrence(at("2026-12-03T09:00:00Z")).await;
+    for (title, ran) in [("Maths", 0), ("75011", 1), ("75012", 1)] {
+        let set = Record::from([("title".to_string(), Value::Text(title.into()))]);
+        let set = w.versioned(id, set).await;
+        w.k.update(&w.admin_ctx(), "occurrences", RecordId(id), set)
+            .await
+            .unwrap();
+        drain(&Automations::new(w.k.clone()), w.tenant).await;
+        assert_eq!(w.jobs_of("ping").await.len(), ran, "A NEW CODE: {title}");
+    }
+    w.done().await;
+}
+
 /// Review F2: a condition that fails at run time (an unknown field) dead-letters the job with
 /// `automation.condition_error`; it is never a silent skip.
 #[tokio::test]

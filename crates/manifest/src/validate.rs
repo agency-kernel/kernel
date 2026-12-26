@@ -2299,6 +2299,10 @@ fn blueprint(
         sh.check(m, b)
             .map_err(|e| err(f, format!("shorten {}: {e}", sh.field)))?;
     }
+    for c in &b.coded {
+        c.check(m, b)
+            .map_err(|e| err(f, format!("coded {}: {e}", c.field)))?;
+    }
     if let Some(u) = &b.unique_contacts {
         u.check(m, b)
             .map_err(|e| err(f, format!("unique_contacts: {e}")))?;

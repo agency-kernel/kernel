@@ -333,6 +333,8 @@ pub struct Table {
     pub record_rules: Vec<RecordRule>,
     /// Text fields stored short (blueprint `shorten`), on the row of every create and update.
     pub shorten: Vec<Shorten>,
+    /// Codes read from another field (blueprint `coded`), on every create and update.
+    pub coded: Vec<manifest::CodedDecl>,
     /// Contacts kept to one person each (blueprint `unique_contacts`, kernel `contacts`).
     pub unique_contacts: Option<UniqueContacts>,
     /// What makes an imported row a duplicate (blueprint `import`, kernel `bulk`).
@@ -809,6 +811,7 @@ fn internal(
         cascades: vec![],
         locks: vec![],
         shorten: vec![],
+        coded: vec![],
         unique_contacts: None,
         import: None,
         form: Default::default(),
@@ -2010,6 +2013,7 @@ impl Catalog {
                 instants: b.instants.clone(),
                 cascades: b.cascades.clone(),
                 locks: b.locks.clone(),
+                coded: b.coded.clone(),
                 shorten: b
                     .shorten
                     .iter()

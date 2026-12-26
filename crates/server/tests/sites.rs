@@ -1677,3 +1677,145 @@ async fn the_meta_names_the_operators_of_looked_up_fields() {
         "META OPS: the meta and the generated table differ"
     );
 }
+
+/// A site's department is read from its postal code (blueprint `coded`, k-school-core): Corsica in two halves, three
+/// digits overseas, a zero a spreadsheet dropped. Another code is refused, and a number that says nothing leaves the
+/// field to be typed.
+#[tokio::test]
+async fn a_sites_department_is_read_from_its_postal_code() {
+    let Some(w) = world().await else { return };
+    let body =
+        json!({ "org_unit_id": w.north.to_string(), "postal_code": "75011", "department": "93" });
+    let (st, j) = w
+        .call("POST", "/v1/records/site_profile", "manager", Some(body))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "ANOTHER CODE KEPT: {j}"
+    );
+    assert_eq!(j["code"], "site_profile.department_mismatch", "{j}");
+    let body = json!({ "org_unit_id": w.north.to_string(), "postal_code": "75011" });
+    let id = w.create("manager", "site_profile", body).await;
+    let put = async |mut body: J| {
+        let (_, j) = w.get("manager", "site_profile", &id).await;
+        body["version"] = j["version"].clone();
+        let path = format!("/v1/records/site_profile/{id}");
+        w.call("PATCH", &path, "manager", Some(body)).await
+    };
+    let now = async || w.get("manager", "site_profile", &id).await.1["department"].clone();
+    assert_eq!(now().await, "75", "A NEW SITE'S DEPARTMENT");
+    for (number, code) in [
+        ("1000", json!("01")),
+        ("69 003", json!("69")),
+        ("20090", json!("2A")),
+        ("20200", json!("2B")),
+        ("97100", json!("971")),
+        ("97133", json!("977")),
+        ("97150", json!("978")),
+        ("98800", json!("988")),
+        // Nobody's: the code the last number gave goes with it.
+        ("20700", J::Null),
+        ("33000", json!("33")),
+        ("NW1 6XE", J::Null),
+    ] {
+        let (st, j) = put(json!({ "postal_code": number })).await;
+        assert_eq!(st, StatusCode::OK, "{number}: {j}");
+        assert_eq!(now().await, code, "THE DEPARTMENT OF {number}");
+    }
+    // A number that says nothing leaves it to be typed, and typed it stays.
+    let (st, j) = put(json!({ "department": "Camden" })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, _) = put(json!({ "city": "London" })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, json!("Camden")),
+        "TYPED BY HAND"
+    );
+    let (st, _) = put(json!({ "postal_code": "NW1 6XF" })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, json!("Camden")),
+        "A TYPED CODE LOST"
+    );
+    // A form sends back the code it read beside the new number.
+    let (st, j) = put(json!({ "postal_code": "13001", "department": "Camden" })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, json!("13")),
+        "A FORM SENT BACK: {j}"
+    );
+    let (st, j) = put(json!({ "department": "75" })).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "A CODE CHANGED ALONE: {j}"
+    );
+    assert_eq!(j["params"]["expected"], "13", "THE CODE EXPECTED: {j}");
+    let (st, _) = put(json!({ "department": null })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, json!("13")),
+        "THE CODE TAKEN OUT"
+    );
+    // Five digits in another country are another country's.
+    let (st, _) = put(json!({ "country": "Italy" })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, J::Null),
+        "ANOTHER COUNTRY'S NUMBER"
+    );
+    for (country, code) in [
+        ("france", json!("13")),
+        ("Italy", J::Null),
+        (" FRANCE ", json!("13")),
+    ] {
+        let (_, _) = put(json!({ "country": country })).await;
+        assert_eq!(now().await, code, "IN {country}");
+    }
+    // The list filters on it.
+    let q = "/v1/records/site_profile?f.department=";
+    for (code, n) in [("13", 1), ("75", 0)] {
+        let (_, j) = w.call("GET", &format!("{q}{code}"), "manager", None).await;
+        assert_eq!(j["items"].as_array().map(Vec::len), Some(n), "{code}: {j}");
+    }
+    // An agency that uses no table types it.
+    w.s.kernel
+        .set_tenant_setting(&w.ctx("admin"), "site.department_table", json!("none"))
+        .await
+        .unwrap();
+    let (st, j) = put(json!({ "postal_code": "69001", "department": "North" })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, json!("North")),
+        "NO TABLE: {j}"
+    );
+}
+
+/// A site saved before its agency used the table: turning it on changes nothing until its address is sent again.
+#[tokio::test]
+async fn an_older_site_takes_its_department_when_its_address_is_sent() {
+    let Some(w) = world().await else { return };
+    let table = async |v: &str| {
+        let (ctx, key) = (w.ctx("admin"), "site.department_table");
+        let set = w.s.kernel.set_tenant_setting(&ctx, key, json!(v)).await;
+        set.unwrap();
+    };
+    table("none").await;
+    let body = json!({ "org_unit_id": w.north.to_string(), "postal_code": "69001" });
+    let id = w.create("manager", "site_profile", body).await;
+    table("fr_departments").await;
+    let put = async |body: J| w.patch("manager", "site_profile", &id, body).await;
+    let now = async || w.get("manager", "site_profile", &id).await.1["department"].clone();
+    let (_, _) = put(json!({ "city": "Lyon" })).await;
+    assert_eq!(now().await, J::Null, "ANOTHER FIELD ALONE");
+    let (_, _) = put(json!({ "postal_code": "69001", "city": "Lyon" })).await;
+    assert_eq!(now().await, "69", "AN OLD SITE'S ADDRESS SENT BACK");
+    // However its letter is typed, the code is kept as the table writes it.
+    let (st, j) = put(json!({ "postal_code": "20090", "department": "2a" })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, json!("2A")),
+        "THE SAME CODE: {j}"
+    );
+}

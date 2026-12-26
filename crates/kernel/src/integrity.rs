@@ -151,6 +151,8 @@ impl Kernel {
     ) -> Result<(Record, Uuid), KernelError> {
         // Fields the tenant keeps short are cut before anything is written (kernel `shorten`).
         let fields = &*self.shortened(s, ctx, t, None, fields).await?;
+        // A code its number says is read, never typed otherwise (kernel `coded`).
+        let fields = &*self.with_codes(s, ctx, t, None, fields).await?;
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // A `default: now` timestamp is the request's time (the tenant's clock), as a command's `set: now` (G33).
         let now = self.clock.now(ctx.tenant);
@@ -246,6 +248,7 @@ impl Kernel {
         };
         // As on a create: what the tenant keeps short is cut before anything is written (kernel `shorten`).
         let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;
+        let fields = &*self.with_codes(s, ctx, t, Some(cur), fields).await?;
         let view = self.residual(s, ctx, t, "view")?;
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // Values only a port writes (a file's metadata, kernel `files`): kernel-set, after the caller's checks.
