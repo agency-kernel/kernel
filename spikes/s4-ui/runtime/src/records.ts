@@ -187,14 +187,26 @@ export type ViewInput = { name?: string; role?: string | null; definition?: Save
  * records only, G89 "my profile"); `f.<field>` are equality filters; everything else is ignored by lists. */
 // `distinct` (G-PCA2-7): a count of the distinct values of a field instead of rows (a chart series' args)
 const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'filter', 'self']);
+// `audience` (`me`) and `audience_mode` (G108): only the rows meant for the reader (the blueprint's `list.audience`)
+for (const k of ['audience', 'audience_mode']) LIST_KEYS.add(k);
 
 /** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture).
  *  `locale`: the reader's language, asked of the metadata so labels, options and states come in it (the server
  *  answers in English where the pack has no text in that language).
  *  `onAccessClosed` (p-access-closed-page): called when the server answers a call 403 `identity.access_closed` (the
  *  person's access ended: every call of theirs answers so, whatever the token), so the app shows its closed page.
- *  `retry`: how a GET refused for load (429) is asked again (retry.ts). */
-export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string; liveWaitMs?: number; onAccessClosed?: () => void; retry?: RetryOptions };
+ *  `retry`: how a GET refused for load (429) is asked again (retry.ts).
+ *  `targets`: what the app knows of itself for the agency's live screen changes (ADR 030 decision 11), by targeting
+ *  dimension: its platform (`web`, `mobile`), and any other the reader's targets name (a mode) when it has one. An
+ *  entry made for one of them reaches the app only when it names it. */
+export type RecordsApiOptions = {
+  directoryTransport?: DirectoryTransport;
+  locale?: string;
+  liveWaitMs?: number;
+  onAccessClosed?: () => void;
+  retry?: RetryOptions;
+  targets?: Record<string, string | undefined>;
+};
 
 /** The kernel's refusal of every call of a person whose access is closed (ADR 004, k-access-end). */
 export const ACCESS_CLOSED = 'identity.access_closed';
@@ -216,6 +228,16 @@ function within<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
 /** One suggestion of an outside lookup: what the person reads, and the parts a form may fill. */
 export type Suggestion = { label: string; street?: string | null; postcode?: string | null; town?: string | null };
 
+
+/** The query of the live screen changes: the reader's language and the targets the app names (empty ones left out). */
+export function liveParams(opts: Pick<RecordsApiOptions, 'locale' | 'targets'>): URLSearchParams {
+  const q = new URLSearchParams();
+  if (opts.locale) q.set('locale', opts.locale);
+  for (const [k, v] of Object.entries(opts.targets ?? {})) {
+    if (v) q.set(k, v);
+  }
+  return q;
+}
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
@@ -354,7 +376,9 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
      *  per entity for this principal (this API's token); null when the read fails or takes over LIVE_WAIT_MS (the page
      *  then shows as compiled). A failure is not kept: the next page asks again. */
     liveOverlay(entity: string): Promise<LiveOverlay | null> {
-      const inLang = opts.locale ? `?locale=${encodeURIComponent(opts.locale)}` : '';
+      // not `q.size`: Safari before 17 (the web build's oldest target) has none, and the whole query would be dropped
+      const qs = String(liveParams(opts));
+      const inLang = qs ? `?${qs}` : '';
       if (!lives.has(entity)) {
         const stop = new AbortController();
         const timer = setTimeout(() => stop.abort(), opts.liveWaitMs ?? LIVE_WAIT_MS);
@@ -593,7 +617,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const q = new URLSearchParams();
       if (opts.dryRun) q.set('dry_run', 'true');
       if (locale) q.set('locale', locale);
-      const r = await fetch(`${base}/v1/settings${q.size ? `?${q}` : ''}`, { method: 'PATCH', headers: headers(), body: JSON.stringify(body) });
+      const qs = String(q); // not `q.size` (Safari before 17): a dry run would be sent as a write
+      const r = await fetch(`${base}/v1/settings${qs ? `?${qs}` : ''}`, { method: 'PATCH', headers: headers(), body: JSON.stringify(body) });
       if (!r.ok) {
         const errors = await problems(r);
         // Stale: the settings changed since `version` was read (other 409s, such as a refused module set, are refusals).

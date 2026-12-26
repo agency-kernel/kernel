@@ -1,0 +1,76 @@
+# Mutation checks of K-RESP's k-media-gallery, part 1 (G108 web part, #268), lane K-RESP; spikes/s4-ui; format and
+# rules: tests/mutations.d/README.md. Rules: docs/lessons.d/kresp-k-media-gallery-audience.md.
+format: mutations/1
+mutations:
+  # A list query's `audience=me` is dropped: the reader sees every row they may read, not those meant for them.
+  - id: kresp-ma-list-audience
+    rule: kresp-k-media-gallery-audience-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "for (const k of ['audience', 'audience_mode']) LIST_KEYS.add(k);"
+    replace: "void LIST_KEYS;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/audience-list.test.ts
+    fails_with: "AUDIENCE AND MODE REACH THE LIST"
+  # The mode is dropped: the reader's rows of every mode show where the page asks for one.
+  - id: kresp-ma-list-mode
+    rule: kresp-k-media-gallery-audience-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "for (const k of ['audience', 'audience_mode']) LIST_KEYS.add(k);"
+    replace: "for (const k of ['audience']) LIST_KEYS.add(k);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off audience-list -g "web: at 768"'
+    fails_with: "AUDIENCE: THE LIST ASKS THE MODE"
+  # The live changes are asked without the app's targets: a change made for a platform or a mode never reaches it.
+  - id: kresp-ma-live-targets
+    rule: kresp-k-media-gallery-audience-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "    if (v) q.set(k, v);"
+    replace: "    void v;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/audience-list.test.ts
+    fails_with: "LIVE QUERY NAMES THE TARGETS"
+  # An empty target is sent (`mode=`): the server reads it as a mode named "".
+  - id: kresp-ma-live-empty
+    rule: kresp-k-media-gallery-audience-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "    if (v) q.set(k, v);"
+    replace: "    if (v !== undefined) q.set(k, v);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/audience-list.test.ts
+    fails_with: "EMPTY TARGETS LEFT OUT"
+  # The apps name no platform: the web app gets no change made for the web.
+  - id: kresp-ma-host-platform
+    rule: kresp-k-media-gallery-audience-2
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "              targets: { platform: registry.platform === 'native' ? 'mobile' : 'web' },"
+    replace: "              targets: {},"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off audience-list -g "web: at 1440"'
+    fails_with: "LIVE: WEB NAMES ITS PLATFORM"
+  # Native names itself web: a change made for the phone app never reaches it.
+  - id: kresp-ma-host-native
+    rule: kresp-k-media-gallery-audience-2
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "registry.platform === 'native' ? 'mobile' : 'web' },"
+    replace: "'web' },"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off audience-list -g "native"'
+    fails_with: "LIVE: NATIVE NAMES THE MOBILE PLATFORM"
+  # rev7 #291: the live query is kept only when `size` says so: Safari before 17 has none and drops it (locale too).
+  - id: kresp-ma-live-old-browser
+    rule: kresp-k-media-gallery-audience-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      const inLang = qs ? `?${qs}` : '';"
+    replace: "      const inLang = (liveParams(opts) as any).size ? `?${qs}` : '';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/audience-list.test.ts
+    fails_with: "OLD BROWSER LIVE KEEPS ITS QUERY"
+  # The settings save tells a dry run by `size`: on Safari before 17 a dry run is sent as a write.
+  - id: kresp-ma-settings-old-browser
+    rule: kresp-k-media-gallery-audience-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      const r = await fetch(`${base}/v1/settings${qs ? `?${qs}` : ''}`, { method: 'PATCH',"
+    replace: "      const r = await fetch(`${base}/v1/settings${(q as any).size ? `?${qs}` : ''}`, { method: 'PATCH',"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/audience-list.test.ts
+    fails_with: "OLD BROWSER DRY RUN STAYS A DRY RUN"

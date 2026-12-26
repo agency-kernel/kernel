@@ -1,0 +1,7 @@
+# Lessons of kresp/k-media-gallery-audience (K-RESP, k-media-gallery part 1)
+
+| # | What was missing | Rule | Check |
+|---|---|---|---|
+| kresp-k-media-gallery-audience-1 | The server answered `audience=me` and `audience_mode` (G108), but the apps' records API passed only the list controls it knew, so a page asking for the reader's own rows got every row the reader may read. | A list parameter the server declares (`BROWSE_PARAMS`) is a list control in the apps too, on lists, counts and exports. | test/unit/audience-list.test.ts, test/e2e/audience-list.spec.ts; mutations kresp-ma-list-audience, kresp-ma-list-mode |
+| kresp-k-media-gallery-audience-2 | `/v1/screens/{entity}/live` narrows by the targets the app names, but the apps sent the locale only, so a change made for a platform never reached it (#268). | The apps name their platform (`web`, `mobile`, as the popups do) when they read live screen changes; an empty target is left out. | same tests; mutations kresp-ma-live-targets, kresp-ma-live-empty, kresp-ma-host-platform, kresp-ma-host-native |
+| kresp-k-media-gallery-audience-3 | `URLSearchParams.size` is missing before Safari 17 and Chrome 113, older than the web build's oldest target, so a query tested by `size` was dropped there: the live changes lost their language, and a settings dry run went out as a write (rev7 #291). | Tell an empty query by its string (`String(q)`), never by `size`. | test/unit/audience-list.test.ts runs both calls with `size` removed; mutations kresp-ma-live-old-browser, kresp-ma-settings-old-browser |
