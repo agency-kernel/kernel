@@ -32,7 +32,7 @@ import { cardsAt, hideOrder, keptLayout, layoutKey, podiumOf, rankField, ranks }
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
 import { LookupInput } from './blocks/picker/lookup.tsx';
-import { edited, filledBy, missingWords, newEdit, optionText, otherAsked, otherOf, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
+import { clearable, edited, filledBy, missingWords, newEdit, optionText, otherAsked, otherOf, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
 import { useAdded, useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
@@ -846,8 +846,8 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
         onFocus={() => setOpen(true)}
         onChange={(e) => (setOpen(true), setQ(e.target.value))}
       />
-      {/* G-PCC-PICKER-CLEAR: an optional reference that is set can be emptied; clearing sends null. A required one has none. */}
-      {!m?.required && value != null && value !== '' && !hint?.waiting && (
+      {/* G-PCC-PICKER-CLEAR: an optional reference that is set, or set to "Other", can be emptied; clearing sends null. */}
+      {clearable(m, value, label) && !hint?.waiting && (
         <button
           type="button"
           className="btn icon-btn ref-clear"

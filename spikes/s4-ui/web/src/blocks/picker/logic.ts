@@ -32,6 +32,11 @@ export const sourceOf = (m: unknown): Source | undefined => (m as { source?: Sou
 export const otherOf = (m: unknown): string | undefined => sourceOf(m)?.other ?? undefined;
 const empty = (v: unknown) => v === undefined || v === null || v === '';
 
+/** Whether a single picker shows its clear button: an optional field that holds a choice, or "Other" (no id, the
+ *  picker showing its label, the words in their own field). A required field has none. */
+export const clearable = (m: { required?: boolean } | null | undefined, value: unknown, shown: string | undefined): boolean =>
+  !m?.required && (!empty(value) || (!!otherOf(m) && !!shown));
+
 /** What an option shows: its label in the reader's language (`search.labels`: the exact tag, then the language alone),
  *  else the source's label template, else the target's display. */
 export function optionText(s: Source | undefined, target: EntityMeta | null | undefined, row: Values, locale: string): string {
@@ -185,7 +190,9 @@ export function edited(meta: EntityMeta | null, cur: Edit, shown: string[], n: s
   const fills = (k: string) => (suggestion || v !== cur.values[n]) && k !== n && shown.includes(k) && !(cur.byHand.has(k) && (auto || (suggestion && filled[k] == null)));
   const next: Values = { ...Object.fromEntries(Object.entries(filled).filter(([k]) => fills(k))), [n]: v };
   const moved = Object.keys(next).filter((k) => next[k] !== cur.values[k]);
-  const cleared = [...new Set(moved.flatMap((k) => clearedBy(meta, k, shown)))].filter((k) => !(k in next));
+  // the clear button (`v` null, no label): "Other"'s words go with it, so nothing of the choice is left or sent
+  const words = v === null && label === '' ? otherOf(meta?.fields.find((f) => f.name === n)) : undefined;
+  const cleared = [...new Set([...moved.flatMap((k) => clearedBy(meta, k, shown)), ...(words ? [words] : [])])].filter((k) => !(k in next));
   return {
     // a cleared field shows no stored label either (an edit form's label column still holds the old name)
     values: { ...cur.values, ...next, ...clearedValues(meta, v === null ? [...cleared, n] : cleared) },
