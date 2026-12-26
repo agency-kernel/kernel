@@ -137,6 +137,7 @@
   "screens.not_connected": "Not connected yet: this page needs a server update that has not arrived.",
   "screens.note.block": "Shows or hides the whole section",
   "screens.note.denied": "Not visible to {role}: access rule, can't be shown here",
+  "screens.note.last_shown": "Last one shown: a block with none left shows them all",
   "screens.note.pack": "Standard text: {text}",
   "screens.note.pack_same": "Standard text",
   "screens.note.required": "Required: can be renamed, not hidden",

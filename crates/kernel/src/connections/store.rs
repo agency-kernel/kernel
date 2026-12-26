@@ -711,6 +711,8 @@ pub(crate) struct Gate {
     pub(crate) state: ConnectionState,
     pub(crate) version: i64,
     pub(crate) proven: bool,
+    /// Who carries the channel's messages; `None` when no adapter of this deployment declares it any more.
+    pub(crate) provider: Option<&'static str>,
 }
 
 impl Gate {
@@ -745,6 +747,7 @@ impl Kernel {
                 state: o.state,
                 version: o.version,
                 proven: o.proven,
+                provider: self.provider(&o.provider).map(|p| p.id),
             }))
     }
 }

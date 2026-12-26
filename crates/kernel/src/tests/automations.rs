@@ -317,8 +317,8 @@ async fn crash_mid_run_leaves_nothing_and_runs_once() {
     w.db.expire_job_leases(w.tenant).await;
     let b = Automations::new(w.k.clone());
     let r = drain(&b, w.tenant).await;
-    // The reclaimed cancellation, then the message run its cancel planned (`session_cancelled`).
-    assert_eq!(r.done, 2, "{r:?}");
+    // The reclaimed cancellation, then the two message runs its cancel planned (`session_cancelled`, `.._volunteers`).
+    assert_eq!(r.done, 3, "{r:?}");
     assert_eq!(w.status(id).await, "cancelled");
     assert_eq!(
         a.run_job(w.tenant, &claimed[0]).await.unwrap(),
@@ -335,7 +335,8 @@ async fn crash_mid_run_leaves_nothing_and_runs_once() {
         w.runs(id).await,
         [
             "automation.requested_cancellation@v2",
-            "automation.session_cancelled@v4"
+            "automation.session_cancelled@v5",
+            "automation.session_cancelled_volunteers@v1"
         ],
         "each ran once"
     );
@@ -541,10 +542,10 @@ async fn automations_act_with_their_principals_rights_only() {
     };
     let id = w.occurrence(at("2026-12-03T09:00:00Z")).await;
     w.request_cancellation(id).await;
-    // The cancellation and the message run it plans (`session_cancelled`).
+    // The cancellation and the two message runs it plans (`session_cancelled`, `session_cancelled_volunteers`).
     assert_eq!(
         drain(&Automations::new(w.k.clone()), w.tenant).await.done,
-        2
+        3
     );
     assert_eq!(w.status(id).await, "cancelled");
     let trail = w.db.trail(w.tenant, id).await;
@@ -617,7 +618,8 @@ async fn chain_depth_is_bounded_by_config() {
         [
             "automation.requested_cancellation@v2",
             "automation.cancelled_note@v1",
-            "automation.session_cancelled@v4"
+            "automation.session_cancelled@v5",
+            "automation.session_cancelled_volunteers@v1"
         ]
     );
     w.done().await;
@@ -1421,11 +1423,11 @@ async fn a_paused_flow_holds_its_runs_and_resume_continues_them() {
     );
     assert_eq!(w.status(id).await, "planned");
 
-    // Resumed everywhere: the held run continues, once (done 2: the cancel it applies plans `session_cancelled`).
+    // Resumed everywhere: the held run continues, once (done 3: the cancel it applies plans two message runs).
     let r = a.drain(w.tenant).await.unwrap();
     assert_eq!(
         (r.resumed, r.done),
-        (1, 2),
+        (1, 3),
         "resume continues the held run: {r:?}"
     );
     assert_eq!(w.status(id).await, "cancelled");

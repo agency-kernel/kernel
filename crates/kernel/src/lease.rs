@@ -17,8 +17,9 @@
 //! Lease times are the database's (`now()`), never an application clock, so dispatchers with skewed clocks agree
 //! on who holds a row. `next_at` is business time (the tenant's clock), so tests and time travel move due dates.
 //!
-//! Effects outside the database happen between touch and complete, so they run at least once; they carry an
-//! idempotency key derived from the row id so the receiver keeps one.
+//! Effects outside the database happen between touch and complete, so a worker that dies there leaves a row whose
+//! effect may have happened. It runs again, with an idempotency key derived from the row id so the receiver keeps one,
+//! except in the outbox, whose receivers often keep both: it asks first (docs/messaging.md).
 use std::sync::OnceLock;
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -41,6 +42,9 @@ pub(crate) struct LeasedTable {
     /// Column due rows are taken in (with `id`): `next_at` by default. A queue whose due-at-once rows carry the
     /// epoch orders by when each row was planned instead, so a burst of them cannot starve rows due earlier.
     pub order: &'static str,
+    /// The reason code of a row that is claimed even past the attempts' cap: what its last attempt did must still be
+    /// found out.
+    pub spared: Option<&'static str>,
     claim: OnceLock<String>,
     release: OnceLock<String>,
     touch: OnceLock<String>,
@@ -58,6 +62,7 @@ impl LeasedTable {
             ready,
             leased,
             order: "next_at",
+            spared: None,
             claim: OnceLock::new(),
             release: OnceLock::new(),
             touch: OnceLock::new(),
@@ -68,6 +73,12 @@ impl LeasedTable {
     /// The same queue, taking due rows in the order of `column` (then `id`).
     pub(crate) const fn ordered_by(mut self, column: &'static str) -> Self {
         self.order = column;
+        self
+    }
+
+    /// The same queue, whose rows with the reason `code` are never dead-lettered at claim.
+    pub(crate) const fn sparing(mut self, code: &'static str) -> Self {
+        self.spared = Some(code);
         self
     }
 
@@ -258,7 +269,10 @@ impl Kernel {
                 Some(Value::Int(a)) => *a,
                 _ => 0,
             };
-            if attempts > spec.max_attempts.max(1) {
+            let spared = q.spared.is_some_and(
+                |code| matches!(r.get("reason"), Some(Value::Json(j)) if j["code"] == code),
+            );
+            if attempts > spec.max_attempts.max(1) && !spared {
                 let id = match r.get("id") {
                     Some(Value::Uuid(u)) => *u,
                     _ => return Err(KernelError::Db("claimed row without id".into())),

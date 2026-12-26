@@ -1,0 +1,13 @@
+# Findings: kconn/resend
+
+Rows to fold into [lessons.md](../lessons.md) and [guards.md](../guards.md) at merge. Same columns as the tables
+there.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| resend-1 | A dispatcher that died between the send and its mark made the next one send again. That is one message only when the provider drops a repeat of our key, and most SMS and email providers have no such key | Written down before the effect: reserve marks the row "result unknown", every mark replaces it, and a row found so is asked for, never sent | `crash_between_send_and_mark_is_one_message`; mutation `resend-after-crash` | 007 | enforced |
+| resend-2 | A database error while a sent message was marked took the general "handling failed, try again" path, which sends | An error after the effect is not an error before it: the failure path reads whether the row was let go | `a_failed_mark_never_sends_again`; mutation `resend-after-failed-mark` | 007 | enforced |
+| resend-3 | A message the provider never got came back to the queue with the reason that now means "let go": after a second crash it would have waited for an answer nobody has | A state kept in a reason is cleared where it ends, not only set where it starts | `a_crash_before_the_send_loses_no_message`; mutation `resend-never-arrived` | 007 | enforced |
+| resend-4 | Asking whether a message arrived used up its sends: after a few outages and a crash, a message the provider said it never got was given up | Two things that fail for different reasons have two counts; an answer "never got it" leaves every send that was left | `a_message_that_never_arrived_keeps_its_sends`; mutation `resend-sends-kept` | 007 | enforced |
+| resend-5 | "May have arrived" was known to the row, and forgotten where it ended, where a sibling row looked, and by who answered: a second message left through the other child's row, or a new provider that had truly never seen it | A doubt is carried to every reader of the row: its end, its siblings, and only the provider that got it is asked | `a_message_nobody_can_tell_of_ends_dead_and_is_not_sent_through_a_sibling`, `only_the_provider_that_got_a_message_is_asked`; mutations `resend-sibling`, `resend-same-provider` | 007 | enforced |
+| resend-6 | A send had no time limit of the dispatcher: slower than its lease, it was asked about while still on its way, and its receipt was thrown away | An effect ends before the lease that covers it; a proof counts whoever holds the row | `a_send_ends_before_its_lease`, `a_late_receipt_counts`; mutations `resend-within-lease`, `resend-late-receipt` | 007 | enforced |

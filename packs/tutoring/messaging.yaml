@@ -54,6 +54,22 @@ templates:
     variants:
       - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.cancelled_guardian_text }
       - { id: default, text: message.occurrence.cancelled }
+  # Of a remote tutorial: one email to the family, one to the tutor.
+  - key: message.occurrence.cancelled_family
+    label: message_name.occurrence.cancelled_family
+    variables: { starts_at: time, pupil_name: text, tutor_name: text }
+    variants:
+      - { id: default, text: message.occurrence.cancelled_family }
+  - key: message.occurrence.cancelled_provider
+    label: message_name.occurrence.cancelled_provider
+    variables: { starts_at: time, pupil_name: text }
+    variants:
+      - { id: default, text: message.occurrence.cancelled_provider }
+  - key: message.occurrence.cancelled_volunteer
+    label: message_name.occurrence.cancelled_volunteer
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: default, text: message.occurrence.cancelled_volunteer }
   - key: message.occurrence.moved
     label: message_name.occurrence.moved
     variables: { title: text, starts_at: time }

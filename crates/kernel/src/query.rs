@@ -1187,15 +1187,25 @@ pub(crate) fn ids_matching_where(
     Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
 }
 
-/// The distinct values of the uuid column `party` in the rows whose `by` is the given record and whose text columns
-/// hold one of the listed values, at most `limit` (a message step's `related` recipients). The columns were checked
-/// at load; an unknown one fails closed.
+/// A table of people, its uuid column that names a party, and what a row must hold ([`related_parties`]).
+pub(crate) type OwnRecord<'a> = (&'a Table, &'a str, &'a [(String, Vec<String>)]);
+
+/// Which parties [`related_parties`] keeps: of rows whose text columns hold one of the listed values, not those in
+/// `except`, and with `person` only those with a row there that holds every value list.
+pub(crate) struct Kept<'a> {
+    pub where_in: &'a [(String, Vec<String>)],
+    pub except: Vec<Uuid>,
+    pub person: Option<OwnRecord<'a>>,
+}
+
+/// The distinct values of the uuid column `party` in the rows whose `by` is the given record, those `kept`, at most
+/// `limit` (a message step's `related` recipients). The columns were checked at load; an unknown one fails closed.
 pub(crate) fn related_parties(
     t: &Table,
     tenant: TenantId,
     (by, record): (&str, Uuid),
     party: &str,
-    where_in: &[(String, Vec<String>)],
+    kept: Kept<'_>,
     limit: i64,
 ) -> Result<Built, KernelError> {
     let mut b = Binder::new(tenant);
@@ -1208,9 +1218,35 @@ pub(crate) fn related_parties(
         ),
         format!("{party} IS NOT NULL"),
     ];
-    for (c, values) in where_in {
+    if !kept.except.is_empty() {
+        let ph = b.bind(Param::UuidArray(kept.except));
+        extra.push(format!("{party} <> ALL({ph})"));
+    }
+    for (c, values) in kept.where_in {
         let ph = b.bind(Param::TextArray(values.clone()));
         extra.push(format!("{} = ANY({ph})", readable_field(t, c)?));
+    }
+    if let Some((of, by, holds)) = kept.person {
+        let mut own = format!(
+            "SELECT 1 FROM {} own WHERE own.{} = {} AND own.{} = {}.{party}",
+            of.name,
+            of.tenant_column,
+            Binder::TENANT,
+            readable_field(of, by)?,
+            t.name
+        );
+        for (c, values) in holds {
+            let ph = b.bind(Param::TextArray(values.clone()));
+            let name = readable_field(of, c)?;
+            let list = of
+                .column(c)
+                .is_some_and(|c| c.ty == crate::catalog::SqlType::Jsonb);
+            own += &match list {
+                true => format!(" AND jsonb_exists_any(own.{name}, {ph})"),
+                false => format!(" AND own.{name} = ANY({ph})"),
+            };
+        }
+        extra.push(format!("EXISTS ({own})"));
     }
     let w = where_clause(t, &mut b, extra, &Residual::Always)?;
     let limit = b.bind(Param::Int8(limit));

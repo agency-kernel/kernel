@@ -30,7 +30,7 @@ type Values = Record<string, unknown>;
 export const sourceOf = (m: unknown): Source | undefined => (m as { source?: Source | null } | undefined)?.source ?? undefined;
 /** The text field for a choice of `m` outside its list. */
 export const otherOf = (m: unknown): string | undefined => sourceOf(m)?.other ?? undefined;
-const empty = (v: unknown) => v === undefined || v === null || v === '';
+const empty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 
 /** Whether a single picker shows its clear button: an optional field that holds a choice, or "Other" (no id, the
  *  picker showing its label, the words in their own field). A required field has none. */
@@ -64,7 +64,9 @@ export function sourceFilter(s: Source, values: Values, target: EntityMeta | nul
       if (d.when_empty === 'any') continue;
       return null;
     }
-    const wanted = d.on === undefined ? (d.values ?? []) : d.map ? (d.map[String(v)] ?? []) : [String(v)];
+    // A list asks for a target that fits one of its values.
+    const held = (Array.isArray(v) ? v : [v]).map(String);
+    const wanted = d.on === undefined ? (d.values ?? []) : d.map ? [...new Set(held.flatMap((x) => d.map![x] ?? []))] : held;
     if (!wanted.length) return null;
     const op = target?.list?.operators?.[d.match]?.includes('contains_any') ? 'contains_any' : 'in';
     const term = { field: d.match, op, values: wanted } as FilterNode;

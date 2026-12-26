@@ -536,6 +536,126 @@ async fn an_exit_reason_is_for_the_staff_of_the_person_only() {
     }
 }
 
+/// The name of the reason is read where the reason itself is, and nowhere else.
+#[tokio::test]
+async fn an_exit_reason_is_read_by_its_name_with_the_reason_only() {
+    let Some(w) = world().await else { return };
+    let moved = w.item(&w.manager, "exit_reason", "moved").await;
+    let me = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(me), w.sites[0], "tutor", &[])
+        .await;
+    let answers = json!({ "actor_id": me, "exit_reason_id": moved });
+    let (st, j) = w.join(&w.manager, "Gone", answers).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    let mine = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    for (who, tok, name) in [
+        ("their coordinator", &w.coordinator, json!("Item moved")),
+        ("a remote coordinator", &w.remote, J::Null),
+        ("the person", &mine, J::Null),
+    ] {
+        let row = w.row(tok, "Gone").await;
+        let one = w.get(tok, &id).await;
+        for r in [&row, &one] {
+            assert_eq!(
+                r.get("exit_reason_label"),
+                Some(&name),
+                "THE NAME OF THE REASON read by {who}"
+            );
+        }
+    }
+    let (st, j) = w
+        .patch("ref_item", &moved, json!({ "label": "Moved away" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let row = w.row(&w.coordinator, "Gone").await;
+    assert_eq!(row["exit_reason_label"], "Moved away", "a new name follows");
+}
+
+/// Each person is given the reasons for their kind and their modes: an item that names none is for everyone, and a
+/// person seen in both modes takes the reasons of either. A person who changes kind or mode keeps no wrong reason.
+#[tokio::test]
+async fn an_exit_reason_fits_the_kind_and_the_modes_of_the_person() {
+    let Some(w) = world().await else { return };
+    let mut ids = std::collections::BTreeMap::new();
+    for (code, kinds, modes) in [
+        ("any", J::Null, J::Null),
+        ("empty", json!([]), json!([])),
+        ("tutor", json!(["tutor"]), J::Null),
+        ("learner", json!(["learner", "guardian"]), J::Null),
+        (
+            "tutor_here",
+            json!(["tutor", "staff"]),
+            json!(["in_person"]),
+        ),
+        ("remote", J::Null, json!(["remote"])),
+    ] {
+        let body = json!({ "kind": "exit_reason", "code": code, "label": code, "person_kinds": kinds, "modes": modes });
+        ids.insert(code, w.add(&w.manager, "ref_item", body).await);
+    }
+    // The modes of a tutor, and the reasons they may leave for.
+    for (n, (modes, fit)) in [
+        (
+            json!(["in_person"]),
+            vec!["any", "empty", "tutor", "tutor_here"],
+        ),
+        (json!(["remote"]), vec!["any", "empty", "remote", "tutor"]),
+        (
+            json!(["in_person", "remote"]),
+            vec!["any", "empty", "remote", "tutor", "tutor_here"],
+        ),
+        (
+            J::Null,
+            vec!["any", "empty", "remote", "tutor", "tutor_here"],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut taken = vec![];
+        for (code, id) in &ids {
+            let answers = json!({ "modes": modes, "exit_reason_id": id });
+            let (st, j) = w.join(&w.manager, &format!("P{n} {code}"), answers).await;
+            match st {
+                StatusCode::CREATED => taken.push(*code),
+                _ => assert_eq!(j["code"], "field.ref_not_found", "{j}"),
+            }
+        }
+        assert_eq!(taken, fit, "REASONS FOR A TUTOR in {modes}");
+    }
+    let answers = json!({ "modes": ["in_person"], "exit_reason_id": ids["tutor_here"] });
+    let (_, j) = w.join(&w.manager, "Moves", answers).await;
+    let id = j["id"].as_str().unwrap();
+    let (st, j) = w
+        .patch("individual", id, json!({ "modes": ["remote"] }))
+        .await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["on"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("field.choice_outdated"),
+            &json!("modes")
+        ),
+        "{j}"
+    );
+    let both = json!({ "modes": ["remote"], "exit_reason_id": ids["remote"] });
+    let (st, j) = w.patch("individual", id, both).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let more = json!({ "modes": ["in_person", "remote"] });
+    let (st, j) = w.patch("individual", id, more).await;
+    assert_eq!(st, StatusCode::OK, "one of its modes still fits: {j}");
+    // The agency changes who a reason is for: nobody's modes changed, so another order of them asks nothing again.
+    let only = json!({ "person_kinds": ["staff"] });
+    let (st, j) = w.patch("ref_item", &ids["remote"], only).await;
+    assert_eq!(
+        (st, &j["person_kinds"]),
+        (StatusCode::OK, &json!(["staff"]))
+    );
+    let turned = json!({ "modes": ["remote", "in_person"] });
+    let (st, j) = w.patch("individual", id, turned).await;
+    assert_eq!(st, StatusCode::OK, "THE SAME MODES in another order: {j}");
+}
+
 /// The engagement ends on the date agreed when there is one, else after its months; taking the date away gives the
 /// months back.
 #[tokio::test]
@@ -551,5 +671,67 @@ async fn an_agreed_end_wins_over_the_months() {
         assert_eq!(st, StatusCode::OK, "{j}");
         let read = w.get(&w.manager, &id).await;
         assert_eq!(read["engagement_ends_on"], ends, "agreed {agreed}");
+    }
+}
+
+/// People who already had a reason get its name when the column comes, in the shared tables and in an own schema; a
+/// second run changes nothing. The test's database owner passes row-level security by, so the tenant the script sets
+/// for each agency is not proven here.
+#[tokio::test]
+async fn the_reasons_already_kept_get_their_name() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let (_, script) = kernel::migrate::MIGRATIONS
+        .iter()
+        .find(|(n, _)| n.ends_with("_exit_reason_labels.sql"))
+        .expect("the migration");
+    let [t, other, own] = [0; 3].map(|_| TenantId(Uuid::new_v4()));
+    for t in [t, other, own] {
+        db.add_tenant(t, true).await;
+    }
+    // One id in every agency's list: each person takes the name their own agency gave it.
+    let reason = Uuid::new_v4();
+    let rows = |schema: &str, t: TenantId, label: &str| {
+        let person = |last: &str, id: &str| {
+            format!(
+                "INSERT INTO {schema}.individuals (tenant_id, id, site_id, first_name, last_name, kind, exit_reason_id) \
+                 VALUES ('{}', '{}', '{}', 'Nina', '{last}', 'tutor', {id});",
+                t.0,
+                Uuid::new_v4(),
+                Uuid::new_v4()
+            )
+        };
+        format!(
+            "INSERT INTO {schema}.ref_items (tenant_id, id, kind, code, label, status) \
+             VALUES ('{}', '{reason}', 'exit_reason', 'moved', '{label}', 'active'); {}{}",
+            t.0,
+            person("Left", &format!("'{reason}'")),
+            person("Here", "NULL")
+        )
+    };
+    db.exec(&format!(
+        "SELECT kernel_create_tenant_schema('t_reasons');
+         UPDATE tenants SET placement = 'own_schema', schema_name = 't_reasons' WHERE id = '{}';
+         ALTER TABLE t_reasons.individuals DROP COLUMN exit_reason_label; {}{}{}",
+        own.0,
+        rows("public", t, "Shared"),
+        rows("public", other, "Other"),
+        rows("t_reasons", own, "Own"),
+    ))
+    .await;
+    db.exec(script).await;
+    db.exec(script).await;
+    for (schema, t, label) in [
+        ("public", t, "Shared"),
+        ("public", other, "Other"),
+        ("t_reasons", own, "Own"),
+    ] {
+        let t = t.0;
+        db.exec(&format!(
+            "DO $$ BEGIN IF (SELECT string_agg(last_name || '=' || coalesce(exit_reason_label, 'none'), ' ' ORDER BY last_name) \
+             FROM {schema}.individuals WHERE tenant_id = '{t}') IS DISTINCT FROM 'Here=none Left={label}' THEN RAISE EXCEPTION 'no name in {schema}'; END IF; END $$"
+        ))
+        .await;
     }
 }

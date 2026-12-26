@@ -1313,8 +1313,9 @@ pub mod messaging {
         fn mode(&self) -> ChannelMode;
         fn format(&self) -> TextFormat;
         fn send<'a>(&'a self, ctx: &'a RequestCtx, msg: &'a Message) -> SendFuture<'a>;
-        /// Did the provider get the message with this idempotency key? Adapters without a status API keep the
-        /// default: still unknown.
+        /// Did the provider get the message with this idempotency key? `None` sends it again: an adapter answers it
+        /// only when its provider never got the message, or drops a repeat of the key by itself. Adapters without a
+        /// status API keep the default: still unknown. Also asked after a crash between the send and its mark.
         fn lookup<'a>(
             &'a self,
             _ctx: &'a RequestCtx,

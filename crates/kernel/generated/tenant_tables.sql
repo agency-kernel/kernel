@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0116_report_section_deleted.sql
+-- Newest migration when written: 0117_exit_reason_labels.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1156,6 +1156,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   sector_label text,
   establishment_label text,
   curriculum_label text,
+  exit_reason_label text,
   partner_label text,
   club_label text,
   display_name text GENERATED ALWAYS AS (((coalesce(first_name, '') || ' ') || coalesce(last_name, ''))) STORED,
@@ -1494,6 +1495,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   min_age int8 CHECK (min_age BETWEEN 0 AND 120),
   max_age int8 CHECK (max_age BETWEEN 0 AND 120),
   modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
+  person_kinds jsonb CHECK (jsonb_typeof(person_kinds) = 'array' AND person_kinds <@ '["tutor", "learner", "guardian", "staff"]'::jsonb),
   main boolean NOT NULL DEFAULT false,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,

@@ -235,8 +235,8 @@ fn mv(start: &str, end: &str, reason: &str) -> J {
 const CANCELLED: &str = "message.occurrence.cancelled";
 const MOVED: &str = "message.occurrence.moved";
 
-/// T5a, messages: the first cancel tells the pupil (in the app), the family (SMS) and the tutor once each; a
-/// second cancel is refused and tells nobody.
+/// T5a, messages: the tutor's cancel tells the pupil (in the app) and the family (SMS) once each, and not the tutor, who
+/// did it; a second cancel is refused and tells nobody.
 #[tokio::test]
 async fn t5a_cancel_tells_each_party_once() {
     let Some(w) = world().await else {
@@ -259,7 +259,6 @@ async fn t5a_cancel_tells_each_party_once() {
     let first = w.sent(CANCELLED).await;
     let mut want = vec![
         (child.to_string(), "in_app".to_string()),
-        (tutor.to_string(), "in_app".to_string()),
         (parent.to_string(), "sms".to_string()),
     ];
     want.sort();
@@ -401,6 +400,13 @@ async fn a_recipient_reads_messages_in_their_stored_language() {
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
+    // The tutor is not told of their own cancel: staff cancel another session.
+    let other = w
+        .occurrence(tutor, child, "2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z")
+        .await;
+    let path = format!("/v1/commands/occurrences/{other}/cancel");
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    w.ok("POST", &path, Some(why)).await;
     w.run_timers().await;
     let read = |q: &'static str| {
         let w = &w;

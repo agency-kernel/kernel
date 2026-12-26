@@ -137,6 +137,7 @@
   "screens.not_connected": "Pas encore connecté : cette page attend une mise à jour du serveur.",
   "screens.note.block": "Affiche ou masque toute la section",
   "screens.note.denied": "Invisible pour {role} : règle d'accès, ne peut pas être affiché ici",
+  "screens.note.last_shown": "Dernier affiché : un bloc sans aucun les affiche tous",
   "screens.note.pack": "Texte standard : {text}",
   "screens.note.pack_same": "Texte standard",
   "screens.note.required": "Obligatoire : peut être renommé, pas masqué",

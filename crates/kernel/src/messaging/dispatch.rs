@@ -3,23 +3,26 @@
 //!
 //! 1. **reconcile**: rows whose last send had an unknown result (`unknown`) are claimed (`checking`) and the
 //!    adapter is asked whether it got them: yes → `sent`; no → `pending` (sent again, same key); still unknown →
-//!    `unknown` later, dead after `messaging.max_attempts`;
+//!    `unknown` later, dead after `messaging.max_attempts` questions. Questions are counted apart from sends;
 //! 2. **claim**: up to `messaging.dispatch_batch` due rows (`pending` with `next_at <= now`, or `sending` whose
 //!    lease expired by the database clock) move to `sending`, `FOR UPDATE SKIP LOCKED`, attempts + 1; a row
-//!    claimed more than `messaging.max_attempts` times is dead-lettered instead (a poison row);
+//!    claimed more than `messaging.max_attempts` times is dead-lettered instead (a poison row), unless its last send
+//!    may have arrived: that is asked first;
 //! 3. **prepare**: resolve the recipient from contact points (refused with a reason code when there is none),
 //!    route by the tenant's environment (capture is the default, live only in production), hold back for quiet
 //!    hours, pick the template variant by `applies_when`;
 //! 4. **reserve**: under a per-recipient advisory lock, check the hourly limit (sent rows and rows other
 //!    dispatchers are sending), then touch the lease (only if still ours and not expired) and stamp the route;
-//!    a row whose lease is gone is skipped, never sent;
-//! 5. **send** with the row's idempotency key; 6. **mark** sent, retry (backoff), unknown, dead or refused,
-//!    only while the lease is ours.
+//!    a row whose lease is gone is skipped, never sent. From here to its mark the row says "result unknown": found
+//!    so after a crash or an error, it goes to `unknown` and the adapter is asked, never sent again blindly;
+//! 5. **send** with the row's idempotency key, for half the lease at most; 6. **mark** sent, retry (backoff), unknown,
+//!    dead or refused, only while the lease is ours. A receipt counts later too: it is proof.
 //!
 //! A failure while handling one row (a database error, a bug) releases that row for a retry and the round goes on
 //! with the others.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use chrono_tz::Tz;
@@ -37,7 +40,7 @@ use super::recipients::{Request, Resolved};
 use super::unsent::{UNSENT_DOMAINS, is_unsent};
 use super::{DELIVERIES, StepDecl};
 use crate::db::Param;
-use crate::lease::{ClaimSpec, LeasedTable, Release, Stop, backoff};
+use crate::lease::{ClaimSpec, LeasedTable, Release, Stop, backoff, reason_json};
 use crate::query::Binder;
 use crate::{Kernel, KernelError};
 
@@ -57,19 +60,59 @@ const LEASE: ConfigKey = ConfigKey("messaging.lease_seconds");
 const BATCH: ConfigKey = ConfigKey("messaging.dispatch_batch");
 const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 
+/// What the reason "result unknown" keeps of the send: how many there were, and who got the last one.
+const SENDS: &str = "sends";
+const CARRIER: &str = "carrier";
+
 /// The outbox as a leased queue.
-pub(crate) static OUTBOX: LeasedTable = LeasedTable::new(DELIVERIES, "pending", "sending");
+pub(crate) static OUTBOX: LeasedTable =
+    LeasedTable::new(DELIVERIES, "pending", "sending").sparing(RESULT_UNKNOWN);
 /// Rows whose send result is unknown, checked with the adapter (same table, second queue).
 pub(crate) static CHECKS: LeasedTable = LeasedTable::new(DELIVERIES, "unknown", "checking");
 
-/// `$2` id, `$3` owner, `$4` sent at, `$5` provider ref, `$6` the queue's leased state.
-pub(crate) const MARK_SENT: &str = "UPDATE deliveries SET state = 'sent', sent_at = $4, provider_ref = $5, \
-     reason = NULL, lease_owner = NULL, lease_until = NULL \
-     WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = $6 RETURNING id";
+/// The number of sends, which a row that was let go keeps in its reason, and a dead one too, while its `attempts` count
+/// the questions.
+macro_rules! sends {
+    () => {
+        "coalesce((reason->'params'->>'sends')::int8, (reason->'params'->>'attempts')::int8, attempts)"
+    };
+}
 
-/// `$2` id, `$3` reached, `$4` route, `$5` mode, `$6` variant. Run after a successful touch, in its transaction.
-pub(crate) const STAMP: &str = "UPDATE deliveries SET reached_id = $3, route = $4, mode = $5, variant = $6 \
+/// `$2` id, `$3` owner, `$4` sent at, `$5` provider ref, `$6` the queue's leased state.
+pub(crate) const MARK_SENT: &str = concat!(
+    "UPDATE deliveries SET state = 'sent', sent_at = $4, provider_ref = $5, attempts = ",
+    sends!(),
+    ", reason = NULL,  lease_owner = NULL, lease_until = NULL \
+     WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = $6 RETURNING id"
+);
+
+/// A receipt that came after the lease was gone: `$2` id, `$3` sent at, `$4` provider ref, `$5` "result unknown". It
+/// settles a row whose result nobody knows, whoever holds it now, and one that ended so.
+pub(crate) const MARK_LATE: &str = concat!(
+    "UPDATE deliveries SET state = 'sent', sent_at = $3, provider_ref = $4, attempts = ",
+    sends!(),
+    ", reason = NULL, lease_owner = NULL, lease_until = NULL WHERE tenant_id = $1 AND id = $2 \
+     AND (reason->>'code' = $5 OR (state = 'dead' AND reason->'params'->>'last' = $5)) RETURNING id"
+);
+
+/// `$2` id, `$3` reached, `$4` route, `$5` mode, `$6` variant, `$7` the reason "result unknown" with the
+/// number of sends and the provider, which every mark replaces. Run after a successful touch, in its transaction.
+pub(crate) const STAMP: &str = "UPDATE deliveries SET reached_id = $3, route = $4, mode = $5, variant = $6, reason = $7 \
      WHERE tenant_id = $1 AND id = $2 RETURNING id";
+
+/// The held row `$2` of `$3`, if it was let go to its adapter and not marked since (its reason is `$5`), waits for the
+/// question whether it arrived, at `$4`. Its reason stays, and its questions are counted from none.
+pub(crate) const TO_ASK: &str = "UPDATE deliveries SET state = 'unknown', next_at = $4, attempts = 0, \
+     lease_owner = NULL, lease_until = NULL WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 \
+     AND state = 'sending' AND reason->>'code' = $5 RETURNING id";
+
+/// The row `$2`, whose question `$3` holds, never arrived: due again at `$4`, with the sends it had.
+pub(crate) const SEND_AGAIN: &str = concat!(
+    "UPDATE deliveries SET state = 'pending', next_at = $4, attempts = ",
+    sends!(),
+    ", reason = NULL, lease_owner = NULL, lease_until = NULL \
+     WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = 'checking' RETURNING id"
+);
 
 /// Serialises the rate check of one recipient and channel (`$2` reached, `$3` channel) until commit.
 pub(crate) const RATE_LOCK: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/' || $2::uuid::text || '/' || $3::text, 0))";
@@ -81,15 +124,27 @@ pub(crate) const RATE_COUNT: &str = "SELECT count(*), min(sent_at) FROM deliveri
      OR (state = 'sending' AND id <> $5 AND lease_until > now()))";
 
 /// Another row of the same message (`$2` this row: its flow, step, record, occurrence and channel) that reached the
-/// person `$3`: its state, a sent one first. Two children of one guardian give two rows and one message.
+/// person `$3`, or may have (`$4` "result unknown", also where nobody could tell in the end): its state, a sent one
+/// first, then one on its way. Two children of one guardian give two rows and one message.
 pub(crate) const SAME_MESSAGE: &str = "SELECT o.state FROM deliveries d, deliveries o WHERE d.tenant_id = $1 AND d.id = $2 \
      AND o.tenant_id = $1 AND o.id <> d.id AND o.reached_id = $3 AND o.flow = d.flow AND o.step = d.step \
      AND o.record_id = d.record_id AND o.occurrence_key = d.occurrence_key AND o.channel = d.channel \
-     AND o.state IN ('sent', 'sending', 'unknown', 'checking') ORDER BY o.state = 'sent' DESC LIMIT 1";
+     AND (o.state IN ('sent', 'sending', 'unknown', 'checking') \
+     OR (o.state = 'dead' AND o.reason->'params'->>'last' = $4)) \
+     ORDER BY o.state = 'sent' DESC, o.state = 'dead' LIMIT 1";
 
 /// Fixed statements of the dispatcher (lint test).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    let mut v = vec![MARK_SENT, STAMP, RATE_LOCK, RATE_COUNT, SAME_MESSAGE];
+    let mut v = vec![
+        MARK_SENT,
+        MARK_LATE,
+        STAMP,
+        TO_ASK,
+        SEND_AGAIN,
+        RATE_LOCK,
+        RATE_COUNT,
+        SAME_MESSAGE,
+    ];
     v.extend(OUTBOX.static_sql());
     v.extend(CHECKS.static_sql());
     v
@@ -138,6 +193,10 @@ impl Claimed {
             Some(Value::Time(t)) => Some(*t),
             _ => None,
         }
+    }
+    /// An earlier attempt let it go to the adapter and never marked it: the message may have arrived.
+    fn let_go(&self) -> bool {
+        self.json("reason")["code"] == RESULT_UNKNOWN
     }
     fn key(&self, tenant: TenantId) -> String {
         format!("{tenant}/{}", self.id)
@@ -433,7 +492,11 @@ impl Dispatcher {
         tenant: TenantId,
         r: &Round,
     ) -> Result<(Vec<Claimed>, usize), KernelError> {
-        let gone = exhausted(r.max_attempts, "messaging.dispatch_failed");
+        let last = match q.ready == CHECKS.ready {
+            true => RESULT_UNKNOWN,
+            false => "messaging.dispatch_failed",
+        };
+        let gone = exhausted(r.max_attempts, last);
         let spec = ClaimSpec {
             owner: self.owner,
             lease_secs: r.lease_secs,
@@ -750,9 +813,11 @@ impl Dispatcher {
             let mut b = Binder::new(tenant);
             b.bind(Param::Uuid(c.id));
             b.bind(Param::Uuid(p.msg.to));
+            b.bind(Param::Text(RESULT_UNKNOWN.into()));
             if let Some(row) = tx.query(&b.finish(SAME_MESSAGE.to_string())).await?.first() {
                 let state: String = row.try_get(0).map_err(|e| KernelError::Db(e.to_string()))?;
-                let sent = state == "sent";
+                // Never told is as good as sent: a second message is the worse of the two.
+                let sent = state == "sent" || state == "dead";
                 let reason = Reason::new("messaging.already_reached")
                     .with("party", p.msg.to.to_string())
                     .with("channel", p.msg.channel.as_str());
@@ -823,6 +888,11 @@ impl Dispatcher {
             ));
             b.bind(Param::Text(p.mode.as_str().into()));
             b.bind(Param::Text(p.msg.variant.clone()));
+            let mut unknown = Reason::new(RESULT_UNKNOWN).with(SENDS, c.attempts);
+            if let Some(id) = p.gate.and_then(|g| g.provider) {
+                unknown = unknown.with(CARRIER, id);
+            }
+            b.bind(Param::Json(reason_json(&unknown)));
             tx.query(&b.finish(STAMP.to_string())).await?;
             Ok(Reserve::Go)
         }
@@ -848,10 +918,19 @@ impl Dispatcher {
             .kernel
             .lease_write(tenant, b.finish(MARK_SENT.to_string()))
             .await?;
-        Ok(if ours {
-            Outcome::Sent
-        } else {
-            Outcome::LostLease
+        if ours {
+            return Ok(Outcome::Sent);
+        }
+        // The lease is gone, the receipt is not.
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Uuid(c.id));
+        b.bind(Param::Time(now));
+        b.bind(Param::Text(receipt.provider_ref.clone()));
+        b.bind(Param::Text(RESULT_UNKNOWN.into()));
+        let late = b.finish(MARK_LATE.to_string());
+        Ok(match self.kernel.lease_write(tenant, late).await? {
+            true => Outcome::Sent,
+            false => Outcome::LostLease,
         })
     }
 
@@ -870,15 +949,13 @@ impl Dispatcher {
         Ok(if ours { outcome } else { Outcome::LostLease })
     }
 
-    /// Back to the queue's ready state after the backoff, or dead once the attempts are used up.
+    /// Back to the queue after the backoff, or dead once the attempts are used up.
     async fn retry_or_dead(
         &self,
-        q: &'static LeasedTable,
         tenant: TenantId,
         c: &Claimed,
         r: &Round,
         last: Reason,
-        retry: Outcome,
     ) -> Result<Outcome, KernelError> {
         if c.attempts >= r.max_attempts {
             let dead = exhausted(c.attempts, &last.code);
@@ -888,15 +965,15 @@ impl Dispatcher {
                 reason: Some(&dead),
                 give_back: false,
             };
-            return self.mark(q, tenant, c, rel, Outcome::Dead).await;
+            return self.mark(&OUTBOX, tenant, c, rel, Outcome::Dead).await;
         }
         let rel = Release {
-            state: q.ready,
+            state: OUTBOX.ready,
             next_at: r.now + backoff(r.retry_base, r.retry_max, c.attempts),
             reason: Some(&last),
             give_back: false,
         };
-        self.mark(q, tenant, c, rel, retry).await
+        self.mark(&OUTBOX, tenant, c, rel, Outcome::Retry).await
     }
 
     async fn hold(
@@ -994,31 +1071,27 @@ impl Dispatcher {
         c: &Claimed,
         r: &Round,
     ) -> Result<Outcome, KernelError> {
+        if c.let_go() {
+            let asked = self.ask_later(tenant, c, r).await?;
+            return Ok(asked.unwrap_or(Outcome::LostLease));
+        }
         let p = match self.ready(tenant, c, r).await? {
             Ok(p) => p,
             Err(o) => return Ok(o),
         };
         let ctx = Self::sys(tenant);
-        match p.adapter.send(&ctx, &p.msg).await {
+        // Never past the lease: another dispatcher would ask about a message still on its way.
+        let limit = Duration::from_secs(r.lease_secs.max(1) as u64) / 2;
+        let answer = tokio::time::timeout(limit, p.adapter.send(&ctx, &p.msg)).await;
+        match answer.unwrap_or_else(|_| Err(PortError::Unavailable(Reason::new(RESULT_UNKNOWN)))) {
             Ok(receipt) => self.mark_sent(&OUTBOX, tenant, c, &receipt, r.now).await,
             // The request may have arrived: ask the adapter later instead of sending again.
-            Err(PortError::Unavailable(reason)) if reason.code == RESULT_UNKNOWN => {
-                if c.attempts >= r.max_attempts {
-                    return self
-                        .retry_or_dead(&OUTBOX, tenant, c, r, reason, Outcome::Unknown)
-                        .await;
-                }
-                let rel = Release {
-                    state: CHECKS.ready,
-                    next_at: r.now + backoff(r.retry_base, r.retry_max, 1),
-                    reason: Some(&reason),
-                    give_back: false,
-                };
-                self.mark(&OUTBOX, tenant, c, rel, Outcome::Unknown).await
+            Err(PortError::Unavailable(e)) if e.code == RESULT_UNKNOWN => {
+                let asked = self.ask_later(tenant, c, r).await?;
+                Ok(asked.unwrap_or(Outcome::LostLease))
             }
             Err(e @ (PortError::Unavailable(_) | PortError::Internal(_))) => {
-                self.retry_or_dead(&OUTBOX, tenant, c, r, e.reason(), Outcome::Retry)
-                    .await
+                self.retry_or_dead(tenant, c, r, e.reason()).await
             }
             // ADR 045 decision 4: the provider no longer knows the device. It goes, and the row settles here,
             // refused: not tried on the person's next device, and not a fault of the connection.
@@ -1050,6 +1123,74 @@ impl Dispatcher {
         }
     }
 
+    /// The message may have arrived: the adapter is asked later (`check_in`), whatever number of sends it had. `None`
+    /// when the row was not let go, or is not ours.
+    async fn ask_later(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+    ) -> Result<Option<Outcome>, KernelError> {
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Uuid(c.id));
+        b.bind(Param::Uuid(self.owner));
+        b.bind(Param::Time(r.now + backoff(r.retry_base, r.retry_max, 1)));
+        b.bind(Param::Text(RESULT_UNKNOWN.into()));
+        let q = b.finish(TO_ASK.to_string());
+        let asked = self.kernel.lease_write(tenant, q).await?;
+        Ok(asked.then_some(Outcome::Unknown))
+    }
+
+    /// Nobody could tell this time: asked again after the backoff, or dead once the questions are used up. The row
+    /// keeps that it may have arrived.
+    async fn not_told(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+    ) -> Result<Outcome, KernelError> {
+        let reason = c.json("reason");
+        let sends = reason["params"][SENDS].as_i64().unwrap_or(c.attempts);
+        let over = c.attempts >= r.max_attempts;
+        let mut kept = Reason::new(RESULT_UNKNOWN);
+        kept.params = reason["params"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let dead = exhausted(sends, RESULT_UNKNOWN);
+        let rel = Release {
+            state: if over { "dead" } else { CHECKS.ready },
+            next_at: match over {
+                true => r.now,
+                false => r.now + backoff(r.retry_base, r.retry_max, c.attempts),
+            },
+            reason: Some(if over { &dead } else { &kept }),
+            give_back: false,
+        };
+        let outcome = if over {
+            Outcome::Dead
+        } else {
+            Outcome::Unknown
+        };
+        self.mark(&CHECKS, tenant, c, rel, outcome).await
+    }
+
+    /// Whether the provider that got the row is not the one the channel has now: another one truthfully answers that
+    /// it never saw it.
+    async fn provider_moved(&self, tenant: TenantId, c: &Claimed) -> Result<bool, KernelError> {
+        let reason = c.json("reason");
+        let Some(was) = reason["params"][CARRIER].as_str() else {
+            return Ok(false);
+        };
+        let k = &*self.kernel;
+        let tx = k.begin(tenant, false).await?;
+        let gate = k.connection_gate(&tx, tenant, &c.text("channel")).await;
+        let _ = tx.commit().await;
+        Ok(gate?.and_then(|g| g.provider) != Some(was))
+    }
+
     /// Asks the adapter that sent a row with an unknown result whether it got it.
     async fn check_in(
         &self,
@@ -1062,6 +1203,9 @@ impl Dispatcher {
             return Err(KernelError::Db("injected failure".into()));
         }
         let adapter = match c.text("route").as_str() {
+            "adapter" if self.provider_moved(tenant, c).await? => {
+                return self.not_told(tenant, c, r).await;
+            }
             "adapter" => self
                 .adapters
                 .get(&c.text("channel"))
@@ -1080,23 +1224,22 @@ impl Dispatcher {
             Ok(Some(receipt)) => self.mark_sent(&CHECKS, tenant, c, &receipt, r.now).await,
             Ok(None) => {
                 // It never arrived: send it again, with the same key.
-                let reason = Reason::new(RESULT_UNKNOWN);
-                let rel = Release {
-                    state: OUTBOX.ready,
-                    next_at: r.now,
-                    reason: Some(&reason),
-                    give_back: false,
-                };
-                self.mark(&CHECKS, tenant, c, rel, Outcome::Retry).await
+                let mut b = Binder::new(tenant);
+                b.bind(Param::Uuid(c.id));
+                b.bind(Param::Uuid(self.owner));
+                b.bind(Param::Time(r.now));
+                let q = b.finish(SEND_AGAIN.to_string());
+                Ok(match self.kernel.lease_write(tenant, q).await? {
+                    true => Outcome::Retry,
+                    false => Outcome::LostLease,
+                })
             }
-            Err(e) => {
-                self.retry_or_dead(&CHECKS, tenant, c, r, e.reason(), Outcome::Unknown)
-                    .await
-            }
+            Err(_) => self.not_told(tenant, c, r).await,
         }
     }
 
-    /// A row whose handling failed (not an adapter answer): released for a retry, or dead after the cap.
+    /// A row whose handling failed (not an adapter answer): released for a retry, or dead after the cap. One that
+    /// was let go to its adapter first (the error came while it was marked) is asked for instead.
     async fn failed(
         &self,
         q: &'static LeasedTable,
@@ -1104,15 +1247,14 @@ impl Dispatcher {
         c: &Claimed,
         r: &Round,
     ) -> Result<Outcome, KernelError> {
-        self.retry_or_dead(
-            q,
-            tenant,
-            c,
-            r,
-            Reason::new("messaging.dispatch_failed"),
-            Outcome::Retry,
-        )
-        .await
+        if q.leased == CHECKS.leased {
+            return self.not_told(tenant, c, r).await;
+        }
+        if let Some(asked) = self.ask_later(tenant, c, r).await? {
+            return Ok(asked);
+        }
+        let last = Reason::new("messaging.dispatch_failed");
+        self.retry_or_dead(tenant, c, r, last).await
     }
 
     /// The kernel this dispatcher sends for.

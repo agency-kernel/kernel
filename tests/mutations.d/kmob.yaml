@@ -1115,3 +1115,73 @@ mutations:
     replace: "c.retain(|_, _| true);"
     run: cargo test -p adapter-push-http --test firebase an_ended_token_leaves_the_cache
     fails_with: "PUSH: AN ENDED ACCESS TOKEN STAYED IN THE CACHE"
+  - id: kmob-diag-support-kind
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "AND ($2::text IS NULL OR kind = $2) AND hour >= $3"
+    replace: "AND ($2::text IS NULL OR true) AND hour >= $3"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: THE KIND FILTERS"
+  - id: kmob-diag-support-path
+    rule: kmob-26
+    file: crates/server/src/platform/support.rs
+    search: ".support_diagnostics(&o, t, grant(&g)?, uri.path(), f)"
+    replace: ".support_diagnostics(&o, t, grant(&g)?, uri.path().trim_end_matches(\"/diagnostics\"), f)"
+    run: cargo test -p server --all-features --test platform -- an_operator_reads_a_tenants_diagnostics_only_under_a_grant
+    fails_with: "DIAGNOSTICS: A SUPPORT READ IS LOGGED UNDER ITS PATH"
+  - id: kmob-diag-support-since
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "AND hour >= $3 \\\n"
+    replace: "AND $3::timestamptz IS NOT NULL \\\n"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: SINCE FILTERS"
+  - id: kmob-diag-support-week
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "const SINCE_DAYS: i64 = 7;"
+    replace: "const SINCE_DAYS: i64 = 100000;"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: A WEEK BACK BY THE KERNEL'S CLOCK"
+  - id: kmob-diag-support-hour
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "        let since = since.duration_trunc(TimeDelta::hours(1)).unwrap_or(since);"
+    replace: "        let since = since;"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: A SINCE INSIDE AN HOUR READS THAT HOUR"
+  - id: kmob-diag-support-limit
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "        let n = f.limit.unwrap_or(l.default).clamp(1, l.max);"
+    replace: "        let n = l.max;"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: THE LIMIT HOLDS"
+  - id: kmob-diag-support-more
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "            let more = rows.len() > n as usize;"
+    replace: "            let more = false;"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: MORE PAST THE LIMIT IS SAID"
+  - id: kmob-diag-support-order
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "ORDER BY hour DESC, id LIMIT $4"
+    replace: "ORDER BY hour, id LIMIT $4"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: NEWEST FIRST"
+  - id: kmob-diag-support-unknown
+    rule: kmob-26
+    file: crates/server/src/platform/support.rs
+    search: ".find(|k| ![\"kind\", \"since\", \"limit\"].contains(&k.as_str()))"
+    replace: ".find(|_| false)"
+    run: cargo test -p server --all-features --test platform -- an_operator_reads_a_tenants_diagnostics_only_under_a_grant
+    fails_with: "DIAGNOSTICS: A MISTYPED PARAMETER IS REFUSED"
+  - id: kmob-diag-support-cap
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "        let n = f.limit.unwrap_or(l.default).clamp(1, l.max);"
+    replace: "        let n = f.limit.unwrap_or(l.default).max(1);"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: NEVER ABOVE THE LIST MAX"

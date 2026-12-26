@@ -1,0 +1,92 @@
+# Mutation checks of area `kconn` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: resend-after-crash
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if c.let_go() {"
+    replace: "if false {"
+    run: cargo test -p kernel --all-features --lib tests::messaging::crash_between_send_and_mark_is_one_message
+    fails_with: "SENT AGAIN AFTER A CRASH"
+    needs: [db]
+
+  - id: resend-after-failed-mark
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if let Some(asked) = self.ask_later(tenant, c, r).await? {"
+    replace: "if let Some(asked) = None::<Outcome> {"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_failed_mark_never_sends_again
+    fails_with: "A SENT MESSAGE GOES OUT AGAIN"
+    needs: [db]
+
+  - id: resend-never-arrived
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "    \", reason = NULL, lease_owner = NULL, lease_until = NULL \\\n     WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = 'checking' RETURNING id\""
+    replace: "    \", reason = reason, lease_owner = NULL, lease_until = NULL \\\n     WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = 'checking' RETURNING id\""
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_crash_before_the_send_loses_no_message
+    fails_with: "A MESSAGE NEVER SENT WAITS"
+    needs: [db]
+
+  - id: resend-sends-kept
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "\"UPDATE deliveries SET state = 'pending', next_at = $4, attempts = \",\n    sends!(),"
+    replace: "\"UPDATE deliveries SET state = 'pending', next_at = $4, attempts = \",\n    \"6\","
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_message_that_never_arrived_keeps_its_sends
+    fails_with: "A MESSAGE THAT NEVER LEFT IS GIVEN UP"
+    needs: [db]
+
+  - id: resend-last-attempt-asked
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: ".sparing(RESULT_UNKNOWN)"
+    replace: ".sparing(\"\")"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_crash_on_the_last_attempt_is_asked_about
+    fails_with: "A MESSAGE THAT ARRIVED IS CALLED LOST"
+    needs: [db]
+
+  - id: resend-sibling
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "     OR (o.state = 'dead' AND o.reason->'params'->>'last' = $4)) \\"
+    replace: "     OR (o.state = 'dead' AND o.reason->'params'->>'last' = $4 AND false)) \\"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_message_nobody_can_tell_of_ends_dead
+    fails_with: "THE SAME PERSON GOT IT TWICE"
+    needs: [db]
+
+  - id: resend-within-lease
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "as u64) / 2;"
+    replace: "as u64) * 2;"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_send_ends_before_its_lease
+    fails_with: "A SEND OUTLIVED ITS LEASE"
+    needs: [db]
+
+  - id: resend-late-receipt
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "AND (reason->>'code' = $5 OR (state"
+    replace: "AND false AND (reason->>'code' = $5 OR (state"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_late_receipt_counts
+    fails_with: "A RECEIPT WAS THROWN AWAY: unknown"
+    needs: [db]
+
+  - id: resend-late-receipt-dead
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "(state = 'dead' AND reason->'params'->>'last' = $5)"
+    replace: "(state = 'dead' AND reason->'params'->>'last' = $5 AND false)"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_late_receipt_counts
+    fails_with: "A RECEIPT WAS THROWN AWAY: dead"
+    needs: [db]
+
+  - id: resend-same-provider
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "\"adapter\" if self.provider_moved(tenant, c).await? => {"
+    replace: "\"adapter\" if self.provider_moved(tenant, c).await? && false => {"
+    run: cargo test -p kernel --all-features --lib tests::connection_gate::only_the_provider_that_got_a_message_is_asked
+    fails_with: "THE NEW PROVIDER SENT IT AGAIN"
+    needs: [db]

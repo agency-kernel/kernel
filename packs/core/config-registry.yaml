@@ -2811,7 +2811,7 @@ keys:
     label: config.access.hidden_types
   # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
   # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
-  # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.
+  # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by a platform operator only under a live support grant.
   - key: diagnostics.enabled
     owner: kernel
     type: bool

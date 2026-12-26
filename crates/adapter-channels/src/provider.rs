@@ -56,7 +56,7 @@ pub trait Service<M>: Send + Sync {
     /// Its declaration (the channel's kind, one secret: its key).
     fn declaration(&self) -> ProviderDecl;
     /// Sends the message; the answer is the provider's reference. A provider that takes a key for repeated requests
-    /// gets the message's: a send that a crash cut short comes again.
+    /// gets the message's: a message `find` says never arrived comes again with it.
     fn send<'a>(&'a self, line: Line<'a>, message: &'a M) -> Reply<'a, String>;
     /// The reference of the message with this key; `None` only when the provider certainly never got it.
     fn find<'a>(&'a self, line: Line<'a>, key: &'a str) -> Reply<'a, Option<String>>;

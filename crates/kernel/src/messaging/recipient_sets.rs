@@ -52,17 +52,31 @@ pub(crate) enum Source {
         by: String,
         party: String,
         where_in: Vec<(String, Vec<String>)>,
+        except: Vec<String>,
+        person: Option<Person>,
     },
     Staff {
         roles: Vec<String>,
         at: String,
     },
     GuardiansOf(String),
+    FamilyOf {
+        party: String,
+        except: Vec<String>,
+    },
     Through {
         on: String,
         table: String,
         field: String,
     },
+}
+
+/// What a Party's own record must hold (`manifest::PersonIs`), its entity resolved to its table.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Person {
+    table: String,
+    by: String,
+    where_in: Vec<(String, Vec<String>)>,
 }
 
 /// The sets of one step (`to` is one field). A set whose entity the pack does not have was refused at load.
@@ -78,6 +92,10 @@ pub(crate) fn source(m: &Manifest, b: &manifest::Blueprint, s: &RecipientSet) ->
     Some(match s {
         RecipientSet::Field(f) => Source::Field(f.clone()),
         RecipientSet::GuardiansOf(f) => Source::GuardiansOf(f.clone()),
+        RecipientSet::FamilyOf(f) => Source::FamilyOf {
+            party: f.party.clone(),
+            except: f.except.clone(),
+        },
         RecipientSet::Staff(s) => Source::Staff {
             roles: s.roles.clone(),
             at: s.at.clone(),
@@ -87,6 +105,15 @@ pub(crate) fn source(m: &Manifest, b: &manifest::Blueprint, s: &RecipientSet) ->
             by: r.by.clone(),
             party: r.party.clone(),
             where_in: r.where_in.clone().into_iter().collect(),
+            except: r.except.clone(),
+            person: match &r.person {
+                None => None,
+                Some(p) => Some(Person {
+                    table: table(&p.entity)?,
+                    by: p.by.clone(),
+                    where_in: p.where_in.clone().into_iter().collect(),
+                }),
+            },
         },
         RecipientSet::Through(t) => Source::Through {
             on: t.on.clone(),
@@ -242,14 +269,30 @@ impl Kernel {
                 by,
                 party,
                 where_in,
-            } => query::related_parties(
-                self.internal(table)?,
-                tenant,
-                (by, id),
-                party,
-                where_in,
-                limit,
-            )?,
+                except,
+                person,
+            } => {
+                let person = match person {
+                    None => None,
+                    Some(p) => Some((
+                        self.internal(&p.table)?,
+                        p.by.as_str(),
+                        p.where_in.as_slice(),
+                    )),
+                };
+                query::related_parties(
+                    self.internal(table)?,
+                    tenant,
+                    (by, id),
+                    party,
+                    query::Kept {
+                        where_in,
+                        except: except.iter().filter_map(|f| uuid_in(rec, f)).collect(),
+                        person,
+                    },
+                    limit,
+                )?
+            }
             // A pack without memberships has no staff and no guardians.
             _ if self.catalog.table(crate::MEMBERSHIPS).is_none() => return Ok(vec![]),
             Source::Staff { roles, at } => match uuid_in(rec, at) {
@@ -264,7 +307,7 @@ impl Kernel {
                 ),
                 None => return Ok(vec![]),
             },
-            Source::GuardiansOf(f) => match uuid_in(rec, f) {
+            Source::GuardiansOf(f) | Source::FamilyOf { party: f, .. } => match uuid_in(rec, f) {
                 Some(p) => {
                     let mut b = Binder::new(tenant);
                     b.bind(Param::Json(serde_json::json!([p.to_string()])));
@@ -276,13 +319,22 @@ impl Kernel {
                 None => return Ok(vec![]),
             },
         };
-        tx.query(&q)
+        let mut found = tx
+            .query(&q)
             .await?
             .iter()
             .map(|r| {
                 r.try_get::<_, Uuid>(0)
                     .map_err(|e| KernelError::Db(e.to_string()))
             })
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        if let Source::FamilyOf { party, except } = s {
+            // Whether they have a guardian is asked first: one left out is still theirs.
+            if found.is_empty() {
+                found.extend(uuid_in(rec, party));
+            }
+            found.retain(|p| !except.iter().any(|f| uuid_in(rec, f) == Some(*p)));
+        }
+        Ok(found)
     }
 }

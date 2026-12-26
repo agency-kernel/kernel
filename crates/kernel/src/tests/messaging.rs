@@ -357,8 +357,8 @@ async fn racing_dispatchers_send_each_row_once() {
     w.done().await;
 }
 
-/// A crash between send and mark: the lease expires, the next dispatcher sends again with the same key, the
-/// provider keeps one message (at least once to the provider, once in effect).
+/// A crash between send and mark: the lease expires, the next dispatcher asks the provider instead of sending, and
+/// what the provider got is marked. One send, also for a provider that would not drop a repeat.
 #[tokio::test]
 async fn crash_between_send_and_mark_is_one_message() {
     let Some(w) = world(Environment::Production).await else {
@@ -377,23 +377,86 @@ async fn crash_between_send_and_mark_is_one_message() {
     d1.send_then_crash(w.tenant, &claimed[0]).await.unwrap();
     assert_eq!(w.db.deliveries(w.tenant).await[0].state, "sending");
     // While the lease holds nobody else takes the row.
-    assert_eq!(d2.drain(w.tenant).await.unwrap().sent, 0);
+    assert_eq!(d2.drain(w.tenant).await.unwrap().handled(), 0);
     // The holder died: its lease runs out (database time).
     w.db.expire_leases(w.tenant).await;
+    let r = d2.drain(w.tenant).await.unwrap();
+    assert_eq!(provider.calls().len(), 1, "SENT AGAIN AFTER A CRASH");
+    assert_eq!(r.unknown, 1, "{r:?}");
+    assert_eq!(w.db.deliveries(w.tenant).await[0].state, "unknown");
+    w.clock.advance(TimeDelta::seconds(31));
     assert_eq!(d2.drain(w.tenant).await.unwrap().sent, 1);
-    let calls = provider.calls();
-    assert_eq!(calls.len(), 2, "sent twice to the provider");
-    assert_eq!(calls[0], calls[1], "with the same idempotency key");
-    assert_eq!(provider.delivered().len(), 1, "delivered once");
+    assert_eq!(provider.calls().len(), 1, "SENT AGAIN AFTER A CRASH");
     let row = &w.db.deliveries(w.tenant).await[0];
-    assert_eq!((row.state.as_str(), row.attempts), ("sent", 2));
+    assert_eq!((row.state.as_str(), &row.reason), ("sent", &None));
     // The crashed dispatcher, back with its stale claim, neither sends nor overwrites the row.
     assert_eq!(
         d1.deliver(w.tenant, &claimed[0]).await.unwrap(),
         crate::messaging::Outcome::LostLease
     );
-    assert_eq!(provider.calls().len(), 2, "no send on a stale claim");
+    assert_eq!(provider.calls().len(), 1, "no send on a stale claim");
     assert_eq!(w.db.deliveries(w.tenant).await[0].state, "sent");
+    w.done().await;
+}
+
+/// A crash before the send, on a first try and after a check that found nothing: the message is sent at once.
+#[tokio::test]
+async fn a_crash_before_the_send_loses_no_message() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    let tutor = Uuid::new_v4();
+    w.phone(tutor, "+15550100").await;
+    w.enqueue(intent(PROVIDER, tutor, Uuid::new_v4(), "t1"))
+        .await
+        .unwrap();
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    provider.time_out_next(&[false]);
+    let (d, _) = w.with_sms(provider.clone());
+    assert_eq!(d.claim(w.tenant).await.unwrap().len(), 1);
+    w.db.expire_leases(w.tenant).await;
+    let r = d.drain(w.tenant).await.unwrap();
+    assert_eq!(provider.calls().len(), 1, "A MESSAGE NEVER SENT WAITS");
+    assert_eq!(r.unknown, 1, "{r:?}");
+    // The provider never got it: back in the queue, claimed, and its holder dies again before the send.
+    w.clock.advance(TimeDelta::seconds(31));
+    let stopping = w.with_sms(provider.clone()).0.stop_after(0);
+    let r = stopping.dispatch_once(w.tenant).await.unwrap();
+    assert_eq!((r.retried, r.released), (1, 1), "{r:?}");
+    assert_eq!(d.claim(w.tenant).await.unwrap().len(), 1);
+    w.db.expire_leases(w.tenant).await;
+    assert_eq!(
+        d.drain(w.tenant).await.unwrap().sent,
+        1,
+        "A MESSAGE NEVER SENT WAITS"
+    );
+    assert_eq!(provider.delivered().len(), 1);
+    w.done().await;
+}
+
+/// The database refuses the mark of a message that was sent: it is asked for, not sent again.
+#[tokio::test]
+async fn a_failed_mark_never_sends_again() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    let tutor = Uuid::new_v4();
+    w.phone(tutor, "+15550100").await;
+    w.enqueue(intent(PROVIDER, tutor, Uuid::new_v4(), "t1"))
+        .await
+        .unwrap();
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let (d, _) = w.with_sms(provider.clone());
+    let no_mark = "ALTER TABLE deliveries ADD CONSTRAINT no_mark CHECK (state <> 'sent')";
+    w.db.exec(no_mark).await;
+    let r = d.drain(w.tenant).await.unwrap();
+    assert_eq!(provider.calls().len(), 1);
+    assert_eq!(r.unknown, 1, "A SENT MESSAGE GOES OUT AGAIN: {r:?}");
+    w.db.exec("ALTER TABLE deliveries DROP CONSTRAINT no_mark")
+        .await;
+    w.clock.advance(TimeDelta::seconds(31));
+    assert_eq!(d.drain(w.tenant).await.unwrap().sent, 1);
+    assert_eq!(provider.calls().len(), 1);
     w.done().await;
 }
 
@@ -791,7 +854,7 @@ async fn timer_replay_sends_nothing_new() {
 /// (guarded touch before each send), the second sends it. One provider call per row.
 ///
 /// The lease runs on the database clock, so how many rows the first dispatcher sends before its lease runs out
-/// depends on the runner's speed (2 on a quiet machine, fewer on a loaded one). The test pins what never depends on
+/// depends on the runner's speed (3 on a quiet machine, fewer on a loaded one). The test pins what never depends on
 /// timing: every row is sent exactly once, the first dispatcher loses at least one row to the expired lease, and the
 /// second dispatcher sends what was lost. The exact interleaving is pinned without timing by
 /// `stale_lease_holder_never_sends` (lesson msg-13).
@@ -800,7 +863,7 @@ async fn lease_expiring_mid_batch_is_sent_once() {
     let Some(w) = world(Environment::Production).await else {
         return;
     };
-    for i in 0..3 {
+    for i in 0..4 {
         let tutor = Uuid::new_v4();
         w.phone(tutor, &format!("+155501{i:02}")).await;
         w.enqueue(intent(PROVIDER, tutor, Uuid::new_v4(), "t1"))
@@ -809,13 +872,14 @@ async fn lease_expiring_mid_batch_is_sent_once() {
     }
     let k = w.kernel_with(
         w.clock.clone(),
-        &[("messaging.lease_seconds", serde_json::json!(1))],
+        &[("messaging.lease_seconds", serde_json::json!(4))],
     );
     let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
-    provider.delay(std::time::Duration::from_millis(700));
+    // A send ends within half a lease (`a_send_ends_before_its_lease`): the fourth starts after the lease.
+    provider.delay(std::time::Duration::from_millis(1500));
     let (d1, d2) = (sms_on(&k, &provider), sms_on(&k, &provider));
     let (a, b) = tokio::join!(d1.dispatch_once(w.tenant), async {
-        tokio::time::sleep(std::time::Duration::from_millis(2400)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(6000)).await;
         d2.dispatch_once(w.tenant).await
     });
     let (a, mut b) = (a.unwrap(), b.unwrap());
@@ -823,7 +887,7 @@ async fn lease_expiring_mid_batch_is_sent_once() {
     // finds nothing to claim yet. Retry it (bounded) until every row is out, as the next tick would.
     let mut later = 0;
     for _ in 0..10 {
-        if a.sent + b.sent + later >= 3 {
+        if a.sent + b.sent + later >= 4 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -832,14 +896,14 @@ async fn lease_expiring_mid_batch_is_sent_once() {
     b.sent += later;
     let calls = provider.calls();
     let unique: BTreeSet<&String> = calls.iter().collect();
-    assert_eq!((calls.len(), unique.len()), (3, 3), "{calls:?} {a:?} {b:?}");
+    assert_eq!((calls.len(), unique.len()), (4, 4), "{calls:?} {a:?} {b:?}");
     assert!(
         a.lost >= 1,
         "the lease runs out mid-batch, so the first dispatcher loses a row: {a:?}"
     );
     assert_eq!(
         a.sent + a.lost,
-        3,
+        4,
         "the first dispatcher sends or loses each row it claimed: {a:?}"
     );
     assert_eq!(
@@ -1599,5 +1663,228 @@ async fn an_ended_guardian_is_not_reached() {
         "an ended guardian is never reached; a live one is"
     );
     assert!(cap.captured(t).iter().all(|m| m.to != gone));
+    w.done().await;
+}
+
+/// A provider without a status API: it sends, and never knows afterwards.
+fn mute() -> Arc<ProviderStub> {
+    let p = Arc::new(ProviderStub::new(ChannelMode::Live));
+    p.without_status();
+    p
+}
+
+impl W {
+    /// One message to a tutor with a phone.
+    async fn one(&self) -> Uuid {
+        let tutor = Uuid::new_v4();
+        self.phone(tutor, "+15550100").await;
+        self.id_of(intent(PROVIDER, tutor, Uuid::new_v4(), "t1"))
+            .await
+    }
+    /// Claimed, sent, and the dispatcher dies before its mark.
+    async fn sent_then_died(&self, d: &Dispatcher) {
+        let c = d.claim(self.tenant).await.unwrap();
+        d.send_then_crash(self.tenant, &c[0]).await.unwrap();
+        self.db.expire_leases(self.tenant).await;
+    }
+    /// Rounds an hour apart, more than any cap.
+    async fn rounds(&self, d: &Dispatcher) {
+        for _ in 0..12 {
+            d.drain(self.tenant).await.unwrap();
+            self.clock.advance(TimeDelta::hours(1));
+        }
+    }
+}
+
+/// Asking whether a message arrived costs no send: after three outages and a crash that sent nothing, it still goes.
+/// The row then says how many sends it took.
+#[tokio::test]
+async fn a_message_that_never_arrived_keeps_its_sends() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    for (outages, crashes) in [(3, 1), (0, 4)] {
+        w.clock.set(at(NOON));
+        w.one().await;
+        let p = Arc::new(ProviderStub::new(ChannelMode::Live));
+        let d = sms_on(&w.k, &p);
+        p.fail_next(outages);
+        for _ in 0..outages {
+            d.drain(w.tenant).await.unwrap();
+            w.clock.advance(TimeDelta::hours(1));
+        }
+        for _ in 0..crashes {
+            p.time_out_next(&[false]);
+            w.sent_then_died(&d).await;
+            assert_eq!(d.drain(w.tenant).await.unwrap().unknown, 1);
+            w.clock.advance(TimeDelta::hours(1));
+            // The question alone: the stop comes before the first send.
+            let stopping = sms_on(&w.k, &p).stop_after(0);
+            stopping.dispatch_once(w.tenant).await.unwrap();
+        }
+        w.rounds(&d).await;
+        assert_eq!(
+            p.delivered().len(),
+            1,
+            "A MESSAGE THAT NEVER LEFT IS GIVEN UP"
+        );
+        let row = &w.db.deliveries(w.tenant).await[0];
+        assert_eq!((row.state.as_str(), row.attempts), ("sent", 5));
+        w.db.exec("DELETE FROM deliveries; DELETE FROM contact_points")
+            .await;
+    }
+    w.done().await;
+}
+
+/// A send on the last attempt is asked about like any other: it arrived.
+#[tokio::test]
+async fn a_crash_on_the_last_attempt_is_asked_about() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.one().await;
+    let p = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let d = sms_on(&w.k, &p);
+    p.fail_next(5);
+    for _ in 0..5 {
+        d.drain(w.tenant).await.unwrap();
+        w.clock.advance(TimeDelta::hours(1));
+    }
+    w.sent_then_died(&d).await;
+    w.rounds(&d).await;
+    let row = &w.db.deliveries(w.tenant).await[0];
+    assert_eq!(
+        (row.state.as_str(), row.attempts),
+        ("sent", 6),
+        "A MESSAGE THAT ARRIVED IS CALLED LOST"
+    );
+    assert_eq!(p.calls().len(), 6);
+    w.done().await;
+}
+
+/// Nobody can tell whether it arrived: the row ends dead and says so, after the questions and not the sends, and the
+/// other child's row does not bring the guardian a second one.
+#[tokio::test]
+async fn a_message_nobody_can_tell_of_ends_dead_and_is_not_sent_through_a_sibling() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    let (a, b, g, rec) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    w.db.add_guardian(w.tenant, ActorId(g), w.net, &[a, b])
+        .await;
+    w.phone(g, "+15550101").await;
+    let first = w.id_of(intent(FAMILY, a, rec, "t1")).await;
+    let p = mute();
+    let d = sms_on(&w.k, &p);
+    w.sent_then_died(&d).await;
+    let other = w.id_of(intent(FAMILY, b, rec, "t1")).await;
+    w.rounds(&d).await;
+    w.rounds(&d).await;
+    assert_eq!(p.calls().len(), 1, "THE SAME PERSON GOT IT TWICE");
+    let rows = w.db.deliveries(w.tenant).await;
+    let of = |id: Uuid| rows.iter().find(|r| r.id == id).unwrap();
+    assert_eq!(of(first).state, "dead");
+    let told = "SELECT count(*) FROM deliveries WHERE state = 'dead' AND reason = \
+        '{\"code\": \"messaging.attempts_exhausted\", \
+          \"params\": {\"attempts\": 1, \"last\": \"messaging.result_unknown\"}}'::jsonb";
+    assert_eq!(
+        w.db.scalar(told).await,
+        1,
+        "THE STAFF ARE NOT TOLD IT MAY HAVE ARRIVED"
+    );
+    assert_eq!(of(other).state, "refused");
+    assert_eq!(
+        of(other).reason.as_deref(),
+        Some("messaging.already_reached")
+    );
+    w.done().await;
+}
+
+/// A provider slower than the lease: the send is given up in time, as a result nobody knows, so no other dispatcher
+/// asks about a message still on its way.
+#[tokio::test]
+async fn a_send_ends_before_its_lease() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.one().await;
+    let p = Arc::new(ProviderStub::new(ChannelMode::Live));
+    p.delay(std::time::Duration::from_secs(8));
+    let k = w.kernel_with(
+        w.clock.clone(),
+        &[("messaging.lease_seconds", serde_json::json!(6))],
+    );
+    let r = sms_on(&k, &p).dispatch_once(w.tenant).await.unwrap();
+    assert_eq!(
+        (r.unknown, r.lost, r.sent),
+        (1, 0, 0),
+        "A SEND OUTLIVED ITS LEASE: {r:?}"
+    );
+    w.done().await;
+}
+
+/// The answer comes when the row is somebody else's, or given up: a receipt is proof, whoever holds the row.
+#[tokio::test]
+async fn a_late_receipt_counts() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    for (rounds, state) in [(1, "unknown"), (12, "dead")] {
+        w.clock.set(at(NOON));
+        let id = w.one().await;
+        let p = mute();
+        p.delay(std::time::Duration::from_millis(3000));
+        let (d1, d2) = (sms_on(&w.k, &p), sms_on(&w.k, &p));
+        let (r, before) = tokio::join!(d1.dispatch_once(w.tenant), async {
+            // Until the first dispatcher let the row go.
+            while w.db.deliveries(w.tenant).await[0].reason.is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            w.db.expire_leases(w.tenant).await;
+            for _ in 0..rounds {
+                d2.drain(w.tenant).await.unwrap();
+                w.clock.advance(TimeDelta::hours(1));
+            }
+            w.db.deliveries(w.tenant).await[0].state.clone()
+        });
+        assert_eq!(before, state);
+        assert_eq!(r.unwrap().sent, 1, "A RECEIPT WAS THROWN AWAY: {state}");
+        let row = w.db.deliveries(w.tenant).await.remove(0);
+        assert_eq!((row.id, row.state.as_str(), row.attempts), (id, "sent", 1));
+        assert_eq!(p.calls().len(), 1);
+        w.db.exec("DELETE FROM deliveries; DELETE FROM contact_points")
+            .await;
+    }
+    w.done().await;
+}
+
+/// A row that was let go is asked about before any other rule sees it: a stop gives it back as it was, and quiet
+/// hours, which write a reason of their own, never turn it into a new message.
+#[tokio::test]
+async fn a_stop_and_quiet_hours_keep_that_it_was_let_go() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.one().await;
+    let p = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let d = sms_on(&w.k, &p);
+    w.sent_then_died(&d).await;
+    let stopping = sms_on(&w.k, &p).stop_after(0);
+    let r = stopping.dispatch_once(w.tenant).await.unwrap();
+    assert_eq!(r.released, 1, "{r:?}");
+    w.clock.set(at("2026-12-01T22:00:00Z"));
+    let r = d.drain(w.tenant).await.unwrap();
+    assert_eq!(
+        (r.unknown, r.deferred),
+        (1, 0),
+        "A HOLD FORGOT THAT IT MAY HAVE ARRIVED: {r:?}"
+    );
+    w.rounds(&d).await;
+    assert_eq!(p.calls().len(), 1);
     w.done().await;
 }

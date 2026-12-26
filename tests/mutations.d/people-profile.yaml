@@ -6,8 +6,8 @@ mutations:
   - id: profile-contacts-internal
     rule: pp-1
     file: packs/tutoring/blueprints/individual.yaml
-    search: "  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]\n"
-    replace: "  internal: [email, phone, address_line, postal_code, city, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]\n"
+    search: "  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]\n"
+    replace: "  internal: [email, phone, address_line, postal_code, city, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]\n"
     run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
     fails_with: "remote coordinator reads notes"
     needs: [db]
@@ -26,8 +26,8 @@ mutations:
   - id: profile-exit-reason-internal
     rule: pp-1
     file: packs/tutoring/blueprints/individual.yaml
-    search: "  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]\n"
-    replace: "  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, time_zone, email_proven_at, phone_proven_at]\n"
+    search: "  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]\n"
+    replace: "  internal: [email, phone, address_line, postal_code, city, notes, training_certificate, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]\n"
     run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
     fails_with: "remote coordinator reads exit_reason"
     needs: [db]

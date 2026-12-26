@@ -97,7 +97,9 @@ impl PackNames {
         m
     }
     /// The one extraction both scanners use: `crates/fitness/generated/pack-names.json` (the S4 renderer test reads
-    /// it), `{ "<kind>": ["<name>", ...] }`, sorted.
+    /// it), `{ "<kind>": ["<name>", ...] }`, sorted. One name per line, so two branches that add a name of one kind
+    /// merge, unless both names sort into the same place or one becomes the last of its kind next to the other (its
+    /// comma changes the line before).
     pub fn to_json(&self) -> String {
         let kinds: Vec<String> = self
             .by_kind
@@ -114,7 +116,7 @@ impl PackNames {
                         format!("\"{n}\"")
                     })
                     .collect();
-                format!("  \"{k}\": [{}]", list.join(", "))
+                format!("  \"{k}\": [\n    {}\n  ]", list.join(",\n    "))
             })
             .collect();
         format!("{{\n{}\n}}\n", kinds.join(",\n"))

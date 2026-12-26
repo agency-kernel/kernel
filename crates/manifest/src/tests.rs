@@ -122,12 +122,18 @@ fn a_field_source_is_checked_at_load() {
         let labels = "read_model:\n  labels:\n";
         assert!(t.contains(labels), "the labels moved");
         let t = t.replacen(labels, &format!("{labels}{}", copies(fields)), 1);
+        let named = |x: &str| {
+            let of = |o: &str| format!("option.learner.pick_from.{o}: \"{o}\"\n");
+            format!("{x}\n{}{}", of("in_person"), of("remote"))
+        };
+        let files = src.files.iter().map(|(p, x)| match *p {
+            p if p == path => (p, t.clone()),
+            p if p.starts_with("packs/tutoring/i18n/") => (p, named(x)),
+            p => (p, x.to_string()),
+        });
+        let files: Vec<_> = files.collect();
         Manifest::from_sources(&Sources {
-            files: src
-                .files
-                .iter()
-                .map(|(p, x)| (*p, if *p == path { t.as_str() } else { *x }))
-                .collect(),
+            files: files.iter().map(|(p, x)| (*p, x.as_str())).collect(),
         })
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -142,6 +148,30 @@ fn a_field_source_is_checked_at_load() {
         .expect("a full source");
     with("depends: [{ on: $roles, match: modes, map: { manager: [remote] } }]").expect("by role");
     with("code: pick_code").expect("a code nothing writes");
+    // A list as the parent: a multi-select or a list of references, compared with a field of the same sort.
+    let after = |parent: &str, match_field: &str| {
+        let list = format!(
+            "  - {{ name: pick_from, type: json, nullable: true, label: field.learner.notes{parent} }}"
+        );
+        let s = format!("depends: [{{ on: pick_from, match: {match_field} }}]");
+        load(&[plain.to_string(), list, field("pick_id", "ref_item", &s)])
+    };
+    let options = ", rules: { multiple: true, options: [in_person, remote] }";
+    let ids = ", ref: ref_item, rules: { multiple: true }";
+    after(options, "modes").expect("a multi-select");
+    after(ids, "link_id").expect("a list of references");
+    for (parent, match_field, why) in [
+        (
+            ", schema: text_list",
+            "modes",
+            "is not a text, uuid or multiple field",
+        ),
+        (ids, "cycle", "cycle is of another type"),
+        (options, "link_id", "link_id is of another type"),
+    ] {
+        let e = after(parent, match_field).expect_err(why);
+        assert!(e.contains(why), "LIST PARENT{parent} on {match_field}: {e}");
+    }
     for (source, why) in [
         ("live: [gone]", "gone is not a state of ref_item"),
         (
@@ -204,7 +234,7 @@ fn a_field_source_is_checked_at_load() {
         ),
         (
             "depends: [{ on: created_at, match: cycle }]",
-            "is not a text or uuid field",
+            "is not a text, uuid or multiple field",
         ),
         (
             "search: { fields: [cycle] }",
@@ -521,6 +551,19 @@ fn the_uses_of_a_field_and_of_a_value_are_found() {
     );
     let kept = "occurrence: cascade children";
     assert!(by("occurrence", "classroom_id", None, kept), "a field kept");
+    let told = |v| {
+        by(
+            "individual",
+            "volunteer_roles",
+            v,
+            "session_cancelled_volunteers",
+        )
+    };
+    assert!(
+        told(None) && told(Some("civic_service")),
+        "asked of a person"
+    );
+    assert!(!told(Some("teacher")), "another value");
     let marked = "participation: cascade occurrence";
     assert!(by("participation", "attendance", None, marked), "on_set");
     assert!(!by("occurrence", "attendance", None, marked));
@@ -1433,6 +1476,13 @@ fn flow_steps_and_template_variants() {
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
             "automation.report_section_overdue/v3.tell_author",
+            "automation.session_cancelled/v5.tell_beneficiary",
+            "automation.session_cancelled/v5.tell_provider",
+            "automation.session_cancelled_family/v3.tell_family",
+            "automation.session_cancelled_remote/v1.tell_beneficiary",
+            "automation.session_cancelled_remote/v1.tell_family",
+            "automation.session_cancelled_remote/v1.tell_provider",
+            "automation.session_cancelled_volunteers/v1.tell",
             "automation.training_reminder/v1.tell_person",
         ]
     );
@@ -2681,7 +2731,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 38);
+    assert_eq!(m.live_automations().len(), 40);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -5255,6 +5305,8 @@ fn no_set_of_recipients_reads_an_internal_field() {
             "occurrence",
             "beneficiary_id",
         ),
+        (FAMILY, "occurrence", "beneficiary_id"),
+        (FAMILY, "occurrence", "provider_id"),
         (RELATED, "participation", "occurrence_id"),
         (RELATED, "participation", "party_id"),
         (RELATED, "participation", "role"),
@@ -5281,16 +5333,79 @@ fn no_set_of_recipients_reads_an_internal_field() {
         let b = hidden.blueprints.iter_mut().find(|b| b.entity == entity);
         let access = b.unwrap().access.as_mut().unwrap();
         access.internal.push(field.into());
+        let part = if set == FAMILY && field == "provider_id" {
+            "except: "
+        } else {
+            ""
+        };
         assert_eq!(
             on(&hidden),
-            Err(format!("recipients: {field} of {entity} is internal")),
+            Err(format!("recipients: {part}{field} of {entity} is internal")),
             "a set reads an internal field: {set}"
         );
     }
 }
 
+const FAMILY: &str = "{ family_of: { party: beneficiary_id, except: [provider_id] } }";
 const RELATED: &str = "{ related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [beneficiary] } } }";
 const THROUGH: &str = "{ through: { on: engagement_id, field: referent_id } }";
+
+/// What is asked of a participant's own record: closed lists it shows, and values among their options.
+#[test]
+fn a_set_asks_a_person_only_for_options_they_show() {
+    const WHOLE: &str = "entity: individual, by: actor_id, where: { status: [active], volunteer_roles: [civic_service] }";
+    const AT: &str = "person: { entity: individual, by: actor_id, where: { status: [active], volunteer_roles: [civic_service] } }";
+    let of = |p: &str| format!("person: {{ {p} }}");
+    let one =
+        "entity: individual, by: actor_id, where: { kind: [tutor], volunteer_roles: [other] }";
+    tutoring_with(AUTO, AT, &of(one)).expect("one value and a list, both of options");
+    for (from, to, why) in [
+        ("individual", "nobody", "unknown entity nobody"),
+        (
+            "actor_id",
+            "kind",
+            "person: kind of individual is Text, not Uuid",
+        ),
+        (
+            "{ status: [active], volunteer_roles: [civic_service] }",
+            "{}",
+            "person: where names no field",
+        ),
+        (
+            "[civic_service]",
+            "[]",
+            "person: where volunteer_roles gives no value",
+        ),
+        (
+            "civic_service",
+            "civic",
+            "person: civic is no option of volunteer_roles",
+        ),
+        (
+            "volunteer_roles: [civic_service]",
+            "first_name: [Ada]",
+            "person: Ada is no option of first_name",
+        ),
+        (
+            "volunteer_roles: [civic_service]",
+            "city: [Paris]",
+            "person: city of individual is internal",
+        ),
+    ] {
+        refused(AUTO, AT, &of(&WHOLE.replace(from, to)), why);
+    }
+    // Those another message tells: people the step's own record names, in fields it shows.
+    const EXCEPT: &str = "except: [provider_id, beneficiary_id]";
+    for (to, why) in [
+        (
+            "except: [title]",
+            "except: title of occurrence is Text, not Uuid",
+        ),
+        ("except: [nobody_id]", "except: "),
+    ] {
+        refused(AUTO, EXCEPT, to, why);
+    }
+}
 
 #[test]
 fn message_recipients_resolve_in_the_pack() {
@@ -5313,6 +5428,14 @@ fn message_recipients_resolve_in_the_pack() {
         "occurrence has no field teacher_id",
     );
     sets("{ guardians_of: title }", "title of occurrence is Text");
+    sets(
+        "{ family_of: { party: title } }",
+        "title of occurrence is Text",
+    );
+    sets(
+        "{ family_of: { party: beneficiary_id, except: [title] } }",
+        "except: title of occurrence is Text",
+    );
     let related = |rest: &str| format!("{{ related: {{ {rest} }} }}");
     sets(
         &related("entity: lesson, by: occurrence_id, party: party_id"),

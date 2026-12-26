@@ -112,6 +112,10 @@ pub fn routes(state: Shared) -> Router<Shared> {
             "/v1/platform/tenants/{id}/support/{grant}/records/{entity}/{record}",
             get(support::record),
         )
+        .route(
+            "/v1/platform/tenants/{id}/support/{grant}/diagnostics",
+            get(support::diagnostics),
+        )
         .route_layer(axum::middleware::from_fn_with_state(state, guard))
         // Outside the guard: whoever joins is no operator yet. It verifies the operator token itself.
         .route(

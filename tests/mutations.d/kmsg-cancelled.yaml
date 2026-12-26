@@ -1,0 +1,250 @@
+# Lane K-MSG, row f-notifications-all: who is told of a cancelled session, and what a set asks of a person.
+format: mutations/1
+mutations:
+
+  - id: kmsg-can-apart
+    rule: kmsg-can-1
+    file: packs/tutoring/automations.yaml
+    search: "          recipients: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]\n          except_actor: true\n"
+    replace: "          recipients: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]\n          reply_to: { field: provider_id }\n          except_actor: true\n"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_cancel
+    fails_with: "an email shows another person's address"
+    needs: [db]
+
+  - id: kmsg-can-once
+    rule: kmsg-can-1
+    file: packs/tutoring/automations.yaml
+    search: "record.kind != 'joint' && !(record.kind == 'tutorial' && record.delivery_mode == 'remote')\"\n"
+    replace: "record.kind != 'joint'\"\n"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_cancel
+    fails_with: "the tutor cancels a remote session"
+    needs: [db]
+
+  - id: kmsg-can-person
+    rule: kmsg-can-2
+    file: crates/kernel/src/query.rs
+    search: "extra.push(format!(\"EXISTS ({own})\"));"
+    replace: "extra.push(format!(\"(true OR EXISTS ({own}))\"));"
+    run: cargo test -p server --all-features --test session_cancelled a_cancel_on_site
+    fails_with: "staff cancel a session on site"
+    needs: [db]
+
+  - id: kmsg-can-removed
+    rule: kmsg-can-2
+    file: packs/tutoring/automations.yaml
+    search: "where: { status: [active] }\n                except"
+    replace: "where: {}\n                except"
+    run: cargo test -p server --all-features --test session_cancelled a_cancel_on_site
+    fails_with: "someone taken off the session is told"
+    needs: [db]
+
+  - id: kmsg-can-actor
+    rule: kmsg-can-3
+    file: packs/tutoring/automations.yaml
+    search: "          to: provider_id\n          except_actor: true\n          channel: in_app\n"
+    replace: "          to: provider_id\n          channel: in_app\n"
+    run: cargo test -p server --all-features --test session_cancelled a_cancel_on_site
+    fails_with: "the tutor cancels a session on site"
+    needs: [db]
+
+  - id: kmsg-can-option
+    rule: kmsg-can-2
+    file: crates/manifest/src/recipients.rs
+    search: "values.iter().find(|v| !options.contains(v))"
+    replace: "values.iter().find(|v| v.is_empty() && !options.contains(v))"
+    run: cargo test -p manifest --lib a_set_asks_a_person
+    fails_with: "no refusal: person: civic is no option"
+
+  - id: kmsg-can-value
+    rule: kmsg-can-2
+    file: crates/manifest/src/recipients.rs
+    search: "        if none {\n            return Err(format!(\"where {name} gives no value\"));"
+    replace: "        if none && name.is_empty() {\n            return Err(format!(\"where {name} gives no value\"));"
+    run: cargo test -p manifest --lib a_set_asks_a_person
+    fails_with: "no refusal: person: where volunteer_roles gives no value"
+
+  - id: kmsg-can-field
+    rule: kmsg-can-2
+    file: crates/manifest/src/recipients.rs
+    search: "if p.where_in.is_empty() {"
+    replace: "if p.where_in.is_empty() && p.by.is_empty() {"
+    run: cargo test -p manifest --lib a_set_asks_a_person
+    fails_with: "no refusal: person: where names no field"
+
+  - id: kmsg-can-internal
+    rule: kmsg-can-2
+    file: crates/manifest/src/recipients.rs
+    search: "readable(of, name, ty)?;"
+    replace: "typed(of, name, ty)?;"
+    run: cargo test -p manifest --lib a_set_asks_a_person
+    fails_with: "does not mention person: city of individual is internal"
+
+  - id: kmsg-can-pair
+    rule: kmsg-can-4
+    file: packs/tutoring/automations.yaml
+    search: "    when: \"record.kind == 'tutorial' && record.delivery_mode == 'remote' && !(has(event.cascade) && event.cascade == 'engagement.end_pair')\""
+    replace: "    when: \"record.kind == 'tutorial' && record.delivery_mode == 'remote' && true\""
+    run: cargo test -p server --all-features --test session_cancelled an_ended_pair
+    fails_with: "an ended pair, remote"
+    needs: [db]
+
+  - id: kmsg-can-pair-volunteers
+    rule: kmsg-can-4
+    file: packs/tutoring/automations.yaml
+    search: "record.delivery_mode == 'in_person' && record.kind != 'field_event'\""
+    replace: "record.delivery_mode == 'in_person' && record.kind != 'field_event' && !(has(event.cascade) && event.cascade == 'engagement.end_pair')\""
+    run: cargo test -p server --all-features --test session_cancelled an_ended_pair
+    fails_with: "an ended pair, in_person"
+    needs: [db]
+
+  - id: kmsg-can-self-volunteer
+    rule: kmsg-can-3
+    file: packs/tutoring/automations.yaml
+    search: "{ status: [active], volunteer_roles: [civic_service] } }\n          except_actor: true\n"
+    replace: "{ status: [active], volunteer_roles: [civic_service] } }\n"
+    run: cargo test -p server --all-features --test session_cancelled whoever_cancels
+    fails_with: "the volunteer cancels"
+    needs: [db]
+
+  - id: kmsg-can-self-guardian
+    rule: kmsg-can-3
+    file: packs/tutoring/automations.yaml
+    search: "          recipients: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]\n          except_actor: true\n"
+    replace: "          recipients: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]\n"
+    run: cargo test -p server --all-features --test session_cancelled whoever_cancels
+    fails_with: "the guardian cancels a remote one"
+    needs: [db]
+
+  - id: kmsg-can-self-pupil
+    rule: kmsg-can-3
+    file: packs/tutoring/automations.yaml
+    search: "    when: \"record.kind != 'joint' && !(record.kind == 'tutorial' && record.delivery_mode == 'remote') && !(has(event.cascade) && event.cascade == 'engagement.end_pair')\"\n    actions:\n      - notify:\n          id: tell_beneficiary\n          to: beneficiary_id\n          except_actor: true\n"
+    replace: "    when: \"record.kind != 'joint' && !(record.kind == 'tutorial' && record.delivery_mode == 'remote') && !(has(event.cascade) && event.cascade == 'engagement.end_pair')\"\n    actions:\n      - notify:\n          id: tell_beneficiary\n          to: beneficiary_id\n"
+    run: cargo test -p server --all-features --test session_cancelled whoever_cancels
+    fails_with: "the pupil cancels on site"
+    needs: [db]
+
+  - id: kmsg-can-self-pupil-remote
+    rule: kmsg-can-3
+    file: packs/tutoring/automations.yaml
+    search: "    when: \"record.kind == 'tutorial' && record.delivery_mode == 'remote' && !(has(event.cascade) && event.cascade == 'engagement.end_pair')\"\n    actions:\n      - notify:\n          id: tell_beneficiary\n          to: beneficiary_id\n          except_actor: true\n"
+    replace: "    when: \"record.kind == 'tutorial' && record.delivery_mode == 'remote' && !(has(event.cascade) && event.cascade == 'engagement.end_pair')\"\n    actions:\n      - notify:\n          id: tell_beneficiary\n          to: beneficiary_id\n"
+    run: cargo test -p server --all-features --test session_cancelled whoever_cancels
+    fails_with: "the pupil cancels a remote one"
+    needs: [db]
+
+  - id: kmsg-can-kind
+    rule: kmsg-can-5
+    file: packs/tutoring/automations.yaml
+    search: "    when: \"record.kind == 'tutorial' && record.delivery_mode == 'remote' && "
+    replace: "    when: \"record.delivery_mode == 'remote' && "
+    run: cargo test -p server --all-features --test session_cancelled the_family_s_sms
+    fails_with: "staff cancel a remote meeting"
+    needs: [db]
+
+  - id: kmsg-can-kind-sms
+    rule: kmsg-can-5
+    file: packs/tutoring/automations.yaml
+    search: "    when: \"event.actor == record.provider_id && record.kind != 'joint' && !(record.kind == 'tutorial' && record.delivery_mode == 'remote')\""
+    replace: "    when: \"event.actor == record.provider_id && record.kind != 'joint' && !(record.delivery_mode == 'remote')\""
+    run: cargo test -p server --all-features --test session_cancelled the_family_s_sms
+    fails_with: "the tutor cancels a remote meeting"
+    needs: [db]
+
+  - id: kmsg-can-joint-sms
+    rule: kmsg-can-5
+    file: packs/tutoring/automations.yaml
+    search: "    when: \"event.actor == record.provider_id && record.kind != 'joint' && !(record.kind == 'tutorial' && record.delivery_mode == 'remote')\""
+    replace: "    when: \"event.actor == record.provider_id && !(record.kind == 'tutorial' && record.delivery_mode == 'remote')\""
+    run: cargo test -p server --all-features --test session_cancelled the_family_s_sms
+    fails_with: "the tutor cancels a joint session"
+    needs: [db]
+
+  - id: kmsg-can-except
+    rule: kmsg-can-6
+    file: packs/tutoring/automations.yaml
+    search: "                except: [provider_id, beneficiary_id]\n"
+    replace: "                except: []\n"
+    run: cargo test -p server --all-features --test session_cancelled a_volunteer_is_told_once
+    fails_with: "volunteers who watch or attend, a tutor and a pupil who are volunteers"
+    needs: [db]
+
+  - id: kmsg-can-archived
+    rule: kmsg-can-6
+    file: packs/tutoring/automations.yaml
+    search: "{ status: [active], volunteer_roles: [civic_service] }"
+    replace: "{ volunteer_roles: [civic_service] }"
+    run: cargo test -p server --all-features --test session_cancelled a_volunteer_is_told_once
+    fails_with: "someone is a volunteer by an archived record"
+    needs: [db]
+
+  - id: kmsg-can-field-event
+    rule: kmsg-can-6
+    file: packs/tutoring/automations.yaml
+    search: " && record.kind != 'field_event'\""
+    replace: "\""
+    run: cargo test -p server --all-features --test session_cancelled a_cancel_of_every_other
+    fails_with: "a message nobody may read is written"
+    needs: [db]
+
+  - id: kmsg-can-name-pupil
+    rule: kmsg-can-1
+    file: packs/tutoring/automations.yaml
+    search: "          template: message.occurrence.cancelled_family\n          purpose: session_updates\n          payload: { starts_at: starts_at }\n          names:\n            pupil_name: beneficiary_label\n"
+    replace: "          template: message.occurrence.cancelled_family\n          purpose: session_updates\n          payload: { starts_at: starts_at }\n          names:\n            pupil_name: provider_label\n"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_cancel
+    fails_with: "the family reads their child's name"
+    needs: [db]
+
+  - id: kmsg-can-name-tutor
+    rule: kmsg-can-1
+    file: packs/tutoring/automations.yaml
+    search: "          template: message.occurrence.cancelled_provider\n          purpose: session_updates\n          payload: { starts_at: starts_at }\n          names:\n            pupil_name: beneficiary_label\n"
+    replace: "          template: message.occurrence.cancelled_provider\n          purpose: session_updates\n          payload: { starts_at: starts_at }\n          names:\n            pupil_name: provider_label\n"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_cancel
+    fails_with: "the tutor reads the pupil's name"
+    needs: [db]
+
+  - id: kmsg-can-one-value
+    rule: kmsg-can-2
+    file: crates/kernel/src/query.rs
+    search: "false => format!(\" AND own.{name} = ANY({ph})\")"
+    replace: "false => format!(\" AND own.{name} <> ALL({ph})\")"
+    run: cargo test -p server --all-features --test session_cancelled a_cancel_of_every_other
+    fails_with: "a meeting and its volunteer"
+    needs: [db]
+
+  - id: kmsg-can-except-field
+    rule: kmsg-can-6
+    file: crates/manifest/src/recipients.rs
+    search: "let shown = |f: &String| readable(b, f, FieldType::Uuid).map_err(|e| format!(\"except: {e}\"));"
+    replace: "let shown = |_: &String| b.field(\"\").map_or(Ok(()), |_| Err(String::new()));"
+    run: cargo test -p manifest --lib a_set_asks_a_person
+    fails_with: "no refusal: except: title of occurrence"
+
+  - id: kmsg-can-adult
+    rule: kmsg-can-7
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "                found.extend(uuid_in(rec, party));"
+    replace: "                let _ = party;"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_cancel_reaches
+    fails_with: "a pupil without a guardian, the tutor cancels"
+    needs: [db]
+
+  - id: kmsg-can-tutor-guardian
+    rule: kmsg-can-7
+    file: packs/tutoring/automations.yaml
+    search: "family_of: { party: beneficiary_id, except: [provider_id] }"
+    replace: "family_of: { party: beneficiary_id }"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_cancel_reaches
+    fails_with: "a tutor who is a guardian"
+    needs: [db]
+
+  - id: kmsg-can-one-guardian
+    rule: kmsg-can-7
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "            if found.is_empty() {\n                found.extend(uuid_in(rec, party));\n            }\n            found.retain(|p| !except.iter().any(|f| uuid_in(rec, f) == Some(*p)));"
+    replace: "            found.retain(|p| !except.iter().any(|f| uuid_in(rec, f) == Some(*p)));\n            if found.is_empty() {\n                found.extend(uuid_in(rec, party));\n            }"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_cancel_reaches
+    fails_with: "a tutor who is the one guardian"
+    needs: [db]

@@ -196,3 +196,67 @@ for (const width of WIDTHS)
     await expect(page.getByTestId('preview')).toHaveClass(/mobile/);
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('the last field shown of a block stays: its switch is locked until another is shown again', async ({ page }) => {
+  await open(page, FIXTURES, SCREENS, 1280);
+  const els = page.getByRole('region', { name: 'Elements' });
+  const [level, status] = [els.locator('[data-el="filters.level"]'), els.locator('[data-el="filters.status"]')];
+  await level.getByRole('switch').click();
+  await expect(level.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await expect(status, 'screens: the last field shown says why it stays').toContainText('Last one shown: a block with none left shows them all');
+  await status.getByRole('switch').click({ force: true });
+  await expect(status.getByRole('switch'), 'screens: the last field shown stays').toHaveAttribute('aria-checked', 'true');
+  expect((await draft(page)).nodes.find((e: { node: string }) => e.node === 'filters').hide_fields).toEqual(['level']);
+  await level.getByRole('switch').click();
+  await expect(status.getByRole('switch')).not.toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a table and a form with no required field keep their last field shown too', async ({ page }) => {
+  const sc = fixture('screen-route.learners');
+  const free = (name: string) => ({ name, key: null, required: false, internal: false });
+  sc.elements.children.push({ id: 'note_form', block: 'form', fields: [free('notes'), free('email')], draft: null, children: [] });
+  const o = fixture('screen-overlays');
+  const list = sc.elements.children.find((e: { id: string }) => e.id === 'list');
+  const hide = [
+    { page: 'page.learners', node: 'list', hide_fields: list.fields.map((f: { name: string }) => f.name).filter((n: string) => n !== 'status') },
+    { page: 'page.learners', node: 'note_form', hide_fields: ['notes'] },
+  ];
+  o.draft = { ...o.draft, nodes: hide };
+  for (const e of sc.elements.children) e.draft = hide.find((h) => h.node === e.id) ?? null;
+  await page.route('**/v1/screen-overlays**', (r) => {
+    const u = new URL(r.request().url());
+    return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? o : sc });
+  });
+  await open(page, LIVE, SCREENS, 1280);
+  const els = page.getByRole('region', { name: 'Elements' });
+  for (const id of ['list.status', 'note_form.email'])
+    await expect(els.locator(`[data-el="${id}"]`), `screens: the last field shown of ${id.split('.')[0]} says why it stays`).toContainText('Last one shown');
+});
+
+test('a detail block shows none of its fields when all are hidden, so its last one can be hidden too', async ({ page }) => {
+  const sc = fixture('screen-route.learners');
+  sc.elements.children.push({ id: 'about', block: 'detail', fields: [{ name: 'notes', key: null, required: false, internal: false }], draft: null, children: [] });
+  await page.route('**/v1/screen-overlays**', (r) => {
+    const u = new URL(r.request().url());
+    if (u.pathname.endsWith('/draft')) return r.fulfill({ json: { ...fixture('screen-overlays'), version: 2, draft: r.request().postDataJSON().draft } });
+    return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? fixture('screen-overlays') : sc });
+  });
+  await open(page, LIVE, SCREENS, 1280);
+  const notes = page.getByRole('region', { name: 'Elements' }).locator('[data-el="about.notes"]');
+  await expect(notes).toBeVisible();
+  await expect(notes.getByRole('switch'), 'screens: a detail block is not held to one field').not.toHaveAttribute('aria-disabled', 'true');
+});
+
+test("a form's required fields count as shown: hiding the others leaves its last free field free", async ({ page }) => {
+  const o = fixture('screen-overlays');
+  o.draft = { ...o.draft, nodes: [{ page: 'page.learners', node: 'enrol', hide_fields: ['first_name', 'last_name'] }] };
+  await page.route('**/v1/screen-overlays**', (r) => {
+    const u = new URL(r.request().url());
+    return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? o : fixture('screen-route.learners') });
+  });
+  await open(page, LIVE, SCREENS, 1280);
+  const email = page.getByRole('region', { name: 'Elements' }).locator('[data-el="enrol.email"]');
+  await expect(email).toBeVisible();
+  await expect(email.getByRole('switch'), 'screens: required fields keep a form shown').not.toHaveAttribute('aria-disabled', 'true');
+});
+

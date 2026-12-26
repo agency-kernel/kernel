@@ -161,11 +161,11 @@ async fn family_told_of_a_provider_cancel_not_of_a_staff_cancel() {
     let family = (parent.to_string(), "sms".to_string());
     let provider = (tutor.to_string(), "in_app".to_string());
 
-    // The provider cancels: the pupil, the family and the tutor are told once each.
+    // The provider cancels: the pupil and the family are told once each, the tutor is not told of their own act.
     let (path, body) = cancel(by_provider, "provider_unavailable");
     let (st, j) = w.req(&path, &tutor_tok, Some(body)).await;
     assert_eq!(st, StatusCode::OK, "{j}");
-    let mut want = vec![pupil.clone(), family.clone(), provider.clone()];
+    let mut want = vec![pupil.clone(), family.clone()];
     want.sort();
     assert_eq!(
         w.cancellations().await,
