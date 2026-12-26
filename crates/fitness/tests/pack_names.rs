@@ -36,3 +36,13 @@ fn a_new_pack_name_makes_the_json_stale() {
         assert!(base.by_kind.contains_key(k), "{k} missing");
     }
 }
+
+/// One name per line: on a longer line, two branches that each add a name conflict.
+#[test]
+fn each_name_has_its_own_line() {
+    let json = include_str!("../generated/pack-names.json");
+    for line in json.lines() {
+        let names = line.matches('"').count() / 2;
+        assert!(names <= 1, "{names} names on one line: {line}");
+    }
+}
