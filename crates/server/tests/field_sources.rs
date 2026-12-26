@@ -119,6 +119,7 @@ fn manifest() -> &'static manifest::Manifest {
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect();
     let f = files.iter_mut().find(|(p, _)| p == path).expect(path);
+    f.1 = manifest::form_rules::without_rules(&f.1);
     let (before, writes) = ("  - { name: volunteer_roles,", "level_ids, entered_on");
     assert!(f.1.contains(before) && f.1.contains(writes));
     let added: String = FIELDS

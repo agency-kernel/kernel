@@ -15,6 +15,9 @@ fn tutoring_with(path: &str, from: &str, to: &str) -> Result<Manifest, ManifestE
         .find(|(p, _)| p == path)
         .unwrap_or_else(|| panic!("no file {path}"));
     assert!(f.1.contains(from), "{path} does not contain {from:?}");
+    if to.starts_with("form_rules:\n") {
+        f.1 = crate::form_rules::without_rules(&f.1);
+    }
     f.1 = f.1.replacen(from, to, 1);
     Manifest::from_sources(&Sources {
         files: owned
@@ -1673,6 +1676,9 @@ fn tutoring_with_all(edits: &[(&str, &str, &str)]) -> Result<Manifest, ManifestE
             .find(|(p, _)| p == path)
             .unwrap_or_else(|| panic!("no file {path}"));
         assert!(f.1.contains(from), "{path} does not contain {from:?}");
+        if to.contains("form_rules:\n") && !to.contains("    form_rules:\n") {
+            f.1 = crate::form_rules::without_rules(&f.1);
+        }
         f.1 = f.1.replace(from, to);
     }
     Manifest::from_sources(&Sources {
@@ -9733,7 +9739,10 @@ fn form_rules_are_checked_at_load() {
             shown("(record.kind == 'learner' && true) == false"),
             "a comparison takes",
         ),
-        (shown("size(record.kind) > 1"), "counts a list field only"),
+        (
+            shown("size(record.kind) > 1"),
+            "counts a list field or a list setting only",
+        ),
         (
             shown("record.notes == null"),
             "follows internal field notes",
@@ -9847,6 +9856,8 @@ fn form_rules_read_only_settings_a_form_may_know() {
         &[],
     )
     .expect("a tenant's list is read");
+    let kinds = "kinds: report.section_roles";
+    load(&rule("a", kinds, "size(settings.kinds) == 0"), &[]).expect("a tenant's list is counted");
     let twice = format!(
         "        label: input.occurrence.cancel.detail\n    form_rules:\n      - {{ id: a, fields: [detail], settings: {{ {DAYS} }}, required: \"settings.{{}} > 1\" }}\n"
     );
@@ -9904,6 +9915,15 @@ fn form_rules_read_only_settings_a_form_may_know() {
             "read by no condition",
         ),
         (rule("a", "", OVER), vec![], "days"),
+        (
+            rule(
+                "a",
+                "source: legacy.source_name",
+                "size(settings.source) == 0",
+            ),
+            vec![],
+            "size() counts a list field or a list setting only",
+        ),
         (
             rule("a", DAYS, "settings == null || settings.days > 1"),
             vec![],

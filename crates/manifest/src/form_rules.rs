@@ -287,6 +287,18 @@ fn every_rule(b: &Blueprint) -> impl Iterator<Item = &FormRule> {
         .chain(b.commands.values().flat_map(|c| &c.form_rules))
 }
 
+/// A blueprint's text without its `form_rules`, for a test that writes its own.
+#[doc(hidden)]
+pub fn without_rules(text: &str) -> String {
+    let mut own = false;
+    text.split_inclusive('\n')
+        .filter(|l| {
+            own = l.starts_with("form_rules:") || (own && l.starts_with([' ', '#']));
+            !own
+        })
+        .collect()
+}
+
 /// `settings` of a rule: declared keys that hold one value for the whole tenant, of a type a condition reads. Never a
 /// secret, since the form is told the value. One name means one key in the whole blueprint: a form gets one `settings`.
 pub(crate) fn settings_ty(m: &Manifest, b: &Blueprint, r: &FormRule) -> Result<cel::Ty, String> {
@@ -429,6 +441,18 @@ fn is_record(e: &IdedExpr) -> bool {
     matches!(&e.expr, Expr::Ident(n) if ["record", "related", "inputs", "settings"].contains(&n.as_str()))
 }
 
+/// `settings.<name>` of a setting that holds a list. A name is one key in the whole blueprint (`settings_ty`).
+fn is_setting_list(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> bool {
+    let Expr::Select(s) = &e.expr else {
+        return false;
+    };
+    matches!(&s.operand.expr, Expr::Ident(n) if n == "settings")
+        && every_rule(b)
+            .find_map(|r| r.settings.get(&s.field))
+            .and_then(|key| m.key(key))
+            .is_some_and(|d| matches!(cel::setting_ty(d.ty), Some(cel::Ty::List(_))))
+}
+
 /// A file field, of the record or of a related one.
 fn is_file(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> bool {
     field_read(m, b, e).is_some_and(|(_, f, _)| f.ty == FieldType::File)
@@ -474,8 +498,10 @@ fn closed(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> Result<(), String> {
                 ("_&&_" | "_||_" | "!_", _) => {}
                 // The engines count a text differently: lists only.
                 ("size", [a]) => {
-                    if field_read(m, b, a).is_none_or(|(_, f, _)| f.ty != FieldType::Json) {
-                        return Err("size() counts a list field only".into());
+                    let field =
+                        field_read(m, b, a).is_some_and(|(_, f, _)| f.ty == FieldType::Json);
+                    if !field && !is_setting_list(m, b, a) {
+                        return Err("size() counts a list field or a list setting only".into());
                     }
                 }
                 ("_==_" | "_!=_", [l, r])

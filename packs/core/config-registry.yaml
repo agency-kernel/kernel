@@ -2500,6 +2500,38 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.surname_mixed
+  # What a person's situation asks of them (form rules, ADR 033): the codes of the agency's own list of situations whose
+  # people are employed, work otherwise, or study. Empty: nothing is asked or hidden for that group. And
+  # the kinds of person who must give their situation.
+  - key: person.situations_employed
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.situations_employed
+  - key: person.situations_other_work
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.situations_other_work
+  - key: person.situations_studying
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.situations_studying
+  - key: person.situation_required_kinds
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [learner, tutor, guardian, staff]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.situation_required_kinds
   # Whose name a record shows to the people it names (`shown_to`, ADR 004), only ever on a record they may open.
   # Days after a session or a pair ends that its tutor still reads the pupil's name on it: -1 no limit, 0 hidden at
   # the end. The session's participant list is not covered (`participation.party_label`).

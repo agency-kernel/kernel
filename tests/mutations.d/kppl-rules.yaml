@@ -49,10 +49,10 @@ mutations:
   - id: kppl-rules-situation
     rule: ADR-011
     file: packs/tutoring/blueprints/individual.yaml
-    search: "require: \"record.kind == 'tutor' || (record.situation_id"
-    replace: "require: \"true || record.kind == 'tutor' || (record.situation_id"
-    run: cargo test -p server --all-features --test person_rules a_situation_is_a_tutors
-    fails_with: "PERSON RULE individual.situation_of_tutor_only"
+    search: "require: \"record.kind == 'tutor' || (record.employer_id"
+    replace: "require: \"true || record.kind == 'tutor' || (record.employer_id"
+    run: cargo test -p server --all-features --test person_rules an_employer_is_a_tutors
+    fails_with: "PERSON RULE individual.employer_of_tutor_only"
     needs: [db]
 
   - id: kppl-rules-department

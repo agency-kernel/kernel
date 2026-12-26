@@ -37,6 +37,10 @@ keys:
   person.surname_short_modes: { group: organisation, order: 50, risk: medium, help: registry.help.person.surname_short_modes, level: advanced }
   person.surname_letters: { group: organisation, order: 60, risk: medium, help: registry.help.person.surname_letters, level: advanced }
   person.surname_mixed: { group: organisation, order: 70, risk: medium, help: registry.help.person.surname_mixed, level: advanced }
+  person.situations_employed: { group: organisation, order: 72, risk: medium, help: registry.help.person.situations_employed, level: advanced }
+  person.situations_other_work: { group: organisation, order: 74, risk: medium, help: registry.help.person.situations_other_work, level: advanced }
+  person.situations_studying: { group: organisation, order: 76, risk: medium, help: registry.help.person.situations_studying, level: advanced }
+  person.situation_required_kinds: { group: organisation, order: 78, risk: medium, help: registry.help.person.situation_required_kinds, level: advanced }
   names.provider_past_days: { group: organisation, order: 90, risk: medium, help: registry.help.names.provider_past_days, level: advanced }
   names.supervisor_sees: { group: organisation, order: 100, risk: medium, help: registry.help.names.supervisor_sees, level: advanced }
   names.substitute_sees: { group: organisation, order: 110, risk: medium, help: registry.help.names.substitute_sees, level: advanced }

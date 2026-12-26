@@ -283,22 +283,27 @@ async fn another_exit_reason_is_explained() {
         .await;
 }
 
-/// Only a tutor has a professional situation and an employer.
+/// Only a tutor has an employer; a situation is anyone's.
 #[tokio::test]
-async fn a_situation_is_a_tutors() {
+async fn an_employer_is_a_tutors() {
     let Some(w) = world().await else { return };
     let item = w.item(&w.manager, "situation", "employed").await;
     let firm = w.item(&w.manager, "employer", "firm").await;
-    let code = "individual.situation_of_tutor_only";
+    let code = "individual.employer_of_tutor_only";
+    for kind in ["tutor", "learner", "guardian", "staff"] {
+        w.accepted("Anyone", json!({ "kind": kind, "situation_id": item }))
+            .await;
+    }
     for answer in [
-        json!({ "situation_id": item }),
         json!({ "employer_id": firm }),
         json!({ "employer_other": "A shop" }),
     ] {
         w.accepted("Tutor", answer.clone()).await;
-        let mut pupil = answer;
-        pupil["kind"] = json!("learner");
-        w.refused(pupil, code).await;
+        for kind in ["learner", "guardian", "staff"] {
+            let mut other = answer.clone();
+            other["kind"] = json!(kind);
+            w.refused(other, code).await;
+        }
     }
 }
 

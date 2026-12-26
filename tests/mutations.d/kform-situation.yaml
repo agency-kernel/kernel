@@ -1,0 +1,118 @@
+# Mutation checks of what a person's situation asks (lane K-FORM, ADR 033; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # size() counts a setting that holds a list; a text's size differs between the two engines.
+  - id: kform-situation-size
+    rule: ADR-033-10
+    file: crates/manifest/src/form_rules.rs
+    search: ".is_some_and(|d| matches!(cel::setting_ty(d.ty), Some(cel::Ty::List(_))))"
+    replace: ".is_some_and(|d| cel::setting_ty(d.ty).is_some())"
+    run: cargo test -p manifest --lib form_rules_read_only_settings
+    fails_with: "FORM SETTING LOAD: no refusal: size.. counts a list field or a list setting only"
+  # An agency that lists no situation keeps every question and every answer.
+  - id: kform-situation-empty
+    rule: ADR-033-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: 'visible: "size(settings.studying) == 0 || ('
+    replace: 'visible: "('
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "NO SETTING hides"
+    needs: [db]
+  # A person outside the listed situations is not asked where they study.
+  - id: kform-situation-studies
+    rule: ADR-033-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: 'visible: "size(settings.studying) == 0 || ('
+    replace: 'visible: "size(settings.studying) >= 0 || ('
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "STUDIES HIDDEN"
+    needs: [db]
+  # The "Other" text answers the question too.
+  - id: kform-situation-studies-other
+    rule: ADR-033-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: 'required: "record.establishment_other == null && '
+    replace: 'required: "'
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "STUDIES OTHER"
+    needs: [db]
+  - id: kform-situation-employer-other
+    rule: ADR-033-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.kind == 'tutor' && record.employer_other == null && "
+    replace: "record.kind == 'tutor' && "
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "EMPLOYER OTHER"
+    needs: [db]
+  # Other work than an ordinary job is asked of a remote tutor only.
+  - id: kform-situation-other-work
+    rule: ADR-033-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "('in_person' in record.modes && (size(settings.employed) == 0 || (record.situation_id"
+    replace: "('in_person' in record.modes && (size(settings.employed) >= 0 || (record.situation_id"
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "EMPLOYER ASKED .*in_person.* public"
+    needs: [db]
+  # The sector is a remote tutor's.
+  - id: kform-situation-sector
+    rule: ADR-033-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "('in_person' in record.modes && size(settings.employed) == 0)\" }"
+    replace: "('in_person' in record.modes && size(settings.employed) >= 0)\" }"
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "EMPLOYER KEPT .*in_person.* employed"
+    needs: [db]
+  - id: kform-situation-kinds
+    rule: ADR-033-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: 'required: "record.kind in settings.kinds"'
+    replace: 'required: "size(settings.kinds) == 0 && record.kind in settings.kinds"'
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "SITUATION ASKED"
+    needs: [db]
+  # A guardian reads a child's summary and contacts, never the child's situation.
+  - id: kform-situation-guardian
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "summary: [first_name,"
+    replace: "summary: [situation_id, first_name,"
+    run: cargo test -p server --all-features --test person_profile a_situation_is_read
+    fails_with: "SITUATION of a child read by a guardian"
+    needs: [db]
+  # An agency that lists only situations of work keeps the department of a student.
+  - id: kform-situation-department
+    rule: ADR-033-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ' || size(settings.studying) == 0" }'
+    replace: '" }'
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "STUDIES UNLISTED"
+    needs: [db]
+  # One work list alone still hides the employer of a remote tutor outside it.
+  - id: kform-situation-one-list
+    rule: ADR-033-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: '- { id: employer_shown, fields: [employer_id, employer_other], settings: { employed: person.situations_employed, other_work: person.situations_other_work }, visible: "record.kind != ''tutor'' || record.modes == null || size(record.modes) == 0 || (''remote'' in record.modes && ((size(settings.employed) == 0 && size(settings.other_work) == 0'
+    replace: '- { id: employer_shown, fields: [employer_id, employer_other], settings: { employed: person.situations_employed, other_work: person.situations_other_work }, visible: "record.kind != ''tutor'' || record.modes == null || size(record.modes) == 0 || (''remote'' in record.modes && ((size(settings.employed) == 0 || size(settings.other_work) == 0'
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "EMPLOYED LIST ALONE"
+    needs: [db]
+  # While no employed situation is listed, an in-person tutor keeps the employer.
+  - id: kform-situation-in-person
+    rule: ADR-033-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: '(''in_person'' in record.modes && (size(settings.employed) == 0 || (record.situation_id != null && related.situation.code in settings.employed)))" }'
+    replace: '(''in_person'' in record.modes && (size(settings.employed) < 0 || (record.situation_id != null && related.situation.code in settings.employed)))" }'
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "OTHER WORK LIST IN PERSON"
+    needs: [db]
+  # The typed school is hidden like the chosen one.
+  - id: kform-situation-typed-school
+    rule: ADR-033-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: '{ id: studies_shown, fields: [establishment_id, establishment_other, curriculum_id]'
+    replace: '{ id: studies_shown, fields: [establishment_id, curriculum_id]'
+    run: cargo test -p server --all-features --test situation_rules
+    fails_with: "TYPED SCHOOL HIDDEN"
+    needs: [db]
