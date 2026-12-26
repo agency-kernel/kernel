@@ -225,7 +225,7 @@ registry.help.report.digest_read_max: "The most report sections the daily staff 
 registry.help.report.opens_for: "The kinds of session that have a report: a tutoring session, a meeting in person, a meeting by video. The states that open a report are another setting: both must agree."
 registry.help.report.opens_in: "The states of a session that open its report: under way, done, pupil absent or tutor absent. The first one reached opens it, once. A cancelled session opens none. A meeting only ever ends as done or missed, so without under way or done in the list no meeting has a report."
 registry.help.report.period_batch_max: "The most people one batch of periodic reports opens reports for at a site."
-registry.help.feedback.form: "The form new pupil feedback is written on: the full one, whose ratings are all asked, or the short one, on lessons by video only, where nothing is asked. Feedback already started keeps its form."
+registry.help.feedback.form: "The form new pupil feedback is written on: the full one, whose ratings are all asked, or the short one, on lessons by video only: how it felt, what it changed and what helped most, from your own lists, and a message, none of them required. Feedback already started keeps its form."
 registry.help.report.scored_roles: "Participation roles that get a score in each report section."
 registry.help.report.section_due_days: "Days after a session ends before its report sections are due and reminders start."
 registry.help.report.section_roles: "Participation roles that write their own section of a session report."

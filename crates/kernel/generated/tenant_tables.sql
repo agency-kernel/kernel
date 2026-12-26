@@ -1365,6 +1365,8 @@ CREATE TABLE IF NOT EXISTS session_feedback (
   completed_at timestamptz,
   occurrence_title text,
   occurrence_starts_at timestamptz,
+  feeling_label text,
+  impact_label text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT session_feedback_status_values CHECK (status IN ('draft', 'complete')),

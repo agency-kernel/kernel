@@ -1,0 +1,58 @@
+format: mutations/1
+# The three questions answered from the agency's lists are the short feedback form's, never the full one's.
+mutations:
+  - id: feedback-full-form-without-feeling
+    rule: rpr-20
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "require: \"record.form == 'short' || record.feeling_id == null\""
+    replace: "require: \"record.form == 'short' || record.feeling_id == null || true\""
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from
+    fails_with: "THE FULL FORM TOOK feeling_id"
+    needs: [db]
+
+  - id: feedback-full-form-without-impact
+    rule: rpr-20
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "require: \"record.form == 'short' || record.impact_id == null\""
+    replace: "require: \"record.form == 'short' || record.impact_id == null || true\""
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from
+    fails_with: "THE FULL FORM TOOK impact_id"
+    needs: [db]
+
+  - id: feedback-full-form-without-help
+    rule: rpr-20
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "require: \"record.form == 'short' || record.most_useful_ids == null || size(record.most_useful_ids) == 0\""
+    replace: "require: \"record.form == 'short' || record.most_useful_ids == null || true\""
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from
+    fails_with: "THE FULL FORM TOOK most_useful_ids"
+    needs: [db]
+
+  - id: feedback-full-form-without-help-other
+    rule: rpr-20
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "require: \"record.form == 'short' || record.most_useful_other == null\""
+    replace: "require: \"record.form == 'short' || record.most_useful_other == null || true\""
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from
+    fails_with: "THE FULL FORM TOOK most_useful_other"
+    needs: [db]
+
+  # An emptied list is no answer: a full draft that held some gives them up.
+  - id: feedback-full-form-empties-help
+    rule: rpr-20
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: " || size(record.most_useful_ids) == 0\""
+    replace: "\""
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from
+    fails_with: "AN EMPTY LIST TAKES IT OUT"
+    needs: [db]
+
+  # Staff read the agency's words, not ids.
+  - id: feedback-answers-in-words
+    rule: rpr-20
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "    - { name: impact_label, of: impact_id, "
+    replace: "    - { name: impact_label, of: feeling_id, "
+    run: cargo test -p server --all-features --test session_feedback a_pupil_answers_from
+    fails_with: "THE WORDS as manager"
+    needs: [db]
