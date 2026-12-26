@@ -853,3 +853,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 23:40 | `approved/kmob/push-simulator/216acd71cfaf` | 1 | conflict | kmob/push-simulator does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51862327429 |
 | 2026-12-26 00:03 | `approved/ksrc/lookup-other/9cf1507cbe8a` | 1 | landed | main is now 48152b707bc1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51864003335 |
 | 2026-12-26 00:36 | `approved/krpt/feedback-correct/f63fbfe9f0f6` | 1 | landed | in a batch of 2; main is now 1be4216afef0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51867880365 |
+| 2026-12-26 00:36 | `approved/kppl/read-scopes-sessions/4d7a4b53d7b1` | 1 | landed | in a batch of 2; main is now 1be4216afef0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51867880365 |
