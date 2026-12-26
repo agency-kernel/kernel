@@ -261,6 +261,7 @@ impl Kernel {
             // The chosen id is refused with every other field refusal of the create (planning step 5).
             let mut rest = fields.clone();
             rest.remove(t.id_column);
+            crate::tenant_fields::take(t, &mut rest);
             let mut bad = vec![Reason::new("field.not_creatable").with("field", t.id_column)];
             bad.extend(self.create_field_refusals(t, &rest)?);
             return Err(KernelError::Invalid(
@@ -472,6 +473,7 @@ impl Kernel {
         // Every field refusal of the create at once (422, planning step 5), after the caller's own fields (G35): a
         // create for someone else is refused first and learns nothing of their rows.
         crate::self_edit::as_caller(t, ctx, &mut fields)?;
+        let sent = crate::tenant_fields::take(t, &mut fields);
         invalid_all(self.create_field_refusals(t, &fields)?)?;
         let mut state = None;
         // The variant the record will run is chosen by its fixed fields as given (or their defaults).
@@ -530,6 +532,12 @@ impl Kernel {
         // A sign-in invitation only for a person in the caller's reach (core contract, kernel `identity`): after the
         // create condition, in the same transaction (a refusal rolls the insert back).
         self.check_new_invitation(s, ctx, t, &fields).await?;
+        // A tenant's fields, on the row as stored: who reads them there may fill them (ADR 038).
+        if let Some(x) = &sent {
+            let (x, bad) = self.check_tenant_fields(s, ctx, t, id, x).await?;
+            invalid_all(bad)?;
+            self.store_tenant_fields(s, ctx, t, id, &x).await?;
+        }
         self.trail(&s.tx, ctx, t, id, "create", None, state.clone(), None)
             .await?;
         let ev = automations::WriteEvent {
@@ -647,6 +655,7 @@ impl Kernel {
         let t = self.exposed(entity)?;
         self.module_gate(&s.tx, ctx.tenant, t).await?;
         // Every field refusal of the update at once (422, planning step 5), before the record is read.
+        let x = crate::tenant_fields::take(t, &mut fields).filter(|x| !x.is_empty());
         let mut bad = self.json_refusals(t, &fields);
         bad.extend(subjects_fixed(t, &fields));
         bad.extend(crate::lifecycle::variants_fixed(t, &fields));
@@ -673,8 +682,20 @@ impl Kernel {
         if typed {
             keep(&mut bad, integrity::version_required(t, expected))?;
         }
+        // A tenant's fields are judged on the row as it is stored (ADR 038), and refused with the others.
+        let cur = match (&x, bad.is_empty()) {
+            (Some(_), false) => self.current(s, ctx, t, id.0, expected).await.ok(),
+            (_, true) => Some(self.current(s, ctx, t, id.0, expected).await?),
+            (None, false) => None,
+        };
+        let mut beside = None;
+        if let (Some(x), Some(_)) = (&x, &cur) {
+            let (x, more) = self.check_tenant_fields(s, ctx, t, id.0, x).await?;
+            bad.extend(more);
+            beside = Some(x);
+        }
         invalid_all(bad)?;
-        let cur = self.current(s, ctx, t, id.0, expected).await?;
+        let cur = cur.ok_or(KernelError::Db("a row read twice".into()))?;
         // What the write sets: the caller's fields and the port's values, checked alike from here on.
         let mut fields_all = fields.clone();
         fields_all.extend(port.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -757,7 +778,11 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
-        let edit = self.update_residual(s, ctx, t, &sent, edit, false)?;
+        // A tenant's field is never one of them.
+        let edit = match &beside {
+            Some(_) => edit,
+            None => self.update_residual(s, ctx, t, &sent, edit, false)?,
+        };
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         self.check_set_by(s, ctx, t, Some(&cur), &fields_all)
             .await?;
@@ -765,7 +790,12 @@ impl Kernel {
             .await?;
         // ADR 031 decision 6: a port's file write leaves which file went and which came (digests, never bytes).
         let digests = port_digests(&cur, &port);
-        let rec = self.apply(s, ctx, t, &cur, &fields, &port, &edit).await?;
+        let rec = self
+            .apply(s, ctx, t, &cur, &fields, &port, beside.is_some(), &edit)
+            .await?;
+        if let Some(x) = &beside {
+            self.store_tenant_fields(s, ctx, t, id.0, x).await?;
+        }
         // A `ref_covers` reference stays in its target's branch: after the edit right and the write's own reach
         // check, so a unit outside the caller's reach answers like any such write (the refusal rolls it back).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;

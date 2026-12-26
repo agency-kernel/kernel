@@ -81,6 +81,11 @@ impl Kernel {
     /// Turns a JSON value into a field value using the column type (generic edges).
     pub fn value_of(&self, entity: &str, field: &str, j: &serde_json::Value) -> PortResult<Value> {
         let t = self.exposed(entity)?;
+        if field == crate::tenant_fields::PREFIX
+            && let Some(x) = crate::tenant_fields::sent_value(t, j)
+        {
+            return x.map_err(PortError::Invalid);
+        }
         // A count (read model) is an int, though not a column.
         let ty = match t.column(field) {
             Some(c) => c.ty,
@@ -383,6 +388,7 @@ impl Kernel {
                 .map(|row| decode_row(t, row, &counts, &lookups))
                 .collect::<Result<_, KernelError>>()?;
             if !b.export {
+                self.with_tenant_fields(&s, ctx, t, &mut page.rows).await?;
                 page.permits = self.permits_of(&s, ctx, t, &page.rows).await?;
             }
             Ok(page)
@@ -443,6 +449,8 @@ impl Kernel {
     ) -> Result<Record, KernelError> {
         let mut rec = self.s_get_in(s, ctx, entity, id, own).await?;
         let t = self.exposed(entity)?;
+        self.with_tenant_fields(s, ctx, t, std::slice::from_mut(&mut rec))
+            .await?;
         if t.counts.is_empty() && t.lookups.is_empty() {
             return Ok(rec);
         }

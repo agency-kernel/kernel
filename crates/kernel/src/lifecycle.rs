@@ -617,7 +617,7 @@ impl Kernel {
         };
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self
-            .apply(s, ctx, t, &cur, &fields, &Record::new(), &edit)
+            .apply(s, ctx, t, &cur, &fields, &Record::new(), false, &edit)
             .await?;
         // A `ref_covers` reference the command writes, or the unit it moves, stays in its target's branch (after the
         // edit right and the write's reach check, as an update).

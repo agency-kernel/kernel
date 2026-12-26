@@ -1411,6 +1411,16 @@ keys:
     min: 256
     max: 65536
     label: config.prefs.max_bytes
+  # Fields a tenant adds (ADR 038): the size of the values one record keeps.
+  - key: tenant_fields.values_max_bytes
+    owner: kernel
+    type: int
+    default: 16384
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1024
+    max: 65536
+    label: config.tenant_fields.values_max_bytes
   - key: screens.label_max_length
     owner: kernel
     type: int

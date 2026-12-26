@@ -158,6 +158,7 @@ pub const KERNEL_TABLES: &[&str] = &[
     "command_replays",
     "access_policies",
     "ui_overlays",
+    "tenant_field_values",
     "tenant_secrets",
     "inbound_messages",
     "tenant_connections",

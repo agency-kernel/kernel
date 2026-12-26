@@ -74,6 +74,7 @@ mod shorten;
 mod sources;
 mod sources_fill;
 mod targets;
+mod tenant_fields;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 pub mod training;
