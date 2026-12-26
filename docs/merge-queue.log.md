@@ -875,3 +875,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 03:38 | `approved/bok/adr-config-groups/5d8af85ff15b` | 1 | landed | in a batch of 3; main is now 6a4b3ff00757; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51888125718 |
 | 2026-12-26 03:38 | `approved/kid/parent-adds-child-fields/25495a6794ba` | 1 | landed | in a batch of 3; main is now 6a4b3ff00757; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51888125718 |
 | 2026-12-26 03:38 | `approved/kgap/bulk-update/64c693ff73b0` | 1 | landed | in a batch of 3; main is now 6a4b3ff00757; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51888125718 |
+| 2026-12-26 04:06 | `approved/kconn/content-1/02a325eff3e2` | 1 | landed | in a batch of 4; main is now 330f2ed78c79; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51889865406 |
