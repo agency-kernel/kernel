@@ -10,7 +10,9 @@ agency's help (`GET /v1/help`). Refused, before anything is sent or counted: `ai
 connection the route can use: only the simulator), `ai.switched_off` (help_chat not in `ai.features`, the default),
 `ai.monthly_limit`, `ai.no_question`, `ai.question_too_long`, and the new `ai.unknown_speaker` (422: a `from` other
 than person or assistant). Nothing of the conversation is kept.
+`GET /v1/help` also answers `chat` (bool): true where the agency lists help_chat in `ai.features`, so a page offers
+the chat only there.
 
 ## Who must follow
 
-Nobody: a new route and a new reason, no change to an existing answer. The help screen may offer the chat.
+Nobody: a new route, a new reason and a new field in the help answer; nothing existing changes. The help screen may offer the chat.

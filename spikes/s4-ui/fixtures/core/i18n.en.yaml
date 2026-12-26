@@ -379,6 +379,19 @@ shell.help.error: Help could not be loaded. Try again later.
 shell.help.none: Your organisation has not set any help yet.
 shell.help.phone: "Call:"
 shell.help.page: Open the help page
+shell.help.chat.title: Ask the help assistant
+shell.help.chat.note: "Ask how to do something in the platform. Do not write a pupil's name or anything about a person: the assistant needs neither."
+shell.help.chat.label: Your question
+shell.help.chat.send: Ask
+shell.help.chat.person: "You:"
+shell.help.chat.assistant: "Assistant:"
+shell.help.chat.waiting: The assistant is answering…
+shell.help.chat.cut: The answer was cut short. Ask for the rest if you need it.
+shell.help.chat.error: The assistant could not answer. Try again later.
+shell.help.chat.ai.switched_off: The help assistant is switched off for your organisation.
+shell.help.chat.ai.not_connected: The help assistant is not connected for your organisation yet.
+shell.help.chat.ai.monthly_limit: The help assistant has answered all it may this month.
+shell.help.chat.ai.question_too_long: The question is too long. Shorten it, or close the help to start a new conversation.
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Back
 bulk.no_version: 'Some picked rows are no longer on the list: pick them again.'

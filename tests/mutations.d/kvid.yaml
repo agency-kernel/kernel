@@ -816,3 +816,69 @@ mutations:
     run: cargo test -p server --all-features --test platform an_operator_token_opens_no_tenant_route
     fails_with: "TENANT ROUTE OPEN to an operator token"
     needs: [db]
+  # f-ai-help-chat, the page (rule kai-2): the help offers the chat only where it is on, with its note; the page keeps
+  # the conversation while open, a refused question stays in the box, focus stays in the panel.
+  - id: kai-help-offered
+    rule: kai-2
+    file: crates/server/src/help_chat.rs
+    search: "        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(FEATURE))))"
+    replace: "        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(\"other\"))))"
+    run: cargo test -p server --all-features --test help_chat
+    fails_with: "THE HELP DOES NOT OFFER A CHAT THAT IS ON"
+    needs: [db]
+  - id: kai-page-only-where-on
+    rule: kai-2
+    file: spikes/s4-ui/web/src/shell/help-body.tsx
+    search: "{typeof got === 'object' && got.chat && api.helpChat && <HelpChat"
+    replace: "{typeof got === 'object' && api.helpChat && <HelpChat"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/help-chat.test.ts
+    fails_with: "A CHAT OFFERED WHERE IT IS OFF"
+  - id: kai-page-note
+    rule: kai-2
+    file: spikes/s4-ui/web/src/shell/help-body.tsx
+    search: "      <p className=\"muted help-chat-note\">{s('shell.help.chat.note')}</p>"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/help-chat.test.ts
+    fails_with: "THE CHAT WITHOUT ITS NOTE TO LEAVE NAMES OUT"
+  - id: kai-page-whole-conversation
+    rule: kai-2
+    file: spikes/s4-ui/web/src/shell/help-body.tsx
+    search: "    const asked: HelpSaid[] = [...said, { from: 'person', text: q }];"
+    replace: "    const asked: HelpSaid[] = [{ from: 'person', text: q }];"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "asks the help assistant"'
+    fails_with: "THE CONVERSATION NOT KEPT WHILE THE PANEL IS OPEN"
+  - id: kai-page-refused-kept
+    rule: kai-2
+    file: spikes/s4-ui/web/src/shell/help-body.tsx
+    search: "      setSaid(said);\n      setText(q);"
+    replace: "      setSaid(said);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "refused question"'
+    fails_with: "THE REFUSED QUESTION LOST"
+  - id: kai-page-focus-back
+    rule: kai-2
+    file: spikes/s4-ui/web/src/shell/help-body.tsx
+    search: "    else if (asked.current) box.current?.focus();"
+    replace: "    else if (asked.current) void box;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "refused question"'
+    fails_with: "FOCUS NOT BACK IN THE BOX"
+  - id: kai-page-sends-whole
+    rule: kai-2
+    file: spikes/s4-ui/web/src/shell/help-body.tsx
+    search: "    const a = await ask(asked).catch(() => ({ error: {} }));"
+    replace: "    const a = await ask(asked.slice(-1)).catch(() => ({ error: {} }));"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "asks the help assistant"'
+    fails_with: "THE WHOLE CONVERSATION NOT SENT WITH THE QUESTION"
+  - id: kai-page-box-held
+    rule: kai-2
+    file: spikes/s4-ui/web/src/shell/help-body.tsx
+    search: " value={text} readOnly={busy} onChange="
+    replace: " value={text} onChange="
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "refused question"'
+    fails_with: "THE BOX TAKES TYPING WHILE THE ASSISTANT ANSWERS"

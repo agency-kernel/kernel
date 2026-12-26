@@ -9,3 +9,12 @@
 .help-text { white-space: pre-line; overflow-wrap: anywhere; }
 .help-contact { list-style: none; padding: 0; margin: var(--space-2) 0 0; display: grid; gap: var(--space-1); }
 .help-contact a { overflow-wrap: anywhere; }
+/* The help chat (f-ai-help-chat): the conversation, a note, the question box. */
+.help-chat { margin-top: var(--space-3); border-top: var(--border-width-thin) solid var(--color-surface-border); padding-top: var(--space-2); }
+.help-chat h3 { margin: 0 0 var(--space-1); }
+.help-chat-log { list-style: none; padding: 0; margin: var(--space-2) 0; display: grid; gap: var(--space-1); }
+.help-chat-said { white-space: pre-line; overflow-wrap: anywhere; }
+.help-chat-who { font-weight: 600; }
+.help-chat-ask { display: grid; gap: var(--space-1); }
+.help-chat-ask textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.help-chat-ask .btn { justify-self: end; }

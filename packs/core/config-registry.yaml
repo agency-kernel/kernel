@@ -1570,7 +1570,7 @@ keys:
     default: []
     allowed: [help_chat]
     scopes: [platform, tenant]
-    consumers: [kernel]
+    consumers: [kernel, server]
     label: config.ai.features
   - key: ai.tokens_per_month
     owner: kernel

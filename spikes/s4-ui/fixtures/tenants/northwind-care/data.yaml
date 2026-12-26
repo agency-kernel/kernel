@@ -46,6 +46,8 @@ q.inbox:
 help:
   - link: "https://help.northwind.example/carers"
     phone: "+44 20 7946 0000"
+    # The agency offers the help chat (f-ai-help-chat): `chat` in the answer.
+    chat: true
     texts:
       carer: "A problem on a visit? Call the office, day or night."
       coordinator: "Questions about rounds and the team? Call the office or open the help page."

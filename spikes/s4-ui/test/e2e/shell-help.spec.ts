@@ -77,3 +77,55 @@ test('(help) web: a modified click is left to the browser (a new tab on the help
   expect(await page.evaluate(() => (window as unknown as { kept: boolean }).kept), 'a plain click opens the panel instead').toBe(false);
   await expect(panel(page)).toBeVisible();
 });
+
+test('(help chat) web: where the agency offers it, the panel asks the help assistant and keeps the conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  noErrors(await open(page, url(WEB, COORD, 'web-1'), false));
+  await nav(page).getByRole('link', { name: 'Help' }).click();
+  const chat = panel(page).getByRole('region', { name: 'Ask the help assistant' });
+  await expect(chat, 'THE HELP CHAT NOT OFFERED').toBeVisible();
+  await expect(chat, 'THE NOTE TO LEAVE NAMES OUT NOT SHOWN').toContainText("Do not write a pupil's name");
+  const box = chat.getByLabel('Your question');
+  const ask = chat.getByRole('button', { name: 'Ask' });
+  await expect(ask, 'nothing to ask yet').toBeDisabled();
+  await box.fill('How do I move a visit?');
+  await ask.click();
+  const said = chat.getByRole('listitem');
+  await expect(said, 'THE QUESTION AND ITS ANSWER NOT SHOWN').toHaveCount(2);
+  await expect(said.nth(0)).toContainText('You: How do I move a visit?');
+  await expect(said.nth(1)).toContainText('Assistant: This is a simulated answer to 1 message. Nothing was sent.');
+  await expect(box, 'the box is empty for the next question').toHaveValue('');
+  await box.fill('And cancel one?');
+  await box.press('Enter');
+  await expect(box).toHaveValue('And cancel one?\n');
+  await ask.click();
+  await expect(said, 'THE CONVERSATION NOT KEPT WHILE THE PANEL IS OPEN').toHaveCount(4);
+  await expect(said.nth(2)).toContainText('You: And cancel one?');
+  await expect(said.nth(3), 'THE WHOLE CONVERSATION NOT SENT WITH THE QUESTION').toContainText('a simulated answer to 3 messages');
+  // closed, the conversation is gone: nothing keeps it
+  await page.keyboard.press('Escape');
+  await nav(page).getByRole('link', { name: 'Help' }).click();
+  await expect(panel(page).getByRole('region', { name: 'Ask the help assistant' }).getByRole('listitem'), 'THE CONVERSATION KEPT AFTER CLOSING').toHaveCount(0);
+});
+
+test('(help chat) web: a refused question says why and stays in the box to be asked again', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  noErrors(await open(page, url(WEB, COORD, 'web-1'), false));
+  await nav(page).getByRole('link', { name: 'Help' }).click();
+  const chat = panel(page).getByRole('region', { name: 'Ask the help assistant' });
+  const long = 'How do I move a visit? '.repeat(800);
+  await chat.getByLabel('Your question').fill(long);
+  // the clock held while the assistant answers: whatever is typed meanwhile must not be lost to the refused question
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await chat.getByRole('button', { name: 'Ask' }).click();
+  await expect(chat.getByRole('status')).toBeVisible();
+  await expect(chat.getByLabel('Your question'), 'THE BOX TAKES TYPING WHILE THE ASSISTANT ANSWERS').toHaveJSProperty('readOnly', true);
+  await page.clock.resume();
+  await expect(chat.getByRole('alert'), 'A REFUSAL NOT SAID').toHaveText('The question is too long. Shorten it, or close the help to start a new conversation.');
+  await expect(chat.getByLabel('Your question'), 'THE REFUSED QUESTION LOST').toHaveValue(long.trim());
+  await expect(chat.getByRole('listitem'), 'a refused question is not in the conversation').toHaveCount(0);
+  await expect(chat.getByLabel('Your question'), 'FOCUS NOT BACK IN THE BOX').toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel(page), 'ESCAPE NO LONGER CLOSES THE PANEL AFTER A QUESTION').toHaveCount(0);
+});

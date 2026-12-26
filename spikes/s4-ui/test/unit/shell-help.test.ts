@@ -44,14 +44,42 @@ test('records API: help() asks GET /v1/help in the reader\'s language; a text th
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push(`${init?.method ?? 'GET'} ${url}`);
     if (status !== 200) return new Response(JSON.stringify({ code: 'access.denied', params: {} }), { status });
-    return new Response(JSON.stringify({ link: 'https://help.example.test', phone: '+33 1 23 45 67 89', texts: { tutor: 'Appelez Nadia R.', parent: 7 } }), { status: 200 });
+    return new Response(JSON.stringify({ link: 'https://help.example.test', phone: '+33 1 23 45 67 89', texts: { tutor: 'Appelez Nadia R.', parent: 7 }, chat: 'yes' }), { status: 200 });
   }) as typeof fetch;
   try {
     const api = createRecordsApi({ queries: {}, cedar: { roles: { a: { queries: [], commands: [], attributes: { capabilities: [] } } } } } as any, ['a'], '', 'tok', { locale: 'fr' });
-    assert.deepEqual(await api.help(), { link: 'https://help.example.test', phone: '+33 1 23 45 67 89', texts: { tutor: 'Appelez Nadia R.' } });
+    assert.deepEqual(await api.help(), { link: 'https://help.example.test', phone: '+33 1 23 45 67 89', texts: { tutor: 'Appelez Nadia R.' }, chat: false }, 'only `chat: true` offers the chat');
     assert.deepEqual(calls, ['GET /v1/help?locale=fr'], 'records help: GET /v1/help?locale=fr');
     status = 403;
     assert.ok('error' in (await api.help()), 'a refused read is an error, never an empty help');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('records API: helpChat() posts the whole conversation to POST /v1/help/chat; a refusal is an error', async () => {
+  const calls: { url: string; method?: string; body?: string }[] = [];
+  let status = 200;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method, body: init?.body as string });
+    if (status !== 200) return new Response(JSON.stringify({ code: 'ai.switched_off', params: {} }), { status });
+    return new Response(JSON.stringify({ text: 'Open the series.', cut_short: true }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const api = createRecordsApi({ queries: {}, cedar: { roles: { a: { queries: [], commands: [], attributes: { capabilities: [] } } } } } as any, ['a'], '', 'tok', { locale: 'fr' });
+    const said = [
+      { from: 'person' as const, text: 'How?' },
+      { from: 'assistant' as const, text: 'Like this.' },
+      { from: 'person' as const, text: 'And then?' },
+    ];
+    assert.deepEqual(await api.helpChat(said), { text: 'Open the series.', cut_short: true });
+    assert.equal(calls[0].url, '/v1/help/chat');
+    assert.equal(calls[0].method, 'POST');
+    assert.deepEqual(JSON.parse(calls[0].body!), { messages: said }, 'THE CONVERSATION NOT SENT WHOLE');
+    status = 409;
+    const refused = await api.helpChat(said);
+    assert.ok('error' in refused && (refused.error as { code: string }).code === 'ai.switched_off', 'a refusal keeps its reason');
   } finally {
     globalThis.fetch = realFetch;
   }

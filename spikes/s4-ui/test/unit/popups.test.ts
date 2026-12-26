@@ -337,6 +337,7 @@ test('every block a person types in holds popups back, or says why it need not',
     'native/src/blocks/records/inputs.tsx': field,
     'web/src/registry.tsx': 'the form over sample data: popups are asked for on the records API only',
     'web/src/blocks/import/web.tsx': 'a dialog of its own: popups wait for it',
+    'web/src/shell/help-body.tsx': 'in the help panel, a dialog of its own: popups wait for it',
     'web/src/blocks/video-call/controls.tsx': 'each choice is applied at once',
   };
   const typed: string[] = [];

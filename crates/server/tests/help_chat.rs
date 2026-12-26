@@ -76,6 +76,19 @@ fn question(text: &str) -> J {
 }
 
 impl W {
+    /// What `GET /v1/help` says of the chat.
+    async fn offered(&self, tok: &str) -> J {
+        let req = Request::builder()
+            .uri("/v1/help")
+            .header("authorization", format!("Bearer {tok}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice::<J>(&bytes).unwrap()["chat"].clone()
+    }
+
     async fn call(&self, tok: Option<&str>, body: J) -> (u16, J) {
         let mut b = Request::builder()
             .method("POST")
@@ -189,7 +202,17 @@ async fn the_help_chat_is_off_until_the_agency_switches_it_on_then_answers_from_
         "THE HELP CHAT ON BY DEFAULT: {st} {d}"
     );
     assert_eq!(w.calls(&a).await, 0, "a refused question holds nothing");
+    assert_eq!(
+        w.offered(&a.tutor).await,
+        json!(false),
+        "THE HELP OFFERS A CHAT THAT IS OFF"
+    );
     w.switch_on(&a).await;
+    assert_eq!(
+        w.offered(&a.tutor).await,
+        json!(true),
+        "THE HELP DOES NOT OFFER A CHAT THAT IS ON"
+    );
     let (st, d) = w
         .call(Some(&a.tutor), question("How do I move a series?"))
         .await;
