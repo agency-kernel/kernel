@@ -66,9 +66,9 @@ test("product build: a token that is no operator's is refused, and no agency is 
 });
 
 test('French strings', async ({ page }) => {
-  // an agency's People page still waits for its endpoint, so it shows the not connected state
-  await open(page, LIVE, '#/agency/00000000-0000-4000-8000-00000000a001/access', 1280, '?locale=fr');
-  await expect(page.getByRole('heading', { name: 'Personnes et accès', level: 1 })).toBeVisible();
+  // an agency's look page still waits for its endpoint, so it shows the not connected state
+  await open(page, LIVE, '#/agency/00000000-0000-4000-8000-00000000a001/theme', 1280, '?locale=fr');
+  await expect(page.getByRole('heading', { name: 'Thème et marque', level: 1 })).toBeVisible();
   await expect(page.locator('[data-state="not-connected"] h2')).toHaveText('Non connecté');
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('fr');
 });
@@ -95,7 +95,7 @@ for (const width of WIDTHS)
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
         // one page body, directly in the page (the overview's cards and the publish page's tables, its diff and the
         // agency's activity, the Support page's team and its requests, and the platform home's numbers and log, and the Versions page's packs and its try, carry their own states inside it)
-        await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish, .overview, .screens, .support-page, .platform-home, .packs):not(:is(.overview, .screens, .publish, .support-page, .platform-home, .packs) *)')).toHaveCount(1);
+        await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish, .overview, .screens, .support-page, .platform-home, .packs, .roles-page):not(:is(.overview, .screens, .publish, .support-page, .platform-home, .packs, .roles-page) *)')).toHaveCount(1);
         expect(await noSidewaysScroll(page), h).toBe(true);
       }
     });

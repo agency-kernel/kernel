@@ -8,6 +8,7 @@ import { PlatformHome, type Overview } from './pages/platform-home';
 import { PacksPage, type Packs } from './pages/packs';
 import { SettingsPage, type Explain } from './pages/settings';
 import { MessagesPage, type MessagesConfig } from './pages/messages';
+import { RolesPage, type AccessMap } from './pages/roles';
 import { PublishPage, type Versions } from './pages/publish';
 import { OverviewPage } from './pages/overview';
 import type { FailedMessages } from './pages/home';
@@ -35,7 +36,7 @@ import { SharedListsPage } from './screens/lists';
 import { FormsPage } from './screens/forms';
 import { FiltersPage } from './screens/filters';
 import { PublicPagesPage } from './screens/public';
-import { FIXTURES, useResource, type Loaded, type Resource } from './source';
+import { checkAccess, FIXTURES, useResource, type Loaded, type Resource } from './source';
 import './styles.css';
 
 // The token first: a sign-in hands it over in the fragment, which the hash router would otherwise read as a route.
@@ -174,6 +175,7 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'overview') return <PlatformOverview />;
   if (page === 'packs') return <Versions list={list} />;
   if (page === 'grants') return <AgencySupport tenant={tenant} />;
+  if (page === 'roles') return <Roles tenant={tenant} />;
   return <NotConnected t={t} endpoint={endpoint} />;
 }
 
@@ -242,6 +244,13 @@ function Modules({ tenant, draft }: { tenant: string; draft: ReturnType<typeof u
   const { t, locale } = useLang();
   const v = useResource<ModulesConfig>('modules', token, tenant, locale);
   return <ModulesPage v={v} t={t} edit={draft} />;
+}
+
+function Roles({ tenant }: { tenant: string }) {
+  const { t, locale } = useLang();
+  const v = useResource<AccessMap>('roles', token, tenant, locale);
+  const check = Object.assign((r: string, e: string, a: string) => checkAccess(token, tenant, locale, r, e, a), { locale });
+  return <RolesPage v={v} t={t} check={check} />;
 }
 
 function Messages({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {

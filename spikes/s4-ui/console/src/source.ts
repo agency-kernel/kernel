@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { versionsFrom } from './versions';
+import type { AccessItem, AccessMap } from './pages/roles';
 
 declare const __CONSOLE_FIXTURES__: boolean;
 /** True only in the `fixtures` build (dev, tests): see vite.config.ts. */
@@ -32,6 +33,7 @@ export const RESOURCES = {
   versions: { path: '/v1/settings/versions', live: true, fixture: 'config-versions', adapt: versionsFrom },
   connections: { path: '/v1/settings/connections', live: true, fixture: 'settings-connections' },
   secrets: { path: '/v1/settings/secrets', live: true, fixture: 'settings-secrets' },
+  roles: { path: '/v1/settings/access', live: true, fixture: 'settings-access' },
 } as const;
 export type Resource = keyof typeof RESOURCES;
 const adapt = (name: Resource, j: unknown) => {
@@ -99,4 +101,29 @@ export function useResource<D>(name: Resource, token: string | undefined, tenant
     // `again`: ask once more (a publish made a new version), keeping what is shown until the answer comes
   }, [name, token, tenant, locale, enabled, again]);
   return v;
+}
+
+/**
+ * One role, record type and action (`GET /v1/settings/access/check`): the kernel's decision, worded, with the labels of
+ * its three names. The fixtures build answers from the same fixture as the page.
+ */
+export async function checkAccess(token: string | undefined, tenant: string, locale: string, role: string, entity: string, action: string): Promise<Loaded<AccessItem>> {
+  if (FIXTURES) {
+    const m = await load('roles', token, tenant, locale);
+    if (m.state !== 'ok') return m as Loaded<AccessItem>;
+    const x = (m.data as AccessMap).items.find((i) => i.role === role && i.entity === entity && i.action === action);
+    return x ? { state: 'ok', data: x } : { state: 'error', message: '404', status: 404 };
+  }
+  const q = new URLSearchParams({ role, entity, action });
+  if (locale && locale !== 'en') q.set('locale', locale);
+  try {
+    const headers: Record<string, string> = {};
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (tenant) headers['x-tenant'] = tenant;
+    const res = await fetch(`/v1/settings/access/check?${q}`, { headers });
+    if (!res.ok) return { state: 'error', message: `${res.status}`, status: res.status, code: ((await res.json().catch(() => null)) as { code?: string } | null)?.code };
+    return { state: 'ok', data: await res.json() };
+  } catch (e) {
+    return { state: 'error', message: e instanceof Error ? e.message : String(e) };
+  }
 }

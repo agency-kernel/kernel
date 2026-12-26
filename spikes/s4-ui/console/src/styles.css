@@ -259,3 +259,12 @@ tr[aria-current='true'] th { font-weight: 700; }
 .packs .finding.kind-refused, .packs .finding.kind-overlay_refused { border-left-color: #a3201a; }
 .packs .finding.kind-stale { border-left-color: #8a5a00; }
 .packs .ok { color: #2d6a5a; }
+
+/* People & access: what each role can do, one check */
+.access-roles { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.role-list { display: flex; flex-direction: column; gap: 6px; flex: 0 1 220px; }
+.role-list button { display: flex; justify-content: space-between; gap: 8px; }
+.role-list button[aria-pressed='true'] { outline: 2px solid var(--accent); }
+.access-roles > .card { flex: 1 1 380px; min-width: 0; }
+.check-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.check-row label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }

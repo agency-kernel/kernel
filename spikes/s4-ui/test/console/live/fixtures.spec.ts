@@ -21,7 +21,7 @@ function shape(v: unknown, path = ''): Shape {
 /** Objects keyed by data, not by field names: a version's overlay holds a value per setting key; a message
  *  template's variables and its variants are keyed by their names, and `sent_on` by the pack's channels (which a
  *  template is sent on is the pack's, not a field: the invitations go by email, the fixture's eight do not). */
-const MAPS = ['.items[].overlay', '.templates[].variables', '.templates[].variants', '.templates[].sent_on'];
+const MAPS = ['.items[].overlay', '.templates[].variables', '.templates[].variants', '.templates[].sent_on', '.labels.roles', '.labels.entities', '.labels.actions'];
 const kinds = (x: Shape): string[] => (typeof x === 'string' ? x.split('|') : [Array.isArray(x) ? 'array' : 'object']);
 function merge(a: Shape, b: Shape): Shape {
   if (a === 'null') return b;
@@ -104,6 +104,18 @@ test('fixture config-messages has the shape of /v1/config/messages', async ({ re
   const variant = live.templates.flatMap((x) => Object.values(x.variants))[0];
   expect(variant).toBeTruthy();
   expect(differ(shape(fixture('config-messages').templates[0].variants.for_guardian), shape(variant))).toEqual([]);
+});
+
+test('fixture settings-access has the shape of /v1/settings/access, and holds the server rules of its record types', async ({ request }) => {
+  type Map = { roles: string[]; entities: string[]; items: { role: string; entity: string; action: string }[]; labels: { roles: Record<string, string | null> } };
+  const live = (await answer(request, '/v1/settings/access')) as Map;
+  const mine = fixture('settings-access') as Map;
+  expect(differ(shape(mine), shape(live))).toEqual([]);
+  // the same roles and labels; the fixture keeps six record types, each with every rule the server gives on it
+  expect(mine.roles).toEqual(live.roles);
+  expect(mine.labels.roles).toEqual(live.labels.roles);
+  const on = (m: Map) => m.items.filter((i) => mine.entities.includes(i.entity));
+  expect(on(mine)).toEqual(on(live));
 });
 
 test('fixture config-versions has the shape of /v1/settings/versions', async ({ request }) => {

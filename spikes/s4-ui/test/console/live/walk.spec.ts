@@ -12,7 +12,6 @@ const WAITING: Record<string, string[]> = {
   home: ['GET /v1/config/modules'],
   theme: ['GET /v1/config/theme'],
   modules: ['GET /v1/config/modules'],
-  access: ['GET /v1/config/access'],
 };
 
 test('the admin walks every agency page: a heading and content or a worded state, no server error, no missing route', async ({ page }) => {
