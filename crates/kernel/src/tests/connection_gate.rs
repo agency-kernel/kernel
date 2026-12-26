@@ -8,9 +8,9 @@
 //! - a row prepared before the admin set `off` is checked again under the connections lock before it is sent.
 use std::sync::{Arc, Mutex};
 
-use adapter_channels::CaptureChannels;
+use adapter_channels::{CaptureChannels, ProviderStub};
 use chrono::{DateTime, TimeDelta, Utc};
-use kernel_api::messaging::{Channels, DeliveryIntent, Environment, Targets};
+use kernel_api::messaging::{ChannelMode, Channels, DeliveryIntent, Environment, Targets};
 use kernel_api::{ActorId, Cause, Clock, RecordId, Records, RequestCtx, TenantId, Write};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -483,5 +483,43 @@ async fn only_true_to_each_thing_asked_is_a_yes() {
         );
     }
     assert!(!k.unconfirmed("sms-two", &serde_json::json!({})));
+    w.db.drop_db().await;
+}
+/// ADR 007: the agency changes its provider between a crash and the question. The new one never saw the message and
+/// would say so, truthfully: it is not asked, and nobody sends again. Back at the first provider, it is asked.
+#[tokio::test]
+async fn only_the_provider_that_got_a_message_is_asked() {
+    let Some(w) = world().await else { return };
+    w.db.set_environment(w.tenant, Environment::Production)
+        .await;
+    let on = |p: &Arc<ProviderStub>| w.dispatcher().with_adapter("sms", p.clone());
+    let (one, two) = (
+        Arc::new(ProviderStub::new(ChannelMode::Live)),
+        Arc::new(ProviderStub::new(ChannelMode::Live)),
+    );
+    let v = w.put("sms-one", None).await;
+    w.tested(v).await;
+    let id = w.send_to(w.other).await;
+    let d = on(&one);
+    let c = d.claim(w.tenant).await.unwrap();
+    d.send_then_crash(w.tenant, &c[0]).await.unwrap();
+    w.db.expire_leases(w.tenant).await;
+    let v = w.put("sms-two", None).await;
+    w.tested(v).await;
+    let d = on(&two);
+    for _ in 0..3 {
+        d.drain(w.tenant).await.unwrap();
+        *w.clock.0.lock().unwrap() += TimeDelta::hours(1);
+    }
+    assert_eq!(
+        (one.calls().len(), two.calls().len()),
+        (1, 0),
+        "THE NEW PROVIDER SENT IT AGAIN"
+    );
+    assert_eq!(w.row(id).await.0, "unknown");
+    w.put("sms-one", None).await;
+    on(&one).drain(w.tenant).await.unwrap();
+    assert_eq!(w.row(id).await, st("sent", None));
+    assert_eq!(one.calls().len(), 1);
     w.db.drop_db().await;
 }

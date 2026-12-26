@@ -30,3 +30,10 @@ warehouse feed, cross-region fan-out). The relay keeps a publish interface so ad
 ## How it is enforced or revisited
 
 Schema compatibility check in CI; per-record ordering tests.
+
+**Amended (24 December 2026).** At least once holds for consumers of ours, which are idempotent. A
+message to a person goes to a provider that is often not: there the outbox is at most once, unless the adapter says
+the provider never got it. A send whose end is not known, after a crash too, is looked up and never repeated blindly
+([messaging.md](../messaging.md)). The price is a message that ends `dead` when nobody can tell.
+Rows from before this change carry no "result unknown": the dispatchers are stopped (they finish the row in hand)
+before the first version with it starts. One that crashed just before is sent again, as it always was.
