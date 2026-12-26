@@ -291,6 +291,79 @@ pub fn selected(src: &str, root: &str) -> BTreeSet<String> {
     out
 }
 
+/// The most weight [`bounded`] lets an expression have: 25 brackets, or a chain of 100. On a stack of 2 MiB (a worker
+/// thread) a release build parses, checks and drops 257 nested brackets and a chain of 1341 before it overflows.
+const WEIGHT_MAX: usize = 100;
+
+/// Refuses an expression a tenant may write before anything parses it: longer than `chars`, or able to nest too deep.
+/// The parser recurses at every bracket and at every link of a chain (`1+1+1`, `a.b.c`, `a ? b : c ? d : e`), and a
+/// stack overflow aborts the process: no `catch_unwind` holds it. What can nest is counted without reading the
+/// expression, inside a text too, so the count is never too low: an opening bracket weighs 4, an operator 1.
+pub fn bounded(src: &str, chars: usize) -> Result<(), String> {
+    if src.chars().count() > chars {
+        return Err(format!("longer than {chars} characters"));
+    }
+    let weight: usize = src
+        .chars()
+        .map(|c| match c {
+            '(' | '[' | '{' => 4,
+            '.' | '?' | '<' | '>' | '=' | '!' | '+' | '-' | '*' | '/' | '%' => 1,
+            _ => 0,
+        })
+        .sum();
+    if weight + src.matches("in").count() > WEIGHT_MAX {
+        return Err("too many brackets and operators".into());
+    }
+    Ok(())
+}
+
+/// The expressions directly inside `e`.
+fn inside(e: &IdedExpr) -> Vec<&IdedExpr> {
+    fn entry(en: &IdedEntryExpr) -> Vec<&IdedExpr> {
+        match &en.expr {
+            EntryExpr::MapEntry(me) => vec![&me.key, &me.value],
+            EntryExpr::StructField(f) => vec![&f.value],
+        }
+    }
+    match &e.expr {
+        Expr::Select(s) => vec![&s.operand],
+        Expr::Call(c) => c.target.as_deref().into_iter().chain(&c.args).collect(),
+        Expr::List(l) => l.elements.iter().collect(),
+        Expr::Map(m) => m.entries.iter().flat_map(entry).collect(),
+        Expr::Struct(s) => s.entries.iter().flat_map(entry).collect(),
+        Expr::Comprehension(c) => vec![
+            &c.iter_range,
+            &c.accu_init,
+            &c.loop_cond,
+            &c.loop_step,
+            &c.result,
+        ],
+        _ => vec![],
+    }
+}
+
+/// Whether the expression walks a list (`all`, `exists`, `exists_one`, `map`, `filter`), or does not parse.
+pub fn walks_a_list(src: &str) -> bool {
+    fn walks(e: &IdedExpr) -> bool {
+        matches!(&e.expr, Expr::Comprehension(_) | Expr::Struct(_))
+            || inside(e).into_iter().any(walks)
+    }
+    parse(src).map_or(true, |e| walks(&e))
+}
+
+/// Whether the expression uses the variable `root` other than as `root.<field>` (`root['x']`, `[root]`), so that
+/// [`selected`] does not name what it reads; or does not parse.
+pub fn used_whole(src: &str, root: &str) -> bool {
+    fn whole(e: &IdedExpr, root: &str) -> bool {
+        match &e.expr {
+            Expr::Ident(n) => n == root,
+            Expr::Select(s) if matches!(&s.operand.expr, Expr::Ident(n) if n == root) => false,
+            _ => inside(e).into_iter().any(|x| whole(x, root)),
+        }
+    }
+    parse(src).map_or(true, |e| whole(&e, root))
+}
+
 /// Variables the expression reads by bare name (`field`, an instant, `related`), comprehension variables
 /// included (an over-approximation: a name shadowed by a comprehension variable still counts).
 pub fn idents(src: &str) -> BTreeSet<String> {

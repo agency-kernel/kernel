@@ -224,6 +224,9 @@ keys:
   popups.declared_max: { group: lists, order: 250, risk: low, help: registry.help.popups.declared_max, level: platform }
   popups.banner_max: { group: lists, order: 260, risk: low, help: registry.help.popups.banner_max, level: platform }
   popups.enabled: { group: lists, order: 270, risk: medium, help: registry.help.popups.enabled, level: platform }
+  popups.live_max: { group: lists, order: 272, risk: low, help: registry.help.popups.live_max, level: platform }
+  popups.text_max: { group: lists, order: 274, risk: low, help: registry.help.popups.text_max, level: platform }
+  popups.document_max_bytes: { group: lists, order: 276, risk: low, help: registry.help.popups.document_max_bytes, level: platform }
   edge.read_per_minute: { group: edge, order: 10, risk: medium, help: registry.help.edge.read_per_minute, level: advanced }
   edge.read_burst: { group: edge, order: 20, risk: medium, help: registry.help.edge.read_burst, level: advanced }
   edge.write_per_minute: { group: edge, order: 30, risk: medium, help: registry.help.edge.write_per_minute, level: advanced }

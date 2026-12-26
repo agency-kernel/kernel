@@ -26,7 +26,7 @@ popups:
   - { id: open, as: dialog, on: [sign_in], for: [{ audience: tutor }, { audience: parent }, { audience: coordinator }], counts: { n: { entity: occurrence, filter: { field: status, op: eq, value: planned } } }, when: "counts.n > 0", show: until_done, title: popup.count }
   - { id: people, as: dialog, on: [{ after: occurrence.cancel }], for: [{ audience: tutor }, { audience: coordinator }], counts: { n: { entity: partner } }, show: once, title: popup.count }
   - { id: named, as: dialog, on: [{ page: page.named }], for: [{ audience: tutor }], when: "person.status == 'active' && person.email != ''", show: every_time, title: popup.name }
-  - { id: noted, as: dialog, on: [{ page: page.noted }], for: [{ audience: tutor }], when: "person.notes == null || person.notes != 'x'", show: every_time, title: popup.t }
+  - { id: noted, as: dialog, on: [{ page: page.noted }], for: [{ audience: tutor }], when: "person.locale == null", show: every_time, title: popup.t }
   - { id: rules, revision: 2, as: screen, blocking: true, priority: 0, on: [{ page: page.rules }, { page: route.reports }], for: [{ audience: tutor }], show: until_done, title: popup.t, actions: [{ acknowledge: true, label: popup.t }, { route: route.reports, label: popup.t }] }
   - { id: over, as: dialog, priority: 100, on: [{ page: page.rules }], for: [{ audience: tutor }], show: every_time, title: popup.t }
   - { id: daily, as: dialog, on: [{ page: page.daily }], for: [{ audience: tutor }], from: 2026-12-01, until: 2026-12-03, show: daily, title: popup.t }
@@ -53,7 +53,11 @@ fn pack() -> &'static Manifest {
         files.push((EN, &en));
         files.push((FR, &fr));
         files.push(("packs/tutoring/popups.yaml", POPUPS));
-        Manifest::from_sources(&Sources { files }).unwrap()
+        let mut m = Manifest::from_sources(&Sources { files }).unwrap();
+        // The loader refuses a field the person does not read: the server's own check stands without it.
+        let noted = m.popups.popups.iter_mut().find(|p| p.id == "noted");
+        noted.unwrap().when = Some("person.notes == null || person.notes != 'x'".into());
+        m
     })
 }
 
