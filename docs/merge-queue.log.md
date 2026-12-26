@@ -933,3 +933,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 13:03 | `approved/bos/screens-keep-one/20bc836b52a8` | 1 | landed | in a batch of 8; main is now 644713bc0bc5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51948011380 |
 | 2026-12-26 13:04 | `approved/kvid/k-call-chat-notice-page/7ab454733828` | 1 | landed | in a batch of 8; main is now 644713bc0bc5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51948011380 |
 | 2026-12-26 13:04 | `approved/kresp/k-media-gallery-theme-media/601df07fe23d` | 1 | landed | in a batch of 8; main is now 644713bc0bc5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51948011380 |
+| 2026-12-26 13:04 | `approved/kid/family-code-1/a1295f3870cc` | 1 | landed | in a batch of 8; main is now 644713bc0bc5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51948011380 |
