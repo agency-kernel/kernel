@@ -38,6 +38,9 @@ const TENANT_PREVIEW_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_preview_per_
 const LOOKUP_PER_MINUTE: ConfigKey = ConfigKey("edge.lookup_per_minute");
 const LOOKUP_BURST: ConfigKey = ConfigKey("edge.lookup_burst");
 const TENANT_LOOKUP_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_lookup_per_minute");
+const GUEST_PER_MINUTE: ConfigKey = ConfigKey("edge.guest_per_minute");
+const GUEST_BURST: ConfigKey = ConfigKey("edge.guest_burst");
+const TENANT_GUEST_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_guest_per_minute");
 const BODY_MAX_BYTES: ConfigKey = ConfigKey("edge.body_max_bytes");
 /// The largest file one upload may hold (ADR 031): the body limit of the upload route.
 const FILES_MAX_BYTES: ConfigKey = ConfigKey("files.max_bytes");
@@ -47,13 +50,16 @@ const SECONDS_PER_MINUTE: f64 = 60.0;
 
 /// What a request costs, by kind of work: reads, writes (records and commands), and previews (`?dry_run=true`,
 /// live form validation: the write's unit of work, rolled back, so it takes the same row locks), and lookups (a question
-/// passed on to an outside service, which has limits of its own).
+/// passed on to an outside service, which has limits of its own), and guests' joins (a caller without an account,
+/// with a guest link to a call: counted per link, per client address and per tenant, by its handler, see
+/// [`EdgeLimiter::take_guest`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
     Read,
     Write,
     Preview,
     Lookup,
+    Guest,
 }
 
 impl Class {
@@ -63,6 +69,7 @@ impl Class {
             Class::Write => "write",
             Class::Preview => "preview",
             Class::Lookup => "lookup",
+            Class::Guest => "guest",
         }
     }
 
@@ -72,6 +79,7 @@ impl Class {
             Class::Write => 1,
             Class::Preview => 2,
             Class::Lookup => 3,
+            Class::Guest => 4,
         }
     }
 
@@ -99,18 +107,26 @@ impl Class {
         }
     }
 
-    /// The declared keys of this class: the actor's rate and burst, the tenant's rate.
+    /// The declared keys of this class: the actor's rate and burst, the tenant's rate. A guest has no actor: the first
+    /// two are the rate and burst of one guest link, and of one client address.
     fn keys(self) -> [ConfigKey; 3] {
         match self {
             Class::Read => [READ_PER_MINUTE, READ_BURST, TENANT_READ_PER_MINUTE],
             Class::Write => [WRITE_PER_MINUTE, WRITE_BURST, TENANT_WRITE_PER_MINUTE],
             Class::Preview => [PREVIEW_PER_MINUTE, PREVIEW_BURST, TENANT_PREVIEW_PER_MINUTE],
             Class::Lookup => [LOOKUP_PER_MINUTE, LOOKUP_BURST, TENANT_LOOKUP_PER_MINUTE],
+            Class::Guest => [GUEST_PER_MINUTE, GUEST_BURST, TENANT_GUEST_PER_MINUTE],
         }
     }
 }
 
-const CLASSES: [Class; 4] = [Class::Read, Class::Write, Class::Preview, Class::Lookup];
+const CLASSES: [Class; 5] = [
+    Class::Read,
+    Class::Write,
+    Class::Preview,
+    Class::Lookup,
+    Class::Guest,
+];
 
 /// For tests whose subject is concurrency, not the edge: every class's rate keys at their declared maximum, as
 /// platform values to set (`Kernel::with_platform_setting`). The limiter still runs on every request with the widest
@@ -236,15 +252,16 @@ impl Limits {
                 },
             ))
         };
-        let [r, w, p, l] = [
+        let [r, w, p, l, g] = [
             rates(CLASSES[0])?,
             rates(CLASSES[1])?,
             rates(CLASSES[2])?,
             rates(CLASSES[3])?,
+            rates(CLASSES[4])?,
         ];
         Ok(Limits {
-            actor: [r.0, w.0, p.0, l.0],
-            tenant: [r.1, w.1, p.1, l.1],
+            actor: [r.0, w.0, p.0, l.0, g.0],
+            tenant: [r.1, w.1, p.1, l.1, g.1],
             body_max: usize::try_from(int(BODY_MAX_BYTES)?).unwrap_or(usize::MAX),
             refresh: Duration::ZERO,
         })
@@ -294,7 +311,14 @@ impl Bucket {
 enum Holder {
     Actor(TenantId, ActorId),
     Tenant(TenantId),
+    /// One guest link of a tenant (a guest has no actor).
+    Link(TenantId, kernel_api::Uuid),
+    /// One client address, hashed with this process's random key (an address is kept nowhere).
+    Address(u64),
 }
+
+/// The key client addresses are hashed with: drawn once per process.
+static ADDRESS_KEY: LazyLock<std::hash::RandomState> = LazyLock::new(std::hash::RandomState::new);
 
 #[derive(Default)]
 struct Buckets {
@@ -331,6 +355,8 @@ impl Buckets {
 pub enum Over {
     Actor,
     Tenant,
+    Link,
+    Address,
 }
 
 impl Over {
@@ -338,6 +364,8 @@ impl Over {
         match self {
             Over::Actor => "actor",
             Over::Tenant => "tenant",
+            Over::Link => "link",
+            Over::Address => "address",
         }
     }
 }
@@ -349,6 +377,8 @@ pub struct EdgeLimiter {
     limits: Mutex<HashMap<TenantId, (Instant, Limits)>>,
     /// Refused provider messages per client address (`crate::inbound`).
     refusals: crate::auth::Windows,
+    /// Refused guest joins per client address (`crate::guests`).
+    guest_refusals: crate::auth::Windows,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -365,6 +395,16 @@ impl EdgeLimiter {
     pub(crate) fn refusal(&self, address: String, max: u32, keys_max: usize, now: Instant) {
         // Over the limit already (a racing request): the next one is refused before any work.
         let _ = self.refusals.take(address, max, keys_max, now);
+    }
+
+    /// Seconds until `address` may try a guest join again, when it had `max` refused in this minute.
+    pub(crate) fn guest_refusals_over(&self, address: &str, max: u32, now: Instant) -> Option<u64> {
+        self.guest_refusals.over(address, max, now)
+    }
+
+    /// Counts one refused guest join of `address`.
+    pub(crate) fn guest_refusal(&self, address: String, max: u32, keys_max: usize, now: Instant) {
+        let _ = self.guest_refusals.take(address, max, keys_max, now);
     }
 
     /// The caller's tenant's limits, read again once `edge.limits_refresh_seconds` has passed.
@@ -405,6 +445,41 @@ impl EdgeLimiter {
         }
         b.bucket(ka, ra, now).tokens -= 1.0;
         b.bucket(kt, rt, now).tokens -= 1.0;
+        Ok(())
+    }
+
+    /// Admits one guest's join (ADR 026, a caller without an account) with the link `link` of `tenant`, from
+    /// `address` (the client's address as the trusted edge sent it; `None` where the deployment reads none), or says
+    /// which limit refuses it and for how long. The link, the address and the tenant must each hold a token (the link's
+    /// and the address's at the guest rate and burst, the tenant's at its guest rate); a refused join takes none.
+    /// Counted before any database work: an unknown link costs the same as a valid one.
+    pub fn take_guest(
+        &self,
+        tenant: TenantId,
+        link: kernel_api::Uuid,
+        address: Option<&str>,
+        l: &Limits,
+        now: Instant,
+    ) -> Result<(), (Over, Duration)> {
+        use std::hash::BuildHasher;
+        let mut b = locked(&self.buckets);
+        b.sweep(now);
+        let class = Class::Guest;
+        let (rg, rt) = (l.actor[class.index()], l.tenant[class.index()]);
+        let mut held = vec![(Over::Link, (Holder::Link(tenant, link), class), rg)];
+        if let Some(a) = address {
+            let h = ADDRESS_KEY.hash_one(a);
+            held.push((Over::Address, (Holder::Address(h), class), rg));
+        }
+        held.push((Over::Tenant, (Holder::Tenant(tenant), class), rt));
+        for (over, key, rate) in &held {
+            if let Some(w) = b.bucket(*key, *rate, now).wait() {
+                return Err((*over, w));
+            }
+        }
+        for (_, key, rate) in held {
+            b.bucket(key, rate, now).tokens -= 1.0;
+        }
         Ok(())
     }
 }
@@ -587,6 +662,47 @@ mod tests {
             e.take(other, c, Class::Write, &l, now),
             Ok(()),
             "another tenant"
+        );
+    }
+
+    /// A guest's join is counted per link, per client address and per tenant (ADR 026, the guest class): another link
+    /// from the same address, or the same link from another address, is held by the bucket it shares; a refused join
+    /// takes no token; a deployment that reads no address counts the link and the tenant only.
+    #[test]
+    fn a_guests_join_is_counted_per_link_per_address_and_per_tenant() {
+        let t = TenantId(Uuid::new_v4());
+        let (one, two, three) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let e = EdgeLimiter::default();
+        let l = limits(60, 1, 3);
+        let now = Instant::now();
+        let take = |link, address| e.take_guest(t, link, address, &l, now).map_err(|x| x.0);
+        assert_eq!(take(one, Some("192.0.2.1")), Ok(()));
+        assert_eq!(
+            take(one, Some("192.0.2.2")),
+            Err(Over::Link),
+            "THE SAME LINK FROM ANOTHER ADDRESS IS NOT HELD"
+        );
+        assert_eq!(
+            take(two, Some("192.0.2.1")),
+            Err(Over::Address),
+            "ANOTHER LINK FROM THE SAME ADDRESS IS NOT HELD"
+        );
+        // the refusals above took nothing: link two from a new address passes
+        assert_eq!(
+            take(two, Some("192.0.2.3")),
+            Ok(()),
+            "A REFUSED GUEST JOIN TOOK A TOKEN"
+        );
+        assert_eq!(take(three, None), Ok(()));
+        assert_eq!(
+            take(Uuid::new_v4(), None),
+            Err(Over::Tenant),
+            "THE TENANT'S GUEST LIMIT DOES NOT HOLD"
+        );
+        // guests have buckets of their own: a person's write of the same tenant is not held by them
+        assert_eq!(
+            e.take(t, ActorId(Uuid::new_v4()), Class::Write, &l, now),
+            Ok(())
         );
     }
 

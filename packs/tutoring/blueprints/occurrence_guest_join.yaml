@@ -1,0 +1,21 @@
+# One time a guest joined a session's call with a guest link (row k-call-guests part 2): which link, when. Written by
+# the scheduling module's flow principal before the guest's token is given (no guest in a call without its trace),
+# never changed. Nothing in it names the guest: a guest is nobody in the tenant. No person reads it directly
+# (policies.d/occurrence_guest_link.cedar); organisers read each link's joins through the module's route.
+format: blueprint/1
+entity: occurrence_guest_join
+table: occurrence_guest_joins
+label: entity.occurrence_guest_join
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: link_id, type: uuid, label: field.occurrence_guest_join.link, ref: occurrence_guest_link }
+  - { name: occurrence_id, type: uuid, label: field.occurrence_guest_join.occurrence, ref: occurrence }
+  - { name: joined_at, type: timestamp, label: field.occurrence_guest_join.joined_at }
+indexes:
+  - { name: occurrence_guest_joins_link, columns: [tenant_id, link_id, joined_at] }
+create:
+  fields: [link_id, occurrence_id, joined_at]
+access:
+  entity_type: OccurrenceGuestJoin
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

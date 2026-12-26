@@ -1,0 +1,30 @@
+# A guest link to an online session's call (row k-call-guests part 2, G-TRI-LK-4): someone without an account joins
+# the call with camera and microphone only. Off unless the agency turns it on (`video.guests.enabled`); made by one
+# of the session's organisers, valid `video.guests.valid_hours` (24 at most) and never past the session's join
+# window, revocable. The link holds a secret; only its SHA-256 is kept here. A record of its own, like the room: no
+# person reads it directly (policies.d/occurrence_guest_link.cedar); organisers list and revoke a session's links
+# through the module's routes, which never return the hash.
+format: blueprint/1
+entity: occurrence_guest_link
+table: occurrence_guest_links
+label: entity.occurrence_guest_link
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.occurrence_guest_link.occurrence, ref: occurrence }
+  - { name: created_by, type: uuid, label: field.occurrence_guest_link.created_by }
+  - { name: created_at, type: timestamp, label: field.occurrence_guest_link.created_at }
+  - { name: expires_at, type: timestamp, label: field.occurrence_guest_link.expires_at }
+  # The SHA-256 of the link's secret, in hex: the secret itself is given once, to its organiser, and kept nowhere.
+  - { name: secret_hash, type: text, label: field.occurrence_guest_link.secret_hash, rules: { min_len: 64, max_len: 64 } }
+  - { name: revoked_at, type: timestamp, nullable: true, label: field.occurrence_guest_link.revoked_at }
+  - { name: revoked_by, type: uuid, nullable: true, label: field.occurrence_guest_link.revoked_by }
+indexes:
+  - { name: occurrence_guest_links_occurrence, columns: [tenant_id, occurrence_id, created_at] }
+create:
+  fields: [occurrence_id, created_by, created_at, expires_at, secret_hash]
+update:
+  fields: [revoked_at, revoked_by]
+access:
+  entity_type: OccurrenceGuestLink
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
