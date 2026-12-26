@@ -1,0 +1,67 @@
+# Mutation checks of the email gate (c-email-smtp): one plain address, no markup or header from a value, the sender of
+# the agency's own connection. What each answer of a provider becomes is in adapter-sms.yaml: the code is shared.
+format: mutations/1
+mutations:
+  - id: email-one-address
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/address.rs
+    search: "&& dotted(local, &atom)"
+    replace: "&& !local.is_empty()"
+    run: cargo test -p adapter-channels one_plain_address_and_nothing_else
+    fails_with: "AN ADDRESS WITH MORE IN IT WAS TAKEN: \"a na@example.test\""
+
+  - id: email-address-host
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/address.rs
+    search: "&& dotted(host, &label)"
+    replace: "&& !host.is_empty()"
+    run: cargo test -p adapter-channels one_plain_address_and_nothing_else
+    fails_with: "AN ADDRESS WITH MORE IN IT WAS TAKEN: \"ana@example.test,bob"
+
+  - id: email-address-masked
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/address.rs
+    search: "write!(f, \"{}…@{host}\", &self.0[..1])"
+    replace: "write!(f, \"{}…@{host}\", self.0)"
+    run: cargo test -p adapter-channels an_address_never_prints_whole
+    fails_with: "AN ADDRESS WAS PRINTED"
+
+  - id: email-html-escaped
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/mod.rs
+    search: "render(\"{l}\", &one, TextFormat::Html)"
+    replace: "render(\"{l}\", &one, TextFormat::Plain)"
+    run: cargo test -p adapter-channels a_value_of_a_record_is_never_markup_or_a_header
+    fails_with: "A VALUE BECAME MARKUP"
+
+  - id: email-sender-name-line
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/mod.rs
+    search: "let from_name = one_line(line.text(SENDER_NAME));"
+    replace: "let from_name = line.text(SENDER_NAME).to_string();"
+    run: cargo test -p adapter-channels a_value_of_a_record_is_never_markup_or_a_header
+    fails_with: "A NAME ADDED A HEADER"
+
+  - id: email-subject-line
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/mod.rs
+    search: "c.is_whitespace() || c.is_control()"
+    replace: "c == ' '"
+    run: cargo test -p adapter-channels a_subject_is_one_line
+    fails_with: "A SUBJECT HAS A SECOND LINE"
+
+  - id: email-reply-to
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/mod.rs
+    search: "msg.reply_to.as_deref().and_then(Address::parse)"
+    replace: "msg.address.as_deref().and_then(Address::parse)"
+    run: cargo test -p adapter-channels an_answer_goes_where_the_message_says
+    fails_with: "AN ANSWER GOES ELSEWHERE"
+
+  - id: email-own-text
+    rule: ADR 010
+    file: crates/adapter-channels/src/email/mod.rs
+    search: "            let text = match &msg.text {"
+    replace: "            let text = match &msg.text.clone().filter(|t| t.is_empty()) {"
+    run: cargo test -p adapter-channels the_agencys_own_text_goes_first_and_is_never_markup
+    fails_with: "THE AGENCY'S OWN EMAIL TEXT WAS REPLACED"

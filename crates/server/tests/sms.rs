@@ -1,9 +1,10 @@
-//! SMS from the outbox to an agency's provider (c-sms-twilio), on the real kernel and dispatcher with the simulated
-//! provider. The gate's own rules are tested in `crates/adapter-channels/src/sms/tests.rs`.
+//! SMS from the outbox to an agency's provider, and email (c-sms-twilio, c-email-smtp), on the real kernel and
+//! dispatcher with the simulated providers. The gates' own rules are tested in `crates/adapter-channels`.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
 
+use adapter_channels::email::{self, EmailGate, SENDER_ADDRESS, SENDER_NAME};
 use adapter_channels::sms::simulator::{self, KEY, Simulator};
 use adapter_channels::sms::{Failure, Gate};
 use adapter_channels::wording::Texts;
@@ -13,6 +14,8 @@ use kernel::connections::{ConnectionPut, ProviderDecl};
 use kernel::secrets::{Keyring, SecretValue};
 use kernel::testkit::{ContactPoint, TestDb};
 use kernel::{Dispatcher, Kernel, SystemClock};
+use kernel_api::Channels;
+use kernel_api::connections::SettingValue;
 use kernel_api::messaging::Environment;
 use kernel_api::targets::Targets;
 use kernel_api::{
@@ -28,6 +31,8 @@ struct W {
     db: TestDb,
     k: Arc<Kernel>,
     sms: Simulator,
+    email: email::simulator::Simulator,
+    mail: EmailGate<Arc<Kernel>>,
     clock: Arc<testkit::ControlledClock>,
     out: Dispatcher,
 }
@@ -39,16 +44,15 @@ async fn world() -> Option<W> {
     let k = Arc::new(
         db.kernel(clock.clone())
             .with_manifest(manifest::tutoring())
-            .with_providers(vec![DECLARED])
+            .with_providers(vec![DECLARED, email::simulator::DECLARATION])
             .unwrap()
             .with_secrets(Keyring::parse(&format!("k1:{key}")).unwrap()),
     );
     let sms = Simulator::default();
-    let gate = Gate::new(
-        k.clone(),
-        Box::new(PackTexts(manifest::tutoring())),
-        vec![Box::new(sms.clone())],
-    );
+    let texts = || Box::new(PackTexts(manifest::tutoring()));
+    let gate = Gate::new(k.clone(), texts(), vec![Box::new(sms.clone())]);
+    let email = email::simulator::Simulator::default();
+    let mail = EmailGate::new(k.clone(), texts(), vec![Box::new(email.clone())]);
     let out = Dispatcher::new(k.clone(), Arc::new(CaptureChannels::new()))
         .unwrap()
         .with_adapter("sms", Arc::new(gate));
@@ -56,6 +60,8 @@ async fn world() -> Option<W> {
         db,
         k,
         sms,
+        email,
+        mail,
         clock,
         out,
     })
@@ -83,17 +89,36 @@ impl W {
                 settings: Default::default(),
                 off: None,
             };
-            self.k.put_connection(&admin, "sms", put).await.unwrap();
-            let secret = SecretValue::new(key);
-            self.k.set_secret(&admin, KEY.0, secret).await.unwrap();
-            let t = tenant.0;
-            self.db
-                .exec(&format!(
-                    "UPDATE tenant_connections SET state = 'on' WHERE tenant_id = '{t}'"
-                ))
-                .await;
+            self.connect(&admin, "sms", put, KEY.0, key).await;
         }
         admin
+    }
+
+    async fn connect(&self, a: &RequestCtx, kind: &str, put: ConnectionPut, name: &str, key: &str) {
+        self.k.put_connection(a, kind, put).await.unwrap();
+        let secret = SecretValue::new(key);
+        self.k.set_secret(a, name, secret).await.unwrap();
+        let t = a.tenant.0;
+        self.db
+            .exec(&format!(
+                "UPDATE tenant_connections SET state = 'on' WHERE tenant_id = '{t}'"
+            ))
+            .await;
+    }
+
+    /// An agency whose simulated email provider has `key`, and whose messages are from `name`.
+    async fn mailing(&self, key: &str, name: &str, address: &str) -> RequestCtx {
+        let a = self.agency(None).await;
+        let settings = [(SENDER_NAME, name), (SENDER_ADDRESS, address)];
+        let text = |(k, v): (&str, &str)| (k.to_string(), SettingValue::Text(v.to_string()));
+        let put = ConnectionPut {
+            provider: email::simulator::ID.into(),
+            settings: settings.map(text).into(),
+            off: None,
+        };
+        self.connect(&a, "email", put, email::simulator::KEY.0, key)
+            .await;
+        a
     }
 
     /// A message for someone with this number waits in the outbox, and is sent now.
@@ -201,6 +226,35 @@ async fn every_template_of_the_pack_reads_whole() {
         read += 1;
     }
     assert!(read > 0);
+}
+
+/// No step of the pack sends email yet, so the gate is asked directly.
+#[tokio::test]
+async fn each_agency_writes_from_its_own_sender() {
+    let Some(w) = world().await else { return };
+    let agencies = [
+        ("key-a", "Agence A", "a@agency.example.test"),
+        ("key-b", "Agence B", "b@agency.example.test"),
+    ];
+    let mut m = conformance::sample(Environment::Production, "k1");
+    m.address = Some("ana@example.test".into());
+    m.template = "message.report.write_now".into();
+    m.params["title"] = "Maths <1>".into();
+    m.locale = Some("fr".into());
+    for (key, name, address) in agencies {
+        let a = w.mailing(key, name, address).await;
+        w.mail.send(&a, &m).await.unwrap();
+    }
+    for (key, name, address) in agencies {
+        let sent = w.email.messages(key);
+        let who: Vec<_> = sent.iter().map(|m| m.from.clone()).collect();
+        let want = vec![(name.to_string(), address.to_string())];
+        assert_eq!(who, want, "A MESSAGE LEFT FROM ANOTHER AGENCY");
+        assert_eq!(sent[0].subject, format!("Un message de {name}"));
+        assert!(sent[0].text.contains("Maths <1>") && sent[0].html.contains("Maths &lt;1&gt;"));
+    }
+    let r = w.mail.send(&w.agency(None).await, &m).await;
+    assert_eq!(r.unwrap_err().reason().code, "email.not_connected");
 }
 
 /// Twilio is not on offer yet; what it declares (its kind and its secret key) is what the core pack knows.

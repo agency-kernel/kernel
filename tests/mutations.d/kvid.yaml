@@ -588,10 +588,10 @@ mutations:
   - id: kch-only-staff-in-scope-read
     rule: kch-1
     file: crates/mod-occurrences/src/chat.rs
-    search: "        self.watchable(ctx, occurrence, who).await?;\n"
-    replace: "        let _ = self.watchable(ctx, occurrence, who).await;\n"
+    search: "        // staff in scope read at any time, and never write as a watcher\n        self.watchable(ctx, occurrence, who).await?;\n"
+    replace: "        // staff in scope read at any time, and never write as a watcher\n        let _ = self.watchable(ctx, occurrence, who).await;\n"
     run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
-    fails_with: "A PERSON OUTSIDE THE CALL READS THE CHAT|THE CHAT OF AN UNKNOWN SESSION READ"
+    fails_with: "A PERSON OUTSIDE THE CALL READS THE CHAT|THE CHAT OF AN UNKNOWN SESSION READ|READ BEFORE THE CALL"
     needs: [db]
   - id: kch-written-as-themself
     rule: kch-1
@@ -652,7 +652,7 @@ mutations:
   - id: kch-one-session-only
     rule: kch-1
     file: crates/mod-occurrences/src/chat.rs
-    search: "            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence.0))\n"
+    search: "            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence.0))\n            .filter(\"sent_at\", Op::Ge, Value::Time(since))\n"
     replace: "            .filter(\"sent_at\", Op::Ge, Value::Time(since))\n"
     run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
     fails_with: "THE MESSAGES OF ANOTHER SESSION SHOWN"
@@ -688,4 +688,92 @@ mutations:
     replace: "        &json!({ \"t\": \"message\", \"id\": m.id, \"sent_at\": m.sent_at.to_rfc3339(), \"body\": m.body }),"
     run: cargo test -p server --all-features --test board_relay
     fails_with: "SOMETHING ELSE THAN THE MESSAGE'S ID AND TIME"
+    needs: [db]
+  - id: kch-trace-staff-read-traced
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            self.trace_read(ctx, occurrence).await?;\n"
+    replace: "            let _ = occurrence;\n"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "A STAFF READ LEFT NO TRACE"
+    needs: [db]
+  - id: kch-trace-not-the-call
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        if !may_write {\n"
+    replace: "        if !may_write || may_write {\n"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "A READ IN THE CALL TRACED"
+    needs: [db]
+  - id: kch-trace-one-an-hour
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        f.insert(\"hour\".into(), Value::Time(hour));"
+    replace: "        f.insert(\"hour\".into(), Value::Time(now));"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "TWO TRACES IN ONE HOUR"
+    needs: [db]
+  - id: kch-trace-second-read-kept
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            Err(PortError::Refused(r)) if r.code == \"record.duplicate\" => Ok(()),"
+    replace: "            Err(PortError::Refused(r)) if r.code == \"record.none\" => Ok(()),"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "A SECOND READ IN THE HOUR REFUSED"
+    needs: [db]
+  - id: kch-trace-newest-first
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            .order(\"hour\", Dir::Desc);"
+    replace: "            .order(\"hour\", Dir::Asc);"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "NEWEST FIRST"
+    needs: [db]
+  - id: kch-trace-read-by-watchers
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        self.watchable(ctx, occurrence, who).await?;\n        let q = ListQuery::default()\n            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence.0))\n            .order(\"hour\""
+    replace: "        let _ = who;\n        let q = ListQuery::default()\n            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence.0))\n            .order(\"hour\""
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "READS THE TRACES"
+    needs: [db]
+  - id: kch-trace-no-read-without-trace
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            other => other.map(|_| ()),"
+    replace: "            _ => Ok(()),"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "A READ WHOSE TRACE FAILED GIVES THE MESSAGES"
+    needs: [db]
+  - id: kch-trace-as-themself
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        f.insert(\"reader_id\".into(), Value::Uuid(ctx.actor.0));"
+    replace: "        f.insert(\"reader_id\".into(), Value::Uuid(ctx.subject.0));"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "THE TRACE NOT THE SIGNED-IN PERSON'S"
+    needs: [db]
+  - id: kch-trace-one-session-only
+    rule: kch-3
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence.0))\n            .order(\"hour\", Dir::Desc);"
+    replace: "            .order(\"hour\", Dir::Desc);"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "THE TRACES OF ANOTHER SESSION SHOWN|THE OTHER SESSION'S READ NOT TRACED"
+    needs: [db]
+  - id: kch-trace-timer-reads-none
+    rule: kch-3
+    file: packs/tutoring/access/policies.d/call_chat_read.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is CallChatRead);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is CallChatRead) when { false };"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "A SYSTEM PRINCIPAL BUT THE FLOW READS THE TRACES"
+    needs: [db]
+  - id: kch-trace-no-person-reads
+    rule: kch-3
+    file: packs/tutoring/access/policies.d/call_chat_read.cedar
+    search: "permit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"create\"], resource is CallChatRead)"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is CallChatRead);\npermit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"create\"], resource is CallChatRead)"
+    run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
+    fails_with: "A PERSON READS THE TRACES"
     needs: [db]

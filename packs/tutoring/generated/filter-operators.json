@@ -335,6 +335,11 @@
       "in"
     ]
   },
+  "call_chat_read": {
+    "id": [
+      "in"
+    ]
+  },
   "participation": {
     "id": [
       "in"

@@ -557,3 +557,254 @@ async fn a_read_shows_the_newest_messages_up_to_the_cap() {
         "NOT THE NEWEST MESSAGES UP TO THE CAP: {j}"
     );
 }
+
+/// Staff reading a chat from outside the call leave a trace: one a reader, session and hour, written before the
+/// messages are returned; the people in the call leave none. The traces are read by the people who may watch the
+/// session, newest hour first, and by nobody else (row k-call-chat-trace).
+#[tokio::test]
+async fn a_staff_read_of_the_chat_leaves_one_trace_an_hour() {
+    provider();
+    let Some((db, w)) = world(500).await else {
+        return;
+    };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let at = |t: &str| w.ok("/test/clock", json!({ "set": t }));
+    at("2026-12-01T10:00:00Z").await;
+    w.s.kernel
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, ActorId(w.admin_id)),
+            "video.watch.roles",
+            json!(["coordinator"]),
+        )
+        .await
+        .unwrap();
+    let tutor = uuid(
+        &w.ok("/test/scenarios/provider_ready", json!({ "site": w.site }))
+            .await["tutor"],
+    );
+    let family = w
+        .ok(
+            "/test/scenarios/family_with_child",
+            json!({ "site": w.site }),
+        )
+        .await;
+    let child = uuid(&family["child"]);
+    let body = json!({ "site_id": w.site, "provider_id": tutor, "beneficiary_id": child,
+                       "title": "Maths", "starts_at": "2027-02-01T16:00:00Z", "ends_at": "2027-02-01T17:00:00Z" });
+    let o = uuid(&w.ok("/v1/occurrences", body).await["id"]);
+    w.room(
+        o,
+        &format!("livekit:{}_{}", w.tenant.0.simple(), o.simple()),
+    )
+    .await;
+    let read = |who: Uuid| {
+        let (path, t, w) = (format!("/v1/occurrences/{o}/chat"), tok(who), &w);
+        async move { w.req(&path, &t, None).await.0 }
+    };
+    let traces = |who: Uuid| {
+        let (path, t, w) = (format!("/v1/occurrences/{o}/chat/reads"), tok(who), &w);
+        async move {
+            let (st, _, j) = w.req(&path, &t, None).await;
+            (st, j)
+        }
+    };
+    let hours = |j: &J| -> Vec<(Uuid, String, String)> {
+        j["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("NO TRACES IN THE ANSWER: {j}"))
+            .iter()
+            .map(|r| {
+                (
+                    uuid(&r["reader_id"]),
+                    r["hour"].as_str().unwrap().to_string(),
+                    r["read_at"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    let admin = w.admin_id;
+
+    // The people in the call read their own talk: no trace.
+    at("2027-02-01T16:20:00Z").await;
+    assert_eq!(read(child).await, StatusCode::OK);
+    assert_eq!(read(tutor).await, StatusCode::OK);
+    let (st, j) = traces(admin).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert!(hours(&j).is_empty(), "A READ IN THE CALL TRACED: {j}");
+
+    // Staff reading from outside the call: one trace for the hour, however many reads.
+    at("2027-02-01T16:30:00Z").await;
+    assert_eq!(read(admin).await, StatusCode::OK);
+    at("2027-02-01T16:45:00Z").await;
+    assert_eq!(
+        read(admin).await,
+        StatusCode::OK,
+        "A SECOND READ IN THE HOUR REFUSED"
+    );
+    let (_, j) = traces(admin).await;
+    assert_eq!(
+        hours(&j),
+        vec![(
+            admin,
+            "2027-02-01T16:00:00+00:00".into(),
+            "2027-02-01T16:30:00+00:00".into()
+        )],
+        "A STAFF READ LEFT NO TRACE, OR TWO TRACES IN ONE HOUR: {j}"
+    );
+    // the next hour, another trace, shown first; after the call as well
+    at("2027-02-01T17:20:00Z").await;
+    assert_eq!(read(admin).await, StatusCode::OK);
+    let (_, j) = traces(admin).await;
+    assert_eq!(
+        hours(&j),
+        vec![
+            (
+                admin,
+                "2027-02-01T17:00:00+00:00".into(),
+                "2027-02-01T17:20:00+00:00".into()
+            ),
+            (
+                admin,
+                "2027-02-01T16:00:00+00:00".into(),
+                "2027-02-01T16:30:00+00:00".into()
+            ),
+        ],
+        "NOT ONE TRACE AN HOUR, NEWEST FIRST: {j}"
+    );
+
+    // Only the people who may watch the session read the traces.
+    for (who, why) in [(child, "THE PUPIL"), (tutor, "THE TUTOR")] {
+        let (st, j) = traces(who).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{why} READS THE TRACES: {j}");
+    }
+    let (st, _, j) = w
+        .req(
+            &format!("/v1/occurrences/{}/chat/reads", Uuid::now_v7()),
+            &tok(admin),
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "THE TRACES OF AN UNKNOWN SESSION: {j}"
+    );
+
+    // One session's traces only: a read of another session's chat is not among this one's (review rev6 #235 point 3).
+    let body = json!({ "site_id": w.site, "provider_id": tutor, "beneficiary_id": child,
+                       "title": "Maths", "starts_at": "2027-02-03T16:00:00Z", "ends_at": "2027-02-03T17:00:00Z" });
+    let other = uuid(&w.ok("/v1/occurrences", body).await["id"]);
+    w.room(
+        other,
+        &format!("livekit:{}_{}", w.tenant.0.simple(), other.simple()),
+    )
+    .await;
+    let (st, _, j) = w
+        .req(&format!("/v1/occurrences/{other}/chat"), &tok(admin), None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, _, j) = w
+        .req(
+            &format!("/v1/occurrences/{other}/chat/reads"),
+            &tok(admin),
+            None,
+        )
+        .await;
+    assert_eq!(
+        hours(&j).len(),
+        1,
+        "THE OTHER SESSION'S READ NOT TRACED: {j}"
+    );
+    let (_, j) = traces(admin).await;
+    assert_eq!(
+        hours(&j).len(),
+        2,
+        "THE TRACES OF ANOTHER SESSION SHOWN: {j}"
+    );
+
+    // Always as themself (point 2): staff reading while acting for the pupil by delegation leave their own name.
+    kernel_api::Records::create(
+        w.s.kernel.as_ref(),
+        &RequestCtx::user(w.tenant, ActorId(admin)),
+        "delegations",
+        kernel_api::Record::from([
+            ("actor_id".into(), Value::Uuid(admin)),
+            ("subject_id".into(), Value::Uuid(child)),
+            ("org_unit_id".into(), Value::Uuid(w.site)),
+        ]),
+    )
+    .await
+    .unwrap();
+    at("2027-02-01T18:10:00Z").await;
+    let get_as = |path: String, acting_for: Uuid| {
+        let (t, w) = (tok(admin), &w);
+        async move {
+            let req = Request::builder()
+                .uri(path)
+                .header("authorization", format!("Bearer {t}"))
+                .header("x-acting-for", acting_for.to_string())
+                .body(Body::empty())
+                .unwrap();
+            let resp = app(w.s.clone()).oneshot(req).await.unwrap();
+            let st = resp.status();
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            (st, serde_json::from_slice::<J>(&bytes).unwrap_or(J::Null))
+        }
+    };
+    let (st, j) = get_as(format!("/v1/occurrences/{o}/chat"), child).await;
+    assert_eq!(st, StatusCode::OK, "staff acting for the pupil read: {j}");
+    let (_, j) = traces(admin).await;
+    assert_eq!(
+        hours(&j).first(),
+        Some(&(
+            admin,
+            "2027-02-01T18:00:00+00:00".into(),
+            "2027-02-01T18:10:00+00:00".into()
+        )),
+        "THE TRACE NOT THE SIGNED-IN PERSON'S, acting for the pupil: {j}"
+    );
+
+    // No read without its trace (point 1): a trace that cannot be written gives no messages.
+    db.exec("ALTER TABLE call_chat_reads ADD CONSTRAINT no_trace_kept CHECK (false) NOT VALID")
+        .await;
+    at("2027-02-01T19:10:00Z").await;
+    let (st, _, j) = w
+        .req(&format!("/v1/occurrences/{o}/chat"), &tok(admin), None)
+        .await;
+    db.exec("ALTER TABLE call_chat_reads DROP CONSTRAINT no_trace_kept")
+        .await;
+    assert!(
+        st != StatusCode::OK && j.get("messages").is_none(),
+        "A READ WHOSE TRACE FAILED GIVES THE MESSAGES: {st} {j}"
+    );
+
+    // Nobody reads the traces but the flow principal (points 4 and 5): no person, through the kernel too, and no
+    // other system principal (the timer has a blanket view of tenant records).
+    let listed = |ctx: RequestCtx| {
+        let w = &w;
+        async move {
+            kernel_api::Records::list(
+                w.s.kernel.as_ref(),
+                &ctx,
+                "call_chat_reads",
+                Default::default(),
+            )
+            .await
+            .map_or(0, |v| v.len())
+        }
+    };
+    for who in [admin, tutor, child] {
+        assert_eq!(
+            listed(RequestCtx::user(w.tenant, ActorId(who))).await,
+            0,
+            "A PERSON READS THE TRACES: {who}"
+        );
+    }
+    for cause in [kernel_api::Cause::Timer, kernel_api::Cause::Webhook] {
+        assert_eq!(
+            listed(RequestCtx::system(w.tenant, cause)).await,
+            0,
+            "A SYSTEM PRINCIPAL BUT THE FLOW READS THE TRACES: {cause:?}"
+        );
+    }
+}

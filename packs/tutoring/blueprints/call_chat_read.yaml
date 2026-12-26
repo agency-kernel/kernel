@@ -1,0 +1,25 @@
+# The trace of staff reading a session's call chat (row k-call-chat-trace): who read, which session, and the hour the
+# read fell in, at most one record per reader, session and hour (the unique index; the first read of that hour is
+# `read_at`). Written by the scheduling module's flow principal before the messages are returned (no read without its
+# trace), never changed. A record of its own, like the watches: no person reads it directly
+# (policies.d/call_chat_read.cedar); staff who may watch the session read its traces through the module's route.
+format: blueprint/1
+entity: call_chat_read
+table: call_chat_reads
+label: entity.call_chat_read
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.call_chat_read.occurrence, ref: occurrence }
+  - { name: reader_id, type: uuid, label: field.call_chat_read.reader }
+  # The start of the hour (UTC) the read fell in.
+  - { name: hour, type: timestamp, label: field.call_chat_read.hour }
+  - { name: read_at, type: timestamp, label: field.call_chat_read.read_at }
+indexes:
+  - { name: call_chat_reads_once_an_hour, columns: [tenant_id, occurrence_id, reader_id, hour], unique: true }
+  - { name: call_chat_reads_by_session, columns: [tenant_id, occurrence_id, hour] }
+create:
+  fields: [occurrence_id, reader_id, hour, read_at]
+access:
+  entity_type: CallChatRead
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

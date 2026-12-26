@@ -1804,6 +1804,14 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-sms-twilio]
     label: config.sms.twilio_token
+  - key: email.simulator_key
+    owner: adapter-channels
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-channels]
+    label: config.email.simulator_key
   - key: secrets.value_max_bytes
     owner: kernel
     type: int

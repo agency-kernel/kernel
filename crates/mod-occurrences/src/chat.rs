@@ -8,8 +8,13 @@
 //! - **Who reads.** The same people, at the same times; and staff in scope (a role `video.watch.roles` lists, the
 //!   session under their own view, as for watching) at any time, since adults and minors talk here. Anyone else, or
 //!   at any other time: the answer an unknown session gets (`NotFound`), whether the session has messages or not.
-//!   A read leaves no trace, unlike a watch (crate::watch records each one): a choice of this row, put to the
-//!   orchestrator (kvid #209, review rev9 #208 point 3); a trace per read would be a row of its own.
+//! - **Staff reads leave a trace** (row k-call-chat-trace). A read by staff who are not in the call (the `watchable`
+//!   way above) writes a `call_chat_read` record (session, reader, the hour, the first read in it) as the flow
+//!   principal before the messages are returned: no read without its trace, and a failed write gives no messages. At
+//!   most one record a reader, session and hour (a unique index; a second read in the hour finds it and adds none).
+//!   The people in the call, reading it inside the window, leave none: it is their own talk.
+//! - **Who reads the traces.** The same people who may watch the session (a watch role, the session in their scope),
+//!   at any time, newest first, as for the watches. Nobody reads them through the generic records API.
 //! - **One session's messages.** A read holds the messages of that session only, the newest
 //!   `video.chat.read_max` of them, in sending order.
 //! - **Settings.** `video.chat.enabled` turns the chat on or off (off: nobody reads or writes, as an unknown session);
@@ -21,7 +26,7 @@
 //! - **The call hears of a message** (row k-call-chat-trace, part 2). `send_message` also answers the session's room
 //!   link, so that the edge tells the people in the room that a message came (`Sent`); the notice holds the
 //!   message's id and time, never its text, and a page reads the chat again to see it, under the rules above.
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use kernel_api::{
     ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
     RequestCtx, Settings, Uuid, Value, read, settings,
@@ -33,11 +38,23 @@ use crate::join::{CLOSES_AT, Joiner, OPENS_AT};
 
 /// The call messages (blueprint `call_message`).
 pub const MESSAGES: &str = "call_messages";
+/// The traces of staff reading a call chat (blueprint `call_chat_read`).
+pub const READS: &str = "call_chat_reads";
 const ENABLED: ConfigKey = ConfigKey("video.chat.enabled");
 const MAX_CHARS: ConfigKey = ConfigKey("video.chat.max_chars");
 const KEEP_DAYS: ConfigKey = ConfigKey("video.chat.keep_days");
 /// The most messages one read returns: the newest, in sending order.
 const READ_MAX: ConfigKey = ConfigKey("video.chat.read_max");
+
+/// One hour in which one person of the staff read a session's chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatRead {
+    pub reader: Uuid,
+    /// The start of the hour (UTC).
+    pub hour: DateTime<Utc>,
+    /// The first read in that hour.
+    pub first_at: DateTime<Utc>,
+}
 
 /// One message as a reader sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +150,10 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         who: &Joiner,
     ) -> PortResult<Chat> {
         let may_write = self.chat_reader(ctx, occurrence, who).await?;
+        if !may_write {
+            // staff reading from outside the call: the trace first, no messages without it
+            self.trace_read(ctx, occurrence).await?;
+        }
         let keep = settings::int(&self.settings, ctx, KEEP_DAYS).await?;
         let since = self.clock.now(ctx.tenant) - TimeDelta::days(keep);
         let cap = settings::int(&self.settings, ctx, READ_MAX).await?;
@@ -156,6 +177,51 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             may_write,
             max_chars: settings::int(&self.settings, ctx, MAX_CHARS).await?,
         })
+    }
+
+    /// Writes the trace of a read by staff (see the module doc): one record a reader, session and hour; a second read
+    /// in the same hour finds the unique index taken and adds none.
+    async fn trace_read(&self, ctx: &RequestCtx, occurrence: RecordId) -> PortResult<()> {
+        let now = self.clock.now(ctx.tenant);
+        let hour = now
+            .duration_trunc(TimeDelta::hours(1))
+            .map_err(|e| PortError::Internal(e.to_string()))?;
+        let mut f = Record::new();
+        f.insert("id".into(), Value::Uuid(Uuid::now_v7()));
+        f.insert("occurrence_id".into(), Value::Uuid(occurrence.0));
+        f.insert("reader_id".into(), Value::Uuid(ctx.actor.0));
+        f.insert("hour".into(), Value::Time(hour));
+        f.insert("read_at".into(), Value::Time(now));
+        match self.records.create(&flow(ctx), READS, f).await {
+            Err(PortError::Refused(r)) if r.code == "record.duplicate" => Ok(()),
+            other => other.map(|_| ()),
+        }
+    }
+
+    /// The traces of staff reading the chat of `occurrence`, newest hour first (at most the kernel's list default,
+    /// `kernel.list_limit_default`), for a person who may watch it (any time). Anything else is `NotFound`.
+    pub async fn chat_reads(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        who: &Joiner,
+    ) -> PortResult<Vec<ChatRead>> {
+        self.watchable(ctx, occurrence, who).await?;
+        let q = ListQuery::default()
+            .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+            .order("hour", Dir::Desc);
+        self.records
+            .list(&flow(ctx), READS, q)
+            .await?
+            .iter()
+            .map(|r| {
+                Ok(ChatRead {
+                    reader: read::uuid(r, "reader_id")?,
+                    hour: read::time(r, "hour")?,
+                    first_at: read::time(r, "read_at")?,
+                })
+            })
+            .collect()
     }
 
     /// Sends `body` to the chat of `occurrence` as the person signed in behind `ctx`: see the module doc. An empty

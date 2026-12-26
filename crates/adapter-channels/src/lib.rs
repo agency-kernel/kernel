@@ -23,6 +23,7 @@ use kernel_api::messaging::{
 use kernel_api::{PortError, PortResult, Reason, RequestCtx, TenantId};
 
 pub mod conformance;
+pub mod email;
 #[cfg(test)]
 mod fakes;
 pub mod provider;

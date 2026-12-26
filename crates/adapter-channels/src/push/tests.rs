@@ -69,6 +69,7 @@ impl Texts for Pack {
         };
         (m.template == "message.sample").then(|| Template {
             text: text.into(),
+            subject: String::new(),
             dates: Default::default(),
         })
     }
