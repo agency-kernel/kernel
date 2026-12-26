@@ -64,7 +64,7 @@ test('a role Cedar does not let make the call gets no form, no button, no route 
     const d = compileScreen(bundle, { roles: ['manager'], size: 'expanded', client, locale: 'en', route }).doc as any;
     if (d.kind !== 'screen') continue;
     assert.deepEqual(found(d), { forms: [], actions: 0 }, route);
-    assert.deepEqual(d.calls, {}, route);
+    assert.deepEqual(Object.keys(d.calls).filter((c) => c.startsWith('occurrences.')), [], route);
   }
 });
 

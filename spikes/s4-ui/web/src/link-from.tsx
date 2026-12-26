@@ -4,11 +4,18 @@ import { useEffect, useState } from 'react';
 import type { DocAction } from '@s4/schema';
 import { allowedLink, celBool, evalArgs, type RecordsApi, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
+import { LinkAtClick } from './link-at-click.tsx';
+
+type Props = { a: Extract<DocAction, { kind: 'link_from' }>; ctx: RenderCtx; row?: Row };
+
+export function LinkFrom({ a, ctx, row }: Props) {
+  return a.offered ? <LinkAtClick a={{ ...a, offered: a.offered }} ctx={ctx} row={row} /> : <LinkShown a={a} ctx={ctx} row={row} />;
+}
 
 /** A link the server gives for this record (G11): asked from the GET route when shown, offered only when the route
  * answers and its URL passes the tenant's hosts (`allowedLink`); a refusal, an unknown record or another host shows
  * nothing, and so does a newer answer arriving for other arguments. */
-export function LinkFrom({ a, ctx, row }: { a: Extract<DocAction, { kind: 'link_from' }>; ctx: RenderCtx; row?: Row }) {
+function LinkShown({ a, ctx, row }: Props) {
   // undefined while the route has not answered; null once it offered nothing (marked, hidden, for tests and tools)
   const [href, setHref] = useState<string | null | undefined>(undefined);
   const visible = !a.show_if || celBool(a.show_if, { ...ctx.scope, row });

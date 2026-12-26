@@ -176,6 +176,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     if (a.link) link(where, a.link);
     if (typeof a.link_from === 'string' && typeof a.call === 'string') {
       if (core.calls?.[a.call] && core.calls[a.call].method !== 'GET') out.push({ code: 'ui.link.call_not_get', params: { where, call: a.call } });
+      const offered = a.offered?.call;
+      if (core.calls?.[offered] && core.calls[offered].method !== 'GET') out.push({ code: 'ui.link.call_not_get', params: { where, call: offered } });
       if (hosts.size === 0) out.push({ code: 'ui.link.no_hosts', params: { where, call: a.call } });
     }
   };

@@ -162,6 +162,13 @@ matching.accept:
 occurrences.join:
   method: GET
   path: /v1/occurrences/{id}/join
+# ADR 043: a link of a minute to the learning content of the person's class, and whether there is one to ask for.
+content.link:
+  method: GET
+  path: /v1/individuals/{id}/learning-content
+content.offered:
+  method: GET
+  path: /v1/individuals/{id}/learning-content/offered
 # Row k-call-whiteboard: a session's board, under the join rules (anyone else: not found). The read answers the strokes
 # and who may draw; a stroke is points on a 0..10000 square, a colour and a width (indexes); clear and drawer are the
 # animator's (`party_id`: the one person let draw, none for the animator alone). The board posts its own bodies, so

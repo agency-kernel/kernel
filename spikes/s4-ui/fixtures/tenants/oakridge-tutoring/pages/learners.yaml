@@ -75,6 +75,8 @@ layout:
               - { label: { t: sec.notes }, fields: [notes] }
           actions:
             - { route: page.learners, args: { edit: params.id }, label: { t: action.edit } }
+            # The link lives a minute (ADR 043): shown while the server offers one, asked for at the click.
+            - { call: content.link, link_from: url, offered: { call: content.offered }, args: { id: params.id }, label: { t: action.content } }
     - type: region
       id: editor
       label: { t: title.edit }

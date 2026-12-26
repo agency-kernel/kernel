@@ -339,7 +339,8 @@ export class Compiler {
       // the URL is the server's, per record: only a GET route, and only for a tenant that lists where links may go
       const hosts: string[] = this.b.files.tenant.link_hosts ?? [];
       if (this.b.core.calls?.[a.call]?.method !== 'GET' || hosts.length === 0) return null;
-      return { kind: 'link_from', call: a.call, field: a.link_from, ...(a.args ? { args: a.args } : {}), hosts: [...hosts], label: this.t(a.label), ...client_if };
+      if (a.offered && this.b.core.calls?.[a.offered.call]?.method !== 'GET') return null;
+      return { kind: 'link_from', call: a.call, field: a.link_from, ...(a.offered ? { offered: a.offered } : {}), ...(a.args ? { args: a.args } : {}), hosts: [...hosts], label: this.t(a.label), ...client_if };
     }
     // the form is a route like any other; the call it posts to stays named on the action (pruning, labels)
     if (a.call) return { kind: 'route', route: a.form.route, ...(a.form.args ? { args: a.form.args } : {}), label: a.label ? this.t(a.label) : (this.strings[`call.${a.call}`] ?? a.call), call: a.call, ...look(a), ...client_if };

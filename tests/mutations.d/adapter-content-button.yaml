@@ -1,0 +1,63 @@
+# Mutation checks of the learning content button (ADR 043, part 2): the UI spike's `link_from` action with `offered`.
+# Format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/kconn-content-2.md.
+format: mutations/1
+mutations:
+  # No button while the server offers nothing.
+  - id: ui-content-button-offered
+    rule: ADR 043
+    file: spikes/s4-ui/web/src/link-at-click.tsx
+    search: "setOffered(r?.ok === true)"
+    replace: "setOffered(r !== undefined)"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off link-at-click
+    fails_with: "A BUTTON WITHOUT THE RIGHT"
+
+  # The link is asked for at the click, not when the page is shown.
+  - id: ui-content-link-at-click
+    rule: ADR 043
+    file: spikes/s4-ui/web/src/link-at-click.tsx
+    search: "void ask(a.offered.call).then("
+    replace: "void ask(a.call).then("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off link-at-click
+    fails_with: "THE LINK IS ASKED FOR BEFORE THE CLICK"
+
+  # The URL is checked at the click too.
+  - id: ui-content-link-checked
+    rule: ADR 043
+    file: spikes/s4-ui/web/src/link-at-click.tsx
+    search: "serverLink(r.body?.[a.field], a.hosts, origin)"
+    replace: "new URL(String(r.body?.[a.field]), origin).href"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off link-at-click
+    fails_with: "A LINK THAT IS NOT ALLOWED OPENED"
+
+  # A path is a page of the server that answered, whatever it looks like.
+  - id: ui-content-own-path
+    rule: ADR 043
+    file: spikes/s4-ui/runtime/src/links.ts
+    search: "return u.origin === origin && !u.username ? u.href : null;"
+    replace: "return href.startsWith('//') ? null : u.href;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/link-at-click.test.ts
+    fails_with: "LINK TO ANOTHER HOST"
+
+  # The page asks the `offered` route by itself: a route that writes is never sent there.
+  - id: ui-content-offered-get
+    rule: ADR 043
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "if (a.offered && this.b.core.calls?.[a.offered.call]?.method !== 'GET') return null;"
+    replace: "if (a.offered === null) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/link-at-click.test.ts
+    fails_with: "a POST asked when the page is shown is sent"
+
+  # Without the right to ask whether there is a link, there is no button; else the link would be asked for when shown.
+  - id: ui-content-offered-essential
+    rule: ADR 043
+    file: spikes/s4-ui/schema/src/actions.ts
+    search: "offered: essential(z.strictObject({ call: CallRef })).optional()"
+    replace: "offered: z.strictObject({ call: CallRef }).optional()"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/link-at-click.test.ts
+    fails_with: "the action is sent with content.link alone"

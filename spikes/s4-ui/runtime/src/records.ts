@@ -308,6 +308,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const j = r?.ok ? await r.json().catch(() => null) : null;
       return Array.isArray(j?.items) ? j.items.filter((x: any) => typeof x?.label === 'string') : [];
     },
+    /** The server this page reads from: a path one of its routes gives is a page of it. */
+    origin: () => new URL(base || '/', globalThis.location?.href).origin,
     /**
      * Posts to a declared module route (`call`, as the screen document describes it): the path's `{name}` placeholders
      * from `args`, `body` as the request body (none for a GET). Refusals as problem documents, each with the input it names, if any.

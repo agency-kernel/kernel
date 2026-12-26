@@ -9,8 +9,9 @@ export type DocAction =
   | { kind: 'command'; command: string; args?: Record<string, string>; label: string; confirm?: { text: string; danger?: boolean }; presentation?: string; icon?: string; tone?: string; on_success?: unknown; show_if?: string; form?: { route: string; args?: Record<string, string> }; when_unavailable?: 'hide' }
   | { kind: 'route'; route: string; args?: Record<string, string>; label?: string; show_if?: string; call?: string; icon?: string; tone?: string }
   | { kind: 'link'; href: string; label: string; show_if?: string }
-  /** A link the GET module route `call` answers (its `field`), offered only on a URL whose host is in `hosts`. */
-  | { kind: 'link_from'; call: string; field: string; args?: Record<string, string>; hosts: string[]; label: string; show_if?: string }
+  /** A link the GET module route `call` answers (its `field`), offered only on a URL whose host is in `hosts`; with
+   * `offered`, offered while that route answers and asked for at the click. */
+  | { kind: 'link_from'; call: string; field: string; offered?: { call: string }; args?: Record<string, string>; hosts: string[]; label: string; show_if?: string }
   | { kind: 'plugin'; plugin: string; args?: Record<string, string>; label: string };
 export type DocNode =
   | { type: 'stack'; id: string; gap: number; children: DocNode[] }
