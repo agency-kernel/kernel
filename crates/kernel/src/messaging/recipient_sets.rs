@@ -122,7 +122,8 @@ impl Kernel {
             .setting_in(tx, tenant, RECIPIENTS_MAX)
             .await?
             .as_u64()
-            .unwrap_or(0) as usize;
+            .ok_or_else(|| KernelError::Config(format!("{} is no number", RECIPIENTS_MAX.0)))?
+            as usize;
         let mut out: Vec<Uuid> = vec![];
         for s in &decl.recipients {
             // One more than the cap tells that a set alone is over it.

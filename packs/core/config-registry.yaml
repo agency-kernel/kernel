@@ -1088,7 +1088,7 @@ keys:
     owner: kernel
     type: text_list
     default: []
-    scopes: [platform, pack, tenant]
+    scopes: [pack, tenant]
     consumers: [kernel]
     label: config.messaging.unsent_domains
   # The app's own https address, which links in messages open. Empty: a message with a link is not sent. Platform only:

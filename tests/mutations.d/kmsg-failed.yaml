@@ -55,3 +55,12 @@ mutations:
     run: cargo test -p server --all-features --test failed_messages the_list_is_capped_and_its_scan_bounded
     fails_with: "the scan of failed messages stops at its bound and says more"
     needs: [db]
+
+  - id: kmsg-failed-reason-mend
+    rule: kmsg-failed-2
+    file: crates/kernel/src/messaging/failed.rs
+    search: '"template", "key", "why",'
+    replace: '"template", "", "",'
+    run: cargo test -p server --all-features --test failed_messages a_failure_shows_its_reason_without_the_address
+    fails_with: "a reason names the setting or the state to mend"
+    needs: [db]

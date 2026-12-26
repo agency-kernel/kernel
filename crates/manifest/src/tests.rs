@@ -5273,7 +5273,13 @@ fn names_in_a_step_are_checked_at_load() {
         AUTO,
         "settings: { help_link: help.link }",
         "settings: { help_link: messaging.app_url }",
-        "messaging.app_url is no text setting with a format",
+        "messaging.app_url is no text setting with one of the formats code, https, phone, short_line",
+    );
+    refused(
+        "packs/core/config-registry.yaml",
+        "    default: \"\"\n    format: https\n",
+        "    default: \"\"\n    format: email\n",
+        "help.link is no text setting with one of the formats",
     );
     refused(
         "packs/core/config-registry.yaml",
@@ -7799,6 +7805,15 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "packs/tutoring/blueprints/series.yaml",
             OVER,
             with,
+            "shown_to provider_id: over needs until, a visible date, a visible zone and a state of series",
+        );
+    }
+    for hidden in ["until_on", "time_zone"] {
+        refused_as(
+            "another end by a masked field",
+            "packs/tutoring/blueprints/series.yaml",
+            "  entity_type: Series\n",
+            &format!("  entity_type: Series\n  internal: [{hidden}]\n"),
             "shown_to provider_id: over needs until, a visible date, a visible zone and a state of series",
         );
     }

@@ -143,3 +143,11 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::message_names::an_inbox_shows_own_words_with_names_in_the_readers_language
     fails_with: "own words that show a name are lost"
     needs: [db]
+
+  - id: kmsg-texts-line-breaks
+    rule: kmsg-load-2
+    file: crates/kernel-api/src/lib.rs
+    search: "text.split('\\n').enumerate()"
+    replace: "text.split('\\u{1}').enumerate()"
+    run: cargo test -p kernel --all-features --lib messaging::texts::tests::an_agencys_text_is_words_never_markup
+    fails_with: "an agency's line breaks stay, a value's do not"
