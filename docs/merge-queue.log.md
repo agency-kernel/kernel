@@ -918,3 +918,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 10:15 | `approved/kmod/match-compat-other-way/697f3fa0c7e6` | 1 | landed | in a batch of 5; main is now 33cd3606ca11; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51930198011 |
 | 2026-12-26 10:15 | `approved/ksrc/tenant-field-values/de54bc3d1e73` | 1 | landed | in a batch of 5; main is now 33cd3606ca11; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51930198011 |
 | 2026-12-26 10:42 | `approved/kmsg/load-checks/54644b0e8f29` | 1 | landed | in a batch of 2; main is now 88372e14f040; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51932326013 |
+| 2026-12-26 10:42 | `approved/kresp/k-settings-duration-units/9d5230023e07` | 1 | landed | in a batch of 2; main is now 88372e14f040; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51932326013 |
