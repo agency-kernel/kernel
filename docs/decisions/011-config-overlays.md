@@ -37,7 +37,7 @@ Config tests per tenant (forms render, flows simulate, every role can act, no de
 - **Precedence:** the higher level answers first (tenant, pack, platform, default); within a level, the matching
   entry with the most conditions wins (each listed role counts). A tenant value answers for every target: it
   replaces every targeted pack value of that key, which is deliberate (the tenant's word is final) but means a tenant
-  that sets a key loses its per-target variation until tenant-level targeting exists. Two equally specific entries that some context could match together, with
+  that sets a key loses its per-target variation until tenant-level targeting exists (groups, 26 Dec, below). Two equally specific entries that some context could match together, with
   different values and nothing more specific covering that context, are refused at publish
   (`config.ambiguous_target`), and again at resolution (fail closed). Order never decides.
 - A config key varies only by the dimensions its registry entry lists (`targets:`; none by default, so role lists
@@ -53,7 +53,7 @@ Config tests per tenant (forms render, flows simulate, every role can act, no de
   evaluated with `targets::resolve` (several rules for one slot) or `AppliesWhen::matches` (one rule), with the
   audience taken from the principal's roles. Until then a mode difference in a rule is written as a CEL condition
   over a record field, never as a copied rule per mode.
-- Not yet: tenant-level targeted values (`config_values` has no condition column) and so `org_unit` / `period` values
+- Not yet (tenant-level targeted values: groups, 26 Dec, below): tenant-level targeted values (`config_values` has no condition column) and so `org_unit` / `period` values
   naming tenant records; automations (flows) take `applies_when` through the same `check_slot` / `resolve` once they
   land.
 
@@ -83,3 +83,61 @@ Config tests per tenant (forms render, flows simulate, every role can act, no de
 - A reader of such a pair still copes with a value outside the list, for values stored before the check: the
   languages read falls back to the first offered.
 
+**Added 26 Dec 2026 (row k-config-groups, owner decision of 23 Dec): groups, the tenant's targeted values.**
+An agency sets a value for the whole agency and another for a group of its own. Today a tenant value replaces
+every per-target pack value of its key, and only the keys with the `org_unit` scope can differ by site.
+- **A group** is tenant config: an immutable id, a label, and conditions on the vocabulary above. It is never a
+  list of people, and nobody keeps it by hand. The conditions are on `mode`, `programme`, `audience` and
+  `org_unit`, each with one or more values. A context matches a condition when its value is one of them. `audience`
+  matches as above: every listed role held. An `org_unit` value is a unit of the tenant's own tree; it matches that
+  unit and every unit under it (the closure), never a sibling. A group holds in a context when all its conditions
+  match. A group with no condition is refused: that is the agency value.
+  Values are checked like the pack's: `config.unknown_target`, or `config.unknown_org_unit` for a unit the tenant
+  does not have. No group id spells a target value (`config.target_in_name`).
+- **Which keys take groups.** A key takes a group only if its registry entry lists every dimension the group
+  conditions on (`targets:`, the same list as for the pack's targeted values; `org_unit` listed means groups of
+  sites). Otherwise the write is refused with `config.group_not_allowed {key, group, dimension}`. A key with the
+  `org_unit` scope (the unit level of 27 Nov) does not also list `org_unit` in `targets:`; this is refused at load,
+  so no key varies by site in two ways. Those keys keep the unit level until a later branch moves them.
+- **Precedence:** group, then tenant (the agency), pack, platform, default. At the group level, the read takes the
+  value of the group that holds in its context. Two groups can both apply when every dimension they both condition
+  on lets one context match both:
+  - for `mode` and `programme`, a value is in both lists;
+  - for `org_unit`, one unit is inside the other;
+  - for `audience`, always. One principal can hold every role of both, because the kernel declares no roles that
+    exclude each other. So `audience: [coordinator]` and `audience: [tutor]` overlap: one person can be both.
+  A dimension only one of them conditions on does not separate them. Publish refuses two such groups that give one key different values
+  (`config.ambiguous_group {key, groups}`), whichever is more specific. A read that still finds two disagreeing
+  groups (a unit moved under another since the publish) fails closed with the same reason. Neither order nor
+  specificity decides: two people at one screen must not have to work out which group is the more specific one.
+  This is the rule for equally specific pack entries above. The unit level keeps its nearest-unit-wins reading;
+  groups never take it.
+  A unit moved after a publish can make two published groups overlap. The settings read then flags the pair
+  (`ambiguous: [groups]` on the key). The next publish refuses it, because it checks overlap against the tree as
+  it is at that publish. A move in the org tree is not refused for this.
+  Accepted: "a site, except one of its schools" cannot be written yet. It takes groups that do not overlap.
+- **The context of a read** is the one targeted pack values use: the principal's roles, and the targets of what
+  the read is for: the mode, programme and unit of the record the request acts on, or the principal's own unit. The
+  kernel resolves them from that record and from the principal, never from the request: a mode, programme or unit
+  sent in a body or a query is never a target. Otherwise a caller could name the target of a laxer group. A read of a key that takes groups must name its value
+  for each dimension the key lists, or say it has none (`config.target_missing`). So a caller cannot skip a stricter
+  group by leaving its target out. A group conditioned on a dimension the read has no value for does not hold.
+- **Safety keys.** A registry entry may say `safety: lower` or `safety: higher`, the direction that is stricter. It
+  is for `int` keys only; any other type is refused at load. The value read is the strictest of every value that
+  applies: each group that holds, the agency's, the pack's, the platform's, the default. It is not decided by
+  precedence, so the order of the values cannot change it, and the ambiguity refusal does not apply to these keys.
+  No pack, agency, group or unit value of a safety key may be weaker than the platform value. Writes and publish
+  refuse such a value (`config.weaker_than_platform {key, limit}`), and a read still holds a stored value to a
+  platform value the host made stricter later. `ceiling` keys are unchanged: they clamp at read.
+- **Storage and lifecycle.** The tenant tables `config_groups` (id, label, conditions) and `config_group_values`
+  (group, key, value) sit behind the tenant wall like `config_values`. A draft's `changes` holds groups and group
+  values beside values. Publish checks them all at once: bounds, `member_of`, `group_not_allowed`, ambiguity and the
+  platform limit. It writes one version, and history, restore and the audit row work as for values. Deleting a group
+  deletes its values in the same publish. A group naming a unit that is gone holds nowhere, and the settings read
+  flags it.
+- **What a read shows.** The settings read and the explain answer name the group a value came from
+  (`level: group, group: <id>`). For a safety key, they list every value that applied and mark the one taken.
+- **Limits:** `config.groups_max` (groups per tenant) and `config.group_values_max` (values per group). Each is a
+  platform limit with a declared min and max, and a tenant can only lower it.
+- Not yet: groups for screens, overlays and message variants (groups set config values only); exceptions inside a
+  group; `period` and `kind` conditions; moving the unit-level keys to groups; the user level.
