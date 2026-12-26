@@ -1,0 +1,49 @@
+# Mutation checks of a bulk action asking a reference (k-bulk-picker, G-PCW-50; rules:
+# docs/lessons.d/kgap-bulk-picker.md).
+format: mutations/1
+mutations:
+  # A reference asked without a picker is taken: the bar asks for a bare id in a text box.
+  - id: kgap-bulk-picker-needed
+    rule: kgap-bulk-picker-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (target && !x.picker) out.push({ code: 'ui.bulk.ref_needs_picker', params: p });"
+    replace: "            if (false) out.push({ code: 'ui.bulk.ref_needs_picker', params: p });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK PICKER: A REFERENCE IS ASKED AS A TEXT BOX"
+  # A picker of another entity is taken: the id of a record of the wrong kind is sent.
+  - id: kgap-bulk-picker-entity
+    rule: kgap-bulk-picker-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "(!pq || pq.entity !== target || (pq.kind ?? 'list') !== 'list')"
+    replace: "(!pq || (pq.kind ?? 'list') !== 'list')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK PICKER: A PICKER OF ANOTHER ENTITY"
+  # A denied ask leaves its action: the reader is offered an action whose reference they cannot choose.
+  - id: kgap-bulk-picker-essential
+    rule: kgap-bulk-picker-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      if (unwrap(d.element).meta.essential && value.some("
+    replace: "      if (false && value.some("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK PICKER: AN ACTION STAYS WITHOUT ITS PICKER"
+  # A command's input written to a reference field is not known as a reference: it is asked as a text box.
+  - id: kgap-bulk-picker-input-ref
+    rule: kgap-bulk-picker-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "    if (m && ref) out[m[1]] = String(ref);"
+    replace: "    if (m && ref && false) out[m[1]] = String(ref);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK PICKER: AN INPUT OF A REFERENCE IS NOT ONE"
+  # The web bar draws a picked reference as a text box.
+  - id: kgap-bulk-picker-web
+    rule: kgap-bulk-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "  if (a.picker) return <RefPicker"
+    replace: "  if (false) return <RefPicker"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-action-form -g "web: a reference is asked"'
+    fails_with: "BULK PICKER WEB: THE REFERENCE HAS NO PICKER"

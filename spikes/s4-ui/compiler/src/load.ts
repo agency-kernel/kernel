@@ -85,8 +85,9 @@ export type RecordContract = {
   update: string[] | null;
   /** `access.self_update.fields`: what the record's own person may change themself (G89); empty when none. */
   self_update: string[];
-  /** Blueprint commands: the fields each sets and its declared inputs (what a command form may lay out). */
-  commands: Record<string, { fields: string[]; inputs: string[] }>;
+  /** Blueprint commands: the fields each sets and its declared inputs (what a command form may lay out); each
+   *  input's type, and the target of the reference field its `set` writes it to (G-PCW-50: asked with a picker). */
+  commands: Record<string, { fields: string[]; inputs: string[]; types: Record<string, string>; refs: Record<string, string> }>;
   /** Fields whose visibility a form rule decides (ADR 033): a form's own `show_if` on one is refused. */
   ruled: string[];
   states: string[];
@@ -99,6 +100,17 @@ export type RecordContract = {
 
 /** The repository's packs (blueprints live in `packs/<pack>/blueprints/*.yaml`). */
 export const PACKS = new URL('../../../../packs/', import.meta.url).pathname;
+
+/** The reference target of each input a command's `set` writes as is to a reference field (`field: inputs.<name>`). */
+function inputRefs(b: any, c: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [field, src] of Object.entries<any>(c.set ?? {})) {
+    const m = /^inputs\.([a-z0-9_]+)$/.exec(String(src).trim());
+    const ref = (b.fields ?? []).find((f: any) => f.name === field)?.ref;
+    if (m && ref) out[m[1]] = String(ref);
+  }
+  return out;
+}
 
 export function loadRecordContracts(dir = PACKS): Record<string, RecordContract> {
   const out: Record<string, RecordContract> = {};
@@ -121,7 +133,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         create: b.create?.fields ?? null,
         update: b.update?.fields ?? null,
         self_update: b.access?.self_update?.fields ?? [],
-        commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name) }])),
+        commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name), types: Object.fromEntries((c.inputs ?? []).map((i: any) => [i.name, String(i.type)])), refs: inputRefs(b, c) }])),
         ruled: (b.form_rules ?? []).flatMap((r: any) => (r.visible === undefined ? [] : (r.fields ?? []))),
         states: (b.lifecycle?.states ?? []).map((st: any) => st.id),
         status_field: b.lifecycle?.field ?? null,

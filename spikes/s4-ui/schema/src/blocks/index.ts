@@ -68,7 +68,7 @@ export * from './video-call.ts';
 export * from './media.ts';
 
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
-export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
+export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef, QueryRef });
 /** Rows in from a CSV file through one bulk create job (block B5): blocks/import.ts. */
 export const ImportProps = importProps({ Label, CommandRef, Args, QueryRef, Map: map });
 /** Weekly time windows of a list as a days x times grid (block B4): blocks/weekly-grid.ts. */

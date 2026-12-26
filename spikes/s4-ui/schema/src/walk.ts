@@ -92,6 +92,8 @@ export function walkValue(schema: z.ZodTypeAny, value: unknown, hooks: WalkHooks
     }
     case 'array': {
       if (!Array.isArray(value)) return DENY; // deny by default: not a list
+      // a list of essential items (a bulk action's asks): one denied denies the list, never a shorter list
+      if (unwrap(d.element).meta.essential && value.some((x, i) => walkValue(d.element, x, hooks, `${path}[${i}]`) === DENY)) return DENY;
       return value.map((x, i) => walkValue(d.element, x, hooks, `${path}[${i}]`)).filter((x) => x !== DENY);
     }
     case 'record': {

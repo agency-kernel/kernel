@@ -1,14 +1,16 @@
 // `bulk-bar@1` state shared by both renderers: the target's entity (from its query), the selection, running an
 // action as a bulk job and its summary. After a job the selection is cleared and the page re-reads.
 import { useEffect, useRef, useState } from 'react';
-import { commandOf, interpolate, localDay, type BulkJob, type EntityMeta, type RecordsApi } from '@s4/runtime';
+import { commandOf, formFieldMeta, interpolate, localDay, type BulkJob, type EntityMeta, type FieldMeta, type RecordsApi } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { selectionKey, versionsKey } from '@s4/schema';
 import { runJob } from './client.ts';
 import { actionItems, bulkTargeted, fixedValues, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
 
 /** One value an action asks for, as its form draws it: a command's input or a field of the entity (G-PCW-40). */
-export type Asked = { field: string; label: string; type: string; required: boolean; options: { value: string; label: string }[] };
+/** G-PCW-50: `picker` chooses a reference as a form's ref-picker does (`m`, the field as the form describes it);
+ *  `multiline` writes a text over several lines. */
+export type Asked = { field: string; label: string; type: string; required: boolean; options: { value: string; label: string }[]; picker?: { query: string; placeholder?: string }; multiline?: boolean; m?: FieldMeta };
 export { selectionScope } from './logic.ts';
 
 function targetQuery(root: unknown, id: string): string | undefined {
@@ -47,7 +49,8 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
   const asks = (a: any): Asked[] =>
     (a.ask ?? []).map((x: any) => {
       const m: any = a.update ? meta?.fields.find((f) => f.name === x.field) : commandOf(meta, String(a.command))?.inputs?.find((i) => i.name === x.field);
-      return { field: x.field, label: x.label ?? m?.label ?? x.field, type: String(m?.type ?? 'text'), required: x.required ?? m?.required ?? false, options: m?.options ?? [] };
+      const fm = a.update ? (m as FieldMeta | undefined) : formFieldMeta(meta, String(a.command), x.field);
+      return { field: x.field, label: x.label ?? m?.label ?? x.field, type: String(m?.type ?? 'text'), required: x.required ?? m?.required ?? false, options: m?.options ?? [], ...(x.picker ? { picker: x.picker, m: fm } : {}), ...(x.multiline ? { multiline: true } : {}) };
     });
   const run = async (a: any, answers: Record<string, unknown> = {}) => {
     if (!entity) return;

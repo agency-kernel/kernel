@@ -23,3 +23,14 @@ cases:
         actions:
           - { command: occurrence.cancel, label: Cancel, ask: [{ field: reason, required: true }], values: { detail: Holidays } }
           - { update: true, label: Set the level, ask: [{ field: level, required: true }] }
+  - id: ask-a-reference
+    title: An update that asks a reference with the form's ref-picker, and a detail over several lines (G-PCW-50)
+    node:
+      type: block
+      id: bulk
+      block: bulk-bar@1
+      props:
+        targets: [list]
+        actions:
+          - { update: true, label: Move to a site, ask: [{ field: site_id, required: true, picker: { query: q.org_units.list } }] }
+          - { command: occurrence.cancel, label: Cancel, ask: [{ field: reason, required: true }, { field: detail, multiline: true }] }

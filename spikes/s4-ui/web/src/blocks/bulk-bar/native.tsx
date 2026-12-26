@@ -5,6 +5,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { countText, interpolate } from '@s4/runtime';
 import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
+import { RefPicker } from '../../../../native/src/blocks/records/inputs.tsx';
 import { useBulkBar } from './hooks.ts';
 
 export function NativeBulkBar({ node, ctx }: NodeProps) {
@@ -12,8 +13,9 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
   const b = useBulkBar(node, ctx);
   const [asking, setAsking] = useState<any>(null);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [picked, setPicked] = useState<Record<string, string>>({});
   useHoldPopups(Object.keys(answers).length > 0); // ADR 036
-  const close = () => (setAsking(null), setAnswers({}));
+  const close = () => (setAsking(null), setAnswers({}), setPicked({}));
   const asked = asking ? b.asks(asking) : [];
   const ready = asked.every((x) => !x.required || (answers[x.field] !== undefined && answers[x.field] !== ''));
   const put = (f: string, v: unknown) => setAnswers((cur) => ({ ...cur, [f]: v }));
@@ -35,12 +37,14 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
               ...asked.map((x) => (
                 <View key={x.field} style={{ gap: th.space(1) }}>
                   <Text style={t}>{x.label}</Text>
-                  {x.options.length ? (
+                  {x.picker ? (
+                    <RefPicker m={x.m} f={{ field: x.field, picker: x.picker }} id={`ask-${x.field}`} ctx={ctx} value={answers[x.field]} label={x.label} shown={picked[x.field]} set={(v, l) => (put(x.field, v ?? undefined), l !== undefined && setPicked((cur) => ({ ...cur, [x.field]: l })))} />
+                  ) : x.options.length ? (
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
                       {x.options.map((o) => btn(`${x.field}:${o.value}`, (answers[x.field] === o.value ? '✓ ' : '') + o.label, () => put(x.field, o.value)))}
                     </View>
                   ) : (
-                    <TextInput aria-label={x.label} value={String(answers[x.field] ?? '')} onChangeText={(v) => put(x.field, v || undefined)} style={{ ...t, minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: 8 }} />
+                    <TextInput aria-label={x.label} multiline={!!x.multiline} numberOfLines={x.multiline ? 3 : undefined} value={String(answers[x.field] ?? '')} onChangeText={(v) => put(x.field, v || undefined)} style={{ ...t, minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: 8 }} />
                   )}
                 </View>
               )),

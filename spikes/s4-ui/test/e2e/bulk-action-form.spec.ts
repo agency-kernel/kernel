@@ -21,6 +21,9 @@ const REASONS = [
 ];
 const CANCEL = { command: 'occurrence.cancel', label: 'Cancel', ask: [{ field: 'reason', required: true }], values: { detail: 'Holidays' } };
 const LEVEL = { update: true, label: 'Set the level', ask: [{ field: 'level', required: true }] };
+// G-PCW-50: a reference asked with the form's ref-picker of its target
+const SITE = { update: true, label: 'Move to a site', ask: [{ field: 'site_id', required: true, picker: { query: 'q.org_units.list' } }] };
+const SITES = [{ id: 's7', name: 'North campus', display_name: 'North campus', can: {} }];
 
 async function setUp(page: Page, route: string, action: any, role = 'manager') {
   const files: any = structuredClone(loadTenant(TENANT));
@@ -52,7 +55,7 @@ async function setUp(page: Page, route: string, action: any, role = 'manager') {
       const results = items.map((it: any, i: number) => ({ item: i, id: it.id, outcome: 'ok' }));
       return json(r, 200, { id: 'job-1', entity, command: x, state: 'done', total: items.length, processed: items.length, results });
     }
-    if (kind === 'records' && !x) return json(r, 200, { items: entity === 'occurrence' ? SESSIONS : entity === 'learner' ? LEARNERS : [], total: 3, can: {} });
+    if (kind === 'records' && !x) return json(r, 200, { items: entity === 'occurrence' ? SESSIONS : entity === 'learner' ? LEARNERS : entity === 'org_unit' ? SITES : [], total: 3, can: {} });
     return json(r, 404, { code: 'record.not_found' });
   });
   return sent;
@@ -106,3 +109,22 @@ test('web: an update sends its fields with each row as it was picked', async ({ 
     .toEqual([{ command: 'update', items: LEARNERS.map((l) => ({ id: l.id, fields: { level: 'high', version: l.version } })) }]);
   expect(errors).toEqual([]);
 });
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`${name}: a reference is asked with its picker and sent as the picked id`, async ({ page }) => {
+    const sent = await setUp(page, 'page.learners', SITE);
+    const errors = await open(page, base, 'page.learners');
+    await page.getByRole('checkbox', { name: 'Select the rows on this page' }).click();
+    const bar = page.getByRole('region', { name: 'Selected rows' });
+    await bar.getByRole('button', { name: 'Move to a site' }).click();
+    const site = bar.getByRole('combobox', { name: /Site/ });
+    await expect(site, `BULK PICKER ${name.toUpperCase()}: THE REFERENCE HAS NO PICKER`).toBeVisible();
+    await site.click();
+    await page.getByRole('option', { name: 'North campus' }).click();
+    await expect(site).toHaveValue('North campus');
+    await bar.getByRole('button', { name: 'Move to a site' }).click();
+    await expect
+      .poll(() => sent, { message: 'BULK PICKER: THE PICKED ID IS NOT SENT' })
+      .toEqual([{ command: 'update', items: LEARNERS.map((l) => ({ id: l.id, fields: { site_id: 's7', version: l.version } })) }]);
+    expect(errors).toEqual([]);
+  });

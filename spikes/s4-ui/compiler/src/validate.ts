@@ -328,6 +328,18 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           const takes: string[] = a.update ? (c.update ?? []) : (c.commands[command[1]]?.inputs ?? []);
           for (const field of [...(a.ask ?? []).map((x: any) => String(x.field)), ...Object.keys(a.values ?? {})])
             if (!takes.includes(field)) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input', params: { node: where, field, action: a.update ? 'update' : String(a.command) } });
+          // G-PCW-50: a reference is asked with a picker of its target, never as a text box; a picker asks only one
+          for (const x of a.ask ?? []) {
+            const cc = a.update ? undefined : c.commands[command[1]];
+            const target = a.update ? c.fields[x.field]?.ref : cc?.refs[x.field];
+            const type = a.update ? c.fields[x.field]?.type : cc?.types[x.field];
+            const p = { node: where, field: String(x.field) };
+            if (target && !x.picker) out.push({ code: 'ui.bulk.ref_needs_picker', params: p });
+            if (x.picker && !target && takes.includes(x.field)) out.push({ code: 'ui.bulk.picker_not_a_ref', params: p });
+            const pq = x.picker ? queries[x.picker.query] : undefined;
+            if (x.picker && target && (!pq || pq.entity !== target || (pq.kind ?? 'list') !== 'list')) out.push({ code: 'ui.bulk.picker_wrong_query', params: { ...p, query: String(x.picker.query), entity: target } });
+            if (x.multiline && type !== undefined && type !== 'text') out.push({ code: 'ui.bulk.multiline_not_text', params: p });
+          }
         }
       for (const fl of props.fields ?? []) {
         const name = fieldOf(fl);
