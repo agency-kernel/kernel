@@ -750,6 +750,48 @@
       "eq"
     ]
   },
+  "background_check": {
+    "id": [
+      "in"
+    ],
+    "person_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "document": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "issued_on": [
+      "range",
+      "relative"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "decided_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "refused_reason": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ]
+  },
   "cohort": {
     "id": [
       "in"

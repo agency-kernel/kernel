@@ -502,6 +502,12 @@ reasons:
   - { code: ref_item.link_archived, status: 422 }
   - { code: programme.dates, status: 422 }
   # Service-commitment reports (back office lane KD6, D15).
+  - { code: background_check.own_check, status: 409 }
+  - { code: background_check.person_not_eligible, status: 422 }
+  - { code: background_check.statement_needed, status: 422 }
+  - { code: background_check.document_not_accepted, status: 422 }
+  - { code: background_check.issued_in_future, status: 422 }
+  - { code: background_check.document_too_old, status: 422 }
   - { code: vsc_report.own_report, status: 409 }
   - { code: vsc_report.period, status: 422 }
   - { code: vsc_report.person_not_eligible, status: 422 }

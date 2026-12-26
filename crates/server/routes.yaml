@@ -450,6 +450,10 @@ routes:
       programme.suspend: {}
       programme.resume: {}
       programme.close: {}
+      background_check.resubmit: { inputs: { document: criminal_record, issued_on: "2026-01-05", sworn: true } }
+      background_check.approve: {}
+      background_check.turn_down: { inputs: { reason: unreadable } }
+      background_check.reopen: {}
       vsc_report.hand_in: {}
       vsc_report.approve: {}
       vsc_report.send_back: { inputs: { reason: incomplete } }

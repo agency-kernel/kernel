@@ -1,0 +1,119 @@
+# The background check of a tutor (k-background-check): one record per person, holding the result only. The tutor says
+# which document they have, its date, and that what they say is true; staff in scope who have seen it validate, refuse
+# with a reason, or take their decision back. Nobody decides on their own. No number, no copy and no free text is kept:
+# the reasons are a closed list, so none can reach the trail either.
+# The entry is the tutor's alone: there is no plain update (staff hold `edit` for their decisions), and the one command
+# that changes it is `subject_only`.
+format: blueprint/1
+entity: background_check
+table: background_checks
+label: entity.background_check
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # Whose check it is (their user). Fixed after create.
+  - { name: person_id, type: uuid, label: field.background_check.person }
+  # The site whose staff decide: one where the person tutors. They may name it without reading its record.
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit, ref_member: true }
+  - { name: document, type: text, label: field.background_check.document, rules: { options: [criminal_record, honorability] } }
+  - { name: issued_on, type: date, label: field.background_check.issued_on }
+  - { name: sworn, type: bool, label: field.background_check.sworn }
+  - { name: status, type: text, label: field.common.status }
+  - { name: decided_by, type: uuid, nullable: true, label: field.background_check.decided_by }
+  - { name: decided_at, type: timestamp, nullable: true, label: field.background_check.decided_at }
+  - { name: refused_reason, type: text, nullable: true, label: field.background_check.refused_reason, rules: { options: [wrong_document, out_of_date, not_matching, unreadable, other] } }
+indexes:
+  # One check per person.
+  - { name: background_checks_person, columns: [tenant_id, person_id], unique: true }
+  - { name: background_checks_site_status, columns: [tenant_id, site_id, status] }
+lifecycle:
+  field: status
+  initial: to_check
+  states:
+    - { id: to_check, label: state.background_check.to_check }
+    - { id: validated, label: state.background_check.validated }
+    - { id: turned_down, label: state.background_check.turned_down }
+  transitions: []
+commands:
+  # The person corrects their entry while it waits, or sends another document after a refusal.
+  resubmit:
+    label: command.background_check.resubmit
+    from: [to_check, turned_down]
+    to: to_check
+    by: [user]
+    subject_only: true
+    subject_field: person_id
+    inputs:
+      - { name: document, type: text, required: true, options: [criminal_record, honorability], label: input.background_check.resubmit.document }
+      - { name: issued_on, type: date, required: true, label: input.background_check.resubmit.issued_on }
+      - { name: sworn, type: bool, required: true, label: input.background_check.resubmit.sworn }
+    set:
+      document: inputs.document
+      issued_on: inputs.issued_on
+      sworn: inputs.sworn
+      decided_by: "null"
+      decided_at: "null"
+      refused_reason: "null"
+  approve:
+    label: command.background_check.approve
+    from: [to_check]
+    to: validated
+    by: [user]
+    guards:
+      - { require: "record.person_id != actor", refused: background_check.own_check }  # four eyes: approve
+    set:
+      decided_by: actor
+      decided_at: now
+  turn_down:
+    label: command.background_check.turn_down
+    from: [to_check]
+    to: turned_down
+    by: [user]
+    inputs:
+      - { name: reason, type: text, required: true, options: [wrong_document, out_of_date, not_matching, unreadable, other], label: input.background_check.turn_down.reason }
+    guards:
+      - { require: "record.person_id != actor", refused: background_check.own_check }  # four eyes: turn_down
+    set:
+      decided_by: actor
+      decided_at: now
+      refused_reason: inputs.reason
+  # Staff take a decision back: the check waits again.
+  reopen:
+    label: command.background_check.reopen
+    from: [validated, turned_down]
+    to: to_check
+    by: [user]
+    guards:
+      - { require: "record.person_id != actor", refused: background_check.own_check }  # four eyes: reopen
+    set:
+      decided_by: "null"
+      decided_at: "null"
+      refused_reason: "null"
+relations:
+  person_site_tutor: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: tutor }, also: { org_unit_id: site_id } }
+rules:
+  - { require: "related.person_site_tutor.size() > 0", refused: background_check.person_not_eligible, on_set: [person_id, site_id] }
+  - { require: "record.sworn == true", refused: background_check.statement_needed, on_set: [sworn] }
+  # What the agency accepts, when the entry is written: a changed setting touches no check already there.
+  - { require: "record.document in settings.accepted", refused: background_check.document_not_accepted, on_set: [document], settings: { accepted: background_check.documents } }
+  - { require: "timestamp(string(record.issued_on) + 'T00:00:00Z') <= now", refused: background_check.issued_in_future, on_set: [issued_on] }
+  - { require: "((timestamp(string(record.issued_on) + 'T00:00:00Z').getFullYear() * 12 + timestamp(string(record.issued_on) + 'T00:00:00Z').getMonth() + (record.document == 'criminal_record' ? settings.record_months : settings.certificate_months)) * 100 + timestamp(string(record.issued_on) + 'T00:00:00Z').getDate()) >= ((now.getFullYear() * 12 + now.getMonth()) * 100 + now.getDate())", refused: background_check.document_too_old, on_set: [document, issued_on], settings: { record_months: background_check.criminal_record_months, certificate_months: background_check.honorability_months } }
+create:
+  fields: [person_id, site_id, document, issued_on, sworn]
+update:
+  fields: []
+read_model:
+  lookups:
+    - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.background_check.person_label }
+    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.background_check.site_label }
+list:
+  filter: [person_id, site_id, status, document, issued_on, decided_at, refused_reason]
+  sort: [issued_on, decided_at, status, person_label, site_label]
+  default_sort: issued_on
+access:
+  entity_type: BackgroundCheck
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    person: { field: person_id, ref: User }
+    status: { field: status, kind: string }

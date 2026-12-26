@@ -1,0 +1,436 @@
+//! Background checks (`packs/tutoring/blueprints/background_check.yaml`, k-background-check) over HTTP on a real database:
+//! the tutor alone writes their entry, staff in scope decide, nobody decides on their own, and the agency's settings say
+//! which documents are accepted and how old. Every refusal follows the positive case on the same data.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Cause, Clock, ListQuery, RecordId, Records, RequestCtx, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+/// `tutor` (whose check it is), `tutor2`, `parent` and `child` are at site A; `coord_self` coordinates site A and also
+/// tutors there; `remote_a` coordinates site A remotely; `coord_b` and `remote_b` the same at
+/// site B; `two_roles` tutors at site A and coordinates site B; `admin` changes settings; `other` manages another agency.
+const PEOPLE: [&str; 13] = [
+    "admin",
+    "manager",
+    "coord_a",
+    "coord_self",
+    "coord_b",
+    "remote_b",
+    "tutor",
+    "tutor2",
+    "parent",
+    "child",
+    "remote_a",
+    "two_roles",
+    "other",
+];
+
+const PATH: &str = "/v1/records/background_check";
+
+struct W {
+    s: Shared,
+    _db: TestDb,
+    tenant: TenantId,
+    site_a: Uuid,
+    site_b: Uuid,
+    tok: BTreeMap<&'static str, String>,
+    id: BTreeMap<&'static str, Uuid>,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[
+            (net, None, "Network"),
+            (site_a, Some(net), "North site"),
+            (site_b, Some(net), "South site"),
+        ],
+    )
+    .await;
+    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 14] = [
+        ("admin", net, "coordinator", vec![net]),
+        ("manager", net, "manager", vec![]),
+        ("coord_a", site_a, "coordinator", vec![site_a]),
+        ("coord_self", site_a, "coordinator", vec![site_a]),
+        ("coord_self", site_a, "tutor", vec![]),
+        ("coord_b", site_b, "coordinator", vec![site_b]),
+        ("remote_b", site_b, "remote_coordinator", vec![site_b]),
+        ("tutor", site_a, "tutor", vec![]),
+        ("tutor2", site_a, "tutor", vec![]),
+        ("parent", site_a, "parent", vec![]),
+        ("child", site_a, "learner", vec![]),
+        ("remote_a", site_a, "remote_coordinator", vec![site_a]),
+        ("two_roles", site_a, "tutor", vec![]),
+        ("two_roles", site_b, "coordinator", vec![site_b]),
+    ];
+    for (who, unit, role, scope) in &members {
+        db.bootstrap_member(tenant, ActorId(id[who]), *unit, role, scope)
+            .await;
+    }
+    db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{}\"]' WHERE tenant_id = '{}' AND actor_id = '{}'",
+        id["tutor"], tenant.0, id["parent"]
+    ))
+    .await;
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone())),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in PEOPLE {
+        let t = if who == "other" { other_tenant } else { tenant };
+        tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
+    }
+    Some(W {
+        s,
+        _db: db,
+        tenant,
+        site_a,
+        site_b,
+        tok,
+        id,
+    })
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        self.call_for(method, path, who, None, body).await
+    }
+
+    /// A request as `who`, acting for `acting_for` when given (the `X-Acting-For` header).
+    async fn call_for(
+        &self,
+        method: &str,
+        path: &str,
+        who: &str,
+        acting_for: Option<&str>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        if let Some(s) = acting_for {
+            b = b.header("x-acting-for", self.id[s].to_string());
+        }
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// Days before today, as the entry's date.
+    fn day(ago: i64) -> String {
+        (SystemClock.now(TenantId(Uuid::nil())) - chrono::Duration::days(ago))
+            .date_naive()
+            .to_string()
+    }
+
+    fn entry(&self, person: &str) -> J {
+        json!({
+            "person_id": self.id[person],
+            "site_id": self.site_a,
+            "document": "criminal_record",
+            "issued_on": Self::day(10),
+            "sworn": true,
+        })
+    }
+
+    async fn create(&self, who: &str, body: J) -> (StatusCode, J) {
+        self.call("POST", PATH, who, Some(body)).await
+    }
+
+    /// The entry `person` writes; its id.
+    async fn entered(&self, person: &str) -> String {
+        let (st, j) = self.create(person, self.entry(person)).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        assert_eq!(j["status"], "to_check", "{j}");
+        j["id"].as_str().unwrap().to_string()
+    }
+
+    async fn get(&self, who: &str, id: &str) -> (StatusCode, J) {
+        self.call("GET", &format!("{PATH}/{id}"), who, None).await
+    }
+
+    async fn cmd(&self, who: &str, id: &str, command: &str, inputs: J) -> (StatusCode, J) {
+        let path = format!("{PATH}/{id}/{command}");
+        self.call("POST", &path, who, Some(json!({ "inputs": inputs })))
+            .await
+    }
+
+    async fn setting(&self, key: &str, v: J) {
+        let ctx = RequestCtx::user(self.tenant, ActorId(self.id["admin"]));
+        let k = &self.s.kernel;
+        k.set_tenant_setting(&ctx, key, v).await.unwrap();
+    }
+}
+
+fn again(ago: i64) -> J {
+    json!({ "document": "honorability", "issued_on": W::day(ago), "sworn": true })
+}
+
+/// Only the tutor writes the entry, once, and only they correct it; a decision's fields are nobody's to send.
+#[tokio::test]
+async fn only_the_tutor_writes_the_entry() {
+    let Some(w) = world().await else { return };
+    for who in [
+        "manager", "coord_a", "remote_a", "tutor2", "parent", "child",
+    ] {
+        let (st, j) = w.create(who, w.entry("tutor")).await;
+        // Refused by the policies: a rule of the entry would refuse with 422.
+        assert_eq!(st, StatusCode::FORBIDDEN, "{who} WROTE AN ENTRY: {j}");
+    }
+    for (field, v) in [
+        ("status", json!("validated")),
+        ("decided_by", json!(w.id["manager"])),
+    ] {
+        let mut body = w.entry("tutor");
+        body[field] = v;
+        let (st, j) = w.create("tutor", body).await;
+        assert!(st.is_client_error(), "SENT {field}: {st} {j}");
+    }
+    let mut body = w.entry("tutor");
+    body["site_id"] = json!(w.site_b);
+    let (st, j) = w.create("tutor", body).await;
+    assert!(
+        st.is_client_error(),
+        "A SITE THEY DO NOT TUTOR AT: {st} {j}"
+    );
+    let id = w.entered("tutor").await;
+    let (st, j) = w.create("tutor", w.entry("tutor")).await;
+    assert_eq!(st, StatusCode::CONFLICT, "A SECOND CHECK: {j}");
+    for who in [
+        "manager", "coord_a", "remote_a", "tutor2", "parent", "other",
+    ] {
+        let (st, j) = w.cmd(who, &id, "resubmit", again(5)).await;
+        assert!(st.is_client_error(), "{who} CHANGED THE ENTRY: {st} {j}");
+        let (_, row) = w.get("tutor", &id).await;
+        let body = json!({ "document": "honorability", "version": row["version"] });
+        let path = format!("{PATH}/{id}");
+        let (st, j) = w.call("PATCH", &path, who, Some(body)).await;
+        assert!(st.is_client_error(), "{who} EDITED THE ENTRY: {st} {j}");
+    }
+    for who in ["tutor2", "parent", "child", "other"] {
+        let (st, j) = w.get(who, &id).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} READ THE ENTRY: {j}");
+        let (st, j) = w.call("GET", &format!("{PATH}?limit=10"), who, None).await;
+        assert!(
+            st == StatusCode::FORBIDDEN || j["items"] == json!([]),
+            "{who} LISTED THE ENTRY: {st} {j}"
+        );
+    }
+    let (st, j) = w.cmd("tutor", &id, "resubmit", again(5)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = w.get("tutor", &id).await;
+    assert_eq!(
+        (&j["document"], &j["issued_on"]),
+        (&json!("honorability"), &json!(W::day(5))),
+        "{j}"
+    );
+}
+
+/// Staff in scope read and decide; everyone else finds nothing; nobody decides on their own, whatever roles they hold.
+#[tokio::test]
+async fn staff_in_scope_decide_and_nobody_their_own() {
+    let Some(w) = world().await else { return };
+    let id = w.entered("tutor").await;
+    let refuse = json!({ "reason": "unreadable" });
+    for who in ["coord_b", "remote_b", "tutor2", "parent", "child", "other"] {
+        let (st, j) = w.get(who, &id).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} READS IT: {j}");
+        for (c, inputs) in [("approve", json!({})), ("turn_down", refuse.clone())] {
+            let (st, j) = w.cmd(who, &id, c, inputs).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{who} RAN {c}: {j}");
+        }
+        let (st, j) = w.call("GET", PATH, who, None).await;
+        let none = st == StatusCode::OK && j["items"] == json!([]);
+        assert!(none || st == StatusCode::FORBIDDEN, "{who} LISTS: {j}");
+    }
+    for who in ["manager", "coord_a", "remote_a"] {
+        let (st, j) = w.cmd(who, &id, "approve", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        assert_eq!(
+            (&j["status"], &j["decided_by"]),
+            (&json!("validated"), &json!(w.id[who])),
+            "{j}"
+        );
+        assert!(!j["decided_at"].is_null(), "{j}");
+        // The tutor cannot reopen it with another document, nor take the decision back.
+        let (st, j) = w.cmd("tutor", &id, "resubmit", again(5)).await;
+        assert_eq!(st, StatusCode::CONFLICT, "A VALIDATED ENTRY CHANGED: {j}");
+        let (st, j) = w.cmd(who, &id, "reopen", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        assert_eq!(
+            (&j["status"], &j["decided_by"], &j["decided_at"]),
+            (&json!("to_check"), &J::Null, &J::Null),
+            "{j}"
+        );
+        let (st, j) = w.cmd(who, &id, "turn_down", json!({})).await;
+        assert!(st.is_client_error(), "REFUSED WITHOUT A REASON: {st} {j}");
+        let (st, j) = w.cmd(who, &id, "turn_down", refuse.clone()).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        assert_eq!(j["refused_reason"], "unreadable", "{j}");
+        let (st, j) = w.cmd("tutor", &id, "resubmit", again(5)).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            (&j["status"], &j["refused_reason"], &j["decided_by"]),
+            (&json!("to_check"), &J::Null, &J::Null),
+            "{j}"
+        );
+    }
+    let own = w.entered("coord_self").await;
+    let refused = |st, j: &J, c: &str| {
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::CONFLICT, &json!("background_check.own_check")),
+            "RAN {c} ON THEIR OWN: {j}"
+        );
+    };
+    for (c, inputs) in [("approve", json!({})), ("turn_down", refuse.clone())] {
+        let (st, j) = w.cmd("coord_self", &own, c, inputs).await;
+        refused(st, &j, c);
+    }
+    let (st, j) = w.cmd("coord_a", &own, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.cmd("coord_self", &own, "reopen", json!({})).await;
+    refused(st, &j, "reopen");
+    // The list's pending filter.
+    let path = format!("{PATH}?limit=10&f.status=to_check");
+    let (st, j) = w.call("GET", &path, "coord_a", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let ids: Vec<&J> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["id"])
+        .collect();
+    assert_eq!(ids, [&json!(id)], "{j}");
+}
+
+/// What an entry must say: a sworn statement, a document the agency accepts, a date not in the future nor too old. The
+/// settings are read when it is written.
+#[tokio::test]
+async fn the_agency_says_what_it_accepts() {
+    let Some(w) = world().await else { return };
+    let refused = |st, j: &J, code: &str| {
+        let got = (st, j["code"].as_str().unwrap_or_default());
+        let want = format!("background_check.{code}");
+        assert_eq!(
+            got,
+            (StatusCode::UNPROCESSABLE_ENTITY, want.as_str()),
+            "{j}"
+        );
+    };
+    for (field, v, code) in [
+        ("sworn", json!(false), "statement_needed"),
+        ("issued_on", json!(W::day(-2)), "issued_in_future"),
+        ("issued_on", json!(W::day(100)), "document_too_old"),
+    ] {
+        let mut body = w.entry("tutor");
+        body[field] = v;
+        let (st, j) = w.create("tutor", body).await;
+        refused(st, &j, code);
+    }
+    // An honorability certificate may be older; an extract is accepted again once the agency allows more months.
+    let id = w.entered("tutor").await;
+    let extract = json!({ "document": "criminal_record", "issued_on": W::day(100), "sworn": true });
+    for (inputs, code) in [
+        (extract.clone(), "document_too_old"),
+        (again(200), "document_too_old"),
+        (again(-2), "issued_in_future"),
+    ] {
+        let (st, j) = w.cmd("tutor", &id, "resubmit", inputs).await;
+        refused(st, &j, code);
+    }
+    let (st, j) = w.cmd("tutor", &id, "resubmit", again(100)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.setting("background_check.criminal_record_months", json!(4))
+        .await;
+    let (st, j) = w.cmd("tutor", &id, "resubmit", extract).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.setting("background_check.documents", json!(["criminal_record"]))
+        .await;
+    let (st, j) = w.cmd("tutor", &id, "resubmit", again(5)).await;
+    refused(st, &j, "document_not_accepted");
+    // The check already there is not touched by the change.
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}
+
+/// Only at a site where they tutor, whatever other role they hold elsewhere: that site's staff are not theirs to ask.
+#[tokio::test]
+async fn the_entry_goes_to_a_site_they_tutor_at() {
+    let Some(w) = world().await else { return };
+    let mut body = w.entry("two_roles");
+    body["site_id"] = json!(w.site_b);
+    let (st, j) = w.create("two_roles", body).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("background_check.person_not_eligible")
+        ),
+        "SENT TO A SITE THEY DO NOT TUTOR AT: {j}"
+    );
+    w.entered("two_roles").await;
+}
+
+/// The system timer reads no entry (the generic timer grant would).
+#[tokio::test]
+async fn the_timer_reads_no_entry() {
+    let Some(w) = world().await else { return };
+    let id = RecordId(Uuid::parse_str(&w.entered("tutor").await).unwrap());
+    let timer = RequestCtx::system(w.tenant, Cause::Timer);
+    let k = &w.s.kernel;
+    let one = k.get(&timer, "background_checks", id).await;
+    assert!(one.is_err(), "THE TIMER READ A CHECK");
+    let all = k.list(&timer, "background_checks", ListQuery::default());
+    assert!(
+        all.await.unwrap_or_default().is_empty(),
+        "THE TIMER LISTED A CHECK"
+    );
+}

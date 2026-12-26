@@ -56,6 +56,9 @@ keys:
   person.import_duplicates: { group: organisation, order: 137, risk: medium, help: registry.help.person.import_duplicates, level: advanced }
   health.readers: { group: organisation, order: 250, risk: high, help: registry.help.health.readers, level: advanced }
   health.list_badge: { group: organisation, order: 260, risk: high, help: registry.help.health.list_badge, level: advanced }
+  background_check.documents: { group: organisation, order: 262, risk: high, level: advanced, help: registry.help.background_check.documents }
+  background_check.criminal_record_months: { group: organisation, order: 264, risk: medium, level: advanced, help: registry.help.background_check.criminal_record_months }
+  background_check.honorability_months: { group: organisation, order: 266, risk: medium, level: advanced, help: registry.help.background_check.honorability_months }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes, level: simple, sentence: registry.sentence.occurrence.late_alert_minutes, effect: registry.effect.occurrence.late_alert_minutes, words: registry.words.occurrence.late_alert_minutes }
   occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes, level: simple, sentence: registry.sentence.occurrence.join_window_minutes, effect: registry.effect.occurrence.join_window_minutes, words: registry.words.occurrence.join_window_minutes }
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes, level: simple, sentence: registry.sentence.occurrence.overrun_grace_minutes, effect: registry.effect.occurrence.overrun_grace_minutes, words: registry.words.occurrence.overrun_grace_minutes }

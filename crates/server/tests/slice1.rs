@@ -782,6 +782,22 @@ async fn same_tenant_scope_probes() {
             "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
         ),
         (
+            "/v1/commands/background_checks/{id}/resubmit",
+            "background checks are not in this world: covered by background_check.rs only_the_tutor_writes_the_entry (staff, another tutor, a guardian and another agency cannot)",
+        ),
+        (
+            "/v1/commands/background_checks/{id}/approve",
+            "background checks are not in this world: covered by background_check.rs staff_in_scope_decide_and_nobody_their_own (404 outside scope, 409 own_check)",
+        ),
+        (
+            "/v1/commands/background_checks/{id}/turn_down",
+            "background checks are not in this world: covered by background_check.rs staff_in_scope_decide_and_nobody_their_own (404 outside scope, 409 own_check)",
+        ),
+        (
+            "/v1/commands/background_checks/{id}/reopen",
+            "background checks are not in this world: covered by background_check.rs staff_in_scope_decide_and_nobody_their_own (404 outside scope, 409 own_check)",
+        ),
+        (
             "/v1/commands/vsc_reports/{id}/hand_in",
             "service-commitment reports are not in this world: covered by vsc_reports.rs only_the_person_submits_their_own (another tutor, a guardian, a coordinator and the manager cannot)",
         ),

@@ -1,0 +1,137 @@
+# Background checks (k-background-check): the tutor alone writes, staff in scope decide, nobody on their own.
+format: mutations/1
+mutations:
+  - id: kppl-check-own-entry
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/background_check.cedar
+    search: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is BackgroundCheck)\nwhen { resource.tenant == principal.tenant && resource.person == principal }"
+    replace: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is BackgroundCheck)\nwhen { resource.tenant == principal.tenant }"
+    run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
+    fails_with: "tutor2 READ THE ENTRY"
+    needs: [db]
+
+  - id: kppl-check-staff-write-none
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/background_check.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"]"
+    replace: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"]"
+    run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
+    fails_with: "manager WROTE AN ENTRY"
+    needs: [db]
+
+  - id: kppl-check-subject-only
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    subject_only: true\n    subject_field: person_id\n"
+    replace: "    subject_only: false\n    subject_field: person_id\n"
+    run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
+    fails_with: "CHANGED THE ENTRY"
+    needs: [db]
+
+  - id: kppl-check-no-plain-update
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "update:\n  fields: []"
+    replace: "update:\n  fields: [document]"
+    run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
+    fails_with: "EDITED THE ENTRY"
+    needs: [db]
+
+  - id: kppl-check-coordinator-scope
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/background_check.cedar
+    search: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is BackgroundCheck)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope }"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is BackgroundCheck)\nwhen { resource.tenant == principal.tenant }"
+    run: cargo test -p server --all-features --test background_check staff_in_scope_decide_and_nobody_their_own
+    fails_with: "coord_b READS IT"
+    needs: [db]
+
+  - id: kppl-check-own-approve
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "\"record.person_id != actor\", refused: background_check.own_check }  # four eyes: approve"
+    replace: "\"true\", refused: background_check.own_check }  # four eyes: approve"
+    run: cargo test -p server --all-features --test background_check staff_in_scope_decide_and_nobody_their_own
+    fails_with: "RAN approve ON THEIR OWN"
+    needs: [db]
+
+  - id: kppl-check-own-turn-down
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "\"record.person_id != actor\", refused: background_check.own_check }  # four eyes: turn_down"
+    replace: "\"true\", refused: background_check.own_check }  # four eyes: turn_down"
+    run: cargo test -p server --all-features --test background_check staff_in_scope_decide_and_nobody_their_own
+    fails_with: "RAN turn_down ON THEIR OWN"
+    needs: [db]
+
+  - id: kppl-check-own-reopen
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "\"record.person_id != actor\", refused: background_check.own_check }  # four eyes: reopen"
+    replace: "\"true\", refused: background_check.own_check }  # four eyes: reopen"
+    run: cargo test -p server --all-features --test background_check staff_in_scope_decide_and_nobody_their_own
+    fails_with: "RAN reopen ON THEIR OWN"
+    needs: [db]
+
+  - id: kppl-check-sworn
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "\"record.sworn == true\""
+    replace: "\"true\""
+    run: cargo test -p server --all-features --test background_check the_agency_says_what_it_accepts
+    fails_with: "statement_needed"
+    needs: [db]
+
+  - id: kppl-check-future
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "\"timestamp(string(record.issued_on) + 'T00:00:00Z') <= now\""
+    replace: "\"true\""
+    run: cargo test -p server --all-features --test background_check the_agency_says_what_it_accepts
+    fails_with: "issued_in_future"
+    needs: [db]
+
+  - id: kppl-check-too-old
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: ">= ((now.getFullYear() * 12 + now.getMonth()) * 100 + now.getDate())\""
+    replace: ">= 0\""
+    run: cargo test -p server --all-features --test background_check the_agency_says_what_it_accepts
+    fails_with: "document_too_old"
+    needs: [db]
+
+  - id: kppl-check-accepted
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "\"record.document in settings.accepted\""
+    replace: "\"size(settings.accepted) >= 0\""
+    run: cargo test -p server --all-features --test background_check the_agency_says_what_it_accepts
+    fails_with: "document_not_accepted"
+    needs: [db]
+
+  - id: kppl-check-remote-coordinator-scope
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/background_check.cedar
+    search: "permit (principal in Role::\"remote_coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is BackgroundCheck)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"remote_coordinator\".scope"
+    replace: "permit (principal in Role::\"remote_coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is BackgroundCheck)\nwhen { resource.tenant == principal.tenant"
+    run: cargo test -p server --all-features --test background_check staff_in_scope_decide_and_nobody_their_own
+    fails_with: "remote_b READS IT"
+    needs: [db]
+
+  - id: kppl-check-timer
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/background_check.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is BackgroundCheck);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is BackgroundCheck) when { false };"
+    run: cargo test -p server --all-features --test background_check the_timer_reads_no_entry
+    fails_with: "THE TIMER READ A CHECK"
+    needs: [db]
+
+  - id: kppl-check-tutor-at-site
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "related.person_site_tutor.size() > 0\", refused: background_check.person_not_eligible"
+    replace: "related.person_site_tutor.size() >= 0\", refused: background_check.person_not_eligible"
+    run: cargo test -p server --all-features --test background_check the_entry_goes_to_a_site_they_tutor_at
+    fails_with: "SENT TO A SITE THEY DO NOT TUTOR AT"
+    needs: [db]
