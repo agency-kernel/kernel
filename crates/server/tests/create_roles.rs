@@ -34,6 +34,10 @@ struct W {
     manager: String,
     coordinator: String,
     tutor: String,
+    referent: String,
+    /// Tutor at `site`, coordinator of `site_b`.
+    mixed: String,
+    mixed_id: Uuid,
     /// Coordinator of `site` and manager of the agency.
     both: String,
     admin: RequestCtx,
@@ -51,11 +55,14 @@ async fn world() -> Option<W> {
         &[(net, None), (site, Some(net)), (site_b, Some(net))],
     )
     .await;
-    let [m, c, t, both, admin, runner] = [(); 6].map(|()| Uuid::new_v4());
+    let [m, c, t, r, x, both, admin, runner] = [(); 8].map(|()| Uuid::new_v4());
     for (id, unit, role, scope) in [
         (m, net, "manager", vec![net]),
         (c, site, "coordinator", vec![site]),
         (t, site, "tutor", vec![]),
+        (r, site, "referent", vec![]),
+        (x, site, "tutor", vec![]),
+        (x, site_b, "coordinator", vec![site_b]),
         (both, site, "coordinator", vec![site]),
         (both, net, "manager", vec![net]),
         (admin, net, "coordinator", vec![net]),
@@ -77,8 +84,8 @@ async fn world() -> Option<W> {
         test_clock,
     });
     let token = |a| s.auth.issue(tenant, ActorId(a), 3600).unwrap();
-    let (manager, coordinator, tutor) = (token(m), token(c), token(t));
-    let (both, runner) = (token(both), token(runner));
+    let (manager, coordinator, tutor, referent) = (token(m), token(c), token(t), token(r));
+    let (both, runner, mixed) = (token(both), token(runner), token(x));
     Some(W {
         _db: db,
         s,
@@ -87,6 +94,9 @@ async fn world() -> Option<W> {
         manager,
         coordinator,
         tutor,
+        referent,
+        mixed,
+        mixed_id: x,
         both,
         admin: RequestCtx::user(tenant, ActorId(admin)),
         runner,
@@ -172,7 +182,7 @@ async fn each_kind_has_its_own_roles() {
 async fn a_list_never_goes_past_the_policies() {
     let Some(w) = world().await else { return };
     let key = "people.create_pupil_roles";
-    w.list(key, json!(["coordinator", "tutor"])).await;
+    w.list(key, json!(["coordinator", "referent"])).await;
     for tok in [&w.coordinator, &w.both] {
         let (st, j) = w.create(tok, "learner", w.site).await;
         assert_eq!(st, StatusCode::CREATED, "{j}");
@@ -180,8 +190,108 @@ async fn a_list_never_goes_past_the_policies() {
     // They see the other site as a manager, but managers are not listed.
     let (st, j) = w.create(&w.both, "learner", w.site_b).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "ITS OWN REACH: {j}");
-    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    let (st, j) = w.create(&w.referent, "learner", w.site).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "THE CEILING: {j}");
+}
+
+/// A tutor adds a pupil only once the agency lists tutors, only at a site where they tutor, and only a pupil: no other
+/// kind, no account of someone's, no closed record. They do not read who they added; the site's staff do.
+#[tokio::test]
+async fn a_tutor_adds_a_pupil_at_their_own_sites_once_listed() {
+    let Some(w) = world().await else { return };
+    let key = "people.create_pupil_roles";
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "A TUTOR ADDS A PUPIL, OFF: {j}");
+    assert_eq!(w.offered(&w.tutor).await, (false, json!([])));
+    // Every list names tutors, so that only the policy says which kind.
+    for (_, key) in KINDS {
+        w.list(key, json!(["manager", "tutor"])).await;
+    }
+    let (st, made) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(st, StatusCode::CREATED, "{made}");
+    // A site they are no part of is not theirs to see; one they staff in another role is not one where they tutor.
+    let (st, j) = w.create(&w.tutor, "learner", w.site_b).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "UNSEEN SITE: {j}");
+    let (st, j) = w.create(&w.mixed, "learner", w.site).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.create(&w.mixed, "learner", w.site_b).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "ANOTHER SITE: {j}");
+    for kind in ["tutor", "guardian", "staff"] {
+        let (st, j) = w.create(&w.tutor, kind, w.site).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "ANOTHER KIND, {kind}: {j}");
+    }
+    // Naming one's own site is for the create: someone at the site they staff is not moved to the one where they tutor.
+    let (_, there) = w.create(&w.manager, "learner", w.site_b).await;
+    let there_path = format!("{PEOPLE}/{}", there["id"].as_str().unwrap());
+    let body = json!({ "site_id": w.site, "version": there["version"] });
+    let (st, j) = w.call("PATCH", &there_path, &w.mixed, Some(body)).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "MOVED TO THEIR SITE: {j}");
+    // The site is named, never opened.
+    let unit = format!("/v1/records/org_unit/{}", w.site);
+    let (st, j) = w.call("GET", &unit, &w.tutor, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "the site's own record: {j}");
+    // What they may not read they do not set either.
+    let mut body = w.person("learner", w.site);
+    body["phone"] = json!("+442079460000");
+    let (st, j) = w.call("POST", PEOPLE, &w.tutor, Some(body)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("field.hidden")),
+        "A HIDDEN FIELD, SET: {j}"
+    );
+    for (field, value, wall) in [
+        ("actor_id", json!(Uuid::new_v4()), "SOMEONE'S ACCOUNT"),
+        ("status", json!("suspended"), "A CLOSED RECORD"),
+        ("status", json!("archived"), "A CLOSED RECORD"),
+    ] {
+        let mut body = w.person("learner", w.site);
+        body[field] = value;
+        let (st, j) = w.call("POST", PEOPLE, &w.tutor, Some(body)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{wall}: {j}");
+    }
+    // Nor what opens the pupil to readers beyond the site, by someone who sees the programme and the staff elsewhere.
+    let programme = Uuid::now_v7();
+    let t = w.admin.tenant.0;
+    w._db
+        .exec(&format!(
+            "INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{t}', '{programme}', 'Reading', 'active')"
+        ))
+        .await;
+    let mut staff = w.person("staff", w.site_b);
+    staff["actor_id"] = json!(w.mixed_id);
+    let (st, staff) = w.call("POST", PEOPLE, &w.manager, Some(staff)).await;
+    assert_eq!(st, StatusCode::CREATED, "{staff}");
+    for (field, value) in [
+        ("department", json!("North")),
+        ("programme_id", json!(programme)),
+        ("managed_by", staff["id"].clone()),
+    ] {
+        let mut body = w.person("learner", w.site);
+        body[field] = value;
+        let (st, j) = w.call("POST", PEOPLE, &w.mixed, Some(body.clone())).await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "READ BEYOND THE SITE BY {field}: {j}"
+        );
+        let (st, j) = w.call("POST", PEOPLE, &w.manager, Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED, "the staff set {field}: {j}");
+    }
+    let path = format!("{PEOPLE}/{}", made["id"].as_str().unwrap());
+    let (st, j) = w.call("GET", &path, &w.tutor, None).await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "A TUTOR READS WHO THEY ADDED: {j}"
+    );
+    let body = json!({ "first_name": "Mine", "version": made["version"] });
+    let (st, j) = w.call("PATCH", &path, &w.tutor, Some(body)).await;
+    assert!(st.is_client_error(), "{st} {j}");
+    let (st, _) = w.call("GET", &path, &w.coordinator, None).await;
+    assert_eq!(st, StatusCode::OK, "the site's staff read them");
+    w.list(key, json!(["manager"])).await;
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "TAKEN OFF THE LIST: {j}");
 }
 
 /// A person changes kind only by someone who could create the new one.

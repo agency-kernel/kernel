@@ -20,7 +20,8 @@ display: "{first_name} {last_name}"
 fields:
   - { name: id, type: uuid, label: field.common.id }
   # The person's home site: the org unit whose staff see and look after them.
-  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  # A tutor adds a pupil at a site where they tutor without opening the site's record (`ref_member`).
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit, ref_member: true }
   - { name: first_name, type: text, label: field.individual.first_name, rules: { min_len: 1, max_len: 100 } }
   - { name: last_name, type: text, label: field.individual.last_name, rules: { min_len: 1, max_len: 100 } }
   # Display tag (who this is to the agency), never access or a role.

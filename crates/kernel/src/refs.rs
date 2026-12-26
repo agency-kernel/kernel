@@ -217,6 +217,11 @@ impl Kernel {
             let Some(Value::Uuid(id)) = fields.get(*f) else {
                 continue;
             };
+            // A unit of the writer's own memberships, on a create (`ref_member`): known to them, seen or not.
+            let member = |id: &Uuid| s.principal.units.values().any(|u| u.contains(id));
+            if held.is_none() && t.ref_member.contains(f) && member(id) {
+                continue;
+            }
             // Every target is an exposed table with an access map (manifest validation); fail closed otherwise.
             let tt = self.exposed(target).map_err(|_| {
                 KernelError::Config(format!("ref {f}: {target} is not an exposed table"))

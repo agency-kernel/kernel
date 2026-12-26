@@ -212,6 +212,20 @@ async fn a_tutor_shares_through_their_record_as_a_tutor() {
             "their own as a tutor"
         );
     }
+    // Staff who tutor have a staff record only: what they share there reaches the family too.
+    w.db.exec(&format!(
+        "UPDATE individuals SET kind = 'staff' WHERE actor_id = '{}' AND kind = 'tutor'",
+        c.tutor
+    ))
+    .await;
+    for who in [c.pupil, c.guardian] {
+        let got = contacts(&w, &c, who).await;
+        assert_eq!(
+            got,
+            Some([None, Some(EMAIL.into())]),
+            "A STAFF RECORD SHARES"
+        );
+    }
     w.db.drop_db().await;
 }
 

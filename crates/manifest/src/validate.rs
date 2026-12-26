@@ -1079,6 +1079,19 @@ fn blueprint(
         if fd.ref_edit && fd.single_ref().is_none() {
             return Err(err(f, format!("{}: ref_edit needs a ref", fd.name)));
         }
+        if fd.ref_member
+            && (fd.ref_edit
+                || !fd.ref_where.is_empty()
+                || !fd.single_ref().is_some_and(|t| is_unit(m, t)))
+        {
+            return Err(err(
+                f,
+                format!(
+                    "{}: ref_member needs a ref to a unit of the org tree, without ref_edit or ref_where",
+                    fd.name
+                ),
+            ));
+        }
         if let Some(c) = &fd.ref_covers {
             ref_covers(m, b, fd, c).map_err(|e| err(f, format!("{}: ref_covers {e}", fd.name)))?;
         }
@@ -3430,6 +3443,16 @@ fn command_writes<'a>(b: &'a Blueprint, c: &'a CommandDecl) -> BTreeSet<&'a str>
     let state = b.lifecycle.iter().map(|l| l.field.as_str());
     let given = c.set.keys().chain(c.fields.iter()).map(String::as_str);
     given.chain(state).collect()
+}
+
+/// Is `entity` the org tree's own: its record is a unit (an access attribute on its `id` with a closure)?
+fn is_unit(m: &Manifest, entity: &str) -> bool {
+    let b = m.blueprints.iter().find(|b| b.entity == entity);
+    b.and_then(|b| b.access.as_ref()).is_some_and(|a| {
+        a.attrs
+            .values()
+            .any(|x| x.field == "id" && x.closure.is_some())
+    })
 }
 
 /// ... and the fields a form rule may clear with them.

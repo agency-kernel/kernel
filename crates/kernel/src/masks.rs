@@ -103,37 +103,24 @@ fn row_checks(t: &Table, written: Option<&BTreeSet<&str>>) -> BTreeSet<&'static 
     out
 }
 
-/// The fields a create of `fields` gives a value: those it names (the caller's, and those stamped from settings or
-/// copied from a parent before the insert), the lifecycle field (its initial state), every column with a default or
-/// that the kernel sets (a stamp, a label), and, through `row_checks`, what the write may change with them. Any other
-/// field is empty on the new row, as the caller knows.
-fn create_given<'a>(t: &'a Table, fields: &'a Record) -> BTreeSet<&'a str> {
-    let mut given: BTreeSet<&str> = fields.keys().map(String::as_str).collect();
-    let set = t
-        .columns
-        .iter()
-        .filter(|c| c.default.is_some() || c.kernel_owned);
-    given.extend(set.map(|c| c.name));
-    given.extend(t.lifecycle.as_ref().map(|l| l.field.as_str()));
-    given
-}
-
-/// The internal fields a create of `fields` sets or checks. A record rule with `on_set` that reads no field the create
-/// gives a value (`create_given`, through `may_change`), on the row or as a relation's key, reads only empty fields of
-/// the new row: it still runs, but tells nothing, so it adds nothing to the fields a caller must see (k-person-rules,
-/// f-guardian-child). Decided on what the rule reads, not on its `on_set`. Every other rule counts, and the related
-/// reads after the insert are checked for every rule (`create_srcs`).
+/// The internal fields a create of `fields` sets or checks: those it names (the caller's, and those stamped from
+/// settings or copied from a parent before the insert) and, of what its record rules read, on the row or as a
+/// relation's key, those the row may get unasked: every column with a default, and every one the kernel alone
+/// writes. Any other is empty on the new row, as the caller knows, so a rule that reads it tells nothing
+/// (k-person-rules, f-guardian-child, k-tutor-adds-pupil); a choice never copies onto an internal field (checked at
+/// load). Every rule still runs, and the related reads after the insert are checked for every rule (`create_srcs`).
 pub(crate) fn create_touches(t: &Table, fields: &Record) -> BTreeSet<&'static str> {
     if t.internal.is_empty() {
         return BTreeSet::new();
     }
     let mut out = among(t, fields.keys().map(String::as_str));
-    let given = may_change(t, &create_given(t, fields));
-    let counts = |r: &&crate::catalog::RecordRule| {
-        r.on_set.is_empty() || fields_read(t, &r.require).iter().any(|f| given.contains(f))
-    };
-    let rules = t.record_rules.iter().filter(counts);
-    out.extend(record_reads(t, rules.map(|r| r.require.as_str())));
+    let mut read = record_reads(t, t.record_rules.iter().map(|r| r.require.as_str()));
+    read.retain(|f| {
+        t.columns
+            .iter()
+            .any(|c| c.name == *f && (c.default.is_some() || c.kernel_owned))
+    });
+    out.extend(read);
     if let Some(c) = &t.conflicts {
         out.extend(among(
             t,
@@ -798,8 +785,7 @@ mod tests {
 
     /// An `on_set` rule runs only on a write that changes one of its fields (`RecordRule::applies`), so it reads its
     /// internal fields only then: a write naming none of them is not refused for what the rule would read, one naming
-    /// one is (a patched pack: a rule set off by `advice_to_pupil` reads it and the internal `summary`). A create counts the
-    /// rules of the fields it gives a value, asked or not (`create_given`): an empty field tells nothing.
+    /// one is (a patched pack: a rule set off by `advice_to_pupil` reads it and the internal `summary`).
     #[test]
     fn an_on_set_rule_reads_only_on_the_writes_that_set_its_fields() {
         let src = manifest::tutoring_sources();
@@ -812,7 +798,7 @@ mod tests {
                 if *p == SECTION {
                     text = text.replacen(
                         "# Handed in or validated:",
-                        "  - { require: \"record.advice_to_pupil == 'y' || record.summary != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n  - { require: \"record.status == 'y' || record.homework != 'x'\", refused: report_section.subject_invalid, on_set: [status] }\n  - { require: \"record.status == 'x' || record.next_steps != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n# Handed in or validated:",
+                        "  - { require: \"record.advice_to_pupil == 'y' || record.summary != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n  - { require: \"record.status == 'y' || record.homework != 'x'\", refused: report_section.subject_invalid, on_set: [status] }\n# Handed in or validated:",
                         1,
                     );
                 }
@@ -838,25 +824,10 @@ mod tests {
             !update_touches(t, &write("message_to_pupil")).contains("summary"),
             "an on_set rule reads nothing on a write that names none of its fields"
         );
-        // A create counts a rule whose fields it gives a value: one it names, or a field the caller did not send
-        // that the row gets anyway (the initial state here; a default, a stamp, a copy).
+        // A create leaves the field empty unless it gives it a value: then the rule tells nothing.
         assert!(
-            create_touches(t, &write("advice_to_pupil")).contains("summary"),
-            "a create that names an on_set field reads its rule"
-        );
-        assert!(
-            create_touches(t, &Record::new()).contains("homework"),
-            "a create reads the rule of a field it gives a value unasked"
-        );
-        assert!(
-            !create_touches(t, &Record::new()).contains("summary"),
-            "a create reads nothing for an on_set rule whose fields it leaves empty"
-        );
-        // Decided on what the rule reads, not on its on_set: one that reads a field the create gives (the state)
-        // still counts, though the create leaves its on_set empty.
-        assert!(
-            create_touches(t, &Record::new()).contains("next_steps"),
-            "a create reads a rule that reads a field it gives a value, whatever its on_set"
+            !create_touches(t, &write("advice_to_pupil")).contains("summary"),
+            "a create reads nothing of a field it leaves empty"
         );
         // A command's own writes (its lifecycle field) bring in the rules set off by them.
         let hand_in = &t.commands["hand_in"];
@@ -867,6 +838,67 @@ mod tests {
         assert!(
             command_touches(t, hand_in, &Record::new()).contains("homework"),
             "a command's lifecycle write brings in its on_set rules"
+        );
+    }
+
+    /// What a create's rules read of the internal fields counts where the new row holds a value the caller may not know:
+    /// a default (`gender`; `homework`, read by a rule with `on_set`), or that only the kernel writes (`phone_proven_at`). A
+    /// field it leaves empty (`city`) tells nothing, whatever rule reads it (a patched pack).
+    #[test]
+    fn a_create_reads_only_the_fields_it_gives_a_value() {
+        const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+        const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+        let src = manifest::tutoring_sources();
+        let files: Vec<(&str, String)> = src
+            .files
+            .iter()
+            .map(|(p, text)| {
+                let mut text = without_roster(p, text);
+                if *p == PERSON {
+                    for (from, to) in [
+                        ("{ name: gender, type: text, nullable: true,", "{ name: gender, type: text, default: female,"),
+                        ("\nrules:\n", "\nrules:\n  - { require: \"record.gender != 'x' || record.city != 'x' || record.phone_proven_at == null\", refused: individual.birth_date_out_of_range }\n"),
+                    ] {
+                        assert_eq!(text.matches(from).count(), 1, "{from}");
+                        text = text.replacen(from, to, 1);
+                    }
+                }
+                if *p == SECTION {
+                    for (from, to) in [
+                        ("{ name: homework, type: text, nullable: true,", "{ name: homework, type: text, default: none,"),
+                        ("\nrules:\n", "\nrules:\n  - { require: \"record.homework != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n"),
+                    ] {
+                        assert_eq!(text.matches(from).count(), 1, "{from}");
+                        text = text.replacen(from, to, 1);
+                    }
+                }
+                (*p, text)
+            })
+            .collect();
+        let m = manifest::Manifest::from_sources(&manifest::Sources {
+            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+        })
+        .expect("patched pack");
+        let cat = Catalog::from_manifest(&m);
+        let t = cat.table("individuals").unwrap();
+        let bare = create_touches(t, &Record::from([("first_name".into(), Value::Null)]));
+        assert!(
+            bare.contains("gender"),
+            "a create reads a default it did not send"
+        );
+        assert!(
+            !bare.contains("city"),
+            "a create reads a field it leaves empty"
+        );
+        assert!(
+            bare.contains("phone_proven_at"),
+            "a create reads what only the kernel writes"
+        );
+        let t = cat.table("report_sections").unwrap();
+        let bare = create_touches(t, &Record::new());
+        assert!(
+            bare.contains("homework"),
+            "a create reads a default through a rule with on_set"
         );
     }
 

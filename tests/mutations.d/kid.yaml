@@ -567,8 +567,8 @@ mutations:
   - id: kid-parent-creates-no-closed-record
     rule: kid-1
     file: packs/tutoring/access/policies.d/individual.cedar
-    search: " && resource.status != \"suspended\" && resource.status != \"archived\" &&\n  !(resource has department) && !(resource has programme) && !(resource has manager) };"
-    replace: " &&\n  !(resource has department) && !(resource has programme) && !(resource has manager) };"
+    search: "Role::\"parent\".units.contains(resource.site) && resource.status != \"suspended\" && resource.status != \"archived\" &&\n  !(resource has department) && !(resource has programme) && !(resource has manager) };"
+    replace: "Role::\"parent\".units.contains(resource.site) &&\n  !(resource has department) && !(resource has programme) && !(resource has manager) };"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_no_second_record_of_a_kind_and_none_closed
     fails_with: "a parent creates a suspended record"
     needs: [db]
@@ -699,36 +699,46 @@ mutations:
     fails_with: "the pack lists parents for the route"
     needs: [db]
 
-  - id: kid-create-names-count
-    rule: kid-1
-    file: crates/kernel/src/masks.rs
-    search: "    let mut given: BTreeSet<&str> = fields.keys().map(String::as_str).collect();\n"
-    replace: "    let mut given: BTreeSet<&str> = BTreeSet::new();\n"
-    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
-    fails_with: "a create that names an on_set field reads its rule"
-
   - id: kid-create-unasked-counts
     rule: kid-1
     file: crates/kernel/src/masks.rs
-    search: "    given.extend(t.lifecycle.as_ref().map(|l| l.field.as_str()));\n"
-    replace: "\n"
-    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
-    fails_with: "a create reads the rule of a field it gives a value unasked"
+    search: "c.name == *f && (c.default.is_some() || c.kernel_owned)"
+    replace: "c.name == *f && c.kernel_owned"
+    run: cargo test -p kernel --all-features --lib a_create_reads_only_the_fields_it_gives_a_value
+    fails_with: "a create reads a default it did not send"
+
+  - id: kid-create-kernel-writes-count
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "c.name == *f && (c.default.is_some() || c.kernel_owned)"
+    replace: "c.name == *f && c.default.is_some()"
+    run: cargo test -p kernel --all-features --lib a_create_reads_only_the_fields_it_gives_a_value
+    fails_with: "a create reads what only the kernel writes"
+
+  - id: kid-create-on-set-counts
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "    let mut read = record_reads(t, t.record_rules.iter().map(|r| r.require.as_str()));\n"
+    replace: "    let mut read = record_reads(t, t.record_rules.iter().filter(|r| r.on_set.is_empty()).map(|r| r.require.as_str()));\n"
+    run: cargo test -p kernel --all-features --lib a_create_reads_only_the_fields_it_gives_a_value
+    fails_with: "a create reads a default through a rule with on_set"
+
+  - id: kid-create-names-count
+    rule: kid-1
+    file: crates/kernel/src/masks.rs
+    search: "    let mut out = among(t, fields.keys().map(String::as_str));\n    let mut read"
+    replace: "    let mut out = among(t, std::iter::empty());\n    let mut read"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "A HIDDEN FIELD, SET"
+    needs: [db]
 
   - id: kid-create-empty-rule-tells-nothing
     rule: kid-1
     file: crates/kernel/src/masks.rs
-    search: "        r.on_set.is_empty() || fields_read(t, &r.require).iter().any(|f| given.contains(f))\n"
-    replace: "        r.on_set.is_empty() || !given.is_empty()\n"
-    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
-    fails_with: "a create reads nothing for an on_set rule whose fields it leaves empty"
-  - id: kid-create-rule-reads-decide
-    rule: kid-1
-    file: crates/kernel/src/masks.rs
-    search: "        r.on_set.is_empty() || fields_read(t, &r.require).iter().any(|f| given.contains(f))\n"
-    replace: "        r.on_set.is_empty() || r.on_set.iter().any(|f| given.contains(f.as_str()))\n"
-    run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
-    fails_with: "a create reads a rule that reads a field it gives a value, whatever its on_set"
+    search: "c.name == *f && (c.default.is_some() || c.kernel_owned)"
+    replace: "c.name == *f"
+    run: cargo test -p kernel --all-features --lib a_create_reads_only_the_fields_it_gives_a_value
+    fails_with: "a create reads a field it leaves empty"
 
   - id: kid-create-related-every-rule
     rule: kid-1
@@ -751,8 +761,8 @@ mutations:
   - id: kid-parent-adds-no-department
     rule: ADR-004
     file: packs/tutoring/access/policies.d/individual.cedar
-    search: "!(resource has department) && !(resource has programme) && !(resource has manager) };"
-    replace: "!(resource has programme) && !(resource has manager) };"
+    search: "!(resource has department) && !(resource has programme) && !(resource has manager) };\n// A parent sees"
+    replace: "!(resource has programme) && !(resource has manager) };\n// A parent sees"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_the_site_alone_reads
     fails_with: "a parent opens their child beyond the site by a department"
     needs: [db]
@@ -760,8 +770,8 @@ mutations:
   - id: kid-parent-adds-no-programme
     rule: ADR-004
     file: packs/tutoring/access/policies.d/individual.cedar
-    search: " && !(resource has programme) && !(resource has manager) };"
-    replace: " && !(resource has manager) };"
+    search: " && !(resource has programme) && !(resource has manager) };\n// A parent sees"
+    replace: " && !(resource has manager) };\n// A parent sees"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_the_site_alone_reads
     fails_with: "a parent opens their child beyond the site by a programme"
     needs: [db]
@@ -769,8 +779,8 @@ mutations:
   - id: kid-parent-adds-no-manager
     rule: ADR-004
     file: packs/tutoring/access/policies.d/individual.cedar
-    search: " && !(resource has programme) && !(resource has manager) };"
-    replace: " && !(resource has programme) };"
+    search: " && !(resource has programme) && !(resource has manager) };\n// A parent sees"
+    replace: " && !(resource has programme) };\n// A parent sees"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_the_site_alone_reads
     fails_with: "a parent opens their child beyond the site by a follower with an account"
     needs: [db]

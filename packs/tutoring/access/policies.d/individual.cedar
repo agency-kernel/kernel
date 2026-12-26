@@ -30,3 +30,14 @@ when { resource.tenant == principal.tenant && resource has actor && Role::"paren
 permit (principal in Role::"parent", action == Action::"view", resource is Membership)
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.actor) };
 // ---- end: a parent adds their child ----
+// ---- begin: a tutor adds a pupil (k-tutor-adds-pupil) ----
+// Someone a tutor meets at a session who is not on the books yet: a learner without an account, at a site where they
+// tutor, never suspended or archived. No other kind and no other site. Off until the agency lists tutors among who adds
+// pupils (`people.create_pupil_roles`). It opens no reading: the pupil belongs to the site's staff, who take it on. So
+// what lets anyone read a person beyond the site (read_scopes.cedar) is left for them: no department, programme or
+// follower.
+@id("tutor-adds-pupil")
+permit (principal in Role::"tutor", action == Action::"create", resource is Individual)
+when { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == "learner" && Role::"tutor".units.contains(resource.site) && resource.status != "suspended" && resource.status != "archived" &&
+  !(resource has department) && !(resource has programme) && !(resource has manager) };
+// ---- end: a tutor adds a pupil ----
