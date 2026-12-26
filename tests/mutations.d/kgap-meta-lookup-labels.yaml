@@ -1,0 +1,30 @@
+# Mutation checks of the meta's lookups (k-meta-lookup-labels; rules: docs/lessons.d/kgap-meta-lookup-labels.md).
+format: mutations/1
+mutations:
+  # A lookup on a field is not named as its label column: a client shows the bare id.
+  - id: kgap-meta-lookup-labels-label
+    rule: kgap-meta-lookup-labels-1
+    file: crates/server/src/records.rs
+    search: "                        .find(|l| l.on.as_deref() == Some(f.name.as_str()) && l.field.is_none())"
+    replace: "                        .find(|l| l.on.as_deref() == Some(f.name.as_str()) && l.field.is_none() && false)"
+    run: cargo test -p server --all-features --test people the_meta_lists_lookups_and_their_labels
+    fails_with: "LOOKUP LABEL: a lookup on a field is not its label column"
+    needs: [db]
+  # The read model lists no lookup: a filter panel draws nothing for it.
+  - id: kgap-meta-lookup-labels-read
+    rule: kgap-meta-lookup-labels-1
+    file: crates/server/src/records.rs
+    search: "            .chain(b.read_model.lookups.iter().map(|c| json!({ \"name\": c.name, \"kind\": \"lookup\","
+    replace: "            .chain(b.read_model.lookups.iter().filter(|_| false).map(|c| json!({ \"name\": c.name, \"kind\": \"lookup\","
+    run: cargo test -p server --all-features --test people the_meta_lists_lookups_and_their_labels
+    fails_with: "LOOKUP READ MODEL: the read model lists no lookup"
+    needs: [db]
+  # A lookup names the entity of a module that is off.
+  - id: kgap-meta-lookup-labels-off
+    rule: kgap-meta-lookup-labels-1
+    file: crates/server/src/records.rs
+    search: "                \"entity\": counted(&c.entity), \"field\": c.field, \"label\": label(&c.label) })))"
+    replace: "                \"entity\": c.entity, \"field\": c.field, \"label\": label(&c.label) })))"
+    run: cargo test -p server --all-features --test people the_meta_lists_lookups_and_their_labels
+    fails_with: "LOOKUP OFF: a lookup names the entity of a module that is off"
+    needs: [db]

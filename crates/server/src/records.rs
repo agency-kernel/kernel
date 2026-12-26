@@ -771,7 +771,12 @@ async fn meta(
                 "shorten": short.get(&f.name),
                 // Which targets fit the rest of the record, and how a picker searches them (ADR 035).
                 "source": sources.get(&f.name),
-                "label_column": b.read_model.labels.iter().find(|l| l.of == f.name).map(|l| l.name.clone()),
+                // A stored label of the field, else a lookup on it that shows the target's display (G73): the column a
+                // client reads the field's name from (a lookup of another `field` is not the field's label).
+                "label_column": b.read_model.labels.iter().find(|l| l.of == f.name).map(|l| l.name.clone())
+                    .or_else(|| b.read_model.lookups.iter()
+                        .find(|l| l.on.as_deref() == Some(f.name.as_str()) && l.field.is_none())
+                        .map(|l| l.name.clone())),
             })
         })
         .collect();
@@ -863,6 +868,13 @@ async fn meta(
             // A ratio (whole percent of two counts) and an age (whole months since a date) read as counts (G-PCA2-1).
             .chain(b.read_model.ratios.iter().map(|c| json!({ "name": c.name, "kind": "ratio", "type": "int", "of": c.of, "over": c.over, "label": label(&c.label) })))
             .chain(b.read_model.ages.iter().map(|c| json!({ "name": c.name, "kind": "age", "type": "int", "of": c.of, "unit": "months", "label": label(&c.label) })))
+            // A lookup (G73): read at query time under the reader's view, `of` the field it is found by (null: the
+            // id); its target entity is named only while that module is on, as a count's.
+            .chain(b.read_model.lookups.iter().map(|c| json!({ "name": c.name, "kind": "lookup",
+                // Its field's own type (a school's rooms are a number), the display's text otherwise.
+                "type": format!("{:?}", c.field.as_ref().and_then(|f| s.manifest.blueprint(&c.entity)?.field(f))
+                    .map_or(manifest::FieldType::Text, |f| f.ty)).to_lowercase(), "of": c.on,
+                "entity": counted(&c.entity), "field": c.field, "label": label(&c.label) })))
             .collect::<Vec<_>>(),
         // Refusal texts come from the pack, so the screen shows the same words the API means (finding B24).
         "messages": s.manifest.labels.keys().filter(|k| k.starts_with("reason.")).map(|k| (k, label(k))).collect::<BTreeMap<_, _>>(),

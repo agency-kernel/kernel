@@ -3998,3 +3998,60 @@ async fn the_self_edit_stays_on_the_persons_own_row_under_a_wider_policy() {
         "the other tutor's name stays"
     );
 }
+
+/// k-meta-lookup-labels: the meta names a lookup on a field as that field's label column, and lists every lookup in
+/// its read model with its own type, so a filter panel can draw it.
+#[tokio::test]
+async fn the_meta_lists_lookups_and_their_labels() {
+    let Some(w) = world().await else { return };
+    let meta = |e: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call("GET", &format!("/v1/meta/{e}"), &w.coord_a, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j
+        }
+    };
+    let m = meta("membership").await;
+    let actor = (m["fields"].as_array().unwrap().iter())
+        .find(|f| f["name"] == "actor_id")
+        .unwrap();
+    assert_eq!(
+        actor["label_column"],
+        json!("person_label"),
+        "LOOKUP LABEL: a lookup on a field is not its label column: {actor}"
+    );
+    let o = meta("org_unit").await;
+    let col = |n: &str| {
+        (o["read_model"].as_array().unwrap().iter())
+            .find(|c| c["name"] == n)
+            .cloned()
+            .unwrap_or(J::Null)
+    };
+    assert_eq!(
+        (&col("site_city")["kind"], &col("site_city")["type"]),
+        (&json!("lookup"), &json!("text")),
+        "LOOKUP READ MODEL: the read model lists no lookup: {o}"
+    );
+    assert_eq!(col("site_rooms")["type"], json!("int"), "{o}");
+    // A lookup of another field is not the field's label: the school's id has no label column from site_city.
+    let id = (o["fields"].as_array().unwrap().iter()).find(|f| f["name"] == "id");
+    assert!(id.is_none_or(|f| f["label_column"].is_null()), "{o}");
+    // A lookup names its target entity only while that module is on, as a count does.
+    assert_eq!(col("legacy_id")["entity"], json!("legacy_ref"), "{o}");
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "modules.enabled", json!([]))
+        .await
+        .unwrap();
+    let off = meta("org_unit").await;
+    let legacy = (off["read_model"].as_array().unwrap().iter())
+        .find(|c| c["name"] == "legacy_id")
+        .cloned()
+        .unwrap_or(J::Null);
+    assert!(
+        legacy["entity"].is_null(),
+        "LOOKUP OFF: a lookup names the entity of a module that is off: {legacy}"
+    );
+}
