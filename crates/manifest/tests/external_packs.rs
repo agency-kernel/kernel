@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use manifest::packs::{external_dirs, load_external};
-use manifest::{PackOrigin, load_packs};
+use manifest::{PackOrigin, load_candidates, load_packs};
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/packs/facilities")
@@ -301,4 +301,81 @@ fn an_entity_or_table_of_another_pack_is_refused() {
             && m.contains("is already defined by pack facilities ("),
         "{m}"
     );
+}
+
+/// What "version" means for a pack: the digest of its own files. The same files give the same digest wherever they
+/// are, and a change of one file changes it. An operator sees the entry's name, never the server's path.
+#[test]
+fn a_pack_is_versioned_by_the_digest_of_its_own_files() {
+    let s = Scratch::new("digest");
+    let a = s.pack("a/facilities", None);
+    let b = s.pack("b/facilities", None);
+    let digest_of = |d: &Path| {
+        let p = load_packs(Some(d.as_os_str())).unwrap_or_else(|e| panic!("{e}"));
+        (p[1].digest.clone(), p[1].origin.name(), p[0].digest.clone())
+    };
+    let (da, name, builtin) = digest_of(&a);
+    assert_eq!(name, "facilities", "THE OPERATOR SEES A SERVER PATH");
+    assert!(da.starts_with("sha256:") && da.len() == 7 + 64, "{da}");
+    assert_eq!(digest_of(&b).0, da, "THE SAME FILES GAVE ANOTHER DIGEST");
+    // Same length, one letter changed: the digest reads the content, not only names and sizes.
+    let d = s.pack(
+        "d/facilities",
+        Some((
+            "pack.yaml",
+            "# Fixture external pack",
+            "# Fixture External pack",
+        )),
+    );
+    assert_ne!(digest_of(&d).0, da, "A CHANGED FILE KEPT THE DIGEST");
+    assert_ne!(builtin, da);
+    assert_eq!(PackOrigin::BuiltIn.name(), "built-in");
+}
+
+/// Candidates (`AP_PACKS_CANDIDATE_PATH`): unset means none; each is validated like an external pack and must be the
+/// next version of a loaded pack, one per pack.
+#[test]
+fn a_candidate_is_the_next_version_of_a_loaded_pack() {
+    let s = Scratch::new("candidates");
+    let live = s.pack("live/facilities", None);
+    let loaded = load_packs(Some(live.as_os_str())).unwrap_or_else(|e| panic!("{e}"));
+    for v in [None, Some(OsString::new())] {
+        assert!(load_candidates(v.as_deref(), &loaded).unwrap().is_none());
+    }
+    let next = s.pack(
+        "next/facilities",
+        Some(("pack.yaml", "format: pack/1", "format: pack/1\n# next")),
+    );
+    let c = load_candidates(Some(next.as_os_str()), &loaded)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap();
+    assert_eq!(c.len(), 1);
+    assert_eq!(
+        (c[0].manifest.pack.as_str(), c[0].origin.name()),
+        ("facilities", "facilities".to_string())
+    );
+    assert_ne!(c[0].digest, loaded[1].digest);
+
+    let refused = |v: &OsStr, needle: &str| {
+        let e = load_candidates(Some(v), &loaded).expect_err("should be refused");
+        assert!(
+            e.to_string().contains(needle),
+            "expected {needle:?} in: {e}"
+        );
+    };
+    // A pack the server does not run: only built-in tutoring is loaded here.
+    let only_builtin = load_packs(None).unwrap();
+    let e = load_candidates(Some(next.as_os_str()), &only_builtin).expect_err("no such pack");
+    assert!(
+        e.to_string().contains("is no pack this server loads"),
+        "{e}"
+    );
+    let twice = s.pack("twice/facilities", None);
+    refused(&path_of(&[&next, &twice]), "has two candidates");
+    let broken = s.pack(
+        "broken/facilities",
+        Some(("pack.yaml", "format:", "format: nope\nx:")),
+    );
+    refused(broken.as_os_str(), "AP_PACKS_CANDIDATE_PATH: ");
+    refused(OsStr::new("a::b"), "AP_PACKS_CANDIDATE_PATH");
 }

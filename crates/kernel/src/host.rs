@@ -97,6 +97,7 @@ impl Kernel {
             tenant_policies: RwLock::new(HashMap::new()),
             secrets: None,
             providers: Arc::new(vec![]),
+            packs: Default::default(),
             testers: vec![],
         })
     }

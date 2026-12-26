@@ -324,6 +324,9 @@ reasons:
   - { code: identity.code_invalid, status: 422 }
   - { code: identity.code_limit, status: 429 }
   - { code: platform.unknown_tenant, status: 404 }
+  - { code: platform.no_candidates, status: 404 }
+  - { code: platform.unknown_pack, status: 404 }
+  - { code: platform.pack_not_run, status: 409 }
   - { code: diagnostics.invalid, status: 422, params: [field] }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }

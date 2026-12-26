@@ -49,6 +49,15 @@ when {
   principal.role == OperatorRole::"read_only"
 };
 
+// Which packs run, their candidates, and what a candidate would change in one tenant's config: read only.
+@id("packs-view")
+permit (principal, action == Action::"view", resource is Packs)
+when {
+  principal.role == OperatorRole::"platform_admin" ||
+  principal.role == OperatorRole::"support" ||
+  principal.role == OperatorRole::"read_only"
+};
+
 // A platform value holds for every tenant: the platform admins' decision alone.
 @id("values-edit")
 permit (principal, action == Action::"edit", resource is Values)

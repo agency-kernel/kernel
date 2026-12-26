@@ -140,6 +140,8 @@ pub struct Kernel {
     secrets: Option<Arc<secrets::Keyring>>,
     /// The providers the deployment's adapters declare (ADR 037); empty: nothing can be connected.
     providers: Arc<Vec<connections::ProviderDecl>>,
+    /// The packs the server loaded and their candidates (`with_packs`); empty: the operators see none.
+    packs: Arc<platform::packs::PackSet>,
     /// The tests of those providers; one without a test cannot be tested, so never turns `on`.
     testers: Vec<Arc<dyn connections::ConnectionTester>>,
 }

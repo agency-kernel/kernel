@@ -79,7 +79,18 @@ with `kind`, a declared `upgrade.*` code and its parameters:
   by site, audience or device (`upgrade.targeted_changed`). Platform values stored in the database are not read.
 
 Only what the upgrade changes is reported. Exit status 2 means a stored value is refused: the tenant must change it
-before the upgrade. No export route exists yet; the operator route follows the platform door (ADR 029).
+before the upgrade.
+
+The operators run the same check on a running server (ADR 029). A pack has no version field: `GET /v1/platform/packs`
+lists each loaded pack with its id, its origin (`built-in`, or the name of its `AP_PACKS_PATH` entry, never a server
+path) and the `sha256:` digest of its own files, beside the server's contract version. Candidates come from
+`AP_PACKS_CANDIDATE_PATH` (colon-separated pack directories, each the next version of a loaded pack, one per pack),
+validated at start like any external pack and serving no tenant; unset, `candidates` is `null`.
+`GET /v1/platform/packs/{id}/dry-run?tenant=<uuid>` reads that tenant's stored changes from its own tables (values,
+unit values, open draft, live overlay) in one read-only transaction and answers the findings above as
+`{kind, code, params}`. Every tenant runs the built-in pack, so an external pack's candidate is refused
+(`platform.pack_not_run`, 409) rather than dry-run against a tenant that does not run it. It writes nothing, an audit row included, like the operators' other reads of one tenant's
+config. No export route exists: the route reads the tables itself.
 
 ## Checking a private pack repository
 

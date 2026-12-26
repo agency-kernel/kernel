@@ -123,7 +123,10 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
    amendment of 23 Dec below), after the publish checks (range, ceiling, theme contrast, template
    variables) and the existing optimistic version check of the tenant overlay: a stale draft is refused, never
    merged. History lists versions; restore is the publish of an old version as a new one (history is never
-   rewritten). A pack upgrade is shown first as a dry-run diff of the new pack against the tenant's overlay.
+   rewritten). A pack upgrade is shown first as a dry-run diff of the new pack against the tenant's overlay:
+   `GET /v1/platform/packs/{id}/dry-run?tenant=<uuid>` (row bo-packs-versions, `packs/README.md`), on the candidates
+   of `AP_PACKS_CANDIDATE_PATH`. A pack's version is its id, origin and content digest; it reads one tenant's config
+   and writes nothing, no audit row either.
 7. **Registry presentation beside the registry.** How a key is shown (group, help text key, risk `low`/`medium`/
    `high`, order) is pack data in `packs/core/config-registry.ui.yaml` with help strings in its own i18n files, read by
    the manifest loader and checked against the registry (every key has one entry, every entry names a key). The

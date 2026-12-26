@@ -357,7 +357,8 @@ fn only_the_platform_module_opens_a_suspended_tenant() {
         .map(|p| p.trim_start_matches(&root))
         .filter(|p| !p.starts_with("tests/"))
         .partition(|p| p.starts_with("platform/") || *p == "db/tx.rs");
-    assert_eq!(inside.len(), 6, "the callers were not read: {inside:?}");
+    // Seven: the packs dry run (platform/packs.rs) reads a suspended tenant's config too, read-only.
+    assert_eq!(inside.len(), 7, "the callers were not read: {inside:?}");
     assert_eq!(
         outside,
         Vec::<&str>::new(),
