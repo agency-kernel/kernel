@@ -975,3 +975,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 20:26 | `approved/kmsg/invite-person/5928071288be` | 1 | landed | in a batch of 10; main is now a8e989117ddc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51999229348 |
 | 2026-12-26 20:26 | `approved/krpt/feedback-opens/d15a112beaa1` | 1 | landed | in a batch of 10; main is now a8e989117ddc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51999229348 |
 | 2026-12-26 20:30 | `approved/kid/family-code-2b1/c1a613bcec98` | 1 | conflict | kid/family-code-2b1 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51999229348 |
+| 2026-12-26 21:12 | `approved/boui/bo-popup-builder/12f5ba05829c` | 1 | landed | main is now ecd27b8452b9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52006351850 |
