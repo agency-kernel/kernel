@@ -103,21 +103,27 @@ impl Kernel {
         Ok(())
     }
 
-    /// The live memberships of `actor` (the granter): an ended one reaches nothing (k-access-end).
+    /// The memberships through which `actor` (the granter) reaches: live ones (k-access-end), in a role their own closed
+    /// record has not taken away (`closed_roles`, as `principal` reads them). Another role of theirs may still pass the
+    /// policy, and an invitation is redeemed when its creator is not there to be refused.
     pub(crate) async fn memberships_of(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         actor: Uuid,
     ) -> Result<Vec<Record>, KernelError> {
-        self.live_memberships(
-            tx,
-            tenant,
-            actor,
-            &Residual::Always,
-            self.limits.memberships,
-        )
-        .await
+        let mut rows = self
+            .live_memberships(
+                tx,
+                tenant,
+                actor,
+                &Residual::Always,
+                self.limits.memberships,
+            )
+            .await?;
+        let closed = self.closed_roles(tx, tenant, actor).await?;
+        rows.retain(|r| text_of(r, "role").is_none_or(|role| !closed.contains(&role)));
+        Ok(rows)
     }
 
     /// Every membership of `person`, ended ones included: what reads it limits a right (is the person a tenant-wide

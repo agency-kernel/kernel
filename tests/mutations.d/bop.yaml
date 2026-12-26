@@ -972,3 +972,39 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::platform_overview::the_overview_counts_what_the_lists_show
     fails_with: "THE COUNTS are wrong"
     needs: [db]
+
+  - id: bop-closed-inviter-vouches-not
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "        rows.retain(|r| text_of(r, \"role\").is_none_or(|role| !closed.contains(&role)));\n        Ok(rows)"
+    replace: "        let _ = closed;\n        Ok(rows)"
+    run: cargo test -p kernel --all-features --lib tests::identity::an_inviter_whose_access_is_closed_no_longer_vouches
+    fails_with: "A CLOSED INVITER VOUCHES"
+    needs: [db]
+
+  - id: bop-closed-role-grants-not
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "        for g in self.memberships_of(tx, tenant, granter).await? {"
+    replace: "        for g in self.live_memberships(tx, tenant, granter, &Residual::Always, self.limits.memberships).await? {"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_closed_role_reaches_nothing_beside_an_open_one
+    fails_with: "A CLOSED ROLE GRANTS"
+    needs: [db]
+
+  - id: bop-closed-role-delegates-not
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "        let unlimited = self.unit_unlimited_roles(&s.tx, ctx.tenant).await?;\n        for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {"
+    replace: "        let unlimited = self.unit_unlimited_roles(&s.tx, ctx.tenant).await?;\n        for g in self.live_memberships(&s.tx, ctx.tenant, ctx.actor.0, &Residual::Always, self.limits.memberships).await? {"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_closed_role_reaches_nothing_beside_an_open_one
+    fails_with: "A CLOSED ROLE DELEGATES"
+    needs: [db]
+
+  - id: bop-closed-role-sets-not
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "        for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {\n            if self.tenant_wide_admin("
+    replace: "        for g in self.live_memberships(&s.tx, ctx.tenant, ctx.actor.0, &Residual::Always, self.limits.memberships).await? {\n            if self.tenant_wide_admin("
+    run: cargo test -p kernel --all-features --lib tests::reach::a_closed_role_reaches_nothing_beside_an_open_one
+    fails_with: "A CLOSED ROLE SETS a value for the whole tenant"
+    needs: [db]

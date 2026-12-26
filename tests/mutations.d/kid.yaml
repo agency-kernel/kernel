@@ -219,8 +219,8 @@ mutations:
   - id: kid-live-granter
     rule: kid-1
     file: crates/kernel/src/reach.rs
-    search: "        self.live_memberships(\n            tx,\n            tenant,\n            actor,\n            &Residual::Always,\n            self.limits.memberships,\n        )\n        .await"
-    replace: "        Ok(self.memberships_read(tx, tenant, actor).await?.0)"
+    search: "            .live_memberships(\n                tx,\n                tenant,\n                actor,\n                &Residual::Always,\n                self.limits.memberships,\n            )\n            .await?;\n        let closed"
+    replace: "            .memberships_read(tx, tenant, actor)\n            .await?\n            .0;\n        let closed"
     run: cargo test -p kernel --all-features --lib tests::reach::an_ended_role_reaches_nothing_beside_a_live_one
     fails_with: "a granter whose manager role is ended grants a manager"
     needs: [db]
