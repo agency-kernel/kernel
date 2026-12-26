@@ -48,3 +48,40 @@ mutations:
     replace: "        if options.is_none() || b.commands.values().any(command) {\n"
     run: cargo test -p manifest --all-features --lib a_setting_lists_only_options_of_its_field
     fails_with: "no refusal: access.values_from"
+
+  # Popularity of slots: every list is the reader's own read; a reader who may read all would count another site's.
+  - id: popularity-as-the-reader
+    rule: krpt-programmes-3
+    file: crates/mod-occurrences/src/popularity.rs
+    search: "        records: port,\n        caller,\n"
+    replace: "        records: port,\n        caller: &RequestCtx::system(caller.tenant, kernel_api::Cause::Timer),\n"
+    run: cargo test -p server --all-features --test slot_popularity rates_count_only_the_people_the_reader_sees
+    fails_with: "a coordinator's rates count someone of another site"
+    needs: [db]
+
+  - id: popularity-listed-roles
+    rule: krpt-programmes-3
+    file: crates/mod-occurrences/src/popularity.rs
+    search: "    if listed(port, caller, ROLES)"
+    replace: "    if false && listed(port, caller, ROLES)"
+    run: cargo test -p server --all-features --test slot_popularity only_the_listed_roles_read_the_rates
+    fails_with: "ann reads the rates"
+    needs: [db]
+
+  - id: popularity-programme-seen
+    rule: krpt-programmes-3
+    file: crates/mod-occurrences/src/popularity.rs
+    search: "port.get(caller, &src.programmes, programme).await?;"
+    replace: "let _ = (&src.programmes, programme);"
+    run: cargo test -p server --all-features --test slot_popularity only_the_listed_roles_read_the_rates
+    fails_with: "another agency's programme"
+    needs: [db]
+
+  - id: popularity-modes
+    rule: krpt-programmes-3
+    file: crates/mod-occurrences/src/popularity.rs
+    search: "if modes.is_empty() || theirs"
+    replace: "if true || theirs"
+    run: cargo test -p server --all-features --test slot_popularity rates_count_only_the_people_the_reader_sees
+    fails_with: "the whole agency's rates"
+    needs: [db]

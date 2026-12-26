@@ -189,6 +189,13 @@ the platform's code uses (`resource` is a Cedar keyword, `room` the video adapte
 404 outside the view on read and on every command, 403 for visible-but-not-permitted, deny by default on create,
 remote versus in-person sessions). No new config key was needed.
 
+How popular each weekly slot of a programme is (`GET /v1/programmes/{id}/slot-popularity`, crate module `popularity`):
+a rate from 1 (least) to 4 (most) for tutors and one for pupils, by how many of the programme's own people declared
+themselves free at exactly that day, start and end. Worked out on read from the reader's own lists, for the roles
+`programme.popularity_roles` lists: nothing is stored, and two readers of different reach may read different rates.
+Assumptions, to confirm: windows with equal counts share the highest rate of the places they take; a side nobody is
+counted on has no rate.
+
 What step 1 does not do yet. The new fields on occurrences (`delivery_mode`, `engagement_id`, `classroom_id`,
 `service_type_id`) are columns and access attributes only: the session routes of `mod-occurrences` do not write
 them, so every session is in person until they do, and the remote-session probes seed theirs as the database owner.

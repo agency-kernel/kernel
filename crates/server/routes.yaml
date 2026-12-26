@@ -349,6 +349,9 @@ routes:
   # daily site staff report lists the sections the caller may see, per site.
   - { method: POST, path: "/v1/reports/{id}/sections", action: view, entity: report_section, id_of: report, kind: write, probe_body: {} }
   - { method: GET, path: "/v1/report-digest", action: view, entity: report_section, kind: list }
+  # How popular each weekly slot of a programme is, 1 to 4 (k-programmes): worked out on read from the caller's own
+  # lists, for the roles `programme.popularity_roles` lists.
+  - { method: GET, path: "/v1/programmes/{id}/slot-popularity", action: view, entity: availability, id_of: programme, kind: detail }
   # Periodic reports opened for a site's people in one go (G54, crate mod-reports): `entity` is the report entity the
   # handler opens (its field and relation contract: `mod_reports::periodic`), one per person eligible at the site for
   # the period, skipping those who have theirs. Every read and create is the caller's own.

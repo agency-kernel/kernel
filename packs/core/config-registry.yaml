@@ -1195,7 +1195,7 @@ keys:
     min: 1
     max: 1000
     scopes: [platform]
-    consumers: [kernel, mod-matching]
+    consumers: [kernel, mod-matching, mod-occurrences]
     label: config.kernel.list_limit_max
   - key: kernel.memberships_read_max
     owner: kernel
@@ -1281,6 +1281,34 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.programme.limit_roles
+  # Popularity of a programme's weekly slots: who reads it (empty: nobody, the page shows no rate), the delivery modes
+  # of the people counted (empty: everyone), and the rows each list it is worked out from reads at most. A role here
+  # never shows a person: a reader's rates count only the people they see.
+  - key: programme.popularity_roles
+    owner: mod-occurrences
+    type: text_list
+    default: [manager, coordinator]
+    allowed: [manager, coordinator, remote_coordinator]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.programme.popularity_roles
+  - key: programme.popularity_modes
+    owner: mod-occurrences
+    type: text_list
+    default: [remote]
+    allowed: [in_person, remote]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.programme.popularity_modes
+  - key: programme.popularity_read_max
+    owner: mod-occurrences
+    type: int
+    default: 5000
+    min: 1
+    max: 50000
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.programme.popularity_read_max
   - key: record.title_max_length
     owner: mod-occurrences
     type: int
@@ -1314,7 +1342,7 @@ keys:
     type: int
     default: 100
     scopes: [platform, pack]
-    consumers: [kernel]
+    consumers: [kernel, mod-occurrences]
     min: 1
     max: 1000
     label: config.records.filter_max_values

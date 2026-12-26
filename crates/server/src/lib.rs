@@ -28,6 +28,7 @@ pub mod onboarding;
 pub mod origin;
 mod pairs;
 pub mod platform;
+mod popularity;
 pub mod popups;
 pub mod prefs;
 pub mod rating;
@@ -350,6 +351,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(pairs::routes())
         .merge(lookup::routes())
         .merge(booking::routes())
+        .merge(popularity::routes())
         .merge(history::routes())
         .merge(files::routes())
         .merge(inbound::routes())

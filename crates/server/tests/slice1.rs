@@ -894,6 +894,10 @@ async fn same_tenant_scope_probes() {
             "no report in this world: covered by reports.rs opening_sections_refusals and who_reads_and_corrects_sections",
         ),
         (
+            "/v1/programmes/{id}/slot-popularity",
+            "no programme in this world: covered by slot_popularity.rs rates_count_only_the_people_the_reader_sees (another site, a programme hidden from the reader, another agency)",
+        ),
+        (
             "/v1/report-digest",
             "counts per site, not an items list, and no report in this world: covered by reports.rs who_reads_and_corrects_sections",
         ),
