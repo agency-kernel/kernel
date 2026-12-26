@@ -1,0 +1,2 @@
+/* timeframe@1: tokens only (no raw colours). The segmented row draws itself; the block keeps the page's spacing. */
+.block.timeframe { display: flex; align-items: center; gap: var(--space-3); }

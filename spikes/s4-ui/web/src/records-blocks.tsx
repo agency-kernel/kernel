@@ -7,7 +7,8 @@ import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardB
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { isZoneField, withDeviceZone, decimalScale, decimalText, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf } from '@s4/runtime';
+import { isZoneField, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
+import { trendText } from './blocks/timeframe/logic.ts';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
 import { FormSection, InlinePanel } from './blocks/form-section/web.tsx';
@@ -1277,10 +1278,16 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
   // a filter bar or panel over this tile (G7: a count over the period the reader picks) narrows its count
   const filter = tableFilter(ctx.state, node.id);
   const { res, loading } = useBinding(p, ctx, filter ? { filter } : undefined);
+  // f-stats-period: `compare: previous` also counts the period before (a calendar span of a `timeframe@1` only)
+  const prevFilter = p.compare === 'previous' ? previousFilter(ctx.state, node.id) : null;
+  const prev = useBinding(prevFilter ? p : { ...p, query: undefined }, ctx, prevFilter ? { filter: prevFilter } : undefined);
   // the pack's own text for a refused read, as a detail or a form shows it
   const meta = useMeta(ctx, bindingQuery(p, ctx));
   const row = res.rows[0];
   const value = row ? getPath(row, p.value) : undefined;
+  // the change only once both counts are of the chosen period: an old row kept while a read runs is not (rev8 #528)
+  const before = prevFilter && !loading && !prev.loading && !prev.res.error ? prev.res.rows[0] : undefined;
+  const change = before ? trend(value, getPath(before, p.value)) : null;
   const tone = tileTone('neutral', p.tone);
   // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
   const labelFirst = ctx.theme['tile.label.placement'] === 'before';
@@ -1296,6 +1303,7 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
       ) : (
         <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx)) : '…'}</span>
       )}
+      {change ? <span className="tile-trend" data-trend={change.dir}>{trendText(ctx, change)}</span> : null}
       {labelFirst ? null : labelEl}
       {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
     </>

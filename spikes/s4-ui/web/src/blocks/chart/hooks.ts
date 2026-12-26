@@ -2,7 +2,7 @@
 // query) the names of the top categories only. A refused or failed read makes the whole chart an error: a chart that
 // silently drops a series would show wrong proportions.
 import { useEffect, useState } from 'react';
-import { evalArgs, stateKey, type RecordsApi } from '@s4/runtime';
+import { evalArgs, tableFilter, type RecordsApi } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
 import type { RenderCtx } from '@s4/runtime/host';
 import { chartOf, namesFilter, seriesReads, type Chart, type ChartProp, type SeriesRead } from './logic.ts';
@@ -15,7 +15,8 @@ export type ChartData =
   | { status: 'ready'; chart: Chart; reads: SeriesRead[]; counts: Record<string, number>[]; names?: Record<string, string> };
 
 export function useChart(p: ChartProp, nodeId: string, ctx: RenderCtx): ChartData {
-  const filter: string = ctx.state?.[stateKey.filter(nodeId)] ?? '';
+  // a filter bar or panel over the chart, and a `timeframe@1` (f-stats-period): every series follows them
+  const filter: string = tableFilter(ctx.state, nodeId);
   const reads = seriesReads(p, (a) => evalArgs(a, ctx.scope), filter);
   const key = JSON.stringify([reads, p.top, p.categories, ctx.tick, ctx.locale]);
   const [st, setSt] = useState<{ key: string; data: ChartData } | null>(null);

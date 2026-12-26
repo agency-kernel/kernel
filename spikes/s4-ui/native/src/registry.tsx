@@ -7,6 +7,7 @@ import { blankValue, bothTimes, reportCrash, sectionCount, activePreset, cardBad
 import { bindingResult, drawerWording, toHash, useBinding, useHoldPopups, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { Overlay } from './overlay';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
+import { NativeTimeframe } from '../../web/src/blocks/timeframe/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
 import { NativeWidgetCard } from '../../web/src/blocks/widget-card/native.tsx';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
@@ -807,6 +808,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'calendar@1': Calendar,
   'notice@1': Notice,
   'filter-panel@1': NativeFilterPanel,
+  'timeframe@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeTimeframe {...p} /> : null),
   'page-header@1': NativePageHeader,
   'widget-card@1': NativeWidgetCard,
   'mode-switch@1': NativeModeSwitch,

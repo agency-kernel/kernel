@@ -1,0 +1,57 @@
+# Mutation checks of the dashboard timeframe (f-stats-period part B; rules: docs/lessons.d/kgap-ui-period.md).
+format: mutations/1
+mutations:
+  # A trend over a period that counted nothing: an infinite rise shown as a figure (RULE-DSH-005).
+  - id: kgap-ui-period-no-trend-zero
+    rule: kgap-ui-period-2
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: " || !Number.isFinite(before) || before === 0) return null;"
+    replace: " || !Number.isFinite(before)) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timeframe.test.ts
+    fails_with: "PERIOD: NO TREND WHEN BEFORE IS 0"
+  # A comparing tile counted once: its second read escapes the page's query budget.
+  - id: kgap-ui-period-two-reads
+    rule: kgap-ui-period-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      const before = k === 'query' && typeof y === 'string' && !picker && x.compare === 'previous';"
+    replace: "      const before = false;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timeframe.test.ts
+    fails_with: "PERIOD: A COMPARING TILE IS TWO READS"
+  # A target's own date field ignored: a sessions tile narrowed on the learners' field.
+  - id: kgap-ui-period-own-field
+    rule: kgap-ui-period-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "        const term = timeframeTerm(p.fields?.[t] ?? p.field, c);"
+    replace: "        const term = timeframeTerm(p.field, c);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timeframe.test.ts
+    fails_with: "PERIOD: OWN FIELD PER TARGET"
+  # The web tile compares while a read still runs: the old count of another period beside the new one (rev8 #528).
+  - id: kgap-ui-period-wait-both
+    rule: kgap-ui-period-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  const before = prevFilter && !loading && !prev.loading && !prev.res.error ? prev.res.rows[0] : undefined;"
+    replace: "  const before = prevFilter && !prev.res.error ? prev.res.rows[0] : undefined;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timeframe.spec.ts -g "web: the change waits"'
+    fails_with: "PERIOD E2E: A CHANGE OF TWO PERIODS"
+  # A native records list reads its controls only: the tiles above it say this month, the list shows everyone (rev8 #528).
+  - id: kgap-ui-period-native-list
+    rule: kgap-ui-period-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "  const filter = tableFilter(ctx.state, node.id);\n  const [page, setPage]"
+    replace: "  const filter = ctx.state?.[stateKey.filter(node.id)] ?? '';\n  const [page, setPage]"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timeframe.spec.ts -g "native: a records list"'
+    fails_with: "PERIOD E2E: A LIST IGNORES THE PERIOD"
+  # A node under two periods: the later silently wins.
+  - id: kgap-ui-period-two-periods
+    rule: kgap-ui-period-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (timeframeTargets.has(t)) out.push({ code: 'ui.timeframe.two_periods', params: { node: where, target: String(t) } });"
+    replace: "        if (false) out.push({ code: 'ui.timeframe.two_periods', params: { node: where, target: String(t) } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timeframe.test.ts
+    fails_with: "PERIOD: A SECOND PERIOD SILENTLY WINS"

@@ -136,6 +136,8 @@ filter.span.this_week: Cette semaine
 filter.span.this_month: Ce mois-ci
 filter.span.this_term: Ce trimestre
 filter.span.this_school_year: Cette année scolaire
+filter.span.last_3_months: 3 derniers mois
+filter.span.this_year: Cette année
 filter.span.last_days: Derniers jours
 filter.span.next_days: Prochains jours
 view.title: Vues enregistrées
@@ -349,6 +351,11 @@ filter.panel.count.one: "{n} actif"
 filter.panel.custom: "Un filtre que ce panneau ne peut pas afficher est actif."
 filter.panel.last_days: "{n} derniers jours"
 filter.panel.next_days: "{n} prochains jours"
+timeframe.label: Période
+timeframe.all: Depuis le début
+tile.trend.up: "{pct} % par rapport à la période précédente"
+tile.trend.down: "{pct} % par rapport à la période précédente"
+tile.trend.flat: identique à la période précédente
 calendar.layers: "Afficher"
 # The inbox block (G34): the signed-in person's own messages.
 inbox.title: Messages

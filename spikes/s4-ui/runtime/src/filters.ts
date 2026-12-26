@@ -1,9 +1,9 @@
 // The records API's filter vocabulary on the client side (docs/filters.md): the wire form of a filter, and the bar's editable state (AND of groups, OR inside a group). Entity-agnostic: field
 // kinds come from the blueprint (compile time) or the entity meta (run time); the server checks everything again.
-import { FILTER_OPS, FILTER_SPANS, type FilterOp } from '@s4/schema';
+import { FILTER_OPS, FILTER_SPANS, TIMEFRAME_CALENDAR_SPANS, type FilterOp } from '@s4/schema';
 import { getPath } from './core.ts';
 
-export type Term = { field: string; op: FilterOp; value?: unknown; values?: unknown[]; from?: unknown; to?: unknown; span?: string; n?: number };
+export type Term = { field: string; op: FilterOp; value?: unknown; values?: unknown[]; from?: unknown; to?: unknown; span?: string; n?: number; back?: number };
 export type FilterNode = Term | { and: FilterNode[] } | { or: FilterNode[] };
 export const SPANS_WITH_N = new Set(['last_days', 'next_days']);
 export const DEFAULT_SPANS: readonly string[] = FILTER_SPANS;
@@ -90,7 +90,7 @@ export function viewSort(param: string): ViewSort | null {
 }
 
 /** Page state keys a control block shares with its target table. */
-export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}`, preset: (t: string) => `preset:${t}` };
+export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}`, preset: (t: string) => `preset:${t}`, timeframe: (t: string) => `timeframe:${t}` };
 
 /** Two wire filters (JSON text) that must both hold: a block's fixed `filter` arg and the one its controls add (filter
  * bar, saved view, calendar window). Neither replaces the other: `{"and":[fixed, added]}`, top-level ANDs flattened.
@@ -154,8 +154,12 @@ export function presetState(presets: TabPresets, active: TabPresets['items'][num
   return out;
 }
 
-/** The filter a table sends from page state: its preset's ANDed with its controls', never one in place of the other. */
+/** The filter a table sends from page state: its preset's ANDed with its controls', never one in place of the other,
+ * and then with its timeframe's (`timeframe@1`, f-stats-period). */
 export function tableFilter(state: Record<string, string> | undefined, table: string): string {
+  return andFilters(controlsFilter(state, table), state?.[stateKey.timeframe(table)]);
+}
+function controlsFilter(state: Record<string, string> | undefined, table: string): string {
   return andFilters(state?.[stateKey.preset(table)], state?.[stateKey.filter(table)]);
 }
 
@@ -170,4 +174,67 @@ export function tableFilterControl(f: { query?: unknown }, choices: number, ref:
   if (ops.includes('in')) return 'text';
   if (ops.includes('eq') && !ops.includes('range')) return 'yesno';
   return null;
+}
+
+// ---- f-stats-period: one period for a dashboard (`timeframe@1`) and a tile's comparison with the period before.
+
+/** Most periods back the kernel takes by default (`records.filter_max_back`). */
+export const TIMEFRAME_MAX_BACK = 12;
+export type TimeframeChoice = string | { span: string; n: number };
+/** A choice as the address and the buttons key it: `this_month`, `last_days:30`, `all`. */
+export const timeframeKey = (c: TimeframeChoice): string => (typeof c === 'string' ? c : `${c.span}:${c.n}`);
+/** The term a choice sends on a target's date field; null for all time. */
+export function timeframeTerm(field: string, c: TimeframeChoice): Term | null {
+  if (c === 'all') return null;
+  return typeof c === 'string' ? { field, op: 'relative', span: c } : { field, op: 'relative', span: c.span, n: c.n };
+}
+/** The same calendar span one period earlier; null for a counted span (it has no calendar edges) or past the limit. */
+export function previousTerm(t: Term | null | undefined): Term | null {
+  if (!t || t.op !== 'relative' || !(TIMEFRAME_CALENDAR_SPANS as readonly string[]).includes(t.span ?? '')) return null;
+  const back = (t.back ?? 0) + 1;
+  return back > TIMEFRAME_MAX_BACK ? null : { ...t, back };
+}
+/** The default choices of a `timeframe@1`. */
+export const DEFAULT_TIMEFRAMES: TimeframeChoice[] = ['this_month', 'last_3_months', 'this_year', 'all'];
+/** A `timeframe@1`'s current choice: the one the address names under the node's id, else its first. */
+export function timeframeChoice(props: { spans?: TimeframeChoice[]; [k: string]: unknown }, nodeId: string, params: Record<string, unknown> | undefined): TimeframeChoice {
+  const cs = props.spans ?? DEFAULT_TIMEFRAMES;
+  return cs.find((c) => timeframeKey(c) === params?.[nodeId]) ?? cs[0];
+}
+/** The page state every `timeframe@1` of a page gives its targets (`timeframe:<target>`, a term on the target's date
+ * field), read from the address: it is in place on the first render, so no target reads once without it. */
+export function timeframeState(root: unknown, params: Record<string, unknown> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  const visit = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (n.type === 'block' && n.block === 'timeframe@1' && n.props) {
+      const p = n.props;
+      const c = timeframeChoice(p, n.id, params);
+      for (const t of p.targets ?? []) {
+        const term = timeframeTerm(p.fields?.[t] ?? p.field, c);
+        if (term) out[stateKey.timeframe(t)] = JSON.stringify(term);
+      }
+    }
+    for (const v of Object.values(n)) (Array.isArray(v) ? v : [v]).forEach(visit);
+  };
+  visit(root);
+  return out;
+}
+/** A compared tile's filter one period back: its preset and controls as they are, its period moved back; null
+ * without a calendar period. */
+export function previousFilter(state: Record<string, string> | undefined, tile: string): string | null {
+  let t: Term | null = null;
+  try {
+    t = JSON.parse(state?.[stateKey.timeframe(tile)] ?? 'null');
+  } catch {
+    return null;
+  }
+  const prev = previousTerm(t);
+  return prev ? andFilters(controlsFilter(state, tile), JSON.stringify(prev)) : null;
+}
+/** The change from the period before: none when it counted nothing (RULE-DSH-005) or a count is not a number. */
+export function trend(now: unknown, before: unknown): { dir: 'up' | 'down' | 'flat'; pct: number } | null {
+  if (typeof now !== 'number' || typeof before !== 'number' || !Number.isFinite(now) || !Number.isFinite(before) || before === 0) return null;
+  const pct = Math.round(((now - before) / Math.abs(before)) * 100);
+  return { dir: pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat', pct };
 }

@@ -366,6 +366,35 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       }
     };
     /**
+     * `timeframe@1` (f-stats-period): each target is a count tile, a chart or a records list of this page, of any
+     * entity; the date field it narrows on (`fields`, else `field`) takes `relative` for that entity (for a chart,
+     * the entity of every series). A tile that compares is the target of a period.
+     */
+    const timeframeTargets = new Set<string>();
+    const timeframe = (where: string, props: any) => {
+      if (!records) return void out.push({ code: 'ui.filter.needs_records_api', params: { node: where, block: 'timeframe@1' } });
+      for (const t of props.targets ?? []) {
+        const tn = blocksById.get(t);
+        const kind = (q: string | undefined) => (q && queries[q] ? (queries[q].kind ?? 'list') : undefined);
+        const block = String(tn?.block);
+        const qs: string[] = !tn ? [] : block.startsWith('chart@') ? [tn.props.query, ...(tn.props.series ?? []).map((s: any) => s.query ?? tn.props.query)] : [tn.props?.query];
+        const ok = (block.startsWith('tile@') && kind(qs[0]) === 'count') || (block.startsWith('chart@') && qs.every((q) => kind(q) === 'count')) || (block.startsWith('table@') && kind(qs[0]) === 'list');
+        if (!ok) {
+          out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(t) } });
+          continue;
+        }
+        // one period per target: a second would silently win over the first (rev8 #528)
+        if (timeframeTargets.has(t)) out.push({ code: 'ui.timeframe.two_periods', params: { node: where, target: String(t) } });
+        timeframeTargets.add(t);
+        const field = String(props.fields?.[t] ?? props.field);
+        for (const e of new Set(qs.map((q) => String(queries[q].entity)))) {
+          const c = core.records?.[e];
+          if (c && !(c.operators[field] ?? []).includes('relative')) out.push({ code: 'ui.timeframe.bad_field', params: { node: where, target: String(t), field, entity: e } });
+        }
+      }
+      for (const t of Object.keys(props.fields ?? {})) if (!(props.targets ?? []).includes(t)) out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: t } });
+    };
+    /**
      * Tabs as filter presets (G64): one tab holding the table, a records list of the page; each preset's `where` uses
      * only fields and operators the list's filter contract allows (the filter bar's rule).
      */
@@ -426,7 +455,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         }
         zodIssues(`pages/${pid}#${where}`, schema, props, out);
         schemaChecks(where, schema, props, page.data);
-        if (core.blocks[blockRef]?.bound_to_targets) controls(where, blockRef, props);
+        if (blockRef === 'timeframe@1') timeframe(where, props);
+        else if (core.blocks[blockRef]?.bound_to_targets) controls(where, blockRef, props);
         // The directory block lists a directory query, nothing else (a records list has its own blocks).
         if (blockRef === 'directory@1' && typeof props.query === 'string' && props.query in queries && queries[props.query].kind !== 'directory')
           out.push({ code: 'ui.query.wrong_kind', params: { node: where, query: props.query, kind: 'directory' } });
@@ -676,6 +706,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       // node actions: refs and labels were checked with the page walk; links and rules here
       for (const a of n.actions ?? []) (links(n.id, a), cel(n.id, a.show_if));
     });
+    // a tile compares with the period before only under a `timeframe@1` (f-stats-period)
+    for (const [id, n] of blocksById) if (n.props?.compare !== undefined && !timeframeTargets.has(id)) out.push({ code: 'ui.tile.compare_without_period', params: { node: id } });
     if (maxDepth > LIMITS.depth) out.push({ code: 'ui.limit.depth', params: { page: pid, depth: String(maxDepth), max: String(LIMITS.depth) } });
     if (blocks > LIMITS.blocks) out.push({ code: 'ui.limit.blocks', params: { page: pid, count: String(blocks), max: String(LIMITS.blocks) } });
   }
@@ -772,6 +804,9 @@ export function pageQueries(page: any): { page: number; lazy: number } {
     if (x.type === 'block' && typeof x.block === 'string' && ONE_LOAD_BLOCKS.has(x.block)) return void (folded ? lazyRefs++ : queryRefs++);
     for (const [k, y] of Object.entries(x)) {
       if (FREE.has(k)) continue;
+      // a tile that compares (f-stats-period) reads its count twice: this period and the one before (one more here)
+      const before = k === 'query' && typeof y === 'string' && !picker && x.compare === 'previous';
+      if (before) folded ? lazyRefs++ : queryRefs++;
       if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer || folded ? lazySources : pageSources).add(src.query));
       else if (k === 'query' && typeof y === 'string') picker ? pickerQueries.add(y) : folded ? lazyRefs++ : queryRefs++;
       else countQueries(y, folded || LAZY.has(k), inDrawer, picker || LAZY.has(k));

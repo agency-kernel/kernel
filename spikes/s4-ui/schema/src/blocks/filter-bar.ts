@@ -7,7 +7,7 @@ import { QueryRef } from '../refs.ts';
  * at run time), never from the UI config. */
 export const FILTER_OPS = ['eq', 'in', 'not_in', 'range', 'relative', 'is_empty', 'is_not_empty', 'contains', 'contains_any'] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
-export const FILTER_SPANS = ['today', 'this_week', 'this_month', 'last_days', 'next_days'] as const;
+export const FILTER_SPANS = ['today', 'this_week', 'this_month', 'last_3_months', 'this_year', 'last_days', 'next_days'] as const;
 /** One field offered by a filter bar: the field, its label, a subset of its operators, and for references the query
  * that lists the options (typed: walked by the access check like any query). */
 const FilterBarField = z.union([

@@ -417,6 +417,21 @@ layout:
           create: { command: occurrence.create } }
 ```
 
+One period for a dashboard (f-stats-period): `timeframe@1` sets a `relative` term on each target's own date field
+(`fields`, else `field`), whatever the target's entity: count tiles, charts (every series) and records lists. The
+choice is in the address under the block's id, so a link, back and reload keep it; the first choice holds until the
+reader picks one (default: this month, last 3 months, this year, all time). A tile with `compare: previous` also
+counts the same calendar span one period back (`back: 1`, docs/filters.md) and shows the change as an arrow and a
+percentage: none when the period before counted nothing, for a counted span (`last_days`) or for all time. Such a
+tile is two reads of the page's query budget, and it must be the target of a period (`ui.tile.compare_without_period`). A node is the target of one period at most
+(`ui.timeframe.two_periods`).
+
+```yaml
+    - { type: block, id: period, block: timeframe@1,
+        props: { targets: [t_new, t_sessions, by_status], field: created_at, fields: { t_sessions: starts_at } } }
+    - { type: block, id: t_new, block: tile@1, props: { query: q.kpi.new_learners, value: count, compare: previous } }
+```
+
 ### 2.8 Role / device variants (selection, not security)
 
 ```yaml
