@@ -4529,6 +4529,33 @@ fn group_shares_and_ref_edit_are_checked_at_load() {
     );
 }
 
+/// `ref_member` names a unit of the org tree, the only record a membership is at.
+#[test]
+fn ref_member_is_checked_at_load() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    let needle = "ref_member needs a ref to a unit of the org tree, without ref_edit or ref_where";
+    for (from, to) in [
+        (
+            "label: field.individual.partner_id,",
+            "label: field.individual.partner_id, ref_member: true,",
+        ),
+        (
+            "label: field.individual.city",
+            "label: field.individual.city, ref_member: true",
+        ),
+        (
+            "ref: org_unit, ref_member: true",
+            "ref: org_unit, ref_member: true, ref_edit: true",
+        ),
+        (
+            "ref: org_unit, ref_member: true",
+            "ref: org_unit, ref_member: true, ref_where: { kind: site }",
+        ),
+    ] {
+        refused(PERSON, from, to, needle);
+    }
+}
+
 #[test]
 fn a_write_declaration_closes_fields_or_is_module_only() {
     // Occurrences: creates and plain updates are the module's, with the field list left open (its routes write
