@@ -115,6 +115,7 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
             adapter_crm::simulator::DECLARATION,
             adapter_channels::sms::simulator::DECLARATION,
             adapter_training::simulator::DECLARATION,
+            adapter_channels::push::DECLARATION,
         ])
         .and_then(|k| {
             k.with_testers(vec![

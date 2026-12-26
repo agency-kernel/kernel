@@ -174,6 +174,7 @@ reasons:
   - { code: channels.not_enabled, status: 409 }
   - { code: push.not_enabled, status: 409 }
   - { code: push.device_taken, status: 409 }
+  - { code: push.device_gone, status: 409 }
   - { code: occurrence.unknown_status, status: 422, params: [status] }
   - { code: occurrence.ends_before_start, status: 422 }
   - { code: occurrence.already_ended, status: 409, params: [command] }
@@ -345,6 +346,7 @@ reasons:
   - { code: messaging.unknown_step, status: 422, params: [flow, step] }
   - { code: messaging.payload_invalid, status: 422, params: [variable] }
   - { code: messaging.idempotency_key_missing, status: 422 }
+  - { code: messaging.address_missing, status: 422 }
   - { code: messaging.live_outside_production, status: 409 }
   - { code: messaging.attempts_exhausted, status: 503, params: [attempts, last] }
   - { code: messaging.quiet_hours, status: 409, params: [until] }

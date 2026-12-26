@@ -940,3 +940,38 @@ mutations:
     replace: "                        let _ = actor;\n"
     run: cargo test -p kernel --all-features --lib ending_the_last_role_deletes_the_devices
     fails_with: "PUSH: DEVICES OUTLIVE THE LAST ROLE"
+  - id: kmob-push-gone-deletes
+    rule: kmob-23
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "self.kernel.device_gone(tenant, p.msg.to, token).await?;"
+    replace: "let _ = token;"
+    run: cargo test -p kernel --all-features --lib a_device_the_provider_gave_up_goes
+    fails_with: "PUSH: THE GONE DEVICE STAYS"
+  - id: kmob-push-gone-refused
+    rule: kmob-23
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if p.msg.channel == crate::push_devices::PUSH"
+    replace: "if false && p.msg.channel == crate::push_devices::PUSH"
+    run: cargo test -p kernel --all-features --lib a_device_the_provider_gave_up_goes
+    fails_with: "PUSH: A GONE DEVICE DID NOT SETTLE REFUSED"
+  - id: kmob-push-sim-gone
+    rule: kmob-23
+    file: crates/adapter-channels/src/push.rs
+    search: "if s.gone.contains(token) {"
+    replace: "if s.gone.contains(token) && false {"
+    run: cargo test -p adapter-channels the_simulator_refuses_a_token_the_phone_gave_up
+    fails_with: "PUSH: A GONE TOKEN WAS SENT"
+  - id: kmob-push-gone-only
+    rule: kmob-23
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "&& reason.code == crate::push_devices::DEVICE_GONE =>"
+    replace: "&& !reason.code.is_empty() =>"
+    run: cargo test -p kernel --all-features --lib a_device_the_provider_gave_up_goes
+    fails_with: "PUSH: ANOTHER REFUSAL DELETED A DEVICE"
+  - id: kmob-push-gone-prefer
+    rule: kmob-23
+    file: crates/kernel/src/push_devices.rs
+    search: "for (sql, token) in [(GONE_DEVICE, Some(token)), (PREFER_LATEST, None)] {"
+    replace: "for (sql, token) in [(GONE_DEVICE, Some(token))] {"
+    run: cargo test -p kernel --all-features --lib a_device_the_provider_gave_up_goes
+    fails_with: "PUSH: THE NEXT PUSH DID NOT GO TO THE DEVICE SEEN LAST"
