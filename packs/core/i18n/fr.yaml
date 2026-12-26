@@ -219,6 +219,7 @@ reason.identity.kind_held: "Cette personne a déjà une fiche de ce type. Demand
 reason.identity.not_guardian: "Seul un responsable légal ajoute un enfant, pour lui-même, par sa propre adhésion de responsable"
 reason.identity.family_code_entity: "Les codes famille ne servent qu'aux personnes que les responsables peuvent lire"
 reason.identity.family_code_no_person: "Liez d'abord cette fiche à sa personne : un code famille est pour une personne"
+reason.identity.family_codes_off: "Les codes famille ne sont pas configurés sur cette plateforme"
 reason.identity.invitation_not_open: "Cette invitation a déjà été utilisée ou a été retirée"
 reason.identity.invitation_expired: "Cette invitation a expiré ; demandez-en une nouvelle"
 reason.identity.invitation_replaced: "Une invitation plus récente vous a été envoyée ; ouvrez le lien du dernier message"

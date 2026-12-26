@@ -176,6 +176,10 @@ The review of each branch and the deployment configuration remain the controls f
   kept, with its expiry (`identity.family_code_ttl_seconds`); it is never trailed or sent through the outbox. A new
   code for the same person closes the open one.
 - A guardian will use the code with one of their own guardian memberships (part 2 of f-family-code).
+- Codes are found by their kept form, so it is the same for every row of an agency. It is an HMAC-SHA256 under the
+  deployment's key (`AP_FAMILY_CODE_KEY`, 32 bytes, never in the database): a plain hash of six digits reverses in
+  moments from a dump or a backup, a keyed one needs the key too. Without the key family codes are off
+  (`identity.family_codes_off`, 503). Changing the key voids the open codes, which expire anyway.
 
 ## How it is enforced or revisited
 

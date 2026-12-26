@@ -32,6 +32,7 @@ bytes = "1"
 regex = "1"
 # Migration checksums (`migrate`).
 sha2 = "0.10"
+hmac = "0.12"
 # Typed partial evaluation is experimental: pinned exactly (ADR 004). Upgrades must pass the Cedar property test.
 cedar-policy = { version = "=4.15.0", features = ["tpe"] }
 # SQL lint (guardrails).

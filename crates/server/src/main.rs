@@ -154,6 +154,16 @@ fn state(
             kernel::secrets::Keyring::parse(&v).unwrap_or_else(|e| exit(format!("secrets: {e}"))),
         ),
     };
+    // Family codes are kept under the deployment's key (f-family-code); unset, they are off. An invalid key stops start-up.
+    let kernel = match std::env::var("AP_FAMILY_CODE_KEY")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        None => kernel,
+        Some(v) => kernel
+            .with_family_code_key(&v)
+            .unwrap_or_else(|e| exit(format!("family codes: {e}"))),
+    };
     // A schedule's fan-out filter that does not check against its table stops start-up, not a firing; a
     // measure's too, not a dashboard.
     kernel

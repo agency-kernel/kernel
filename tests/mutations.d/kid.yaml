@@ -853,8 +853,42 @@ mutations:
   - id: kid-family-kept-hashed
     rule: kid-1
     file: crates/kernel/src/identity/family.rs
-    search: "    digest(&[\"family_code\", code.trim()])"
-    replace: "    code.trim().to_string()"
+    search: "    mac.update(code.trim().as_bytes());\n    Ok(mac\n        .finalize()\n        .into_bytes()\n        .iter()\n        .map(|b| format!(\"{b:02x}\"))\n        .collect())"
+    replace: "    mac.update(code.trim().as_bytes());\n    Ok(code.trim().to_string())"
     run: cargo test -p server --all-features --test family_codes a_coordinator_gets_a_code_kept_nowhere_in_plain
     fails_with: "the plain code is not in family_codes"
     needs: [db]
+
+  - id: kid-family-keyed
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key()?)\n        .map_err(|_| KernelError::Config(\"AP_FAMILY_CODE_KEY: unusable\".into()))?;\n    mac.update(b\"family_code\\0\");\n    mac.update(code.trim().as_bytes());\n    Ok(mac\n        .finalize()\n        .into_bytes()\n        .iter()\n        .map(|b| format!(\"{b:02x}\"))\n        .collect())"
+    replace: "    key()?;\n    Ok(super::codes::digest(&[\"family_code\", code.trim()]))"
+    run: cargo test -p server --all-features --test family_codes a_coordinator_gets_a_code_kept_nowhere_in_plain
+    fails_with: "the kept form of a family code is keyed, not a plain hash"
+    needs: [db]
+
+  - id: kid-family-the-deployment-key
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key()?)"
+    replace: "    key()?;\n    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&[0u8; 32])"
+    run: cargo test -p server --all-features --test family_codes a_coordinator_gets_a_code_kept_nowhere_in_plain
+    fails_with: "the kept form of a family code is the HMAC under the deployment's key"
+    needs: [db]
+
+  - id: kid-family-bad-key-stops
+    rule: kid-1
+    file: crates/server/src/main.rs
+    search: "        Some(v) => kernel\n            .with_family_code_key(&v)\n            .unwrap_or_else(|e| exit(format!(\"family codes: {e}\"))),"
+    replace: "        Some(_) => kernel,"
+    run: cargo test -p server --all-features --test startup an_invalid_family_code_key_stops_start_up
+    fails_with: "AN INVALID FAMILY CODE KEY DOES NOT STOP START-UP|the server did not stop within 30s"
+
+  - id: kid-family-off
+    rule: kid-1
+    file: crates/kernel/src/identity/family.rs
+    search: "    KEY.get()\n        .ok_or_else(|| refusal(\"identity.family_codes_off\"))"
+    replace: "    Ok(KEY.get_or_init(|| [0; 32]))"
+    run: cargo test -p kernel --all-features --lib identity::family::tests::without_a_key_family_codes_are_off
+    fails_with: "without a key family codes are off"

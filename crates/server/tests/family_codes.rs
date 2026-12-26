@@ -33,6 +33,9 @@ struct W {
     unlinked: Uuid,
 }
 
+/// The deployment's family code key in these tests (32 bytes, base64).
+const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
 async fn world() -> Option<W> {
     let man = manifest::tutoring();
     let db = TestDb::new().await?;
@@ -79,10 +82,15 @@ async fn world() -> Option<W> {
     ))
     .await;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let kernel = Arc::new(server::edge::widest_rates(man).into_iter().fold(
-        db.kernel(clock.clone()).with_manifest(man),
-        |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
-    ));
+    let kernel = Arc::new(
+        server::edge::widest_rates(man).into_iter().fold(
+            db.kernel(clock.clone())
+                .with_manifest(man)
+                .with_family_code_key(KEY)
+                .unwrap(),
+            |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
+        ),
+    );
     let s = Arc::new(AppState {
         kernel,
         channels: Arc::new(CaptureChannels::new()),
@@ -204,6 +212,54 @@ async fn a_coordinator_gets_a_code_kept_nowhere_in_plain() {
             "the plain code is not in {table}"
         );
     }
+    // Nor its plain hash: the kept form is keyed (`AP_FAMILY_CODE_KEY`), so a dump does not give the code back.
+    assert_eq!(
+        w.one(&format!(
+            "SELECT count(*) FROM family_codes WHERE tenant_id = '{t}' AND code_hash IN (\
+             encode(sha256(convert_to('family_code', 'UTF8') || decode('00', 'hex') || convert_to('{code}', 'UTF8') || decode('00', 'hex')), 'hex'), \
+             encode(sha256(convert_to('{code}', 'UTF8')), 'hex'))"
+        ))
+        .await,
+        0,
+        "the kept form of a family code is keyed, not a plain hash"
+    );
+    // And keyed with the deployment's key: the kept form is the HMAC of the code under KEY, nothing else.
+    let kept = {
+        use base64::Engine as _;
+        use hmac::{Hmac, Mac};
+        let key = base64::engine::general_purpose::STANDARD
+            .decode(KEY)
+            .unwrap();
+        let mut mac = <Hmac<sha2::Sha256> as Mac>::new_from_slice(&key).unwrap();
+        mac.update(b"family_code\0");
+        mac.update(code.as_bytes());
+        mac.finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    assert_eq!(
+        w.one(&format!(
+            "SELECT count(*) FROM family_codes WHERE tenant_id = '{t}' AND code_hash = '{kept}'"
+        ))
+        .await,
+        1,
+        "the kept form of a family code is the HMAC under the deployment's key"
+    );
+    // One key per process: the same key again is taken, another is refused (codes kept under the first would no
+    // longer be found).
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    assert!(w.db.kernel(clock.clone()).with_family_code_key(KEY).is_ok());
+    let other =
+        w.db.kernel(clock)
+            .with_family_code_key("HyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4=")
+            .map(|_| ())
+            .unwrap_err();
+    assert!(
+        format!("{other:?}").contains("another key is already set"),
+        "a second, other key is refused: {other:?}"
+    );
 }
 
 #[tokio::test]

@@ -299,3 +299,55 @@ fn a_partial_or_invalid_video_setup_stops_start_up() {
         }
     }
 }
+
+/// A family code key that is set but invalid stops start-up with its reason, never the key itself (f-family-code,
+/// config/env.yaml AP_FAMILY_CODE_KEY); a valid one and none at all go on past it.
+#[test]
+fn an_invalid_family_code_key_stops_start_up() {
+    let start = |role: &str, key: Option<&str>, issuer: Option<&str>| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_server"));
+        match issuer {
+            Some(i) => c.env("AP_OIDC_ISSUER", i),
+            None => c.env_remove("AP_OIDC_ISSUER"),
+        };
+        c.env("AP_ROLE", role)
+            .env("AP_ORIGIN_HEADER", "x-edge-origin")
+            .env(
+                "AP_ORIGIN_SECRET",
+                "test-only-origin-secret-0123456789abcdef",
+            )
+            .env_remove("AP_PACKS_PATH")
+            .env("AP_CLIENT_ADDRESS_HEADER", "x-client-ip")
+            .env_remove("AP_SECRETS_KEYS")
+            .env("DATABASE_URL", "postgres://unused/none");
+        match key {
+            Some(k) => c.env("AP_FAMILY_CODE_KEY", k),
+            None => c.env_remove("AP_FAMILY_CODE_KEY"),
+        };
+        let out = output_within(&mut c);
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    for role in ["api", "worker"] {
+        for (key, says) in [("nope!", "not base64"), ("AAEC", "not 32 bytes")] {
+            let (code, err) = start(role, Some(key), None);
+            assert_eq!(code, Some(2), "{role} {key}: {err}");
+            assert!(
+                err.contains("AP_FAMILY_CODE_KEY") && err.contains(says),
+                "AN INVALID FAMILY CODE KEY DOES NOT STOP START-UP: {role} {key}: {err}"
+            );
+            assert!(!err.contains(key), "{role}: the key is not printed: {err}");
+        }
+    }
+    // A probe that can fail: with a valid key or none, the api goes on to its sign-in setup (here one that stops
+    // it: the worker has no later check that stops it without a database, so it would run on).
+    for key in [Some("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), None] {
+        let (code, err) = start("api", key, Some("not-a-url"));
+        assert!(
+            code == Some(2) && err.contains("sign-in: ") && !err.contains("AP_FAMILY_CODE_KEY"),
+            "api {key:?} goes past the family code key: {code:?} {err}"
+        );
+    }
+}

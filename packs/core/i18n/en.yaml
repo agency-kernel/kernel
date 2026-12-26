@@ -219,6 +219,7 @@ reason.identity.kind_held: "This person already has a record of this kind. Ask t
 reason.identity.not_guardian: "Only a guardian adds a child, for themself, through their own guardian membership"
 reason.identity.family_code_entity: "Family codes are only for people guardians can read"
 reason.identity.family_code_no_person: "Link this record to its person first: a family code is for a person"
+reason.identity.family_codes_off: "Family codes are not set up on this platform"
 reason.identity.invitation_not_open: "This invitation has already been used or was withdrawn"
 reason.identity.invitation_expired: "This invitation has expired; ask for a new one"
 reason.identity.invitation_replaced: "A newer invitation was sent to you; open the link in the latest message"
