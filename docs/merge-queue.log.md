@@ -956,3 +956,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 16:15 | `approved/kconn/training-5/d7f530b0db07` | 1 | conflict | kconn/training-5 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51967566723 |
 | 2026-12-26 16:42 | `approved/boui/bo-roles-check/793fcba38092` | 1 | landed | main is now 2bcf802039fa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51970743412 |
 | 2026-12-26 17:10 | `approved/bos/ci-shards-10/30b0211246d2` | 1 | landed | in a batch of 3; main is now 880a1d9ab32b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51976190719 |
+| 2026-12-26 17:11 | `approved/kvid/k-call-chat-rejoin-read/033bb1f573b3` | 1 | landed | in a batch of 3; main is now 880a1d9ab32b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51976190719 |
