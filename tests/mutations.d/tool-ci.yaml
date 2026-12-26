@@ -95,10 +95,10 @@ mutations:
   - id: ci-nextest-shard-count
     rule: proc-nx-1
     file: .github/workflows/ci.yml
-    search: '        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 6'
-    replace: '        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 5'
+    search: '        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 10'
+    replace: '        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 9'
     run: python3 tools/ci/selftest.py
-    fails_with: "FAIL  ci.yml test-shard: runs shard .SHARD of exactly 6"
+    fails_with: "FAIL  ci.yml test-shard: runs shard .SHARD of exactly 10"
 
   - id: ci-crates-outside-means-all
     rule: proc2-ct-1
