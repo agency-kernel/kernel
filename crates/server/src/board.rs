@@ -99,7 +99,7 @@ async fn change(s: &Shared, c: &RequestCtx, o: RecordId, ch: Change) -> Result<J
 
 /// One message to everyone in the call, through the provider's server API; a call that does not hear it (no
 /// provider, a demo link, the provider unreachable) is not an error: the change is kept.
-async fn tell(c: &RequestCtx, room_link: &str, topic: &str, message: &J) {
+pub(crate) async fn tell(c: &RequestCtx, room_link: &str, topic: &str, message: &J) {
     if room_link.starts_with(adapter_video::livekit::LINK_PREFIX)
         && let video::Video::LiveKit(lk) = video::configured()
     {

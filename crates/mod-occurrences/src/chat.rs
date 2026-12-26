@@ -18,6 +18,9 @@
 //! - **Kept for a while.** A message older than `video.chat.keep_days` is shown to nobody, as the inbox does with
 //!   `messaging.inbox_keep_days`. The row itself stays until the platform can delete rows after a period (a kernel
 //!   retention capability, its own row): no module can delete a record today.
+//! - **The call hears of a message** (row k-call-chat-trace, part 2). `send_message` also answers the session's room
+//!   link, so that the edge tells the people in the room that a message came (`Sent`); the notice holds the
+//!   message's id and time, never its text, and a page reads the chat again to see it, under the rules above.
 use chrono::{DateTime, TimeDelta, Utc};
 use kernel_api::{
     ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
@@ -43,6 +46,13 @@ pub struct Message {
     pub by: Uuid,
     pub body: String,
     pub sent_at: DateTime<Utc>,
+}
+
+/// A message just sent, and the room of the call it was sent in (the edge tells that room).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    pub message: Message,
+    pub room_link: String,
 }
 
 /// The chat of a session as one person sees it.
@@ -157,7 +167,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         occurrence: RecordId,
         who: &Joiner,
         body: &str,
-    ) -> PortResult<Message> {
+    ) -> PortResult<Sent> {
         if !self.chat_reader(ctx, occurrence, who).await? {
             return Err(PortError::NotFound);
         }
@@ -171,6 +181,11 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 Reason::new("call.chat_too_long").with("max", max),
             ));
         }
+        // the room the call hears in, read before the message is kept: a failed read keeps nothing, so a send
+        // tried again never leaves the message twice (review rev9 #236 point 1); a writer is in a call with a room
+        let room_link = crate::room_link(&self.records, ctx, occurrence)
+            .await?
+            .unwrap_or_default();
         let now = self.clock.now(ctx.tenant);
         let mut f = Record::new();
         f.insert("id".into(), Value::Uuid(Uuid::now_v7()));
@@ -180,6 +195,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         f.insert("body".into(), Value::Text(body.into()));
         f.insert("sent_at".into(), Value::Time(now));
         // the answer is the message as stored
-        message(&self.records.create(&flow(ctx), MESSAGES, f).await?)
+        let message = message(&self.records.create(&flow(ctx), MESSAGES, f).await?)?;
+        Ok(Sent { message, room_link })
     }
 }

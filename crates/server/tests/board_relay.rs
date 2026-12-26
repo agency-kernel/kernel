@@ -1,7 +1,8 @@
 //! Row k-call-whiteboard: an accepted board change goes to the call through the LiveKit server API (one reliable
 //! `SendData` message on the `board` topic, to that session's room only); a refused one tells the call nothing. Who
 //! reads and draws is `planning_server.rs` (`board_drawn_by_the_animator_and_the_one_they_let`); this file holds one
-//! test because the video provider is set once per process.
+//! test because the video provider is set once per process. It also holds the hands (row k-call-controls) and the
+//! chat notice (row k-call-chat-trace, part 2), told the same way.
 #![cfg(feature = "testkit")]
 
 use std::sync::{Arc, Mutex};
@@ -336,5 +337,52 @@ async fn a_board_change_goes_to_its_call_and_a_refused_one_does_not() {
         (st, &j["room"]["hands"], &j["room"]["hands_version"]),
         (StatusCode::OK, &json!([child]), &version),
         "A PERSON JOINING LATE DOES NOT SEE THE RAISED HAND: {j}"
+    );
+
+    // Row k-call-chat-trace, part 2: a chat message sent is told to the call on the `chat` topic, its id and time
+    // only (never its text); a refused one tells nothing.
+    calls.lock().unwrap().clear();
+    let chat = format!("/v1/occurrences/{occ}/chat");
+    let (st, _, j) = w
+        .req(&chat, &tok(child), Some(json!({ "body": "   " })))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "A REFUSED CHAT MESSAGE IS TOLD TO THE CALL"
+    );
+    let (st, _, j) = w
+        .req(&chat, &tok(child), Some(json!({ "body": "a secret" })))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let sent = calls.lock().unwrap().clone();
+    assert_eq!(
+        sent.len(),
+        1,
+        "THE CALL IS NOT TOLD OF THE MESSAGE: {sent:?}"
+    );
+    assert_eq!(
+        (
+            &sent[0].0,
+            &sent[0].2["room"],
+            &sent[0].2["topic"],
+            &sent[0].2["kind"]
+        ),
+        (
+            &"SendData".to_string(),
+            &json!(room),
+            &json!("chat"),
+            &json!("RELIABLE")
+        ),
+        "THE MESSAGE GOES TO THE CALL ON ANOTHER TOPIC OR ROOM: {:?}",
+        sent[0]
+    );
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(sent[0].2["data"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<J>(&data).unwrap(),
+        json!({ "t": "message", "id": j["id"], "sent_at": j["sent_at"] }),
+        "THE CALL IS TOLD SOMETHING ELSE THAN THE MESSAGE'S ID AND TIME"
     );
 }

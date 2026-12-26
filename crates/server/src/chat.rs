@@ -1,5 +1,9 @@
 //! The chat of a session's call (row k-call-chat-files, part 1), at `/v1/occurrences/{id}/chat`: the scheduling module
-//! decides who reads and writes (`mod_occurrences::chat`); this edge reads the request and answers.
+//! decides who reads and writes (`mod_occurrences::chat`); this edge reads the request and answers. A message sent
+//! is told to the call on the `chat` topic (row k-call-chat-trace, part 2), as the board tells its changes: through
+//! the video provider's server API, `{"t":"message","id":..,"sent_at":..}`, never the text, so the provider never
+//! carries what was written and a page reads the chat again, under the module's rules (a staff read leaves its
+//! trace). A call that does not hear it (no provider, a demo link, the provider unreachable) still has the message.
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -12,7 +16,11 @@ use serde::Deserialize;
 use serde_json::{Value as J, json};
 
 use crate::api::joiner;
+use crate::board::tell;
 use crate::{Problem, Shared, ctx};
+
+/// The topic the call hears of new chat messages on (the page listens to it).
+pub const TOPIC: &str = "chat";
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/v1/occurrences/{id}/chat", get(read).post(send))
@@ -66,6 +74,14 @@ async fn send(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let o = occurrence(&i)?;
     let (_, who) = joiner(&s, &c, o).await?;
-    let m = s.derivation()?.send_message(&c, o, &who, &b.body).await?;
-    Ok((StatusCode::CREATED, Json(message(&m))))
+    let sent = s.derivation()?.send_message(&c, o, &who, &b.body).await?;
+    let m = &sent.message;
+    tell(
+        &c,
+        &sent.room_link,
+        TOPIC,
+        &json!({ "t": "message", "id": m.id, "sent_at": m.sent_at.to_rfc3339() }),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(message(m))))
 }
