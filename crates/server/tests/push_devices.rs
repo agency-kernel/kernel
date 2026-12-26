@@ -297,3 +297,20 @@ async fn a_caller_not_signed_in_hears_401_first() {
     }
     w.done().await;
 }
+
+/// Firebase is not on offer yet; what it declares (kind `push`, its setting and secret key, two hosts) is what the
+/// core pack knows, beside the simulator that is.
+#[tokio::test]
+async fn the_core_pack_takes_the_firebase_declaration() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let k = db
+        .kernel(Arc::new(SystemClock))
+        .with_manifest(manifest::tutoring())
+        .with_providers(vec![
+            adapter_channels::push::simulator::DECLARATION,
+            adapter_push_http::DECLARATION,
+        ]);
+    assert!(k.is_ok(), "{:?}", k.err());
+}

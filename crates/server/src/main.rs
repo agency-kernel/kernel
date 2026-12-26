@@ -134,7 +134,7 @@ fn state(
             adapter_channels::sms::simulator::DECLARATION,
             adapter_training::simulator::DECLARATION,
             adapter_content::simulator::DECLARATION,
-            adapter_channels::push::DECLARATION,
+            adapter_channels::push::simulator::DECLARATION,
         ])
         .and_then(|k| {
             k.with_testers(vec![

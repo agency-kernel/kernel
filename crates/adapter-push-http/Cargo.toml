@@ -1,0 +1,31 @@
+[package]
+name = "adapter-push-http"
+description = "The push provider reached over HTTPS (Firebase Cloud Messaging HTTP v1), behind the push gate of adapter-channels. Tested on a local stand-in only."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+adapter-channels.workspace = true
+kernel-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The service account's assertion, signed RS256 (ADR 045 decision 3).
+jsonwebtoken = { workspace = true, features = ["use_pem"] }
+# HTTPS as adapter-ai-http: rustls with the system's root certificates, no redirects.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+tokio = { workspace = true }
+# The key file's digest, under which its access token is kept: the same `ring` rustls already pulls in.
+ring = "0.17"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net"] }
+# The stand-in for Google's two hosts.
+axum.workspace = true
+# A service account made for each test run: no key is kept in the repository.
+rsa = { version = "0.9", features = ["pem"] }
+rand.workspace = true
+
+[lints]
+workspace = true

@@ -78,11 +78,18 @@ pub(super) async fn world_on(m: &'static Manifest) -> Option<W> {
 }
 
 pub(super) fn kernel(db: &TestDb, m: &'static Manifest) -> Arc<Kernel> {
+    kernel_with(db, m, vec![])
+}
+
+/// The same kernel, with these providers a tenant may connect (ADR 037).
+pub(super) fn kernel_with(
+    db: &TestDb,
+    m: &'static Manifest,
+    providers: Vec<crate::connections::ProviderDecl>,
+) -> Arc<Kernel> {
     let k = db.kernel_on(Arc::new(Fixed(noon())), m);
-    Arc::new(
-        k.with_platform_setting("messaging.app_url", APP.into())
-            .unwrap(),
-    )
+    let k = k.with_platform_setting("messaging.app_url", APP.into());
+    Arc::new(k.unwrap().with_providers(providers).unwrap())
 }
 
 pub(super) struct Session {

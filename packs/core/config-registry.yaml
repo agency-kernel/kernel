@@ -1502,6 +1502,14 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-ai-http]
     label: config.ai.groq_key
+  - key: push.firebase.service_account
+    owner: adapter-push-http
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-push-http]
+    label: config.push.firebase.service_account
   # Signed messages from outside providers (`POST /v1/inbound/{tenant}/{source}`, k-inbound-signed). None is heard until
   # the tenant lists the provider and sets its secret. A tenant may only narrow the time window and the size.
   - key: inbound.providers
