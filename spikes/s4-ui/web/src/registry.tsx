@@ -9,6 +9,7 @@ import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type 
 import { reportCrash, sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
+import { Timeframe } from './blocks/timeframe/web.tsx';
 import { foldOnPhone } from './blocks/filter-sheet/web.tsx';
 import { ChartBlock } from './blocks/chart/web.tsx';
 import { PageHeader } from './blocks/page-header/web.tsx';
@@ -624,6 +625,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'notice@1': Notice,
   'filter-bar@1': recordsOnly(foldOnPhone(FilterBar)),
   'filter-panel@1': recordsOnly(FilterPanel),
+  'timeframe@1': recordsOnly(Timeframe),
   'chart@1': recordsOnly(ChartBlock),
   'bulk-bar@1': recordsOnly(BulkBar),
   'import@1': recordsOnly(ImportBlock),

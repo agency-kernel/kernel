@@ -72,7 +72,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // A field whose `show_if` does not hold over the form's values is not drawn (FormView), and a create does not send it.
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
-  const rules = useFormRules(meta, { ...values, ...fixed }, ctx.api as RecordsApi, p.mode === 'create' ? null : (src ?? {}));
+  const rules = useFormRules(meta, { ...values, ...fixed }, ctx.api as RecordsApi, p.mode === 'create' ? null : (src ?? {}), p.command);
   /** What the form draws for the values typed: its rules' states and the values. */
   const drawnFor = (typed: Record<string, any>) => {
     const states = rules.of({ ...yesNo(typed), ...fixed });

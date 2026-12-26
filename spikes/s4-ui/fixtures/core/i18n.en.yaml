@@ -137,6 +137,8 @@ filter.span.this_week: This week
 filter.span.this_month: This month
 filter.span.this_term: This term
 filter.span.this_school_year: This school year
+filter.span.last_3_months: Last 3 months
+filter.span.this_year: This year
 filter.span.last_days: Last days
 filter.span.next_days: Next days
 view.title: Saved views
@@ -401,6 +403,11 @@ filter.panel.custom: A filter this panel cannot show is in use.
 filter.panel.last_days: "Last {n} days"
 filter.panel.next_days: "Next {n} days"
 import.background: The import goes on if you leave this window.
+timeframe.label: Period
+timeframe.all: All time
+tile.trend.up: "{pct}% on the period before"
+tile.trend.down: "{pct}% on the period before"
+tile.trend.flat: same as the period before
 import.check: Check
 import.columns: 'Columns: {columns}.'
 import.exit: Exit

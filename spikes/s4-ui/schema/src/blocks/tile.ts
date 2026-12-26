@@ -21,5 +21,8 @@ export const TileProps = z
     /** A short explanation of the value (G20): a tooltip on hover and keyboard focus, and the tile's accessible
      * description (`aria-describedby`), not only a `title`. */
     hint: Label.optional(),
+    /** f-stats-period: under a `timeframe@1` on a calendar span, also count the period before and show the change
+     *  (an arrow and a percentage; none when the period before counted nothing, or for all time). */
+    compare: z.literal('previous').optional(),
   })
   .strict();

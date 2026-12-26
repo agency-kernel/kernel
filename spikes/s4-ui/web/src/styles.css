@@ -256,6 +256,8 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
    a tile with no icon keeps its full width (rev5 #197). */
 .tile[data-icon-placement='top-end']:has(> svg.icon) :is(.tile-label, .tile-value, .tile-caption) { padding-inline-end: calc(var(--tile-icon-size) + 2 * var(--tile-icon-padding) + var(--space-2)); }
 .tile-caption { display: block; color: var(--color-text-muted); font-size: var(--font-size-small); }
+/* f-stats-period: a compared tile's change on the period before (the arrow carries the direction, the text says it) */
+.tile-trend { display: block; color: var(--color-text-muted); font-size: var(--font-size-small); }
 /* G47: a row's position in a ranked list; the first places (data-podium) drawn as a pill for the theme to tone */
 .rank { font-variant-numeric: tabular-nums; font-weight: 600; margin-inline-end: 6px; }
 .rank[data-podium] { display: inline-block; padding: 0 6px; border-radius: var(--pill-radius); background: var(--pill-background); border: 1px solid var(--pill-border); }

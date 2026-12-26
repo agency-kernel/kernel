@@ -124,6 +124,7 @@ impl Kernel {
                 .flat_map(|ui| ui.keys.iter().map(|(k, u)| (k.clone(), u.risk)))
                 .collect(),
             connection_kinds: m.connection_kinds.clone(),
+            confirm_texts: crate::connections::confirm_texts(m),
             metrics: m
                 .metrics
                 .iter()
@@ -156,8 +157,13 @@ impl Kernel {
             .config
             .as_ref()
             .ok_or_else(|| KernelError::Config("providers need the manifest first".into()))?;
-        crate::connections::check_providers(&cfg.connection_kinds, &cfg.registry, &ps)
-            .map_err(|r| KernelError::Config(format!("{}: {:?}", r.code, r.params)))?;
+        crate::connections::check_providers(
+            &cfg.connection_kinds,
+            &cfg.registry,
+            &cfg.confirm_texts,
+            &ps,
+        )
+        .map_err(|r| KernelError::Config(format!("{}: {:?}", r.code, r.params)))?;
         self.providers = Arc::new(ps);
         Ok(self)
     }

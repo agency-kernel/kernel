@@ -10,7 +10,7 @@
 // of the others, of which nothing else is shown), and beside each input what the preview says of it without refusing
 // (`checks`, G-PCB-13: availability, the room's seats), as a warning that never stops the save.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, startValues, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { toHash, useBinding, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { CallInput, CheckTone, DocCall, ReasonCode } from '@s4/schema';
 import { MultiPicker } from './multi-picker.tsx';
@@ -20,22 +20,20 @@ type Clashes = { visible: Conflict[]; hidden: number };
 type Answer = { ok: boolean; body?: any; errors?: ReasonCode[]; raw?: any };
 type Preview = { state: 'idle' | 'pending' | 'ok' | 'refused'; answer: Answer | null };
 
-const initial = (decl: DocCall): Values => Object.fromEntries(decl.input.filter((i) => i.type === 'choice' && i.required && i.options?.length).map((i) => [i.name, i.options![0]]));
-
 /** One form state per call and path arguments: the same drawer moved to another record (a link, back or forward, another
  * row's button) starts afresh, so nothing typed for one record is posted for another, and an answer for the first acts
  * on nothing under the second. */
 export function RouteFormBlock(props: NodeProps) {
   const p = props.node.props;
-  // fixed values too: another kind of session (another chooser option) is another form
-  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope), evalArgs(p.values, props.ctx.scope)])} {...props} />;
+  // fixed and start values too: another kind of session (another chooser option), or another day, is another form
+  return <RouteForm key={JSON.stringify([p.call, ...[p.args, p.values, p.start_values].map((v) => evalArgs(v, props.ctx.scope))])} {...props} />;
 }
 
 function RouteForm({ node, ctx }: NodeProps) {
   const p = node.props;
   const decl: DocCall | undefined = ctx.doc.calls?.[p.call];
   const id = p.call as string;
-  const [values, setValues] = useState<Values>(() => (decl ? initial(decl) : {}));
+  const [values, setValues] = useState<Values>(() => (decl ? startValues(decl, p.inputs, evalArgs(p.start_values, ctx.scope), evalArgs(p.values, ctx.scope)) : {}));
   const [untouched] = useState(values);
   const [submitted, setSubmitted] = useState<Answer | null>(null);
   useHoldPopups(values !== untouched && !submitted?.ok); // ADR 036: no popup over unsaved input
@@ -63,6 +61,11 @@ function RouteForm({ node, ctx }: NodeProps) {
   useEffect(() => {
     gone.current = false;
     previews.resume();
+    // a form that starts whole is previewed as it opens, as after a change
+    if (decl?.preview && Object.keys(p.start_values ?? {}).length) {
+      const now = form(values);
+      if (now.ready) previews.schedule(now.body);
+    }
     return () => {
       gone.current = true;
       previews.dispose();

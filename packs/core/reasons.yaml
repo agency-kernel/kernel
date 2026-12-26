@@ -562,6 +562,7 @@ reasons:
   - { code: connection.bad_setting, status: 422, params: [setting] }
   - { code: connection.private_host, status: 422, params: [setting] }
   - { code: connection.missing_setting, status: 422, params: [setting] }
+  - { code: connection.not_confirmed, status: 422, params: [setting] }
   - { code: connection.undeclared_reason, status: 422, params: [code] }
   - { code: connection.bad_provider, status: 500, params: [provider, why] }
   # Test, clear and log (ADR 037 decision 3): what an admin has to do first.

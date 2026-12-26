@@ -11,7 +11,7 @@ import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
 import { agencyTimes, createRecordsApi, relabelMeta, type AgencyTimes, type EntityMeta, type RecordsApi } from './records.ts';
 import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
-import { narrowArgs, withControls } from './filters.ts';
+import { narrowArgs, timeframeState, withControls } from './filters.ts';
 import { idleEntries, openerWording, type ValueWording } from './drawers.ts';
 import { useLiveDoc } from './overlay-live.ts';
 
@@ -281,7 +281,8 @@ export function useScreenHost(opts: {
     }
     for (const name of Object.keys(doc.data)) scope[name] = data[name]?.rows[0] ?? {};
     const s = (key: string, fallback?: string) => doc.strings[key] ?? fallback ?? key;
-    const state = pageState.page === shown.page ? pageState.vals : {};
+    // f-stats-period: a `timeframe@1`'s choice is in the address; its targets' terms join the page state
+    const state = { ...(pageState.page === shown.page ? pageState.vals : {}), ...timeframeState(doc.root, shown.args) };
     const ctx: RenderCtx = {
       doc: withTimes(doc, times),
       api,

@@ -122,3 +122,35 @@ export function fixedForm(decl: DocCall, layout: string[] | undefined, values: V
   const sent = decl.input.filter((i) => isFixed(i.name)).map((i) => (i.widget === 'minutes' && whole(i.name) ? { ...i, widget: undefined } : i));
   return { shown, body: { ...bodyOf(shown, all), ...bodyOf(sent, fixed) }, ready: complete(shown, all) && complete(sent, fixed) };
 }
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** `v` as the input `i` shows it, or null when it could not hold it (an address is typed by anyone). */
+function startOf(i: CallInput, v: string): string | null {
+  const day = (d: string) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+  const time = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?$/;
+  if (i.type === 'text') return v;
+  if (i.type === 'choice') return i.options?.includes(v) ? v : null;
+  if (i.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) && day(v) ? v : null;
+  if (i.type === 'time' || i.widget === 'minutes') return time.test(v) ? v.slice(0, 5) : null;
+  if (i.type === 'int') return /^-?\d{1,15}$/.test(v) ? v : null;
+  if (i.type !== 'datetime') return null; // picked from records: never from an address
+  const [d, t = ''] = v.split('T');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !day(d)) return null;
+  if (time.test(t)) return `${d}T${t.slice(0, 5)}`;
+  // an instant: shown in the zone the input is read in
+  const at = new Date(v);
+  if (!/(Z|[+-]\d{2}:\d{2})$/.test(t) || Number.isNaN(at.getTime())) return null;
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+/** What a form starts with: the first option of each required choice, then the page's `start_values` (route-form@2,
+ * G-PCW-12) for the inputs it lays out and does not fix, each only when the input can hold it. */
+export function startValues(decl: DocCall, layout: string[] | undefined, start: Values = {}, fixed: Values = {}): Values {
+  const out: Values = Object.fromEntries(decl.input.filter((i) => i.type === 'choice' && i.required && i.options?.length).map((i) => [i.name, i.options![0]]));
+  for (const i of decl.input) {
+    if (!Object.hasOwn(start, i.name) || Object.hasOwn(fixed, i.name) || (layout && !layout.includes(i.name))) continue;
+    const v = start[i.name].trim() && startOf(i, start[i.name].trim());
+    if (v) out[i.name] = v;
+  }
+  return out;
+}

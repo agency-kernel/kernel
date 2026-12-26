@@ -120,8 +120,8 @@ mutations:
   - id: ui-filter-from-keeps-record
     rule: urt-1
     file: spikes/s4-ui/compiler/src/compile.ts
-    search: "if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {})]) used.add(String(v).split('.')[0]);"
-    replace: "if (n.type === 'block') for (const v of [...Object.values(n.props.values ?? {})]) used.add(String(v).split('.')[0]);"
+    search: "if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {}), ...Object.values(n.props.start_values ?? {})]) used.add(String(v).split('.')[0]);"
+    replace: "if (n.type === 'block') for (const v of [...Object.values(n.props.values ?? {}), ...Object.values(n.props.start_values ?? {})]) used.add(String(v).split('.')[0]);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/relations-table.test.ts
     fails_with: "the page record the table reads is sent with the page"

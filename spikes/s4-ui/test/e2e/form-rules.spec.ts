@@ -23,7 +23,15 @@ const RULES: Record<string, object> = {
   phone: { visible: "related.manager != null && related.manager.kind == 'staff'", when_hidden: 'clear' },
 };
 
-async function open(page: Page, base: string, managerKind: string) {
+/** The cancel of a session: its detail is asked for when the reason is `other` (rules on a command's inputs). */
+const SESSION = { id: 'o1', title: 'Algebra', starts_at: '2026-12-01T16:00:00Z', ends_at: '2026-12-01T17:00:00Z', status: 'planned', time_zone: 'Europe/London', version: 1, _can: { cancel: true } };
+const REASONS = ['site_closed', 'other'].map((value) => ({ value, label: value }));
+const INPUTS = [
+  { name: 'reason', type: 'text', label: 'Reason', required: true, options: REASONS, form: null },
+  { name: 'detail', type: 'text', label: 'Detail', required: false, options: [], form: { visible: "inputs.reason == 'other'", required: "record.title == 'Algebra'", when_hidden: 'clear' } },
+];
+
+async function open(page: Page, base: string, managerKind: string, at = `page.person_new?boss=${MANAGER}`, role = 'manager') {
   const files: any = structuredClone(loadTenant(TENANT));
   files.pages['page.person_new'] = structuredClone(PAGE);
   const { bundle, errors } = buildBundle(core, files);
@@ -33,7 +41,7 @@ async function open(page: Page, base: string, managerKind: string) {
   await page.route(`**/docs/${TENANT}/web-1/**/*.json`, (route) => {
     const parts = new URL(route.request().url()).pathname.split('/');
     const size = parts.pop()!.replace('.json', '');
-    const doc: any = compileScreen(bundle, { roles: ['manager'], size: size as any, client, locale: 'en', route: parts.pop()! }).doc;
+    const doc: any = compileScreen(bundle, { roles: [role], size: size as any, client, locale: 'en', route: parts.pop()! }).doc;
     // the manager chosen on the page before, fixed in the form (G26, added to the compiled document as form-values does)
     const visit = (n: any) => {
       if (!n || typeof n !== 'object') return;
@@ -56,9 +64,11 @@ async function open(page: Page, base: string, managerKind: string) {
         m.fields = m.fields.map((f: any) => ({ ...f, form: RULES[f.name] ?? null }));
         m.form = { relations: [{ name: 'manager', entity: 'individual', on: 'managed_by', to: 'id', where: {}, also: {} }], defaults: {}, time_zone: 'Europe/Paris' };
       }
+      if (entity === 'occurrence') m.commands.cancel.inputs = INPUTS;
       return json(route, 200, m);
     }
     if (kind === 'views') return json(route, 200, { items: [] });
+    if (kind === 'records' && id === SESSION.id && req.method() === 'GET') return json(route, 200, SESSION);
     if (kind === 'records' && id === MANAGER) return json(route, 200, { id: MANAGER, kind: managerKind });
     if (kind === 'records' && req.method() === 'POST') {
       const body = req.postDataJSON();
@@ -69,7 +79,7 @@ async function open(page: Page, base: string, managerKind: string) {
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     return json(route, 200, { items: [], total: 0, can: { create: true } });
   });
-  await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.person_new?boss=${MANAGER}`);
+  await page.goto(`${base}/?tenant=${TENANT}&roles=${role}&client=web-1&locale=en#/${at}`);
   return posts;
 }
 
@@ -114,5 +124,24 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
     await open(page, base, 'tutor');
     await expect(page.getByRole('textbox', { name: /^first name/i })).toBeVisible();
     await expect(page.getByRole('textbox', { name: /^phone/i }), `FORM UI ${name}: the related record was not read`).toHaveCount(0);
+  });
+
+  test(`form rules ${name}: a command asks for an input when its condition holds, and never sends a hidden one`, async ({ page }) => {
+    const posts = await open(page, base, 'staff', 'page.sessions?cancel=o1', 'coordinator');
+    const form = page.getByRole('form', { name: /cancel/i });
+    const detail = form.getByRole('textbox', { name: /^detail/i });
+    const choose = async (value: string) => {
+      if (name === 'web') return void (await form.getByRole('combobox', { name: /^reason/i }).selectOption(value));
+      await form.getByRole('radio', { name: value }).click();
+    };
+    await expect(form).toBeVisible();
+    await choose('other');
+    await expect(detail, `FORM INPUT E2E ${name}: a shown input is asked for`).toHaveAttribute('aria-required', 'true');
+    await detail.fill('Example');
+    await choose('site_closed');
+    await expect(detail, `FORM INPUT E2E ${name}: a hidden input is still drawn`).toHaveCount(0);
+    await form.getByRole('button').last().click();
+    await expect.poll(() => posts.filter((x) => !x.dry).length).toBe(1);
+    expect(posts.find((x) => !x.dry)!.body.inputs).toEqual({ reason: 'site_closed' });
   });
 }

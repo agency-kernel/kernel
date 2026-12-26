@@ -123,3 +123,34 @@ test('a form may not put its own show_if on a field whose visibility the server 
     contract.ruled = before;
   }
 });
+
+test("a command's inputs follow their conditions over the inputs and the record", () => {
+  const input = (name: string, form?: Partial<FieldForm>) => ({ name, type: 'text', label: name, required: false, options: [], form: form ? { when_hidden: 'clear' as const, ...form } : null });
+  const meta = {
+    ...META,
+    commands: {
+      stop: {
+        label: 'Stop',
+        inputs: [
+          input('why'),
+          input('detail', { visible: "inputs.why == 'other'", required: "record.kind == 'a'" }),
+          input('next', { visible: 'inputs.detail != null' }),
+          input('call', { visible: "inputs.why != 'closed'", when_hidden: 'refuse' }),
+        ],
+      },
+    },
+  } as unknown as EntityMeta;
+  const of = (v: Record<string, unknown>, command?: string) => formStates(meta, v, { now: new Date(), today: '2026-01-01' }, command);
+  const asked = of({ kind: 'a', why: 'other', detail: 'x', next: 'y' }, 'thing.stop');
+  assert.deepEqual([asked.detail.visible, asked.detail.required, asked.next.visible], [true, true, true], 'FORM INPUT UI: a shown input is asked for');
+  assert.equal(of({ kind: 'b', why: 'other' }, 'thing.stop').detail.required, false);
+  const closed = { kind: 'a', why: 'closed', detail: 'x', next: 'y', call: 'z' };
+  const states = of(closed, 'thing.stop');
+  assert.deepEqual([states.detail.visible, states.next.visible, states.call.visible], [false, false, true], 'FORM INPUT UI CHAIN: a hidden input reads as not given');
+  assert.deepEqual(sentBody({ inputs: { why: 'closed', detail: 'x', next: 'y', call: 'z' }, version: 1 }, states), { inputs: { why: 'closed', call: 'z' }, version: 1 }, 'FORM INPUT UI SENT: a hidden input was sent');
+  // a field locked after it was typed in is not sent, so the server decides the input without it
+  const locked = { ...meta, fields: [field('kind', 'text'), field('street', 'text', { read_only: "record.kind == 'z'" })], commands: { stop: { label: 'Stop', inputs: [input('floor', { visible: "record.street == 'New'" })] } } } as unknown as EntityMeta;
+  const typed = (kind: string) => formStates(locked, { kind, street: 'New' }, { now: new Date(), today: '2026-01-01', stored: { street: 'Old' } }, 'thing.stop').floor.visible;
+  assert.deepEqual([typed('a'), typed('z')], [true, false], 'FORM INPUT UI RECORD: an input followed a value the form does not send');
+  assert.equal(of(closed, 'thing.update').detail, undefined, 'only the command that declares them');
+});

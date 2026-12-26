@@ -2,7 +2,8 @@
 // caption and a tone accent (the tile's tone; the web records tile uses no threshold either), and the route it opens.
 // Same props as the web block (schema/src/blocks/tile.ts). Native draws no icon yet (native/src/registry.tsx `Icon`).
 import { View } from 'react-native';
-import { evalArgs, formatValue, tableFilter, toneValue, type EntityMeta, type Row } from '@s4/runtime';
+import { evalArgs, formatValue, previousFilter, tableFilter, toneValue, trend, type EntityMeta, type Row } from '@s4/runtime';
+import { trendText } from '../../../../web/src/blocks/timeframe/logic.ts';
 import { bindingQuery, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { BlockState, ErrorState, Link, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { formatOptions, tileTone } from './logic.ts';
@@ -10,14 +11,22 @@ import { formatOptions, tileTone } from './logic.ts';
 export function NativeRecordsTile({ node, ctx }: NodeProps) {
   // a filter bar or panel over this tile (G7: a count over the period the reader picks) narrows its count, as on the web
   const filter = tableFilter(ctx.state, node.id);
-  return <TileView node={node} ctx={ctx} meta={useMeta(ctx, bindingQuery(node.props, ctx))} data={useRecords(node.props, ctx, filter ? { filter } : undefined)} />;
+  // f-stats-period: `compare: previous` also counts the period before, as on the web
+  const prevFilter = node.props.compare === 'previous' ? previousFilter(ctx.state, node.id) : null;
+  const prev = useRecords(prevFilter ? node.props : { ...node.props, query: undefined }, ctx, prevFilter ? { filter: prevFilter } : undefined);
+  const meta = useMeta(ctx, bindingQuery(node.props, ctx));
+  const data = useRecords(node.props, ctx, filter ? { filter } : undefined);
+  // the change only once both counts are of the chosen period, as on the web (rev8 #528)
+  const before = prevFilter && !data.loading && !prev.loading && !prev.res.error ? prev.res.rows[0] : undefined;
+  return <TileView node={node} ctx={ctx} meta={meta} data={data} before={before} />;
 }
 
-export function TileView({ node, ctx, data, meta }: { node: any; ctx: RenderCtx; data: Records; meta?: EntityMeta | null }) {
+export function TileView({ node, ctx, data, meta, before }: { node: any; ctx: RenderCtx; data: Records; meta?: EntityMeta | null; before?: Row }) {
   const p = node.props;
   const th = useT();
   const row: Row | undefined = data.res.rows[0];
   const value = row ? row[p.value] : undefined;
+  const change = before ? trend(value, before[p.value]) : null;
   const tone = tileTone('neutral', p.tone);
   const text = row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx.doc)) : '…';
   const figure = <Txt style={{ fontSize: th.title * 1.3, fontWeight: '700', fontFamily: th.figure }}>{text}</Txt>;
@@ -34,6 +43,7 @@ export function TileView({ node, ctx, data, meta }: { node: any; ctx: RenderCtx;
         <Txt>{p.label}</Txt>
       )}
       {labelFirst ? figure : null}
+      {change ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{trendText(ctx, change)}</Txt> : null}
       {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
     </View>
   );

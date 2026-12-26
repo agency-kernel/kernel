@@ -765,7 +765,7 @@ function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> 
 
 /** The key families the renderers ask for by key (`ctx.s`); each ships whole to every document, in its locale,
  * plus the two loading and error texts of the `state` family (its other keys are packs' state labels). */
-export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|shell|inbox|message|bulk|chart|chooser|file|import|media|order|video|weekly)\.|^state\.(loading|error|retry)$/;
+export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|shell|inbox|message|bulk|chart|chooser|file|import|media|order|video|weekly|tile|timeframe)\.|^state\.(loading|error|retry)$/;
 
 /** Strings the renderer asks for by key at run time: fixed families, plus the labels of each command and each module
  * route (`call.<id>`, `call.<id>.<input>...`) the pruned document still names (never one a role may not use). The
@@ -811,7 +811,7 @@ export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = 
     if (n.type === 'block' && n.props.source) used.add(n.props.source);
     if (n.type === 'repeat') used.add(n.source);
     // a binding that reads the page's record (`<data>.<field>`: a table's filter_from, a form's values) needs its entry
-    if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {})]) used.add(String(v).split('.')[0]);
+    if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {}), ...Object.values(n.props.start_values ?? {})]) used.add(String(v).split('.')[0]);
   });
   const data = Object.fromEntries(Object.entries(page.data ?? {}).filter(([k, v]: any) => used.has(k) && c.canQuery(v.query))) as ScreenDoc['data'];
   const strings = b.strings[sel.locale] ?? {};

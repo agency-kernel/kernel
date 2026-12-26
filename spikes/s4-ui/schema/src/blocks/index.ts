@@ -12,6 +12,7 @@ import { NoticeProps } from './notice.ts';
 import { MapProps } from './map.ts';
 import { FilterBarProps } from './filter-bar.ts';
 import { FilterPanelProps } from './filter-panel.ts';
+import { TimeframeProps } from './timeframe.ts';
 import { SavedViewsProps } from './saved-views.ts';
 import { HistoryProps } from './history.ts';
 import { InboxProps } from './inbox.ts';
@@ -41,6 +42,7 @@ export * from './calendar.ts';
 export * from './history.ts';
 export * from './filter-bar.ts';
 export * from './filter-panel.ts';
+export * from './timeframe.ts';
 export * from './saved-views.ts';
 export * from './inbox.ts';
 export * from './onboarding.ts';
@@ -94,6 +96,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'map@1': MapProps,
   'filter-bar@1': FilterBarProps,
   'filter-panel@1': FilterPanelProps,
+  'timeframe@1': TimeframeProps,
   'bulk-bar@1': BulkBarProps,
   'import@1': ImportProps,
   'weekly-grid@1': WeeklyGridProps,

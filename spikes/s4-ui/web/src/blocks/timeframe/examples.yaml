@@ -1,0 +1,16 @@
+# timeframe@1 catalogue cases (f-stats-period): one period over count tiles, charts and lists of any entity.
+cases:
+  - id: default
+    title: The default choices (this month, last 3 months, this year, all time) over two tiles
+    node:
+      type: block
+      id: period
+      block: timeframe@1
+      props: { targets: [kpi_a, kpi_b], field: created_at }
+  - id: own-field
+    title: A target on another date field, and a counted span (no comparison for it)
+    node:
+      type: block
+      id: period
+      block: timeframe@1
+      props: { targets: [kpi_a, sessions], field: created_at, fields: { sessions: starts_at }, spans: [this_week, this_month, { span: last_days, n: 30 }] }

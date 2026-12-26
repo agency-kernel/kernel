@@ -8,7 +8,7 @@
 // (fixedForm, as the web block). No DOM: a day, a time and a wall time are typed (`YYYY-MM-DD`, `HH:mm`, `YYYY-MM-DDTHH:mm`), as in the records form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, startValues, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { CallInput, CheckTone, DocCall, ReasonCode } from '@s4/schema';
 import { useDirectorySearch } from '../../../../web/src/route-form-block.tsx';
@@ -21,13 +21,12 @@ export type Answer = { ok: boolean; body?: any; errors?: ReasonCode[]; raw?: any
 export type Preview = { state: 'idle' | 'pending' | 'ok' | 'refused'; answer: Answer | null };
 type Source = { query: string; value: string; label: string };
 
-const initial = (decl: DocCall): Values => Object.fromEntries(decl.input.filter((i) => i.type === 'choice' && i.required && i.options?.length).map((i) => [i.name, i.options![0]]));
-
 /** One form state per call and path arguments: the same drawer moved to another record starts afresh, so nothing typed
- * for one record is posted for another, and an answer for the first acts on nothing under the second. */
+ * for one record is posted for another, and an answer for the first acts on nothing under the second. Fixed and start
+ * values too: another day of the calendar is another form. */
 export function NativeRouteForm(props: NodeProps) {
   const p = props.node.props;
-  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope)])} {...props} />;
+  return <RouteForm key={JSON.stringify([p.call, ...[p.args, p.values, p.start_values].map((v) => evalArgs(v, props.ctx.scope))])} {...props} />;
 }
 
 /** A call's answer; a call that never reached the server (a dropped network) answers as refused with
@@ -44,7 +43,7 @@ function RouteForm({ node, ctx }: NodeProps) {
   const p = node.props;
   const decl: DocCall | undefined = ctx.doc.calls?.[p.call];
   const id = p.call as string;
-  const [values, setValues] = useState<Values>(() => (decl ? initial(decl) : {}));
+  const [values, setValues] = useState<Values>(() => (decl ? startValues(decl, p.inputs, evalArgs(p.start_values, ctx.scope), evalArgs(p.values, ctx.scope)) : {}));
   const [untouched] = useState(values);
   const [submitted, setSubmitted] = useState<Answer | null>(null);
   useHoldPopups(values !== untouched && !submitted?.ok); // ADR 036: no popup over unsaved input
@@ -72,6 +71,11 @@ function RouteForm({ node, ctx }: NodeProps) {
   useEffect(() => {
     gone.current = false;
     previews.resume();
+    // a form that starts whole is previewed as it opens, as after a change
+    if (decl?.preview && Object.keys(p.start_values ?? {}).length) {
+      const now = form(values);
+      if (now.ready) previews.schedule(now.body);
+    }
     return () => {
       gone.current = true;
       previews.dispose();

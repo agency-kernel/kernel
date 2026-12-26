@@ -3,7 +3,8 @@
 // only mirrors it on its preview (`narrowPreview`, the same drop-and-permute rule), so an unsaved change shows at once.
 
 /** Who an entry is for (ADR 030, k-screen-targeting): a dimension to a value (`role`, `mode`, `programme`,
- *  `platform`, `kind`), or `audience` to a list. Absent or empty: everyone, the general entry. */
+ *  `platform`, `kind`), or `audience` to a list. Absent or `{}`: everyone, the general entry. An empty audience list
+ *  is no target: the server refuses it (`applies_when` in manifest targets.rs), so it is never "everyone" here. */
 export type AppliesWhen = Record<string, string | string[]>;
 export type NodeEntry = {
   page: string;

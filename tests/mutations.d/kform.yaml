@@ -592,3 +592,30 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/form-rules.test.ts
     fails_with: "FORM UI SETTING"
+  # An input that follows a hidden one stays on screen, and is asked for.
+  - id: kform-ui-input-chain
+    rule: ADR-033-5
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "settle(asked, { given: said, base: said, empty: none,"
+    replace: "settle(asked, { given: said, base: said, empty: said,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM INPUT UI CHAIN: a hidden input reads as not given"
+  # What the person wrote before the input hid is sent, and kept in the record's history.
+  - id: kform-ui-input-sent
+    rule: ADR-033-12
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "inputs: sent(body.inputs) }"
+    replace: "inputs: body.inputs }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM INPUT UI SENT: a hidden input was sent"
+  # A condition on an input reads the record with the fields the form sends, not with a locked one as typed.
+  - id: kform-ui-input-record
+    rule: ADR-033-6
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "({ ...env(before), inputs: now })"
+    replace: "({ ...env(base), inputs: now })"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FORM INPUT UI RECORD: an input followed a value the form does not send"
