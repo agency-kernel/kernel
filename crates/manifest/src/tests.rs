@@ -5273,7 +5273,13 @@ fn names_in_a_step_are_checked_at_load() {
         AUTO,
         "settings: { help_link: help.link }",
         "settings: { help_link: messaging.app_url }",
-        "messaging.app_url is no text setting with a format",
+        "messaging.app_url is no text setting with one of the formats code, https, phone, short_line",
+    );
+    refused(
+        "packs/core/config-registry.yaml",
+        "    default: \"\"\n    format: https\n",
+        "    default: \"\"\n    format: email\n",
+        "help.link is no text setting with one of the formats",
     );
     refused(
         "packs/core/config-registry.yaml",
@@ -7802,6 +7808,15 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "shown_to provider_id: over needs until, a visible date, a visible zone and a state of series",
         );
     }
+    for hidden in ["until_on", "time_zone"] {
+        refused_as(
+            "another end by a masked field",
+            "packs/tutoring/blueprints/series.yaml",
+            "  entity_type: Series\n",
+            &format!("  entity_type: Series\n  internal: [{hidden}]\n"),
+            "shown_to provider_id: over needs until, a visible date, a visible zone and a state of series",
+        );
+    }
     // Nor an edge at a masked time: the name coming or going would tell its reader when it was.
     refused_as(
         "a lookup shown until a masked time",
@@ -10038,6 +10053,39 @@ fn member_of_names_a_text_list_and_the_default_is_a_member() {
         "    member_of: tenant.languages\n    scopes: [platform, pack, tenant]\n",
         "    member_of: tenant.languages\n    scopes: [platform, pack, tenant, org_unit]\n",
         "tenant.default_language: member_of is for keys an org unit does not set",
+    );
+}
+
+/// G-PCL-30: a duration says its unit. Only an `int` key declares one, and a key named for a unit declares that one:
+/// a missing or a different unit is refused at load.
+#[test]
+fn a_duration_key_declares_the_unit_its_name_says() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    const JUSTIFY: &str = "  - key: occurrence.justify_window_minutes\n    owner: mod-occurrences\n    type: int\n    unit: minutes\n";
+    refused(
+        REG,
+        JUSTIFY,
+        "  - key: occurrence.justify_window_minutes\n    owner: mod-occurrences\n    type: int\n",
+        "occurrence.justify_window_minutes: config.unit_missing: a key named for minutes declares `unit: minutes`",
+    );
+    refused(
+        REG,
+        JUSTIFY,
+        "  - key: occurrence.justify_window_minutes\n    owner: mod-occurrences\n    type: int\n    unit: hours\n",
+        "occurrence.justify_window_minutes: config.unit_missing: a key named for minutes declares `unit: minutes`",
+    );
+    refused(
+        REG,
+        "    member_of: tenant.languages\n",
+        "    member_of: tenant.languages\n    unit: days\n",
+        "tenant.default_language: config.unit_not_int: a unit is for an int key",
+    );
+    // a name may end in `.hours` as well as `_hours` (rev9 #258)
+    refused(
+        REG,
+        "  - key: video.rating.hours\n    owner: mod-occurrences\n    type: int\n    unit: hours\n",
+        "  - key: video.rating.hours\n    owner: mod-occurrences\n    type: int\n",
+        "video.rating.hours: config.unit_missing: a key named for hours declares `unit: hours`",
     );
 }
 

@@ -13,7 +13,11 @@ hundreds of free-text errors that clients match by regular expression.
 
 1. **Config registry.** Every config key is declared once: owner module, type, default, allowed scope levels
    (platform, pack, tenant, org unit, user), whether it is secret, and at least one consumer. Values come only through
-   overlays (ADR 011). Environment variables hold infrastructure and secrets only, never business rules.
+   overlays (ADR 011). Environment variables hold infrastructure and secrets only, never business rules. A duration
+   is an `int` key that declares its `unit` (seconds, minutes, hours, days; amendment of 25 Dec 2026, G-PCL-30): a key
+   named for a unit (`..._minutes` or `....minutes`) must declare that one, and the settings document serves it, so a
+   screen shows and takes the value in a unit people read while the stored value stays in the key's unit. A rate
+   (`identity.redeem_per_minute_subject`: so many per minute) is a count, not a duration, and declares none.
 2. **Refusal codes.** Every rule, guard, validation and access denial returns a stable reason code, a translation key
    and typed parameters (for example `series.after_period_end {period_end}`). Legacy codes keep aliases. A code may
    be declared `retryable` (409 or 503 only: the same request may pass when sent again, e.g. `write.contended`); the

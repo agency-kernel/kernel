@@ -61,6 +61,15 @@ async fn each_agency_sends_on_its_own_channel_under_its_own_name() {
     for name in [
         "A\r\nBcc: x@example.test",
         "A\u{202E}B",
+        "A\u{AD}B",
+        "A\u{180E}B",
+        "A\u{2060}B",
+        "A\u{2061}B",
+        "A\u{2062}B",
+        "A\u{2063}B",
+        "A\u{2064}B",
+        "A\u{2065}B",
+        "A\u{FEFF}B",
         " A",
         &"x".repeat(61),
     ] {

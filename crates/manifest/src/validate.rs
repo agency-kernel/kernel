@@ -23,7 +23,7 @@ macro_rules! https_address {
 /// The characters a line shown to people never holds, as a set of a pattern (`short_line`).
 macro_rules! hidden {
     () => {
-        r"\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2066-\u2069"
+        r"\x00-\x1F\x7F-\x9F\xAD\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF"
     };
 }
 
@@ -641,6 +641,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         label(f, &k.label)?;
     }
     crate::member_of::member_of(m)?;
+    crate::config_unit::units(m)?;
     for k in &m.registry {
         if let Some(t) = k.targets.iter().find(|t| Dimension::parse(t).is_none()) {
             return Err(err(

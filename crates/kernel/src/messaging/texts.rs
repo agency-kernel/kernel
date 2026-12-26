@@ -204,6 +204,14 @@ mod tests {
             Some("&lt;b&gt;A &amp; B"),
             "markup in an agency's text was sent as markup"
         );
+        let two = json!({ "title": "A\nB" });
+        for (format, sent) in [(TextFormat::Plain, "Hi\n\nA B"), (html, "Hi<br><br>A B")] {
+            assert_eq!(
+                fill(format, "Hi\r\n\n{title}", &two).as_deref(),
+                Some(sent),
+                "an agency's line breaks stay, a value's do not"
+            );
+        }
         assert_eq!(
             fill(html, "On: {room}", &p),
             None,

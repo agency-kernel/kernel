@@ -8,6 +8,7 @@
 pub mod action_inputs;
 pub mod ai_features;
 pub mod cel;
+mod config_unit;
 pub mod connections;
 pub mod content;
 pub mod crm;

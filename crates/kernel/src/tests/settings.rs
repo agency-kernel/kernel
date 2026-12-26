@@ -147,6 +147,29 @@ fn refusals(e: PortError) -> Vec<Reason> {
     }
 }
 
+/// G-PCL-30: a duration key says the unit its value counts in, so a settings screen shows it in a unit people read;
+/// any other key says none.
+#[tokio::test]
+async fn a_duration_key_says_its_unit() {
+    let Some(w) = world().await else { return };
+    let d = w.k.settings(&w.admin).await.unwrap();
+    assert_eq!(
+        item(&d, "occurrence.justify_window_minutes").unit,
+        Some("minutes"),
+        "G-PCL-30: A DURATION SAYS ITS UNIT"
+    );
+    assert_eq!(
+        item(&d, "tenant.time_zone").unit,
+        None,
+        "another key says none"
+    );
+    let durations = d.items.iter().filter(|i| i.unit.is_some()).count();
+    assert!(
+        durations > 1,
+        "every duration a tenant sets says its unit ({durations})"
+    );
+}
+
 #[tokio::test]
 async fn the_document_lists_every_tenant_key_in_registry_order_with_its_source_and_bounds() {
     let Some(w) = world().await else { return };

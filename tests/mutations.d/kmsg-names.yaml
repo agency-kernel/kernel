@@ -82,13 +82,21 @@ mutations:
     fails_with: "sent with a gap"
     needs: [db]
 
+  - id: kmsg-setting-plain
+    rule: kmsg-missed-3
+    file: crates/manifest/src/recipients.rs
+    search: 'const PLAIN: [&str; 4] = ["code", "https", "phone", "short_line"];'
+    replace: 'const PLAIN: [&str; 5] = ["code", "https", "phone", "short_line", "email"];'
+    run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
+    fails_with: "no refusal: help.link is no text setting with one of the formats"
+
   - id: kmsg-setting-format
     rule: kmsg-missed-3
     file: crates/manifest/src/recipients.rs
-    search: "&& d.format.is_some();"
-    replace: "&& (true || d.format.is_some());"
+    search: "d.format.as_ref().is_some_and(plain);"
+    replace: "(true || d.format.as_ref().is_some_and(plain));"
     run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
-    fails_with: "no refusal: messaging.app_url is no text setting with a format"
+    fails_with: "no refusal: messaging.app_url is no text setting with one of the formats"
 
   - id: kmsg-pair-family
     rule: kmsg-pair-1

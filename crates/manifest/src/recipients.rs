@@ -236,6 +236,10 @@ pub(crate) fn names(
     Ok(())
 }
 
+/// The formats whose values are one plain line with no hidden character. `email` is not one: it refuses only spaces and
+/// `@`.
+const PLAIN: [&str; 4] = ["code", "https", "phone", "short_line"];
+
 /// The step's `settings` fill text variables of its template that nothing else does.
 pub(crate) fn settings(m: &Manifest, t: &TemplateDecl, n: &Notify) -> Result<(), String> {
     for (var, key) in &n.settings {
@@ -248,11 +252,13 @@ pub(crate) fn settings(m: &Manifest, t: &TemplateDecl, n: &Notify) -> Result<(),
                 t.key
             ));
         }
-        // Everyone the message reaches reads the value: no free text, only what a format holds to one plain value.
-        let shown = |d: &KeyDecl| d.ty == KeyType::Text && d.format.is_some();
+        // Everyone the message reaches reads the value: only what a format holds to one plain value.
+        let plain = |f: &String| PLAIN.contains(&f.as_str());
+        let shown = |d: &KeyDecl| d.ty == KeyType::Text && d.format.as_ref().is_some_and(plain);
         if !m.key(key).is_some_and(shown) {
             return Err(format!(
-                "settings {var}: {key} is no text setting with a format"
+                "settings {var}: {key} is no text setting with one of the formats {}",
+                PLAIN.join(", ")
             ));
         }
         if m.key(key).is_some_and(|d| d.secret) {

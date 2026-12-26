@@ -239,6 +239,23 @@ async fn a_failure_shows_its_reason_without_the_address() {
         !all.contains('@') && !all.contains("private words"),
         "{all}"
     );
+    // Which setting is empty, and why a connection is not on: the staff who read this can mend both.
+    for (minute, code, params) in [
+        (
+            2,
+            "messaging.setting_empty",
+            json!({ "key": "messaging.sender_name" }),
+        ),
+        (3, "connection.not_on", json!({ "why": "expired" })),
+    ] {
+        let reason = json!({ "code": code, "params": params });
+        w.rows(1, w.s_here, "refused", minute, reason.clone()).await;
+        assert_eq!(
+            w.failed(w.here).await["items"][0]["reason"],
+            reason,
+            "a reason names the setting or the state to mend"
+        );
+    }
     w.done().await;
 }
 

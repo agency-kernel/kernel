@@ -208,3 +208,67 @@ mutations:
     replace: "typed(b, f, FieldType::Uuid).map_err(|e| format!(\"reply_to: {e}\"))?;"
     run: cargo test -p manifest --lib tests::replies_never_go_to_an_internal_person
     fails_with: "an internal person's address"
+
+  - id: kmsg-load-timed
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: "if timed {"
+    replace: "if timed && false {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: nobody acts when a time comes"
+
+  - id: kmsg-load-by
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: "if of.field(&r.by).and_then(|f| f.single_ref()) != Some(b.entity.as_str()) {"
+    replace: "if false && of.field(&r.by).and_then(|f| f.single_ref()) != Some(b.entity.as_str()) {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: party_id of participation does not reference occurrence"
+
+  - id: kmsg-load-where
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: "if values.is_empty() {"
+    replace: "if values.is_empty() && false {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: where role lists no value"
+
+  - id: kmsg-load-org-unit
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: ".any(|x| x.field == s.at && x.closure.is_some())"
+    replace: ".any(|x| x.field == s.at && x.closure.is_some() || true)"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: provider_id does not reference an org unit"
+
+  - id: kmsg-load-no-role
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: "if s.roles.is_empty() {"
+    replace: "if s.roles.is_empty() && false {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: staff lists no role"
+
+  - id: kmsg-load-unknown-role
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: "match s.roles.iter().find(|r| !known.contains(r)) {"
+    replace: "match s.roles.iter().find(|r| !known.contains(r) && false) {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: role headteacher is not in access.role_order"
+
+  - id: kmsg-load-both
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: "(Some(_), _) => Err(\"gives both to and recipients\".into()),"
+    replace: "(Some(_), _) => Ok(()),"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: gives both to and recipients"
+
+  - id: kmsg-load-timer
+    rule: kmsg-load-1
+    file: crates/manifest/src/recipients.rs
+    search: "(None, _) if trigger.is_none() => Err("
+    replace: "(None, _) if trigger.is_none() && false => Err("
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: a timer's step says to, not recipients"

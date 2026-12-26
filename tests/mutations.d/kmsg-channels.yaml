@@ -23,7 +23,7 @@ mutations:
   - id: kmsg-sender-one-line
     rule: kmsg-sender-1
     file: crates/manifest/src/validate.rs
-    search: '        r"\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2066-\u2069"'
+    search: '        r"\x00-\x1F\x7F-\x9F\xAD\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF"'
     replace: '        r"\x01"'
     run: cargo test -p kernel --all-features --lib tests::message_channels::each_agency_sends_on_its_own_channel_under_its_own_name
     fails_with: "a sender name that is not one plain line"

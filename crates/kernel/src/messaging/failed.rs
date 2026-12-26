@@ -18,7 +18,10 @@ use crate::query::Outbox;
 use crate::{Kernel, KernelError, Session, db, query};
 
 /// The reason parameters staff read; anything else a reason carries (a provider's own words) stays in the outbox.
-const SHOWN: [&str; 5] = ["attempts", "last", "channel", "purpose", "template"];
+/// `key` is the setting that is empty, `why` the state of a provider's connection (`off`, `untested`, `expired`).
+const SHOWN: [&str; 7] = [
+    "attempts", "last", "channel", "purpose", "template", "key", "why",
+];
 
 /// One message that was not sent.
 #[derive(Debug, Clone, PartialEq)]

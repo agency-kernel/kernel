@@ -1,0 +1,74 @@
+# Mutation checks of K-RESP's k-settings-duration-units (lane K-RESP; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-settings-duration-units.md.
+format: mutations/1
+mutations:
+  # G-PCL-30: a key named for a unit may leave its unit out (a duration shown as raw minutes again).
+  - id: kresp-du-named-key-declares
+    rule: kresp-k-settings-duration-units-1
+    file: crates/manifest/src/config_unit.rs
+    search: "if k.ty == KeyType::Int && named.is_some() && k.unit != named {"
+    replace: "if k.ty == KeyType::Int && named.is_some() && k.unit.is_some() && k.unit != named {"
+    run: cargo test -p manifest --all-features --lib tests::a_duration_key_declares_the_unit_its_name_says
+    fails_with: "config.unit_missing: a key named for minutes"
+  # The settings document drops the unit.
+  - id: kresp-du-served
+    rule: kresp-k-settings-duration-units-1
+    file: crates/kernel/src/settings.rs
+    search: "                unit: d.unit.map(|u| u.as_str()),"
+    replace: "                unit: d.unit.map(|_| None).unwrap_or(None),"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_duration_key_says_its_unit
+    fails_with: "G-PCL-30: A DURATION SAYS ITS UNIT"
+    needs: [db]
+  # The settings block edits a duration as raw minutes.
+  - id: kresp-du-widget
+    rule: kresp-k-settings-duration-units-2
+    file: spikes/s4-ui/web/src/settings-block.tsx
+    search: "      if (isDurationUnit(it.unit)) return <DurationInput ctx={ctx} it={it} unit={it.unit} value={value} set={set} common={common} />;\n"
+    replace: "      void DurationInput;\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off settings.spec -g "G-PCL-30 1440"'
+    fails_with: "G-PCL-30: 10080 MINUTES READ AS 7 DAYS"
+  # A shown duration (the default, a read-only value) is raw minutes.
+  - id: kresp-du-shown
+    rule: kresp-k-settings-duration-units-2
+    file: spikes/s4-ui/web/src/settings-block.tsx
+    search: "  if (it.type === 'int' && isDurationUnit(it.unit) && typeof v === 'number') return storedText(v, it.unit, ctx.locale);\n"
+    replace: "  void storedText;\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off settings.spec -g "G-PCL-30 768"'
+    fails_with: "G-PCL-30: THE DEFAULT IN THE UNIT PEOPLE READ"
+  # A stored duration reads in its own unit, never a larger one.
+  - id: kresp-du-largest-unit
+    rule: kresp-k-settings-duration-units-2
+    file: spikes/s4-ui/runtime/src/durations.ts
+    search: "  for (const u of [...unitsFrom(unit)].reverse()) if"
+    replace: "  for (const u of [unit]) if"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/durations.test.ts
+    fails_with: "not ok 1 - G-PCL-30: A STORED DURATION READS IN THE LARGEST WHOLE UNIT"
+  # The amount is redrawn from the stored number while it is typed: "1.0" becomes "1" and the next key lands behind it (rev9 #258).
+  - id: kresp-du-typed-kept
+    rule: kresp-k-settings-duration-units-1
+    file: spikes/s4-ui/web/src/settings-block.tsx
+    search: "        value={draft ?? (value === EMPTY ? '' : amount)}"
+    replace: "        value={value === EMPTY ? '' : amount}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off settings -g "TYPED KEY BY KEY"'
+    fails_with: "G-PCL-30: AN AMOUNT TYPED KEY BY KEY IS SENT AS TYPED"
+  # A value from elsewhere (Undo) keeps the unit last picked: 7 days read as 168 hours, a stale amount (rev9 #258).
+  - id: kresp-du-unit-anew
+    rule: kresp-k-settings-duration-units-1
+    file: spikes/s4-ui/web/src/settings-block.tsx
+    search: "    setShownUnit(typeof value === 'number' ? readable(value, unit).unit : unit);"
+    replace: "    void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off settings -g "UNDO DRAWS"'
+    fails_with: "G-PCL-30: UNDO DRAWS THE VALUE IN ITS OWN UNIT AGAIN"
+  # A key named `....hours` goes unmarked again: only `_hours` is read as a unit (rev9 #258).
+  - id: kresp-du-dot-named
+    rule: kresp-k-settings-duration-units-1
+    file: crates/manifest/src/config_unit.rs
+    search: '                ["_", "."]'
+    replace: '                ["_"]'
+    run: cargo test -p manifest --all-features --lib tests::a_duration_key_declares_the_unit_its_name_says
+    fails_with: "no refusal: video.rating.hours: config.unit_missing: a key named for hours"

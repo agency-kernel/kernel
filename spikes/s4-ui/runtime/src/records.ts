@@ -176,6 +176,8 @@ export type SettingItem = {
   max: number | null;
   options: { value: string; label: string }[];
   can_edit: boolean;
+  /** G-PCL-30: a duration's unit (an `int` key); the value counts in it. Absent from an older server. */
+  unit?: string | null;
 };
 export type Settings = { items: SettingItem[]; version: number };
 export type SettingsWrite = { ok: true; settings: Settings | null } | { ok: false; conflict: boolean; error: ReasonCode; errors: ReasonCode[] };

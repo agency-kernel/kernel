@@ -96,6 +96,35 @@ pub enum Inherit {
     Union,
 }
 
+/// The unit an `int` key's value counts in, when it is a duration (G-PCL-30): a reader is shown and enters the value
+/// in a unit they read (7 days, not 10080), and the stored value stays in this unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DurationUnit {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl DurationUnit {
+    /// The unit's name as the registry spells it (`unit:`), also the suffix a key named for it ends with.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DurationUnit::Seconds => "seconds",
+            DurationUnit::Minutes => "minutes",
+            DurationUnit::Hours => "hours",
+            DurationUnit::Days => "days",
+        }
+    }
+    pub const ALL: [DurationUnit; 4] = [
+        DurationUnit::Seconds,
+        DurationUnit::Minutes,
+        DurationUnit::Hours,
+        DurationUnit::Days,
+    ];
+}
+
 /// Levels a value may be set at (ADR 011). The user level comes later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -172,6 +201,10 @@ pub struct KeyDecl {
     /// fits), or each value of a free `text_list`.
     #[serde(default)]
     pub format: Option<String>,
+    /// An `int` key that is a duration: the unit its value counts in (G-PCL-30). A key whose name ends in
+    /// `_seconds`, `_minutes`, `_hours` or `_days` declares that unit.
+    #[serde(default)]
+    pub unit: Option<DurationUnit>,
     /// A safety key (`int` only), ADR 011 groups: from part 2 the read takes the strictest value that applies, never
     /// weaker than the platform's. Nothing reads it yet.
     #[serde(default)]

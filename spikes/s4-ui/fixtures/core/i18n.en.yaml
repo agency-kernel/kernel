@@ -204,6 +204,7 @@ reason.config.bad_value: "{key}: this value is not accepted."
 reason.config.not_member: "{value} is not one of the values of {list}."
 reason.config.unknown_time_zone: "{key}: not a known time zone."
 settings.moved: "Changed by someone else: now {value}"
+settings.duration_unit: "Unit: {label}"
 settings.option.series.closed_day_policy.skip: Skip the day
 settings.option.series.closed_day_policy.allow: Allow a session on it
 settings.option.series.monthly_short_month.skip: Skip the month

@@ -1244,10 +1244,19 @@ pub mod messaging {
         }
     }
 
-    /// Text an agency wrote, escaped for `format` before its placeholders are filled (braces are kept).
+    /// Text an agency wrote, escaped for `format` before its placeholders are filled (braces are kept). Its own line
+    /// breaks stay, so an email keeps its paragraphs; one inside a value never does ([`render`]).
     pub fn escape_text(text: &str, format: TextFormat) -> String {
         let mut out = String::with_capacity(text.len());
-        escape(text, format, &mut out);
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                out.push_str(match format {
+                    TextFormat::Plain => "\n",
+                    TextFormat::Html => "<br>",
+                });
+            }
+            escape(line.strip_suffix('\r').unwrap_or(line), format, &mut out);
+        }
         out
     }
 

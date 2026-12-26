@@ -147,7 +147,7 @@ record, the text says the pack's `unknown` word in the reader's language. Names 
 again when the inbox shows it, never stored with the delivery, so a correction, an erasure or a lost right is followed.
 
 `settings: { help_link: help.link }` puts a setting of the agency in the text, read at the same two moments. The setting is
-a `text` key with a `format`. While it is empty the message is dead with `messaging.setting_empty`: it is
+a `text` key with the format `code`, `https`, `phone` or `short_line`. While it is empty the message is dead with `messaging.setting_empty`: it is
 never sent with a gap. `help.link` is the agency's help page, the one its apps show (ADR 030).
 
 One message per person reached: two pupils with one guardian give two rows and one message. The second row is `refused`
@@ -192,6 +192,7 @@ pack's text; taking an entry out is the return to standard.
   text, then the pack's. An agency that wrote English only does not turn its French messages English.
 - `Message.text` is that text filled in and escaped for the channel, words and values alike: an adapter sends it as it
   is. `None`: the pack's text. A text that names a variable the message no longer carries is not used.
+  The agency's own line breaks stay (`<br>` in HTML); one inside a value becomes a space.
 
 The app's inbox (`GET /v1/inbox`) carries the agency's words as `text`, finished and plain; the client shows them in
 place of the template. A link variable is written out there as the whole address, as in the standard text, and is empty
@@ -229,7 +230,8 @@ preferred, opted_out). No address is stored in the outbox, and login identifiers
   `purpose`).
 - An email address in a domain of `messaging.unsent_domains` (a list, empty by default), or in a domain below one, is
   refused with `messaging.unsent_domain`. Nobody is reached instead. It is for addresses made for children with no
-  mailbox behind them, and covers every step.
+  mailbox behind them, and covers every step. An agency's list replaces the pack's; there is no platform list, which any
+  agency could empty. Sign-in codes are outside it: they go to the address the person typed to prove it is theirs.
 
 The reached Party's language (x-locale-per-person) is read in the same transaction from where the pack keeps it:
 `messaging.yaml` `recipient_locale: { entity, party, field }` (tutoring: the `locale` of the individual whose

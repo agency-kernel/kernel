@@ -67,6 +67,9 @@ pub struct SettingItem {
     pub max: Option<i64>,
     pub options: Vec<String>,
     pub can_edit: bool,
+    /// A duration's unit (`seconds`, `minutes`, `hours`, `days`): the value counts in it (G-PCL-30); none for any
+    /// other key.
+    pub unit: Option<&'static str>,
 }
 
 /// Every tenant-settable key in registry order, and the version of the tenant's values.
@@ -464,6 +467,7 @@ impl Kernel {
                 max,
                 options: d.allowed.clone(),
                 can_edit,
+                unit: d.unit.map(|u| u.as_str()),
             });
         }
         let (_, version) = self.settings_version(&s.tx, ctx.tenant, false).await?;
