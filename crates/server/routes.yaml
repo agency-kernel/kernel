@@ -306,6 +306,14 @@ routes:
   # A guardian adds their own child (f-guardian-child, crates/server/src/children.rs): their own guardian membership,
   # the child record's entity and fields; the kernel mints the child, lists it and creates the record as the caller.
   - { method: POST, path: "/v1/children", action: create, entity: membership, kind: create }
+  # Inviting someone from their record (f-invites-email, crates/server/src/invite.rs): the role, the record's user id,
+  # the invitation and its message in one unit of work, each under the caller's own rights.
+  - method: POST
+    path: "/v1/people/{id}/invite"
+    action: create
+    entity: invitation
+    kind: create
+    probe_body: { org_unit_id: "00000000-0000-4000-8000-000000000000", valid_hours: 72 }
   # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
   # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each
   # input fills the proposal field of its name. `planning_server.rs` checks them against the matcher's request.

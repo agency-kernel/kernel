@@ -344,6 +344,9 @@ reasons:
   - { code: identity.invitation_replaced, status: 409 }
   - { code: identity.invitation_email_mismatch, status: 403 }
   - { code: identity.already_linked, status: 409 }
+  - { code: identity.invitation_open, status: 409 }
+  - { code: identity.invitee_no_email, status: 409 }
+  - { code: identity.invitee_email_changed, status: 409 }
   - { code: identity.invitee_out_of_scope, status: 403 }
   - { code: identity.signup_email_unverified, status: 403 }
   - { code: identity.signup_pending, status: 409 }

@@ -658,6 +658,10 @@ async fn same_tenant_scope_probes() {
             "run by the roster's own principal only, never by a person: covered by reports.rs (a validated or signed report closes the roster)",
         ),
         (
+            "/v1/people/{id}/invite",
+            "people have no list route here: covered by invite_person.rs who_may_not_invite_a_person_learns_nothing_of_them (another unit's coordinator, another agency, a tutor)",
+        ),
+        (
             "/v1/people/{id}/engagement",
             "people have no list route here: covered by pair_extend.rs a_change_waits_for_staff_where_the_agency_says_so (the tutor, the family, another agency)",
         ),

@@ -1,0 +1,120 @@
+# Lane K-MSG, row f-invites-email: inviting someone from their record.
+format: mutations/1
+mutations:
+
+  - id: kmsg-person-address
+    rule: kmsg-person-1
+    file: crates/server/src/invite.rs
+    search: "#[serde(deny_unknown_fields)]\nstruct Body {"
+    replace: "struct Body {"
+    run: cargo test -p server --all-features --test invite_person an_invitation_gives_no_more
+    fails_with: "a user id of the caller's is accepted"
+    needs: [db]
+
+  - id: kmsg-person-twice
+    rule: kmsg-person-1
+    file: crates/kernel/src/identity/invite.rs
+    search: "if !self.role_held_at("
+    replace: "if true || !self.role_held_at("
+    run: cargo test -p server --all-features --test invite_person a_person_with_a_role
+    fails_with: "a role they hold is given twice"
+    needs: [db]
+
+  - id: kmsg-person-first
+    rule: kmsg-person-2
+    file: crates/kernel/src/identity/invite.rs
+    search: "\"create\")? == Residual::Never"
+    replace: "\"create\")? == Residual::Never && false"
+    run: cargo test -p server --all-features --test invite_person who_may_not
+    fails_with: "the answer for nobody at all"
+    needs: [db]
+
+  - id: kmsg-person-linked
+    rule: kmsg-person-2
+    file: crates/kernel/src/identity/invite.rs
+    search: "return Err(refusal(\"identity.already_linked\"));"
+    replace: "let _ = refusal(\"identity.already_linked\");"
+    run: cargo test -p server --all-features --test invite_person a_person_with_a_record
+    fails_with: "someone who signs in is invited"
+    needs: [db]
+
+  - id: kmsg-person-open
+    rule: kmsg-person-2
+    file: crates/kernel/src/identity/invite.rs
+    search: "        if open {\n"
+    replace: "        if open && false {\n"
+    run: cargo test -p server --all-features --test invite_person a_person_with_a_record
+    fails_with: "an open invitation is sent again, not doubled"
+    needs: [db]
+
+  - id: kmsg-person-lock
+    rule: kmsg-person-3
+    file: crates/kernel/src/identity/invite.rs
+    search: "        self.invite_lock(s, ctx, id.0).await?;\n"
+    replace: "        // no lock\n"
+    run: cargo test -p server --all-features --test invite_person two_invitations
+    fails_with: "one record that names nobody yet: at once"
+    needs: [db]
+
+  - id: kmsg-person-lock-actor
+    rule: kmsg-person-3
+    file: crates/kernel/src/identity/invite.rs
+    search: "        self.invite_lock(s, ctx, actor).await?;\n"
+    replace: "        // no lock\n"
+    run: cargo test -p server --all-features --test invite_person two_invitations
+    fails_with: "two records of one person: at once"
+    needs: [db]
+
+  - id: kmsg-person-order
+    rule: kmsg-person-2
+    file: crates/kernel/src/identity/invite.rs
+    search: "        if let Some(mut m) = what.membership {\n"
+    replace: "        if self.has_open_invitation(s, ctx, actor).await? {\n            return Err(refusal(\"identity.invitation_open\"));\n        }\n        if let Some(mut m) = what.membership {\n"
+    run: cargo test -p server --all-features --test invite_person who_may_not_invite_this_person
+    fails_with: "the answer tells the person's state"
+    needs: [db]
+
+  - id: kmsg-person-role
+    rule: kmsg-person-4
+    file: crates/kernel/src/identity/invite.rs
+    search: "h.get(\"role\") == m.get(\"role\")"
+    replace: "(true || h.get(\"role\") == m.get(\"role\"))"
+    run: cargo test -p server --all-features --test invite_person a_role_is_given
+    fails_with: "another role held here: the role is not given"
+    needs: [db]
+
+  - id: kmsg-person-unit
+    rule: kmsg-person-4
+    file: crates/kernel/src/identity/invite.rs
+    search: "uuid_of(h, \"org_unit_id\") == Some(unit)"
+    replace: "(true || uuid_of(h, \"org_unit_id\") == Some(unit))"
+    run: cargo test -p server --all-features --test invite_person a_role_is_given
+    fails_with: "held at another unit: the invitation is refused"
+    needs: [db]
+
+  - id: kmsg-person-closed
+    rule: kmsg-person-4
+    file: crates/kernel/src/identity/invite.rs
+    search: ".live_memberships(&s.tx, ctx.tenant, actor, &Residual::Always, max)"
+    replace: ".memberships_of(&s.tx, ctx.tenant, actor)"
+    run: cargo test -p server --all-features --test invite_person a_role_is_given
+    fails_with: "suspended: a role they have is doubled"
+    needs: [db]
+
+  - id: kmsg-person-confirmed
+    rule: kmsg-person-5
+    file: crates/kernel/src/identity/invite.rs
+    search: "        if !confirmed {"
+    replace: "        if !confirmed && false {"
+    run: cargo test -p server --all-features --test invite_person an_address_changed_after
+    fails_with: "an address nobody confirmed is invited"
+    needs: [db]
+
+  - id: kmsg-person-confirmed-late
+    rule: kmsg-person-5
+    file: crates/kernel/src/identity/invite.rs
+    search: "        let known = uuid_of(&person, \"actor_id\");\n"
+    replace: "        let known = uuid_of(&person, \"actor_id\");\n        if !confirmed {\n            return Err(refusal(\"identity.invitee_email_changed\"));\n        }\n"
+    run: cargo test -p server --all-features --test invite_person an_address_changed_after
+    fails_with: "the address is said before the rights"
+    needs: [db]

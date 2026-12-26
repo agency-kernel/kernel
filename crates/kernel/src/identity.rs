@@ -34,10 +34,12 @@ mod ends;
 pub(crate) use ends::ends_at_unchanged;
 mod children;
 mod family;
+mod invite;
 mod signup;
 
 pub(crate) use codes::CODE_TEMPLATE;
 pub use codes::IssuedCode;
+pub use invite::PersonInvite;
 use manifest::SYSTEM_ROLE_PREFIX;
 pub use signup::SignupStatus;
 
@@ -98,6 +100,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         SELECT_ACCOUNT_IN_TX,
         children::INSERT_CHILD,
         children::LIST_CHILD,
+        invite::PERSON_LOCK,
         signup::TOP_UNITS,
         codes::SEND_LOCK,
         codes::RECENT_SENDS,
