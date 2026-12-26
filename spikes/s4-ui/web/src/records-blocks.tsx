@@ -507,7 +507,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const toggleRow = (id: string) => setOpenRows((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
   // G-PCW-5: the rows a bulk bar on the page acts on, picked here
-  const sel = useSelection(ctx, node.id, res.rows.map((r) => String(r.id)), selectionScope(dq, filter, filters));
+  const sel = useSelection(ctx, node.id, res.rows.map((r) => ({ id: String(r.id), version: r.version })), selectionScope(dq, filter, filters));
   // a touch-size hit area around the box (--target-min-touch), in the table and on a card
   const pick = (row: Row) => (
     <label className="select-hit">

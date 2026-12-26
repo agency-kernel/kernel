@@ -1,11 +1,14 @@
 // `bulk-bar@1` state shared by both renderers: the target's entity (from its query), the selection, running an
 // action as a bulk job and its summary. After a job the selection is cleared and the page re-reads.
 import { useEffect, useRef, useState } from 'react';
-import { interpolate, type BulkJob, type EntityMeta, type RecordsApi } from '@s4/runtime';
+import { commandOf, interpolate, localDay, type BulkJob, type EntityMeta, type RecordsApi } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
-import { selectionKey } from '@s4/schema';
+import { selectionKey, versionsKey } from '@s4/schema';
 import { runJob } from './client.ts';
-import { bulkTargeted, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll } from './logic.ts';
+import { actionItems, bulkTargeted, fixedValues, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
+
+/** One value an action asks for, as its form draws it: a command's input or a field of the entity (G-PCW-40). */
+export type Asked = { field: string; label: string; type: string; required: boolean; options: { value: string; label: string }[] };
 export { selectionScope } from './logic.ts';
 
 function targetQuery(root: unknown, id: string): string | undefined {
@@ -39,40 +42,55 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
   const ids = selectionOf(ctx.state, table);
   const reason = (code: string, params: Record<string, string> = {}) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), params);
   const labelOf = (a: any) => a.label ?? meta?.commands?.[String(a.command).split('.')[1]]?.label ?? a.command;
-  const run = async (a: any) => {
-    const items = itemsOf(ids);
-    if (!entity || !items?.length) return;
-    const [, command] = String(a.command).split('.');
-    setBusy(a.command);
+  const keyOf = (a: any): string => (a.update ? 'update' : String(a.command));
+  /** What `a` asks, typed from the meta: a command's declared input, or a field for an update. */
+  const asks = (a: any): Asked[] =>
+    (a.ask ?? []).map((x: any) => {
+      const m: any = a.update ? meta?.fields.find((f) => f.name === x.field) : commandOf(meta, String(a.command))?.inputs?.find((i) => i.name === x.field);
+      return { field: x.field, label: x.label ?? m?.label ?? x.field, type: String(m?.type ?? 'text'), required: x.required ?? m?.required ?? false, options: m?.options ?? [] };
+    });
+  const run = async (a: any, answers: Record<string, unknown> = {}) => {
+    if (!entity) return;
+    const values = { ...fixedValues(a.values, localDay(new Date(), meta?.times?.zone)), ...answers };
+    const items = actionItems(ids, a, values, versionsOf(ctx.state, table));
+    if (!items || ('missing' in items)) return items && setResult({ command: keyOf(a), error: ctx.s('bulk.no_version', 'Some picked rows are no longer on the list: pick them again.') });
+    if (!items.length) return;
+    const command = a.update ? 'update' : String(a.command).split('.')[1];
+    setBusy(keyOf(a));
     setResult(null);
-    const r = await runJob(api, entity, command, items, { onProgress: (job) => setResult({ command: a.command, job }) });
+    const r = await runJob(api, entity, command, items, { onProgress: (job) => setResult({ command: keyOf(a), job }) });
     setBusy(null);
-    if (!r.ok) return setResult({ command: a.command, error: reason(r.error.code, r.error.params) });
-    setResult({ command: a.command, job: r.job });
+    if (!r.ok) return setResult({ command: keyOf(a), error: reason(r.error.code, r.error.params) });
+    setResult({ command: keyOf(a), job: r.job });
     ctx.setState?.(selectionKey(table), null);
+    ctx.setState?.(versionsKey(table), null);
     ctx.refresh?.();
   };
-  return { entity, ids, busy, result, run, labelOf, reason, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
+  return { entity, ids, busy, result, run, labelOf, keyOf, asks, reason, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
 }
 
 /** A table's selection column (G-PCW-5): drawn only when a bulk bar on the page targets it; the selected ids live in
  * page state (`selection:<table>`), kept across pages of the list, so the bar reads them and clears them after a job.
  * A change of `scope` (the search and filters, `selectionScope`) clears them: no action reaches a row out of sight. */
-export function useSelection(ctx: RenderCtx, table: string, page: readonly string[], scope: string) {
+export function useSelection(ctx: RenderCtx, table: string, rows: readonly { id: string; version?: unknown }[], scope: string) {
   const on = !!ctx.setState && bulkTargeted(ctx.doc.root, table);
   const ids = selectionOf(ctx.state, table);
+  const page = rows.map((r) => r.id);
+  // each picked row keeps the version it was seen at (an update sends it: G-PCW-40)
+  const seen = Object.fromEntries(rows.flatMap((r) => (Number.isInteger(r.version) ? [[r.id, r.version as number]] : [])));
   const put = (next: string[]) => ctx.setState?.(selectionKey(table), selectionValue(next));
+  const keep = (next: string[]) => (put(next), ctx.setState?.(versionsKey(table), versionsValue(next, versionsOf(ctx.state, table), seen)));
   const was = useRef(scope);
   useEffect(() => {
     if (was.current === scope) return;
     was.current = scope;
-    if (on && ids.length > 0) put([]);
+    if (on && ids.length > 0) put([]); // the versions left are of no picked row: never sent
   }, [scope]);
   return {
     on,
     has: (id: string) => ids.includes(id),
     all: pageState(ids, page),
-    set: (id: string, v: boolean) => put(toggle(ids, id, v)),
-    setAll: (v: boolean) => put(toggleAll(ids, page, v)),
+    set: (id: string, v: boolean) => keep(toggle(ids, id, v)),
+    setAll: (v: boolean) => keep(toggleAll(ids, page, v)),
   };
 }

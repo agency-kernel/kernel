@@ -1,8 +1,9 @@
-// `bulk-bar@1` on native: the same count, actions (with their confirmation) and outcome, as pressables and text.
+// `bulk-bar@1` on native: the same count, actions (with their confirmation and what they ask) and outcome, as
+// pressables and text: a listed value is one pressable per option, any other a text box.
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { countText, interpolate } from '@s4/runtime';
-import type { NodeProps } from '@s4/runtime/host';
+import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useBulkBar } from './hooks.ts';
 
@@ -10,6 +11,12 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
   const th = useT();
   const b = useBulkBar(node, ctx);
   const [asking, setAsking] = useState<any>(null);
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  useHoldPopups(Object.keys(answers).length > 0); // ADR 036
+  const close = () => (setAsking(null), setAnswers({}));
+  const asked = asking ? b.asks(asking) : [];
+  const ready = asked.every((x) => !x.required || (answers[x.field] !== undefined && answers[x.field] !== ''));
+  const put = (f: string, v: unknown) => setAnswers((cur) => ({ ...cur, [f]: v }));
   if (!b.entity || (!b.ids.length && !b.result)) return null;
   const t = { color: th.c('text.default'), fontSize: th.font, fontFamily: th.family };
   const btn = (key: string, label: string, onPress: () => void) => (
@@ -23,8 +30,24 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
       {b.ids.length ? <Text role="status" style={{ ...t, fontWeight: '600' }}>{countText(ctx, 'bulk.selected', b.ids.length, '{n} selected')}</Text> : null}
       {b.ids.length && !b.tooMany
         ? asking
-          ? [<Text key="q" style={t}>{asking.confirm}</Text>, btn('y', b.labelOf(asking), () => (setAsking(null), b.run(asking))), btn('n', ctx.s('bulk.back', 'Back'), () => setAsking(null))]
-          : (node.props.actions ?? []).map((a: any) => btn(a.command, b.labelOf(a), () => (a.confirm ? setAsking(a) : b.run(a))))
+          ? [
+              asking.confirm ? <Text key="q" style={t}>{asking.confirm}</Text> : null,
+              ...asked.map((x) => (
+                <View key={x.field} style={{ gap: th.space(1) }}>
+                  <Text style={t}>{x.label}</Text>
+                  {x.options.length ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
+                      {x.options.map((o) => btn(`${x.field}:${o.value}`, (answers[x.field] === o.value ? '✓ ' : '') + o.label, () => put(x.field, o.value)))}
+                    </View>
+                  ) : (
+                    <TextInput aria-label={x.label} value={String(answers[x.field] ?? '')} onChangeText={(v) => put(x.field, v || undefined)} style={{ ...t, minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: 8 }} />
+                  )}
+                </View>
+              )),
+              ready ? btn('y', b.labelOf(asking), () => (b.run(asking, answers), close())) : null,
+              btn('n', ctx.s('bulk.back', 'Back'), close),
+            ]
+          : (node.props.actions ?? []).map((a: any) => btn(b.keyOf(a), b.labelOf(a), () => (a.confirm || a.ask ? setAsking(a) : b.run(a))))
         : null}
       {b.result?.error ? <Text role="alert" style={t}>{b.result.error}</Text> : null}
       {s && s.pending === 0 ? (

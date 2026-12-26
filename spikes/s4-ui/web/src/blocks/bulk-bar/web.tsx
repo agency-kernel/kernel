@@ -1,16 +1,39 @@
 // `bulk-bar@1` on the web: shown while the target table has selected rows (and after a job, with its outcome): the
 // count, one button per action (an action with `confirm` asks first), progress, then "n done, m refused" with each
-// refusal's reason. A selection larger than one job carries is refused before anything is sent.
+// refusal's reason. A selection larger than one job carries is refused before anything is sent. An action that asks
+// (G-PCW-40) opens a small form first: its values are sent on every item, and its button is the confirmation.
 import { useState } from 'react';
 import { countText, interpolate } from '@s4/runtime';
-import type { NodeProps } from '@s4/runtime/host';
+import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { BULK_MAX_ITEMS } from '@s4/schema';
-import { useBulkBar } from './hooks.ts';
+import { useBulkBar, type Asked } from './hooks.ts';
 import './styles.css';
+
+/** One asked value: a list, a day, a yes/no or a text, as the meta types it. */
+function AskInput({ a, value, set }: { a: Asked; value: unknown; set: (v: unknown) => void }) {
+  if (a.options.length)
+    return (
+      <select value={String(value ?? '')} required={a.required} onChange={(e) => set(e.target.value || undefined)}>
+        <option value="" />
+        {a.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    );
+  if (a.type === 'bool') return <input type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} />;
+  return <input type={a.type === 'date' ? 'date' : 'text'} value={String(value ?? '')} required={a.required} onChange={(e) => set(e.target.value || undefined)} />;
+}
 
 export function BulkBar({ node, ctx }: NodeProps) {
   const b = useBulkBar(node, ctx);
   const [asking, setAsking] = useState<any>(null);
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  useHoldPopups(Object.keys(answers).length > 0); // ADR 036: no popup over a half-filled action
+  const close = () => (setAsking(null), setAnswers({}));
+  const asked = asking ? b.asks(asking) : [];
+  const ready = asked.every((x) => !x.required || (answers[x.field] !== undefined && answers[x.field] !== ''));
   if (!b.entity || (!b.ids.length && !b.result)) return null;
   const actions: any[] = node.props.actions ?? [];
   const s = b.summary;
@@ -24,18 +47,24 @@ export function BulkBar({ node, ctx }: NodeProps) {
           {b.tooMany ? (
             <span role="alert">{interpolate(ctx.s('bulk.too_many', 'At most {max} rows at once.'), { max: String(BULK_MAX_ITEMS) })}</span>
           ) : asking ? (
-            <span className="bulk-confirm" role="group" aria-label={b.labelOf(asking)}>
-              <span>{asking.confirm}</span>
-              <button type="button" className={`btn primary${asking.danger ? ' danger' : ''}`} onClick={() => (setAsking(null), b.run(asking))}>
+            <form className="bulk-confirm" role="group" aria-label={b.labelOf(asking)} onSubmit={(e) => (e.preventDefault(), ready && (b.run(asking, answers), close()))}>
+              {asking.confirm && <span>{asking.confirm}</span>}
+              {asked.map((x) => (
+                <label key={x.field} data-ask={x.field}>
+                  <span>{x.label}</span>
+                  <AskInput a={x} value={answers[x.field]} set={(v) => setAnswers((cur) => ({ ...cur, [x.field]: v }))} />
+                </label>
+              ))}
+              <button type="submit" className={`btn primary${asking.danger ? ' danger' : ''}`} disabled={!ready}>
                 {b.labelOf(asking)}
               </button>
-              <button type="button" className="btn" onClick={() => setAsking(null)}>
+              <button type="button" className="btn" onClick={close}>
                 {ctx.s('bulk.back', 'Back')}
               </button>
-            </span>
+            </form>
           ) : (
             actions.map((a) => (
-              <button key={a.command} type="button" className={`btn${a.danger ? ' danger' : ''}`} disabled={!!b.busy} data-command={a.command} onClick={() => (a.confirm ? setAsking(a) : b.run(a))}>
+              <button key={b.keyOf(a)} type="button" className={`btn${a.danger ? ' danger' : ''}`} disabled={!!b.busy} data-command={b.keyOf(a)} onClick={() => (a.confirm || a.ask ? setAsking(a) : b.run(a))}>
                 {b.labelOf(a)}
               </button>
             ))
