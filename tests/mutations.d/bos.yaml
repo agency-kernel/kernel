@@ -669,3 +669,39 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "the filters page under another agency"'
     fails_with: "screens: the filters page keeps its agency's count"
+  # Forms: the last question asked stays, even when two are stopped while the first is saved (review #105).
+  - id: bos-forms-last-kept-in-turn
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "hide_fields: setHidden(names, x.hide_fields, cur.name, yes)"
+    replace: "hide_fields: yes ? x.hide_fields?.filter((n) => n !== cur.name) : [...(x.hide_fields ?? []), cur.name]"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "one stays asked"'
+    fails_with: "forms: one question stays asked"
+  # Filters: the last filter shown stays, even when two are removed while the first is saved (review #107).
+  - id: bos-filters-last-kept-in-turn
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "hide_fields: setHidden(names, x.hide_fields, cur.name, yes)"
+    replace: "hide_fields: yes ? x.hide_fields?.filter((n) => n !== cur.name) : [...(x.hide_fields ?? []), cur.name]"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "one stays shown"'
+    fails_with: "filters: one filter stays shown"
+  # The public page is keyed by the agency: a late answer of the agency left is not counted under the next (review #113).
+  - id: bos-screens-keyed-public
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "<PublicPagesPage key={agency} token={token}"
+    replace: "<PublicPagesPage token={token}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/tenant -g "the public page under another agency"'
+    fails_with: "screens: the public page keeps its agency's count"
+  # Public pages: a page the kernel adds later goes by its pack title, not its id (the NIT left from the tab's review).
+  - id: bos-public-unknown-titled
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/public.tsx
+    search: "return (title && (title[locale] ?? Object.values(title)[0])) || p.page;"
+    replace: "return p.page;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/public -g "does not know yet"'
+    fails_with: "public: a page unknown here goes by its pack title"

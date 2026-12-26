@@ -147,3 +147,15 @@ for (const w of WIDTHS)
     await expect(shown(page).first()).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('both filters removed while the first is saved: one stays shown', async ({ page }) => {
+  const srv = await server(page, 400);
+  await open(page, LIVE, FILTERS, 1280);
+  await shown(page).filter({ hasText: 'Level' }).click();
+  await page.getByRole('button', { name: 'Remove from this list' }).click();
+  await shown(page).filter({ hasText: 'Status' }).click();
+  await page.getByRole('button', { name: 'Remove from this list' }).click();
+  await expect.poll(() => srv.puts.length).toBe(2);
+  await expect.poll(() => bar(srv.last())?.hide_fields, { message: 'filters: one filter stays shown' }).toEqual(['level']);
+  await expect(shown(page)).toHaveText(['Status']);
+});

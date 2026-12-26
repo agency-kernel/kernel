@@ -184,3 +184,14 @@ for (const w of WIDTHS)
     await expect(pages(page).first()).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('a page this console does not know yet goes by its pack title, with no when or rule line', async ({ page }) => {
+  const o = overlays();
+  const pack = { en: 'Room full', fr: 'Salle complète' };
+  o.public.push({ page: 'room_full', parts: [{ part: 'title', key: 'public.room_full.title', pack }, { part: 'text', key: 'public.room_full.text', pack }] });
+  await page.route('**/v1/screen-overlays**', (r) => r.fulfill({ json: o }));
+  await open(page, LIVE, PUBLIC, 1280);
+  await expect(pages(page).last().locator('b'), 'public: a page unknown here goes by its pack title').toHaveText('Room full');
+  await pages(page).last().click();
+  await expect(page.locator('#public-title')).toHaveText('Room full');
+});

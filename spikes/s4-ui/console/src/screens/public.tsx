@@ -9,8 +9,16 @@ import './screens.css';
 
 type Key = Parameters<ST>[0];
 const KNOWN = ['join', 'accepted', 'link_expired', 'password_reset', 'maintenance', 'space_closed'];
-/** A page's console words (`public.<what>.<page>`); a page this console does not know goes by its id. */
-const said = (t: ST, what: 'page' | 'when' | 'rule', page: string) => (KNOWN.includes(page) ? t(`public.${what}.${page}` as Key) : what === 'page' ? page : '');
+/**
+ * A page's console words (`public.<what>.<page>`). A page the kernel adds later, unknown here, goes by its pack title
+ * in the console's language (else the first language's), then by its id, and has no when or rule line.
+ */
+const said = (t: ST, what: 'page' | 'when' | 'rule', p: PublicDecl, locale: string) => {
+  if (KNOWN.includes(p.page)) return t(`public.${what}.${p.page}` as Key);
+  if (what !== 'page') return '';
+  const title = p.parts.find((x) => x.part === 'title')?.pack;
+  return (title && (title[locale] ?? Object.values(title)[0])) || p.page;
+};
 
 /**
  * The Public pages tab of Look & words (owner's board G1, 25 Dec; ADR 030 decision 13): the words of the pages people
@@ -61,19 +69,19 @@ function Pages({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o: O
         <nav className="card public-list" aria-label={t('public.pages')}>
           {pages.map((p) => (
             <button key={p.page} type="button" className="question" aria-pressed={p.page === cur.page} onClick={() => setId(p.page)} data-page={p.page}>
-              <b>{said(t, 'page', p.page)}</b>
-              <span className="muted small">{changed(p) ? t('public.changed') : said(t, 'when', p.page)}</span>
+              <b>{said(t, 'page', p, locale)}</b>
+              <span className="muted small">{changed(p) ? t('public.changed') : said(t, 'when', p, locale)}</span>
             </button>
           ))}
         </nav>
-        <Words key={cur.page} p={cur} o={o} lang={lang} setLang={setLang} t={t} save={save} />
+        <Words key={cur.page} p={cur} o={o} lang={lang} setLang={setLang} locale={locale} t={t} save={save} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }
 
-function Words({ p, o, lang, setLang, t, save }: { p: PublicDecl; o: Overlays; lang: string; setLang: (l: string) => void; t: ST; save: (plan: (d: Doc) => Doc) => Promise<boolean> }) {
+function Words({ p, o, lang, setLang, locale, t, save }: { p: PublicDecl; o: Overlays; lang: string; setLang: (l: string) => void; locale: string; t: ST; save: (plan: (d: Doc) => Doc) => Promise<boolean> }) {
   const own = (key: string) => o.draft.labels[lang]?.[key];
   // only what was typed, per language and part: a field shows it, else the saved words, which follow every answer
   const [typed, setTyped] = useState<Record<string, string | undefined>>({});
@@ -104,7 +112,7 @@ function Words({ p, o, lang, setLang, t, save }: { p: PublicDecl; o: Overlays; l
     <>
       <section className="card form-question" aria-labelledby="public-title">
         <div className="el-head">
-          <h2 id="public-title">{said(t, 'page', p.page)}</h2>
+          <h2 id="public-title">{said(t, 'page', p, locale)}</h2>
           <div className="pills" role="group" aria-label={t('screens.language')}>
             {o.languages.map((l) => (
               <button key={l} type="button" aria-pressed={l === lang} onClick={() => setLang(l)}>
@@ -123,7 +131,7 @@ function Words({ p, o, lang, setLang, t, save }: { p: PublicDecl; o: Overlays; l
             )}
           </label>
         ))}
-        <p className="muted small">{said(t, 'rule', p.page)}</p>
+        <p className="muted small">{said(t, 'rule', p, locale)}</p>
         <div className="moves">
           <button type="button" className="btn quiet" disabled={!edited} onClick={reset}>
             {t('public.reset')}

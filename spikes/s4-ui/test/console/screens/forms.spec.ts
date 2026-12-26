@@ -205,3 +205,30 @@ for (const w of WIDTHS)
     await expect(questions(page).first()).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('the last two questions stopped while the first is saved: one stays asked', async ({ page }) => {
+  const o = json('screen-overlays');
+  const sc = json('screen-route.learners');
+  for (const f of sc.elements.children.find((e: { id: string }) => e.id === 'enrol').fields) f.required = false;
+  const puts: { draft: Parameters<typeof enrol>[0] }[] = [];
+  let answered = 0;
+  await page.route('**/v1/screen-overlays**', async (r) => {
+    const u = new URL(r.request().url());
+    if (!u.pathname.endsWith('/draft')) return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? o : sc });
+    puts.push(r.request().postDataJSON());
+    await new Promise((d) => setTimeout(d, 400));
+    Object.assign(o, { draft: r.request().postDataJSON().draft, version: o.version + 1 });
+    await r.fulfill({ json: o });
+    answered += 1;
+  });
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'First name' }).click();
+  await page.getByRole('button', { name: 'Stop asking it' }).click();
+  await expect(questions(page).filter({ hasText: 'First name' })).toContainText('Not asked');
+  await questions(page).filter({ hasText: 'Last name' }).click();
+  await page.getByRole('button', { name: 'Stop asking it' }).click();
+  await questions(page).filter({ hasText: 'Email' }).click();
+  await page.getByRole('button', { name: 'Stop asking it' }).click();
+  await expect.poll(() => answered).toBe(3);
+  expect(enrol(o.draft)?.hide_fields, 'forms: one question stays asked').toEqual(['first_name', 'last_name']);
+});
