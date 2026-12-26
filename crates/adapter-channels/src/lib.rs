@@ -149,6 +149,8 @@ struct Provider {
     /// The next sends time out after the request: `true` if the provider got it anyway.
     time_out: Vec<bool>,
     delay: Duration,
+    /// It has no status API: a lookup never knows.
+    no_status: bool,
 }
 
 /// Sleeps without a runtime dependency (a helper thread wakes the task).
@@ -209,6 +211,12 @@ impl ProviderStub {
             s.delay = d;
         }
     }
+    /// It cannot say whether a message arrived: a lookup answers [`RESULT_UNKNOWN`].
+    pub fn without_status(&self) {
+        if let Ok(mut s) = self.state.lock() {
+            s.no_status = true;
+        }
+    }
     /// Every send is refused for good (for example a number the provider blocks).
     pub fn refuse_all(&self) {
         if let Ok(mut s) = self.state.lock() {
@@ -249,6 +257,9 @@ impl Channels for ProviderStub {
     fn lookup<'a>(&'a self, _: &'a RequestCtx, key: &'a str) -> LookupFuture<'a> {
         Box::pin(async move {
             let s = self.state.lock().map_err(|_| poisoned())?;
+            if s.no_status {
+                return Err(PortError::Unavailable(Reason::new(RESULT_UNKNOWN)));
+            }
             Ok(s.effects.contains_key(key).then(|| self.receipt(key)))
         })
     }

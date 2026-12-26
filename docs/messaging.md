@@ -32,7 +32,7 @@ command / timer / flow step ──(same transaction)──▶ deliveries row (pe
    `IN (SELECT ... LIMIT)` subquery runs once per partition of the partitioned table and claimed more than the
    batch), sets its lease (`messaging.lease_seconds`) and `attempts + 1`. Two dispatchers never hold the same row.
    A row claimed more than `messaging.max_attempts` times (a poison row that kills its worker) is dead-lettered at
-   claim with `messaging.attempts_exhausted`.
+   claim with `messaging.attempts_exhausted`, unless its last send may have arrived (below): that is asked first.
 4. **Prepare.** Recipient resolution, environment routing, quiet hours, template variant (below). A quiet-hours
    hold moves `next_at` and gives the attempt back; a refusal ends the row with a reason code; a template without
    a matching variant is dead with `messaging.no_variant`.
@@ -42,8 +42,11 @@ command / timer / flow step ──(same transaction)──▶ deliveries row (pe
    (`lease_until > now()`), and the reached party, route, mode and variant are stamped. No row back from the touch:
    the dispatcher skips the row (`LostLease`) and never sends it.
 6. **Send** with `idempotency_key = "<tenant>/<delivery id>"`. The key is stable across retries and dispatchers.
+   A send has half the lease at most, then its result is unknown (below): no other dispatcher takes a row whose send
+   is still running. An adapter's own time limit is shorter, so that it can say more.
 7. **Mark.** Every mark is guarded by `lease_owner = me AND state = <leased>`; a dispatcher whose lease is gone gets
-   `LostLease` and changes nothing. Outage (`Unavailable`, `Internal`) → `pending` after
+   `LostLease` and changes nothing, but for a receipt: it proves the send, so it marks a row whose result nobody
+   knows, whoever holds that row. Outage (`Unavailable`, `Internal`) → `pending` after
    `retry_base * 2^(attempt-1)` capped at `messaging.retry_max_seconds`, or `dead` with
    `messaging.attempts_exhausted` after `messaging.max_attempts`; `Unavailable` with `messaging.result_unknown` →
    `unknown` (below); any other error → `dead` with the adapter's reason. DB checks keep `sending`/`checking` ⇔
@@ -55,16 +58,25 @@ retry with `messaging.dispatch_failed`, dead after the cap, and the round goes o
 **Fair rounds.** `dispatch_all` gives every tenant one bounded round per pass; the host loop calls it again.
 `drain(tenant)` (test API) loops one tenant until nothing is due.
 
-**Crash between send and mark.** The lease expires, the next claim sends again with the same key, and the adapter
-keeps one effect per key (conformance requirement). The guarantee is "at least once to the adapter, once in effect";
+**Crash between send and mark.** Reserve writes the reason `messaging.result_unknown` on the row it lets go, and every
+mark replaces it. The reason keeps the number of sends and the provider that got the last one. A row claimed with that reason was let go by a dispatcher that died before its mark: it goes to
+`unknown` (below) and is never sent again blindly, as most providers do not drop a repeat. The same holds when the
+database refuses the mark. A dispatcher that dies before reserve leaves no such reason, and the next claim sends.
+The guarantee is "at most once, unless the adapter says the provider never got it";
 `crash_between_send_and_mark_is_one_message` checks it, and that the crashed dispatcher, back with its stale claim,
-makes no call.
+makes no call. The price: with an adapter that cannot look a message up, such a row ends `dead` after the cap, and
+somebody has to check with the reader.
 
 **Unknown results.** A send that may have arrived (for example a timeout after the request was written) is not
 retried blindly. The row goes to `unknown`; the next rounds claim it as `checking` (a second queue on the same
 table) and ask the adapter that sent it (`Channels::lookup`, by idempotency key): found → `sent` with its receipt;
 not found → `pending` and sent again with the same key; still unknown → `unknown` after the backoff, dead after the
 cap. Adapters without a status API answer "still unknown" by default.
+
+The questions are counted apart from the sends, up to `messaging.max_attempts` too: a message that never arrived has
+every send it had left. Only the provider that got it is asked. When the agency changed its provider meanwhile, nobody
+can tell, as the new one truthfully never saw it. A row that ends `dead` so says `last: messaging.result_unknown`, and
+it counts as reached for the other rows of the same message (a guardian with two children).
 
 ## Who a step reaches (`kernel/src/messaging/recipient_sets.rs`)
 

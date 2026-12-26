@@ -93,8 +93,8 @@ mutations:
   - id: kmsg-same-message-once
     rule: kmsg-notify-recipients-2
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "AND o.state IN ('sent', 'sending', 'unknown', 'checking')"
-    replace: "AND o.state IN ('none')"
+    search: "(o.state IN ('sent', 'sending', 'unknown', 'checking')"
+    replace: "(o.state IN ('none')"
     run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_guardian_of_two_participants_gets_one_message
     fails_with: "one message for the guardian of both"
     needs: [db]
@@ -119,8 +119,8 @@ mutations:
   - id: kmsg-same-message-on-its-way
     rule: kmsg-notify-recipients-2
     file: crates/kernel/src/messaging/dispatch.rs
-    search: "AND o.state IN ('sent', 'sending', 'unknown', 'checking')"
-    replace: "AND o.state IN ('sent')"
+    search: "(o.state IN ('sent', 'sending', 'unknown', 'checking')"
+    replace: "(o.state IN ('sent')"
     run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_message_waits_while_the_same_one_is_on_its_way
     fails_with: "sent twice while one is"
     needs: [db]
