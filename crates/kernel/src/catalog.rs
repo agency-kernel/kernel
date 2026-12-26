@@ -1197,7 +1197,7 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
         // Client diagnostics (k-client-diagnostics, `diagnostics` module): crash reports and failed calls the apps send,
         // scrubbed of names, emails and content before they are kept. No actor, no address, and only the hour they
         // came in: they say what broke, never who. Purged after the tenant's `diagnostics.retention_days`; read by
-        // platform operators only, never through the records API.
+        // a platform operator only under a live support grant of theirs, never through the records API.
         internal(
             "client_diagnostics",
             "id",

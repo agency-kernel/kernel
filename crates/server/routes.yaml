@@ -669,6 +669,8 @@ platform:
   - { method: POST, path: "/v1/platform/tenants/{id}/support/{grant}/end", action: end, resource: Grants, kind: write }
   - { method: GET, path: "/v1/platform/tenants/{id}/support/{grant}/records/{entity}", action: read, resource: Grants, kind: list }
   - { method: GET, path: "/v1/platform/tenants/{id}/support/{grant}/records/{entity}/{record}", action: read, resource: Grants, kind: detail }
+  # k-client-diagnostics: a tenant's client diagnostics under the operator's live grant (owner decision O, 26 Dec).
+  - { method: GET, path: "/v1/platform/tenants/{id}/support/{grant}/diagnostics", action: read, resource: Grants, kind: list }
 # end bo-platform
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate
 # (`crates/server/src/health.rs`). Only `kind: health` entries go here, and they answer no tenant data.

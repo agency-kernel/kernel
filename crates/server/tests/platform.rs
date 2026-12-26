@@ -766,6 +766,102 @@ async fn an_operator_reads_a_tenant_under_a_grant_its_admin_can_end() {
     w.db.drop_db().await;
 }
 
+/// A tenant's client diagnostics are read only under the operator's own live grant (owner decision O, 26 Dec), and each
+/// read is in the tenant's log under its path.
+#[tokio::test]
+async fn an_operator_reads_a_tenants_diagnostics_only_under_a_grant() {
+    let Some(w) = world().await else { return };
+    w.db.exec(&format!(
+        "INSERT INTO platform_operators (id, issuer, subject, email, role)
+         VALUES ('{}', '{ISS}', 'op-2', 'op-2@example.test', 'support')",
+        Uuid::new_v4()
+    ))
+    .await;
+    let s = w.open();
+    let (op, second) = (
+        token("op-1", json!([OPERATORS])),
+        token("op-2", json!([OPERATORS])),
+    );
+    let staff = token("staff-1", json!([TENANTS]));
+    let report = |m: &str| json!({ "kind": "crash", "client": "web", "app_version": "1", "platform": "web", "message": m });
+    for m in ["first", "second"] {
+        let (st, b) = w
+            .send(&s, "POST", "/v1/diagnostics", Some(&staff), report(m))
+            .await;
+        assert_eq!((st, &b["kept"]), (200, &json!(true)), "{b}");
+    }
+    let base = format!("/v1/platform/tenants/{}/support", w.tenant.0);
+    let ask = json!({ "minutes": 60, "reason": "a crash on the planning screen" });
+    let (_, g) = w.send(&s, "POST", &base, Some(&op), ask).await;
+    let one = format!("{base}/{}", g["id"].as_str().unwrap());
+    let read = format!("{one}/diagnostics");
+    let (st, b) = w.call(&s, "GET", &read, Some(&op)).await;
+    assert_eq!(
+        (st, &b["code"]),
+        (403, &json!("platform.no_grant")),
+        "DIAGNOSTICS: A GRANT THAT WAITS OPENS THEM"
+    );
+    let why = json!({ "reason": "checked" });
+    let (st, b) = w
+        .send(
+            &s,
+            "POST",
+            &format!("{one}/countersign"),
+            Some(&second),
+            why,
+        )
+        .await;
+    assert_eq!((st, &b["state"]), (200, &json!("live")), "{b}");
+
+    let (st, b) = w.call(&s, "GET", &read, Some(&op)).await;
+    assert_eq!(st, 200, "{b}");
+    // Newest hour first; within one hour, no order is promised.
+    let mut kept: Vec<String> = (b["items"].as_array().unwrap().iter())
+        .map(|r| r["message"].as_str().unwrap().to_string())
+        .collect();
+    kept.sort();
+    assert_eq!(kept, ["first", "second"], "{b}");
+    assert_eq!(b["more"], json!(false), "{b}");
+    let (st, b) = w.call(&s, "GET", &read, Some(&second)).await;
+    assert_eq!(
+        (st, &b["code"]),
+        (403, &json!("platform.no_grant")),
+        "DIAGNOSTICS: ANOTHER OPERATOR'S GRANT OPENS THEM"
+    );
+    let (st, _) = w.call(&s, "GET", &read, Some(&staff)).await;
+    assert_eq!(st, 401, "a tenant's token on a support read");
+    for (q, code, field) in [
+        ("kind=nope", "diagnostics.invalid", "kind"),
+        ("since=yesterday", "diagnostics.invalid", "since"),
+        ("type=call", "field.unknown", "type"),
+        ("limit=abc", "field.wrong_type", "limit"),
+        ("limit=-1", "field.wrong_type", "limit"),
+    ] {
+        let (st, b) = w.call(&s, "GET", &format!("{read}?{q}"), Some(&op)).await;
+        assert_eq!(
+            (st, &b["code"], &b["params"]["field"]),
+            (422, &json!(code), &json!(field)),
+            "DIAGNOSTICS: A MISTYPED PARAMETER IS REFUSED: {b}"
+        );
+    }
+
+    // The tenant's admin sees the read under its path, and ends the grant.
+    let (_, log) = w.call(&s, "GET", "/v1/audit", Some(&staff)).await;
+    let reads = log["items"].as_array().unwrap();
+    assert!(
+        reads
+            .iter()
+            .any(|e| e["action"] == json!("support.read") && e["object"] == json!(read)),
+        "DIAGNOSTICS: A SUPPORT READ IS LOGGED UNDER ITS PATH: {log}"
+    );
+    let end = format!("/v1/support-grants/{}/end", g["id"].as_str().unwrap());
+    let (st, _) = w.call(&s, "POST", &end, Some(&staff)).await;
+    assert_eq!(st, 200);
+    let (st, b) = w.call(&s, "GET", &read, Some(&op)).await;
+    assert_eq!((st, &b["code"]), (403, &json!("platform.no_grant")));
+    w.db.drop_db().await;
+}
+
 /// Operators are held to the platform's edge limits; the tenants' requests are counted apart.
 #[tokio::test]
 async fn an_operator_is_rate_limited_apart_from_the_tenants() {

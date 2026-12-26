@@ -75,6 +75,9 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      The audit row (the path, never the filters) is committed before the read. The tenant's admins list and end grants at
      `/v1/support-grants`; nobody is notified yet. They see the work address of the
      operator who asked and of the one who approved, so they know who reads.
+     The apps' client diagnostics (k-client-diagnostics, scrubbed crash reports and failed calls) are read the same way,
+     at `/v1/platform/tenants/{id}/support/{grant}/diagnostics` through the same door, its audit row first: the owner
+     decided on 26 Dec that operators have no standing read of them, not even one named tenant at a time.
      Accepted limit: nothing counts one operator's short grants on a tenant, so a second one can follow the first without
      a second operator. Each has its reason and its rows in the log, and the tenant's admins see and end it.
 4. **One audit table.** Every operator action and every tenant-admin config change lands in one append-only audit

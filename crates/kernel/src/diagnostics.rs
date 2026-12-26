@@ -11,23 +11,25 @@
 //! - Kept only where `diagnostics.enabled` is on for the platform and for the tenant, at most
 //!   `diagnostics.reports_per_day` a tenant in 24 hours (past it, `kept: false`); purged after the tenant's
 //!   `diagnostics.retention_days`. A tenant can only lower the platform's numbers.
-//! - Read by platform operators only, never through the records API.
+//! - Read by a platform operator only under a live support grant of theirs for that tenant (ADR 029 item 3,
+//!   `Kernel::support_diagnostics`): logged before it is read, read-only, never through the records API.
 use std::sync::LazyLock;
 
-use chrono::{DurationRound, TimeDelta};
+use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use kernel_api::{Cause, ConfigKey, PortResult, Reason, RequestCtx, TenantId};
 use regex::Regex;
-use serde_json::Value as J;
+use serde_json::{Value as J, json};
 use uuid::Uuid;
 
 use crate::db::Param;
+use crate::platform::Operator;
 use crate::query::Built;
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError};
 
 /// The fixed SQL of this module (guardrails lint).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![INSERT, DAY_LOCK, RECENT, PURGE]
+    vec![INSERT, DAY_LOCK, RECENT, PURGE, LIST]
 }
 
 const ENABLED: ConfigKey = ConfigKey("diagnostics.enabled");
@@ -47,6 +49,31 @@ const DAY_LOCK: &str =
 const RECENT: &str = "SELECT count(*) FROM client_diagnostics WHERE tenant_id = $1 AND hour > $2";
 const PURGE: &str =
     "DELETE FROM client_diagnostics WHERE tenant_id = $1 AND hour < $2 RETURNING id";
+/// The kinds of report there are.
+const KINDS: [&str; 2] = ["crash", "call"];
+/// How far back a support read goes when it names no time: a week.
+const SINCE_DAYS: i64 = 7;
+const LIST: &str = "SELECT id, kind, client, app_version, platform, route, call_code, call_step, message, stack, hour \
+     FROM client_diagnostics WHERE tenant_id = $1 AND ($2::text IS NULL OR kind = $2) AND hour >= $3 \
+     ORDER BY hour DESC, id LIMIT $4";
+/// Which reports a support read lists: of one kind (`crash`, `call`), since a time (from the start of its hour: a
+/// report keeps only its hour), at most so many (between 1 and the list limits' max); each absent means any kind, a
+/// week back by the kernel's clock, the list limits' default.
+#[derive(Debug, Clone, Default)]
+pub struct DiagnosticsFilter {
+    pub kind: Option<String>,
+    pub since: Option<DateTime<Utc>>,
+    pub limit: Option<u32>,
+}
+
+/// A support read's reports, newest hour first, and whether older ones are past the limit (read them with an
+/// earlier `since` and a larger limit, or narrow the kind).
+#[derive(Debug, Clone)]
+pub struct DiagnosticsPage {
+    pub items: Vec<J>,
+    pub more: bool,
+}
+
 /// A report as the kernel keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -107,7 +134,7 @@ impl Report {
                 .filter(|v| of.contains(&v.as_str()))
                 .ok_or_else(|| bad_field(k))
         };
-        let kind = one_of("kind", &["crash", "call"])?;
+        let kind = one_of("kind", &KINDS)?;
         let client = one_of("client", &["web", "native"])?;
         let app_version = shaped("app_version", &TOKEN)?.ok_or_else(|| bad_field("app_version"))?;
         let platform = shaped("platform", &TOKEN)?.ok_or_else(|| bad_field("platform"))?;
@@ -307,6 +334,63 @@ impl Kernel {
         })
     }
 
+    /// `tenant`'s newest reports under the caller's live support grant `grant` (ADR 029 item 3; the owner's decision O,
+    /// 26 Dec: no standing operator read). `route` is what the audit row names. Since `since` (a week back by the
+    /// kernel's clock when absent), of `kind` when given, at most `limit` (the list limits' default, never above their
+    /// max). The grant is checked, the read logged and the session made read-only by `support_session`.
+    async fn k_support_diagnostics(
+        &self,
+        by: &Operator,
+        tenant: TenantId,
+        grant: Uuid,
+        route: &str,
+        f: DiagnosticsFilter,
+    ) -> Result<DiagnosticsPage, KernelError> {
+        let kind = f.kind;
+        if kind.as_deref().is_some_and(|k| !KINDS.contains(&k)) {
+            return Err(bad_field("kind"));
+        }
+        // Reports keep only their hour: a time inside one reads that hour whole.
+        let since =
+            (f.since).unwrap_or_else(|| self.clock.now(tenant) - TimeDelta::days(SINCE_DAYS));
+        let since = since.duration_trunc(TimeDelta::hours(1)).unwrap_or(since);
+        let l = self.limits.list;
+        let n = f.limit.unwrap_or(l.default).clamp(1, l.max);
+        let (s, _) = self.support_session(by, tenant, grant, route).await?;
+        let list = Built {
+            sql: LIST.to_string(),
+            params: vec![
+                Param::Uuid(tenant.0),
+                kind.map_or(Param::Null, Param::Text),
+                Param::Time(since),
+                // one past the page: whether there are more
+                Param::Int8(i64::from(n) + 1),
+            ],
+        };
+        let r = s.tx.query(&list).await.map(|rows| {
+            let more = rows.len() > n as usize;
+            let items = (rows.iter().take(n as usize))
+                .map(|r| {
+                    json!({
+                        "id": r.get::<_, Uuid>(0),
+                        "kind": r.get::<_, String>(1),
+                        "client": r.get::<_, String>(2),
+                        "app_version": r.get::<_, String>(3),
+                        "platform": r.get::<_, String>(4),
+                        "route": r.get::<_, Option<String>>(5),
+                        "call_code": r.get::<_, Option<String>>(6),
+                        "call_step": r.get::<_, Option<String>>(7),
+                        "message": r.get::<_, String>(8),
+                        "stack": r.get::<_, Option<String>>(9),
+                        "hour": r.get::<_, DateTime<Utc>>(10),
+                    })
+                })
+                .collect();
+            DiagnosticsPage { items, more }
+        });
+        self.finish(s, r).await
+    }
+
     /// See [`Kernel::k_record_diagnostic`]: kept scrubbed, `false` when diagnostics are off.
     pub async fn record_diagnostic(&self, ctx: &RequestCtx, body: &J) -> PortResult<bool> {
         Ok(self.k_record_diagnostic(ctx, body).await?)
@@ -315,5 +399,19 @@ impl Kernel {
     /// See [`Kernel::k_purge_diagnostics`]: how many reports went.
     pub async fn purge_diagnostics(&self, tenant: TenantId) -> PortResult<u64> {
         Ok(self.k_purge_diagnostics(tenant).await?)
+    }
+
+    /// See [`Kernel::k_support_diagnostics`]: under the caller's own live support grant only.
+    pub async fn support_diagnostics(
+        &self,
+        by: &Operator,
+        tenant: TenantId,
+        grant: Uuid,
+        route: &str,
+        f: DiagnosticsFilter,
+    ) -> PortResult<DiagnosticsPage> {
+        Ok(self
+            .k_support_diagnostics(by, tenant, grant, route, f)
+            .await?)
     }
 }

@@ -383,6 +383,149 @@ async fn a_support_read_is_masked_whatever_the_tenant_publishes() {
     w.db.drop_db().await;
 }
 
+/// A tenant's client diagnostics, like its records, only under the operator's own live grant (owner decision O,
+/// 26 Dec): no other tenant's, newest hour first, a week back by the kernel's clock unless asked, from the start of the
+/// `since` hour (a report keeps only its hour), at most the limit with `more` past it, logged before they are read.
+#[tokio::test]
+async fn an_operator_reads_diagnostics_only_under_their_own_live_grant() {
+    let Some(mut w) = world().await else { return };
+    // A list max of 2 here: a read never returns more, whatever limit it asks.
+    w.k.limits.list.max = 2;
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    // The kernel's clock reads 1970-01-01 00:00 UTC here (FixedClock(0)).
+    for (t, kind, message, hour) in [
+        (w.t(), "crash", "render failed", "1970-01-01 00:00Z"),
+        (w.t(), "call", "the provider said no", "1969-12-31 22:00Z"),
+        (w.t(), "crash", "eight days old", "1969-12-24 00:00Z"),
+        (
+            other,
+            "crash",
+            "a crash of another agency",
+            "1970-01-01 00:00Z",
+        ),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO client_diagnostics (tenant_id, id, kind, client, app_version, platform, message, hour)
+             VALUES ('{}', gen_random_uuid(), '{kind}', 'web', '1', 'web', '{message}', '{hour}')",
+            t.0
+        ))
+        .await;
+    }
+    let g = w.ask(&w.ann, 30).await;
+    let at = |secs: i64| chrono::DateTime::from_timestamp(secs, 0);
+    let read = |by: &Operator, g: Uuid, f: crate::DiagnosticsFilter| {
+        let k = &w.k;
+        let (by, t) = (by.clone(), w.t());
+        async move {
+            k.support_diagnostics(&by, t, g, ROUTE, f).await.map(|p| {
+                let m = p
+                    .items
+                    .iter()
+                    .map(|r| r["message"].as_str().unwrap().to_string());
+                (m.collect::<Vec<_>>(), p.more)
+            })
+        }
+    };
+    let f = |kind: Option<&str>, since: Option<i64>, limit: Option<u32>| crate::DiagnosticsFilter {
+        kind: kind.map(str::to_string),
+        since: since.and_then(at),
+        limit,
+    };
+    let page =
+        |l: &[&str], more: bool| Ok((l.iter().map(|m| m.to_string()).collect::<Vec<_>>(), more));
+    // Sorted, with `more`: what was read whatever its order (more is false: nothing hidden by the list max of 2).
+    let sorted = |r: PortResult<(Vec<String>, bool)>| {
+        let (mut l, more) = r.expect("read");
+        l.sort();
+        (l, more)
+    };
+    let both = ["render failed", "the provider said no"];
+    let three_hours = -3 * 3600;
+    assert_eq!(
+        sorted(read(&w.ann, g.id, f(None, Some(three_hours), None)).await),
+        (both.map(String::from).to_vec(), false),
+        "DIAGNOSTICS: SINCE FILTERS"
+    );
+    let week = read(&w.ann, g.id, f(None, None, None)).await;
+    assert_eq!(
+        sorted(week.clone()),
+        (both.map(String::from).to_vec(), false),
+        "DIAGNOSTICS: A WEEK BACK BY THE KERNEL'S CLOCK, ONLY THE GRANT'S TENANT"
+    );
+    assert_eq!(week, page(&both, false), "DIAGNOSTICS: NEWEST FIRST");
+    assert_eq!(
+        read(&w.ann, g.id, f(Some("call"), None, None)).await,
+        page(&["the provider said no"], false),
+        "DIAGNOSTICS: THE KIND FILTERS"
+    );
+    assert_eq!(
+        read(&w.ann, g.id, f(None, Some(30 * 60), None)).await,
+        page(&["render failed"], false),
+        "DIAGNOSTICS: A SINCE INSIDE AN HOUR READS THAT HOUR"
+    );
+    let ten_days = -10 * 24 * 3600;
+    assert_eq!(
+        read(&w.ann, g.id, f(Some("crash"), Some(ten_days), None)).await,
+        page(&["render failed", "eight days old"], false),
+        "DIAGNOSTICS: AN EARLIER SINCE READS FURTHER BACK"
+    );
+    assert_eq!(
+        read(&w.ann, g.id, f(None, Some(ten_days), Some(u32::MAX)))
+            .await
+            .map(|(l, _)| l),
+        Ok(both.map(String::from).to_vec()),
+        "DIAGNOSTICS: NEVER ABOVE THE LIST MAX"
+    );
+    let (one, more) = read(&w.ann, g.id, f(None, Some(ten_days), Some(1)))
+        .await
+        .expect("read");
+    assert_eq!(one, ["render failed"], "DIAGNOSTICS: THE LIMIT HOLDS");
+    assert!(more, "DIAGNOSTICS: MORE PAST THE LIMIT IS SAID");
+    assert_eq!(
+        read(&w.ann, g.id, f(None, None, Some(0))).await,
+        page(&["render failed"], true),
+        "a limit of 0 reads one"
+    );
+    let bad = read(&w.ann, g.id, f(Some("nope"), None, None)).await;
+    assert_eq!(code(bad), "diagnostics.invalid");
+
+    // Another operator's grant, none, a lowered role, a grant over: nothing.
+    let any = || f(None, None, None);
+    assert_eq!(code(read(&w.ben, g.id, any()).await), "platform.no_grant");
+    assert_eq!(
+        code(read(&w.ann, Uuid::new_v4(), any()).await),
+        "platform.no_grant"
+    );
+    let lowered = w.ann.clone().with_role("read_only");
+    assert_eq!(
+        code(read(&lowered, g.id, any()).await),
+        "platform.not_allowed"
+    );
+    // Counted in the table: the tenant's log is a list, held to the max of 2 set here.
+    let count = format!(
+        "SELECT count(*) FROM public.audit_log WHERE tenant_id = '{}' AND action = 'support.read' AND object = '{ROUTE}'",
+        w.t().0
+    );
+    let reads = w.db.scalar(&count).await;
+    assert_eq!(
+        reads, 8,
+        "DIAGNOSTICS: EACH SUPPORT READ HAS ITS AUDIT ROW, A REFUSED ONE NONE"
+    );
+    w.db.exec(&format!(
+        "UPDATE support_grants SET starts_at = now() - interval '31 minutes', ends_at = now() - interval '1 minute'
+         WHERE id = '{}'",
+        g.id
+    ))
+    .await;
+    assert_eq!(
+        code(read(&w.ann, g.id, any()).await),
+        "platform.no_grant",
+        "DIAGNOSTICS: A GRANT THAT IS OVER STILL OPENS THEM"
+    );
+    w.db.drop_db().await;
+}
+
 #[tokio::test]
 async fn each_support_read_is_logged_first_and_the_tenants_admins_see_and_end_it() {
     let Some(w) = world().await else { return };

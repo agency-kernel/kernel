@@ -511,8 +511,9 @@ impl Kernel {
         self.require_tenant_wide(s, ctx).await
     }
 
-    /// A read session under the caller's live grant, after the request's audit row is committed.
-    async fn support_session(
+    /// A read session under the caller's live grant, after the request's audit row is committed. Also the door of
+    /// `Kernel::support_diagnostics`.
+    pub(crate) async fn support_session(
         &self,
         by: &Operator,
         tenant: TenantId,
