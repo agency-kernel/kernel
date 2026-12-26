@@ -38,6 +38,11 @@ templates:
     shows: [code]
     variants:
       - { id: default, text: message.identity.code }
+  - key: message.training.reminder
+    label: message_name.training.reminder
+    variables: {}
+    variants:
+      - { id: default, text: message.training.reminder }
   - key: message.report.write_now
     label: message_name.report.write_now
     variables: { title: text }

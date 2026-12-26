@@ -306,6 +306,8 @@ registry.help.training.enrol: "Envoie le prénom, le nom et l'adresse e-mail des
 registry.help.training.groups: "L'identifiant du groupe de chaque mode sur la plateforme, sous la forme mode=groupe. Une personne sans groupe n'est pas inscrite."
 registry.help.training.enrol_settled: "Désactivé, seules les personnes que l'équipe n'a pas encore validées sont inscrites. Activé, toutes celles qui accompagnent déjà le sont aussi, et la plateforme écrit à chacune."
 registry.help.training.check_hours: "La fréquence à laquelle chaque personne est revérifiée, pour qu'un nouveau mode d'accompagnement ou un départ arrive sur la plateforme de formation."
+registry.help.training.remind_days: "Combien de jours après l'inscription, puis après chaque rappel, une personne qui n'a pas terminé la formation est relancée. 0 : aucun rappel."
+registry.help.training.remind_times: "Combien de rappels une même personne reçoit en tout."
 registry.help.training.steps: "Les étapes qui restent verrouillées tant que la personne n'a pas terminé la formation, sous la forme parcours/étape. Seules les personnes à former sont concernées ; une étape déjà faite le reste."
 registry.help.training.simulator_key: "La clé de la plateforme de formation simulée. Elle n'appelle rien : pour les démonstrations et les tests."
 registry.help.content.roles: "Seuls ces rôles voient le bouton et reçoivent un lien. Aucun par défaut."

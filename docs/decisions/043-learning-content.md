@@ -17,7 +17,9 @@ platform needs to know nothing of them.
 3. **The server decides who gets one.** `content.roles` lists the roles (none by default). The gate checks the signed-in
    person's own roles before it reads anything else; a page that hides the button is a convenience, not the rule. It
    asks `offered`, which answers like the link would and calls nobody, and asks for the link at the click. The
-   person whose class it is must be one the reader may see.
+   person whose class it is must be one the reader may see. The button opens an https address on one of the agency's
+   `link_hosts`, and a path of the server that answered. Such a path opens on the API's host, also when the page comes
+   from another one, and is not checked against `link_hosts`.
 4. **The agency writes the page of each class.** `content.pages` holds `class=page`, the class by its code in the
    agency's own list. Two classes may open one page. A class not listed has no link: no page is guessed.
 5. **The pack says whose class it is.** `packs/<pack>/content.yaml` names the entity, its reference to the class and the

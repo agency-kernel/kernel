@@ -1430,6 +1430,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
             "automation.report_section_overdue/v3.tell_author",
+            "automation.training_reminder/v1.tell_person",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2674,7 +2675,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 37);
+    assert_eq!(m.live_automations().len(), 38);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -9401,6 +9402,11 @@ fn the_training_file_names_choices_of_its_entity() {
         ("field: kind", "field: email", "not a choice"),
         ("group_by: modes", "group_by: kind", "not a choice"),
         ("email: email", "email: birth_date", "not a Text field"),
+        (
+            "since: training_since",
+            "since: birth_date",
+            "no module-only command",
+        ),
         (
             "certificate: training_certificate",
             "certificate: notes",

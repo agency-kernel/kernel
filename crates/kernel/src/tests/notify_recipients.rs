@@ -717,6 +717,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("engagement", "provider_id") => (pair, vec![s.provider]),
                 ("report_section", "author_id") => (section, vec![s.provider]),
                 ("membership", "actor_id") => (seat, vec![manager]),
+                ("individual", "actor_id") => (person, vec![s.provider]),
                 other => panic!("{}: list who {other:?} is", auto.id),
             };
             if n.fallback == manifest::Fallback::Guardian {
