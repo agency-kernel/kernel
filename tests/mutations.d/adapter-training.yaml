@@ -179,3 +179,84 @@ mutations:
     run: cargo test -p server --all-features --test training_sync a_lost_answer
     fails_with: "A REMOVAL WAS LOST AFTER A LOST ANSWER"
     needs: [db]
+
+  - id: training-step-waits
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "            s.phase = Phase::Locked;\n            s.needs_training = true;"
+    replace: "            s.needs_training = false;"
+    run: cargo test -p server --all-features --test training_step a_completed_training
+    fails_with: "A STEP OPENED BEFORE THE TRAINING"
+    needs: [db]
+
+  - id: training-step-only-the-trained
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "|| !to_train || trained"
+    replace: "|| trained"
+    run: cargo test -p server --all-features --test training_step only_the_people
+    fails_with: "A PERSON NOBODY TRAINS WAITS FOR THE TRAINING"
+    needs: [db]
+
+  - id: training-step-done-stays
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "if s.phase != Phase::Completed && waits"
+    replace: "if waits"
+    run: cargo test -p server --all-features --test training_step only_the_people
+    fails_with: "A STEP DONE WAS TAKEN BACK"
+    needs: [db]
+
+  - id: training-completed-once
+    rule: ADR 044
+    file: crates/server/src/inbound.rs
+    search: "        if matches!(person.get(&people.done), Some(Value::Date(_))) {"
+    replace: "        if person.is_empty() {"
+    run: cargo test -p server --all-features --test training_step a_completed_training
+    fails_with: "COMPLETED TWICE"
+    needs: [db]
+
+  - id: training-completed-not-ahead
+    rule: ADR 044
+    file: crates/server/src/inbound.rs
+    search: "t.at.min(s.clock.now(ctx.tenant)).date_naive()"
+    replace: "t.at.date_naive()"
+    run: cargo test -p server --all-features --test training_step a_completed_training
+    fails_with: "COMPLETED ON A DAY TO COME"
+    needs: [db]
+
+  - id: training-completed-by-key
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "WHERE tenant_id = $1 AND id = $2\";"
+    replace: "WHERE tenant_id = $1 AND (id = $2 OR person_id = $2)\";"
+    run: cargo test -p server --all-features --test training_step a_message_about_nobody
+    fails_with: "A MESSAGE ABOUT NOBODY HERE COMPLETED A TRAINING"
+    needs: [db]
+
+  - id: training-completed-not-queued
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "AND p.{trained} IS NULL {unsettled}"
+    replace: "AND (p.{trained} IS NULL OR true) {unsettled}"
+    run: cargo test -p server --all-features --test training_step who_completed
+    fails_with: "A PERSON TRAINED ALREADY WAS QUEUED"
+    needs: [db]
+
+  - id: training-completed-not-asked-again
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "        if set(&people.done) {"
+    replace: "        if set(&people.done) && false {"
+    run: cargo test -p server --all-features --test training_step who_completed
+    fails_with: "ENROLLED AGAIN AFTER THE TRAINING"
+    needs: [db]
+
+  - id: training-key-asked-by-message
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "if *ctx != RequestCtx::system(ctx.tenant, Cause::Webhook) {"
+    replace: "if ctx.tenant != ctx.tenant {"
+    run: cargo test -p server --all-features --test training_step a_completed_training_opens_the_step_once
+    fails_with: "A USER ASKED WHOSE KEY THIS IS"
+    needs: [db]

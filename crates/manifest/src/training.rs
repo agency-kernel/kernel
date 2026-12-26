@@ -3,12 +3,14 @@
 //! unknown choice. A pack without the file enrols nobody.
 use serde::Deserialize;
 
-use crate::{Blueprint, FieldType, KeyDecl, ManifestError, err};
+use crate::{Blueprint, FieldType, JourneyDecl, KeyDecl, ManifestError, OnboardingFile, err};
 
 pub const PATH: &str = "training.yaml";
 const FORMAT: &str = "training/1";
 /// The setting the modes fill.
 pub const GROUPS: &str = "training.groups";
+/// The setting the onboarding steps of the trained entity fill, as `journey/step`: the ones that wait for the training.
+pub const STEPS: &str = "training.steps";
 
 /// The records whose choice `field` has one of `values`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -36,6 +38,9 @@ pub struct TrainingPeople {
     pub email: String,
     /// The date that says the team has taken the person on already: they are not enrolled, unless the agency asks.
     pub settled: String,
+    /// The date that says they completed the training, and the module-only command that writes it.
+    pub done: String,
+    pub done_command: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -50,12 +55,14 @@ pub(crate) struct TrainingFile {
     last_name: String,
     email: String,
     settled: String,
+    done: String,
 }
 
 /// `f`, checked against the pack's blueprints, and the choices of the groups filled from it.
 pub(crate) fn people(
     f: TrainingFile,
     blueprints: &[Blueprint],
+    onboarding: &OnboardingFile,
     registry: &mut [KeyDecl],
 ) -> Result<TrainingPeople, ManifestError> {
     let bad = |m: String| err(PATH, m);
@@ -85,6 +92,7 @@ pub(crate) fn people(
         (&f.last_name, FieldType::Text),
         (&f.email, FieldType::Text),
         (&f.settled, FieldType::Date),
+        (&f.done, FieldType::Date),
     ] {
         if !b.fields.iter().any(|d| &d.name == name && d.ty == ty) {
             return Err(bad(format!("{name}: not a {ty:?} field of {}", f.entity)));
@@ -94,6 +102,17 @@ pub(crate) fn people(
     if let Some(k) = registry.iter_mut().find(|k| k.key == GROUPS) {
         k.allowed = modes.to_vec();
     }
+    if let Some(k) = registry.iter_mut().find(|k| k.key == STEPS) {
+        let of = |j: &JourneyDecl| -> Vec<String> {
+            let steps = j.steps.iter();
+            steps.map(|s| format!("{}/{}", j.id, s.id)).collect()
+        };
+        let journeys = onboarding.journeys.iter().filter(|j| j.subject == f.entity);
+        k.allowed = journeys.flat_map(of).collect();
+    }
+    let done_command = crate::onboarding::step_command(b, &f.done)
+        .map_err(bad)?
+        .to_string();
     Ok(TrainingPeople {
         table: b.table.clone(),
         entity: f.entity,
@@ -104,5 +123,7 @@ pub(crate) fn people(
         last_name: f.last_name,
         email: f.email,
         settled: f.settled,
+        done: f.done,
+        done_command,
     })
 }

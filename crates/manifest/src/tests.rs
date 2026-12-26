@@ -8999,6 +8999,18 @@ fn the_training_file_names_choices_of_its_entity() {
         !takes("abroad=group-1"),
         "A MODE THE PACK LACKS GOT A GROUP"
     );
+    let steps = m
+        .registry
+        .iter()
+        .find(|d| d.key == "training.steps")
+        .unwrap();
+    assert!(steps.accepts(&serde_json::json!(["remote_tutor/validation"])));
+    for bad in ["validation", "remote_tutor/rules", "nobody/validation"] {
+        assert!(
+            !steps.accepts(&serde_json::json!([bad])),
+            "A STEP THE PACK LACKS WAITS: {bad}"
+        );
+    }
     for (from, to, why) in [
         ("training/1", "training/2", "format"),
         ("entity: individual", "entity: nobody", "not found"),
@@ -9011,6 +9023,11 @@ fn the_training_file_names_choices_of_its_entity() {
             "settled: record_validated_on",
             "settled: email",
             "not a Date field",
+        ),
+        (
+            "done: trained_on",
+            "done: birth_date",
+            "no module-only command",
         ),
     ] {
         let e = tutoring_with(path, from, to).expect_err(why);

@@ -274,6 +274,7 @@ registry.help.training.enrol: "Sends the first name, last name and email address
 registry.help.training.groups: "The platform's own id of the group for each way of teaching, as mode=group. People with no group are not enrolled."
 registry.help.training.enrol_settled: "Off, only people the team has not validated yet are enrolled. On, everyone who teaches today is enrolled too, and the platform writes to each of them."
 registry.help.training.check_hours: "How often each person is checked again, so that a new way of teaching or a departure reaches the training platform."
+registry.help.training.steps: "The steps that stay locked until the person has completed the training, as journey/step. It applies to the people who are trained; a step done already stays done."
 registry.help.training.simulator_key: "The key of the simulated training platform. It calls nothing: for demonstrations and tests."
 registry.help.secrets.value_max_bytes: "The longest value of one provider secret (an API key, a password, a token) a tenant may store."
 registry.help.views.name_max_length: "The longest name of a saved view."

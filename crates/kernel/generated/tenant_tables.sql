@@ -1038,6 +1038,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   record_validated_on date,
   contract_signed_on date,
   certificate_on date,
+  trained_on date,
   notes text,
   level_id uuid,
   profile_flags jsonb CHECK (jsonb_typeof(profile_flags) = 'array' AND profile_flags <@ '["minor"]'::jsonb),

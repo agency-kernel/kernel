@@ -19,7 +19,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/onboarding/{id}/steps/{step}", post(step))
 }
 
-/// `{journey, status, label, status_label, steps: [{id, state, done_on, by, kind, label}]}`, the steps in the
+/// `{journey, status, label, status_label, steps: [{id, state, done_on, by, kind, needs_training, label}]}`, the steps in the
 /// journey's order. The labels are in `?locale=` on the app surface, the tenant's overrides first, as `/v1/meta`
 /// gives an entity's: a client shows them as they come and names nothing of the pack.
 async fn dossier(
@@ -30,7 +30,7 @@ async fn dossier(
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let d = s.onboarding().dossier(&c, id).await?;
+    let d = s.onboarding(&c).await?.dossier(&c, id).await?;
     answer(&s, &c, &d, &p).await
 }
 
@@ -46,7 +46,7 @@ async fn step(
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let today = s.clock.now(c.tenant).date_naive();
-    let d = s.onboarding().step(&c, id, &step, today).await?;
+    let d = s.onboarding(&c).await?.step(&c, id, &step, today).await?;
     answer(&s, &c, &d, &p).await
 }
 
@@ -71,7 +71,7 @@ async fn answer(
         "status_label": tr(j.and_then(|j| j.status.iter().find(|r| r.id == d.status)).map(|r| r.label.as_str())),
         "steps": d.steps.iter().map(|x| json!({
             "id": x.id, "state": x.phase.as_str(), "done_on": x.done_on,
-            "by": x.by, "kind": x.kind,
+            "by": x.by, "kind": x.kind, "needs_training": x.needs_training,
             "label": tr(j.and_then(|j| j.steps.iter().find(|st| st.id == x.id)).map(|st| st.label.as_str())),
         })).collect::<Vec<_>>(),
     })))

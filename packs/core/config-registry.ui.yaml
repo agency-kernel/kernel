@@ -188,6 +188,7 @@ keys:
   training.groups: { group: training, order: 20, risk: medium, help: registry.help.training.groups, level: advanced }
   training.enrol_settled: { group: training, order: 15, risk: high, help: registry.help.training.enrol_settled, level: advanced }
   training.check_hours: { group: training, order: 25, risk: low, help: registry.help.training.check_hours, level: platform }
+  training.steps: { group: training, order: 27, risk: medium, help: registry.help.training.steps, level: advanced }
   training.simulator_key: { group: training, order: 30, risk: low, help: registry.help.training.simulator_key, level: advanced }
   secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes, level: platform }
   connections.hold_recheck_seconds: { group: messaging, order: 120, risk: low, help: registry.help.connections.hold_recheck_seconds, level: platform }

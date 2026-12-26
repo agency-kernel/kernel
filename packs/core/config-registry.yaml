@@ -1652,6 +1652,15 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.training.check_hours
+  # `journey/step`: the sign-up steps that wait for the training to be completed. None by default.
+  - key: training.steps
+    owner: mod-onboarding
+    type: text_list
+    default: []
+    pack_choices: true
+    scopes: [tenant]
+    consumers: [mod-onboarding]
+    label: config.training.steps
   - key: training.simulator_key
     owner: adapter-training
     type: text

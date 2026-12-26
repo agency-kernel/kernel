@@ -279,7 +279,7 @@ impl Manifest {
             None => CrmPeople::default(),
         };
         let training = match trained {
-            Some(f) => training::people(f, &ordered, &mut registry)?,
+            Some(f) => training::people(f, &ordered, &onboarding, &mut registry)?,
             None => TrainingPeople::default(),
         };
         let m = Manifest {

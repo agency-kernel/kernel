@@ -83,6 +83,8 @@ fields:
   - { name: record_validated_on, type: date, nullable: true, label: field.individual.record_validated_on }
   - { name: contract_signed_on, type: date, nullable: true, label: field.individual.contract_signed_on }
   - { name: certificate_on, type: date, nullable: true, label: field.individual.certificate_on }
+  # The day the outside training platform said they completed (ADR 044).
+  - { name: trained_on, type: date, nullable: true, label: field.individual.trained_on }
   - { name: notes, type: text, nullable: true, label: field.individual.notes, rules: { max_len: 2000 } }
   # A learner's schooling (G88): their school level (a reference item of kind level), profile flags, the kind of
   # support they get and the programme they follow. Not internal: lists filter on them.
@@ -162,6 +164,12 @@ commands:
     by: [user]
     module_only: true
     fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]
+  # The training platform's signed message only (`training.yaml`).
+  training_done:
+    label: command.individual.training_done
+    by: [webhook]
+    module_only: true
+    fields: [trained_on]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether

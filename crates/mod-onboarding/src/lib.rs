@@ -11,12 +11,16 @@ use std::sync::Arc;
 
 use cel_interpreter::{Context, Program, Value as Cel};
 use kernel_api::{
-    NaiveDate, PortError, PortResult, Reason, Record, RecordId, Records, RequestCtx, Uuid, Value,
+    ConfigKey, NaiveDate, PortError, PortResult, Reason, Record, RecordId, Records, RequestCtx,
+    Uuid, Value,
 };
-use manifest::{JourneyDecl, Manifest, StepBy, StepKind};
+use manifest::{JourneyDecl, Manifest, StepBy, StepKind, TrainingPeople};
 
 /// This module's id in the pack's module manifests: its routes are gated with it.
 pub const MODULE: &str = "onboarding";
+
+/// The agency's steps that wait for the training (ADR 044), as `journey/step`.
+pub const STEPS: ConfigKey = ConfigKey("training.steps");
 
 /// A person no journey is declared for (their record matches no journey's `when`).
 pub const NO_JOURNEY: &str = "onboarding.no_journey";
@@ -63,6 +67,8 @@ pub struct StepState {
     pub done_on: Option<NaiveDate>,
     pub by: Vec<StepBy>,
     pub kind: StepKind,
+    /// It waits for the person to complete the training (ADR 044): locked until then.
+    pub needs_training: bool,
 }
 
 /// A person's dossier: their journey, its status and its steps in order.
@@ -76,18 +82,25 @@ pub struct Dossier {
 pub struct Onboarding<R: Records> {
     records: R,
     man: &'static Manifest,
+    /// The steps that wait for the training, as `journey/step` ([`STEPS`]).
+    waits: Vec<String>,
 }
 
 impl<R: Records> Onboarding<R> {
-    pub fn new(records: R, man: &'static Manifest) -> Self {
-        Self { records, man }
+    /// `waits`: the agency's value of [`STEPS`].
+    pub fn new(records: R, man: &'static Manifest, waits: Vec<String>) -> Self {
+        Self {
+            records,
+            man,
+            waits,
+        }
     }
 
     /// The dossier of `person` (the subject record's id): the first journey whose `when` holds for the record read
     /// in the caller's view. A record the caller cannot see is `record.not_found`; a visible one no journey is for
     /// is `onboarding.no_journey`.
     pub async fn dossier(&self, ctx: &RequestCtx, person: Uuid) -> PortResult<Dossier> {
-        choose(self.man, &self.read(ctx, person).await?)
+        self.of(&self.read(ctx, person).await?).map(|(_, _, d)| d)
     }
 
     /// Records step `step` of `person`'s journey done on `on`, as the caller (ADR 032 part 2), and returns the new
@@ -105,8 +118,7 @@ impl<R: Records> Onboarding<R> {
         on: NaiveDate,
     ) -> PortResult<Dossier> {
         let read = self.read(ctx, person).await?;
-        let (j, raw) = pick(self.man, &read)?;
-        let d = derive(j, &unset_unseen(self.blueprint(j)?, raw.clone()))?;
+        let (j, raw, d) = self.of(&read)?;
         let unknown = || PortError::Invalid(Reason::new(UNKNOWN_STEP).with("step", step));
         let decl = j.steps.iter().find(|s| s.id == step).ok_or_else(unknown)?;
         let state = d.steps.iter().find(|s| s.id == step).ok_or_else(unknown)?;
@@ -139,6 +151,18 @@ impl<R: Records> Onboarding<R> {
             .command(ctx, &b.table, RecordId(person), cmd, Record::new(), fields)
             .await?;
         self.dossier(ctx, person).await
+    }
+
+    /// The person's journey, their record as read, and the dossier with the steps that wait for the training locked.
+    fn of<'r>(
+        &self,
+        read: &'r HashMap<&str, Option<Record>>,
+    ) -> PortResult<(&'static JourneyDecl, &'r Record, Dossier)> {
+        let (j, raw) = pick(self.man, read)?;
+        let rec = unset_unseen(self.blueprint(j)?, raw.clone());
+        let mut d = derive(j, &rec)?;
+        wait_for_training(&self.man.training, &self.waits, j, &rec, &mut d);
+        Ok((j, raw, d))
     }
 
     fn blueprint(&self, j: &JourneyDecl) -> PortResult<&'static manifest::Blueprint> {
@@ -242,6 +266,7 @@ pub fn derive(j: &JourneyDecl, rec: &Record) -> PortResult<Dossier> {
                 done_on: done_on(&s.done),
                 by: s.by.clone(),
                 kind: s.kind,
+                needs_training: false,
             }
         })
         .collect();
@@ -261,6 +286,28 @@ pub fn derive(j: &JourneyDecl, rec: &Record) -> PortResult<Dossier> {
     }
     // The loader requires a last rule `true`.
     Err(internal(&format!("journey {}: no status rule holds", j.id)))
+}
+
+/// Locks the steps of `waits` for a person the pack trains who has not completed the training. A step done already stays
+/// done, and nobody else waits: a guardian's journey may have a step of the same name.
+fn wait_for_training(
+    people: &TrainingPeople,
+    waits: &[String],
+    j: &JourneyDecl,
+    rec: &Record,
+    d: &mut Dossier,
+) {
+    let trained = matches!(rec.get(&people.done), Some(Value::Date(_)));
+    let to_train = matches!(rec.get(&people.people.field), Some(Value::Text(v)) if people.people.values.contains(v));
+    if j.subject != people.entity || !to_train || trained {
+        return;
+    }
+    for s in &mut d.steps {
+        if s.phase != Phase::Completed && waits.contains(&format!("{}/{}", j.id, s.id)) {
+            s.phase = Phase::Locked;
+            s.needs_training = true;
+        }
+    }
 }
 
 fn internal(msg: &str) -> PortError {
