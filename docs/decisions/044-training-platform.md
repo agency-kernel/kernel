@@ -47,7 +47,13 @@ and the step; (4) the certificate by hand, and the reminders. A real platform co
    runs the command of point 9 as them. A file alone opens nothing, nobody records their own, not even acting for a
    colleague, and it happens once, whichever way comes first. It needs no platform at all. Handing in the file by the
    person themself waits for the apps to upload files.
-11. **No value in a log or an error.** The gate answers a declared code, never the platform's words. `Trainee` prints its
+11. **Reminders (part 5).** `training.remind_days` after the enrolment, and after each reminder, whoever has not finished is
+   reminded, `training.remind_times` in all; 0 days, the default, reminds nobody. The queue only notes the day on the
+   person's record (`since`, `reminded`, `reminders` in `training.yaml`, through a command of the timer's own), and the
+   pack's automation `training_reminder` sends the message when the day changes: its words, its pause and its language
+   are those of any other message, and staff see on the record who was reminded, and when. Noted before the row of
+   the queue is given back, so a round cut short reminds once.
+12. **No value in a log or an error.** The gate answers a declared code, never the platform's words. `Trainee` prints its
    key and modes.
 
 ## Consequences

@@ -15,3 +15,7 @@ settled: record_validated_on
 done: trained_on
 # The file staff check before they record a training done elsewhere.
 certificate: training_certificate
+# Noted by the queue: enrolled since, last reminded on, and how many times (`training.remind_days`).
+since: training_since
+reminded: training_reminded_on
+reminders: training_reminders

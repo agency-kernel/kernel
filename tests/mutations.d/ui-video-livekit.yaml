@@ -918,3 +918,12 @@ mutations:
     dir: spikes/s4-ui
     run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"only the server\""
     fails_with: "THE CHAT READ ON SOMETHING ELSE"
+  # k-call-chat rejoin read (rule kch-6, rev9 #260): back on the line after a loss, the chat is read at once.
+  - id: kch-rejoin-reads-the-chat
+    rule: kch-6
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "    if (lastLink.current === 'reconnecting' && link === 'joined') chatListeners.current.forEach((fn) => fn());"
+    replace: "    if (lastLink.current === 'reconnecting' && link === 'joined') void chatListeners;"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"back on the line\""
+    fails_with: "A MESSAGE SENT DURING THE LOSS WAITS FOR THE SAFETY READ"

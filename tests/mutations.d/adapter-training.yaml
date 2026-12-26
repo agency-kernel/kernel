@@ -323,3 +323,30 @@ mutations:
     run: cargo test -p server --all-features --test training_step the_person_does_not_see
     fails_with: "THE PERSON SEES THE CERTIFICATE STAFF HOLD"
     needs: [db]
+
+  - id: training-no-reminder-unless-set
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "            if days == 0\n"
+    replace: "            if false\n"
+    run: cargo test -p server --all-features --test training_sync who_has_not_finished
+    fails_with: "REMINDED THOUGH NO REMINDER IS SET"
+    needs: [db]
+
+  - id: training-reminded-in-time
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "                || (today - last).num_days() < days\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test training_sync who_has_not_finished
+    fails_with: "REMINDED TOO EARLY"
+    needs: [db]
+
+  - id: training-reminded-not-for-ever
+    rule: ADR 044
+    file: crates/kernel/src/training.rs
+    search: "                || noted.reminders >= settings::int(k, ctx, REMIND_TIMES).await?\n"
+    replace: "                || noted.reminders < 0\n"
+    run: cargo test -p server --all-features --test training_sync who_has_not_finished
+    fails_with: "REMINDED MORE OFTEN THAN THE AGENCY ALLOWS"
+    needs: [db]

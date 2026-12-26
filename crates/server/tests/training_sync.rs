@@ -411,3 +411,55 @@ async fn the_queue_holds_nothing_of_the_person() {
     }
     w.db.drop_db().await;
 }
+
+/// Whoever has not finished is reminded after the days the agency sets, a number of times, and not once they have.
+#[tokio::test]
+async fn who_has_not_finished_is_reminded_and_not_for_ever() {
+    let Some(w) = world().await else { return };
+    let a = w.agency("key-a").await;
+    let ana = w.person(&a, "ana", "tutor").await;
+    let user = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(a.tenant, user, a.net, "tutor", &[])
+        .await;
+    w.update(ana, &format!("actor_id = '{}'", user.0)).await;
+    let sent = async || {
+        let t = a.tenant.0;
+        let runner = kernel::Automations::new(w.k.clone());
+        runner.drain(a.tenant).await.unwrap();
+        let q = format!(
+            "SELECT count(*) FROM deliveries WHERE tenant_id = '{t}' AND recipient_id = '{}' \
+             AND template = 'message.training.reminder'",
+            user.0
+        );
+        w.db.scalar(&q).await
+    };
+    w.run(&a).await;
+    let since = "individuals WHERE training_since = '2027-03-01' AND training_reminders IS NULL";
+    let n = w.db.scalar(&format!("SELECT count(*) FROM {since}")).await;
+    assert_eq!(n, 1, "the day of the enrolment is noted");
+    w.day(&a, 9).await;
+    assert_eq!(sent().await, 0, "REMINDED THOUGH NO REMINDER IS SET");
+    w.set(&a, "training.remind_days", json!(10)).await;
+    w.set(&a, "training.remind_times", json!(2)).await;
+    w.day(&a, 10).await;
+    assert_eq!(sent().await, 0, "REMINDED TOO EARLY");
+    w.day(&a, 11).await;
+    assert_eq!(sent().await, 1, "NO REMINDER AFTER THE DAYS SET");
+    w.day(&a, 20).await;
+    assert_eq!(sent().await, 1, "REMINDED TOO EARLY");
+    w.day(&a, 21).await;
+    assert_eq!(sent().await, 2);
+    w.day(&a, 31).await;
+    assert_eq!(
+        sent().await,
+        2,
+        "REMINDED MORE OFTEN THAN THE AGENCY ALLOWS"
+    );
+    // Finished in between: nothing more, whatever the agency allows.
+    w.set(&a, "training.remind_times", json!(5)).await;
+    w.update(ana, "trained_on = '2027-03-31'").await;
+    w.clock.set(a.tenant, at("2027-04-20T12:00:00Z"));
+    w.run(&a).await;
+    assert_eq!(sent().await, 2, "REMINDED AFTER THE TRAINING");
+    w.db.drop_db().await;
+}

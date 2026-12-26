@@ -5,10 +5,11 @@
 //! as it was), removed, or left. Nothing of the person is stored.
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use kernel_api::training::{Trainee, Training};
 use kernel_api::{
-    Cause, ConfigKey, PortError, PortResult, Reason, Record, RequestCtx, TenantId, Value, settings,
+    Cause, ConfigKey, PortError, PortResult, Reason, Record, RecordId, Records, RequestCtx,
+    TenantId, Value, settings,
 };
 use uuid::Uuid;
 
@@ -25,6 +26,8 @@ static QUEUE: LeasedTable = LeasedTable::new(PEOPLE, "pending", "sending");
 const ENROL: ConfigKey = ConfigKey("training.enrol");
 const ENROL_SETTLED: ConfigKey = ConfigKey("training.enrol_settled");
 const CHECK_HOURS: ConfigKey = ConfigKey("training.check_hours");
+const REMIND_DAYS: ConfigKey = ConfigKey("training.remind_days");
+const REMIND_TIMES: ConfigKey = ConfigKey("training.remind_times");
 const BATCH: ConfigKey = ConfigKey("automations.batch");
 const LEASE: ConfigKey = ConfigKey("automations.lease_seconds");
 const MAX_ATTEMPTS: ConfigKey = ConfigKey("automations.max_attempts");
@@ -92,10 +95,18 @@ impl Held {
 
 /// What becomes of one person.
 enum Turn {
-    Enrol(Trainee),
+    Enrol(Trainee, Noted),
     Remove,
     /// The platform keeps what it has; the reason when the agency has something to do.
     Leave(Option<Reason>),
+}
+
+/// What the person's record says of their enrolment.
+struct Noted {
+    since: Option<NaiveDate>,
+    reminded: Option<NaiveDate>,
+    reminders: i64,
+    version: Option<Value>,
 }
 
 /// What one person's turn did.
@@ -241,17 +252,32 @@ impl Kernel {
             Some(Value::Json(j)) => j.as_array(),
             _ => None,
         };
-        Ok(Turn::Enrol(Trainee {
-            key: h.key,
-            first_name: text(&people.first_name),
-            last_name: text(&people.last_name),
-            email,
-            modes: modes
-                .into_iter()
-                .flatten()
-                .filter_map(|m| m.as_str().map(String::from))
-                .collect(),
-        }))
+        let date = |f: &str| match rec.get(f) {
+            Some(Value::Date(d)) => Some(*d),
+            _ => None,
+        };
+        Ok(Turn::Enrol(
+            Trainee {
+                key: h.key,
+                first_name: text(&people.first_name),
+                last_name: text(&people.last_name),
+                email,
+                modes: modes
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|m| m.as_str().map(String::from))
+                    .collect(),
+            },
+            Noted {
+                since: date(&people.since),
+                reminded: date(&people.reminded),
+                reminders: match rec.get(&people.reminders) {
+                    Some(Value::Int(n)) => *n,
+                    _ => 0,
+                },
+                version: rec.get("version").cloned(),
+            },
+        ))
     }
 }
 
@@ -320,6 +346,46 @@ impl<T: Training> Enrolment<T> {
         self.write(tenant, LOOKED, h, more).await
     }
 
+    /// Notes on the person's record since when they are enrolled, or that they are reminded today: the pack's automation
+    /// sends the message when that day changes. Before the row is given back, so a round cut short is run again and
+    /// finds today's note. When the note itself fails, the person is enrolled once more: the platform knows them by their
+    /// key, so nothing changes there.
+    async fn note(
+        &self,
+        ctx: &RequestCtx,
+        h: &Held,
+        noted: &Noted,
+        now: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let k = &*self.kernel;
+        let Some(people) = k.trained() else {
+            return Ok(());
+        };
+        let today = now.date_naive();
+        let mut fields = Record::new();
+        if let Some(since) = noted.since {
+            let days = settings::int(k, ctx, REMIND_DAYS).await?;
+            let last = noted.reminded.map_or(since, |d| d.max(since));
+            if days == 0
+                || (today - last).num_days() < days
+                || noted.reminders >= settings::int(k, ctx, REMIND_TIMES).await?
+            {
+                return Ok(());
+            }
+            fields.insert(people.reminded.clone(), Value::Date(today));
+            fields.insert(people.reminders.clone(), Value::Int(noted.reminders + 1));
+        } else {
+            fields.insert(people.since.clone(), Value::Date(today));
+        }
+        if let Some(v) = &noted.version {
+            fields.insert("version".into(), v.clone());
+        }
+        let (table, id, cmd) = (&people.table, RecordId(h.person), &people.noted_command);
+        k.command(ctx, table, id, cmd, Record::new(), fields)
+            .await?;
+        Ok(())
+    }
+
     async fn turn(
         &self,
         ctx: &RequestCtx,
@@ -343,8 +409,8 @@ impl<T: Training> Enrolment<T> {
         }
         .await;
         let (turn, next) = Kernel::end(tx, read).await?;
-        let person = match turn {
-            Turn::Enrol(person) => person,
+        let (person, noted) = match turn {
+            Turn::Enrol(person, noted) => (person, noted),
             Turn::Leave(why) => {
                 self.looked(t, h, h.enrolled, next, why.as_ref()).await?;
                 return Ok(Done::Left);
@@ -363,6 +429,7 @@ impl<T: Training> Enrolment<T> {
         }
         match self.platform.enrol(ctx, &person).await {
             Ok(()) => {
+                self.note(ctx, h, &noted, now).await?;
                 self.looked(t, h, true, next, None).await?;
                 Ok(Done::Enrolled)
             }

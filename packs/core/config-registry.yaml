@@ -1822,6 +1822,26 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.training.check_hours
+  # Someone enrolled who has not completed the training is reminded; 0 days: never.
+  - key: training.remind_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 0
+    min: 0
+    max: 90
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.training.remind_days
+  - key: training.remind_times
+    owner: kernel
+    type: int
+    default: 3
+    min: 1
+    max: 10
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.training.remind_times
   # `journey/step`: the sign-up steps that wait for the training to be completed. None by default.
   - key: training.steps
     owner: mod-onboarding

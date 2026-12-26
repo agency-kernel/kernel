@@ -43,6 +43,11 @@ pub struct TrainingPeople {
     pub done_command: String,
     /// The file staff check before they record a training done elsewhere.
     pub certificate: String,
+    /// Noted by the queue, through `noted_command`: enrolled since (date), last reminded on (date), and how many times.
+    pub since: String,
+    pub reminded: String,
+    pub reminders: String,
+    pub noted_command: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -59,6 +64,9 @@ pub(crate) struct TrainingFile {
     settled: String,
     done: String,
     certificate: String,
+    since: String,
+    reminded: String,
+    reminders: String,
 }
 
 /// `f`, checked against the pack's blueprints, and the choices of the groups filled from it.
@@ -97,6 +105,9 @@ pub(crate) fn people(
         (&f.settled, FieldType::Date),
         (&f.done, FieldType::Date),
         (&f.certificate, FieldType::File),
+        (&f.since, FieldType::Date),
+        (&f.reminded, FieldType::Date),
+        (&f.reminders, FieldType::Int),
     ] {
         if !b.fields.iter().any(|d| &d.name == name && d.ty == ty) {
             return Err(bad(format!("{name}: not a {ty:?} field of {}", f.entity)));
@@ -114,9 +125,14 @@ pub(crate) fn people(
         let journeys = onboarding.journeys.iter().filter(|j| j.subject == f.entity);
         k.allowed = journeys.flat_map(of).collect();
     }
-    let done_command = crate::onboarding::step_command(b, &f.done)
-        .map_err(bad)?
-        .to_string();
+    let command = |field: &str| crate::onboarding::step_command(b, field).map_err(bad);
+    let done_command = command(&f.done)?.to_string();
+    let noted_command = command(&f.since)?.to_string();
+    for field in [&f.reminded, &f.reminders] {
+        if command(field)? != noted_command {
+            return Err(bad(format!("{field}: not written with {}", f.since)));
+        }
+    }
     Ok(TrainingPeople {
         table: b.table.clone(),
         entity: f.entity,
@@ -130,5 +146,9 @@ pub(crate) fn people(
         done: f.done,
         done_command,
         certificate: f.certificate,
+        since: f.since,
+        reminded: f.reminded,
+        reminders: f.reminders,
+        noted_command,
     })
 }

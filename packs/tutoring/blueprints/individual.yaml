@@ -89,6 +89,10 @@ fields:
   - { name: training_certificate, type: file, nullable: true, label: field.individual.training_certificate, file: { max_mb: 10, types: [pdf, png, jpeg] } }
   # The day they completed the training: the outside platform said so, or staff checked the certificate (ADR 044).
   - { name: trained_on, type: date, nullable: true, label: field.individual.trained_on }
+  # Written by the enrolment queue: since when they are on the training platform, and the reminders they got.
+  - { name: training_since, type: date, nullable: true, label: field.individual.training_since }
+  - { name: training_reminded_on, type: date, nullable: true, label: field.individual.training_reminded_on }
+  - { name: training_reminders, type: int, nullable: true, label: field.individual.training_reminders }
   - { name: notes, type: text, nullable: true, label: field.individual.notes, rules: { max_len: 2000 } }
   # A learner's schooling (G88): their school level (a reference item of kind level), profile flags, the kind of
   # support they get and the programme they follow. Not internal: lists filter on them.
@@ -175,6 +179,12 @@ commands:
     by: [webhook, user]
     module_only: true
     fields: [trained_on]
+  # The enrolment queue only: a reminder goes out when `training_reminded_on` changes (automations.yaml).
+  training_noted:
+    label: command.individual.training_noted
+    by: [timer]
+    module_only: true
+    fields: [training_since, training_reminded_on, training_reminders]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether

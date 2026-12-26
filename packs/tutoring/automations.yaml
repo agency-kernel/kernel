@@ -865,3 +865,20 @@ automations:
           template: message.report.section_overdue
           purpose: session_updates
           payload: { due_at: due_at }
+
+  # Enrolled on the training platform and not done yet (`training.remind_days`, ADR 044): the enrolment queue notes the
+  # day, and the note sends the message.
+  - id: training_reminder
+    version: 1
+    label: automation.training_reminder
+    run_as: reminders
+    trigger: { record_changed: { entity: individual, fields: [training_reminded_on] } }
+    when: "record.training_reminded_on != null && record.trained_on == null"
+    actions:
+      - notify:
+          id: tell_person
+          to: actor_id
+          channel: in_app
+          template: message.training.reminder
+          purpose: session_updates
+          payload: {}
