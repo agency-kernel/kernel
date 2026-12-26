@@ -6,8 +6,8 @@ mutations:
   - id: connection-confirm-asked
     rule: ADR037
     file: crates/kernel/src/connections/store.rs
-    search: "if used && d.ty == SettingType::Confirmed && !yes {"
-    replace: "if used && d.ty == SettingType::Confirmed && !yes && false {"
+    search: "if !off && d.ty == SettingType::Confirmed && !yes {"
+    replace: "if !off && d.ty == SettingType::Confirmed && !yes && false {"
     run: cargo test -p server --all-features --test settings_connections a_provider_that_asks_for_a_yes
     fails_with: "USED WITHOUT A YES"
     needs: [db]
@@ -37,3 +37,75 @@ mutations:
     replace: "if s.ty == SettingType::Confirmed && !confirm.contains_key(s.name) && false {"
     run: cargo test -p kernel --lib a_provider_has_one_declared_kind
     fails_with: "A CONFIRMATION NOBODY CAN READ WAS ACCEPTED"
+
+  - id: connection-confirm-read-as-off
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "state: if unconfirmed {"
+    replace: "state: if unconfirmed && false {"
+    run: cargo test -p server --all-features --test settings_connections a_connection_from_before_the_confirmation
+    fails_with: "A CONNECTION NOBODY CONFIRMED IS IN USE"
+    needs: [db]
+
+  - id: connection-confirm-operators-too
+    rule: ADR037
+    file: crates/kernel/src/platform/connections.rs
+    search: "state: if self.unconfirmed(&provider, settings) {"
+    replace: "state: if self.unconfirmed(&provider, settings) && false {"
+    run: cargo test -p server --all-features --test settings_connections a_connection_from_before_the_confirmation
+    fails_with: "THE OPERATORS SEE IT IN USE"
+    needs: [db]
+
+  - id: connection-confirm-not-to-stay-off
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "self.put_refusals(kind, put, off)?"
+    replace: "self.put_refusals(kind, put, put.off == Some(true))?"
+    run: cargo test -p server --all-features --test settings_connections a_connection_from_before_the_confirmation
+    fails_with: "A CHANGE THAT LEAVES IT OFF ASKED FOR A YES"
+    needs: [db]
+
+  - id: connection-confirm-words-kept
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "if !said.is_empty() {"
+    replace: "if said.is_empty() {"
+    run: cargo test -p server --all-features --test settings_connections a_provider_that_asks_for_a_yes
+    fails_with: "THE WORDS SAID YES TO ARE NOT IN THE TRAIL"
+    needs: [db]
+
+  - id: connection-confirm-held-settled
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "if old.is_some() && (off || was_off || moved) {"
+    replace: "if old.is_some() && ((off && !was_off) || moved) {"
+    run: cargo test -p kernel --all-features --lib a_connection_off_for_want_of_a_yes
+    fails_with: "A MESSAGE HELD BEFORE THE CONNECTION WENT OFF IS LEFT TO SEND LATER"
+    needs: [db]
+
+  - id: connection-confirm-in-lists
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: "let unconfirmed = self.unconfirmed("
+    replace: "let unconfirmed = kind.is_some() && self.unconfirmed("
+    run: cargo test -p server --all-features --test settings_connections a_connection_from_before_the_confirmation
+    fails_with: "THE LIST SAYS IT IS IN USE"
+    needs: [db]
+
+  - id: connection-confirm-stored-true
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: ".any(|d| settings.get(d.name) != Some(&serde_json::Value::Bool(true)))"
+    replace: ".any(|d| settings.get(d.name).is_none())"
+    run: cargo test -p kernel --all-features --lib only_true_to_each_thing
+    fails_with: "TAKEN AS A YES"
+    needs: [db]
+
+  - id: connection-confirm-each-one
+    rule: ADR037
+    file: crates/kernel/src/connections/store.rs
+    search: ".any(|d| settings.get(d.name) != Some(&serde_json::Value::Bool(true)))"
+    replace: ".all(|d| settings.get(d.name) != Some(&serde_json::Value::Bool(true)))"
+    run: cargo test -p kernel --all-features --lib only_true_to_each_thing
+    fails_with: "ONE YES OF TWO WAS ENOUGH"
+    needs: [db]

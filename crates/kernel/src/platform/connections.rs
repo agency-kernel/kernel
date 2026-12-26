@@ -65,11 +65,21 @@ impl Kernel {
             let Some(Value::Time(changed_at)) = r.get("changed_at") else {
                 return Err(bad());
             };
+            let provider = text("provider").ok_or_else(bad)?;
+            let Some(Value::Json(settings)) = r.get("settings") else {
+                return Err(bad());
+            };
+            let state = text("state")
+                .and_then(|s| ConnectionState::parse(&s))
+                .ok_or_else(bad)?;
             let health = ConnectionHealth {
-                provider: text("provider").ok_or_else(bad)?,
-                state: text("state")
-                    .and_then(|s| ConnectionState::parse(&s))
-                    .ok_or_else(bad)?,
+                // As its own tenant sees it: `off` while a yes is missing.
+                state: if self.unconfirmed(&provider, settings) {
+                    ConnectionState::Off
+                } else {
+                    state
+                },
+                provider,
                 last_failure: text("last_failure"),
                 changed_at: *changed_at,
             };

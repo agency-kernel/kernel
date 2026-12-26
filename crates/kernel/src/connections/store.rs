@@ -130,6 +130,17 @@ impl Kernel {
         self.providers.iter().find(|p| p.id == id)
     }
 
+    /// Does `provider` ask for a yes that `settings`, a stored connection's, does not hold? Such a connection is `off`
+    /// for every reader, whatever its row says: a provider may gain a confirmation after agencies connected it.
+    pub(crate) fn unconfirmed(&self, provider: &str, settings: &serde_json::Value) -> bool {
+        self.provider(provider).is_some_and(|p| {
+            p.settings
+                .iter()
+                .filter(|d| d.ty == SettingType::Confirmed)
+                .any(|d| settings.get(d.name) != Some(&serde_json::Value::Bool(true)))
+        })
+    }
+
     async fn connection_rows(
         &self,
         tx: &TenantTx,
@@ -165,6 +176,9 @@ impl Kernel {
                     .collect::<Result<_, _>>()?,
                 _ => return Err(bad()),
             };
+            let provider = text("provider")?;
+            let stored = ConnectionState::parse(&text("state")?).ok_or_else(bad)?;
+            let unconfirmed = self.unconfirmed(&provider, &settings_json(&settings));
             let row = match (
                 r.get("id"),
                 r.get("version"),
@@ -180,8 +194,12 @@ impl Kernel {
                     Some(Value::Time(at)),
                 ) => Row {
                     id: *id,
-                    provider: text("provider")?,
-                    state: ConnectionState::parse(&text("state")?).ok_or_else(bad)?,
+                    state: if unconfirmed {
+                        ConnectionState::Off
+                    } else {
+                        stored
+                    },
+                    provider,
                     settings,
                     version: *version,
                     proven: *proven,
@@ -277,8 +295,14 @@ impl Kernel {
     }
 
     /// Every refusal of `put` for a provider of `kind`, in check order: the provider, then each setting (unknown, a
-    /// secret key, the wrong type, a private host, then a required one missing).
-    fn put_refusals(&self, kind: &str, put: &ConnectionPut) -> Result<Vec<Reason>, KernelError> {
+    /// secret key, the wrong type, a private host, then a required one missing). `off`: it leaves the connection off,
+    /// which never waits for a yes.
+    fn put_refusals(
+        &self,
+        kind: &str,
+        put: &ConnectionPut,
+        off: bool,
+    ) -> Result<Vec<Reason>, KernelError> {
         let Some(p) = self.provider(&put.provider).filter(|p| p.kind == kind) else {
             return Ok(vec![
                 Reason::new("connection.unknown_provider")
@@ -312,11 +336,9 @@ impl Kernel {
                 _ => out.push(r("connection.bad_setting")),
             }
         }
-        // Switching off never waits for a yes.
-        let used = put.off != Some(true);
         for d in p.settings {
             let yes = put.settings.get(d.name) == Some(&SettingValue::Bool(true));
-            if used && d.ty == SettingType::Confirmed && !yes {
+            if !off && d.ty == SettingType::Confirmed && !yes {
                 out.push(Reason::new("connection.not_confirmed").with("setting", d.name));
             }
         }
@@ -359,12 +381,16 @@ impl Kernel {
                 Reason::new("connection.unknown_kind").with("kind", kind),
             ));
         };
-        if let Some(r) = Reason::gather(self.put_refusals(kind, put)?) {
+        let old = self.connection_row(&s.tx, ctx.tenant, kind).await?;
+        let was_off = old
+            .as_ref()
+            .is_some_and(|o| o.state == ConnectionState::Off);
+        let off = put.off.unwrap_or(was_off);
+        if let Some(r) = Reason::gather(self.put_refusals(kind, put, off)?) {
             return Err(KernelError::Invalid(r));
         }
         let p = *self.provider(&put.provider).ok_or(KernelError::NotFound)?;
         let t = self.internal(TABLE)?;
-        let old = self.connection_row(&s.tx, ctx.tenant, kind).await?;
         // A credential follows its address (decision 3): naming a provider (a new connection or a move) deletes
         // what was stored for it, and on a move what was stored for the old one; a changed `routes_credential`
         // setting deletes the provider's secrets.
@@ -391,10 +417,6 @@ impl Kernel {
         {
             self.drop_secrets_in(&s.tx, ctx, was.secrets).await?;
         }
-        let was_off = old
-            .as_ref()
-            .is_some_and(|o| o.state == ConnectionState::Off);
-        let off = put.off.unwrap_or(was_off);
         let lifted = was_off && !off;
         let bump = moved || routes || retest || lifted;
         let (state, proven) = match &old {
@@ -409,8 +431,9 @@ impl Kernel {
             Some(o) => o.version,
         };
         // Held messages never outlive what proved the connection (ADR 037 decision 1): off, or another provider,
-        // settles them in this transaction, under the tenant's connections lock.
-        if old.is_some() && ((off && !was_off) || moved) {
+        // settles them in this transaction, under the tenant's connections lock. One that was off already may have
+        // some: a connection reads as off without a PUT when its provider gains a confirmation.
+        if old.is_some() && (off || was_off || moved) {
             let why = if moved { "moved" } else { "off" };
             crate::messaging::held::settle_held(&s.tx, ctx.tenant, kind, why).await?;
         }
@@ -449,7 +472,7 @@ impl Kernel {
                 id
             }
         };
-        let inputs = Record::from([
+        let mut inputs = Record::from([
             ("kind".to_string(), Value::Text(kind.to_string())),
             ("provider".to_string(), Value::Text(p.id.to_string())),
             ("version".to_string(), Value::Int(version)),
@@ -458,6 +481,20 @@ impl Kernel {
                 Value::Json(settings_json(&put.settings)),
             ),
         ]);
+        // A yes is worth the words it was said to, which a later version of the pack may change.
+        let words = self.config.as_ref().map(|c| &c.confirm_texts);
+        let said: serde_json::Map<String, serde_json::Value> = p
+            .settings
+            .iter()
+            .filter(|d| put.settings.get(d.name) == Some(&SettingValue::Bool(true)))
+            .filter_map(|d| Some((d.name.to_string(), serde_json::json!(words?.get(d.name)?))))
+            .collect();
+        if !said.is_empty() {
+            inputs.insert(
+                "confirmed".to_string(),
+                Value::Json(serde_json::Value::Object(said)),
+            );
+        }
         let from = old.as_ref().map(|o| o.state.as_str().to_string());
         self.trail(
             &s.tx,

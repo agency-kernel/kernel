@@ -221,7 +221,7 @@ mutations:
   - id: connections-off-settles-held
     rule: ADR037
     file: crates/kernel/src/connections/store.rs
-    search: "        if old.is_some() && ((off && !was_off) || moved) {"
+    search: "        if old.is_some() && (off || was_off || moved) {"
     replace: "        if old.is_some() && moved {"
     run: cargo test -p kernel --lib tests::connection_gate::a_proven_connection_holds_messages_until_a_test_and_settles_them_at_off_or_expiry
     fails_with: "SETTING OFF LEFT A HELD MESSAGE TO SEND LATER"
@@ -230,8 +230,8 @@ mutations:
   - id: connections-move-settles-held
     rule: ADR037
     file: crates/kernel/src/connections/store.rs
-    search: "        if old.is_some() && ((off && !was_off) || moved) {"
-    replace: "        if old.is_some() && (off && !was_off) {"
+    search: "        if old.is_some() && (off || was_off || moved) {"
+    replace: "        if old.is_some() && (off || was_off) {"
     run: cargo test -p kernel --lib tests::connection_gate::moving_to_another_provider_settles_held_messages
     fails_with: "A MOVE TO ANOTHER PROVIDER LEFT A HELD MESSAGE TO SEND LATER"
     needs: [db]
