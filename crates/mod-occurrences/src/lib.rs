@@ -10,6 +10,7 @@ pub mod board;
 pub mod booking;
 pub mod chat;
 pub mod checks;
+mod commitment;
 pub mod derived;
 pub mod engagement;
 pub mod groups;
@@ -372,6 +373,8 @@ pub struct Occurrences<R, V, S> {
     roster: Option<participants::Roster>,
     /// The pairs' table ([`pair_table`]): where a new occurrence's delivery mode comes from (G60).
     pairs: Option<String>,
+    /// Where a tutor's commitment dates are read; a host that names no person record bounds nothing.
+    people: Option<commitment::People>,
 }
 
 /// How a module write ends: committed, or run with every check and rolled back (a preview). A preview gives the
@@ -420,6 +423,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             calendar,
             run: Run::Commit,
             pairs: None,
+            people: None,
             roster: None,
         }
     }
@@ -428,6 +432,30 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
     pub fn with_roster(mut self, manifest: &Manifest) -> PortResult<Self> {
         self.roster = Some(participants::Roster::of(manifest)?);
         Ok(self)
+    }
+
+    /// The same module planning within a tutor's commitment dates.
+    pub fn with_commitments(mut self, manifest: &Manifest) -> PortResult<Self> {
+        self.people = Some(commitment::People::of(manifest)?);
+        Ok(self)
+    }
+
+    /// Refuses a session of `tutor` at `at` outside their commitment, on its day in the site's zone.
+    async fn within(
+        &self,
+        ctx: &RequestCtx,
+        (site, tutor): (Uuid, Uuid),
+        at: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let Some(people) = &self.people else {
+            return Ok(());
+        };
+        let zone = settings::text_at(&self.settings, ctx, TENANT_ZONE, site).await?;
+        let day = recurrence::local(at, recurrence::zone(&zone)?).date();
+        let with = (&self.records, &self.settings);
+        people
+            .check(with, ctx, (site, tutor), &BTreeSet::from([day]))
+            .await
     }
 
     /// The same module reading pairs from `pairs` ([`pair_table`]).
@@ -499,6 +527,9 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         // Checked before a video room is opened; the kernel checks the same blueprint rule on the stored row.
         check_window(new.starts_at, new.ends_at)?;
         self.check_entry(ctx, &new).await?;
+        let outside = self
+            .within(ctx, (new.site_id, new.provider_id), new.starts_at)
+            .await;
         let id = |v: Option<Uuid>| v.map_or(Value::Null, Value::Uuid);
         let mut session = new.more.details.clone();
         session.insert("site_id".into(), Value::Uuid(new.site_id));
@@ -575,9 +606,9 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
                 ORGANISER,
             ));
         }
-        // Told only to whoever may plan there: the calendar sees every school, so a closed day (or a school it does not
-        // find) must not tell a hidden one from an unknown one.
-        if let Some(why) = closed {
+        // Told only to whoever may plan there: the settings read are the school's own and the calendar sees every school, so
+        // neither refusal may tell a hidden school from an unknown one.
+        if let Some(why) = outside.err().or(closed) {
             self.records.dry_run(ctx, writes).await?;
             return Err(why);
         }

@@ -263,6 +263,7 @@ reasons:
   - { code: series.scope_this_only, status: 409 }
   - { code: series.cancels_changed, status: 409, params: [count] }
   - { code: series.none_for_pair, status: 409 }
+  - { code: occurrence.outside_commitment, status: 409, params: [day] }
   - { code: series.too_long, status: 409, params: [max] }
   - { code: booking.already_booked, status: 409 }
   - { code: booking.full, status: 409 }

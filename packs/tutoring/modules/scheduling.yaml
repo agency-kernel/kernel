@@ -65,6 +65,7 @@ provides:
     - occurrence.provider_removes_people
     - series.extend_max_pairs
     - occurrence.justify_window_minutes
+    - occurrence.within_commitment
     - series.follow_engagement
     - booking.types
     - booking.audience_roles

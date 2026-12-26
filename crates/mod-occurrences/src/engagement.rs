@@ -27,7 +27,7 @@ const AGREED: &str = "engagement_custom_end_on";
 /// The end the person's blueprint works out from those: the agreed one, else the months.
 const ENDS: &str = "engagement_ends_on";
 /// The pair's relation to its tutor's person record.
-const PERSON: &str = "provider_person";
+pub(crate) const PERSON: &str = "provider_person";
 
 /// The dates asked, and whether the caller confirms what follows from them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,6 +39,11 @@ pub struct Dates {
     pub confirm: bool,
     /// How many cancellations the caller was shown: refused when there are now more or fewer.
     pub cancelled: Option<usize>,
+}
+
+/// The first and last day of the commitment on a person record; none where it says nothing.
+pub(crate) fn dates_of(row: &Record) -> PortResult<(Option<NaiveDate>, Option<NaiveDate>)> {
+    Ok((opt_date(row, STARTS)?, opt_date(row, ENDS)?))
 }
 
 /// What the new dates did, or would do while `applied` is false.

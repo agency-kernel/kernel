@@ -18,7 +18,7 @@ const AVAILABILITIES: &str = "availabilities";
 const CLASSROOMS: &str = "classrooms";
 const TENANT_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 /// The read cap of one person's windows: the cap of each relation a derived rule reads (H11).
-const WINDOWS_READ_MAX: ConfigKey = ConfigKey("occurrence.related_read_max");
+pub(crate) const WINDOWS_READ_MAX: ConfigKey = ConfigKey("occurrence.related_read_max");
 
 /// One person's availability for a slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

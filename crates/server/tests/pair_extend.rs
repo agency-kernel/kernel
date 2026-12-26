@@ -1056,3 +1056,201 @@ async fn sessions_are_listed_by_their_pair() {
     assert_eq!(st, 200, "{j}");
     assert_eq!(j["items"].as_array().unwrap().len(), 0, "{j}");
 }
+
+/// Where the agency says so, a tutor's sessions are planned within their commitment dates only, both days included:
+/// one session, a series, an extension and a move to another day. A session already outside may be edited on its day.
+#[tokio::test]
+async fn sessions_are_planned_within_the_commitment() {
+    let Some(w) = world().await else { return };
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{}', '{}', 'occurrence.within_commitment', 'false')",
+        w.b.tenant.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    let one = |a: &Agency, p: &Pair, day: &str| {
+        let (s, tok) = (w.s.clone(), a.staff.clone());
+        let b = json!({
+            "site_id": a.site, "provider_id": p.tutor, "beneficiary_id": p.child, "title": "One",
+            "starts_at": format!("{day}T09:00:00Z"), "ends_at": format!("{day}T10:00:00Z"),
+            "delivery_mode": "in_person",
+        });
+        async move { send(&s, "POST", "/v1/occurrences", &tok, Some(b)).await }
+    };
+    let outside = |r: &(u16, J), day: &str, what: &str| {
+        assert_eq!(
+            (r.0, &r.1["code"], &r.1["params"]["day"]),
+            (409, &json!("occurrence.outside_commitment"), &json!(day)),
+            "{what} is planned outside the commitment: {}",
+            r.1
+        );
+    };
+    let a = &w.a;
+    let p = w.pair(a, "active").await;
+    let who = w.person(a, &p).await;
+    let post = |path: String, b: J| {
+        let (s, tok) = (w.s.clone(), a.staff.clone());
+        async move { send(&s, "POST", &path, &tok, Some(b)).await }
+    };
+
+    // The commitment ends on 31 January, that day included.
+    outside(&one(a, &p, "2027-02-01").await, "2027-02-01", "a session");
+    let (st, j) = one(a, &p, "2027-01-31").await;
+    assert_eq!(st, 201, "the last day is in the commitment: {j}");
+    let series = json!({
+        "site_id": a.site, "provider_id": p.tutor, "beneficiary_id": p.child, "period_id": a.period,
+        "title": "French", "starts_at": "2027-01-06T16:00:00Z", "time_zone": "Europe/Paris",
+        "rrule": "FREQ=WEEKLY;BYDAY=WE", "duration_minutes": 60, "until_on": "2027-02-28", "roster": [],
+    });
+    let r = post("/v1/series".into(), series).await;
+    outside(&r, "2027-02-03", "a series");
+    let r = w.extend(a, p.id, "2027-02-28", "").await;
+    outside(&r, FEBRUARY[0], "an extension of the pair");
+    assert_eq!(w.ends_on(a, &p).await, json!("2027-01-31"));
+    let r = post(
+        format!("/v1/series/{}/extend", p.series),
+        json!({ "until_on": "2027-02-28" }),
+    )
+    .await;
+    outside(&r, FEBRUARY[0], "an extension of the series");
+    assert_eq!(w.sessions(&p).await, 4, "a refusal keeps no session");
+    let last = id(
+        &w.ok(a, "GET", "/v1/occurrences?limit=200", None).await["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["starts_at"].as_str().unwrap().starts_with("2027-01-25"))
+            .unwrap()["id"],
+    );
+    let edit = |b: J| post(format!("/v1/occurrences/{last}/edit"), b);
+    let r = edit(json!({ "scope": "this", "date": "2027-02-03" })).await;
+    outside(&r, "2027-02-03", "a moved session");
+    // A joint session moves by the move command.
+    let kind = async |k: &str| {
+        w.db.exec(&format!(
+            "UPDATE occurrences SET kind = {k} WHERE id = '{last}'"
+        ))
+        .await;
+    };
+    kind("'joint'").await;
+    let r = edit(json!({ "scope": "this", "date": "2027-02-03",
+        "move_inputs": { "reason": "schedule_change" } }))
+    .await;
+    outside(&r, "2027-02-03", "a moved joint session");
+    kind("'tutorial'").await;
+
+    // It starts on 20 January and now ends on 20 February; the session of the 18th is there already.
+    w.db.exec(&format!(
+        "UPDATE individuals SET engagement_starts_on = '2027-01-20', engagement_months = 1 WHERE id = '{who}'"
+    ))
+    .await;
+    outside(
+        &one(a, &p, "2027-01-19").await,
+        "2027-01-19",
+        "an early session",
+    );
+    let (st, j) = one(a, &p, "2027-01-20").await;
+    assert_eq!(st, 201, "the first day is in the commitment: {j}");
+    let (st, j) = edit(json!({ "scope": "all", "local_time": "18:30:00" })).await;
+    assert_eq!(
+        st, 200,
+        "a session keeps its day outside the commitment: {j}"
+    );
+
+    // An end agreed with the person is their end, whatever the months say.
+    w.db.exec(&format!(
+        "UPDATE individuals SET engagement_custom_end_on = '2027-01-26' WHERE id = '{who}'"
+    ))
+    .await;
+    let r = one(a, &p, "2027-01-27").await;
+    outside(&r, "2027-01-27", "a session past an agreed end");
+
+    // The other agency binds nothing.
+    let q = w.pair(&w.b, "active").await;
+    w.person(&w.b, &q).await;
+    let (st, j) = one(&w.b, &q, "2027-02-01").await;
+    assert_eq!(st, 201, "an agency that switched it off: {j}");
+    w.done().await;
+}
+
+/// A tutor who is also a parent has a second record, without dates: it does not free them of the commitment the first
+/// one has. Someone with no dates anywhere is not bound.
+#[tokio::test]
+async fn a_second_record_without_dates_does_not_lift_the_commitment() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let p = w.pair(a, "active").await;
+    let one = async |day: &str| {
+        let b = json!({
+            "site_id": a.site, "provider_id": p.tutor, "beneficiary_id": p.child, "title": "One",
+            "starts_at": format!("{day}T09:00:00Z"), "ends_at": format!("{day}T10:00:00Z"),
+            "delivery_mode": "in_person",
+        });
+        send(&w.s, "POST", "/v1/occurrences", &a.staff, Some(b)).await
+    };
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id)
+         VALUES ('{}', '{}', '{}', 'Ada', 'Low', 'guardian', 'active', '{}')",
+        a.tenant.0,
+        Uuid::now_v7(),
+        a.site,
+        p.tutor
+    ))
+    .await;
+    let (st, j) = one("2027-02-02").await;
+    assert_eq!(st, 201, "nobody declared dates: {j}");
+    // The commitment ends on 31 January.
+    w.person(a, &p).await;
+    let (st, j) = one("2027-02-01").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("occurrence.outside_commitment")),
+        "A RECORD WITHOUT DATES LIFTS THE COMMITMENT: {j}"
+    );
+    w.done().await;
+}
+
+/// The setting may differ from one school to the next: a school hidden from the caller still answers as one that does
+/// not exist, on a day outside the commitment as on one inside it, for a session and for a series.
+#[tokio::test]
+async fn the_commitment_does_not_tell_a_hidden_school_from_an_unknown_one() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let p = w.pair(a, "active").await;
+    w.person(a, &p).await;
+    // Added after the coordinator was given their schools: not one of theirs.
+    let (hidden, unknown) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(a.tenant, &[(hidden, None)]).await;
+    w.db.exec(&format!(
+        "INSERT INTO org_unit_config_values (tenant_id, id, org_unit_id, key, value)
+         VALUES ('{}', '{}', '{hidden}', 'occurrence.within_commitment', 'false')",
+        a.tenant.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    // The commitment ends on 31 January.
+    for day in ["2027-01-13", "2027-02-10"] {
+        let ask = async |site: Uuid| {
+            let one = json!({
+                "site_id": site, "provider_id": p.tutor, "beneficiary_id": p.child, "title": "One",
+                "starts_at": format!("{day}T09:00:00Z"), "ends_at": format!("{day}T10:00:00Z"),
+                "delivery_mode": "in_person",
+            });
+            let series = json!({
+                "site_id": site, "provider_id": p.tutor, "beneficiary_id": p.child, "period_id": a.period,
+                "title": "French", "starts_at": format!("{day}T16:00:00Z"), "time_zone": "Europe/Paris",
+                "rrule": "FREQ=WEEKLY", "duration_minutes": 60, "until_on": day, "roster": [],
+            });
+            (
+                send(&w.s, "POST", "/v1/occurrences", &a.staff, Some(one)).await,
+                send(&w.s, "POST", "/v1/series", &a.staff, Some(series)).await,
+            )
+        };
+        let (h, u) = (ask(hidden).await, ask(unknown).await);
+        assert!(h.0.0 >= 400 && h.1.0 >= 400, "planned at a hidden school");
+        assert_eq!(h.0, u.0, "a session tells of a hidden school on {day}");
+        assert_eq!(h.1, u.1, "a series tells of a hidden school on {day}");
+    }
+    w.done().await;
+}
