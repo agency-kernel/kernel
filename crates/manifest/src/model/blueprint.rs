@@ -900,6 +900,8 @@ pub struct Blueprint {
     pub tree: Option<TreeDecl>,
     /// The records are the agency's calendar: what `this_term` and `this_school_year` mean in a filter.
     pub calendar: Option<CalendarDecl>,
+    /// Fields a tenant adds (ADR 038): this entity takes them, or its records are their definitions.
+    pub tenant_fields: Option<crate::tenant_fields::TenantFields>,
 }
 
 /// `tree:` of a blueprint (see [`Blueprint::tree`]).

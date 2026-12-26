@@ -632,6 +632,118 @@ fn the_uses_of_a_field_and_of_a_value_are_found() {
     assert!(staff("occurrence", "site_id", None), "whose staff");
 }
 
+/// ADR 038: a pack leaves `x` to its tenants, opens only an entity with internal fields, and its definitions hold what
+/// the kernel reads, fixed where a stored value depends on it.
+#[test]
+fn tenant_fields_are_checked_at_load() {
+    const DEFS: &str = "packs/tutoring/blueprints/tenant_field.yaml";
+    const SITE: &str = "packs/tutoring/blueprints/option_list.yaml";
+    refused(
+        SITE,
+        "  - { name: description,",
+        "  - { name: x, type: text, nullable: true, label: field.option_list.label }\n  - { name: description,",
+        "x is kept for the fields a tenant adds",
+    );
+    refused(
+        "packs/tutoring/blueprints/option_value.yaml",
+        "    - { name: list_label, of: list_id,",
+        "    - { name: x, of: list_id, label: field.option_value.list_label }\n    - { name: list_label, of: list_id,",
+        "x is kept for the fields a tenant adds",
+    );
+    let open = "generic_api: true\ntenant_fields: open\n";
+    refused(
+        SITE,
+        "generic_api: true\n",
+        open,
+        "extend needs internal fields",
+    );
+    for (from, to, needle) in [
+        (
+            "[individual, learner]",
+            "[individual]",
+            "exactly the entities tenants extend",
+        ),
+        (
+            "tenant_fields: definitions\n",
+            "",
+            "one blueprint of definitions",
+        ),
+        ("date, bool, choice,", "date, choice,", "type takes exactly"),
+        (
+            "  fields: [label, labels, required,",
+            "  fields: [type, label, labels, required,",
+            "type is fixed at creation",
+        ),
+        (
+            "  fields: [label, labels, required,",
+            "  fields: [list_id, label, labels, required,",
+            "list_id is fixed at creation",
+        ),
+        (
+            "to: archived, by: [user] }",
+            "to: archived, by: [user], fields: [type] }",
+            "type is fixed at creation",
+        ),
+        (
+            "to: archived, by: [user] }",
+            "to: archived, by: [user], set: { type: text } }",
+            "type is fixed at creation",
+        ),
+        (
+            "[tenant_id, entity, code], unique: true",
+            "[tenant_id, entity, code]",
+            "a unique index",
+        ),
+        (
+            "[tenant_id, entity, code], unique: true",
+            "[tenant_id, entity, code], unique: true, where: { status: active }",
+            "a unique index",
+        ),
+        (
+            "max_len: 40, format: name }",
+            "max_len: 40, format: code }",
+            "code needs the name format",
+        ),
+        (
+            "name: required, type: bool, default: false",
+            "name: required, type: int, default: 0",
+            "a field required of type Bool",
+        ),
+    ] {
+        refused(DEFS, from, to, needle);
+    }
+    refused(
+        SITE,
+        "generic_api: true\n",
+        "generic_api: true\ntenant_fields: definitions\n",
+        "one blueprint of definitions",
+    );
+}
+
+/// ADR 038 decision 9: a condition names what the format `name` takes, and no word CEL cannot read after a dot.
+#[test]
+fn a_name_is_one_a_condition_can_read() {
+    let name = regex::Regex::new(format_pattern("name").unwrap()).unwrap();
+    let ok = |s: &str| name.is_match(s) && !kept_word("name", s);
+    for s in ["badge", "badge_2", "a1_b2", "inn"] {
+        assert!(
+            ok(s) && cel_parses(&format!("record.x.{s} == 1")).is_ok(),
+            "{s}"
+        );
+    }
+    for s in ["badge-number", "1a", "_a", "a_", "a__b", "A", ""] {
+        assert!(!ok(s), "{s}");
+    }
+    for s in CEL_WORDS {
+        assert!(!ok(s), "a word CEL keeps: {s}");
+        assert!(!kept_word("code", s), "another format takes it: {s}");
+    }
+    assert!(
+        cel_parses("record.x.in == 1").is_err(),
+        "why the words are kept"
+    );
+}
+
 #[test]
 fn who_else_joins_names_roles_and_options_of_the_record() {
     let occ = tutoring()

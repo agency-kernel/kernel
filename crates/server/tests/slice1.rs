@@ -754,6 +754,14 @@ async fn same_tenant_scope_probes() {
             "option lists are not in this world: covered by option_lists.rs a_tenant_owns_its_lists (403 for every reader)",
         ),
         (
+            "/v1/commands/tenant_fields/{id}/archive",
+            "added fields are not in this world: covered by tenant_fields.rs managers_alone_define_fields (404 for every other member and another agency)",
+        ),
+        (
+            "/v1/commands/tenant_fields/{id}/reactivate",
+            "added fields are not in this world: covered by tenant_fields.rs managers_alone_define_fields (404 for every other member and another agency)",
+        ),
+        (
             "/v1/commands/programmes/{id}/activate",
             "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
         ),

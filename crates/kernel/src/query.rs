@@ -1740,6 +1740,7 @@ pub(crate) fn format_ok(format: &str, s: &str) -> bool {
     });
     res.get(format).is_some_and(|r| r.is_match(s))
         && (format != "time_zone" || s.parse::<chrono_tz::Tz>().is_ok())
+        && !manifest::kept_word(format, s)
 }
 
 /// The rows of a relation's hop through a list (G78, `Kernel::relation_lookups`), under `access`: forward, those

@@ -16,6 +16,7 @@ entity: individual
 table: individuals
 label: entity.individual
 generic_api: true
+tenant_fields: open
 display: "{first_name} {last_name}"
 fields:
   - { name: id, type: uuid, label: field.common.id }

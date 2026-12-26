@@ -318,6 +318,7 @@ fn formatted(name: &str, s: &str) -> bool {
     })
     .get(name)
     .is_some_and(|r| r.is_match(s))
+        && !crate::kept_word(name, s)
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

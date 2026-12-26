@@ -556,6 +556,12 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is OptionList)
 when { resource.tenant == principal.tenant };
 
+// The definitions of the fields an agency adds (ADR 038): managers only. Anyone else learns of a field from the
+// metadata of its entity, when they may read it there.
+@id("manager-tenant-fields")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is TenantField)
+when { resource.tenant == principal.tenant };
+
 @id("members-see-option-values")
 permit (principal, action == Action::"view", resource is OptionValue)
 when { resource.tenant == principal.tenant };

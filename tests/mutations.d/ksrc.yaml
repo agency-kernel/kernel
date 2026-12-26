@@ -327,3 +327,36 @@ mutations:
     run: cargo test -p server --all-features --test field_sources an_answer_outside_the_list
     fails_with: "field.other_with_choice"
     needs: [db]
+  - id: tenant-field-managers-only
+    rule: S66
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is TenantField)\nwhen { resource.tenant"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is TenantField)\nwhen { (principal in Role::\"manager\" || principal in Role::\"coordinator\") && resource.tenant"
+    run: cargo test -p server --all-features --test tenant_fields managers_alone
+    fails_with: "coord lists"
+    needs: [db]
+
+  - id: tenant-field-meaning-fixed
+    rule: S64
+    file: crates/manifest/src/tenant_fields.rs
+    search: "                if fixed && (open || set) {"
+    replace: "                if false {"
+    run: cargo test -p manifest --lib tenant_fields_are_checked
+    fails_with: "type is fixed at creation"
+
+  - id: tenant-field-code-readable
+    rule: S64
+    file: crates/kernel/src/query.rs
+    search: "        && !manifest::kept_word(format, s)"
+    replace: "        && (true || !manifest::kept_word(format, s))"
+    run: cargo test -p server --all-features --test tenant_fields a_definition_is
+    fails_with: "\"code\":\"in\""
+    needs: [db]
+
+  - id: tenant-field-open-internal
+    rule: S66
+    file: crates/manifest/src/tenant_fields.rs
+    search: "            if !internal {"
+    replace: "            if false {"
+    run: cargo test -p manifest --lib tenant_fields_are_checked
+    fails_with: "extend needs internal fields"
