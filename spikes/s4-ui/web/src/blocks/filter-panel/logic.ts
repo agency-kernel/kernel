@@ -31,11 +31,12 @@ const isKind = (k: string): k is FilterPanelKind => (FILTER_PANEL_KINDS as reado
 /** A text widget's operator: `eq` when configured, else `contains` (G-PCA-17). */
 export const textOp = (op: string | undefined): 'contains' | 'eq' => (op === 'eq' ? 'eq' : 'contains');
 
-/** The shape a widget reads from a field: `ref` for a reference, else the field's type. Terms are built from it, so
- * the renderers pass it as the field's type. */
-export function wireType(fm: Pick<FieldMeta, 'type' | 'ref'> | undefined): string {
+/** The shape a widget reads from a field: `ref` for a reference, `many` for a multi-select (G-PCL-23: matched by any
+ * of its values), else the field's type. Terms are built from it, so the renderers pass it as the field's type. */
+export function wireType(fm: (Pick<FieldMeta, 'type' | 'ref'> & { rules?: Pick<FieldMeta['rules'], 'multiple'> }) | undefined): string {
   if (!fm) return 'text';
   if (fm.ref) return 'ref';
+  if (fm.rules?.multiple) return 'many';
   return fm.type;
 }
 
@@ -54,9 +55,10 @@ const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
 };
 
 /** The operators a kind emits over a field shape: the kind's one operator, except yes/no over a reference
- * (`is_not_empty` for yes, `is_empty` for no). */
+ * (`is_not_empty` for yes, `is_empty` for no) and chips over a multi-select (`contains_any`). */
 export function opsOf(kind: FilterPanelKind, t: string, op?: string): string[] {
   if (kind === 'yes_no' && t === 'ref') return ['is_not_empty', 'is_empty'];
+  if (kind === 'chips' && t === 'many') return ['contains_any'];
   if (kind === 'text') return [textOp(op)];
   return [FILTER_PANEL_OP[kind]];
 }
@@ -128,7 +130,7 @@ export function termOf(f: PanelField, v: PanelValue | undefined, type: string): 
   const conv = (s: string): unknown => (type === 'int' ? Number(s) : s);
   switch (f.kind) {
     case 'chips':
-      return v.values?.length ? { field: f.field, op: 'in', values: v.values.map(conv) } : null;
+      return v.values?.length ? { field: f.field, op: type === 'many' ? 'contains_any' : 'in', values: v.values.map(conv) } : null;
     case 'ref':
       return v.value ? { field: f.field, op: 'eq', value: conv(v.value) } : null;
     case 'yes_no': {
@@ -176,7 +178,7 @@ export function filterOf(fields: PanelField[], state: PanelState, typeOf: (field
 
 /** Every operator a kind may have written (over any field shape), to read a filter back into the widgets. */
 const READS: Record<FilterPanelKind, string[]> = {
-  chips: ['in'],
+  chips: ['in', 'contains_any'],
   date_range: ['range'],
   presets: ['relative'],
   ref: ['eq'],
