@@ -2527,3 +2527,22 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.diagnostics.stack_max_chars
+  # Groups (ADR 011, 26 Dec): the longest name and label a group may have, and how many sites it may name.
+  - key: config.group_name_max_length
+    owner: kernel
+    type: int
+    default: 80
+    min: 1
+    max: 200
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.config.group_name_max_length
+  - key: config.group_units_max
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.config.group_units_max

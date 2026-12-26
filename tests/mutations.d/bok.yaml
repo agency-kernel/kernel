@@ -10,3 +10,91 @@ mutations:
     run: cargo test -p server --all-features --test settings_explain explain_never_answers_a_secret_value
     fails_with: "SECRET VALUE ANSWERED by explain"
     needs: [db]
+
+  # Groups (row k-config-groups part 1, ADR 011 of 26 Dec): a group's unit is one of this tenant's own tree.
+  - id: bok-cg-unit-own-tenant
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            .filter(|v| Uuid::parse_str(v).map_or(true, |u| !found.contains(&u)))"
+    replace: "            .filter(|v| Uuid::parse_str(v).is_err())"
+    run: cargo test -p kernel --lib tests::config_groups::every_group_refusal_is_answered_at_once_and_nothing_is_written
+    fails_with: "ANOTHER TENANT'S UNIT WAS TAKEN"
+    needs: [db]
+
+  # A group removed takes its values in the same version.
+  - id: bok-cg-removed-group-values
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "                for k in left {"
+    replace: "                for k in left.into_iter().take(0) {"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_is_published_kept_in_history_removed_with_its_values_and_restored
+    fails_with: "A REMOVED GROUP LEFT A VALUE"
+    needs: [db]
+
+  # A version's snapshot holds the groups, so history shows them and a restore brings them back.
+  - id: bok-cg-snapshot-holds-groups
+    rule: ADR011
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "        out.extend(self.stored_groups(&s.tx, ctx.tenant).await?.overlay());"
+    replace: "        let _ = self.stored_groups(&s.tx, ctx.tenant).await?.overlay();"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_is_published_kept_in_history_removed_with_its_values_and_restored
+    fails_with: "THE GROUP IS NOT IN THE VERSION"
+    needs: [db]
+
+  # Groups (ADR 011 of 26 Dec): `safety` is for int keys, refused at load on any other type.
+  - id: bok-cg-safety-int-only
+    rule: ADR011
+    file: crates/manifest/src/validate.rs
+    search: "        if k.safety.is_some() && k.ty != KeyType::Int {"
+    replace: "        if false && k.safety.is_some() && k.ty != KeyType::Int {"
+    run: cargo test -p manifest --lib tests::a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites
+    fails_with: "tenant.time_zone: safety is for int keys"
+
+  # A key of the unit scope never also takes groups of sites, refused at load.
+  - id: bok-cg-unit-scope-no-site-groups
+    rule: ADR011
+    file: crates/manifest/src/validate.rs
+    search: "        if k.scopes.contains(&Scope::OrgUnit) && k.targets.iter().any(|t| t == sites) {"
+    replace: "        if false && k.scopes.contains(&Scope::OrgUnit) && k.targets.iter().any(|t| t == sites) {"
+    run: cargo test -p manifest --lib tests::a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites
+    fails_with: "a key of the unit scope does not also take groups of sites"
+
+  # The groups are checked again at publish: a unit can leave the tree after the save (rev9 #191).
+  - id: bok-cg-publish-checks-groups
+    rule: ADR011
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                // And the groups: the tree and the limits are today's too.\n                self.group_refusals(&s.tx, ctx.tenant, &draft.changes)\n                    .await?;"
+    replace: "                // And the groups: the tree and the limits are today's too."
+    run: cargo test -p kernel --lib tests::config_groups::publish_and_restore_check_the_groups_against_todays_tree
+    fails_with: "PUBLISH TOOK A UNIT THAT LEFT THE TREE"
+    needs: [db]
+
+  # And at restore: a unit can have left the tree since the version.
+  - id: bok-cg-restore-checks-groups
+    rule: ADR011
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                self.group_refusals(&s.tx, ctx.tenant, &changes).await?;"
+    replace: "                let _ = &changes;"
+    run: cargo test -p kernel --lib tests::config_groups::publish_and_restore_check_the_groups_against_todays_tree
+    fails_with: "RESTORE TOOK A UNIT THAT LEFT THE TREE"
+    needs: [db]
+
+  # A group's audit row shows its label, so a renamed group is seen (rev9 #191).
+  - id: bok-cg-audit-shows-label
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            Some(serde_json::json!({ \"label\": l, \"when\": w }))"
+    replace: "            Some(serde_json::json!({ \"label\": \"One\", \"when\": w }))"
+    run: cargo test -p kernel --lib tests::config_groups::the_audit_shows_a_groups_label_and_conditions_and_skips_what_did_not_change
+    fails_with: "THE AUDIT DOES NOT SHOW THE NEW LABEL"
+    needs: [db]
+
+  # A group or a value left as it is writes no audit row.
+  - id: bok-cg-audit-skips-unchanged
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            (Some((_, o)), Some(_)) if Some(o) == to.as_ref() => return Ok(()),"
+    replace: "            (Some((_, o)), Some(_)) if Some(o) == to.as_ref() && false => return Ok(()),"
+    run: cargo test -p kernel --lib tests::config_groups::the_audit_shows_a_groups_label_and_conditions_and_skips_what_did_not_change
+    fails_with: "AN UNCHANGED GROUP OR VALUE WAS AUDITED"
+    needs: [db]

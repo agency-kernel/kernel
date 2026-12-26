@@ -103,6 +103,8 @@ reasons:
   - { code: config.not_tenant_scoped, status: 422, params: [key] }
   # `member_of` (f-app-language): the value must be one of the list key's values while that list is set.
   - { code: config.not_member, status: 422, params: [key, list, value] }
+  - { code: config.bad_group, status: 422, params: [group] }
+  - { code: config.unknown_group, status: 422, params: [group] }
   - { code: secrets.not_configured, status: 409, params: [] }
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }

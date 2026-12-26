@@ -95,6 +95,8 @@ registry.help.edge.tenant_lookup_per_minute: "Recherches externes que toute l'ag
 registry.help.lookup.min_length: "Caractères saisis avant de chercher une adresse."
 registry.help.lookup.text_max_length: "Texte le plus long recherché."
 registry.help.lookup.results_max: "Suggestions affichées à la fois."
+registry.help.config.group_name_max_length: "Le nom d'un groupe et son libellé ont au plus ce nombre de caractères."
+registry.help.config.group_units_max: "Un groupe nomme au plus ce nombre de sites, chacun une fois."
 registry.help.lookup.timeout_ms: "Attente maximale des suggestions, en millisecondes."
 registry.help.lookup.answer_max_bytes: "Réponse la plus grande lue du service de recherche."
 registry.help.lookup.cache_seconds: "Durée de conservation des suggestions en mémoire, en secondes."

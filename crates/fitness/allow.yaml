@@ -141,6 +141,8 @@ allow:
   # H9: kernel internals typed by their own declarations.
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: config_values.value, reason: "kernel internal: a config value is typed by its key's declared type (registry), checked by set_config" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: org_unit_config_values.value, reason: "kernel internal: an org-unit config value is typed by its key's declared type (registry), checked by set_org_unit_setting (KeyDecl::accepts)" }
+  - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: config_groups.conditions, reason: "kernel internal: a group's conditions, dimension to declared values (config_groups::GroupDef), checked at every write of a draft, a publish and a restore" }
+  - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: config_group_values.value, reason: "kernel internal: a group's value is typed by its key's declared type (registry), checked at every write like a tenant value (KeyDecl::accepts)" }
   - { rule: H9, file: crates/kernel/src/settings.rs, what: "pub value: serde_json::Value,", reason: "a settings item's effective value: typed by its key's declared type (the item's `ty`), checked by KeyDecl::accepts on every write" }
   - { rule: H9, file: crates/kernel/src/settings.rs, what: "pub default: serde_json::Value,", reason: "a settings item's fallback value (pack, platform or declared default): typed by its key's declared type, checked at load" }
   - { rule: H9, file: crates/manifest/src/model/config.rs, what: "pub default: Json,", reason: "kernel internal: a key's default is checked against its declared KeyType at load (KeyDecl::accepts)" }

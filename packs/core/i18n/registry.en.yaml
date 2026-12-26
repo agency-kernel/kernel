@@ -95,6 +95,8 @@ registry.help.edge.tenant_lookup_per_minute: "Lookup questions the whole agency 
 registry.help.lookup.min_length: "Characters typed before an address is looked up."
 registry.help.lookup.text_max_length: "Longest text looked up."
 registry.help.lookup.results_max: "Suggestions shown at once."
+registry.help.config.group_name_max_length: "A group's name and its label have at most this many characters."
+registry.help.config.group_units_max: "A group names at most this many sites; each site once."
 registry.help.lookup.timeout_ms: "Longest wait for suggestions, in milliseconds."
 registry.help.lookup.answer_max_bytes: "Largest answer read from the lookup service."
 registry.help.lookup.cache_seconds: "How long suggestions are kept in memory, in seconds."

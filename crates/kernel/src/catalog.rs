@@ -1085,6 +1085,45 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // The tenant's groups (ADR 011, 26 Dec): a name the admin chose, a label, and conditions on the closed
+        // vocabulary and the tenant's own units. Never a list of people. Written by a publish or a restore only.
+        internal(
+            "config_groups",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("name", Text, false),
+                col("label", Text, false),
+                col("conditions", Jsonb, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "config_groups_name",
+                columns: vec!["tenant_id", "name"],
+                unique: true,
+                partial: None,
+            }],
+        ),
+        // One value per group and key; a group removed takes its values in the same publish.
+        internal(
+            "config_group_values",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("group_name", Text, false),
+                col("key", Text, false),
+                col("value", Jsonb, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "config_group_values_key",
+                columns: vec!["tenant_id", "group_name", "key"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // Sign-in links (ADR 006, 018, kernel `identity`): which global account signs in as which person (Party, the
         // `actor_id` of memberships) in this tenant. One person per account and one account per person per tenant.
         // Written only by an accepted invitation; never exposed to the records API.
