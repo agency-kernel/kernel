@@ -3192,6 +3192,14 @@ fn module_manifest_refusals_at_load() {
             "reason no.such_reason is not declared",
         ),
         (
+            &[(
+                ROSTER,
+                "entities: [learner, cohort]",
+                "entities: [learner, cohort]\n  write_checks: [ghost]",
+            )],
+            "write check on ghost, which is not a blueprint",
+        ),
+        (
             &[(SCHED, "version: 1.0.0", "version: one")],
             "version one is not semver",
         ),

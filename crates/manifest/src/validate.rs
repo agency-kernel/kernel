@@ -4451,6 +4451,15 @@ fn modules(
             }
             claim(f, "job kind", j.clone())?;
         }
+        // Several modules may check the same entity: each check judges the write, and any one refuses it.
+        for e in &p.write_checks {
+            if m.blueprint(e).is_none() {
+                return Err(err(
+                    f,
+                    format!("write check on {e}, which is not a blueprint"),
+                ));
+            }
+        }
         for (dep, range) in &md.needs.modules {
             if dep == &md.id {
                 return Err(err(f, "a module cannot need itself"));

@@ -99,6 +99,7 @@ impl Kernel {
             providers: Arc::new(vec![]),
             packs: Default::default(),
             testers: vec![],
+            write_checks: Default::default(),
         })
     }
 

@@ -103,6 +103,16 @@ the Cedar filter), measured in slice work.
     the platform allows): next branches of the same row.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation).
+- A pair made by hand (26 Dec, the orchestrator's choice b of two): a matcher's compatibility rules also judge an
+  outcome written without a proposal (an engagement created on the records route, by a command, by an import or by
+  a cascade, or one whose provider or beneficiary changes). The rules stay in one place, `compatibility:` with its
+  settings and principal: the matching module judges those writes through a kernel write check
+  (`kernel_api::write_check`, kernel `write_checks`) rather than the pack repeating the CEL as record rules. The
+  kernel part names no matching word: a module declares `provides.write_checks` (entities), the host registers its
+  `WriteCheck`, and the kernel calls it on its one create and its one update, in the write's own transaction, with
+  reads in that transaction as the writer or a declared principal. While the module is on, a write with no check
+  registered is refused (fail closed); an error of the check refuses the write. A pair already stored is not judged
+  again until a write changes it. The matching half is its own branch, on this one.
 - Ending a pair gives the provider's place back (22 Dec 2026, planning T7): a cascade of `end_pair` runs the ledger's
   `release_places` as the `pair_end` principal, bounded by the commitment less the pairs still live.
 
