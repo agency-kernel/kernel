@@ -409,6 +409,7 @@ reasons:
   - { code: automation.fanout_capped, status: 409, params: [max] }
   # Bulk commands (planning step 6).
   - { code: bulk.item_count, status: 422, params: [max] }
+  - { code: bulk.shortened_field, status: 422, params: [field] }
   # Matching (ADR 022, crate mod-matching).
   - { code: capacity.exhausted, status: 409 }
   - { code: capacity.invalid, status: 422 }

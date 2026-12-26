@@ -26,6 +26,12 @@
 //!   on the table is refused before any job is planned; an item carries fields only. At most `bulk.create_max_items`
 //!   items (a declared ceiling, never above `bulk.max_items`). A table may declare an `import`: its duplicate rule
 //!   (`duplicates`) then refuses a row equal to an earlier one of the file, or to a record the importer sees.
+//! - **Bulk update** (G-PCW-40). The command name `update` ([`UPDATE`]), on a table that declares no command of that
+//!   name, writes the same kind of change on every item: each item's `fields` go through the single update's path
+//!   (the update's fields, rules, refs, guards, version, the caller's `edit` access as it is when the item runs, RLS),
+//!   so an item the caller may not update is refused with exactly the single update's answer, never written under a
+//!   wider right. An item carries an id and fields only. A table whose update is a module's (`module_only`) is
+//!   refused before any job is planned.
 //! - **Preview** (`preview`): the same job, whose items run and are undone. Its results are what a real run would
 //!   answer; nothing it writes stays, no message leaves. The items of one run see each other; those of two runs do not,
 //!   the duplicate rule apart (it reads the file).
@@ -54,6 +60,8 @@ const CHUNK: ConfigKey = ConfigKey("bulk.chunk_items");
 const CREATE_MAX_ITEMS: ConfigKey = ConfigKey("bulk.create_max_items");
 /// The bulk route's name for a records create, on a table that declares no command of that name.
 pub const CREATE: &str = "create";
+/// The bulk route's name for a records update, on a table that declares no command of that name.
+pub const UPDATE: &str = "update";
 
 /// A bulk job's `spec`: who sent it, what to run, and the results so far (one per item run, in item order).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,6 +75,9 @@ pub(crate) struct Spec {
     /// A bulk create (each item a new record), not a command.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     create: bool,
+    /// A bulk update (each item the single update of its record), not a command.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    update: bool,
     /// Every item is tried and undone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     preview: bool,
@@ -172,7 +183,8 @@ impl Kernel {
     ) -> PortResult<BulkJob> {
         let t = self.exposed(entity)?;
         let create = creates(t, command);
-        if !create && !t.commands.contains_key(command) {
+        let update = updates(t, command);
+        if !create && !update && !t.commands.contains_key(command) {
             return Err(PortError::Invalid(
                 Reason::new("command.unknown")
                     .with("entity", t.name)
@@ -182,6 +194,12 @@ impl Kernel {
         // A module's create is the module's (its own route, its own checks): no bulk path makes one, whoever calls
         // (the edge refuses it first, `server::bulk`).
         if create && t.create_module_only {
+            return Err(PortError::Invalid(
+                Reason::new("record.module_only").with("entity", t.name),
+            ));
+        }
+        // The same for a module's update: no bulk path writes it.
+        if update && t.update_module_only {
             return Err(PortError::Invalid(
                 Reason::new("record.module_only").with("entity", t.name),
             ));
@@ -215,6 +233,7 @@ impl Kernel {
             cause: ctx.cause.as_str().to_string(),
             command: command.to_string(),
             create,
+            update,
             preview,
             items: items
                 .iter()
@@ -251,6 +270,19 @@ impl Kernel {
         if spec.create {
             let mut items: Vec<_> = spec.items.iter_mut().map(|i| &mut i.fields).collect();
             self.shorten_items(&s.tx, ctx.tenant, t, &mut items).await?;
+        }
+        // An update's item names no kind or mode, so what the tenant keeps of a shortened text depends on the stored
+        // record: while the rule is on, a bulk update does not carry that field (a single update writes it).
+        if spec.update {
+            let shortened = self.shortened_now(&s.tx, ctx.tenant, t).await?;
+            if let Some(f) = shortened
+                .iter()
+                .find(|f| spec.items.iter().any(|i| i.fields.contains_key(**f)))
+            {
+                return Err(KernelError::Invalid(
+                    Reason::new("bulk.shortened_field").with("field", *f),
+                ));
+            }
         }
         let spec = &spec;
         let text = |v: &str| Value::Text(v.to_string());
@@ -299,6 +331,7 @@ impl Kernel {
         let same = crate::text_of(&held, "entity").as_deref() == Some(t.name)
             && first.command == spec.command
             && first.create == spec.create
+            && first.update == spec.update
             && first.preview == spec.preview
             && same_items(&first.items, &spec.items, spec.create);
         if !same {
@@ -447,8 +480,8 @@ impl Kernel {
     /// An item as the unit-of-work write the single command route builds: inputs as given, fields typed by their
     /// columns (an unknown or mistyped field is the item's refusal).
     /// A create's item is the single create's write, with the id picked when the job was planned.
-    /// For a create, every field refusal of the row at once (as the single create answers them), and an empty
-    /// optional text is no value (a CSV cell, as the records edge reads a form).
+    /// For a create, every field refusal of the row at once (as the single create answers them). For a create and an
+    /// update, an empty optional text is no value (a CSV cell, as the records edge reads a form and a single update).
     fn bulk_write(&self, table: &str, spec: &Spec, item: &Item) -> Result<Write, PortError> {
         let t = self.exposed(table)?;
         let mut fields = Record::new();
@@ -456,7 +489,9 @@ impl Kernel {
         for (k, v) in &item.fields {
             match self.value_of(table, k, v) {
                 Ok(Value::Text(x))
-                    if spec.create && x.is_empty() && t.column(k).is_some_and(|c| c.nullable) =>
+                    if (spec.create || spec.update)
+                        && x.is_empty()
+                        && t.column(k).is_some_and(|c| c.nullable) =>
                 {
                     fields.insert(k.clone(), Value::Null);
                 }
@@ -478,6 +513,14 @@ impl Kernel {
             fields.insert(id_column.to_string(), Value::Uuid(item.id));
             return Ok(Write::Create {
                 entity: table.to_string(),
+                fields,
+            });
+        }
+        // An update's items carry an id and fields only (the edge refuses inputs): the single update of the record.
+        if spec.update {
+            return Ok(Write::Update {
+                entity: table.to_string(),
+                id: RecordId(item.id),
                 fields,
             });
         }
@@ -523,6 +566,11 @@ impl Kernel {
 /// declared command of that name keeps its meaning, as on the single command route).
 fn creates(t: &Table, command: &str) -> bool {
     command == CREATE && !t.commands.contains_key(CREATE)
+}
+
+/// Whether `command` on `t` is a bulk update: the name [`UPDATE`], which the table does not declare as a command.
+fn updates(t: &Table, command: &str) -> bool {
+    command == UPDATE && !t.commands.contains_key(UPDATE)
 }
 
 /// The same request's items: for a create, the same fields and inputs in the same order (the ids are the kernel's,

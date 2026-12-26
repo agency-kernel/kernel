@@ -150,6 +150,14 @@ and is due again at once for the rest (`JobOutcome::Continued`, attempt given ba
 `command.replay_mismatch`. The status is the sender's only, under its entity, while they may view it; anyone else
 gets 404. Bulk jobs have no pause or shadow (they are not flows). Findings: [lessons.d/bulk-commands.md](lessons.d/bulk-commands.md).
 
+**Bulk update (G-PCW-40).** `POST /v1/bulk/{entity}/update`, for a table that declares no command of that name: each
+item is `{ "id", "fields" }` with the record's `version`, and runs as that record's single update (`Write::Update`):
+the same access, masks, locks, version check, rules and refusal codes, and an emptied optional text is no value. Refused
+before a job, as the single update is: inputs (`field.wrong_type`), an entity whose update is module-only
+(`record.module_only`), a field outside the edge's updatable fields (`field.not_updatable`). While the agency keeps a
+text short (blueprint `shorten`, its rule on) a bulk update does not carry that field (422 `bulk.shortened_field`):
+the item names no kind or mode, and the job row is kept. A replayed key compares the update flag too.
+
 ## Pause and shadow (ADR 008, GC3)
 
 - `automations.paused` (type `flow_set`: declared automation ids, scopes platform and tenant): a paused flow's job

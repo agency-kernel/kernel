@@ -731,6 +731,7 @@ reason.session_feedback.not_on_form: "Cette réponse n'est pas dans le formulair
 reason.session_feedback.message_too_long: "Le message est trop long (500 caractères au plus)"
 reason.event_summary.occurrence_mismatch: "La synthèse ne correspond pas à son événement : une sortie, même site et même tuteur"
 reason.bulk.item_count: "Une action groupée prend au moins un élément et au plus {max}"
+reason.bulk.shortened_field: "{field} est raccourci pour certaines personnes : modifiez-le sur chaque fiche"
 config.bulk.max_items: "Éléments qu'une action groupée peut porter"
 config.bulk.chunk_items: "Éléments qu'une exécution d'une tâche groupée prend"
 config.bulk.create_max_items: "Lignes qu'une création groupée (import) peut porter"

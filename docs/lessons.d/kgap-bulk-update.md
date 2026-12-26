@@ -1,0 +1,8 @@
+# Findings: kgap/bulk-update
+
+Same columns as [lessons.md](../lessons.md). Lane K-GAP, k-bulk-action-form (G-PCW-40).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgap-bulk-update-1 | A bulk action could not write a plain update (archive a person with a reason): the bulk route took declared commands and creates only. | `POST /v1/bulk/{entity}/update`, on an entity that declares no `update` command, runs each item as the single update of its record (fields, rules, refs, guards, version, the sender's `edit` access when the item runs, RLS): a record the sender may not update is refused with the single update's own answer and keeps its value. An item carries an id and fields only; a module's update is refused by the kernel and fields outside `update.edge_fields` at the edge, before any job is planned. | `crates/server/tests/bulk.rs` `a_bulk_update_is_each_records_single_update`; mutations `kgap-bulk-update-module`, `-edge-fields`, `-keys` | - | active |
+| kgap-bulk-update-2 | rev6 round 1: a bulk update stored an emptied optional text as "" (the single update stores no value), and kept a full surname on its job row where the agency keeps surnames short. Cutting it there would cut a tutor's too: an update's item names no kind or mode. | A bulk form of a write stores what the single write stores: the same empty-text rule, and a field whose stored form depends on the record (a shortened text) is not carried by a bulk update while its rule is on (`bulk.shortened_field`). | `crates/server/tests/bulk.rs` `a_bulk_update_stores_what_the_single_update_stores`; mutations `kgap-bulk-update-empty-text`, `-shortened` | - | active |

@@ -9,6 +9,11 @@
 //! each item a new record: `{ "items": [ { "fields": {...} } ] }`, one outcome per item in item order (the row of the
 //! file), each naming the record it made or every reason the single create would answer. An entity whose create is
 //! a module's (`module_only`) is refused (by the kernel, as the records edge refuses it).
+//!
+//! `POST /v1/bulk/{entity}/update` (G-PCW-40), on an entity that declares no `update` command, writes each item's
+//! `fields` as the single update of its record: `{ "items": [ { "id", "fields" } ] }`, with the update route's edge
+//! fields checked here (`update.edge_fields`), a module's update refused by the kernel, and each item judged by the
+//! kernel as the single update when it runs.
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
@@ -61,8 +66,8 @@ fn raw(j: Option<&J>, i: usize) -> Result<Record, Problem> {
 }
 
 /// `{ "items": [ { "id", "inputs"?, "fields"? } ] }`; for a create, `{ "items": [ { "fields" } ] }` (the kernel
-/// picks each new record's id).
-fn items_of(body: &J, create: bool) -> Result<Vec<BulkItem>, Problem> {
+/// picks each new record's id); for an update, `{ "items": [ { "id", "fields" } ] }`.
+fn items_of(body: &J, create: bool, update: bool) -> Result<Vec<BulkItem>, Problem> {
     let Some(items) = body.get("items").and_then(J::as_array) else {
         return Err(Problem(PortError::Invalid(
             Reason::new("field.wrong_type").with("field", "items"),
@@ -74,6 +79,8 @@ fn items_of(body: &J, create: bool) -> Result<Vec<BulkItem>, Problem> {
         .map(|(i, it)| {
             let keys: &[&str] = if create {
                 &["fields"]
+            } else if update {
+                &["id", "fields"]
             } else {
                 &["id", "inputs", "fields"]
             };
@@ -140,9 +147,10 @@ async fn submit(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = blueprint(&s, &e)?;
     let create = cmd == kernel::BULK_CREATE && !b.commands.contains_key(&cmd);
-    // A module's create (its own route, its own checks) is refused by the kernel (`Kernel::bulk_submit`), whoever
-    // calls it; a module-only command is refused here as on the command route.
-    if !create {
+    let update = matches!(cmd.as_str(), kernel::BULK_UPDATE) && !b.commands.contains_key(&cmd);
+    // A module's create or update (its own route, its own checks) is refused by the kernel (`Kernel::bulk_submit`),
+    // whoever calls it; a module-only command is refused here as on the command route.
+    if !create && !update {
         s.edge_command(&b.table, &cmd)?;
     }
     // A misspelt `dry_run` would write what the caller meant to try.
@@ -152,7 +160,12 @@ async fn submit(
         )));
     }
     let preview = dry_run_of(&q)?;
-    let items = items_of(&body, create)?;
+    let items = items_of(&body, create, update)?;
+    if update {
+        items
+            .iter()
+            .try_for_each(|i| crate::records::edge_fields(b, &i.fields))?;
+    }
     let key = replay_key(&h)?;
     let job = s
         .kernel

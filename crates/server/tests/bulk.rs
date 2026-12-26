@@ -12,7 +12,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::testkit::TestDb;
 use kernel::{Automations, SystemClock};
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -23,6 +23,10 @@ struct W {
     tenant: TenantId,
     site: Uuid,
     admin: String,
+    /// Who sets the agency's settings.
+    settings: RequestCtx,
+    /// The network's manager, who makes and changes people.
+    manager: String,
 }
 
 async fn world(platform: &[(&str, J)]) -> Option<W> {
@@ -35,6 +39,9 @@ async fn world(platform: &[(&str, J)]) -> Option<W> {
     db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
         .await;
     db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
+        .await;
+    let manager = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(manager), net, "manager", &[])
         .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
@@ -53,13 +60,17 @@ async fn world(platform: &[(&str, J)]) -> Option<W> {
         edge: Default::default(),
         test_clock,
     });
+    let settings = RequestCtx::user(tenant, ActorId(admin));
     let admin = s.auth.issue(tenant, ActorId(admin), 3600).unwrap();
+    let manager = s.auth.issue(tenant, ActorId(manager), 3600).unwrap();
     Some(W {
         db,
         s,
         tenant,
         site,
         admin,
+        settings,
+        manager,
     })
 }
 
@@ -417,6 +428,212 @@ async fn a_crashed_chunk_keeps_nothing_and_items_run_once() {
         per_cancel % 2,
         0,
         "the same messages for each item, each once: {per_cancel}"
+    );
+    w.done().await;
+}
+
+/// G-PCW-40: a bulk update writes each item as the single update of its record, judged by the sender's own access:
+/// a record the sender may not update is refused with exactly the single update's answer and keeps its value, the
+/// others are written. An item carries an id and fields only; a module's update and a field outside the update
+/// route's edge fields are refused before any job is planned.
+#[tokio::test]
+async fn a_bulk_update_is_each_records_single_update() {
+    let Some(w) = world(&[]).await else { return };
+    let boss = w.manager.clone();
+    let as_boss = |method: &'static str, path: String, b: Option<J>| {
+        let (w, boss) = (&w, boss.clone());
+        async move {
+            let (st, j) = w.call(method, &path, &boss, None, b).await;
+            assert!(st.is_success(), "{method} {path}: {st} {j}");
+            j
+        }
+    };
+    let (tutor_user, child_user) = (Uuid::new_v4(), Uuid::new_v4());
+    for (u, role) in [(tutor_user, "tutor"), (child_user, "learner")] {
+        w.db.bootstrap_member(w.tenant, ActorId(u), w.site, role, &[])
+            .await;
+    }
+    let tutor_tok = w.s.auth.issue(w.tenant, ActorId(tutor_user), 3600).unwrap();
+    let person = |first: &str, kind: &str, actor: Option<Uuid>| {
+        Some(
+            json!({ "site_id": w.site, "first_name": first, "last_name": "Doe", "kind": kind, "actor_id": actor }),
+        )
+    };
+    let new = "/v1/records/individual".to_string();
+    let tutor = uuid(
+        &as_boss(
+            "POST",
+            new.clone(),
+            person("Sam", "tutor", Some(tutor_user)),
+        )
+        .await["id"],
+    );
+    let child = uuid(&as_boss("POST", new, person("Kim", "learner", None)).await["id"]);
+    let one = |id: Uuid| format!("/v1/records/individual/{id}");
+    let before = as_boss("GET", one(child), None).await;
+    let tv = as_boss("GET", one(tutor), None).await["version"].clone();
+    // What the single update answers the tutor on the pupil's record.
+    let (single, refused) = w
+        .call(
+            "PATCH",
+            &one(child),
+            &tutor_tok,
+            None,
+            Some(json!({ "first_name": "X", "version": before["version"] })),
+        )
+        .await;
+    assert!(!single.is_success(), "{refused}");
+    let path = "/v1/bulk/individual/update";
+    let items = json!({ "items": [
+        { "id": tutor, "fields": { "first_name": "Tom", "version": tv } },
+        { "id": child, "fields": { "first_name": "X", "version": before["version"] } },
+    ] });
+    let (st, job) = w.call("POST", path, &tutor_tok, None, Some(items)).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    w.run_jobs().await;
+    let status = |job: &J| format!("/v1/bulk/individual/jobs/{}", job["id"].as_str().unwrap());
+    let (_, j) = w.call("GET", &status(&job), &tutor_tok, None, None).await;
+    assert_eq!(j["state"], json!("done"), "{j}");
+    assert_eq!(j["results"][0]["outcome"], json!("ok"), "{j}");
+    assert_eq!(
+        (&j["results"][1]["outcome"], &j["results"][1]["code"]),
+        (&json!("refused"), &refused["code"]),
+        "BULK UPDATE ACCESS: an item the sender may not update is not refused as the single update: {j}"
+    );
+    assert_eq!(
+        as_boss("GET", one(tutor), None).await["first_name"],
+        json!("Tom")
+    );
+    assert_eq!(
+        as_boss("GET", one(child), None).await["first_name"],
+        before["first_name"]
+    );
+    // The manager updates both.
+    let tv = as_boss("GET", one(tutor), None).await["version"].clone();
+    let both = json!({ "items": [
+        { "id": tutor, "fields": { "last_name": "Moved", "version": tv } },
+        { "id": child, "fields": { "last_name": "Moved", "version": before["version"] } },
+    ] });
+    let job = as_boss("POST", path.to_string(), Some(both)).await;
+    w.run_jobs().await;
+    let j = as_boss("GET", status(&job), None).await;
+    assert_eq!(j["results"][1]["outcome"], json!("ok"), "{j}");
+    assert_eq!(
+        as_boss("GET", one(child), None).await["last_name"],
+        json!("Moved")
+    );
+    // Refused before any job: inputs on an update item, a module's update, a field outside the edge fields.
+    let session = w.occurrence(tutor_user, child_user, 4).await;
+    // The edge refuses the field before any record is read: no participation needs to exist.
+    let part = Uuid::new_v4();
+    for (wall, path, item, code) in [
+        (
+            "BULK UPDATE INPUTS",
+            path,
+            json!({ "id": child, "inputs": { "reason": "x" }, "fields": {} }),
+            "field.wrong_type",
+        ),
+        (
+            "BULK UPDATE MODULE",
+            "/v1/bulk/occurrence/update",
+            json!({ "id": session, "fields": { "title": "X" } }),
+            "record.module_only",
+        ),
+        (
+            "BULK UPDATE EDGE FIELDS",
+            "/v1/bulk/participation/update",
+            json!({ "id": part, "fields": { "party_id": child_user } }),
+            "field.not_updatable",
+        ),
+    ] {
+        let (st, j) = w
+            .call(
+                "POST",
+                path,
+                &w.admin.clone(),
+                None,
+                Some(json!({ "items": [item] })),
+            )
+            .await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{wall}: refused otherwise: {path}: {j}"
+        );
+    }
+    w.done().await;
+}
+
+/// A bulk update keeps what the single update keeps: an emptied optional text is no value, and while the agency keeps
+/// surnames short a bulk update carries no surname (its item names no kind or mode, and the job row is kept), for a
+/// pupil and a tutor alike; the rest of such an update is sent as before.
+#[tokio::test]
+async fn a_bulk_update_stores_what_the_single_update_stores() {
+    let Some(w) = world(&[]).await else { return };
+    let boss = |method: &'static str, path: String, body: Option<J>| {
+        let w = &w;
+        async move {
+            let (st, j) = w.call(method, &path, &w.manager, None, body).await;
+            assert!(st.is_success(), "{method} {path}: {st} {j}");
+            j
+        }
+    };
+    let person = |first: &str, kind: &str| {
+        Some(
+            json!({ "site_id": w.site, "first_name": first, "last_name": "Doe", "kind": kind,
+            "modes": ["in_person"], "city": "Paris" }),
+        )
+    };
+    let new = "/v1/records/individual".to_string();
+    let pupil = uuid(&boss("POST", new.clone(), person("Kim", "learner")).await["id"]);
+    let tutor = uuid(&boss("POST", new, person("Sam", "tutor")).await["id"]);
+    let one = |id: Uuid| format!("/v1/records/individual/{id}");
+    let version = |id: Uuid| {
+        let boss = &boss;
+        async move { boss("GET", one(id), None).await["version"].clone() }
+    };
+    let path = "/v1/bulk/individual/update";
+    let items = json!({ "items": [{ "id": pupil, "fields": { "city": "", "version": version(pupil).await } }] });
+    boss("POST", path.to_string(), Some(items)).await;
+    w.run_jobs().await;
+    assert_eq!(
+        boss("GET", one(pupil), None).await["city"],
+        J::Null,
+        "BULK UPDATE EMPTY TEXT: an emptied optional text is stored as text"
+    );
+    w.s.kernel
+        .set_tenant_setting(
+            &w.settings,
+            "person.surname_short_modes",
+            json!(["in_person"]),
+        )
+        .await
+        .unwrap();
+    for id in [pupil, tutor] {
+        let items = json!({ "items": [{ "id": id, "fields": { "last_name": "Longname", "version": version(id).await } }] });
+        let (st, j) = w.call("POST", path, &w.manager, None, Some(items)).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("bulk.shortened_field")
+            ),
+            "BULK UPDATE SHORTENED: a bulk update carries a kept-short surname: {j}"
+        );
+    }
+    let items = json!({ "items": [
+        { "id": pupil, "fields": { "first_name": "Kai", "version": version(pupil).await } },
+        { "id": tutor, "fields": { "first_name": "Tom", "version": version(tutor).await } },
+    ] });
+    boss("POST", path.to_string(), Some(items)).await;
+    w.run_jobs().await;
+    assert_eq!(
+        boss("GET", one(pupil), None).await["first_name"],
+        json!("Kai")
+    );
+    assert_eq!(
+        boss("GET", one(tutor), None).await["last_name"],
+        json!("Doe")
     );
     w.done().await;
 }
