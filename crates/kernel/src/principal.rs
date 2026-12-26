@@ -48,7 +48,9 @@ pub(crate) const DELEGATIONS: &str = "delegations";
 /// holder follows (ids) and the areas (words). The pack's policies say what each opens.
 pub(crate) const GROUPS: &str = "groups";
 pub(crate) const AREAS: &str = "areas";
-pub(crate) const MEMBERSHIPS: &str = "memberships";
+/// The table whose rows give a principal their roles (column `role`), read by the edge too: the roles page names a
+/// role by that column's value label (k-access-labels).
+pub const MEMBERSHIPS: &str = "memberships";
 pub(crate) const DELEGATION_COLUMNS: [&str; 3] = ["actor_id", "subject_id", "until"];
 
 pub(crate) fn uuids(v: Option<&Value>) -> Vec<Uuid> {

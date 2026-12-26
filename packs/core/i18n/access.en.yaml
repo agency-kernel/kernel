@@ -28,3 +28,13 @@ access.clause.lacks: "its {field} do not include {value}"
 access.clause.is_set: "its {field} is filled in"
 access.clause.is_unset: "its {field} is empty"
 access.clause.other: "the rule {text} holds"
+# The name of each action the kernel asks about (`kernel::access::ACTIONS`; code owns this vocabulary, so the core
+# names it): the label beside the system name on the roles and access page.
+access.action.view: "See"
+access.action.edit: "Change"
+access.action.create: "Add"
+access.action.view_internal: "See the internal details"
+access.action.view_self: "See their own details"
+access.action.self_update: "Change their own details"
+access.action.view_summary: "See a summary"
+access.action.view_guardian: "See their child's details"

@@ -147,8 +147,8 @@ async fn the_access_page_words_what_each_role_may_do() {
         "{x}"
     );
     assert_eq!(
-        x["sentence"], "When its site is in the org units they manage as coordinator",
-        "{x}"
+        x["sentence"], "When its site is in the org units they manage as Coordinator",
+        "A SENTENCE NAMES A ROLE BY ITS SYSTEM NAME: {x}"
     );
     // A forbid rule is an exception, a negated comparison its opposite, and a time rule reads "now".
     let tutor = item(&d, "tutor", "Occurrence", "view");
@@ -157,8 +157,18 @@ async fn the_access_page_words_what_each_role_may_do() {
     assert!(said.contains("its provider is themselves"), "{said}");
     assert!(said.contains(", or "), "{said}");
     assert!(said.contains("its ends at is at least now"), "{said}");
+    // a compared value of a field with value labels goes by its label, never its system name
     assert!(
-        said.ends_with(", except when its status is archived"),
+        said.contains("its kind is not Field event") && !said.contains("field_event"),
+        "A VALUE IS SAID BY ITS SYSTEM NAME: {said}"
+    );
+    // a value of the lifecycle field goes by its state's label
+    assert!(
+        said.contains("its status is Archived"),
+        "A STATE IS SAID BY ITS SYSTEM NAME: {said}"
+    );
+    assert!(
+        said.ends_with(", except when its status is Archived"),
         "A FORBID RULE IS NOT WORDED AS AN EXCEPTION: {said}"
     );
     let own = item(&d, "parent", "Individual", "view");
@@ -166,7 +176,7 @@ async fn the_access_page_words_what_each_role_may_do() {
         own["sentence"]
             .as_str()
             .unwrap()
-            .contains("its status is not archived"),
+            .contains("its status is not Archived"),
         "{own}"
     );
     // A role no rule names is refused everything.
@@ -178,7 +188,7 @@ async fn the_access_page_words_what_each_role_may_do() {
     let y = item(&fr, "coordinator", "Occurrence", "view");
     assert_eq!(y["when"], x["when"]);
     assert_eq!(
-        y["sentence"], "Quand son champ site est dans les unités qu'il gère comme coordinator",
+        y["sentence"], "Quand son champ site est dans les unités qu'il gère comme Coordinateur",
         "{y}"
     );
 }
@@ -287,6 +297,135 @@ async fn the_access_page_has_the_settings_access() {
     }
 }
 
+/// k-access-labels: beside each system name a plain label in the reader's language, from the pack's and the core's
+/// texts; a name without one answers `null` and is listed, never worded by the edge. Labels only: without them the
+/// answer is the same item for item, and the roles without the page are refused as before.
+#[tokio::test]
+async fn each_role_entity_and_action_has_its_plain_label() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let (_, en) = w.get(PATH, &t.admin).await;
+    let (_, fr) = w.get(&format!("{PATH}?locale=fr"), &t.admin).await;
+    assert_ne!(
+        fr["labels"]["actions"], en["labels"]["actions"],
+        "THE LABELS ARE NOT IN THE READER'S LANGUAGE"
+    );
+    for (d, coordinator, occurrence, view) in [
+        (&en, "Coordinator", "Session", "See"),
+        (&fr, "Coordinateur", "Séance", "Voir"),
+    ] {
+        assert_eq!(
+            d["labels"]["roles"]["coordinator"], coordinator,
+            "A ROLE IS NOT NAMED BY ITS VALUE LABEL: {}",
+            d["labels"]
+        );
+        assert_eq!(
+            d["labels"]["entities"]["Occurrence"], occurrence,
+            "{}",
+            d["labels"]
+        );
+        assert_eq!(d["labels"]["actions"]["view"], view, "{}", d["labels"]);
+        // every name listed has its entry, and the unlabelled ones are exactly the null entries
+        let mut nulls = vec![];
+        for (one, many) in [
+            ("role", "roles"),
+            ("entity", "entities"),
+            ("action", "actions"),
+        ] {
+            let names: Vec<&str> = d[many]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_str().unwrap())
+                .collect();
+            let labels = d["labels"][many].as_object().unwrap();
+            assert_eq!(
+                labels.keys().map(String::as_str).collect::<Vec<_>>().len(),
+                names.len(),
+                "{many}"
+            );
+            for n in names {
+                let l = &labels[n];
+                assert!(
+                    l.is_null() || l.as_str().is_some_and(|x| !x.is_empty()),
+                    "{one} {n}: {l}"
+                );
+                if l.is_null() {
+                    nulls.push(format!("{one}:{n}"));
+                }
+            }
+        }
+        assert_eq!(
+            d["unlabelled"],
+            json!(nulls),
+            "THE UNLABELLED NAMES ARE NOT THE ONES WITHOUT A LABEL"
+        );
+        // each item carries the labels of its three names
+        for i in d["items"].as_array().unwrap() {
+            let r = i["role"].as_str().unwrap();
+            let e = i["entity"].as_str().unwrap();
+            let a = i["action"].as_str().unwrap();
+            assert_eq!(
+                i["labels"],
+                json!({
+                    "role": d["labels"]["roles"][r],
+                    "entity": d["labels"]["entities"][e],
+                    "action": d["labels"]["actions"][a],
+                }),
+                "{i}"
+            );
+        }
+    }
+    // The core words every action; the check carries the same labels as the page.
+    assert!(
+        en["unlabelled"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| !n.as_str().unwrap().starts_with("action:")),
+        "{}",
+        en["unlabelled"]
+    );
+    let (_, x) = w
+        .get(
+            &format!("{}&locale=fr", check("coordinator", "Occurrence", "view")),
+            &t.admin,
+        )
+        .await;
+    assert_eq!(
+        x["labels"],
+        json!({ "role": "Coordinateur", "entity": "Séance", "action": "Voir" }),
+        "{x}"
+    );
+    // Labels only: the items are the same with the labels taken off, whatever the language.
+    let bare = |d: &J| -> Vec<J> {
+        d["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                let mut i = i.clone();
+                let o = i.as_object_mut().unwrap();
+                assert!(o.remove("labels").is_some(), "an item without labels");
+                o.remove("sentence");
+                i
+            })
+            .collect()
+    };
+    assert_eq!(bare(&en), bare(&fr), "THE LABELS CHANGED AN ITEM");
+    // ...and nobody reads more than before: a tutor and a parent are refused the page and the check.
+    for tok in [&t.tutor, &t.parent] {
+        for path in [
+            format!("{PATH}?locale=fr"),
+            check("coordinator", "Occurrence", "view"),
+        ] {
+            let (st, p) = w.get(&path, tok).await;
+            assert_eq!(st, 403, "{path}: {p}");
+            assert!(p.get("labels").is_none(), "A REFUSAL CARRIES LABELS: {p}");
+        }
+    }
+}
+
 /// The check is about a role, never about a record: naming an existing record (the site, an org unit) answers
 /// exactly like naming one that does not exist, for a reader with the page and for one without it.
 #[tokio::test]
@@ -301,6 +440,59 @@ async fn a_check_never_tells_whether_a_record_exists() {
                 w.get(&format!("{base}&id={id}"), tok).await,
                 plain,
                 "A CHECK NAMING A RECORD ANSWERED DIFFERENTLY"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_name_without_a_source_answers_null_and_is_listed() {
+    use server::settings_access::{Named, unlabelled};
+    let m = manifest::tutoring();
+    // no source: never a made-up word
+    assert_eq!(
+        Named::Role.key(m, "nobody"),
+        None,
+        "A ROLE WITHOUT A LABEL GOT ONE"
+    );
+    assert_eq!(
+        Named::Entity.key(m, "Nothing"),
+        None,
+        "AN ENTITY WITHOUT A BLUEPRINT GOT A LABEL"
+    );
+    assert_eq!(
+        Named::Action.key(m, "fly"),
+        None,
+        "AN ACTION WITHOUT WORDS GOT ONE"
+    );
+    assert_eq!(
+        Named::Entity.key(m, "Occurrence").as_deref(),
+        Some("entity.occurrence")
+    );
+    let labels = json!({
+        "roles": { "tutor": "Tutor", "nobody": null },
+        "entities": { "Occurrence": "Session" },
+        "actions": { "view": "See", "fly": null },
+    });
+    assert_eq!(
+        unlabelled(&labels),
+        ["role:nobody", "action:fly"],
+        "THE UNLABELLED LIST IS WRONG"
+    );
+}
+
+#[test]
+fn every_language_names_every_action() {
+    let m = manifest::tutoring();
+    for a in kernel::access::ACTIONS {
+        let key = format!("access.action.{a}");
+        let en = m.label_in(&key, None);
+        assert!(en.is_some(), "{key} has no English wording");
+        for lang in m.languages().into_iter().filter(|l| *l != "en") {
+            assert_ne!(
+                m.label_in(&key, Some(lang)),
+                en,
+                "{key} has no {lang} wording"
             );
         }
     }
