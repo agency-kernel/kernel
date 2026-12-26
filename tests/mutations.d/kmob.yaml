@@ -956,9 +956,9 @@ mutations:
     fails_with: "PUSH: A GONE DEVICE DID NOT SETTLE REFUSED"
   - id: kmob-push-sim-gone
     rule: kmob-23
-    file: crates/adapter-channels/src/push.rs
-    search: "if s.gone.contains(token) {"
-    replace: "if s.gone.contains(token) && false {"
+    file: crates/adapter-channels/src/push/simulator.rs
+    search: "if s.gone.contains(push.token) {"
+    replace: "if s.gone.contains(push.token) && false {"
     run: cargo test -p adapter-channels the_simulator_refuses_a_token_the_phone_gave_up
     fails_with: "PUSH: A GONE TOKEN WAS SENT"
   - id: kmob-push-gone-only
@@ -975,3 +975,73 @@ mutations:
     replace: "for (sql, token) in [(GONE_DEVICE, Some(token))] {"
     run: cargo test -p kernel --all-features --lib a_device_the_provider_gave_up_goes
     fails_with: "PUSH: THE NEXT PUSH DID NOT GO TO THE DEVICE SEEN LAST"
+  - id: kmob-push-gate-production
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "if msg.environment != kernel_api::messaging::Environment::Production {"
+    replace: "if false {"
+    run: cargo test -p adapter-channels a_push_that_may_not_leave_never_reaches_the_provider
+    fails_with: "PUSH: A REFUSED PUSH LEFT: messaging.live_outside_production"
+  - id: kmob-push-gate-off
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "if c.state == ConnectionState::Off {"
+    replace: "if false {"
+    run: cargo test -p adapter-channels a_push_that_may_not_leave_never_reaches_the_provider
+    fails_with: "PUSH: A PUSH LEFT WITHOUT A CONNECTION"
+  - id: kmob-push-gate-reread
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "if again.is_none_or(|a| a.version != c.version || a.state == ConnectionState::Off) {"
+    replace: "if false {"
+    run: cargo test -p adapter-channels a_connection_changed_during_a_send_is_not_used_and_the_push_waits
+    fails_with: "PUSH: A PUSH LEFT OVER A CHANGED CONNECTION"
+  - id: kmob-push-gate-gone-quiet
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "Ok(_) | Err(Failure::DeviceGone | Failure::Refused | Failure::Busy) => None,"
+    replace: "Ok(_) | Err(Failure::Refused | Failure::Busy) => None,\n            Err(Failure::DeviceGone) => failed(\"connection.no_answer\"),"
+    run: cargo test -p adapter-channels each_answer_of_a_provider
+    fails_with: "PUSH: THE CONNECTION LEARNT A WRONG STATE"
+  - id: kmob-push-gate-title
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "let title = msg.sender_name.clone().unwrap_or_default();"
+    replace: "let title = msg.template.clone();"
+    run: cargo test -p adapter-channels the_phone_shows_the_agencys_name_and_the_text_in_the_persons_language
+    fails_with: "PUSH: THE PHONE SHOWS ANOTHER TITLE OR TEXT"
+  - id: kmob-push-server-wired
+    rule: kmob-24
+    file: crates/server/src/lib.rs
+    search: ".with_adapter(\"push\", Arc::new(push)))"
+    replace: ".with_adapter(\"push-unwired\", Arc::new(push)))"
+    run: cargo test -p server --all-features --test push
+    fails_with: "PUSH: THE SERVER'S DISPATCHER DID NOT SEND THROUGH THE GATE"
+  - id: kmob-push-gate-provider
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: ".find(|s| s.declaration().id == c.provider)"
+    replace: ".find(|_| true)"
+    run: cargo test -p adapter-channels the_push_goes_to_the_provider_the_connection_names
+    fails_with: "PUSH: ANOTHER SERVICE THAN THE CONNECTION'S GOT THE PUSH"
+  - id: kmob-push-gate-lookup
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "Ok(found) => found,"
+    replace: "Ok(found) => self.settled(ctx, &c, Ok(found)).await.map_err(unknown)?,"
+    run: cargo test -p adapter-channels a_lookup_never_lifts_a_failing_connection
+    fails_with: "PUSH: A LOOKUP LIFTED A FAILING CONNECTION"
+  - id: kmob-push-gate-address
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "let Some(token) = msg.address.as_deref() else {"
+    replace: "let Some(token) = msg.address.as_deref().or(Some(\"any\")) else {"
+    run: cargo test -p adapter-channels a_push_that_may_not_leave_never_reaches_the_provider
+    fails_with: "PUSH: A REFUSED PUSH LEFT: messaging.address_missing"
+  - id: kmob-push-gate-no-text
+    rule: kmob-24
+    file: crates/adapter-channels/src/push/mod.rs
+    search: "(None, None) => return Err(no_text()),"
+    replace: "(None, None) => String::new(),"
+    run: cargo test -p adapter-channels a_push_that_may_not_leave_never_reaches_the_provider
+    fails_with: "PUSH: A REFUSED PUSH LEFT: messaging.no_variant"

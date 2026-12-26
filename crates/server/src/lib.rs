@@ -149,7 +149,7 @@ impl AppState {
             self.manifest,
         )
     }
-    /// The outbox dispatcher: SMS over the tenant's connection, capture for every other channel until its adapter is
+    /// The outbox dispatcher: SMS and push over the tenant's connections, capture for every other channel until its adapter is
     /// registered here with `with_adapter`. The tenant's environment decides whether an adapter is reached.
     pub fn dispatcher(&self) -> Result<Dispatcher, PortError> {
         let capture: Arc<dyn kernel_api::Channels> = self.channels.clone();
@@ -158,7 +158,16 @@ impl AppState {
             Box::new(PackTexts(self.manifest)),
             vec![Box::new(adapter_channels::sms::simulator::shared())],
         );
-        Ok(Dispatcher::new(self.kernel.clone(), capture)?.with_adapter("sms", Arc::new(sms)))
+        let push = adapter_channels::push::Gate::new(
+            self.kernel.clone(),
+            Box::new(PackTexts(self.manifest)),
+            vec![Box::new(
+                adapter_channels::push::simulator::Simulator::shared(),
+            )],
+        );
+        Ok(Dispatcher::new(self.kernel.clone(), capture)?
+            .with_adapter("sms", Arc::new(sms))
+            .with_adapter("push", Arc::new(push)))
     }
     /// Sends what is due in every tenant's outbox. Returns the failures per tenant.
     pub async fn dispatch_due(&self) -> Vec<(kernel_api::TenantId, PortError)> {

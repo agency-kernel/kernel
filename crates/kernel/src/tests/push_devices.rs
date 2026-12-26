@@ -364,22 +364,42 @@ async fn an_id_on_another_channel_is_never_rewritten() {
 #[tokio::test]
 async fn a_device_the_provider_gave_up_goes() {
     use adapter_channels::ProviderStub;
-    use adapter_channels::push::PushSimulator;
-    use kernel_api::messaging::{ChannelMode, Channels, Environment};
+    use adapter_channels::push::{Gate, simulator};
+    use adapter_channels::wording::{Template, Texts};
+    use kernel_api::messaging::{ChannelMode, Channels, Environment, Message};
     use std::sync::Arc;
+    struct Pack;
+    impl Texts for Pack {
+        fn template(&self, _: &Message) -> Option<Template> {
+            let text = "Late: {title}".into();
+            let dates = Default::default();
+            Some(Template { text, dates })
+        }
+    }
     const STEP: &str = "provider_late.tell_beneficiary";
     let pushed = super::commands::pack_with(&[(
         "packs/tutoring/blueprints/occurrence.yaml",
         "      - id: tell_beneficiary\n        to: beneficiary_id\n        channel: in_app\n",
         "      - id: tell_beneficiary\n        to: beneficiary_id\n        channel: push\n",
     )]);
-    let Some(w) = world_on(pushed).await else {
+    let Some(mut w) = world_on(pushed).await else {
         return;
     };
+    w.k = super::notify_recipients::kernel_with(&w.db, pushed, vec![simulator::DECLARATION]);
     let a = w.agency().await;
     w.db.set_test(a.id, false).await;
     w.db.set_environment(a.id, Environment::Production).await;
     let who = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    // The agency connects the simulated provider (it reads no key).
+    let put = crate::connections::ConnectionPut {
+        provider: simulator::ID.into(),
+        settings: Default::default(),
+        off: None,
+    };
+    let admin = RequestCtx::user(a.id, a.admin);
+    w.k.put_connection(&admin, "push", put).await.unwrap();
+    let on = "UPDATE tenant_connections SET state = 'on' WHERE tenant_id = '{t}'";
+    w.db.exec(&on.replace("{t}", &a.id.0.to_string())).await;
     // The oldest device has the lowest id: a pick by id, not by when seen, would choose it.
     let (x, y) = (Uuid::new_v4(), Uuid::new_v4());
     let (old, phone, tablet) = (x.min(y), x.max(y), Uuid::new_v4());
@@ -441,10 +461,14 @@ async fn a_device_the_provider_gave_up_goes() {
         "PUSH: ANOTHER REFUSAL DELETED A DEVICE"
     );
 
-    let sim = Arc::new(PushSimulator::new());
+    let sim = simulator::Simulator::default();
+    let gate = || -> Arc<dyn Channels> {
+        let services: Vec<Box<dyn adapter_channels::push::Service>> = vec![Box::new(sim.clone())];
+        Arc::new(Gate::new(w.k.clone(), Box::new(Pack), services))
+    };
     sim.forget("tok-tablet");
     send("late-1").await;
-    drain(sim.clone()).await;
+    drain(gate()).await;
     assert_eq!(
         settled("push.device_gone").await,
         vec!["refused".to_string()],
@@ -457,11 +481,11 @@ async fn a_device_the_provider_gave_up_goes() {
         "PUSH: THE GONE DEVICE STAYS"
     );
     send("late-2").await;
-    drain(sim.clone()).await;
-    let to: Vec<_> = sim.sent().iter().map(|m| m.address.clone()).collect();
+    drain(gate()).await;
+    let to: Vec<_> = sim.sent().iter().map(|m| m.token.clone()).collect();
     assert_eq!(
         to,
-        vec![Some("tok-phone".to_string())],
+        vec!["tok-phone".to_string()],
         "PUSH: THE NEXT PUSH DID NOT GO TO THE DEVICE SEEN LAST"
     );
     w.db.drop_db().await;

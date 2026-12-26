@@ -65,8 +65,10 @@ address. This is tier 1 (messaging, identity): a token on the wrong person sends
    settles `refused` with `push.device_gone` and that device's contact point is deleted. The delivery is not tried on
    the person's next device: it is one outbox row, and it settles there. The next message goes to the next device. It
    is a fault of the device, not of the connection: the connection does not become `failing`.
-5. **What leaves.** The push carries the message's title and text from the template's `push` variant, and the
-   delivery id. It carries no record data. The lock screen shows the text, so packs keep push texts short and free of
+5. **What leaves.** The push carries a title, the text and the delivery id, nothing else and no record data. The
+   text is the variant the dispatcher chose, in the reader's language, or the agency's own wording. Templates have no
+   title of their own, and their names (`message_name.*`) are staff wording ("Tutor late (to the tutor)"), so the
+   title is the agency's sender name; without one it is empty and the phone shows the app's name. The lock screen shows the text, so packs keep push texts short and free of
    pupil details. The tenant chooses to turn the connection on, knowing the text passes through the provider.
 6. **A device does not outlive the membership.** A device is used only while its person holds a live membership of the
    tenant: the dispatcher skips a `push` point whose party has none. A membership can end at a set time with no
