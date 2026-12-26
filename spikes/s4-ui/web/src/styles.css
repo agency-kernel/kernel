@@ -316,6 +316,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .ref-picker { position: relative; }
 .ref-picker input { width: 100%; }
+/* G-PCC-PICKER-CLEAR: the clear button sits at the input's end, the input's text keeps clear of it */
+.ref-picker .btn.icon-btn.ref-clear { position: absolute; top: 0; inset-inline-end: 0; width: var(--control-height-md); min-width: 0; height: var(--control-height-md); border-color: transparent; background: transparent; }
+.ref-picker:has(> .ref-clear) > input { padding-inline-end: var(--control-height-md); }
 /* G-PCL-19: a multi-select picker's chosen chips, a list above its search box: no list margins, so its label sits as
    close to the box as any other field's, and no room at all while nothing is chosen */
 .multi-picker .mp-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }

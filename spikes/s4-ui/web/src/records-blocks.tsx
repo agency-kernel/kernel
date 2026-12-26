@@ -846,6 +846,18 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
         onFocus={() => setOpen(true)}
         onChange={(e) => (setOpen(true), setQ(e.target.value))}
       />
+      {/* G-PCC-PICKER-CLEAR: an optional reference that is set can be emptied; clearing sends null. A required one has none. */}
+      {!m?.required && value != null && value !== '' && !hint?.waiting && (
+        <button
+          type="button"
+          className="btn icon-btn ref-clear"
+          aria-label={interpolate(ctx.s('picker.clear', 'Clear: {label}'), { label: m?.label ?? '' })}
+          title={interpolate(ctx.s('picker.clear', 'Clear: {label}'), { label: m?.label ?? '' })}
+          onClick={() => (set(null, ''), setQ(''), setOpen(false), document.getElementById(id)?.focus())}
+        >
+          <Icon name="x" />
+        </button>
+      )}
       {open && (
         <ul id={list} role="listbox" className="ref-options">
           {rows.flatMap((r) => {

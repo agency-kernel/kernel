@@ -1,0 +1,49 @@
+# Mutation checks of K-RESP's k-ui-picker-clear (lane K-RESP; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-ui-picker-clear.md.
+format: mutations/1
+mutations:
+  # The web picker has no clear button.
+  - id: kresp-pc-web-clear
+    rule: kresp-k-ui-picker-clear-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      {!m?.required && value != null && value !== '' && !hint?.waiting && ("
+    replace: "      {false && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "web 1440"'
+    fails_with: "PICKER CLEAR web: A SET OPTIONAL REFERENCE HAS A CLEAR BUTTON"
+  # The web clear button sends the empty text, not null.
+  - id: kresp-pc-web-null
+    rule: kresp-k-ui-picker-clear-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "          onClick={() => (set(null, ''), setQ(''), setOpen(false), document.getElementById(id)?.focus())}"
+    replace: "          onClick={() => (set('', ''), setQ(''), setOpen(false), document.getElementById(id)?.focus())}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "web 375"'
+    fails_with: "PICKER CLEAR web: NULL IS SENT"
+  # A required field shows a clear button too.
+  - id: kresp-pc-required
+    rule: kresp-k-ui-picker-clear-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      {!m?.required && value != null && value !== '' && !hint?.waiting && ("
+    replace: "      {value != null && value !== '' && !hint?.waiting && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "web: A REQUIRED"'
+    fails_with: "PICKER CLEAR web: NO CLEAR ON A REQUIRED FIELD"
+  # The native picker has no clear button.
+  - id: kresp-pc-native-clear
+    rule: kresp-k-ui-picker-clear-1
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "      {!m?.required && value != null && value !== '' && !hint?.waiting ? ("
+    replace: "      {false ? ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "native 375"'
+    fails_with: "PICKER CLEAR native: A SET OPTIONAL REFERENCE HAS A CLEAR BUTTON"
+  # A cleared field keeps its stored label: an edit form's native field still shows the old name (rev8 #249).
+  - id: kresp-pc-edit-label
+    rule: kresp-k-ui-picker-clear-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "...clearedValues(meta, v === null ? [...cleared, n] : cleared) },"
+    replace: "...clearedValues(meta, cleared) },"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "native: AN EDIT FORM"'
+    fails_with: "G-PCC-PICKER-CLEAR native: AN EDIT FORM'S CLEARED FIELD SHOWS NO STORED NAME"

@@ -187,7 +187,8 @@ export function edited(meta: EntityMeta | null, cur: Edit, shown: string[], n: s
   const moved = Object.keys(next).filter((k) => next[k] !== cur.values[k]);
   const cleared = [...new Set(moved.flatMap((k) => clearedBy(meta, k, shown)))].filter((k) => !(k in next));
   return {
-    values: { ...cur.values, ...next, ...clearedValues(meta, cleared) },
+    // a cleared field shows no stored label either (an edit form's label column still holds the old name)
+    values: { ...cur.values, ...next, ...clearedValues(meta, v === null ? [...cleared, n] : cleared) },
     labels: { ...cur.labels, ...Object.fromEntries(cleared.map((k) => [k, ''])), ...(label === undefined ? {} : { [n]: label }) },
     touched: new Set([...cur.touched, ...Object.keys(next), ...cleared]),
     byHand: new Set([...[...cur.byHand].filter((k) => !(k in next) && !cleared.includes(k)), ...(auto ? [] : [n])]),

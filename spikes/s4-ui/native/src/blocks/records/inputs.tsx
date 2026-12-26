@@ -209,6 +209,22 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
         onFocus={() => setOpen(true)}
         onChangeText={(t: string) => (setOpen(true), setQ(t))}
       />
+      {/* G-PCC-PICKER-CLEAR: an optional reference that is set can be emptied; clearing sends null. A required one has none. */}
+      {!m?.required && value != null && value !== '' && !hint?.waiting ? (
+        <Pressable
+          role="button"
+          testID="ref-clear"
+          aria-label={interpolate(ctx.s('picker.clear', 'Clear: {label}'), { label: m?.label ?? label ?? '' })}
+          hitSlop={8}
+          style={{ alignSelf: 'flex-start', minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }}
+          onPress={() => (set(null, ''), setQ(''), setOpen(false))}
+        >
+          {/* native blocks draw no icon yet (registry Icon): a glyph, its name on the button */}
+          <Text aria-hidden style={{ fontSize: th.font * 1.25, fontFamily: th.family, color: th.c('text.muted') }}>
+            ×
+          </Text>
+        </Pressable>
+      ) : null}
       {open ? (
         <View role={"listbox" as any} aria-label={label}>
           {rows.flatMap((r: Row) => {
