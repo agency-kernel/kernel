@@ -236,7 +236,7 @@ impl Kernel {
 
     /// The one command a person runs that makes a new invitation redeemable (sending it again is another), with the most its inputs allow. Its names
     /// are the pack's, never the kernel's.
-    fn send_command(&self, t: &Table) -> Result<(String, Record), KernelError> {
+    pub(crate) fn send_command(&self, t: &Table) -> Result<(String, Record), KernelError> {
         let redeem = self.redeem_command(t)?;
         let ready = &t.commands[redeem].from;
         let mut found = t.commands.iter().filter(|(_, c)| {

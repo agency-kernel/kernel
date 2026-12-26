@@ -10,6 +10,7 @@ use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
 use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use manifest::form_rules::without_rules;
 use manifest::{Manifest, Sources, tutoring_sources};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, app};
@@ -40,7 +41,11 @@ fn pack() -> &'static Manifest {
             *text = Box::leak(text.replacen(DETAIL, ASKED, 1).into_boxed_str());
         }
         if *p == PERSON {
-            *text = Box::leak(text.replacen("relations:\n", RULES, 1).into_boxed_str());
+            *text = Box::leak(
+                without_rules(text)
+                    .replacen("relations:\n", RULES, 1)
+                    .into_boxed_str(),
+            );
         }
     }
     Box::leak(Box::new(

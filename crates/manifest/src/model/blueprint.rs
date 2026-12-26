@@ -68,7 +68,8 @@ pub struct Field {
     pub ref_edit: bool,
     /// A reference to a unit of the org tree that a create may also point at a unit where the writer holds a
     /// membership, though they may not open that unit's record: they know it from their own membership. The access
-    /// policies still decide the create (a tutor adds a pupil at their own site). A later write asks for the view.
+    /// policies still decide the create (a tutor adds a pupil at their own site). So may a `subject_only` command, which
+    /// only the person runs on their own record; any other later write asks for the view.
     #[serde(default)]
     pub ref_member: bool,
     /// A reference into this record's branch of the org tree: the target's org-unit field must be this record's
@@ -615,11 +616,22 @@ pub struct OnEnter {
     pub states_key: Option<String>,
     /// Only while this `text_list` key lists this value (a kind of session the agency wants a report of).
     pub listed: Option<Listed>,
+    /// Only while this `text` key with an allowed list holds this value.
+    pub setting: Option<Listed>,
     /// A module effect id, for example `report.draft`.
     pub effect: String,
+    /// The entity one record of which [`OnEnter::OPEN`] creates, once: it names the record that entered the state and
+    /// nothing else, and its blueprint's create fills the rest (`copy`, `from_settings`).
+    pub opens: Option<String>,
 }
 
-/// See [`OnEnter::listed`].
+impl OnEnter {
+    /// The effect that opens a record of the entity `opens` names, in a job of its own ([`Blueprint::open_job`]): what
+    /// refuses that record leaves the state it follows as it is.
+    pub const OPEN: &'static str = "record.open";
+}
+
+/// See [`OnEnter::listed`] and [`OnEnter::setting`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Listed {
@@ -1001,6 +1013,17 @@ impl Blueprint {
     /// Kind of the durable timer job of the blueprint timer `id`.
     pub fn timer_job(&self, id: &str) -> String {
         format!("{}.timer.{id}", self.entity)
+    }
+    /// Kind of the durable job that opens the record of `entity` a state asks for ([`OnEnter::opens`]).
+    pub fn open_job(&self, entity: &str) -> String {
+        format!("{}.starts.{entity}", self.entity)
+    }
+    /// Is `kind` a job of this blueprint: its derivation, one of its timers, or a record one of its states opens?
+    pub fn has_job(&self, kind: &str) -> bool {
+        let mut opens = self.all_derived().flat_map(|d| &d.on_enter);
+        kind == self.derive_job()
+            || self.timers.iter().any(|t| self.timer_job(&t.id) == kind)
+            || opens.any(|e| e.opens.as_ref().is_some_and(|o| self.open_job(o) == kind))
     }
     pub fn field(&self, name: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.name == name)

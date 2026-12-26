@@ -827,4 +827,70 @@ async fn a_provider_that_asks_for_a_yes_is_not_used_without_it() {
         ))
         .await;
     assert_eq!(n, 1, "WHO CONFIRMED IS NOT IN THE TRAIL");
+    let n =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM trail WHERE tenant_id = '{}' AND action = 'connections.put' \
+             AND inputs->'confirmed'->'tracking' = '{}'::jsonb",
+            t.tenant.0, words[0]["texts"]
+        ))
+        .await;
+    assert_eq!(n, 1, "THE WORDS SAID YES TO ARE NOT IN THE TRAIL");
+}
+
+/// ADR 037 decision 3: the provider gained its confirmation after the agency connected it, so the row holds no yes. It
+/// is off for every reader until an admin says yes, and a change that leaves it off asks for none.
+#[tokio::test]
+async fn a_connection_from_before_the_confirmation_is_off_until_the_yes() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let put = |yes: J, off: J| json!({ "provider": "sms-tracked", "settings": yes, "off": off });
+    let yes = json!({ "tracking": true });
+    let (st, d) = w.put(&t.admin, "sms", put(yes.clone(), json!(false))).await;
+    assert_eq!(st, 200, "{d}");
+    w.db.exec(&format!(
+        "UPDATE tenant_connections SET state = 'on', settings = '{{}}' WHERE tenant_id = '{}'",
+        t.tenant.0
+    ))
+    .await;
+    let k = w.s.kernel.as_ref();
+    let read = Connections::connection(k, &w.sys(&t), "sms").await;
+    assert_eq!(
+        read.unwrap().unwrap().state,
+        ConnectionState::Off,
+        "A CONNECTION NOBODY CONFIRMED IS IN USE"
+    );
+    let all = Connections::connections(k, &w.sys(&t)).await.unwrap();
+    assert_eq!(
+        all.iter().map(|c| c.state).collect::<Vec<_>>(),
+        [ConnectionState::Off],
+        "THE LIST SAYS IT IS IN USE"
+    );
+    let (_, d) = w.call("GET", PATH, &t.admin, None).await;
+    let items = d["items"].as_array().unwrap();
+    let sms = items.iter().find(|x| x["kind"] == "sms").unwrap();
+    assert_eq!(sms["state"], "off", "THE AGENCY SEES IT IN USE");
+    w.db.exec(
+        "INSERT INTO platform_operators (id, issuer, subject, email, role) VALUES \
+         (gen_random_uuid(), 'https://id.example.test', 'op', 'op@example.test', 'support')",
+    )
+    .await;
+    let by = k.operator_sign_in("https://id.example.test", "op").await;
+    let all = k.provider_health(&by.unwrap()).await.unwrap();
+    let seen = all.iter().find(|h| h.tenant.id == t.tenant.0).unwrap();
+    assert_eq!(
+        seen.connections.as_ref().unwrap()["sms"].state,
+        ConnectionState::Off,
+        "THE OPERATORS SEE IT IN USE"
+    );
+    let (st, d) = w.put(&t.admin, "sms", put(json!({}), J::Null)).await;
+    assert_eq!(
+        (st, &d["state"]),
+        (200, &json!("off")),
+        "A CHANGE THAT LEAVES IT OFF ASKED FOR A YES: {d}"
+    );
+    // The yes alone switches nothing on: `off: false` does, as for any connection that is off.
+    let (st, d) = w.put(&t.admin, "sms", put(yes.clone(), J::Null)).await;
+    assert_eq!((st, &d["state"]), (200, &json!("off")), "{d}");
+    let (st, d) = w.put(&t.admin, "sms", put(yes, json!(false))).await;
+    assert_eq!((st, &d["state"]), (200, &json!("testing")), "{d}");
 }

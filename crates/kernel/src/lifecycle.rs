@@ -586,7 +586,8 @@ impl Kernel {
         let caller = fields.clone();
         fields.extend(command::set_fields(t, cmd, &env)?);
         // Every value written, the caller's and the command's own, points at a record the caller may see.
-        self.check_refs(s, ctx, t, Some(&cur), &fields).await?;
+        self.check_refs(s, ctx, t, Some(&cur), &fields, cmd.subject_only)
+            .await?;
         if let (Some(f), Some(to)) = (state_field, &cmd.to) {
             fields.insert(f.to_string(), Value::Text(to.clone()));
         }

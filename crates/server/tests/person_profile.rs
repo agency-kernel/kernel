@@ -433,6 +433,79 @@ async fn the_second_contact_is_read_by_own_staff_and_the_person() {
     );
 }
 
+/// A situation tells of a guardian's work or a pupil's schooling. It is read as the person's other answers are (school,
+/// employer): the staff who see the person and the person; the staff of another site do not see the person at all, and
+/// a child's guardian, who reads the child's birth date, reads no situation: not its id, label or code.
+#[tokio::test]
+async fn a_situation_is_read_by_staff_and_the_person_and_no_guardian() {
+    let Some(w) = world().await else { return };
+    let item = w.item(&w.manager, "situation", "looking").await;
+    let far = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(far),
+        w.sites[1],
+        "coordinator",
+        &[w.sites[1]],
+    )
+    .await;
+    let far = w.s.auth.issue(w.tenant, ActorId(far), 3600).unwrap();
+    let shown = |r: &J| ["situation_id", "situation_label", "situation_code"].map(|f| r[f].clone());
+    let whole = [json!(item), json!("Item looking"), json!("looking")];
+    let nothing = [J::Null, J::Null, J::Null];
+    let mut child: Option<Uuid> = None;
+    for (kind, role) in [
+        ("learner", "learner"),
+        ("guardian", "parent"),
+        ("tutor", "tutor"),
+    ] {
+        let me = Uuid::new_v4();
+        w.db.bootstrap_member(w.tenant, ActorId(me), w.sites[0], role, &[])
+            .await;
+        if let ("parent", Some(child)) = (role, child) {
+            w.db.exec(&format!(
+                "UPDATE memberships SET children = '[\"{child}\"]' WHERE tenant_id = '{}' AND actor_id = '{me}'",
+                w.tenant.0
+            ))
+            .await;
+        }
+        let answers = json!({ "kind": kind, "situation_id": item, "birth_date": "1990-05-01" });
+        let (st, j) = w.join(&w.manager, kind, answers).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        let id = j["id"].as_str().unwrap().to_string();
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{me}' WHERE id = '{id}'"
+        ))
+        .await;
+        let mine = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+        for (who, tok) in [
+            ("a manager", &w.manager),
+            ("their coordinator", &w.coordinator),
+            ("a remote coordinator", &w.remote),
+            ("the person", &mine),
+        ] {
+            let row = w.row(tok, kind).await;
+            assert_eq!(shown(&row), whole, "situation of a {kind} read by {who}");
+            assert_eq!(w.get(tok, &id).await["situation_id"], whole[0], "{who}");
+        }
+        let path = format!("/v1/records/individual/{id}");
+        let (st, _) = w.call("GET", &path, &far, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "a coordinator of another site");
+        if role == "learner" {
+            child = Some(me);
+        }
+        if role == "parent" {
+            let row = w.row(&mine, "learner").await;
+            assert_eq!(row["birth_date"], "1990-05-01", "a guardian of the child");
+            assert_eq!(
+                shown(&row),
+                nothing,
+                "SITUATION of a child read by a guardian"
+            );
+        }
+    }
+}
+
 /// Why a person left is for the staff of their site: a remote coordinator and the person read null, and a remote
 /// coordinator finds nobody by it.
 #[tokio::test]

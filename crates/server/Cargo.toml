@@ -63,6 +63,9 @@ chrono-tz.workspace = true
 # A local key set for the sign-in tests (`tests/oidc.rs`): RSA keys made per run, never a committed private key.
 rsa = "0.9"
 base64 = "0.22"
+# The kept form of a family code, computed by `tests/family_codes.rs` to check it is the HMAC under the test key.
+hmac = "0.12"
+sha2 = "0.10"
 
 [lints]
 workspace = true

@@ -20,6 +20,7 @@ mutations:
     needs: [db]
 
   # The writer's view, not the kernel's: else the answer tells whether a hidden record fits.
+
   - id: source-kept-hidden
     rule: S64
     file: crates/kernel/src/sources.rs
@@ -48,6 +49,7 @@ mutations:
     needs: [db]
 
   # A refusal on a hidden parent or target field would tell its value.
+
   - id: source-internal-parent
     rule: S66
     file: crates/manifest/src/sources.rs
@@ -65,6 +67,7 @@ mutations:
     fails_with: "an internal match"
 
   # `or_empty` never opens a choice to an empty parent, nor to a role the map does not name.
+
   - id: source-empty-parent
     rule: S64
     file: crates/kernel/src/sources.rs
@@ -84,6 +87,7 @@ mutations:
     needs: [db]
 
   # A condition compares the code, so nothing may change it.
+
   - id: source-code-fixed
     rule: S64
     file: crates/manifest/src/sources.rs
@@ -92,6 +96,7 @@ mutations:
     run: cargo test -p manifest --lib a_field_source_is_checked_at_load
     fails_with: "code: pick_name"
   # Option lists (ADR 035 decision 8).
+
   - id: option-value-managers-only
     rule: S64
     file: packs/tutoring/access/policies.cedar
@@ -120,6 +125,7 @@ mutations:
     needs: [db]
 
   # A choice that fills other fields (ADR 035 decision 5).
+
   - id: fill-once
     rule: S64
     file: crates/kernel/src/sources_fill.rs
@@ -227,6 +233,7 @@ mutations:
     fails_with: "names the parent that no longer fits"
     needs: [db]
   # Anyone but the value's editor gets "not found", as for a value that does not exist.
+
   - id: usage-editor-only
     rule: S66
     file: crates/kernel/src/value_usage.rs
@@ -287,6 +294,7 @@ mutations:
     fails_with: "option_value.label"
 
   # A cascade and a matcher's compatibility rule use fields too.
+
   - id: usage-cascade
     rule: S64
     file: crates/manifest/src/usage.rs
@@ -319,16 +327,6 @@ mutations:
     run: cargo test -p manifest --lib the_uses_of_a_field
     fails_with: "the calendar"
 
-
-
-  - id: source-other-alone
-    rule: S64
-    file: crates/kernel/src/sources.rs
-    search: "                && crate::text_of(rec, o).is_some_and(|v| !v.is_empty())"
-    replace: "                && false"
-    run: cargo test -p server --all-features --test field_sources an_answer_outside_the_list
-    fails_with: "field.other_with_choice"
-    needs: [db]
   - id: tenant-field-managers-only
     rule: S66
     file: packs/tutoring/access/policies.cedar
@@ -417,6 +415,15 @@ mutations:
     fails_with: '"badge": String\("b1"\), "secret"'
     needs: [db]
 
+  - id: source-other-alone
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "                && crate::text_of(rec, o).is_some_and(|v| !v.is_empty())"
+    replace: "                && false"
+    run: cargo test -p server --all-features --test field_sources an_answer_outside_the_list
+    fails_with: "field.other_with_choice"
+    needs: [db]
+
   - id: tenant-value-own-list
     rule: S64
     file: crates/kernel/src/tenant_fields.rs
@@ -490,3 +497,110 @@ mutations:
 
     needs: [db]
 
+  - id: tenant-field-offered
+    rule: S66
+    file: crates/kernel/src/tenant_fields.rs
+    search: '            if !on.is_empty() {'
+    replace: '            if on.len() < usize::MAX {'
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_offered
+    fails_with: "colour"
+    needs: [db]
+
+  - id: tenant-filter-readers
+    rule: S66
+    file: crates/kernel/src/filter.rs
+    search: '            let seen = self.any_of(&own.readers, b)?;'
+    replace: '            let seen = "true";'
+    run: cargo test -p server --all-features --test tenant_fields a_list_filters
+    fails_with: "a hidden value answers"
+    needs: [db]
+
+  - id: tenant-choice-usage
+    rule: S64
+    file: crates/kernel/src/value_usage.rs
+    search: '                && values.table == t.name'
+    replace: '                && values.table != t.name'
+    run: cargo test -p server --all-features --test tenant_fields a_list_filters
+    fails_with: "the choice held in a tenant field"
+    needs: [db]
+
+  - id: tenant-field-offered-by-role
+    rule: S66
+    file: crates/kernel/src/tenant_fields.rs
+    search: 'let given = d.read_by.iter().filter_map(|r| held.get(r));'
+    replace: 'let given = d.read_by.iter().filter_map(|r| held.get(r)).filter(|r| **r == Residual::Always);'
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_offered
+    fails_with: "BY ROLE, NOT BY ROW"
+    needs: [db]
+
+  - id: tenant-filter-kept
+    rule: S66
+    file: crates/kernel/src/filter.rs
+    search: '            if own && crate::tenant_fields::names_one(t, &x.field) {'
+    replace: '            if crate::tenant_fields::names_one(t, &x.field) {'
+    run: cargo test -p server --all-features --test tenant_fields a_kept_filter
+    fails_with: "A SAVED VIEW"
+    needs: [db]
+
+  - id: tenant-filter-measure
+    rule: S64
+    file: crates/kernel/src/metrics.rs
+    search: '        filter::check_all(t, &parts, &self.limits.filter)?;'
+    replace: '        filter::check_all_own(t, &parts, &self.limits.filter)?;'
+    run: cargo test -p server --all-features --test tenant_fields a_kept_filter
+    fails_with: "A MEASURE"
+    needs: [db]
+
+  - id: tenant-choice-usage-module
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '            if !on {'
+    replace: '            if false {'
+    run: cargo test -p server --all-features --test tenant_fields a_choice_in_a_module
+    fails_with: "A MODULE THAT IS OFF"
+    needs: [db]
+
+  - id: tenant-options-own-list
+    rule: S64
+    file: crates/kernel/src/tenant_fields_meta.rs
+    search: "let mut q = ListQuery::default().filter(from.to, Op::Eq, Value::Uuid(list));"
+    replace: "let mut q = ListQuery::default(); let _ = (Op::Eq, list);"
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_offered
+    fails_with: "OPTIONS OF ITS OWN LIST"
+    needs: [db]
+
+  - id: tenant-form-unchanged
+    rule: S66
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "  if (mode === 'create' || !stored) return body;"
+    replace: "  if (mode !== 'none') return body;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "UNCHANGED SENT"
+
+  - id: tenant-form-put-back
+    rule: S66
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: ", ...(record[MEMBER] ? { [MEMBER]: record[MEMBER] } : {}) };"
+    replace: " };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "PUT BACK, NOT SENT"
+
+  - id: tenant-form-by-record
+    rule: S66
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "f.tenant && (!row || f.name in row)"
+    replace: "f.tenant"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "waits for its record or is a self edit shows none"
+
+  - id: tenant-form-retired-choice
+    rule: S66
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "!o.retired || held(f).includes(o.value)"
+    replace: "o.value !== ''"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "RETIRED CHOICE OFFERED"

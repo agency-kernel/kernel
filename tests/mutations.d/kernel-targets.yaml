@@ -16,7 +16,7 @@ mutations:
   - id: setting-unknown-target
     rule: H10
     file: crates/kernel/src/targets.rs
-    search: "            .check_targets(targets)\n            .map_err(|(dim, value)| messaging::unknown_target(dim, &value))?;\n"
+    search: "            .check_targets(&t)\n            .map_err(|(dim, value)| messaging::unknown_target(dim, &value))?;\n"
     replace: "            .check_targets(&Targets::default())\n            .map_err(|(dim, value)| messaging::unknown_target(dim, &value))?;\n"
     run: cargo test -p kernel --all-features --lib tests::targets::settings_resolve_by_target_with_the_principals_audience
     fails_with: "unknown target accepted|a caller-supplied audience was accepted"

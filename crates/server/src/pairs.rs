@@ -1,23 +1,25 @@
 //! Extending pairs over HTTP (f-pair-extend, `mod_occurrences::pairs`): `POST /v1/pairs/{id}/extend` runs every series of
 //! one pair on to a later last day; `POST /v1/pairs/extend` does it for several, each on its own, and answers one outcome
 //! per pair in the order sent. Both answer the sessions added and the dates left out because their slot is taken, and
-//! both preview (`?dry_run=true`).
+//! both preview (`?dry_run=true`). `POST /v1/pairs/{id}/sessions` plans one session of the caller's own remote pair.
 //!
 //! `POST /v1/people/{id}/engagement` sets a tutor's commitment dates, and their series follow (k-series-follow-engagement,
 //! `mod_occurrences::engagement`).
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use kernel_api::{NaiveDate, Reason, Uuid};
+use kernel_api::{DateTime, NaiveDate, Reason, Utc, Uuid};
+use mod_occurrences::Run;
 use mod_occurrences::engagement::Dates;
+use mod_occurrences::own_pairs::{OwnSession, PRINCIPAL};
 use mod_occurrences::pairs::Extended;
 use serde::Deserialize;
 use serde_json::{Value as J, json};
 
-use crate::api::{id, occ_json, rfc};
+use crate::api::{id, occ_json, occurrences, rfc};
 use crate::modules::{previewed, run_of};
 use crate::{Problem, Shared, ctx};
 
@@ -25,6 +27,7 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/pairs/{id}/extend", post(extend))
         .route("/v1/pairs/extend", post(extend_all))
+        .route("/v1/pairs/{id}/sessions", post(plan_own))
         .route("/v1/people/{id}/engagement", post(engagement))
 }
 
@@ -73,6 +76,44 @@ async fn extend(
     let planner = s.planner()?.with_run(run);
     let e = planner.extend_pair(&c, id(&i)?, b.until_on).await?;
     Ok(Json(previewed(run, extended(&e))))
+}
+
+/// The people, the school and the mode are the pair's: a body that names one is refused.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Session {
+    title: Option<String>,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+}
+
+async fn plan_own(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<Session>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = run_of(&p)?;
+    let planner = kernel::automations::principal_ctx(c.tenant, PRINCIPAL);
+    let new = OwnSession {
+        title: b.title,
+        starts_at: b.starts_at,
+        ends_at: b.ends_at,
+        now: s.clock.now(c.tenant),
+    };
+    let o = occurrences(&s)
+        .with_commitments(s.manifest)?
+        .with_run(run)
+        .plan_own(&c, &planner, s.manifest, id(&i)?, new)
+        .await?;
+    let done = match run {
+        Run::Preview => StatusCode::OK,
+        Run::Commit => StatusCode::CREATED,
+    };
+    Ok((done, Json(previewed(run, occ_json(&o)))))
 }
 
 async fn extend_all(

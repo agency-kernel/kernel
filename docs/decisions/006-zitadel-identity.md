@@ -176,6 +176,28 @@ The review of each branch and the deployment configuration remain the controls f
   kept, with its expiry (`identity.family_code_ttl_seconds`); it is never trailed or sent through the outbox. A new
   code for the same person closes the open one.
 - A guardian will use the code with one of their own guardian memberships (part 2 of f-family-code).
+- Codes are found by their kept form, so it is the same for every row of an agency. It is an HMAC-SHA256 under the
+  deployment's key (`AP_FAMILY_CODE_KEY`, 32 bytes, never in the database): a plain hash of six digits reverses in
+  moments from a dump or a backup, a keyed one needs the key too. Without the key family codes are off
+  (`identity.family_codes_off`, 503). Changing the key voids the open codes, which expire anyway.
+
+## Amendment: inviting someone from their record (26 Dec 2026, f-invites-email)
+
+- Staff invite a person the agency has a record of with one call (`POST /v1/people/{id}/invite`,
+  `Kernel::invite_person`): the role, the record's user id, the invitation and its message in one unit of work. Each part
+  is written as the caller, under the checks it has alone (the pack's policies and rules, `reach`, `check_invitee`), so
+  nobody may do more than before. A refusal leaves nothing behind.
+- The user id is made by the kernel and the address is the record's own `email`; a body that names a user id is
+  refused.
+- The inviter confirms the address: the page shows it and the call sends it back. When the record holds another one by
+  then, the call is `identity.invitee_email_changed` and writes nothing. Whoever may edit a record may have less right
+  than the inviter (a site's coordinator and the record of an agency manager), and would otherwise choose where that
+  invitation goes and sign in as that person.
+- Someone who has a user id or the role already keeps it.
+- A person who already signs in is `identity.already_linked`, and one with an open invitation is
+  `identity.invitation_open` (it is sent again, or withdrawn first when the address was wrong). Only a caller who could
+  have invited them is told; anyone else gets the same answer whatever that person's state, and the answer for an
+  unknown id when they may not see them.
 
 ## How it is enforced or revisited
 

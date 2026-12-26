@@ -3,7 +3,7 @@
 // with the reason when one is not offered; routes as links). Loading and error states as every records block; a record
 // that is gone or not readable shows the reason. Same props as the web block (schema/src/blocks/detail.ts).
 import { View } from 'react-native';
-import { detailSubtitle, evalArgs, fieldOf, fileOf, getPath, type EntityMeta, type Row } from '@s4/runtime';
+import { detailSubtitle, evalArgs, fieldOf, fileOf, getPath, tenantDetail, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Section, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { display, formatOptions, labelOf, zoneOf } from './logic.ts';
@@ -13,10 +13,10 @@ export function NativeRecordsDetail({ node, ctx }: NodeProps) {
   return <DetailView node={node} ctx={ctx} meta={useMeta(ctx, node.props.query)} data={useRecords(node.props, ctx)} />;
 }
 
-export function DetailView({ node, ctx, meta, data }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; data: Records }) {
-  const p = node.props;
+export function DetailView({ node, ctx, meta: base, data }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; data: Records }) {
   const th = useT();
   const row: Row | undefined = data.res.rows[0];
+  const { p, meta } = tenantDetail(node.props, base, row);
   if (data.error) return <Card><ErrorState ctx={ctx} error={data.error} meta={meta} /></Card>;
   if (data.loading && !row) return <Card><BlockState kind="loading" ctx={ctx} /></Card>;
   if (!row) return null;

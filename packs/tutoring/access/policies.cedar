@@ -107,6 +107,11 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_timer", action == Action::"create", resource is Report)
 when { resource.tenant == principal.tenant };
 
+// The draft a held lesson opens for its pupil (`feedback.opens_for`); what it says is the pupil's.
+@id("system-timer-feedback")
+permit (principal in Role::"system_timer", action == Action::"create", resource is SessionFeedback)
+when { resource.tenant == principal.tenant };
+
 @id("system-webhook")
 permit (principal in Role::"system_webhook", action in [Action::"view", Action::"edit", Action::"create"], resource is Participation)
 when { resource.tenant == principal.tenant };

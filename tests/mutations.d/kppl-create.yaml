@@ -172,7 +172,7 @@ mutations:
   - id: kppl-create-own-unit-create-only
     rule: ADR-004
     file: crates/kernel/src/refs.rs
-    search: "held.is_none() && t.ref_member"
+    search: "by_member && t.ref_member"
     replace: "t.ref_member"
     run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
     fails_with: "MOVED TO THEIR SITE"

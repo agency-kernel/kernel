@@ -99,6 +99,9 @@ every per-target pack value of its key, and only the keys with the `org_unit` sc
   sites). Otherwise the write is refused with `config.group_not_allowed {key, group, dimension}`. A key with the
   `org_unit` scope (the unit level of 27 Nov) does not also list `org_unit` in `targets:`; this is refused at load,
   so no key varies by site in two ways. Those keys keep the unit level until a later branch moves them.
+  A pack value (`targeted:`) of a key with the `tenant` scope may not name `org_unit` either: that key reads its
+  site as a unit of the agency's own tree, so a pack's site word would load and never apply. It is refused at
+  load; the 27 Nov pack values by site stay for keys without the `tenant` scope, held to the vocabulary.
 - **Precedence:** group, then tenant (the agency), pack, platform, default. At the group level, the read takes the
   value of the group that holds in its context. Two groups can both apply when every dimension they both condition
   on lets one context match both:

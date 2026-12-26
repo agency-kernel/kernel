@@ -109,6 +109,8 @@ reasons:
   - { code: config.group_value_not_allowed, status: 422, params: [key, group] }
   - { code: config.too_many_groups, status: 422, params: [max] }
   - { code: config.too_many_group_values, status: 422, params: [group, max] }
+  - { code: config.ambiguous_group, status: 422, params: [key, groups] }
+  - { code: config.target_missing, status: 422, params: [key, dimension] }
   - { code: secrets.not_configured, status: 409, params: [] }
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }
@@ -224,6 +226,7 @@ reasons:
   - { code: occurrence.report_validated, status: 409 }
   - { code: occurrence.participant_fixed, status: 409 }
   - { code: occurrence.move_to_past, status: 409, params: [command] }
+  - { code: occurrence.planned_in_past, status: 409 }
   - { code: occurrence.same_slot, status: 409, params: [command] }
   - { code: occurrence.not_in_joint, status: 422 }
   - { code: occurrence.parent_not_planned, status: 422 }
@@ -249,6 +252,9 @@ reasons:
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }
   - { code: engagement.site_required, status: 422 }
+  - { code: engagement.not_active, status: 409 }
+  - { code: engagement.not_remote, status: 409 }
+  - { code: engagement.staff_plan, status: 409 }
   - { code: learner.person_not_eligible, status: 422 }
   - { code: learner.group_of_other_site, status: 422 }
   - { code: individual.actor_not_member, status: 422 }
@@ -269,7 +275,7 @@ reasons:
   - { code: individual.engagement_too_short, status: 422 }
   - { code: individual.postal_code_invalid, status: 422 }
   - { code: individual.exit_comment_missing, status: 422 }
-  - { code: individual.situation_of_tutor_only, status: 422 }
+  - { code: individual.employer_of_tutor_only, status: 422 }
   - { code: individual.specialty_of_learner_only, status: 422 }
   - { code: individual.offer_of_tutor_only, status: 422 }
   - { code: individual.department_missing, status: 422 }
@@ -339,11 +345,15 @@ reasons:
   - { code: identity.not_guardian, status: 403 }
   - { code: identity.family_code_entity, status: 422 }
   - { code: identity.family_code_no_person, status: 409 }
+  - { code: identity.family_codes_off, status: 503 }
   - { code: identity.invitation_not_open, status: 409 }
   - { code: identity.invitation_expired, status: 409 }
   - { code: identity.invitation_replaced, status: 409 }
   - { code: identity.invitation_email_mismatch, status: 403 }
   - { code: identity.already_linked, status: 409 }
+  - { code: identity.invitation_open, status: 409 }
+  - { code: identity.invitee_no_email, status: 409 }
+  - { code: identity.invitee_email_changed, status: 409 }
   - { code: identity.invitee_out_of_scope, status: 403 }
   - { code: identity.signup_email_unverified, status: 403 }
   - { code: identity.signup_pending, status: 409 }

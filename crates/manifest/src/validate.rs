@@ -763,6 +763,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
             label("matching.yaml", &format!("{}.rule.{}", mt.label, s.name))?;
         }
     }
+    crate::variants::opens(m)?;
     metrics(m, &label)?;
     crate::matching::validate(m).map_err(|e| err("matching.yaml", e))?;
     for j in &m.onboarding.journeys {
@@ -4110,6 +4111,17 @@ fn targeted_config(m: &Manifest) -> Result<(), ManifestError> {
                     ),
                 ));
             }
+        }
+        // A tenant key reads its site as a unit of the tenant's own tree, never as a pack's word (ADR 011,
+        // 26 Dec): a pack value for a site would load and never apply.
+        if d.scopes.contains(&Scope::Tenant) && t.applies_when.get(Dimension::OrgUnit).is_some() {
+            return Err(err(
+                f,
+                format!(
+                    "{}: a pack value of a key the agency sets may not name a site (the agency's groups do)",
+                    t.key
+                ),
+            ));
         }
         by_key.entry(t.key.as_str()).or_default().push(t);
     }

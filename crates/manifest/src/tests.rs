@@ -15,6 +15,9 @@ fn tutoring_with(path: &str, from: &str, to: &str) -> Result<Manifest, ManifestE
         .find(|(p, _)| p == path)
         .unwrap_or_else(|| panic!("no file {path}"));
     assert!(f.1.contains(from), "{path} does not contain {from:?}");
+    if to.starts_with("form_rules:\n") {
+        f.1 = crate::form_rules::without_rules(&f.1);
+    }
     f.1 = f.1.replacen(from, to, 1);
     Manifest::from_sources(&Sources {
         files: owned
@@ -1674,6 +1677,9 @@ fn tutoring_with_all(edits: &[(&str, &str, &str)]) -> Result<Manifest, ManifestE
             .find(|(p, _)| p == path)
             .unwrap_or_else(|| panic!("no file {path}"));
         assert!(f.1.contains(from), "{path} does not contain {from:?}");
+        if to.contains("form_rules:\n") && !to.contains("    form_rules:\n") {
+            f.1 = crate::form_rules::without_rules(&f.1);
+        }
         f.1 = f.1.replace(from, to);
     }
     Manifest::from_sources(&Sources {
@@ -2956,6 +2962,60 @@ fn a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites() {
         "    scopes: [platform, pack, tenant, org_unit]\n    targets: [org_unit]\n",
         "a key of the unit scope does not also take groups of sites",
     );
+}
+
+/// ADR 011 groups (26 Dec, rev6): a key the agency sets reads its site as a unit of the agency's own tree, so a
+/// pack value naming a site would load and never apply. It is refused; the same value by mode still loads.
+#[test]
+fn a_pack_value_of_a_tenant_key_names_no_site() {
+    let reg = (
+        REGISTRY,
+        "    label: config.occurrence.late_alert_minutes",
+        "    label: config.occurrence.late_alert_minutes\n    targets: [mode, org_unit]",
+    );
+    let targeted = |when: &'static str| {
+        (
+            CONFIG,
+            CONFIG_AT,
+            Box::leak(
+                format!("{CONFIG_AT}targeted:\n  - {{ key: occurrence.late_alert_minutes, applies_when: {{ {when} }}, value: 3 }}\n")
+                    .into_boxed_str(),
+            ) as &str,
+        )
+    };
+    // The site is declared, so only the scope refuses the value, not the vocabulary.
+    let north = [
+        (
+            "packs/tutoring/targets.yaml",
+            "dimensions:\n",
+            "dimensions:\n  org_unit: { values: [north] }\n",
+        ),
+        (
+            "packs/tutoring/i18n/en.yaml",
+            "target.programme.mentoring: \"Mentoring\"\n",
+            "target.programme.mentoring: \"Mentoring\"\ntarget.org_unit.north: \"North\"\n",
+        ),
+        (
+            "packs/tutoring/i18n/fr.yaml",
+            "target.programme.mentoring: \"Mentorat\"\n",
+            "target.programme.mentoring: \"Mentorat\"\ntarget.org_unit.north: \"Nord\"\n",
+        ),
+    ];
+    let e = tutoring_with_all(&[
+        reg,
+        north[0],
+        north[1],
+        north[2],
+        targeted("org_unit: north"),
+    ])
+    .expect_err("A PACK VALUE FOR A SITE OF A TENANT KEY LOADED");
+    assert!(
+        e.to_string().contains(
+            "occurrence.late_alert_minutes: a pack value of a key the agency sets may not name a site"
+        ),
+        "{e}"
+    );
+    tutoring_with_all(&[reg, targeted("mode: remote")]).expect("a pack value by mode loads");
 }
 
 /// Lesson series-cal-2: a date list key bounds its length; `union` is for list keys at org-unit scope only.
@@ -4498,6 +4558,77 @@ fn an_effect_follows_only_a_list_that_may_ask_for_it() {
         ),
     ] {
         refused(OCC, from, to, "is no text_list key that may list");
+    }
+}
+
+/// An effect that opens a record names an entity one session alone can open, once; a setting it waits for is one that
+/// can hold the value.
+#[test]
+fn an_effect_opens_only_what_a_session_alone_fills_once() {
+    const FEEDBACK: &str = "packs/tutoring/blueprints/session_feedback.yaml";
+    const OPENS: &str = "value: remote }, effect: record.open, opens: session_feedback }";
+    let tutoring = tutoring();
+    let session = tutoring.blueprint("occurrence").unwrap();
+    let (to, by) = crate::opened_by(tutoring, session, "session_feedback").unwrap();
+    assert_eq!(
+        (to.entity.as_str(), by),
+        ("session_feedback", "occurrence_id")
+    );
+    let bad = "on_enter: session_feedback needs the effect record.open";
+    for (file, from, to, needle) in [
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: record.open }",
+            "record.open needs its entity",
+        ),
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: summary.open, opens: session_feedback }",
+            bad,
+        ),
+        // Two may stand for one session; a person the create does not copy; no such entity.
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: record.open, opens: participation }",
+            "on_enter: participation needs",
+        ),
+        (
+            OCC,
+            OPENS,
+            "value: remote }, effect: record.open, opens: no_such }",
+            "on_enter: no_such needs",
+        ),
+        (
+            FEEDBACK,
+            "columns: [tenant_id, occurrence_id, beneficiary_id], unique: true",
+            "columns: [tenant_id, occurrence_id, beneficiary_id]",
+            bad,
+        ),
+        (FEEDBACK, "provider_id: occurrence.provider_id, ", "", bad),
+        // Copied, from a field the session may leave empty.
+        (
+            FEEDBACK,
+            "provider_id: occurrence.provider_id, ",
+            "provider_id: occurrence.substitute_id, ",
+            "is not a field of the linked record's type",
+        ),
+        (
+            OCC,
+            "setting: { key: feedback.form, value: full }",
+            "setting: { key: feedback.form, value: long }",
+            "is no text key that may hold long",
+        ),
+        (
+            OCC,
+            "setting: { key: feedback.form, value: full }",
+            "setting: { key: feedback.opens_for, value: remote }",
+            "is no text key that may hold remote",
+        ),
+    ] {
+        refused(file, from, to, needle);
     }
 }
 
@@ -9739,7 +9870,10 @@ fn form_rules_are_checked_at_load() {
             shown("(record.kind == 'learner' && true) == false"),
             "a comparison takes",
         ),
-        (shown("size(record.kind) > 1"), "counts a list field only"),
+        (
+            shown("size(record.kind) > 1"),
+            "counts a list field or a list setting only",
+        ),
         (
             shown("record.notes == null"),
             "follows internal field notes",
@@ -9853,6 +9987,8 @@ fn form_rules_read_only_settings_a_form_may_know() {
         &[],
     )
     .expect("a tenant's list is read");
+    let kinds = "kinds: report.section_roles";
+    load(&rule("a", kinds, "size(settings.kinds) == 0"), &[]).expect("a tenant's list is counted");
     let twice = format!(
         "        label: input.occurrence.cancel.detail\n    form_rules:\n      - {{ id: a, fields: [detail], settings: {{ {DAYS} }}, required: \"settings.{{}} > 1\" }}\n"
     );
@@ -9910,6 +10046,15 @@ fn form_rules_read_only_settings_a_form_may_know() {
             "read by no condition",
         ),
         (rule("a", "", OVER), vec![], "days"),
+        (
+            rule(
+                "a",
+                "source: legacy.source_name",
+                "size(settings.source) == 0",
+            ),
+            vec![],
+            "size() counts a list field or a list setting only",
+        ),
         (
             rule("a", DAYS, "settings == null || settings.days > 1"),
             vec![],

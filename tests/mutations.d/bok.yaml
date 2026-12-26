@@ -155,3 +155,123 @@ mutations:
     replace: "(Level::Group(g), k.as_str(), v)).take(0),"
     run: cargo test -p kernel --lib tests::pack_upgrade::a_groups_values_and_conditions_are_checked_against_the_candidate
     fails_with: "A STORED GROUP'S VALUE THE CANDIDATE REFUSES WAS NOT REPORTED"
+
+  # Config groups part 2: the read (ADR 011, 26 Dec).
+  # A read that finds two groups that disagree fails closed, never decided by order.
+  - id: bok-cg-read-fails-closed
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        if held.iter().any(|(_, v)| v != first) {"
+    replace: "        if false {"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_that_finds_two_groups_that_disagree_fails_closed
+    fails_with: "A READ CHOSE BETWEEN TWO GROUPS THAT DISAGREE"
+    needs: [db]
+
+  # Two groups that hold and agree are read, not refused (rev6 #208).
+  - id: bok-cg-agreeing-groups-read
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        if held.iter().any(|(_, v)| v != first) {"
+    replace: "        if held.len() > 1 {"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
+    fails_with: "TWO GROUPS THAT AGREE WERE REFUSED"
+    needs: [db]
+
+  # A role group holds only for whoever holds every role it lists (rev6 #208).
+  - id: bok-cg-audience-every-role
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            Some(Dimension::Audience) => values.iter().all(|v| t.audience.contains(v)),"
+    replace: "            Some(Dimension::Audience) => values.iter().any(|v| t.audience.contains(v)),"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
+    fails_with: "A GROUP HELD FOR ONE OF ITS TWO ROLES"
+    needs: [db]
+
+  # A programme group holds for its programme (rev6 #208).
+  - id: bok-cg-programme-holds
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            Some(d @ (Dimension::Mode | Dimension::Programme)) => {"
+    replace: "            Some(d @ Dimension::Mode) => {"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
+    fails_with: "A PROGRAMME GROUP DID NOT HOLD FOR ITS PROGRAMME"
+    needs: [db]
+
+  # ... and for no other programme (rev6 #208).
+  - id: bok-cg-programme-only-its-own
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            Some(d @ (Dimension::Mode | Dimension::Programme)) => {"
+    replace: "            Some(Dimension::Programme) => true, Some(d @ Dimension::Mode) => {"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
+    fails_with: "A PROGRAMME GROUP HELD FOR ANOTHER PROGRAMME"
+    needs: [db]
+
+  # A group's value is held to the platform ceiling at read, a ceiling lowered after the publish too (rev6 #208).
+  - id: bok-cg-group-under-ceiling
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "            Some(tv) => Ok(d.capped(tv, &self.ceiling_of(key.0)?)),"
+    replace: "            Some(tv) => Ok(tv),"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
+    fails_with: "A GROUP WENT ABOVE THE PLATFORM CEILING"
+    needs: [db]
+
+  # A pack value of a tenant key never names a site: it would load and never apply (rev6 #208).
+  - id: bok-cg-pack-tenant-key-no-site
+    rule: ADR011
+    file: crates/manifest/src/validate.rs
+    search: "        if d.scopes.contains(&Scope::Tenant) && t.applies_when.get(Dimension::OrgUnit).is_some() {"
+    replace: "        if false && d.scopes.contains(&Scope::Tenant) {"
+    run: cargo test -p manifest --lib tests::a_pack_value_of_a_tenant_key_names_no_site
+    fails_with: "A PACK VALUE FOR A SITE OF A TENANT KEY LOADED"
+
+  # A read's unit is one of the tenant's own tree, or the read is refused.
+  - id: bok-cg-read-unit-own-tenant
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            if units.is_empty() {"
+    replace: "            if false {"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_takes_the_group_that_holds_in_its_context
+    fails_with: "ANOTHER TENANT'S UNIT WAS READ"
+    needs: [db]
+
+  # A site's group holds for every unit under it (the closure).
+  - id: bok-cg-site-holds-below
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            .any(|v| Uuid::parse_str(v).is_ok_and(|u| units.contains(&u))),"
+    replace: "            .any(|v| t.org_unit.as_ref() == Some(v)),"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_takes_the_group_that_holds_in_its_context
+    fails_with: "A SITE'S GROUP DID NOT HOLD FOR ITS SCHOOL"
+    needs: [db]
+
+  # A read of a key that takes groups names each dimension it lists, or says it has none.
+  - id: bok-cg-target-missing
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: ".find(|x| lists(*x) && t.one(*x).is_none() && !t.absent.contains(x))"
+    replace: ".find(|x| lists(*x) && false)"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_without_a_target_the_key_lists_is_refused
+    fails_with: "A READ WITHOUT ITS PROGRAMME WAS ANSWERED"
+    needs: [db]
+
+  # A key without the tenant scope keeps its unit in the pack's vocabulary check (rev6 #205).
+  - id: bok-cg-pack-key-unit-in-vocabulary
+    rule: H10
+    file: crates/kernel/src/targets.rs
+    search: "        let unit = if lists(Dimension::OrgUnit) && tenant_scope {"
+    replace: "        let unit = if lists(Dimension::OrgUnit) {"
+    run: cargo test -p kernel --lib tests::targets::a_pack_keys_unit_is_held_to_the_vocabulary
+    fails_with: "A UNIT THE PACK DOES NOT DECLARE WAS READ"
+    needs: [db]
+
+  # The unit taken out for the check is put back for the pack level, or its targeted value is lost.
+  - id: bok-cg-unit-put-back
+    rule: H10
+    file: crates/kernel/src/targets.rs
+    search: "        if unit.is_some() {\n            t.org_unit = unit;\n        }\n"
+    replace: "        let _ = unit;\n        t.org_unit = None;\n"
+    run: cargo test -p kernel --lib tests::targets::a_pack_keys_unit_is_held_to_the_vocabulary
+    fails_with: "A DECLARED UNIT LOST ITS PACK VALUE"
+    needs: [db]

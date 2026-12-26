@@ -296,8 +296,8 @@ mutations:
   - id: timer-write-kind
     rule: auto-jobs-13
     file: crates/kernel/src/automations/mod.rs
-    search: "                    job.kind == b.derive_job()\n"
-    replace: "                    !job.kind.is_empty() || job.kind == b.derive_job()\n"
+    search: "b.has_job(&job.kind)"
+    replace: "!job.kind.is_empty() || b.has_job(&job.kind)"
     run: cargo test -p kernel --all-features --lib tests::automations::a_module_plans_timers_in_its_unit_of_work
     fails_with: "an undeclared timer kind is refused"
     needs: [db]

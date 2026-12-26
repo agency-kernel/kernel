@@ -232,6 +232,8 @@ variants:
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
           - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
+          # The pupil's feedback, on the agency's form, once the lesson was held. The short form is for lessons by video.
+          - { states: [done], listed: { key: feedback.opens_for, value: in_person }, setting: { key: feedback.form, value: full }, effect: record.open, opens: session_feedback }
     # Remote tutorial: presence from the video room's join webhooks; under way once the room opens (join window).
     - applies_when: { kind: tutorial, mode: remote }
       transitions:
@@ -260,6 +262,7 @@ variants:
             when: "now >= opens_at"
         on_enter:
           - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
+          - { states: [done], listed: { key: feedback.opens_for, value: remote }, effect: record.open, opens: session_feedback }
     # In-person meeting: held if anyone is recorded present (or joined, with no attendance recorded), settled after the
     # overrun grace and again when the attendance is recorded later; one held opens its report.
     - applies_when: { kind: meeting, mode: in_person }

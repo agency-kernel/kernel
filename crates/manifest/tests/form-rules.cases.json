@@ -40,6 +40,8 @@
   {"name": "a text setting", "expr": "record.kind == settings.kind", "record": {"kind": "a"}, "settings": {"kind": "a"}, "holds": true},
   {"name": "in a list setting", "expr": "record.kind in settings.kinds", "record": {"kind": "b"}, "settings": {"kinds": ["a", "b"]}, "holds": true},
   {"name": "not in a list setting", "expr": "record.kind in settings.kinds", "record": {"kind": "c"}, "settings": {"kinds": ["a", "b"]}, "holds": false},
+  {"name": "an empty list setting", "expr": "size(settings.kinds) == 0", "record": {}, "settings": {"kinds": []}, "holds": true},
+  {"name": "a list setting that holds something", "expr": "size(settings.kinds) == 0", "record": {}, "settings": {"kinds": ["a"]}, "holds": false},
   {"name": "in an empty list setting", "expr": "record.kind in settings.kinds", "record": {"kind": "c"}, "settings": {"kinds": []}, "holds": false},
   {"name": "nothing against a number setting", "expr": "record.n > settings.most", "record": {"n": null}, "settings": {"most": 2}, "holds": true}
 ]}

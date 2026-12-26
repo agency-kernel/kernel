@@ -75,6 +75,7 @@ mod sources;
 mod sources_fill;
 mod targets;
 mod tenant_fields;
+pub mod tenant_fields_meta;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 pub mod training;
@@ -100,6 +101,7 @@ pub use error::KernelError;
 pub use history::{History, HistoryEntry};
 pub use host::{Directory, FixedClock, KernelConfig, StaticDirectory, SystemClock};
 pub use identity::IssuedCode;
+pub use identity::PersonInvite;
 pub use identity::SignupStatus;
 pub use inbox::{InboxItem, InboxPage};
 pub use kernel_api::Clock;

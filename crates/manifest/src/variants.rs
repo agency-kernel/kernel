@@ -93,6 +93,18 @@ pub(crate) fn derived(
                 }
             }
         }
+        for o in &d.on_enter {
+            let fits = |k: &KeyDecl, v: &String| k.ty == KeyType::Text && k.allowed.contains(v);
+            if let Some(s) = &o.setting
+                && !m.key(&s.key).is_some_and(|k| fits(k, &s.value))
+            {
+                let (key, value) = (&s.key, &s.value);
+                return Err(err(
+                    f,
+                    format!("on_enter: {key} is no text key that may hold {value}"),
+                ));
+            }
+        }
         for a in &d.at {
             let field = b.field(a).is_some_and(|x| x.ty == FieldType::Timestamp);
             if !field && !b.instants.iter().any(|i| &i.name == a) {
@@ -108,6 +120,76 @@ pub(crate) fn derived(
         }
     }
     Ok(())
+}
+
+/// What the derived statuses open ([`OnEnter::OPEN`]), once every blueprint is known to be sound.
+pub(crate) fn opens(m: &Manifest) -> Result<(), ManifestError> {
+    for b in &m.blueprints {
+        let f = b.entity.as_str();
+        for o in b.all_derived().flat_map(|d| &d.on_enter) {
+            match &o.opens {
+                Some(e) => {
+                    if o.effect != OnEnter::OPEN || opened_by(m, b, e).is_none() {
+                        return Err(err(
+                            f,
+                            format!(
+                                "on_enter: {e} needs the effect {}, and a {e} that names one {f}, takes every other field it must have from its create, and is unique per {f}",
+                                OnEnter::OPEN
+                            ),
+                        ));
+                    }
+                }
+                None if o.effect == OnEnter::OPEN => {
+                    return Err(err(f, format!("on_enter: {} needs its entity", o.effect)));
+                }
+                None => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The blueprint of `entity` and its field that names a record of `b`, when that alone creates one, once: the only
+/// field that names one, every other field it must have filled by its create, and a unique index over it.
+pub fn opened_by<'m>(
+    m: &'m Manifest,
+    b: &Blueprint,
+    entity: &str,
+) -> Option<(&'m Blueprint, &'m str)> {
+    let o = m.blueprint(entity)?;
+    let mut refs = o
+        .fields
+        .iter()
+        .filter(|x| x.ref_to.as_deref() == Some(b.entity.as_str()));
+    let (Some(by), None) = (refs.next(), refs.next()) else {
+        return None;
+    };
+    // What the create copies from that record, by the relation its reference makes. The load already refuses
+    // to copy one that may be empty into a field that may not.
+    let (from, _) = o.relations.iter().find(|(_, r)| r.on == by.name)?;
+    let copied = |field: &str| {
+        let copy = o.create.as_ref().and_then(|c| c.copy.get(field));
+        copy.and_then(|c| c.split_once('.'))
+            .is_some_and(|(r, _)| r == from)
+    };
+    let state = o.lifecycle.as_ref().map(|lc| lc.field.as_str());
+    let filled = o.fields.iter().all(|x| {
+        x.nullable
+            || x.default.is_some()
+            || x.name == "id"
+            || x.name == by.name
+            || Some(x.name.as_str()) == state
+            || copied(&x.name)
+    });
+    let once = o.indexes.iter().any(|i| {
+        i.unique
+            && i.where_eq.is_empty()
+            && i.columns
+                .iter()
+                .all(|c| *c == "tenant_id" || *c == by.name || copied(c))
+            && i.columns.contains(&by.name)
+    });
+    (filled && once).then_some((o, by.name.as_str()))
 }
 
 /// States reachable from `lc.initial` by its transitions and the blueprint's commands.

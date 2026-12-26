@@ -1543,6 +1543,36 @@ pub(crate) fn select_tenant_values(
     Ok(b.finish(format!("SELECT {cols} FROM {} {w}", t.name)))
 }
 
+/// The value a row of `outer` has in a field its tenant added, typed `ty` (a stored value has its definition's type,
+/// which never changes); null without one.
+pub(crate) fn tenant_value_expr(
+    own: &crate::filter::Own,
+    ty: SqlType,
+    outer: &Table,
+    b: &mut Binder,
+) -> String {
+    let code = b.bind(Param::Text(own.code.clone()));
+    let value = match ty {
+        SqlType::Jsonb => format!("NULLIF(_v.vals -> {code}::text, 'null'::jsonb)"),
+        SqlType::Int8 => format!("(_v.vals ->> {code}::text)::int8"),
+        SqlType::Numeric(_) => format!("(_v.vals ->> {code}::text)::numeric"),
+        SqlType::Date => format!("(_v.vals ->> {code}::text)::date"),
+        SqlType::Bool => format!("(_v.vals ->> {code}::text)::boolean"),
+        SqlType::Uuid => format!("(_v.vals ->> {code}::text)::uuid"),
+        SqlType::Text | SqlType::Timestamptz | SqlType::Bytea => {
+            format!("(_v.vals ->> {code}::text)")
+        }
+    };
+    let table = b.bind(Param::Text(outer.name.into()));
+    format!(
+        "(SELECT {value} FROM {} AS _v WHERE _v.tenant_id = {} AND _v.table_name = {table} AND _v.record_id = {}.{})",
+        own.values,
+        Binder::TENANT,
+        outer.name,
+        outer.id_column
+    )
+}
+
 /// Deletes one row by id (kernel-internal tables whose rights the kernel checked first).
 pub(crate) fn delete_by_id(t: &Table, tenant: TenantId, id: Uuid) -> Result<Built, KernelError> {
     kernel_table(t)?;

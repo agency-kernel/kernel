@@ -13,6 +13,9 @@ export const DetailProps = z
     /** `collapsed` (Phase 1): the section folds behind its heading, folded at first (`true`) or shown (`false`);
      * absent: not foldable. */
     sections: z.array(z.object({ label: Label, fields: z.array(DetailField), collapsed: z.boolean().optional() }).strict()).optional(),
+    /** The fields the tenant added to the entity (ADR 038) that the reader reads on this record, in a section after
+     *  the others; without any, no section. */
+    own_fields: z.object({ label: Label, collapsed: z.boolean().optional() }).strict().optional(),
     labels: map(z.string()).optional(),
     /** Records API: the record's field naming its IANA zone; its times show as wall times there (else the reader's). */
     zone_field: z.string().optional(),

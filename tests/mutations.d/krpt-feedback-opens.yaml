@@ -1,0 +1,111 @@
+format: mutations/1
+# A held lesson opens its pupil's feedback, once (effect `record.open`, occurrence.yaml `on_enter`).
+mutations:
+  # A pupil who was absent has nothing to say: the feedback's own rule refuses it, and the job says so.
+  - id: feedback-opens-only-when-held
+    rule: rpr-21
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "{ states: [done], listed: { key: feedback.opens_for, value: in_person }, setting: { key: feedback.form, value: full }, effect: record.open"
+    replace: "{ states: [done, beneficiary_absent], listed: { key: feedback.opens_for, value: in_person }, setting: { key: feedback.form, value: full }, effect: record.open"
+    run: cargo test -p server --all-features --test report_rules a_held_lesson_opens_its_pupils_feedback_once
+    fails_with: "NOTHING REFUSED: in_person tutorial, beneficiary_absent"
+    needs: [db]
+
+  # The same, by video.
+  - id: feedback-opens-only-when-held-remote
+    rule: rpr-21
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "{ states: [done], listed: { key: feedback.opens_for, value: remote }"
+    replace: "{ states: [done, beneficiary_absent], listed: { key: feedback.opens_for, value: remote }"
+    run: cargo test -p server --all-features --test report_rules a_held_lesson_opens_its_pupils_feedback_once
+    fails_with: "NOTHING REFUSED: remote tutorial, beneficiary_absent"
+    needs: [db]
+
+  # A lesson settled again finds the one it opened.
+  - id: feedback-opens-once
+    rule: rpr-21
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            Ok(rows) if rows.is_empty() => {}\n            Ok(_) => return Ok(()),\n"
+    replace: "            Ok(_) => {}\n"
+    run: cargo test -p server --all-features --test report_rules a_held_lesson_opens_its_pupils_feedback_once
+    fails_with: "record.duplicate|dead"
+    needs: [db]
+
+  # The agency says for which lessons, or for none.
+  - id: feedback-opens-for-the-listed
+    rule: rpr-21
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "{ states: [done], listed: { key: feedback.opens_for, value: in_person }, setting: { key: feedback.form, value: full }, effect: record.open"
+    replace: "{ states: [done], setting: { key: feedback.form, value: full }, effect: record.open"
+    run: cargo test -p server --all-features --test report_rules a_held_lesson_opens_its_pupils_feedback_once
+    fails_with: "OPENS FOR the lessons listed: 2027-01-12 in_person"
+    needs: [db]
+
+  # The same, by video.
+  - id: feedback-opens-for-the-listed-remote
+    rule: rpr-21
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "{ states: [done], listed: { key: feedback.opens_for, value: remote }, effect"
+    replace: "{ states: [done], effect"
+    run: cargo test -p server --all-features --test report_rules a_held_lesson_opens_its_pupils_feedback_once
+    fails_with: "OPENS FOR the lessons listed: 2027-01-13 remote"
+    needs: [db]
+
+  # The short form is refused on site: none is asked for there, so no job is refused.
+  - id: feedback-short-form-settles
+    rule: rpr-21
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            return Ok(settings::text(&self.settings, ctx, key).await? == s.value);"
+    replace: "            return Ok(!settings::text(&self.settings, ctx, key).await?.is_empty());"
+    run: cargo test -p server --all-features --test report_rules a_held_lesson_opens_its_pupils_feedback_once
+    fails_with: "dead|SETTLED 2027-01-14 in_person"
+    needs: [db]
+
+  # Nor for an agency whose module of it is off.
+  - id: feedback-off-module-settles
+    rule: rpr-21
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            Err(PortError::Refused(x)) if x.code == MODULE_OFF => return Ok(()),\n"
+    replace: "            // refused like any other\n"
+    run: cargo test -p server --all-features --test report_rules a_held_lesson_opens_its_pupils_feedback_once
+    fails_with: "dead|SETTLED without the module"
+    needs: [db]
+
+  # An entity that takes more than the session, or takes it twice, is refused at load.
+  - id: record-open-checked-at-load
+    rule: rpr-21
+    file: crates/manifest/src/variants.rs
+    search: "    (filled && once).then_some((o, by.name.as_str()))"
+    replace: "    (filled || once).then_some((o, by.name.as_str()))"
+    run: cargo test -p manifest an_effect_opens_only_what_a_session_alone_fills_once
+    fails_with: "no refusal: on_enter: session_feedback needs"
+
+  # Opened in a job of its own: what refuses it, such as policies an agency wrote itself, leaves the lesson settled.
+  - id: feedback-refused-settles
+    rule: rpr-21
+    file: crates/mod-occurrences/src/derived.rs
+    search: "                    self.records.batch(ctx, vec![Write::Timer(job)]).await?;\n                }\n                other =>"
+    replace: "                    let _ = job;\n                    self.open_record(ctx, r, e).await?;\n                }\n                other =>"
+    run: cargo test -p server --all-features --test report_rules a_lesson_settles_whatever_refuses_its_feedback
+    fails_with: "SETTLES whatever is refused"
+    needs: [db]
+
+  # Between the lesson settling and its feedback opening, a correction counts: the state it is in now decides.
+  - id: feedback-opens-looks-at-the-lesson-again
+    rule: rpr-21
+    file: crates/mod-occurrences/src/derived.rs
+    search: "        for e in d.on_enter.iter().filter(|e| e.states.contains(&state)) {"
+    replace: "        for e in d.on_enter.iter() {"
+    run: cargo test -p server --all-features --test report_rules a_feedback_waiting_to_open_looks_at_its_lesson_and_the_settings_again
+    fails_with: "LOOKS AGAIN: corrected"
+    needs: [db]
+
+  # ... and so does what the agency asks for by then.
+  - id: feedback-opens-asks-the-settings-again
+    rule: rpr-21
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            if e.opens.as_deref() == Some(entity) && self.asked(ctx, e, &state).await? {"
+    replace: "            if e.opens.as_deref() == Some(entity) {"
+    run: cargo test -p server --all-features --test report_rules a_feedback_waiting_to_open_looks_at_its_lesson_and_the_settings_again
+    fails_with: "LOOKS AGAIN: not asked for"
+    needs: [db]

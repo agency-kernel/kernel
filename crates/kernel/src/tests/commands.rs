@@ -38,6 +38,9 @@ pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
     for (path, from, to) in edits {
         let f = owned.iter_mut().find(|(p, _)| p == path).expect("file");
         assert!(f.1.contains(from), "{path} does not contain {from:?}");
+        if to.starts_with("form_rules:\n") {
+            f.1 = manifest::form_rules::without_rules(&f.1);
+        }
         f.1 = f.1.replacen(from, to, 1);
     }
     // A patch adding `locks` to a blueprint that declares some (the occurrence's provider lock) adds to its list.

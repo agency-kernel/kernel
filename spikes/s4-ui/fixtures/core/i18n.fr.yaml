@@ -395,6 +395,19 @@ shell.help.error: "L'aide n'a pas pu être chargée. Réessayez plus tard."
 shell.help.none: "Votre structure n'a pas encore renseigné d'aide."
 shell.help.phone: "Appeler :"
 shell.help.page: "Ouvrir la page d'aide"
+shell.help.chat.title: Demander à l'assistant d'aide
+shell.help.chat.note: "Demandez comment faire quelque chose dans la plateforme. N'écrivez ni le nom d'un élève ni rien sur une personne : l'assistant n'en a pas besoin."
+shell.help.chat.label: Votre question
+shell.help.chat.send: Demander
+shell.help.chat.person: "Vous :"
+shell.help.chat.assistant: "Assistant :"
+shell.help.chat.waiting: L'assistant répond…
+shell.help.chat.cut: La réponse a été coupée. Demandez la suite si besoin.
+shell.help.chat.error: L'assistant n'a pas pu répondre. Réessayez plus tard.
+shell.help.chat.ai.switched_off: L'assistant d'aide est désactivé pour votre organisation.
+shell.help.chat.ai.not_connected: L'assistant d'aide n'est pas encore connecté pour votre organisation.
+shell.help.chat.ai.monthly_limit: L'assistant d'aide a répondu à tout ce qu'il peut ce mois-ci.
+shell.help.chat.ai.question_too_long: La question est trop longue. Raccourcissez-la, ou fermez l'aide pour recommencer une conversation.
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Retour
 bulk.no_version: 'Certaines lignes choisies ne sont plus dans la liste : choisissez-les à nouveau.'

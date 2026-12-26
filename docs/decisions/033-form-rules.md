@@ -96,8 +96,8 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
    may not read is an internal field (ADR 004), and `/v1/records` keeps answering a stored `keep` value to whoever may
    read it.
 10. **Load checks.** CEL is type-checked against the blueprint (`manifest::cel`) and limited to what both engines
-    implement alike: literals, the variables above, `== != < <= > >=`, `&& || !`, `in`, and `size()` of a list field
-    (the engines count a text differently). A comparison takes values, not conditions, and a list holds literals only
+    implement alike: literals, the variables above, `== != < <= > >=`, `&& || !`, `in`, and `size()` of a list
+    field or a list setting (the engines count a text differently). A comparison takes values, not conditions, and a list holds literals only
     (a field in one would escape the check of decision 4). Refused as well: the record read whole, an unknown
     field or relation, a `many` relation or one with `read: kernel` (the form could not know it, and the refusal would
     tell), `visible` on a field a create always requires, on the id, the lifecycle field, a kernel-owned field or one

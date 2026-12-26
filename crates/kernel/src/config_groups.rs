@@ -6,11 +6,12 @@
 //! remove it with its values) and `group:<name>:<key>` (its value of a key, or `null`). Publish and restore check
 //! them all at once ([`Kernel::group_refusals`]) and write them in the same version ([`Kernel::apply_groups`]); the
 //! version's snapshot holds them under the same names, so history and restore need nothing more.
-//! This part stores and checks groups; reads do not use them yet.
+//! A read takes the value of the groups that hold in its context ([`Kernel::group_value`]); two groups that hold and
+//! disagree fail closed (`config.ambiguous_group`). Publish does not refuse them yet.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kernel_api::targets::Dimension;
+use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{ConfigKey, Dir, ListQuery, Op, Reason, Record, RequestCtx, TenantId, Value};
 use manifest::KeyDecl;
 use manifest::targets::Vocabulary;
@@ -44,9 +45,42 @@ const UNITS_MAX: ConfigKey = ConfigKey("config.group_units_max");
 const UNITS_IN_TREE: &str = "SELECT descendant FROM org_closure \
      WHERE tenant_id = $1 AND ancestor = descendant AND descendant = ANY($2)";
 
+/// A key's value in every group, with the group's conditions.
+const VALUES_OF_KEY: &str = "SELECT v.group_name, v.value, g.conditions \
+     FROM config_group_values v, config_groups g \
+     WHERE v.tenant_id = $1 AND g.tenant_id = $1 AND g.name = v.group_name AND v.key = $2 ORDER BY v.group_name";
+/// A unit and every unit above it.
+const UNITS_ABOVE: &str =
+    "SELECT ancestor FROM org_closure WHERE tenant_id = $1 AND descendant = $2";
+
 /// Fixed statements of this module (lint test).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![UNITS_IN_TREE]
+    vec![UNITS_IN_TREE, VALUES_OF_KEY, UNITS_ABOVE]
+}
+
+type Conditions = BTreeMap<String, Vec<String>>;
+
+/// Whether a group conditioned on `when` holds for `t`, whose unit is in `units` (it and the units above it): each
+/// condition matches, `audience` when every listed role is held, `org_unit` when the unit is one of them or under one.
+fn holds(when: &Conditions, t: &Targets, units: &BTreeSet<Uuid>) -> bool {
+    when.iter()
+        .all(|(dim, values)| match Dimension::parse(dim) {
+            Some(Dimension::Audience) => values.iter().all(|v| t.audience.contains(v)),
+            Some(Dimension::OrgUnit) => values
+                .iter()
+                .any(|v| Uuid::parse_str(v).is_ok_and(|u| units.contains(&u))),
+            Some(d @ (Dimension::Mode | Dimension::Programme)) => {
+                t.one(d).is_some_and(|x| values.iter().any(|v| v == x))
+            }
+            _ => false,
+        })
+}
+
+fn ambiguous<'a>(key: &str, groups: impl IntoIterator<Item = &'a str>) -> Reason {
+    let groups: Vec<&str> = groups.into_iter().collect();
+    Reason::new("config.ambiguous_group")
+        .with("key", key)
+        .with("groups", groups)
 }
 
 /// What one name of a draft's changes is.
@@ -297,6 +331,53 @@ impl Kernel {
             }
         }
         Ok(out)
+    }
+
+    /// The group level of `key` for `t`: the value of the groups that hold, if any. A unit the tenant's tree does
+    /// not have is refused; groups that hold and disagree (a unit moved since the publish that checked them) fail
+    /// closed with `config.ambiguous_group`, never decided by order or specificity.
+    pub(crate) async fn group_value(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        key: &str,
+        t: &Targets,
+    ) -> Result<Option<J>, KernelError> {
+        let mut units = BTreeSet::new();
+        if let Some(u) = &t.org_unit {
+            let unknown = || {
+                KernelError::Invalid(
+                    Reason::new("config.unknown_org_unit").with("unit", u.as_str()),
+                )
+            };
+            let id = Uuid::parse_str(u).map_err(|_| unknown())?;
+            let rows = tx
+                .query(&fixed(tenant, UNITS_ABOVE, vec![Param::Uuid(id)]))
+                .await?;
+            units.extend(rows.iter().map(|row| row.get::<_, Uuid>(0)));
+            if units.is_empty() {
+                return Err(unknown());
+            }
+        }
+        let rows = tx
+            .query(&fixed(tenant, VALUES_OF_KEY, vec![Param::Text(key.into())]))
+            .await?;
+        let mut held: Vec<(String, J)> = vec![];
+        for row in &rows {
+            let when: Conditions = serde_json::from_value(row.get(2))
+                .map_err(|e| KernelError::Db(format!("{GROUPS}: {e}")))?;
+            if holds(&when, t, &units) {
+                held.push((row.get(0), row.get(1)));
+            }
+        }
+        let Some((_, first)) = held.first() else {
+            return Ok(None);
+        };
+        if held.iter().any(|(_, v)| v != first) {
+            let names = held.iter().map(|(g, _)| g.as_str());
+            return Err(KernelError::Invalid(ambiguous(key, names)));
+        }
+        Ok(Some(first.clone()))
     }
 
     /// Every refusal of the groups `changes` leaves, at once: a definition that does not parse or names an unknown

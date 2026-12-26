@@ -620,6 +620,7 @@ export class Compiler {
     const actions = notice ? [] : ((n.actions ?? []).map((a: any) => this.action(a)).filter(Boolean) as DocAction[]);
 
     // 4. form widgets that need a client widget
+    if (block.startsWith('form@') && props.own_fields) props.own_fields.columns = cascade(props.own_fields.columns, sc) ?? 1;
     if (block.startsWith('form@') && Array.isArray(props.layout)) {
       for (const g of props.layout) {
         g.columns = cascade(g.columns, sc) ?? 1;

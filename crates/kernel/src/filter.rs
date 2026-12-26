@@ -398,6 +398,8 @@ pub(crate) enum Operand {
     /// same correlated read under the reader's view of the looked-up table the list shows, so a row whose target the
     /// reader cannot see reads null and matches no value.
     Lookup { name: &'static str, ty: SqlType },
+    /// A field the tenant added (`x.<code>`): read from its value on the row, see [`Leaf::own`].
+    Own { ty: SqlType },
     /// A related set (`list.related`, G-PCW-18): asked only with `exists`.
     Related { name: &'static str },
 }
@@ -409,13 +411,14 @@ impl Operand {
             | Operand::Count { name }
             | Operand::Lookup { name, .. }
             | Operand::Related { name } => name,
+            Operand::Own { .. } => crate::tenant_fields::PREFIX,
         }
     }
     fn ty(&self) -> SqlType {
         match self {
             Operand::Column { ty, .. } => *ty,
             Operand::Count { .. } => SqlType::Int8,
-            Operand::Lookup { ty, .. } => *ty,
+            Operand::Lookup { ty, .. } | Operand::Own { ty } => *ty,
             Operand::Related { .. } => SqlType::Bool,
         }
     }
@@ -423,7 +426,7 @@ impl Operand {
         match self {
             Operand::Column { nullable, .. } => *nullable,
             Operand::Count { .. } => false,
-            Operand::Lookup { .. } => true,
+            Operand::Lookup { .. } | Operand::Own { .. } => true,
             Operand::Related { .. } => false,
         }
     }
@@ -564,6 +567,9 @@ pub(crate) enum Plan {
     All(Vec<Plan>),
     Any(Vec<Plan>),
     Leaf(Leaf),
+    /// A term on a field the tenant added, not looked at yet: the tenant's definitions are read in the caller's
+    /// session ([`crate::Kernel::settle_own`]). It never renders.
+    Unsettled(Term),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -575,6 +581,18 @@ pub(crate) struct Leaf {
     /// (`view_internal`), as the field itself reads null to anyone else (ADR 004 field masks).
     internal: bool,
     test: Test,
+    /// A field the tenant added: its value on the row, and the rows on which the caller reads it. The whole term is
+    /// false anywhere else, so "is empty" and "not in" tell nothing of a hidden value.
+    pub(crate) own: Option<Box<Own>>,
+}
+
+/// See [`Leaf::own`].
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Own {
+    pub values: &'static str,
+    pub code: String,
+    /// The caller reads the field where any of these holds.
+    pub readers: Vec<Residual>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -620,6 +638,7 @@ impl Plan {
                     out.push(r.table);
                 }
             }
+            Plan::Unsettled(_) => {}
         }
     }
 
@@ -628,6 +647,7 @@ impl Plan {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::reads_counts),
             Plan::Leaf(l) => matches!(l.operand, Operand::Count { .. }),
+            Plan::Unsettled(_) => false,
         }
     }
 
@@ -636,6 +656,7 @@ impl Plan {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::reads_lookups),
             Plan::Leaf(l) => matches!(l.operand, Operand::Lookup { .. }),
+            Plan::Unsettled(_) => false,
         }
     }
 
@@ -650,6 +671,7 @@ impl Plan {
                     out.push(t.clone());
                 }
             }
+            Plan::Unsettled(_) => {}
         }
     }
     /// Does a term need the tenant's calendar (zone, week start)?
@@ -659,6 +681,7 @@ impl Plan {
             Plan::Leaf(l) => {
                 matches!(l.test, Test::Relative(_)) || self.inner().is_some_and(Plan::has_relative)
             }
+            Plan::Unsettled(_) => false,
         }
     }
 
@@ -670,6 +693,7 @@ impl Plan {
                 matches!(l.test, Test::Relative(Period::Calendar(_)))
                     || self.inner().is_some_and(Plan::has_calendar)
             }
+            Plan::Unsettled(_) => false,
         }
     }
 }
@@ -736,6 +760,81 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
     }
     let o = operand(t, field).ok_or_else(|| refused("list.not_filterable"))?;
     let k = kind(t, field, o);
+    let test = check_test(x, o, &k, lim)?;
+    Ok(Leaf {
+        operand: o,
+        target: match k {
+            Kind::Ref(target) | Kind::RefList(target) => Some(target),
+            _ => None,
+        },
+        internal: t.internal.contains(&o.sql()),
+        test,
+        own: None,
+    })
+}
+
+/// How a field the tenant added filters, by its declared type.
+fn own_kind(ty: &str) -> Kind {
+    match ty {
+        "int" => Kind::Plain(SqlType::Int8),
+        "decimal" => Kind::Plain(SqlType::Numeric(crate::tenant_fields::SCALE)),
+        "date" => Kind::Plain(SqlType::Date),
+        "bool" => Kind::Plain(SqlType::Bool),
+        "choice" => Kind::Plain(SqlType::Uuid),
+        // The ids chosen, as the list of references they are.
+        "choices" => Kind::RefList(String::new()),
+        _ => Kind::Plain(SqlType::Text),
+    }
+}
+
+/// Operators a field of declared type `ty` that a tenant added accepts.
+pub(crate) fn own_operators(ty: &str) -> Vec<&'static str> {
+    let mut ops = match own_kind(ty) {
+        Kind::Plain(SqlType::Text) => vec!["eq", "in", "not_in", "contains"],
+        Kind::Plain(SqlType::Uuid) => vec!["eq", "in", "not_in"],
+        Kind::Plain(SqlType::Int8 | SqlType::Numeric(_)) => vec!["eq", "range"],
+        Kind::Plain(SqlType::Date) => vec!["range", "relative"],
+        Kind::Plain(SqlType::Bool) => vec!["eq"],
+        Kind::RefList(_) => vec!["contains_any"],
+        Kind::Plain(_) | Kind::Closed(_) | Kind::Ref(_) => vec![],
+    };
+    ops.extend(["is_empty", "is_not_empty"]);
+    ops
+}
+
+/// Checks a term on a field of type `ty` that the tenant added.
+pub(crate) fn check_own(
+    x: &Term,
+    ty: &str,
+    own: Own,
+    lim: &FilterLimits,
+) -> Result<Leaf, KernelError> {
+    if !own_operators(ty).contains(&x.op.name()) {
+        return Err(KernelError::Invalid(
+            Reason::new("filter.bad_operator")
+                .with("field", x.field.as_str())
+                .with("op", x.op.name()),
+        ));
+    }
+    let k = own_kind(ty);
+    let operand = Operand::Own {
+        ty: match &k {
+            Kind::Plain(ty) => *ty,
+            _ => SqlType::Jsonb,
+        },
+    };
+    Ok(Leaf {
+        test: check_test(x, operand, &k, lim)?,
+        operand,
+        target: None,
+        internal: false,
+        own: Some(Box::new(own)),
+    })
+}
+
+/// Checks a term's values against what it reads.
+fn check_test(x: &Term, o: Operand, k: &Kind, lim: &FilterLimits) -> Result<Test, KernelError> {
+    let field = x.field.as_str();
     let too_long = |s: &str| -> Result<(), KernelError> {
         if s.chars().count() > lim.value_len as usize {
             return Err(KernelError::Invalid(
@@ -753,7 +852,7 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
         let v = typed_value(o.ty(), j)
             .filter(|v| !matches!(v, Value::Json(_)))
             .ok_or_else(|| bad_value(field))?;
-        if let (Kind::Closed(options), Value::Text(s)) = (&k, &v)
+        if let (Kind::Closed(options), Value::Text(s)) = (k, &v)
             && !options.contains(s)
         {
             return Err(KernelError::Invalid(
@@ -774,9 +873,13 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
         }
         vs.iter().map(one).collect()
     };
-    let test = match &x.op {
+    Ok(match &x.op {
         // Checked by `exists` before any term check (walk): never a plain term.
-        TermOp::Exists(_) => return Err(refused("list.not_filterable")),
+        TermOp::Exists(_) => {
+            return Err(KernelError::Invalid(
+                Reason::new("list.not_filterable").with("field", field),
+            ));
+        }
         TermOp::Eq(v) => Test::Eq(one(v)?),
         TermOp::In(vs) => Test::In {
             values: many(vs)?,
@@ -805,7 +908,7 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
                         .with("max", lim.values),
                 ));
             }
-            let options: &[String] = match &k {
+            let options: &[String] = match k {
                 Kind::Closed(options) => options,
                 Kind::RefList(_) => &[],
                 _ => return Err(bad_value(field)),
@@ -831,35 +934,45 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
             }
             Test::ContainsAny(out)
         }
-    };
-    Ok(Leaf {
-        operand: o,
-        target: match k {
-            Kind::Ref(target) | Kind::RefList(target) => Some(target),
-            _ => None,
-        },
-        internal: t.internal.contains(&o.sql()),
-        test,
     })
 }
 
 /// Checks a filter against the contract of `t` and the declared limits.
 pub(crate) fn check(t: &Table, f: &Filter, lim: &FilterLimits) -> Result<Plan, KernelError> {
-    walk(t, f, lim, 0, &mut 0)
+    walk(t, f, lim, 0, &mut 0, false)
 }
 
 /// Checks filters that are ANDed together (a request's plain `field=value` terms and its typed filter) as one
 /// filter, without counting the AND as a nesting level: the depth limit applies to what the caller nested, and the
-/// term limit to all terms together.
+/// term limit to all terms together. A field the tenant added is refused, as in [`check`].
 pub(crate) fn check_all(
     t: &Table,
     parts: &[Filter],
     lim: &FilterLimits,
 ) -> Result<Option<Plan>, KernelError> {
+    together(t, parts, lim, false)
+}
+
+/// [`check_all`], with a term on a field the tenant added left unsettled: for a reader who settles the plan
+/// ([`crate::Kernel::settle_own`]) before it compiles, and for nobody else.
+pub(crate) fn check_all_own(
+    t: &Table,
+    parts: &[Filter],
+    lim: &FilterLimits,
+) -> Result<Option<Plan>, KernelError> {
+    together(t, parts, lim, true)
+}
+
+fn together(
+    t: &Table,
+    parts: &[Filter],
+    lim: &FilterLimits,
+    own: bool,
+) -> Result<Option<Plan>, KernelError> {
     let mut terms = 0;
     let mut plans = parts
         .iter()
-        .map(|f| walk(t, f, lim, 0, &mut terms))
+        .map(|f| walk(t, f, lim, 0, &mut terms, own))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(match plans.len() {
         0 => None,
@@ -874,6 +987,7 @@ fn walk(
     lim: &FilterLimits,
     depth: u32,
     terms: &mut u32,
+    own: bool,
 ) -> Result<Plan, KernelError> {
     match f {
         Filter::All(xs) | Filter::Any(xs) => {
@@ -884,7 +998,7 @@ fn walk(
             }
             let kids = xs
                 .iter()
-                .map(|x| walk(t, x, lim, depth + 1, terms))
+                .map(|x| walk(t, x, lim, depth + 1, terms, own))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(match f {
                 Filter::All(_) => Plan::All(kids),
@@ -898,6 +1012,9 @@ fn walk(
                 return Err(KernelError::Invalid(
                     Reason::new("filter.too_many_terms").with("max", lim.terms),
                 ));
+            }
+            if own && crate::tenant_fields::names_one(t, &x.field) {
+                return Ok(Plan::Unsettled(x.clone()));
             }
             if let TermOp::Exists(inner) = &x.op {
                 return exists(t, &x.field, inner, lim, depth, terms).map(Plan::Leaf);
@@ -944,7 +1061,7 @@ fn exists(
             Reason::new("filter.too_deep").with("max", lim.depth),
         ));
     }
-    let plan = walk(child, inner, lim, depth + 1, terms)?;
+    let plan = walk(child, inner, lim, depth + 1, terms, false)?;
     Ok(Leaf {
         operand: Operand::Related { name: r.name },
         target: None,
@@ -953,6 +1070,7 @@ fn exists(
             set,
             inner: Box::new(plan),
         },
+        own: None,
     })
 }
 
@@ -1261,6 +1379,9 @@ impl Compiled<'_> {
     fn node(&self, p: &Plan, b: &mut Binder) -> Result<String, KernelError> {
         let (xs, join) = match p {
             Plan::Leaf(l) => return self.leaf(l, b),
+            Plan::Unsettled(x) => {
+                return Err(KernelError::Config(format!("{} is not settled", x.field)));
+            }
             Plan::All(xs) => (xs, " AND "),
             Plan::Any(xs) => (xs, " OR "),
         };
@@ -1284,6 +1405,10 @@ impl Compiled<'_> {
 
     fn leaf(&self, l: &Leaf, b: &mut Binder) -> Result<String, KernelError> {
         let cond = self.term(l, b)?;
+        if let Some(own) = &l.own {
+            let seen = self.any_of(&own.readers, b)?;
+            return Ok(format!("({cond} AND {seen})"));
+        }
         if !l.internal {
             return Ok(cond);
         }
@@ -1294,6 +1419,19 @@ impl Compiled<'_> {
             Residual::Never => format!("({cond} AND false)"),
             Residual::Conditional(r) => format!("({cond} AND ({}))", render(r, b)?),
         })
+    }
+
+    /// Rows of the filtered table on which one of `rs` holds.
+    fn any_of(&self, rs: &[Residual], b: &mut Binder) -> Result<String, KernelError> {
+        let mut any = vec!["false".to_string()];
+        for r in rs {
+            match r {
+                Residual::Always => return Ok("true".into()),
+                Residual::Never => {}
+                Residual::Conditional(r) => any.push(format!("({})", render(r, b)?)),
+            }
+        }
+        Ok(format!("({})", any.join(" OR ")))
     }
 
     /// `EXISTS (SELECT 1 FROM <child> AS _ex WHERE <tenant> AND _ex.by = outer.on AND <where> AND <view> AND
@@ -1361,6 +1499,10 @@ impl Compiled<'_> {
                     .find(|c| c.name == name)
                     .ok_or_else(|| KernelError::Config(format!("lookup {name} not read")))?;
                 crate::query::lookup_expr(c, self.outer, &[], b)?
+            }
+            Operand::Own { ty } => {
+                let own = l.own.as_ref().ok_or(KernelError::Forbidden)?;
+                crate::query::tenant_value_expr(own, ty, self.outer, b)
             }
             Operand::Related { .. } => {
                 let Test::Exists { set, inner } = &l.test else {

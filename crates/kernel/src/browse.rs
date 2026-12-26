@@ -78,6 +78,15 @@ impl Kernel {
         Ok(self.exposed(entity)?)
     }
 
+    /// The value of a plain `field=text` filter. A field the tenant added is typed later, by its definition, which is
+    /// read in the caller's session.
+    pub fn filter_value(&self, entity: &str, field: &str, text: &str) -> PortResult<Value> {
+        if crate::tenant_fields::names_one(self.exposed(entity)?, field) {
+            return Ok(Value::Text(text.to_string()));
+        }
+        self.value_of(entity, field, &serde_json::Value::String(text.to_string()))
+    }
+
     /// Turns a JSON value into a field value using the column type (generic edges).
     pub fn value_of(&self, entity: &str, field: &str, j: &serde_json::Value) -> PortResult<Value> {
         let t = self.exposed(entity)?;
@@ -216,7 +225,7 @@ impl Kernel {
             ));
         }
         // Checked before any read: a refused filter costs no transaction.
-        let plan = filter::check_all(t, &parts, &self.limits.filter)?;
+        let plan = filter::check_all_own(t, &parts, &self.limits.filter)?;
         let part: Vec<Filter> = b.measure.iter().filter_map(|m| m.part.clone()).collect();
         let part_plan = filter::check_all(t, &part, &self.limits.filter)?;
         let s = match on {
@@ -253,6 +262,10 @@ impl Kernel {
                 )?;
                 crate::masks::summary_terms(t, &part, std::iter::empty())?;
             }
+            let plan = match plan {
+                Some(p) => Some(self.settle_own(&s, ctx, t, p).await?),
+                None => None,
+            };
             let view = self.summary_rows(&s, ctx, t, view)?;
             let view = if b.self_only {
                 crate::self_edit::mine(t, ctx, view)?
@@ -387,8 +400,8 @@ impl Kernel {
                 .iter()
                 .map(|row| decode_row(t, row, &counts, &lookups))
                 .collect::<Result<_, KernelError>>()?;
+            self.with_tenant_fields(&s, ctx, t, &mut page.rows).await?;
             if !b.export {
-                self.with_tenant_fields(&s, ctx, t, &mut page.rows).await?;
                 page.permits = self.permits_of(&s, ctx, t, &page.rows).await?;
             }
             Ok(page)

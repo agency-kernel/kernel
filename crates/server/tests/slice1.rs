@@ -658,6 +658,10 @@ async fn same_tenant_scope_probes() {
             "run by the roster's own principal only, never by a person: covered by reports.rs (a validated or signed report closes the roster)",
         ),
         (
+            "/v1/people/{id}/invite",
+            "people have no list route here: covered by invite_person.rs who_may_not_invite_a_person_learns_nothing_of_them (another unit's coordinator, another agency, a tutor)",
+        ),
+        (
             "/v1/people/{id}/engagement",
             "people have no list route here: covered by pair_extend.rs a_change_waits_for_staff_where_the_agency_says_so (the tutor, the family, another agency)",
         ),
@@ -794,6 +798,10 @@ async fn same_tenant_scope_probes() {
             "background checks are not in this world: covered by background_check.rs only_the_tutor_writes_the_entry (staff, another tutor, a guardian and another agency cannot)",
         ),
         (
+            "/v1/commands/background_checks/{id}/change_site",
+            "background checks are not in this world: covered by background_check.rs a_tutor_who_moved_sends_the_check_to_their_new_site (staff, another tutor and a guardian cannot)",
+        ),
+        (
             "/v1/commands/background_checks/{id}/approve",
             "background checks are not in this world: covered by background_check.rs staff_in_scope_decide_and_nobody_their_own (404 outside scope, 409 own_check)",
         ),
@@ -888,6 +896,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/proposals/{id}/decline",
             "matching records are not in this world: covered by matching.rs matching_records_follow_the_role_families",
+        ),
+        (
+            "/v1/pairs/{id}/sessions",
+            "no pair in this world: covered by pair_sessions.rs a_pair_that_is_not_theirs_live_and_remote_is_refused (another tutor and another tenant get 404)",
         ),
         (
             "/v1/pairs/{id}/extend",

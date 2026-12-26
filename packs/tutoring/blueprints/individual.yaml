@@ -195,6 +195,8 @@ relations:
   # The staff person who follows this one (a reference: the writer sees it).
   manager: { entity: individual, on: managed_by }
   exit_item: { entity: ref_item, on: exit_reason_id }
+  # The situation the person chose, for its code (`form_rules`).
+  situation: { entity: ref_item, on: situation_id }
   site_memberships_seen: { entity: membership, on: actor_id, to: actor_id, many: true, also: { org_unit_id: site_id }, read: visible }
   # Open pairs (G78): engagements this person gives or receives, active or paused. One the writer cannot see refuses
   # the archive, as an open one does.
@@ -208,6 +210,21 @@ relations:
   children_pairs_paused: { entity: engagement, on: actor_id, to: beneficiary_id, many: true, where: { status: paused }, through: { entity: membership, by: actor_id, list: children, where: { role: parent } } }
   # A learner's guardians (G78): the people whose parent memberships list the learner.
   guardian_people: { entity: individual, on: actor_id, to: actor_id, many: true, through: { entity: membership, by: actor_id, list: children, reverse: true, where: { role: parent } } }
+# What the person's situation asks of them (k-onboarding-situation-rules, ADR 033): whoever fills the form, staff or the
+# person. Each group is a setting of the agency, a list of its own situation codes; an empty one, the default, asks and
+# hides nothing. Employed tutors say for whom; a remote tutor in other work does too, with the sector and the
+# department. A tutor who teaches both ways answers for either mode. An answer the situation hides is cleared by
+# the write that changes it. "Required" is met by the "Other" text too.
+form_rules:
+  - { id: situation, fields: [situation_id], settings: { kinds: person.situation_required_kinds }, required: "record.kind in settings.kinds" }
+  - { id: employer_shown, fields: [employer_id, employer_other], settings: { employed: person.situations_employed, other_work: person.situations_other_work }, visible: "record.kind != 'tutor' || record.modes == null || size(record.modes) == 0 || ('remote' in record.modes && ((size(settings.employed) == 0 && size(settings.other_work) == 0) || (record.situation_id != null && (related.situation.code in settings.employed || related.situation.code in settings.other_work)))) || ('in_person' in record.modes && (size(settings.employed) == 0 || (record.situation_id != null && related.situation.code in settings.employed)))" }
+  # A question a rule hides is never required: `employer_shown` says which mode is asked.
+  - { id: employer_asked, fields: [employer_id], settings: { employed: person.situations_employed, other_work: person.situations_other_work }, required: "record.kind == 'tutor' && record.employer_other == null && record.modes != null && size(record.modes) > 0 && record.situation_id != null && (related.situation.code in settings.employed || related.situation.code in settings.other_work)" }
+  - { id: sector, fields: [sector_id], settings: { employed: person.situations_employed, other_work: person.situations_other_work }, visible: "record.kind != 'tutor' || record.modes == null || size(record.modes) == 0 || ('remote' in record.modes && ((size(settings.employed) == 0 && size(settings.other_work) == 0) || (record.situation_id != null && (related.situation.code in settings.employed || related.situation.code in settings.other_work)))) || ('in_person' in record.modes && size(settings.employed) == 0)" }
+  - { id: studies_shown, fields: [establishment_id, establishment_other, curriculum_id], settings: { studying: person.situations_studying }, visible: "size(settings.studying) == 0 || (record.situation_id != null && related.situation.code in settings.studying)" }
+  - { id: establishment_asked, fields: [establishment_id], settings: { studying: person.situations_studying }, required: "record.establishment_other == null && record.situation_id != null && related.situation.code in settings.studying" }
+  # Where the establishment is, or the work of a remote tutor. An agency that lists no studies hides none of it.
+  - { id: department, fields: [establishment_department], settings: { employed: person.situations_employed, other_work: person.situations_other_work, studying: person.situations_studying }, visible: "record.kind != 'tutor' || record.modes == null || size(record.modes) == 0 || ('remote' in record.modes && ((size(settings.employed) == 0 && size(settings.other_work) == 0) || (record.situation_id != null && (related.situation.code in settings.employed || related.situation.code in settings.other_work)))) || ('in_person' in record.modes && size(settings.employed) == 0) || (record.situation_id != null && related.situation.code in settings.studying) || size(settings.studying) == 0" }
 # A linked person's kind is fixed (G6): their self view follows the membership that goes with the kind, so staff
 # unlink, change the kind, then link again (checked against the new kind).
 locks:
@@ -239,8 +256,9 @@ rules:
   - { require: "settings.postal_digits == 0 || record.postal_code == null || (size(record.postal_code) == settings.postal_digits && !record.postal_code.startsWith('-') && !record.postal_code.startsWith('+') && int(record.postal_code) >= 0)", refused: individual.postal_code_invalid, on_set: [postal_code], settings: { postal_digits: person.postal_code_digits } }
   # The exit reason whose code is `other` says more in the comment.
   - { require: "record.exit_reason_id == null || related.exit_item.code != 'other' || (record.exit_reason != null && size(record.exit_reason) > 0)", refused: individual.exit_comment_missing, on_set: [exit_reason_id, exit_reason] }
-  # The professional situation and its employer are asked of tutors only: on another kind of person they are refused.
-  - { require: "record.kind == 'tutor' || (record.situation_id == null && record.employer_id == null && record.employer_other == null)", refused: individual.situation_of_tutor_only, on_set: [kind, situation_id, employer_id, employer_other] }
+  # An employer is asked of tutors only: on another kind of person it is refused. A situation is anyone's (a pupil's
+  # schooling, a guardian's work): `form_rules` say what each one asks.
+  - { require: "record.kind == 'tutor' || (record.employer_id == null && record.employer_other == null)", refused: individual.employer_of_tutor_only, on_set: [kind, employer_id, employer_other] }
   - { require: "record.kind == 'learner' || record.specialty_ids == null || size(record.specialty_ids) == 0", refused: individual.specialty_of_learner_only, on_set: [kind, specialty_ids] }
   - { require: "record.kind == 'tutor' || (record.pupils_wanted == null && (record.programme_ids == null || size(record.programme_ids) == 0))", refused: individual.offer_of_tutor_only, on_set: [kind, pupils_wanted, programme_ids] }
   # A linked staff person has a department when the agency lists their role at this site. Asked as "holds a staff role

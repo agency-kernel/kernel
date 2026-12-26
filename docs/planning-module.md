@@ -61,7 +61,7 @@ is about half done and the filter part of step 14 has merged (§5.1).
 | Time | UTC instants plus an IANA zone per occurrence; wall time kept over DST; device zone plays no part | E8, F16, H27, K5, K9 |
 | Derived status | CEL rules over participations and the clock, materialised by timers; presence from join webhooks; the provider-late alert | G4, G6, F13 |
 | Lifecycle | Transitions declare causes; trail with actor, subject and cause; 404 / 403 / 409 with reason codes; one transition table that every cascade goes through | B6, K2, K3, F5, F20 |
-| Reports | One report per occurrence, drafted on entering a state of `report.opens_in` (done or beneficiary-absent by default) for the kinds of `report.opens_for`; `subject_only` sign | G29 |
+| Reports | One report per occurrence, drafted on entering a state of `report.opens_in` (done or beneficiary-absent by default) for the kinds of `report.opens_for`; `subject_only` sign. A held lesson also opens its pupil's feedback, one draft (`feedback.opens_for`) | G29 |
 | Access | Provider and beneficiary scoping; acting for a child; deny by default; hand-written same-tenant scope probes | I2, I7, I8, I9 |
 | Ops | No business switches in the environment; channel capture outside production | J13 |
 
@@ -292,6 +292,8 @@ taken is left out and reported, the others are planned, and the pair's commitmen
 (automations cannot run module code yet); removing
 occurrences after a shortened last day (cascades, step 8); a scoped right for site managers to edit their own
 calendar.
+The tutor of an active remote pair may plan one session of it themselves (`POST /v1/pairs/{id}/sessions`, off by default:
+`occurrence.provider_plans`): the people, the school and the mode are the pair's, and every check of a new session holds.
 **Step 8 status (built, branch `feat/occurrence-parent-child`, lessons opc-1 to opc-5).** A joint session is an
 occurrence of kind `joint` (the parent of one slot) with one child occurrence per provider (`parent_id`). Generic
 kernel feature `cascades` (ADR 018 amendment, tier 1): a blueprint declares, per relation, a command run on the

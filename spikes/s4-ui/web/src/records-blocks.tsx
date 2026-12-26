@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
@@ -767,10 +767,9 @@ function Filter({ f, meta, ctx, value, set }: { f: any; meta: EntityMeta | null;
 }
 
 export const RecordsDetail = ({ node, ctx }: NodeProps) => {
-  const p = node.props;
-  const meta = useMeta(ctx, p.query);
-  const { res, loading } = useBinding(p, ctx);
+  const { res, loading } = useBinding(node.props, ctx);
   const row = res.rows[0];
+  const { p, meta } = tenantDetail(node.props as any, useMeta(ctx, node.props.query), row);
   if (!p.query) return null;
   // G37, G-UX-1: a refused or failed read says so (with a retry); one under way says it is loading
   if (res.error) return <div className="block detail" data-node={node.id}><ErrorState ctx={ctx} error={res.error} meta={meta} /></div>;
@@ -1020,10 +1019,9 @@ export const RecordsForm = (props: NodeProps) => {
 };
 
 const RecordForm = ({ node, ctx }: NodeProps) => {
-  const p = node.props;
-  const meta = useMeta(ctx, undefined, p.entity);
-  const rec = useBinding({ query: p.record?.query, args: p.record?.args }, ctx);
+  const rec = useBinding({ query: node.props.record?.query, args: node.props.record?.args }, ctx);
   const src = rec.res.rows[0];
+  const { p, meta } = tenantForm(node.props as any, useMeta(ctx, undefined, node.props.entity), src);
   // Values from the route or the record (`values`, G26): a field the form lays out starts with its value; any other is
   // fixed, sent with every preview and write (a room created under its school, a contact under its organisation).
   // `row.<field>` reads the form's record (the compiler sends the form only to whom may read it).
@@ -1097,7 +1095,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const bodyOf = (typed: Record<string, any>) => {
     const { states, v } = drawnFor(typed);
     const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
-    return sentBody(body, states);
+    return sentBody(changedOwn(body, p.mode, typed), states);
   };
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
@@ -1177,7 +1175,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     // the record's new version, so the next save is checked against what is now stored, not refused as stale.
     const cur = latest.current;
     if (p.mode !== 'create' && r.record?.version !== undefined) {
-      cur.values = { ...cur.values, version: r.record.version };
+      cur.values = savedOver(cur.values, r.record);
       setValues(cur.values);
     }
     // The later edit is previewed again with that version: an answer about the old one (a conflict) is replaced.

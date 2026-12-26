@@ -234,6 +234,19 @@ routes:
     input:
       - { name: ids, type: list, items: ref, required: true }
       - { name: until_on, type: date, required: true, field: commitment_ends_on }
+  # k-tutor-oneoff-session (crates/server/src/pairs.rs): the provider of an active remote pair plans one session of it. The
+  # pair is read with their rights; whether it is theirs is the module's answer, so this asks for no right to create one.
+  - method: POST
+    path: "/v1/pairs/{id}/sessions"
+    action: view
+    entity: engagement
+    kind: write
+    preview: true
+    probe_body: { starts_at: "2027-01-04T16:00:00Z", ends_at: "2027-01-04T17:00:00Z" }
+    input:
+      - { name: starts_at, type: datetime, required: true }
+      - { name: ends_at, type: datetime, required: true }
+      - { name: title, type: text }
   # k-series-follow-engagement (crates/server/src/pairs.rs): a tutor's commitment dates, and their series follow. The series,
   # pairs and sessions it moves are each held to the caller's own rights by the kernel.
   - method: POST
@@ -306,6 +319,14 @@ routes:
   # A guardian adds their own child (f-guardian-child, crates/server/src/children.rs): their own guardian membership,
   # the child record's entity and fields; the kernel mints the child, lists it and creates the record as the caller.
   - { method: POST, path: "/v1/children", action: create, entity: membership, kind: create }
+  # Inviting someone from their record (f-invites-email, crates/server/src/invite.rs): the role, the record's user id,
+  # the invitation and its message in one unit of work, each under the caller's own rights.
+  - method: POST
+    path: "/v1/people/{id}/invite"
+    action: create
+    entity: invitation
+    kind: create
+    probe_body: { org_unit_id: "00000000-0000-4000-8000-000000000000", valid_hours: 72 }
   # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
   # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each
   # input fills the proposal field of its name. `planning_server.rs` checks them against the matcher's request.
@@ -454,6 +475,7 @@ routes:
       programme.resume: {}
       programme.close: {}
       background_check.resubmit: { inputs: { document: criminal_record, issued_on: "2026-01-05", sworn: true } }
+      background_check.change_site: { inputs: { site_id: 00000000-0000-4000-8000-000000000001 } }
       background_check.approve: {}
       background_check.turn_down: { inputs: { reason: unreadable } }
       background_check.reopen: {}

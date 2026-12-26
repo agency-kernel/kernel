@@ -22,6 +22,7 @@ pub mod help_chat;
 pub mod history;
 pub mod inbound;
 pub mod inbox;
+mod invite;
 pub mod languages;
 pub mod lookup;
 pub mod matching;
@@ -436,6 +437,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(contact_codes::routes())
         .merge(memberships::routes())
         .merge(children::routes())
+        .merge(invite::routes())
         .merge(family_codes::routes())
         .merge(ui::routes())
         .merge(usage::routes())

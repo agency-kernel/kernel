@@ -59,6 +59,7 @@ pub use sources::{Connector, DependsDecl, ROLES, SearchDecl, SourceDecl, WhenEmp
 pub use sources_fill::{DISPLAY, FillDecl, writable};
 pub use targets::TargetedValue;
 pub use training::{Among, TrainingPeople};
+pub use variants::opened_by;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("manifest {file}: {message}")]

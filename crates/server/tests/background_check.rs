@@ -40,7 +40,7 @@ const PATH: &str = "/v1/records/background_check";
 
 struct W {
     s: Shared,
-    _db: TestDb,
+    db: TestDb,
     tenant: TenantId,
     site_a: Uuid,
     site_b: Uuid,
@@ -120,7 +120,7 @@ async fn world() -> Option<W> {
     }
     Some(W {
         s,
-        _db: db,
+        db,
         tenant,
         site_a,
         site_b,
@@ -417,6 +417,61 @@ async fn the_entry_goes_to_a_site_they_tutor_at() {
         "SENT TO A SITE THEY DO NOT TUTOR AT: {j}"
     );
     w.entered("two_roles").await;
+}
+
+/// A tutor who moved sends their check to a site they tutor at, whose staff decide again: the first site's no longer
+/// read it, and a decision made there does not follow.
+#[tokio::test]
+async fn a_tutor_who_moved_sends_the_check_to_their_new_site() {
+    let Some(w) = world().await else { return };
+    let id = w.entered("tutor").await;
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let here = json!({ "site_id": w.site_a });
+    for who in ["manager", "coord_a", "coord_b", "tutor2", "parent"] {
+        let (st, j) = w.cmd(who, &id, "change_site", here.clone()).await;
+        assert!(st.is_client_error(), "{who} MOVED THE CHECK: {st} {j}");
+    }
+    let there = json!({ "site_id": w.site_b });
+    // Not a member there, like a site nobody has.
+    for site in [w.site_b, Uuid::new_v4()] {
+        let to = json!({ "site_id": site });
+        let (st, j) = w.cmd("tutor", &id, "change_site", to).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
+            "SENT TO A SITE THEY ARE NOT AT: {j}"
+        );
+    }
+    // There with another role only.
+    let db = &w.db;
+    db.bootstrap_member(w.tenant, ActorId(w.id["tutor"]), w.site_b, "referent", &[])
+        .await;
+    let (st, j) = w.cmd("tutor", &id, "change_site", there.clone()).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("background_check.person_not_eligible")
+        ),
+        "SENT WHERE THEY DO NOT TUTOR: {j}"
+    );
+    db.bootstrap_member(w.tenant, ActorId(w.id["tutor"]), w.site_b, "tutor", &[])
+        .await;
+    let (st, _) = w.get("coord_b", &id).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, j) = w.cmd("tutor", &id, "change_site", there).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.get("coord_b", &id).await;
+    assert_eq!(
+        (st, &j["status"], &j["decided_by"], &j["decided_at"]),
+        (StatusCode::OK, &json!("to_check"), &J::Null, &J::Null),
+        "THE DECISION FOLLOWED: {j}"
+    );
+    let (st, j) = w.get("coord_a", &id).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "THE FIRST SITE READS IT: {j}");
+    let (st, j) = w.cmd("coord_b", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
 }
 
 /// The system timer reads no entry (the generic timer grant would).

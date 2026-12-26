@@ -122,7 +122,7 @@ fn report_json(r: &Report) -> J {
     })
 }
 
-fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, video::Wired, Arc<Kernel>> {
+pub(crate) fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, video::Wired, Arc<Kernel>> {
     Occurrences::new(
         s.kernel.clone(),
         video::Wired,

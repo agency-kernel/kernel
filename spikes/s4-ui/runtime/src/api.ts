@@ -30,7 +30,12 @@ export type InboxMessage = { id: string; entity: string; record_id: string; temp
 export type Inbox = { items: InboxMessage[]; more: boolean; refresh_seconds?: number };
 /** Where the signed-in person gets help, as `GET /v1/help` serves it: the agency's link and phone (empty: not set) and
  *  the help text of each of the caller's own audiences (the server picks them from the caller's roles). */
-export type Help = { link: string; phone: string; texts: Record<string, string> };
+/** `chat`: the agency offers the help chat (`POST /v1/help/chat`, f-ai-help-chat). */
+export type Help = { link: string; phone: string; texts: Record<string, string>; chat?: boolean };
+/** One message of the help chat: the person's or the assistant's. The page keeps the conversation; the server none. */
+export type HelpSaid = { from: 'person' | 'assistant'; text: string };
+/** The help assistant's answer; `cut_short`: it stopped at the longest answer allowed. */
+export type HelpAnswer = { text: string; cut_short: boolean };
 export type Principal = { roles: string[]; capabilities: string[]; org_units: string[] };
 
 export function principalFor(cedar: CedarFixture, roles: string[]): Principal {
@@ -117,7 +122,22 @@ export function createMockApi(data: TenantData, roles: string[]) {
     async help(): Promise<Help | { error: ReasonCode }> {
       const h = (data.rows.help ?? [])[0] ?? {};
       const texts = Object.fromEntries(Object.entries((h.texts ?? {}) as Record<string, string>).filter(([a]) => roles.includes(a)));
-      return { link: String(h.link ?? ''), phone: String(h.phone ?? ''), texts };
+      return { link: String(h.link ?? ''), phone: String(h.phone ?? ''), texts, chat: h.chat === true };
+    },
+    /** The help chat as the server answers it on the simulator: off unless the mock row `help` says `chat: true`. */
+    async helpChat(messages: HelpSaid[]): Promise<HelpAnswer | { error: ReasonCode }> {
+      const h = (data.rows.help ?? [])[0] ?? {};
+      if (h.chat !== true) return { error: { code: 'ai.switched_off', params: {} } };
+      const last = messages[messages.length - 1];
+      if (!last || last.from !== 'person' || !last.text.trim()) return { error: { code: 'ai.no_question', params: {} } };
+      // the server's `ai.request_max_bytes` (default 16000), counted on the texts alone here
+      const long = messages.reduce((n, m) => n + new TextEncoder().encode(m.text).length, 0) > 16000;
+      await new Promise((r) => setTimeout(r, 200));
+      if (long) return { error: { code: 'ai.question_too_long', params: { max: '16000' } } };
+      // a real answer takes a moment: the page must hold the box meanwhile (a test holds the clock here)
+      await new Promise((r) => setTimeout(r, 200));
+      // it says how many messages it got, so a test sees the whole conversation was sent, not only what is shown
+      return { text: `This is a simulated answer to ${messages.length} message${messages.length === 1 ? '' : 's'}. Nothing was sent.`, cut_short: false };
     },
     command(id: string, _args: Record<string, string>): CommandResult {
       if (!can(id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };

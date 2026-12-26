@@ -491,7 +491,11 @@ async fn the_test_timer_route_keeps_jobs_of_an_off_module() {
     let Some(w) = world().await else { return };
     let m = w.s.manifest;
     let bp = &w.s.occurrence_blueprint;
-    for kind in [bp.derive_job(), bp.timer_job("provider_late")] {
+    for kind in [
+        bp.derive_job(),
+        bp.timer_job("provider_late"),
+        bp.open_job("session_feedback"),
+    ] {
         assert_eq!(
             m.module_of_job(&kind).map(|x| x.id.as_str()),
             Some(mod_occurrences::MODULE),

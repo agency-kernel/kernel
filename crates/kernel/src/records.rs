@@ -504,7 +504,7 @@ impl Kernel {
         }
         self.check_set_by(s, ctx, t, None, &fields).await?;
         self.check_values_from(s, ctx, t, None, &fields).await?;
-        self.check_refs(s, ctx, t, None, &fields).await?;
+        self.check_refs(s, ctx, t, None, &fields, true).await?;
         self.check_reader_of(s, ctx, t, &fields).await?;
         // What the caller gave, for the form rules: not what is stamped or copied below.
         let given = fields.clone();
@@ -742,7 +742,8 @@ impl Kernel {
                     .with("state", st.as_str()),
             ));
         }
-        self.check_refs(s, ctx, t, Some(&cur), &fields).await?;
+        self.check_refs(s, ctx, t, Some(&cur), &fields, false)
+            .await?;
         // Form rules (ADR 033): hidden values cleared or refused, before the locks and the edit check see the fields.
         // They read the port's values too (no rule covers a file field), and what they clear is one of the fields
         // every check below, the write and its event see.

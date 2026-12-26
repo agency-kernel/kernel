@@ -36,6 +36,16 @@ export const FormField = z.union([
     .strict(),
 ]);
 
+const Group = {
+  group: Label.optional(),
+  columns: PerClass(z.number().int().min(1).max(4)).optional(),
+  /** G-UIK-1: `card` draws the group as a section card: a registry icon in a tile, the group name as an overline (the
+   *  label transform), a `description` under it; `plain` (default) a heading only. */
+  variant: z.enum(['plain', 'card']).optional(),
+  icon: IconName.optional(),
+  description: Label.optional(),
+};
+
 const fieldName = (f: z.infer<typeof FormField>) => (typeof f === 'string' ? f : f.field);
 export const FormProps = z
   .object({
@@ -49,18 +59,15 @@ export const FormProps = z
       .array(
         z
           .object({
-            group: Label.optional(),
-            columns: PerClass(z.number().int().min(1).max(4)).optional(),
-            /** G-UIK-1: `card` draws the group as a section card: a registry icon in a tile, the group name as an
-             *  overline (the label transform), a `description` under it; `plain` (default) a heading only. */
-            variant: z.enum(['plain', 'card']).optional(),
-            icon: IconName.optional(),
-            description: Label.optional(),
+            ...Group,
             fields: z.array(FormField).min(1),
           })
           .strict(),
       )
       .min(1),
+    /** Records forms: the fields the tenant added to the entity (ADR 038) that the reader reads, in a group after the
+     *  form's own. Which they are is the server's answer when the form opens; without any, no group. */
+    own_fields: z.object(Group).strict().optional(),
     autosave: z.enum(['draft', 'off']).optional(),
     submit_label: Label.optional(),
     /** G-PCL-19: where the submit button sits. `inline` (default) after the last field; `pinned` at the foot of the

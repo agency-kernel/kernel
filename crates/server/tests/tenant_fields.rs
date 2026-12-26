@@ -19,7 +19,7 @@ use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
 /// `coord`, `tutor`, `parent` and `child` are at the site, the manager on the network; `both` is a tutor there and
-/// follows the whole network from afar; `other` manages another agency.
+/// follows the whole network from afar; `other` manages another agency and edits its settings.
 const PEOPLE: [&str; 8] = [
     "manager", "coord", "tutor", "parent", "child", "both", "runner", "other",
 ];
@@ -74,14 +74,11 @@ async fn world_of(man: &'static manifest::Manifest) -> Option<W> {
     db.add_tenant(other_tenant, true).await;
     let other_site = Uuid::new_v4();
     db.add_org(other_tenant, &[(other_site, None)]).await;
-    db.bootstrap_member(
-        other_tenant,
-        ActorId(id["other"]),
-        other_site,
-        "manager",
-        &[],
-    )
-    .await;
+    for role in ["manager", "coordinator"] {
+        let who = ActorId(id["other"]);
+        db.bootstrap_member(other_tenant, who, other_site, role, &[other_site])
+            .await;
+    }
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
     let s = Arc::new(AppState {
@@ -767,4 +764,369 @@ actions:
     assert_eq!(w._db.scalar(named).await, 1, "THE EVENT");
     let value = "SELECT count(*) FROM jobs WHERE event::text LIKE '%B-1%'";
     assert_eq!(w._db.scalar(value).await, 0, "no value");
+}
+
+/// The form's description and an export offer a tenant's field to who may read it by a role, and to nobody else: for
+/// anyone else its name is as unknown as one that does not exist. A choice is exported by its label.
+#[tokio::test]
+async fn a_field_is_offered_and_exported_to_who_reads_it() {
+    let Some(w) = world().await else { return };
+    let list = json!({ "code": "colour", "label": "Colour" });
+    let list = w.create("manager", "option_list", list).await;
+    let red =
+        json!({ "list_id": list, "code": "red", "label": "Red", "labels": { "fr": "Rouge" } });
+    let red = w.create("manager", "option_value", red).await;
+    let blue = json!({ "list_id": list, "code": "blue", "label": "Blue" });
+    let blue = w.create("manager", "option_value", blue).await;
+    let size = json!({ "code": "size", "label": "Size" });
+    let size = w.create("manager", "option_list", size).await;
+    let large = json!({ "list_id": size, "code": "large", "label": "Large" });
+    w.create("manager", "option_value", large).await;
+    let named = json!({ "read_by": ["tutor"], "labels": { "fr": "Insigne" } });
+    w.define("badge", "text", named).await;
+    w.define("colour", "choice", json!({ "list_id": list }))
+        .await;
+    w.define("shades", "choices", json!({ "list_id": list }))
+        .await;
+    let x = json!({ "badge": "=b1", "colour": red, "shades": [red, blue] });
+    let own = w.person("tutor", "both", x.clone());
+    w.create("manager", "individual", own).await;
+    w.create("manager", "individual", w.person("learner", "nobody", x))
+        .await;
+
+    let offered = async |who: &str, q: &str| {
+        let path = format!("/v1/meta/individual{q}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        j["own_fields"].clone()
+    };
+    let all = offered("manager", "?locale=fr").await;
+    assert_eq!(all[0]["name"], "x.badge", "{all}");
+    assert_eq!(all[0]["label"], "Insigne", "{all}");
+    assert_eq!(
+        all[1]["choices"],
+        json!({ "entity": "option_value", "by": "list_id", "list": list })
+    );
+    let texts = |j: &J| -> Vec<(String, bool)> {
+        let all = j[1]["options"].as_array().unwrap().iter();
+        all.map(|o| (o["label"].as_str().unwrap().into(), o["retired"] == true))
+            .collect()
+    };
+    let mut told = texts(&all);
+    told.sort();
+    let of_the_list = [("Blue".into(), false), ("Rouge".into(), false)];
+    assert_eq!(told, of_the_list, "OPTIONS OF ITS OWN LIST");
+    w.archive("option_values", &blue).await;
+    let after = texts(&offered("manager", "").await);
+    assert!(after.contains(&("Blue".into(), true)), "retired: {after:?}");
+    let names = |j: J| -> Vec<String> {
+        let all = j.as_array().expect("a list").iter();
+        all.map(|f| f["code"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        names(offered("coord", "").await),
+        ["badge", "colour", "shades"]
+    );
+    // Of a role that reads it, with no record to read it on: offered, and nothing in it.
+    let tutor = names(offered("tutor", "").await);
+    assert_eq!(tutor, ["badge"], "BY ROLE, NOT BY ROW");
+    assert_eq!(names(offered("both", "").await), ["badge"]);
+    for who in ["parent", "child", "other"] {
+        assert_eq!(names(offered(who, "").await), [""; 0], "{who}");
+    }
+
+    let export = async |who: &str, q: &str| {
+        let req = Request::builder()
+            .uri(format!("/v1/records/individual/export.csv?{q}"))
+            .header("authorization", format!("Bearer {}", w.tok[who]))
+            .body(Body::empty())
+            .unwrap();
+        let r = app(w.s.clone()).oneshot(req).await.unwrap();
+        let st = r.status();
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        (st, String::from_utf8(bytes.to_vec()).unwrap())
+    };
+    let (st, csv) = export("manager", "fields=x.badge,x.colour,x.shades&locale=fr").await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    let mut lines = csv.lines();
+    assert!(lines.next().unwrap().starts_with("\"Insigne\","), "{csv}");
+    assert_eq!(
+        lines
+            .filter(|l| *l == "\"'=b1\",\"Rouge\",\"Rouge; Blue\"")
+            .count(),
+        2,
+        "{csv}"
+    );
+    let (_, whole) = export("manager", "").await;
+    assert!(whole.contains("\"Red\""), "with every column: {whole}");
+    let (st, csv) = export("tutor", "fields=x.badge").await;
+    assert_eq!(
+        (st, csv.matches("b1").count()),
+        (StatusCode::OK, 0),
+        "{csv}"
+    );
+    // Two rows are theirs to view, and the field on one of them.
+    let (_, csv) = export("both", "fields=x.badge").await;
+    assert_eq!(csv.matches("b1").count(), 1, "{csv}");
+    assert!(csv.lines().count() > 2, "both rows are there: {csv}");
+    let mut told = vec![];
+    for code in ["colour", "nowhere"] {
+        let (st, j) = export("both", &format!("fields=x.{code}")).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+        told.push(j.replace(code, "-"));
+    }
+    assert_eq!(told[0], told[1], "hidden and unknown answer alike");
+}
+
+/// A list, its count and its export filter by a tenant's field, by its type, on the rows where the caller reads it: a
+/// row on which it is hidden matches nothing, not even "is empty" or "not in".
+#[tokio::test]
+async fn a_list_filters_by_a_field_where_it_is_read() {
+    let Some(w) = world().await else { return };
+    let list = json!({ "code": "colour", "label": "Colour" });
+    let list = w.create("manager", "option_list", list).await;
+    let mut value = vec![];
+    for code in ["red", "blue"] {
+        let v = json!({ "list_id": list, "code": code, "label": code });
+        value.push(w.create("manager", "option_value", v).await);
+    }
+    let (red, blue) = (&value[0], &value[1]);
+    let given = json!({ "read_by": ["tutor"] });
+    w.define("badge", "text", given.clone()).await;
+    w.define("secret", "text", json!({})).await;
+    w.define("size", "int", json!({})).await;
+    w.define("fee", "decimal", json!({})).await;
+    w.define("since", "date", json!({})).await;
+    w.define("keen", "bool", json!({})).await;
+    w.define("colour", "choice", json!({ "list_id": list }))
+        .await;
+    w.define("shades", "choices", json!({ "list_id": list }))
+        .await;
+    let x = json!({ "badge": "Blue_1", "secret": "s", "size": 9, "fee": "10.5", "since": "2026-03-02", "keen": true,
+        "colour": red, "shades": [red, blue] });
+    let one = w.person("tutor", "both", x);
+    let one = w.create("manager", "individual", one).await;
+    let y = json!({ "badge": "green", "size": 10, "fee": "9", "keen": false, "colour": blue, "shades": [blue] });
+    let two = w.person("learner", "nobody", y);
+    let two = w.create("manager", "individual", two).await;
+
+    let ask = async |who: &str, q: String| {
+        let (st, j) = w
+            .call("GET", &format!("/v1/records/individual?{q}"), who, None)
+            .await;
+        if st != StatusCode::OK {
+            return Err((st, j));
+        }
+        let rows = j["items"].as_array().unwrap().iter();
+        let ids: Vec<String> = rows.map(|r| r["id"].as_str().unwrap().into()).collect();
+        let (_, n) = w
+            .call(
+                "GET",
+                &format!("/v1/records/individual/count?{q}"),
+                who,
+                None,
+            )
+            .await;
+        assert_eq!(n["total"], ids.len(), "the count agrees: {q}");
+        Ok(ids)
+    };
+    let term = |field: &str, op: &str, more: J| {
+        let mut f = json!({ "field": format!("x.{field}"), "op": op });
+        for (k, v) in more.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        let text = f.to_string();
+        let q: String = text.bytes().map(|b| format!("%{b:02X}")).collect();
+        format!("filter={q}")
+    };
+    // Which of the two people the manager is answered, by type and operator.
+    for (field, op, more, hits) in [
+        ("badge", "eq", json!({ "value": "green" }), [false, true]),
+        (
+            "badge",
+            "contains",
+            json!({ "value": "blue_" }),
+            [true, false],
+        ),
+        (
+            "badge",
+            "not_in",
+            json!({ "values": ["green"] }),
+            [true, false],
+        ),
+        ("secret", "is_not_empty", json!({}), [true, false]),
+        ("size", "range", json!({ "from": 10 }), [false, true]),
+        ("fee", "range", json!({ "from": "9.5" }), [true, false]),
+        ("fee", "eq", json!({ "value": "10.50" }), [true, false]),
+        (
+            "since",
+            "range",
+            json!({ "to": "2026-03-03" }),
+            [true, false],
+        ),
+        ("keen", "eq", json!({ "value": false }), [false, true]),
+        ("colour", "in", json!({ "values": [red] }), [true, false]),
+        (
+            "shades",
+            "contains_any",
+            json!({ "values": [blue] }),
+            [true, true],
+        ),
+        (
+            "shades",
+            "contains_any",
+            json!({ "values": [red] }),
+            [true, false],
+        ),
+    ] {
+        let got = ask("manager", term(field, op, more)).await.unwrap();
+        assert_eq!(
+            [got.contains(&one), got.contains(&two)],
+            hits,
+            "{field} {op}"
+        );
+    }
+    let path = format!("/v1/usage/option_value/{blue}");
+    let (_, used) = w.call("GET", &path, "manager", None).await;
+    let used: Vec<_> = used["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["entity"] == "individual")
+        .map(|f| (f["field"].as_str().unwrap(), f["records"].as_i64()))
+        .collect();
+    let held = [("x.colour", Some(1)), ("x.shades", Some(2))];
+    assert_eq!(used, held, "the choice held in a tenant field");
+    let plain = ask("manager", "f.x.badge=green".into()).await.unwrap();
+    assert_eq!(plain, std::slice::from_ref(&two));
+
+    // Beside a related set in one filter, never inside it: there, only the set's own fields are named.
+    let green = json!({ "field": "x.badge", "op": "eq", "value": "green" });
+    let within = |inner: &J| json!({ "field": "availability", "op": "exists", "where": inner });
+    let monday = within(&json!({ "field": "weekday", "op": "eq", "value": "mon" }));
+    let filter = |f: J| -> String {
+        let q: String = f.to_string().bytes().map(|b| format!("%{b:02X}")).collect();
+        format!("filter={q}")
+    };
+    let either = ask("manager", filter(json!({ "or": [monday, green] }))).await;
+    assert_eq!(either.unwrap(), std::slice::from_ref(&two));
+    let both = ask("manager", filter(json!({ "and": [green, monday] }))).await;
+    assert_eq!(both.unwrap(), [""; 0]);
+    let of_set = json!({ "field": "x.badge", "op": "exists", "where": green });
+    for (f, code) in [
+        (within(&green), "list.not_filterable"),
+        (of_set, "filter.bad_operator"),
+    ] {
+        let (st, j) = ask("manager", filter(f)).await.unwrap_err();
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+        assert!(j.to_string().contains(code), "IN A RELATED SET: {j}");
+        assert!(j.to_string().contains("x.badge"), "{j}");
+    }
+
+    // Theirs to view are both rows, and the field on their own only.
+    assert_eq!(ask("both", String::new()).await.unwrap().len(), 2);
+    for (op, more) in [
+        ("is_empty", json!({})),
+        ("not_in", json!({ "values": ["Blue_1"] })),
+        ("eq", json!({ "value": "green" })),
+        ("is_not_empty", json!({})),
+        ("contains", json!({ "value": "e" })),
+    ] {
+        let got = ask("both", term("badge", op, more)).await.unwrap();
+        assert!(!got.contains(&two), "a hidden value answers {op}");
+    }
+    let own = term("badge", "contains", json!({ "value": "blue" }));
+    assert_eq!(ask("both", own).await.unwrap(), std::slice::from_ref(&one));
+
+    let mut told = vec![];
+    for code in ["secret", "nowhere"] {
+        let r = ask("both", term(code, "is_empty", json!({})))
+            .await
+            .unwrap_err();
+        assert_eq!(refused(&r), (422, "list.not_filterable"), "{}", r.1);
+        told.push(r.1.to_string().replace(code, "-"));
+    }
+    assert_eq!(told[0], told[1], "hidden and unknown answer alike");
+    let r = ask("other", term("badge", "is_empty", json!({}))).await;
+    assert_eq!(refused(&r.unwrap_err()), (422, "list.not_filterable"));
+    let r = ask("manager", term("size", "contains", json!({ "value": "1" }))).await;
+    assert_eq!(refused(&r.unwrap_err()), (422, "filter.bad_operator"));
+    let r = ask("manager", term("colour", "eq", json!({ "value": "red" }))).await;
+    assert_eq!(refused(&r.unwrap_err()), (422, "filter.bad_value"));
+
+    let (_, meta) = w.call("GET", "/v1/meta/individual", "manager", None).await;
+    let ops = &meta["own_fields"][0]["operators"];
+    let text = ["eq", "in", "not_in", "contains", "is_empty", "is_not_empty"];
+    assert_eq!(ops, &json!(text), "{meta}");
+
+    // An export filters as its list does.
+    let q = term("badge", "not_in", json!({ "values": ["nothing"] }));
+    let req = Request::builder()
+        .uri(format!("/v1/records/individual/export.csv?fields=id&{q}"))
+        .header("authorization", format!("Bearer {}", w.tok["both"]))
+        .body(Body::empty())
+        .unwrap();
+    let r = app(w.s.clone()).oneshot(req).await.unwrap();
+    let csv = r.into_body().collect().await.unwrap().to_bytes();
+    let csv = String::from_utf8(csv.to_vec()).unwrap();
+    assert!(csv.contains(&one) && !csv.contains(&two), "exported: {csv}");
+}
+
+/// What keeps a filter for later, or runs it for somebody else, does not take a tenant's field: it is refused when it
+/// is saved, not when it is read.
+#[tokio::test]
+async fn a_kept_filter_names_no_field_of_a_tenant() {
+    let Some(w) = world().await else { return };
+    w.define("keen", "bool", json!({})).await;
+    let keen = json!({ "field": "x.keen", "op": "eq", "value": true });
+    let view = json!({ "name": "Keen", "definition": { "filter": keen } });
+    let r = w.call("POST", "/v1/views/individual", "manager", Some(view));
+    let r = r.await;
+    assert_eq!(refused(&r), (422, "list.not_filterable"), "A SAVED VIEW");
+    for at in ["filter", "part"] {
+        let mut m = json!({ "id": "own_keen", "entity": "individual", "measure": "count", "labels": { "en": "Keen" } });
+        if at == "part" {
+            m["measure"] = json!("share");
+        }
+        m[at] = keen.clone();
+        let body = json!({ "version": 0, "values": { "metrics.own": [m] } });
+        let r = w.call("PATCH", "/v1/settings", "other", Some(body)).await;
+        assert_eq!(refused(&r), (422, "list.not_filterable"), "A MEASURE: {at}");
+    }
+}
+
+/// A module that is off is not there: what its records hold in a tenant's field is not counted.
+#[tokio::test]
+async fn a_choice_in_a_module_that_is_off_is_not_counted() {
+    let Some(w) = world().await else { return };
+    let list = json!({ "code": "colour", "label": "Colour" });
+    let list = w.create("manager", "option_list", list).await;
+    let red = json!({ "list_id": list, "code": "red", "label": "Red" });
+    let red = w.create("manager", "option_value", red).await;
+    let mut d = def("colour", "choice", json!({ "list_id": list }));
+    d["entity"] = json!("learner");
+    w.create("manager", "tenant_field", d).await;
+    let learner = json!({ "site_id": w.site, "first_name": "Ada", "last_name": "Byrd", "level": "middle",
+        "x": { "colour": red } });
+    w.create("manager", "learner", learner).await;
+    let mut held = vec![];
+    for on in [true, false] {
+        if !on {
+            let t = w.tenant.0;
+            w._db
+                .exec(&format!(
+                    "INSERT INTO config_values (tenant_id, id, key, value) \
+                 VALUES ('{t}', gen_random_uuid(), 'modules.enabled', '[]'::jsonb)"
+                ))
+                .await;
+        }
+        let path = format!("/v1/usage/option_value/{red}");
+        let (st, j) = w.call("GET", &path, "manager", None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let fs = j["fields"].as_array().unwrap();
+        let f = |f: &&J| f["entity"] == "learner" && f["field"] == "x.colour";
+        held.push(fs.iter().find(f).unwrap()["records"].clone());
+    }
+    assert_eq!(held, [json!(1), J::Null], "A MODULE THAT IS OFF");
 }

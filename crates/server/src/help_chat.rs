@@ -16,7 +16,7 @@ use axum::http::HeaderMap;
 use axum::routing::post;
 use axum::{Json, Router};
 use kernel_api::assistant::{AiMessage, AiRequest, Assistant, Speaker};
-use kernel_api::{PortError, Reason};
+use kernel_api::{ConfigKey, PortError, Reason, RequestCtx, Settings};
 use serde::Deserialize;
 use serde_json::{Value as J, json};
 
@@ -30,6 +30,19 @@ pub const INSTRUCTIONS: &str = "You help people use a tutoring platform: its scr
      and messages. Answer how to do something in the platform, briefly and plainly, in the language of the \
      question. You know nothing about this agency's people or records and you do nothing: say so if asked. If a \
      question names or describes a pupil, do not repeat it; ask the person to leave names out.";
+
+/// The agency's switch for its AI features.
+const FEATURES: ConfigKey = ConfigKey("ai.features");
+
+/// Whether the agency lists the help chat in `ai.features`: what `GET /v1/help` answers as `chat`, so a page offers
+/// the chat only where it is switched on. It sends and counts nothing; a question may still be refused (not connected,
+/// the month's limit).
+pub async fn offered(s: &Shared, c: &RequestCtx) -> Result<bool, Problem> {
+    let on = s.kernel.setting(c, FEATURES).await?;
+    Ok(on
+        .as_array()
+        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(FEATURE))))
+}
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/v1/help/chat", post(ask))

@@ -6,10 +6,18 @@
 //!   linked is the pack's rule, never the kernel's. The code is answered once: only its hash is kept, with its
 //!   expiry (`identity.family_code_ttl_seconds`), and a new code for the same person closes the open one
 //!   (one at a time per person: `PERSON_LOCK`, and the unique index `family_codes_open`).
+//!
+//! Codes are kept only as an HMAC under the deployment's key (`AP_FAMILY_CODE_KEY`, [`Kernel::with_family_code_key`]):
+//! six digits under a plain hash reverse in moments from a dump or a backup, keyed they need a key the database never
+//! holds. Without the key family codes are off (`identity.family_codes_off`).
+use std::sync::OnceLock;
+
+use hmac::{Hmac, Mac};
 use kernel_api::{ActorId, ConfigKey, RecordId, RequestCtx, Value};
+use sha2::Sha256;
 use uuid::Uuid;
 
-use super::codes::{digest, int, new_code};
+use super::codes::{int, new_code};
 use super::refusal;
 use crate::db::Param;
 use crate::query::Built;
@@ -49,12 +57,46 @@ impl std::fmt::Debug for IssuedFamilyCode {
     }
 }
 
-/// The kept form of a code: codes are found by it, so it is the same for every row of a tenant.
-fn hash_of(code: &str) -> String {
-    digest(&["family_code", code.trim()])
+/// The deployment's key family codes are kept under (`AP_FAMILY_CODE_KEY`), set once for the process.
+static KEY: OnceLock<[u8; 32]> = OnceLock::new();
+
+/// The key, or `identity.family_codes_off` when the deployment sets none.
+fn key() -> Result<&'static [u8; 32], KernelError> {
+    KEY.get()
+        .ok_or_else(|| refusal("identity.family_codes_off"))
+}
+
+/// The kept form of a code: an HMAC under the deployment's key, the same for every row of a tenant (codes are found
+/// by it).
+fn hash_of(code: &str) -> Result<String, KernelError> {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key()?)
+        .map_err(|_| KernelError::Config("AP_FAMILY_CODE_KEY: unusable".into()))?;
+    mac.update(b"family_code\0");
+    mac.update(code.trim().as_bytes());
+    Ok(mac
+        .finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 impl Kernel {
+    /// The deployment's key for family codes (`AP_FAMILY_CODE_KEY`): base64 of 32 bytes. One key per process: a
+    /// second, other key is refused, as codes kept under the first would no longer be found.
+    pub fn with_family_code_key(self, base64_key: &str) -> Result<Self, KernelError> {
+        use base64::Engine as _;
+        let bad = |why: &str| KernelError::Config(format!("AP_FAMILY_CODE_KEY: {why}"));
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(base64_key.trim())
+            .map_err(|_| bad("not base64"))?;
+        let key: [u8; 32] = raw.try_into().map_err(|_| bad("not 32 bytes"))?;
+        if *KEY.get_or_init(|| key) != key {
+            return Err(bad("another key is already set"));
+        }
+        Ok(self)
+    }
+
     /// Issues a family code for the person of `entity`'s record `id`. See the module documentation.
     pub async fn issue_family_code(
         &self,
@@ -74,6 +116,7 @@ impl Kernel {
         entity: &str,
         id: RecordId,
     ) -> Result<IssuedFamilyCode, KernelError> {
+        key()?;
         let t = self.exposed(entity)?;
         self.module_gate(&s.tx, ctx.tenant, t).await?;
         // The column of the person attribute guardians read the row by.
@@ -112,7 +155,7 @@ impl Kernel {
                     OPEN_BY_HASH,
                     vec![
                         tenant.clone(),
-                        Param::Text(hash_of(&code)),
+                        Param::Text(hash_of(&code)?),
                         Param::Time(now),
                     ],
                 ))
@@ -130,7 +173,7 @@ impl Kernel {
                 tenant,
                 Param::Uuid(Uuid::new_v4()),
                 Param::Uuid(person),
-                Param::Text(hash_of(&code)),
+                Param::Text(hash_of(&code)?),
                 Param::Uuid(ctx.actor.0),
                 Param::Time(now),
                 Param::Time(expires_at),
@@ -144,5 +187,18 @@ impl Kernel {
             code,
             expires_at,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// No kernel lib test sets the key, so this process has none: a code is neither kept nor found.
+    #[test]
+    fn without_a_key_family_codes_are_off() {
+        let kept = super::hash_of("123456");
+        assert!(
+            matches!(&kept, Err(e) if format!("{e:?}").contains("identity.family_codes_off")),
+            "without a key family codes are off: {kept:?}"
+        );
     }
 }

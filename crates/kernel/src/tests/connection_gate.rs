@@ -15,7 +15,9 @@ use kernel_api::{ActorId, Cause, Clock, RecordId, Records, RequestCtx, TenantId,
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::connections::{ConnectionPut, Outcome, ProviderDecl};
+use crate::connections::{
+    ConnectionPut, Outcome, ProviderDecl, SettingDecl, SettingType, SettingValue,
+};
 use crate::testkit::{ContactPoint, TestDb};
 use crate::tests::settings::waiting_on_locks;
 use crate::{DispatchReport, Dispatcher, Kernel};
@@ -395,5 +397,91 @@ async fn a_hold_decided_before_a_move_is_not_written_after_it() {
     // It meets the gate again: the new version is not proven, so it is refused, never sent by it.
     let r = w.dispatcher().drain(w.tenant).await.unwrap();
     assert_eq!((r.sent, r.refused), (0, 1), "{r:?}");
+    w.db.drop_db().await;
+}
+
+const fn asks(name: &'static str) -> SettingDecl {
+    SettingDecl {
+        name,
+        ty: SettingType::Confirmed,
+        required: true,
+        routes_credential: false,
+        retest: false,
+    }
+}
+
+/// The deployment's next version, whose `sms-one` asks for a yes to two things.
+fn asking(w: &W) -> Kernel {
+    let mut k = w.db.kernel(w.clock.clone());
+    let mut ps = providers();
+    ps[0].settings = const { &[asks("tracking"), asks("contacts")] };
+    k.providers = Arc::new(ps);
+    k
+}
+
+/// ADR 037 decision 1: messages held by a proven connection, then its provider gains a confirmation. It reads as off
+/// with no PUT, so the next PUT, whichever it is, settles them: a later test must not send them.
+#[tokio::test]
+async fn a_connection_off_for_want_of_a_yes_never_sends_what_it_held() {
+    let Some(w) = world().await else { return };
+    let yes = [("tracking", true), ("contacts", true)];
+    for off in [false, true] {
+        let v = w.put("sms-one", Some(false)).await;
+        w.tested(v).await;
+        w.rotate().await;
+        let held = w.send_to(w.other).await;
+        assert_eq!(w.dispatcher().drain(w.tenant).await.unwrap().deferred, 1);
+        let put = ConnectionPut {
+            provider: "sms-one".into(),
+            settings: yes
+                .iter()
+                .map(|(n, v)| (n.to_string(), SettingValue::Bool(*v)))
+                .collect(),
+            off: Some(off),
+        };
+        asking(&w)
+            .put_connection(&w.admin(), "sms", put)
+            .await
+            .unwrap();
+        assert_eq!(
+            w.row(held).await,
+            st("refused", Some("connection.not_on")),
+            "A MESSAGE HELD BEFORE THE CONNECTION WENT OFF IS LEFT TO SEND LATER (off: {off})"
+        );
+        w.db.exec(&format!(
+            "DELETE FROM tenant_connections WHERE tenant_id = '{}'",
+            w.tenant.0
+        ))
+        .await;
+    }
+    w.db.drop_db().await;
+}
+
+/// ADR 037 decision 3: only `true`, to each thing asked, is a yes.
+#[tokio::test]
+async fn only_true_to_each_thing_asked_is_a_yes() {
+    let Some(w) = world().await else { return };
+    let k = asking(&w);
+    let yes = serde_json::json!({ "tracking": true, "contacts": true });
+    assert!(!k.unconfirmed("sms-one", &yes));
+    for one in ["tracking", "contacts"] {
+        assert!(
+            k.unconfirmed("sms-one", &serde_json::json!({ one: true })),
+            "ONE YES OF TWO WAS ENOUGH: {one}"
+        );
+    }
+    for (a, b) in [
+        ("null", "null"),
+        ("true", "false"),
+        ("true", "\"true\""),
+        ("true", "1"),
+    ] {
+        let s = format!("{{\"tracking\": {a}, \"contacts\": {b}}}");
+        assert!(
+            k.unconfirmed("sms-one", &serde_json::from_str(&s).unwrap()),
+            "TAKEN AS A YES: {s}"
+        );
+    }
+    assert!(!k.unconfirmed("sms-two", &serde_json::json!({})));
     w.db.drop_db().await;
 }

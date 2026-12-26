@@ -9,10 +9,11 @@ import type { AppLanguages } from './languages.ts';
 import { offersCreate } from './creates.ts';
 import type { DiagnosticReport } from './diagnostics.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
-import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
+import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type HelpAnswer, type HelpSaid, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { filePath, type FileValue } from './files.ts';
+import { flattened, nested, withTenantFields } from './own-fields.ts';
 import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
 import type { Shorten } from './shorten.ts';
@@ -35,7 +36,10 @@ export type FieldMeta = {
   /** `scale`: a decimal field's decimals (0..6; x-decimal-ui). Its `min` and `max` are decimal text, checked by the
    *  server only (the UI never reads them as numbers). */
   rules: { min_len?: number | null; max_len?: number | null; options?: string[]; format?: string | null; min?: number | null; max?: number | null; multiple?: boolean; max_count?: number | null; scale?: number | null };
-  options: { value: string; label: string }[];
+  /** `retired`: still shown where a record holds it, offered nowhere else. */
+  options: { value: string; label: string; retired?: boolean }[];
+  /** A field the tenant added (`x.<code>`, ADR 038). */
+  tenant?: boolean;
   /** A reference field: the target entity, and the read-model column holding the target's label. */
   ref?: string | null;
   label_column?: string | null;
@@ -319,7 +323,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     const { _can, ...rest } = j;
     const can: Record<string, boolean> = {};
     for (const [k, v] of Object.entries((_can ?? {}) as Record<string, boolean>)) can[k === 'edit' ? `${entity}.update` : `${entity}.${k}`] = v;
-    return { ...rest, can } as Row;
+    return { ...flattened(rest), can } as Row;
   };
   return {
     kind: 'records' as const,
@@ -365,7 +369,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null)
             .then((m) => {
-              if (m) return m as EntityMeta;
+              if (m) return withTenantFields(m as EntityMeta);
               metas.delete(entity);
               return null;
             }),
@@ -593,7 +597,14 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);
       const texts = j?.texts && typeof j.texts === 'object' ? Object.fromEntries(Object.entries(j.texts).filter(([, v]) => typeof v === 'string')) : {};
-      return { link: typeof j?.link === 'string' ? j.link : '', phone: typeof j?.phone === 'string' ? j.phone : '', texts: texts as Record<string, string> };
+      return { link: typeof j?.link === 'string' ? j.link : '', phone: typeof j?.phone === 'string' ? j.phone : '', texts: texts as Record<string, string>, chat: j?.chat === true };
+    },
+    /** Asks the help assistant (`POST /v1/help/chat`): the whole conversation, oldest first, the last the person's. */
+    async helpChat(messages: HelpSaid[]): Promise<HelpAnswer | { error: ReasonCode }> {
+      const r = await fetch(`${base}/v1/help/chat`, { method: 'POST', headers: headers(), body: JSON.stringify({ messages }) });
+      if (!r.ok) return { error: await problem(r) };
+      const j = await r.json().catch(() => null);
+      return { text: typeof j?.text === 'string' ? j.text : '', cut_short: j?.cut_short === true };
     },
     /** Marks one of the caller's own messages read (or unread again); the kernel refuses anyone else's as not found. */
     async markInbox(msg: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }> {
@@ -678,7 +689,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (!decide(t.cedar, roles, 'command', id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };
       const [entity, name] = id.split('.');
       const { id: rid, ...rest } = args;
-      const payload = body ?? rest;
+      const payload = nested(body ?? rest);
       const [method, url] =
         name === 'create'
           ? ['POST', `${base}/v1/records/${entity}`]
