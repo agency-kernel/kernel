@@ -1,0 +1,40 @@
+# Mutation checks of K-RESP's k-media-gallery, part 2 (G-PCB-12: the theme pack's media ship too), lane K-RESP;
+# spikes/s4-ui; format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/kresp-k-media-gallery-theme-media.md.
+format: mutations/1
+mutations:
+  # The build copies the blueprint pack's media only: an asset: row of the theme pack loads nothing.
+  - id: kresp-tm-build-theme-media
+    rule: kresp-k-media-gallery-theme-media-1
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "  for (const p of mediaPacks(files)) {"
+    replace: "  for (const p of mediaPacks({ pack: files.pack })) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-name-pattern "theme pack media ship" test/unit/theme-pack-media.test.ts
+    fails_with: "THE THEME PACK MEDIA SHIP"
+  # The theme pack is left out of the packs whose media ship.
+  - id: kresp-tm-packs-theme
+    rule: kresp-k-media-gallery-theme-media-1
+    file: spikes/s4-ui/compiler/src/media.ts
+    search: "  if (files.themePack && !out.some((p) => p.id === files.themePack!.id)) out.push(files.themePack);"
+    replace: "  void files.themePack;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack-media.test.ts
+    fails_with: "THEME PACK MEDIA COPIED AFTER THE BLUEPRINT PACK"
+  # A theme pack that is the blueprint pack is copied twice: the second copy refuses every file as shipped by itself.
+  - id: kresp-tm-packs-once
+    rule: kresp-k-media-gallery-theme-media-1
+    file: spikes/s4-ui/compiler/src/media.ts
+    search: "  if (files.themePack && !out.some((p) => p.id === files.themePack!.id)) out.push(files.themePack);"
+    replace: "  if (files.themePack) out.push(files.themePack);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack-media.test.ts
+    fails_with: "ONE PACK ONCE"
+  # The loader drops the theme pack's root: nothing tells the build where its media are.
+  - id: kresp-tm-load-theme-pack
+    rule: kresp-k-media-gallery-theme-media-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "    themePack: theme?.named && theme.found && theme.id !== packId ? { id: theme.id, root: theme.found.root } : null,"
+    replace: "    themePack: null,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack-media.test.ts
+    fails_with: "THE THEME PACK AND ITS ROOT"

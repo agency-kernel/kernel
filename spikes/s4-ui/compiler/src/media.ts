@@ -38,6 +38,17 @@ function walk(dir: string, prefix = ''): string[] {
 export type MediaCopy = { copied: string[]; refused: string[] };
 
 /**
+ * The packs whose media a tenant's app ships (G-PCB-12), in the order they are copied: the blueprint pack, then the
+ * `theme_pack` when it is another one, each once. Neither wins on a path both ship: the second is refused (copyPackMedia).
+ */
+export function mediaPacks(files: { pack: { id: string; root?: string } | null; themePack?: { id: string; root: string } | null }): { id: string; root: string }[] {
+  const out: { id: string; root: string }[] = [];
+  if (files.pack?.root) out.push({ id: files.pack.id, root: files.pack.root });
+  if (files.themePack && !out.some((p) => p.id === files.themePack!.id)) out.push(files.themePack);
+  return out;
+}
+
+/**
  * Copies the files of `mediaDir` (a pack's `media/`) to `<out>/assets/`. `taken` maps an asset path already written
  * by another pack of the same build to that pack: the same path from a second pack is refused, never overwritten.
  * Returns the paths copied and the refusals (`<path>: <why>`); nothing is copied for a refused file.
