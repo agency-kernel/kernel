@@ -1,0 +1,75 @@
+# Mutation checks of k-access-labels (lane BO-UI): the plain labels beside the system names of
+# GET /v1/settings/access and /check come from the pack's and the core's texts, never made up, in the reader's
+# language; labels only (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A name without a text answers null: without the check, the label key itself is given as a word.
+  - id: boui-access-label-no-source-null
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "        m.label_in(&key, None).is_some().then_some(key)"
+    replace: "        Some(key)"
+    run: cargo test -p server --all-features --test settings_access a_name_without_a_source
+    fails_with: "A ROLE WITHOUT A LABEL GOT ONE"
+  # The label is in the reader's language, like the sentence.
+  - id: boui-access-label-locale
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "            .label_in(&key, self.locale)"
+    replace: "            .label_in(&key, None)"
+    run: cargo test -p server --all-features --test settings_access each_role_entity_and_action
+    fails_with: "THE LABELS ARE NOT IN THE READER'S LANGUAGE"
+    needs: [db]
+  # The unlabelled list names exactly the entries with no label.
+  - id: boui-access-unlabelled-list
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "            .filter(|(_, v)| v.is_null())"
+    replace: "            .filter(|(_, v)| v.is_string())"
+    run: cargo test -p server --all-features --test settings_access a_name_without_a_source
+    fails_with: "THE UNLABELLED LIST IS WRONG"
+  # An item carries the labels of its own names.
+  - id: boui-access-item-labels
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "            \"role\": w.label(Named::Role, &x.role),"
+    replace: "            \"role\": w.label(Named::Role, &x.entity),"
+    run: cargo test -p server --all-features --test settings_access each_role_entity_and_action
+    fails_with: "\"role\":null"
+    needs: [db]
+  # A role is named by the value label of the membership table's role column (the kernel's MEMBERSHIPS).
+  - id: boui-access-role-source
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "                m.blueprint_for_table(kernel::MEMBERSHIPS)?.entity"
+    replace: "                m.blueprint_for_table(\"none\")?.entity"
+    run: cargo test -p server --all-features --test settings_access each_role_entity_and_action
+    fails_with: "A ROLE IS NOT NAMED BY ITS VALUE LABEL"
+    needs: [db]
+  # A sentence names the role by its label, like the page ("they manage as Coordinator").
+  - id: boui-access-sentence-role-label
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "            .label(Named::Role, &x.role)"
+    replace: "            .label(Named::Role, \"\")"
+    run: cargo test -p server --all-features --test settings_access the_access_page_words_what_each_role_may_do
+    fails_with: "A SENTENCE NAMES A ROLE BY ITS SYSTEM NAME"
+    needs: [db]
+  # A compared value of a field with value labels is said by its label ("its kind is not Field event").
+  - id: boui-access-value-label
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "                    J::String(s) => self.value(entity, field, s).unwrap_or_else(|| s.clone()),"
+    replace: "                    J::String(s) => s.clone(),"
+    run: cargo test -p server --all-features --test settings_access the_access_page_words_what_each_role_may_do
+    fails_with: "A VALUE IS SAID BY ITS SYSTEM NAME"
+    needs: [db]
+  # A value of the lifecycle field is said by its state's label ("except when its status is Archived").
+  - id: boui-access-state-label
+    rule: GQ1
+    file: crates/server/src/settings_access.rs
+    search: "            .filter(|l| l.field == field)"
+    replace: "            .filter(|l| l.field == \"\")"
+    run: cargo test -p server --all-features --test settings_access the_access_page_words_what_each_role_may_do
+    fails_with: "A STATE IS SAID BY ITS SYSTEM NAME"
+    needs: [db]

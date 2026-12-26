@@ -441,3 +441,66 @@ fn an_input_that_is_not_an_export_is_refused() {
         "an overlay of the wrong shape was read"
     );
 }
+
+/// Groups (ADR 011) count as values: a group's value out of the candidate's range is refused at its group, and a
+/// group whose key no longer takes it is reported, for a stored group and for one in the draft alike.
+#[test]
+fn a_groups_values_and_conditions_are_checked_against_the_candidate() {
+    let label = "    label: config.booking.default_places\n";
+    let targets = format!("{label}    targets: [mode, org_unit]\n");
+    let blk = block("booking.default_places");
+    let with = blk.replacen(label, &targets, 1);
+    let cur = candidate(&[(REGISTRY, &blk, &with)]);
+    let t = changes(json!({
+        "groups": { "south": {
+            "label": "South",
+            "when": { "mode": ["in_person"] },
+            "values": { "booking.default_places": 4 },
+        } },
+        "draft": {
+            "group:north": { "label": "North", "when": { "mode": ["remote"] } },
+            "group:north:booking.default_places": 30,
+        },
+    }));
+    let f = dry_run(&cur, &cur, &t).expect("an export");
+    assert_eq!(codes(&f), vec![], "SAME PACK REPORTED CHANGES: {f:?}");
+
+    // The shipped pack's key takes no groups: both groups lose it.
+    let f = dry_run(&cur, tutoring(), &t).expect("an export");
+    let lost: Vec<_> = f
+        .iter()
+        .filter(|x| x.reason.code == "config.group_not_allowed")
+        .filter_map(|x| x.reason.params.get("group"))
+        .collect();
+    assert_eq!(
+        lost,
+        vec![&json!("north"), &json!("south")],
+        "A GROUP THE CANDIDATE REFUSES WAS NOT REPORTED: {f:?}"
+    );
+
+    // A lower max (25, above the default 20) refuses the draft group's 30, at its group; the stored 4 still fits.
+    let lower = candidate(&[(REGISTRY, &blk, &with.replacen("max: 100", "max: 25", 1))]);
+    let f = dry_run(&cur, &lower, &t).expect("an export");
+    let at: Vec<_> = f
+        .iter()
+        .map(|x| (x.reason.params.get("level"), x.reason.params.get("group")))
+        .collect();
+    assert_eq!(
+        at,
+        vec![(Some(&json!("group")), Some(&json!("north")))],
+        "A GROUP'S VALUE THE CANDIDATE REFUSES WAS NOT REPORTED: {f:?}"
+    );
+
+    // A higher min (5) refuses the stored group's 4, at its group; the draft's 30 still fits.
+    let higher = candidate(&[(REGISTRY, &blk, &with.replacen("min: 1", "min: 5", 1))]);
+    let f = dry_run(&cur, &higher, &t).expect("an export");
+    let at: Vec<_> = f
+        .iter()
+        .map(|x| (x.reason.params.get("level"), x.reason.params.get("group")))
+        .collect();
+    assert_eq!(
+        at,
+        vec![(Some(&json!("group")), Some(&json!("south")))],
+        "A STORED GROUP'S VALUE THE CANDIDATE REFUSES WAS NOT REPORTED: {f:?}"
+    );
+}

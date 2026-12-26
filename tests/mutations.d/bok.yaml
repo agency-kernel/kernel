@@ -98,3 +98,60 @@ mutations:
     run: cargo test -p kernel --lib tests::config_groups::the_audit_shows_a_groups_label_and_conditions_and_skips_what_did_not_change
     fails_with: "AN UNCHANGED GROUP OR VALUE WAS AUDITED"
     needs: [db]
+
+  # A group sets only keys whose registry targets list every dimension it conditions on.
+  - id: bok-cg-group-not-allowed
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        .filter(|dim| !decl.targets.iter().any(|t| t == *dim))"
+    replace: "        .filter(|dim| false && !decl.targets.iter().any(|t| t == *dim))"
+    run: cargo test -p kernel --lib tests::config_groups::every_group_refusal_is_answered_at_once_and_nothing_is_written
+    fails_with: "config.group_not_allowed MISSING"
+    needs: [db]
+
+  # The tenant's limit on groups holds at save and publish.
+  - id: bok-cg-groups-max
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        if after.defs.len() > groups_max {"
+    replace: "        if false && after.defs.len() > groups_max {"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_value_is_held_to_its_keys_bounds_and_the_tenant_to_its_limits
+    fails_with: "THE GROUP LIMIT DID NOT HOLD"
+    needs: [db]
+
+  # A group never sets a `member_of` or `confirm` key: a draft confirms nothing, and the list is the tenant's (rev9 #191).
+  - id: bok-cg-no-list-or-confirm-key
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "    if decl.member_of.is_some() || decl.confirm {"
+    replace: "    if false && (decl.member_of.is_some() || decl.confirm) {"
+    run: cargo test -p kernel --lib tests::config_groups::every_group_refusal_is_answered_at_once_and_nothing_is_written
+    fails_with: "A GROUP SET A KEY OF A LIST OR ONE ONLY THE SETTINGS CONFIRM"
+    needs: [db]
+
+  # The pack dry run checks the tenant's groups against the candidate (rev9 #191).
+  - id: bok-cg-dry-run-groups
+    rule: ADR011
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "    for r in group_refusals(candidate, t) {"
+    replace: "    for r in group_refusals(candidate, t).into_iter().take(0) {"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_groups_values_and_conditions_are_checked_against_the_candidate
+    fails_with: "A GROUP THE CANDIDATE REFUSES WAS NOT REPORTED"
+
+  # And a group's value at its group.
+  - id: bok-cg-dry-run-group-values
+    rule: ADR011
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "            Entry::Value { group, key } => out.push((Level::Group(group), key, v)),"
+    replace: "            Entry::Value { .. } => {}"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_groups_values_and_conditions_are_checked_against_the_candidate
+    fails_with: "A GROUP'S VALUE THE CANDIDATE REFUSES WAS NOT REPORTED"
+
+  # And a stored group's value, from the export's `groups` (rev1 #197).
+  - id: bok-cg-dry-run-stored-group-values
+    rule: ADR011
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "(Level::Group(g), k.as_str(), v)),"
+    replace: "(Level::Group(g), k.as_str(), v)).take(0),"
+    run: cargo test -p kernel --lib tests::pack_upgrade::a_groups_values_and_conditions_are_checked_against_the_candidate
+    fails_with: "A STORED GROUP'S VALUE THE CANDIDATE REFUSES WAS NOT REPORTED"

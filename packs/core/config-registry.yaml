@@ -2741,3 +2741,25 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.config.group_units_max
+  # Groups (ADR 011, 26 Dec): how many an agency may define, and how many values one group may set. Ceilings: a
+  # tenant value can lower the platform's, never raise it.
+  - key: config.groups_max
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.config.groups_max
+  - key: config.group_values_max
+    owner: kernel
+    type: int
+    default: 100
+    min: 1
+    max: 500
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.config.group_values_max

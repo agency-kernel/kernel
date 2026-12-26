@@ -122,7 +122,7 @@ pub(crate) use lifecycle::cause_name;
 pub(crate) use limits::Limits;
 #[cfg(test)]
 pub(crate) use limits::related_max;
-pub(crate) use principal::MEMBERSHIPS;
+pub use principal::MEMBERSHIPS;
 pub(crate) use records::text_of;
 pub(crate) use session::Session;
 

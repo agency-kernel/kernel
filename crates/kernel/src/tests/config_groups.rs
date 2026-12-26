@@ -1,6 +1,7 @@
 //! Groups (tier 1, ADR 011 amendment of 26 Dec, row k-config-groups part 1): a tenant's groups and their values go
 //! through drafts, publish, history and restore with its other values; every refusal is answered at once and
-//! nothing is written; a unit of another tenant is never a group's unit.
+//! nothing is written; a unit of another tenant is never a group's unit; a key takes only the groups its
+//! registry `targets:` allow; the limits hold.
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -104,8 +105,13 @@ impl World {
     }
 
     async fn refused(&self, ctx: &RequestCtx, c: &[(&str, Option<J>)]) -> Vec<String> {
+        self.try_refused(ctx, c).await.expect("refused")
+    }
+
+    /// The refusal codes of saving `c`; `None` when the save is taken.
+    async fn try_refused(&self, ctx: &RequestCtx, c: &[(&str, Option<J>)]) -> Option<Vec<String>> {
         let base_version = self.k.config_draft(ctx).await.unwrap().version;
-        let e = self
+        let r = self
             .k
             .save_config_draft(
                 ctx,
@@ -114,13 +120,13 @@ impl World {
                     changes: changes(c),
                 },
             )
-            .await
-            .expect_err("refused");
-        match e {
-            PortError::Invalid(r) | PortError::Refused(r) => {
-                r.each().into_iter().map(|r| r.code.to_string()).collect()
+            .await;
+        match r {
+            Ok(_) => None,
+            Err(PortError::Invalid(r) | PortError::Refused(r)) => {
+                Some(r.each().into_iter().map(|r| r.code.to_string()).collect())
             }
-            other => panic!("a typed refusal, got {other:?}"),
+            Err(other) => panic!("a typed refusal, got {other:?}"),
         }
     }
 }
@@ -192,6 +198,14 @@ async fn every_group_refusal_is_answered_at_once_and_nothing_is_written() {
                 ),
                 // A control character in the label.
                 ("group:nul", group("a\u{0}b", json!({ "mode": ["remote"] }))),
+                // The same site in lower and upper case.
+                (
+                    "group:same_site",
+                    group(
+                        "s",
+                        json!({ "org_unit": [w.a.to_string(), w.a.to_string().to_uppercase()] }),
+                    ),
+                ),
                 // A value twice, and more sites than config.group_units_max (2).
                 (
                     "group:twice",
@@ -223,8 +237,16 @@ async fn every_group_refusal_is_answered_at_once_and_nothing_is_written() {
                     "group:nowhere",
                     group("w", json!({ "org_unit": ["not-a-unit"] })),
                 ),
-                // A value for no group.
+                // A value for no group, and one for a key that does not differ by site.
                 ("group:ghost:booking.default_places", Some(json!(3))),
+                (
+                    "group:south",
+                    group("s", json!({ "org_unit": [w.b.to_string()] })),
+                ),
+                ("group:south:booking.slots_max", Some(json!(3))),
+                // A key only the settings document confirms, and a key whose value must be one of a list.
+                ("group:south:crm.sensitive_fields", Some(json!([]))),
+                ("group:south:tenant.default_language", Some(json!("en"))),
             ],
         )
         .await;
@@ -234,6 +256,7 @@ async fn every_group_refusal_is_answered_at_once_and_nothing_is_written() {
         "config.unknown_org_unit",
         "config.unknown_group",
         "config.target_in_name",
+        "config.group_not_allowed",
     ] {
         assert!(got.iter().any(|c| c == code), "{code} MISSING: {got:?}");
     }
@@ -246,8 +269,15 @@ async fn every_group_refusal_is_answered_at_once_and_nothing_is_written() {
     );
     assert_eq!(
         got.iter().filter(|c| *c == "config.bad_group").count(),
-        7,
+        8,
         "{got:?}"
+    );
+    assert_eq!(
+        got.iter()
+            .filter(|c| *c == "config.group_value_not_allowed")
+            .count(),
+        2,
+        "A GROUP SET A KEY OF A LIST OR ONE ONLY THE SETTINGS CONFIRM: {got:?}"
     );
     let after = w.k.config_draft(&w.admin).await.unwrap();
     assert_eq!(
@@ -259,7 +289,7 @@ async fn every_group_refusal_is_answered_at_once_and_nothing_is_written() {
 }
 
 #[tokio::test]
-async fn a_group_value_is_held_to_its_keys_bounds() {
+async fn a_group_value_is_held_to_its_keys_bounds_and_the_tenant_to_its_limits() {
     let Some(w) = world().await else { return };
     let site = |u: Uuid| group("site", json!({ "org_unit": [u.to_string()] }));
     // Out of the key's bounds.
@@ -276,6 +306,38 @@ async fn a_group_value_is_held_to_its_keys_bounds() {
         got,
         vec!["config.out_of_range"],
         "A GROUP VALUE OUT OF RANGE WAS TAKEN"
+    );
+
+    // An agency lowers its limit to one group: a second is refused.
+    w.k.set_tenant_setting(&w.admin, "config.groups_max", json!(1))
+        .await
+        .unwrap();
+    w.publish(&w.admin, &[("group:a", site(w.a))]).await;
+    let got = w.try_refused(&w.admin, &[("group:b", site(w.b))]).await;
+    assert_eq!(
+        got,
+        Some(vec!["config.too_many_groups".to_string()]),
+        "THE GROUP LIMIT DID NOT HOLD"
+    );
+    // Replacing the one it has is not a second group.
+    w.publish(&w.admin, &[("group:a", None), ("group:b", site(w.b))])
+        .await;
+    // And one value per group: a second key is refused.
+    w.k.set_tenant_setting(&w.admin, "config.group_values_max", json!(1))
+        .await
+        .unwrap();
+    let got = w
+        .refused(
+            &w.admin,
+            &[
+                (&format!("group:b:{KEY}"), Some(json!(4))),
+                ("group:b:booking.slots_max", Some(json!(2))),
+            ],
+        )
+        .await;
+    assert!(
+        got.iter().any(|c| c == "config.too_many_group_values"),
+        "THE GROUP VALUES LIMIT DID NOT HOLD: {got:?}"
     );
 
     w.db.drop_db().await;

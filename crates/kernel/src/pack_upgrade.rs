@@ -17,6 +17,9 @@
 //!   values (`applies_when`) differ (`upgrade.targeted_changed`): the tenant's behaviour changes without any change
 //!   of theirs.
 //!
+//! - Groups (ADR 011) count as values: a group's value is refused as above, and the group is refused where the
+//!   candidate no longer declares one of its condition values or a key it sets no longer takes it.
+//!
 //! Findings the current pack already has are not repeated: only what the upgrade changes is reported.
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +28,7 @@ use manifest::{KeyDecl, KeyType, Manifest, Scope};
 use serde::Deserialize;
 use serde_json::Value as Json;
 
+use crate::config_groups::{Entry, entry, key_refusals, unknown_targets};
 use crate::ui_overlays::{OverlayDoc, OverlayLimits};
 
 /// The export's format tag.
@@ -44,9 +48,22 @@ pub struct TenantChanges {
     /// The open settings draft's changes (`null`: the key is removed).
     #[serde(default)]
     pub draft: BTreeMap<String, Option<Json>>,
+    /// The tenant's groups (ADR 011, `config_groups` and `config_group_values`), by name.
+    #[serde(default)]
+    pub groups: BTreeMap<String, GroupExport>,
     /// The live screen overlay document (`screen-overlays/1`), if any.
     #[serde(default)]
     pub overlay: Option<OverlayDoc>,
+}
+
+/// One group as an export carries it: its label, its conditions and its values by key.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupExport {
+    pub label: String,
+    pub when: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub values: BTreeMap<String, Json>,
 }
 
 /// What kind of change a finding is.
@@ -82,12 +99,14 @@ enum Level<'a> {
     Tenant,
     Unit(&'a str),
     Draft,
+    /// A group's value, stored or in the draft.
+    Group(&'a str),
 }
 
 impl Level<'_> {
     fn scope(self) -> Scope {
         match self {
-            Level::Tenant | Level::Draft => Scope::Tenant,
+            Level::Tenant | Level::Draft | Level::Group(_) => Scope::Tenant,
             Level::Unit(_) => Scope::OrgUnit,
         }
     }
@@ -97,6 +116,7 @@ impl Level<'_> {
             Level::Tenant => r.with("level", "tenant"),
             Level::Unit(u) => r.with("level", "unit").with("unit", u),
             Level::Draft => r.with("level", "unpublished"),
+            Level::Group(g) => r.with("level", "group").with("group", g),
         }
     }
 }
@@ -193,11 +213,77 @@ fn stored(t: &TenantChanges) -> Vec<(Level<'_>, &str, &Json)> {
                 .map(|(k, v)| (Level::Unit(unit), k.as_str(), v)),
         );
     }
-    out.extend(
-        t.draft
-            .iter()
-            .filter_map(|(k, v)| Some((Level::Draft, k.as_str(), v.as_ref()?))),
-    );
+    for (k, v) in &t.draft {
+        let Some(v) = v else { continue };
+        match entry(k) {
+            Entry::Key(k) => out.push((Level::Draft, k, v)),
+            Entry::Value { group, key } => out.push((Level::Group(group), key, v)),
+            Entry::Group(_) => {}
+        }
+    }
+    for (g, x) in &t.groups {
+        out.extend(
+            x.values
+                .iter()
+                .map(|(k, v)| (Level::Group(g), k.as_str(), v)),
+        );
+    }
+    out
+}
+
+/// A group's conditions: dimension to the values any of which matches.
+type Conditions = BTreeMap<String, Vec<String>>;
+
+/// Every group the export holds, its draft applied: name to conditions and the keys it sets.
+fn groups(t: &TenantChanges) -> BTreeMap<String, (Conditions, BTreeSet<String>)> {
+    let mut out: BTreeMap<_, _> = t
+        .groups
+        .iter()
+        .map(|(g, x)| {
+            (
+                g.clone(),
+                (
+                    x.when.clone(),
+                    x.values.keys().cloned().collect::<BTreeSet<_>>(),
+                ),
+            )
+        })
+        .collect();
+    for (k, v) in &t.draft {
+        match (entry(k), v) {
+            (Entry::Group(g), Some(v)) => {
+                let when = v.get("when").cloned().unwrap_or_default();
+                let when = serde_json::from_value(when).unwrap_or_default();
+                out.entry(g.to_string()).or_insert_with(Default::default).0 = when;
+            }
+            (Entry::Group(g), None) => {
+                out.remove(g);
+            }
+            (Entry::Value { group, key }, Some(_)) => {
+                out.entry(group.to_string())
+                    .or_insert_with(Default::default)
+                    .1
+                    .insert(key.to_string());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The refusals the pack `m` gives the tenant's groups: a condition value it no longer declares, a key that no
+/// longer takes the group (`config_groups`; values out of range are `value_refusal`'s).
+fn group_refusals(m: &Manifest, t: &TenantChanges) -> Vec<Reason> {
+    let mut out = vec![];
+    for (g, (when, keys)) in groups(t) {
+        let tag = |r: Reason| Level::Group(&g).tag(r);
+        out.extend(unknown_targets(&m.targets, &when).into_iter().map(tag));
+        for k in &keys {
+            if let Some(d) = m.registry.iter().find(|d| &d.key == k) {
+                out.extend(key_refusals(d, &g, &when).into_iter().map(tag));
+            }
+        }
+    }
     out
 }
 
@@ -216,6 +302,15 @@ pub fn dry_run(
         if let Some(r) = value_refusal(candidate, key, v, level)
             && value_refusal(current, key, v, level).is_none()
         {
+            out.push(Finding {
+                kind: Kind::Refused,
+                reason: r,
+            });
+        }
+    }
+    let had = group_refusals(current, t);
+    for r in group_refusals(candidate, t) {
+        if !had.contains(&r) {
             out.push(Finding {
                 kind: Kind::Refused,
                 reason: r,
