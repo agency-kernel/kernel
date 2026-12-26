@@ -78,7 +78,7 @@ export function changedTexts(live: OwnTexts, drafted: OwnTexts): string[][] {
     return at(live, p) !== at(drafted, p);
   });
 }
-const CHANNEL_KEY: Record<string, Key> = { sms: 'messages.channel.sms', email: 'messages.channel.email', in_app: 'messages.channel.in_app' };
+const CHANNEL_KEY: Record<string, Key> = { sms: 'messages.channel.sms', email: 'messages.channel.email', in_app: 'messages.channel.in_app', push: 'messages.channel.push' };
 const SAMPLE_KEY: Record<string, Key> = { text: 'messages.sample.text', time: 'messages.sample.time' };
 /** The server's checks of a text (kernel messaging/texts.rs), in words. */
 const TEXT_REFUSAL: Record<string, Key> = {

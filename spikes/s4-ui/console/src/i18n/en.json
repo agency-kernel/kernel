@@ -261,6 +261,7 @@
   "messages.channel": "Channel",
   "messages.channel.email": "Email",
   "messages.channel.in_app": "In-app",
+  "messages.channel.push": "Phone notification",
   "messages.channel.sms": "SMS",
   "messages.email_note": "Subject and body: plain text and HTML",
   "messages.in_app_note": "Shown in the inbox, two lines at most",

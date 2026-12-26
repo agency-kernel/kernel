@@ -261,6 +261,7 @@
   "messages.channel": "Canal",
   "messages.channel.email": "E-mail",
   "messages.channel.in_app": "Dans l'appli",
+  "messages.channel.push": "Notification sur le téléphone",
   "messages.channel.sms": "SMS",
   "messages.email_note": "Objet et corps : texte brut et HTML",
   "messages.in_app_note": "Affiché dans la boîte de réception, deux lignes au plus",
