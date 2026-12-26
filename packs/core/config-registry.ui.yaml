@@ -309,3 +309,5 @@ keys:
   lookup.cache_entries_max: { group: edge, order: 320, risk: low, help: registry.help.lookup.cache_entries_max, level: platform }
   config.group_name_max_length: { group: organisation, order: 28, risk: low, help: registry.help.config.group_name_max_length, level: platform }
   config.group_units_max: { group: organisation, order: 29, risk: low, help: registry.help.config.group_units_max, level: platform }
+  config.groups_max: { group: organisation, order: 26, risk: low, help: registry.help.config.groups_max, level: advanced }
+  config.group_values_max: { group: organisation, order: 27, risk: low, help: registry.help.config.group_values_max, level: advanced }

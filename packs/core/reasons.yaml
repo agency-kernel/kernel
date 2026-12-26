@@ -105,6 +105,10 @@ reasons:
   - { code: config.not_member, status: 422, params: [key, list, value] }
   - { code: config.bad_group, status: 422, params: [group] }
   - { code: config.unknown_group, status: 422, params: [group] }
+  - { code: config.group_not_allowed, status: 422, params: [key, group, dimension] }
+  - { code: config.group_value_not_allowed, status: 422, params: [key, group] }
+  - { code: config.too_many_groups, status: 422, params: [max] }
+  - { code: config.too_many_group_values, status: 422, params: [group, max] }
   - { code: secrets.not_configured, status: 409, params: [] }
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }

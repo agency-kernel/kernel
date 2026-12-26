@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::targets::Dimension;
 use kernel_api::{ConfigKey, Dir, ListQuery, Op, Reason, Record, RequestCtx, TenantId, Value};
+use manifest::KeyDecl;
+use manifest::targets::Vocabulary;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as J;
 use uuid::Uuid;
@@ -35,6 +37,8 @@ const DIMENSIONS: [Dimension; 4] = [
     Dimension::OrgUnit,
 ];
 const NAME_MAX: ConfigKey = ConfigKey("config.group_name_max_length");
+const GROUPS_MAX: ConfigKey = ConfigKey("config.groups_max");
+const GROUP_VALUES_MAX: ConfigKey = ConfigKey("config.group_values_max");
 const UNITS_MAX: ConfigKey = ConfigKey("config.group_units_max");
 /// Which of the ids are units of the tenant's own tree, in one query, whether or not another tenant has them.
 const UNITS_IN_TREE: &str = "SELECT descendant FROM org_closure \
@@ -128,6 +132,57 @@ impl Groups {
         }
         out
     }
+}
+
+/// The condition values `targets` does not declare. Units are the tenant's own tree, checked against the store;
+/// a dimension groups do not take is `config.bad_group`.
+pub(crate) fn unknown_targets(
+    targets: &Vocabulary,
+    when: &BTreeMap<String, Vec<String>>,
+) -> Vec<Reason> {
+    let mut out = vec![];
+    for (dim, values) in when {
+        let Some(dim) = Dimension::parse(dim).filter(|x| DIMENSIONS.contains(x)) else {
+            continue;
+        };
+        if dim == Dimension::OrgUnit {
+            continue;
+        }
+        for value in values.iter().filter(|v| !targets.allows(dim, v)) {
+            out.push(
+                Reason::new("config.unknown_target")
+                    .with("dimension", dim.as_str())
+                    .with("value", value.as_str()),
+            );
+        }
+    }
+    out
+}
+
+/// Why `decl` takes no value from group `group` conditioned on `when`: a dimension its registry `targets:` does not
+/// list, or a key a draft cannot set for a group (a `member_of` key, whose list is the tenant's, and a `confirm` key,
+/// which only the settings document confirms).
+pub(crate) fn key_refusals(
+    decl: &KeyDecl,
+    group: &str,
+    when: &BTreeMap<String, Vec<String>>,
+) -> Vec<Reason> {
+    if decl.member_of.is_some() || decl.confirm {
+        return vec![
+            Reason::new("config.group_value_not_allowed")
+                .with("key", decl.key.as_str())
+                .with("group", group),
+        ];
+    }
+    when.keys()
+        .filter(|dim| !decl.targets.iter().any(|t| t == *dim))
+        .map(|dim| {
+            Reason::new("config.group_not_allowed")
+                .with("key", decl.key.as_str())
+                .with("group", group)
+                .with("dimension", dim.as_str())
+        })
+        .collect()
 }
 
 /// What the audit shows of a row: a group's label and conditions, or a group value.
@@ -245,7 +300,8 @@ impl Kernel {
     }
 
     /// Every refusal of the groups `changes` leaves, at once: a definition that does not parse or names an unknown
-    /// dimension, value or unit, a name that spells a target value, a value for no group or out of its key's bounds.
+    /// dimension, value or unit, a name that spells a target value, a value for no group, out of its key's bounds or
+    /// for a key that does not take the group's dimensions, and more groups or values than the limits.
     pub(crate) async fn group_refusals(
         &self,
         tx: &TenantTx,
@@ -287,7 +343,11 @@ impl Kernel {
                 refusals.push(Reason::new("config.target_in_name").with("name", g));
             }
             for (dim, values) in &d.when {
-                let distinct: BTreeSet<&String> = values.iter().collect();
+                // A unit written in upper and lower case is one unit.
+                let distinct: BTreeSet<String> = values
+                    .iter()
+                    .map(|v| Uuid::parse_str(v).map_or_else(|_| v.clone(), |u| u.to_string()))
+                    .collect();
                 let Some(dim) = Dimension::parse(dim).filter(|x| DIMENSIONS.contains(x)) else {
                     refusals.push(bad_group(g));
                     continue;
@@ -308,18 +368,9 @@ impl Kernel {
                             Reason::new("config.unknown_org_unit").with("unit", u.as_str())
                         }),
                     );
-                    continue;
-                }
-                for value in values {
-                    if !cfg.targets.allows(dim, value) {
-                        refusals.push(
-                            Reason::new("config.unknown_target")
-                                .with("dimension", dim.as_str())
-                                .with("value", value.as_str()),
-                        );
-                    }
                 }
             }
+            refusals.extend(unknown_targets(&cfg.targets, &d.when));
         }
         // Values: the ones changed, and every value of a group whose conditions changed.
         let changed_group = |g: &str| changes.contains_key(&format!("{PREFIX}{g}"));
@@ -327,12 +378,33 @@ impl Kernel {
             if !changes.contains_key(&format!("{PREFIX}{g}:{k}")) && !changed_group(g) {
                 continue;
             }
-            if !after.defs.contains_key(g) {
+            let Some(d) = after.defs.get(g) else {
                 refusals.push(Reason::new("config.unknown_group").with("group", g.as_str()));
                 continue;
-            }
+            };
             if let Some(r) = self.tenant_value_refusal(k, v)? {
                 refusals.push(r);
+                continue;
+            }
+            let (_, decl) = self.decl(k)?;
+            refusals.extend(key_refusals(decl, g, &d.when));
+        }
+        let max = |key: ConfigKey| async move {
+            let v = self.setting_in_str(tx, tenant, key.0).await?;
+            Ok::<usize, KernelError>(v.as_u64().unwrap_or(0) as usize)
+        };
+        let groups_max = max(GROUPS_MAX).await?;
+        if after.defs.len() > groups_max {
+            refusals.push(Reason::new("config.too_many_groups").with("max", groups_max as i64));
+        }
+        let values_max = max(GROUP_VALUES_MAX).await?;
+        for g in after.defs.keys() {
+            if after.values.keys().filter(|(vg, _)| vg == g).count() > values_max {
+                refusals.push(
+                    Reason::new("config.too_many_group_values")
+                        .with("group", g.as_str())
+                        .with("max", values_max as i64),
+                );
             }
         }
         match Reason::gather(refusals) {
