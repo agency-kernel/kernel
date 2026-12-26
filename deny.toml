@@ -34,12 +34,17 @@ unused-allowed-license = "allow"
 # cargo-deny skips dev-dependencies of workspace crates by default; a GPL test dependency then passes unseen.
 include-dev = true
 
-# Exceptions: one entry per crate, with a "# reason:" comment pointing to docs/licences.md. None are needed today.
+# Exceptions: one entry per crate, with a "# reason:" comment pointing to docs/licences.md.
 # Example:
 # # reason: <why it is acceptable for a paid SaaS>, see docs/licences.md#<anchor>
 # [[licenses.exceptions]]
 # crate = "some-crate"
 # allow = ["GPL-3.0-only"]
+
+# reason: permissive, OSI approved, no notice required (via lettre, the SMTP library), see docs/licences.md#rust-exceptions
+[[licenses.exceptions]]
+crate = "quoted_printable"
+allow = ["0BSD"]
 
 [licenses.private]
 # Our own crates are UNLICENSED and publish = false; they are not third-party components.

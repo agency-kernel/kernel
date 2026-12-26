@@ -698,6 +698,14 @@ async fn same_tenant_scope_probes() {
             "signs in with the identity provider's token, not a dev token: covered by signin.rs (another tenant's invitation, reuse, expiry)",
         ),
         (
+            "/v1/commands/engagements/{id}/pause_quiet",
+            "no person runs it (`by: [flow]`), and planning records are not in this world: covered by pair_quiet.rs",
+        ),
+        (
+            "/v1/commands/engagements/{id}/resume_quiet",
+            "no person runs it (`by: [flow]`), and planning records are not in this world: covered by pair_quiet.rs",
+        ),
+        (
             "/v1/commands/engagements/{id}/change_referent",
             "planning records are not in this world: covered by planning.rs planning_records_follow_the_role_families",
         ),

@@ -134,6 +134,17 @@ impl W {
     fn child(&self, site: Uuid, kind: &str) -> J {
         json!({ "site_id": site, "first_name": "Lea", "last_name": "Martin", "kind": kind })
     }
+    async fn get(&self, tok: &str, path: &str) -> (StatusCode, J) {
+        let req = Request::builder()
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
     async fn add(&self, tok: &str, membership: Uuid, fields: J) -> (StatusCode, J) {
         let body = json!({ "membership_id": membership, "entity": "individual", "fields": fields });
         let req = Request::builder()
@@ -206,6 +217,53 @@ async fn a_parent_adds_a_learner_of_their_site_who_becomes_their_child() {
         "the answer is the record as they read it: {j}"
     );
     assert_eq!(w.counts().await.2, 2, "a second child is listed too");
+}
+
+/// The child's address can be the parent's (SCR-MOBUI-068..070): the parent reads their own address on their own record
+/// (`self_view`) and sends it with the child, which they then read on the child's record (`guardian_view`). The
+/// kernel copies nothing itself: the values are the parent's to send, under their own create.
+#[tokio::test]
+async fn a_parent_gives_their_child_their_own_address() {
+    let Some(w) = world(manifest::tutoring()).await else {
+        return;
+    };
+    let (t, me) = (w.tenant.0, Uuid::new_v4());
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, address_line, \
+         postal_code, city) VALUES ('{t}', '{me}', '{}', 'Nora', 'Martin', 'guardian', '{}', '12 rue des Lilas', \
+         '75011', 'Paris')",
+        w.site_a, w.parent
+    ))
+    .await;
+    let (st, mine) = w
+        .get(&w.ptok, &format!("/v1/records/individual/{me}"))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the parent reads their own record: {mine}"
+    );
+    let mut f = w.child(w.site_a, "learner");
+    for k in ["address_line", "postal_code", "city"] {
+        assert!(
+            mine[k].is_string(),
+            "the parent reads their own {k}: {mine}"
+        );
+        f[k] = mine[k].clone();
+    }
+    let (st, j) = w.add(&w.ptok, w.pm, f).await;
+    assert_eq!(st, StatusCode::OK, "a parent adds their child: {j}");
+    let id = j["record"]["id"].as_str().unwrap().to_string();
+    let (st, child) = w
+        .get(&w.ptok, &format!("/v1/records/individual/{id}"))
+        .await;
+    assert_eq!(st, StatusCode::OK, "the parent reads their child: {child}");
+    for k in ["address_line", "postal_code", "city"] {
+        assert_eq!(
+            child[k], mine[k],
+            "the child's {k} is the parent's own: {child}"
+        );
+    }
 }
 
 #[tokio::test]

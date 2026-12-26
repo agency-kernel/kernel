@@ -11,7 +11,7 @@ const SCHEMA_PLUS: &str = r#"
 entity Tenant;
 entity OrgUnit in [OrgUnit];
 entity Role { scope: Set<OrgUnit>, children: Set<User>, units: Set<OrgUnit>, paired: Set<User>,
-              groups: Set<Group>, areas: Set<String>, reads: Set<String>, };
+              groups: Set<Group>, areas: Set<String>, reads: Set<String>, hides: Set<Group>, };
 entity Group;
 entity User in [Role] { tenant: Tenant, };
 entity Occurrence in [OrgUnit] {

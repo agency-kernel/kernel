@@ -20,21 +20,33 @@ pub const MODULES_ENABLED: ConfigKey = ConfigKey("modules.enabled");
 pub(crate) struct Modules {
     pub declared: Vec<Module>,
     pub of_table: BTreeMap<String, String>,
+    /// Table → the modules that check its writes (`provides.write_checks`).
+    pub checked_by: BTreeMap<String, Vec<String>>,
 }
 
 impl Modules {
     pub(crate) fn from_manifest(m: &Manifest) -> Self {
         let mut of_table = BTreeMap::new();
+        let mut checked_by: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for md in &m.modules {
             for e in &md.provides.entities {
                 if let Some(b) = m.blueprint(e) {
                     of_table.insert(b.table.clone(), md.id.clone());
                 }
             }
+            for e in &md.provides.write_checks {
+                if let Some(b) = m.blueprint(e) {
+                    checked_by
+                        .entry(b.table.clone())
+                        .or_default()
+                        .push(md.id.clone());
+                }
+            }
         }
         Self {
             declared: m.modules.clone(),
             of_table,
+            checked_by,
         }
     }
 }
@@ -88,7 +100,7 @@ impl Kernel {
     /// The modules on for `tenant`, read in the caller's transaction. The stored set is resolved again on every
     /// read: a set this build does not accept (written by an older build, or a module or capability that changed)
     /// fails closed with `module.set_invalid`, naming the resolver's refusal, until it is published again.
-    async fn enabled_in(
+    pub(crate) async fn enabled_in(
         &self,
         tx: &TenantTx,
         tenant: TenantId,

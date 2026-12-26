@@ -126,7 +126,7 @@ connector row waits on it.
      who may never read it has just named.
 5. **Fixed addresses.** An adapter calls only the hosts its provider declares. The one exception is a host that is
    tenant input (an SMTP server): private, loopback, link-local and internal addresses are refused when the setting
-   is written and again when the address is resolved at send.
+   is written and again when the address is resolved at send. One rule for both: `kernel_api::connections::host`.
    - The adapter connects to the very address it checked: it resolves once, checks, and connects to that address,
      never resolving the name a second time. A name that resolves differently the second time cannot reach an
      internal address.

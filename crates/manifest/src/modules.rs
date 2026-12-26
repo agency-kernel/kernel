@@ -186,6 +186,10 @@ pub struct Provides {
     /// a module that is off for its tenant is kept, not run.
     #[serde(default)]
     pub jobs: Vec<String>,
+    /// Entities whose every create and change the module's code judges (`kernel_api::write_check`), on every write
+    /// path. While the module is on, a write of one of them with no check registered by the host is refused.
+    #[serde(default)]
+    pub write_checks: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]

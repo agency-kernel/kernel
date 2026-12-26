@@ -46,6 +46,22 @@ test('the write body: shown fields as fields, a command\'s declared inputs under
   assert.equal(formFieldMeta(META, 'thing.close', 'title')?.label, 'Title');
 });
 
+test('an input named as a reference field of the record opens on its label (G-PCW-31)', () => {
+  const person = (name: string, ref: string, label_column?: string) => ({ name, type: 'uuid', nullable: true, required: false, label: name, rules: {}, options: [], ref, ...(label_column ? { label_column } : {}) });
+  const input = (name: string, ref?: string) => ({ name, type: 'uuid', label: name, required: true, options: [], ...(ref ? { ref, source: { kind: 'records' } } : {}) });
+  const meta: EntityMeta = {
+    ...META,
+    fields: [person('manager_id', 'person', 'manager_label'), person('helper_id', 'person'), person('site_id', 'site', 'site_label')],
+    commands: { hand_over: { label: 'Hand over', from: [], fields: [], inputs: [input('manager_id', 'person'), input('helper_id', 'person'), input('site_id', 'person'), input('other_id', 'person'), input('plain')] } as any },
+  };
+  const col = (n: string) => formFieldMeta(meta, 'thing.hand_over', n)?.label_column;
+  assert.equal(col('manager_id'), 'manager_label', 'INPUT LABEL COLUMN: the field of the same name gives its label column');
+  assert.equal(col('helper_id'), undefined, 'a field without one gives none');
+  assert.equal(col('site_id'), undefined, 'INPUT LABEL REF: a field of another target gives none');
+  assert.equal(col('other_id'), undefined, 'no field of that name');
+  assert.equal(col('plain'), undefined, 'an input that is no reference');
+});
+
 test('which refusal is shown, and where', () => {
   const shown = ['title', 'note', 'why'];
   const refused = (code: string, params: Record<string, string>): WriteOutcome => ({ ok: false, error: { code, params } });

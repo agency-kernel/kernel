@@ -99,6 +99,7 @@ impl Kernel {
                 let mut p = PrincipalInfo::single(role, vec![Uuid::new_v4()], vec![Uuid::new_v4()]);
                 p.groups.insert(role.into(), vec![Uuid::new_v4()]);
                 p.areas.insert(role.into(), vec!["area".into()]);
+                p.hides.insert(role.into(), vec![Uuid::new_v4()]);
                 p.reads = self.all_read_scopes()?;
                 probes.push(p);
             }

@@ -278,6 +278,8 @@ reasons:
   - { code: individual.kind_locked_while_linked, status: 409 }
   - { code: individual.manager_not_staff, status: 422 }
   - { code: engagement.same_referent, status: 409, params: [command] }
+  - { code: engagement.already_paused, status: 409, params: [command] }
+  - { code: engagement.paused_by_staff, status: 409, params: [command] }
   - { code: period.ends_before_start, status: 422 }
   - { code: period.closed, status: 409 }
   - { code: series.time_zone_invalid, status: 422, params: [time_zone] }

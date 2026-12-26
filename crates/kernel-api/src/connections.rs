@@ -9,6 +9,8 @@ use std::pin::Pin;
 use crate::secrets::OpenedSecrets;
 use crate::{PortResult, Reason, RequestCtx};
 
+pub mod host;
+
 /// Where a connection stands (ADR 037 decision 1). Only `On` and `Failing` send to anyone; `Testing` sends only to
 /// the tenant's test recipients; `Off` sends nothing and accepts no inbound message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

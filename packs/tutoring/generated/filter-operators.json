@@ -923,6 +923,9 @@
       "is_empty",
       "is_not_empty"
     ],
+    "auto_paused": [
+      "eq"
+    ],
     "status": [
       "eq",
       "in",

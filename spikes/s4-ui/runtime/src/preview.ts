@@ -27,10 +27,15 @@ export function commandOf(meta: EntityMeta | null, command: string | undefined):
   return (meta.commands[name] as any) ?? null;
 }
 
-/** What a form field is: a blueprint field, or one of the command's declared inputs (shown with the same widgets). */
+/** What a form field is: a blueprint field, or one of the command's declared inputs (shown with the same widgets).
+ *  An input named as a field of the record that writes the same reference takes that field's `label_column`
+ *  (G-PCW-31): it is filled with the field's value, so its picker opens on the record's label, not on a bare id. */
 export function formFieldMeta(meta: EntityMeta | null, command: string | undefined, name: string, row?: Record<string, unknown>): FieldMeta | undefined {
   const input = commandOf(meta, command)?.inputs?.find((i) => i.name === name);
-  if (input) return { name, type: input.type, nullable: !input.required, required: input.required, label: input.label, rules: {}, options: offered(input, row), ...(input.source ? { ref: input.ref, source: input.source } : {}) } as FieldMeta;
+  if (input) {
+    const same = input.ref ? meta?.fields.find((f) => f.name === name && f.ref === input.ref)?.label_column : null;
+    return { name, type: input.type, nullable: !input.required, required: input.required, label: input.label, rules: {}, options: offered(input, row), ...(input.source ? { ref: input.ref, source: input.source } : {}), ...(same ? { label_column: same } : {}) } as FieldMeta;
+  }
   return meta?.fields.find((f) => f.name === name);
 }
 

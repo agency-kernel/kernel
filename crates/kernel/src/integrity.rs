@@ -203,6 +203,8 @@ impl Kernel {
         self.check_roster(s, ctx, t, None, &rec).await?;
         // Someone else's contact, on the row as stored (kernel `contacts`).
         self.check_contacts(s, ctx, t, None, &rec, id).await?;
+        // The modules' write checks, on the row as stored (kernel `write_checks`).
+        self.check_writes(s, ctx, t, None, &rec).await?;
         // A create sets every field: each rule is checked, `on_set` ones included.
         self.check_record_rules(s, ctx, t, None, &rec, None).await?;
         Ok((rec, id))
@@ -316,6 +318,8 @@ impl Kernel {
             .await?;
         self.check_roster(s, ctx, t, Some(cur), &rec).await?;
         self.check_contacts(s, ctx, t, Some(cur), &rec, id).await?;
+        // The modules' write checks, on the row as stored (kernel `write_checks`).
+        self.check_writes(s, ctx, t, Some(cur), &rec).await?;
         Ok(rec)
     }
 

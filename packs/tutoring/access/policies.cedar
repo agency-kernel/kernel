@@ -128,11 +128,12 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_planning", action in [Action::"view", Action::"edit"], resource is Occurrence)
 when { resource.tenant == principal.tenant };
 
-// Archived occurrences are hidden from everyone except coordinators, and nobody edits them.
+// Archived occurrences are hidden from everyone except coordinators, and nobody edits them. (What pauses quiet pairs
+// counts them: a session that was held was held.)
 @id("hide-archived")
 forbid (principal, action == Action::"view", resource is Occurrence)
 when { resource.status == "archived" }
-unless { principal in Role::"coordinator" };
+unless { principal in Role::"coordinator" || principal in Role::"system_pair_quiet" };
 
 @id("archived-read-only")
 forbid (principal, action == Action::"edit", resource is Occurrence)
@@ -202,8 +203,19 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Classroom)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
+// Of their sites, a coordinator reads and changes every pair, or only those they are the referent of, as the agency says
+// (`access.read_scopes`), and none of a service type it keeps from them (`access.hidden_types`). They still
+// plan any pair there: the referent they name may be another.
 @id("coordinator-engagements")
-permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Engagement)
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Engagement)
+when {
+  resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope &&
+  !(Role::"coordinator".hides.contains(resource.service_type)) &&
+  (Role::"coordinator".reads.contains("site_pairs") || (resource has referent && resource.referent == principal))
+};
+
+@id("coordinator-plans-engagements")
+permit (principal in Role::"coordinator", action == Action::"create", resource is Engagement)
 when { resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-availability")

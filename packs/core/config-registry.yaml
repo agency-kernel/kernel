@@ -230,6 +230,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.series.follow_engagement
+  # A remote pair with no session held or planned for a while is paused by itself, and resumed once one is planned
+  # (`mod_occurrences::idle`): whether, and after how many days.
+  - key: engagement.pause_quiet
+    owner: mod-occurrences
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.engagement.pause_quiet
+  - key: engagement.quiet_days
+    owner: mod-occurrences
+    type: int
+    default: 60
+    min: 7
+    max: 365
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    unit: days
+    label: config.engagement.quiet_days
   # Occurrence kinds that are groups with children (a joint session): a series edit that changes the slot of one
   # moves it by the module's bound move command, so its children follow with their own guards and messages.
   - key: series.group_kinds
@@ -1874,6 +1893,14 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-channels]
     label: config.email.simulator_key
+  - key: email.smtp_password
+    owner: adapter-email-smtp
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-email-smtp]
+    label: config.email.smtp_password
   - key: secrets.value_max_bytes
     owner: kernel
     type: int
@@ -2683,6 +2710,27 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.people.read_scopes
+  # Which pairs a role reads of those its policies open (kernel `readers`, k-pair-lifecycle), as `role:scope` entries: with
+  # none, a coordinator reads the pairs they are the referent of, not every pair of their sites.
+  - key: access.read_scopes
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: ["coordinator:site_pairs"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.access.read_scopes
+  # The service types whose pairs a coordinator does not read, as `coordinator:service type id` entries. `allowed`: the
+  # roles whose policies read the list; an entry for another one would hide nothing.
+  - key: access.hidden_types
+    owner: kernel
+    type: text_list
+    default: []
+    format: role_id
+    allowed: [coordinator]
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.access.hidden_types
   # Client diagnostics (k-client-diagnostics, kernel `diagnostics`): whether the apps' crash reports and failed calls
   # are kept (on only where the platform and the tenant both say so), how many a day and for how many days. Emails,
   # quoted text, record ids and phone-like numbers are scrubbed before they are kept; read by platform operators only.

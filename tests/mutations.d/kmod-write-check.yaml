@@ -1,0 +1,48 @@
+# Mutation checks of area `kmod-write-check` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Modules' write checks (kernel `write_checks`): every create and change, in the write's transaction, fail closed.
+  - id: write-check-on-create
+    rule: kmod-write-check-1
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_writes(s, ctx, t, None, &rec).await?;\n"
+    replace: "        let _ = ();\n"
+    run: cargo test -p server --all-features --test write_checks a_write_check_judges_every_write_path
+    fails_with: "the route's create was not checked"
+    needs: [db]
+
+  - id: write-check-on-change
+    rule: kmod-write-check-1
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_writes(s, ctx, t, Some(cur), &rec).await?;\n"
+    replace: "        let _ = ();\n"
+    run: cargo test -p server --all-features --test write_checks a_write_check_judges_every_write_path
+    fails_with: "the route's update was not checked"
+    needs: [db]
+
+  - id: write-check-registered
+    rule: kmod-write-check-1
+    file: crates/kernel/src/write_checks.rs
+    search: "for m in modules.iter().filter(|m| on.contains(*m)) {"
+    replace: "for m in modules.iter().filter(|m| on.contains(*m) && self.write_check(m).is_some()) {"
+    run: cargo test -p server --all-features --test write_checks a_missing_write_check_refuses_the_write
+    fails_with: "a write with no check registered"
+    needs: [db]
+
+  - id: write-check-reads-in-the-write
+    rule: kmod-write-check-2
+    file: crates/kernel/src/write_checks.rs
+    search: "Ok(self.kernel.s_get(self.session, ctx, entity, id).await?)"
+    replace: "Ok(self.kernel.k_get(ctx, entity, id).await?)"
+    run: cargo test -p server --all-features --test write_checks a_write_check_reads_inside_the_write
+    fails_with: "the check's reads on a create"
+    needs: [db]
+
+  - id: write-check-reads-only-as-writer
+    rule: kmod-write-check-2
+    file: crates/kernel/src/write_checks.rs
+    search: "(ctx == self.writer || declared)"
+    replace: "(ctx == self.writer || declared || true)"
+    run: cargo test -p server --all-features --test write_checks a_write_check_reads_inside_the_write
+    fails_with: "the check read as another user"
+    needs: [db]

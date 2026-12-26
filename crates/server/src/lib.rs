@@ -280,11 +280,36 @@ impl AppState {
             .collect()
     }
 
+    /// Pauses the remote pairs of `tenant` that have had no session for a while, and resumes those that have one again,
+    /// where the agency asks for it (once a day, `worker`). Answers both.
+    pub async fn sweep_quiet_pairs(
+        &self,
+        tenant: TenantId,
+    ) -> Result<mod_occurrences::idle::Swept, PortError> {
+        self.quiet_pairs().sweep(&quiet_ctx(tenant)).await
+    }
+
+    pub(crate) fn quiet_pairs(
+        &self,
+    ) -> mod_occurrences::idle::QuietPairs<Arc<Kernel>, Arc<Kernel>> {
+        mod_occurrences::idle::QuietPairs {
+            records: self.kernel.clone(),
+            settings: self.kernel.clone(),
+            clock: self.clock.clone(),
+            manifest: self.manifest,
+        }
+    }
+
     /// Runs one tenant's due jobs until none is left (test API). A timer job of a module that is off for the
     /// tenant is kept (deferred) and runs once the module is on again (gap 4).
     pub async fn drain_jobs(&self, tenant: TenantId) -> Result<kernel::RunReport, PortError> {
         self.runner()?.drain(tenant).await
     }
+}
+
+/// The principal that pauses quiet pairs, in `tenant`.
+pub(crate) fn quiet_ctx(tenant: TenantId) -> kernel_api::RequestCtx {
+    kernel::automations::principal_ctx(tenant, mod_occurrences::idle::PRINCIPAL)
 }
 
 /// A port error as an HTTP problem. The status comes from the reason registry.

@@ -245,9 +245,14 @@ export function useScreenHost(opts: {
       !tenantData
         ? null
         : (tenantData as any).api === 'records'
-          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '', { locale: sel.locale, onAccessClosed: () => setClosed(true) })
+          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '', {
+              locale: sel.locale,
+              onAccessClosed: () => setClosed(true),
+              // #268: the live screen changes made for this platform reach the app (the popups' names: web, mobile)
+              targets: { platform: registry.platform === 'native' ? 'mobile' : 'web' },
+            })
           : createMockApi(tenantData, sel.roles),
-    [tenantData, sel.roles.join('+'), sel.token, sel.locale],
+    [tenantData, sel.roles.join('+'), sel.token, sel.locale, registry.platform],
   );
   // k-overlay-in-apps: the agency's published screen changes over the compiled page
   const doc = useLiveDoc(rawdoc, api);

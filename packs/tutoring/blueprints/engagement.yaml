@@ -34,6 +34,9 @@ fields:
   - { name: notes, type: text, nullable: true, label: field.engagement.notes, rules: { max_len: 2000 } }
   # Hours a week the pair plans (x-decimal-field): an exact decimal of one place, 0 to 40 (`1.5`, never rounded).
   - { name: weekly_hours, type: decimal, nullable: true, label: field.engagement.weekly_hours, rules: { scale: 1, min: 0, max: 40 } }
+  # Paused by itself for want of sessions (crates/mod-occurrences/src/idle.rs), and so resumed by itself once one is
+  # planned. Whoever pauses or resumes the pair clears it: what staff decided, nothing undoes.
+  - { name: auto_paused, type: bool, default: false, label: field.engagement.auto_paused }
   - { name: status, type: text, label: field.common.status }
 indexes:
   - { name: engagements_tenant_site, columns: [tenant_id, site_id] }
@@ -49,8 +52,28 @@ lifecycle:
   transitions: []
   read_only: [ended]
 commands:
-  pause: { label: command.engagement.pause, from: [active], to: paused, by: [user] }
-  resume: { label: command.engagement.resume, from: [paused], to: active, by: [user] }
+  # Staff also pause a pair that paused itself: it then stays so.
+  pause:
+    label: command.engagement.pause
+    from: [active, paused]
+    to: paused
+    by: [user]
+    guards:
+      - { require: "record.status == 'active' || record.auto_paused", refused: engagement.already_paused }
+    set:
+      auto_paused: "false"
+  resume: { label: command.engagement.resume, from: [paused], to: active, by: [user], set: { auto_paused: "false" } }
+  # A remote pair with no session for a while, and one that has a session again.
+  pause_quiet: { label: command.engagement.pause_quiet, from: [active], to: paused, by: [flow], set: { auto_paused: "true" } }
+  resume_quiet:
+    label: command.engagement.resume_quiet
+    from: [paused]
+    to: active
+    by: [flow]
+    guards:
+      - { require: "record.auto_paused", refused: engagement.paused_by_staff }
+    set:
+      auto_paused: "false"
   # Ending says how it ended; "other" needs a detail. The end kind and instant are written by the command only.
   end_pair:
     label: command.engagement.end_pair
@@ -181,7 +204,7 @@ read_model:
     - { name: report_count, entity: report, by: engagement_id, label: field.engagement.report_count }
 list:
   search: [title]
-  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, end_reason_id, weekly_hours, legacy_id]
+  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, end_reason_id, weekly_hours, auto_paused, legacy_id]
   sort: [title, starts_on, commitment_ends_on, weekly_hours, site_label, service_type_label, sessions_done, sessions_planned, report_count]
   default_sort: title
 access:
@@ -193,6 +216,7 @@ access:
     beneficiary: { field: beneficiary_id, ref: User }
     referent: { field: referent_id, ref: User }
     mode: { field: delivery_mode, kind: string }
+    service_type: { field: service_type_id, ref: Group }
     status: { field: status, kind: string }
   # G3: a tutor delivering an active pair reads its beneficiary's learner record (name and level; policies.d/
   # provider-beneficiary.cedar), never once the pair is paused or ended.

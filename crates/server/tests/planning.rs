@@ -1332,3 +1332,154 @@ async fn a_pairs_referent_becomes_the_manager_of_its_two_people() {
     )
     .await;
 }
+
+/// k-pair-lifecycle: which pairs a coordinator reads is the agency's: every pair of their sites (as before), or those they
+/// are the referent of; and none of a service type it keeps from them. The same pairs on every path, and the others change
+/// under nobody's hand; managers read them all, and coordinators still plan any pair of their sites.
+#[tokio::test]
+async fn a_coordinator_reads_the_pairs_the_agency_leaves_them() {
+    let Some(w) = world().await else { return };
+    let set = async |key: &str, v: J| {
+        w.db.exec(&format!(
+            "DELETE FROM config_values WHERE tenant_id = '{t}' AND key = '{key}';
+             INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{t}', '{}', '{key}', '{v}')",
+            Uuid::now_v7(),
+            t = w.tenant.0
+        ))
+        .await;
+    };
+    let mut types = vec![];
+    for name in ["Homework help", "Mentoring"] {
+        types.push(
+            w.create("manager", "service_type", json!({ "name": name }))
+                .await,
+        );
+    }
+    let pair = |st: usize, referent: Option<&str>| {
+        json!({
+            "site_id": w.site_a, "title": "Maths", "service_type_id": types[st], "provider_id": w.id["tutor"],
+            "beneficiary_id": w.id["child"], "referent_id": referent.map(|r| w.id[r]), "starts_on": "2026-09-01"
+        })
+    };
+    let mine = w
+        .create("manager", "engagement", pair(0, Some("coord_a")))
+        .await;
+    let others = w
+        .create("manager", "engagement", pair(0, Some("referent")))
+        .await;
+    let nobodys = w.create("manager", "engagement", pair(0, None)).await;
+    let mentoring = w
+        .create("manager", "engagement", pair(1, Some("coord_a")))
+        .await;
+    let all = [&mine, &others, &nobodys, &mentoring];
+    let reads = async |who: &str, want: &[&String], why: &str| {
+        let base = "/v1/records/engagement";
+        let filter = format!("f.provider_id={}", w.id["tutor"]);
+        let (s, j) = w
+            .call("GET", &format!("{base}?{filter}&limit=100"), who, None)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{j}");
+        let listed = j["items"].as_array().unwrap();
+        for id in all {
+            let seen = listed.iter().any(|x| x["id"] == json!(id));
+            assert_eq!(seen, want.contains(&id), "THE LIST: {why}");
+        }
+        let (_, j) = w
+            .call("GET", &format!("{base}/count?{filter}"), who, None)
+            .await;
+        assert_eq!(j["total"], json!(want.len()), "THE COUNT: {why}: {j}");
+        for id in all {
+            let ok = if want.contains(&id) {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            for path in [
+                format!("{base}/{id}"),
+                format!("/v1/history/engagement/{id}"),
+            ] {
+                let (s, j) = w.call("GET", &path, who, None).await;
+                assert_eq!(s, ok, "THE RECORD: {why}: {path}: {j}");
+            }
+            if ok == StatusCode::NOT_FOUND {
+                for command in ["pause", "end_pair"] {
+                    let body = json!({ "inputs": if command == "pause" { json!({}) } else { json!({ "end_kind": "completed" }) } });
+                    let (s, j) = w
+                        .call("POST", &format!("{base}/{id}/{command}"), who, Some(body))
+                        .await;
+                    assert_eq!(s, ok, "A CHANGE: {why}: {command}: {j}");
+                }
+            }
+        }
+    };
+    reads("coord_a", &all, "before the agency says otherwise").await;
+
+    set("access.read_scopes", json!([])).await;
+    reads(
+        "coord_a",
+        &[&mine, &mentoring],
+        "only those they are the referent of",
+    )
+    .await;
+    reads("manager", &all, "a manager").await;
+    let (s, j) = w
+        .call(
+            "POST",
+            "/v1/records/engagement",
+            "coord_a",
+            Some(pair(0, Some("coord_a"))),
+        )
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::CREATED,
+        "a coordinator plans a pair of their site: {j}"
+    );
+    let own = j["id"].as_str().unwrap().to_string();
+    // Handing that pair to somebody else would take it out of their reach: the manager's, and the row says so.
+    let path = format!("/v1/records/engagement/{own}");
+    let offered = async |who: &str| {
+        let (_, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(j["_can"]["pause"], json!(true), "{j}");
+        j["_can"]["change_referent"].clone()
+    };
+    let hand = async |who: &str, to: &str| {
+        let body = json!({ "inputs": { "referent_id": w.id[to], "end_kind": "reassigned" } });
+        let change = format!("{path}/change_referent");
+        w.call("POST", &change, who, Some(body)).await
+    };
+    assert_eq!(
+        offered("coord_a").await,
+        json!(false),
+        "A BUTTON THAT FAILS"
+    );
+    let (s, j) = hand("coord_a", "referent").await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "OUT OF THEIR OWN REACH: {j}");
+    assert_eq!(offered("manager").await, json!(true), "a manager");
+    set("access.read_scopes", json!(["coordinator:site_pairs"])).await;
+    assert_eq!(offered("coord_a").await, json!(true), "every pair read");
+    let (s, j) = hand("coord_a", "referent").await;
+    assert_eq!(s, StatusCode::OK, "handed over: {j}");
+    set("access.read_scopes", json!([])).await;
+    w.db.exec(&format!("DELETE FROM engagements WHERE id = '{own}'"))
+        .await;
+
+    set(
+        "access.hidden_types",
+        json!([format!("coordinator:{}", types[1])]),
+    )
+    .await;
+    reads("coord_a", &[&mine], "a type kept from them").await;
+    // The list that lets them read the pairs they follow at any site opens no type kept from them.
+    let followed = json!(["coordinator:site", "coordinator:managed"]);
+    set("people.read_scopes", followed).await;
+    reads("coord_a", &[&mine], "a type kept from who follows it").await;
+    set("access.read_scopes", json!(["coordinator:site_pairs"])).await;
+    reads(
+        "coord_a",
+        &[&mine, &others, &nobodys],
+        "a type kept from them, every other pair read",
+    )
+    .await;
+    reads("manager", &all, "a manager").await;
+}

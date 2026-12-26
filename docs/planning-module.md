@@ -358,6 +358,10 @@ told once in the app (`pair_ended`), and the staff tell the family. A tenant wit
 back to. A second end is refused.
 Naming a pair's referent, at its create or by `change_referent`, makes them the follow-up manager of its two people (cascade
 `assign`, principal `pair_referent`); with several pairs, the last one named counts.
+Where the agency asks for it (`engagement.pause_quiet`, off by default), once a day during a school year, a remote pair
+whose two people have no remote session held or planned for `engagement.quiet_days`, counted from the first day of that year at the earliest, is paused by itself and marked
+`auto_paused` (`mod_occurrences::idle`). It resumes by itself once one is planned, unless the two have another active
+pair. Staff who pause or resume it clear the mark: a pair they paused stays paused.
 
 **Step 12 status (built, branch `feat/matching`, ADR 022).** A new module crate `mod-matching`, module `matching`
 (needs `scheduling`), on two new entities of the tutoring pack: `capacity` (the ledger: places and places left per

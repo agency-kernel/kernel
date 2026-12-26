@@ -3192,6 +3192,14 @@ fn module_manifest_refusals_at_load() {
             "reason no.such_reason is not declared",
         ),
         (
+            &[(
+                ROSTER,
+                "entities: [learner, cohort]",
+                "entities: [learner, cohort]\n  write_checks: [ghost]",
+            )],
+            "write check on ghost, which is not a blueprint",
+        ),
+        (
             &[(SCHED, "version: 1.0.0", "version: one")],
             "version one is not semver",
         ),
@@ -8527,6 +8535,29 @@ fn choices_refused(key: &str, choices: &str, extra: &[(&str, &str, &str)], needl
         .expect_err(needle)
         .to_string();
     assert!(e.contains(needle), "{e} does not mention {needle}");
+}
+
+/// k-pair-lifecycle: each entry of a list with a `format` has that shape: one that names no record would hide nothing.
+#[test]
+fn a_list_key_holds_only_entries_of_its_format() {
+    let k = crate::tutoring().key("access.hidden_types").unwrap();
+    let id = "0b0f3c5e-6d2f-4a51-9c1e-0a4b6f6f2d10";
+    assert!(k.accepts(&serde_json::json!([])));
+    assert!(k.accepts(&serde_json::json!([format!("coordinator:{id}")])));
+    for bad in [
+        String::new(),
+        id.into(),
+        "coordinator:Mentoring".into(),
+        format!("coordinator:{id}0"),
+        format!("coordnator:{id}"),
+        format!("remote_coordinator:{id}"),
+        format!("manager:{id}"),
+    ] {
+        assert!(
+            !k.accepts(&serde_json::json!([bad])),
+            "AN ENTRY THAT HIDES NOTHING IS TAKEN: {bad}"
+        );
+    }
 }
 
 #[test]

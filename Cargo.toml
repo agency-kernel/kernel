@@ -16,6 +16,7 @@ members = [
   "crates/adapter-push-http",
   "crates/adapter-training",
   "crates/adapter-sms-twilio",
+  "crates/adapter-email-smtp",
   "crates/adapter-video",
   "crates/adapter-channels",
   "crates/adapter-inbound",
@@ -45,6 +46,7 @@ adapter-ai-http = { path = "crates/adapter-ai-http" }
 adapter-push-http = { path = "crates/adapter-push-http" }
 adapter-training = { path = "crates/adapter-training" }
 adapter-sms-twilio = { path = "crates/adapter-sms-twilio" }
+adapter-email-smtp = { path = "crates/adapter-email-smtp" }
 adapter-video = { path = "crates/adapter-video" }
 adapter-channels = { path = "crates/adapter-channels" }
 adapter-inbound = { path = "crates/adapter-inbound" }

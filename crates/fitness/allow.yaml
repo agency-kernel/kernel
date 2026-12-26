@@ -24,6 +24,7 @@ production_rust: &production_rust
     - crates/adapter-push-http/src
     - crates/adapter-training/src
     - crates/adapter-sms-twilio/src
+    - crates/adapter-email-smtp/src
     - crates/adapter-video/src
     - crates/server/src
   exclude:
@@ -103,6 +104,7 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/chat.rs, what: call_messages, reason: "module binding: the call_message table, the call chat only its flow principal reads and writes" }
   - { rule: H1, file: crates/mod-occurrences/src/chat.rs, what: call_chat_reads, reason: "module binding: the call_chat_read table, the trace of staff reading a call chat, only its flow principal reads and writes (row k-call-chat-trace)" }
   - { rule: H1, file: crates/mod-occurrences/src/rating.rs, what: call_ratings, reason: "module binding: the call_rating table, the call ratings only its flow principal reads (row k-call-rating, as the rooms; debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/idle.rs, what: remote, reason: "module binding: the delivery mode of the pairs that pause by themselves (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: series, max: 2, reason: "module binding: series blueprint and table constants (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: occurrence, reason: "module binding: error when the pack has no occurrence blueprint (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: period, reason: "parameter name of the declared reason period.closed (reasons.yaml params)" }
@@ -192,7 +194,7 @@ allow:
   - { rule: H11, file: crates/adapter-video/src/livekit.rs, what: "const EMPTY_TIMEOUT_SECS: u32 = 600", reason: "the video server's housekeeping of a room nobody joined (it closes itself after 10 minutes; the next join reopens nothing, the room lives from open_room to close_room): a provider setting, not a business limit" }
   - { rule: H11, file: crates/kernel/src/popups.rs, what: ".limit(2)", reason: "the caller's own person record: exactly one or none, so a second row is all the read has to see; not a business limit" }
   - { rule: H11, file: crates/server/src/ui.rs, what: "const MAX_BYTES: u64 = 256", reason: "start-up guard on the web app build read into memory (AP_UI_DIR), with MAX_FILES: bounds the memory a mistaken directory could take; not a business limit" }
-  - { rule: H11, file: crates/kernel/src/connections/host.rs, what: "const DNS_NAME_MAX: usize = 253", reason: "the longest DNS name (RFC 1035), a protocol bound of the private-host check (ADR 037), not a business limit" }
+  - { rule: H11, file: crates/kernel-api/src/connections/host.rs, what: "const DNS_NAME_MAX: usize = 253", reason: "the longest DNS name (RFC 1035), a protocol bound of the private-host check (ADR 037), not a business limit" }
   - { rule: H11, file: crates/kernel/src/connections/store.rs, what: "const CODE_MAX: usize = 64", reason: "the longest connection.* code an adapter may report (ADR 037): a format bound that keeps provider text out of the store, not a business limit" }
   - { rule: H11, file: crates/manifest/src/cel.rs, what: "const WEIGHT_MAX: usize = 100", reason: "how deep an expression a tenant writes may nest before the recursive CEL parser reads it (ADR 036): a bound of the thread stack, whose overflow stops the process; not a business limit, and a deploy that raised it would bring the crash back" }
   # cw-1: write paths that are not record writes.

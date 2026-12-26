@@ -83,6 +83,7 @@ pub mod ui_overlays;
 mod user_prefs;
 pub mod value_usage;
 mod views;
+mod write_checks;
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -149,6 +150,8 @@ pub struct Kernel {
     packs: Arc<platform::packs::PackSet>,
     /// The tests of those providers; one without a test cannot be tested, so never turns `on`.
     testers: Vec<Arc<dyn connections::ConnectionTester>>,
+    /// The modules' write checks (`with_write_check`); a module that declares one and has none refuses the write.
+    write_checks: std::sync::RwLock<Vec<Arc<dyn kernel_api::write_check::WriteCheck>>>,
 }
 
 #[cfg(test)]

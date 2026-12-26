@@ -1,7 +1,6 @@
 //! Provider connections (ADR 037): a tenant's chosen provider per kind in the kernel table `tenant_connections`,
 //! written only through the settings door, read by adapters through `kernel_api::connections::Connections`. The
 //! providers are declared by their adapters and registered at start-up ([`crate::Kernel::with_providers`]).
-mod host;
 mod log;
 mod store;
 mod test;

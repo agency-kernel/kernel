@@ -110,6 +110,7 @@ impl Kernel {
             let e = self.engine(&tx, ctx.tenant).await?;
             let l = self.reader_lists(&tx, ctx.tenant).await?;
             p.reads = crate::readers::read_scopes(&l);
+            p.hides = crate::readers::hidden(&l);
             Ok::<_, KernelError>((p, e, l))
         }
         .await;
