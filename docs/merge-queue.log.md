@@ -860,3 +860,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 02:14 | `approved/kresp/k-drawer-form-submit/fdcfcbf28ebf` | 1 | landed | in a batch of 10; main is now c93cde7c46d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51878496940 |
 | 2026-12-26 02:14 | `approved/bos/filters-page/997e7f6d9ff9` | 1 | landed | in a batch of 10; main is now c93cde7c46d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51878496940 |
 | 2026-12-26 02:14 | `approved/kform/popup-tenant-doc/860268e54c05` | 1 | landed | in a batch of 10; main is now c93cde7c46d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51878496940 |
+| 2026-12-26 02:14 | `approved/bok/packs-versions-route/74ab6cb51622` | 1 | landed | in a batch of 10; main is now c93cde7c46d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51878496940 |
