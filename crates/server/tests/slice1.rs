@@ -630,6 +630,14 @@ async fn same_tenant_scope_probes() {
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_takes_no_step (another site's coordinator, another tenant)",
         ),
         (
+            "/v1/individuals/{id}/learning-content",
+            "no list route for individuals in this world (the generic edge serves them): covered by content.rs a_role_without_the_right_never_gets_a_link (another site's pupil) and two_agencies_open_their_own_content_only",
+        ),
+        (
+            "/v1/individuals/{id}/learning-content/offered",
+            "no list route for individuals in this world (the generic edge serves them): covered by content.rs a_role_without_the_right_never_gets_a_link (another site's pupil)",
+        ),
+        (
             "/v1/onboarding/{id}",
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_reads_like_an_unknown_one (another site's coordinator, another agency)",
         ),

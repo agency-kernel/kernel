@@ -9083,6 +9083,38 @@ fn the_crm_list_is_closed_and_says_what_is_sensitive() {
 }
 
 #[test]
+fn the_learning_content_names_a_class_with_a_code() {
+    let path = "packs/tutoring/content.yaml";
+    let m = crate::tutoring();
+    let of = m.content.as_ref().unwrap();
+    assert_eq!(of.tables(&m.blueprints), Some(("individuals", "ref_items")));
+    let why = "not a reference to a record with a text";
+    for (from, to) in [
+        ("entity: individual", "entity: nobody"),
+        ("class: level_id", "class: last_name"),
+        ("class: level_id", "class: level_ids"),
+        ("code: code", "code: description"),
+        ("code: code", "code: main"),
+    ] {
+        refused(path, from, to, why);
+    }
+    refused(path, "content/1", "content/2", "format content/2");
+    let pages = m.registry.iter().find(|d| d.key == "content.pages");
+    let takes = |v: &[&str]| pages.unwrap().accepts(&serde_json::json!(v));
+    assert!(
+        takes(&["c6=/six", "c6b=/six"]),
+        "TWO CLASSES CANNOT SHARE A PAGE"
+    );
+    assert!(!takes(&["c6=/six", "c6=/five"]), "ONE CLASS HAS TWO PAGES");
+    refused(
+        "packs/core/config-registry.yaml",
+        "    pairs: true\n    shared_names: true\n    # The longest page, in bytes.\n    max: 200",
+        "    shared_names: true",
+        "shared_names is for pairs",
+    );
+}
+
+#[test]
 fn a_confirmed_key_starts_empty() {
     let registry = "packs/core/config-registry.yaml";
     let refusal = |from: &str, to: &str| {

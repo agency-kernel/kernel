@@ -1,0 +1,110 @@
+# Mutation checks of area `adapter-content` (format and rules: tests/mutations.d/README.md): links to learning content
+# (ADR 043). One entry per wall: only a chosen role, only for a person the reader sees, the page of the class, over a
+# proven connection with its own key, closed on time, never in a log.
+format: mutations/1
+mutations:
+
+  - id: content-role
+    rule: ADR 043
+    file: crates/adapter-content/src/lib.rs
+    search: "        if !reader.roles.iter().any(|r| allowed.contains(r)) {"
+    replace: "        if allowed.is_empty() {"
+    run: cargo test -p server --all-features --test content a_role_without_the_right_never_gets_a_link
+    fails_with: "A ROLE WITHOUT THE RIGHT GOT A LINK"
+    needs: [db]
+
+  - id: content-seen
+    rule: ADR 043
+    file: crates/server/src/content.rs
+    search: "let person = s.kernel.get(&c, people, id(person)?).await?;"
+    replace: "let person = s.kernel.get(&RequestCtx::system(c.tenant, kernel_api::Cause::Timer), people, id(person)?).await?;"
+    run: cargo test -p server --all-features --test content a_role_without_the_right_never_gets_a_link
+    fails_with: "A LINK FOR A PERSON THE READER DOES NOT SEE"
+    needs: [db]
+
+  - id: content-offered-like-the-link
+    rule: ADR 043
+    file: crates/adapter-content/src/lib.rs
+    search: "        self.page(ctx, reader).await?;\n        self.connected(ctx).await?;"
+    replace: "        let _ = (self.page(ctx, reader).await, self.connected(ctx).await);"
+    run: cargo test -p server --all-features --test content a_role_without_the_right_never_gets_a_link
+    fails_with: "THE BUTTON IS OFFERED TO A ROLE WITHOUT THE RIGHT"
+    needs: [db]
+
+  - id: content-page-of-class
+    rule: ADR 043
+    file: crates/adapter-content/src/lib.rs
+    search: "pages.find(|(c, _)| *c == class)"
+    replace: "pages.next()"
+    run: cargo test -p server --all-features --test content a_link_opens_the_page_of_the_class_and_closes_on_time
+    fails_with: "THE WRONG PAGE OPENED FOR THE OTHER CLASS"
+    needs: [db]
+
+  - id: content-connection-proven
+    rule: ADR 043
+    file: crates/adapter-content/src/lib.rs
+    search: "        if !matches!(c.state, ConnectionState::On | ConnectionState::Failing) {"
+    replace: "        if c.state == ConnectionState::Off {"
+    run: cargo test -p server --all-features --test content no_link_without_a_class_a_page_or_a_proven_connection
+    fails_with: "A LINK OVER A CONNECTION THAT IS NOT PROVEN"
+    needs: [db]
+
+  - id: content-key-replaced
+    rule: ADR 043
+    file: crates/adapter-content/src/lib.rs
+    search: "a.version != c.version || a.state"
+    replace: "a.state"
+    run: cargo test -p adapter-content a_key_replaced_while_a_link_is_made_is_not_used
+    fails_with: "A LINK WAS MADE WITH A KEY NOBODY TESTED"
+
+  - id: content-link-expires
+    rule: ADR 043
+    file: crates/adapter-content/src/simulator.rs
+    search: "    if now.timestamp() >= until {"
+    replace: "    if now.timestamp() >= until && until == 0 {"
+    run: cargo test -p server --all-features --test content a_link_opens_the_page_of_the_class_and_closes_on_time
+    fails_with: "A LINK OPENED AFTER ITS TIME"
+    needs: [db]
+
+  - id: content-link-seconds
+    rule: ADR 043
+    file: crates/adapter-content/src/lib.rs
+    search: "let seconds = self.ports.setting(ctx, LINK_SECONDS).await?.as_i64();"
+    replace: "let seconds = Some(60);"
+    run: cargo test -p server --all-features --test content a_link_opens_the_page_of_the_class_and_closes_on_time
+    fails_with: "A LINK DOES NOT LIVE AS LONG AS THE AGENCY SAID"
+    needs: [db]
+
+  - id: content-own-key
+    rule: ADR 043
+    file: crates/adapter-content/src/simulator.rs
+    search: "hmac::Key::new(hmac::HMAC_SHA256, key.expose().as_bytes())"
+    replace: "hmac::Key::new(hmac::HMAC_SHA256, &key.expose().as_bytes()[..0])"
+    run: cargo test -p server --all-features --test content two_agencies_open_their_own_content_only
+    fails_with: "ONE AGENCY'S LINK OPENED ANOTHER'S CONTENT"
+    needs: [db]
+
+  - id: content-link-redacted
+    rule: ADR 043
+    file: crates/kernel-api/src/content.rs
+    search: "\"ContentLink(until {})\", self.expires_at"
+    replace: "\"ContentLink({} until {})\", self.url, self.expires_at"
+    run: cargo test -p adapter-content a_failure_is_a_code_and_marks_the_connection_only_when_it_is_to_blame
+    fails_with: "A LINK CAN REACH A LOG"
+
+  - id: content-pages-shared
+    rule: ADR 043
+    file: crates/manifest/src/model/config.rs
+    search: "(names.insert(name) || self.shared_names)"
+    replace: "names.insert(name)"
+    run: cargo test -p manifest the_learning_content_names_a_class_with_a_code
+    fails_with: "TWO CLASSES CANNOT SHARE A PAGE"
+
+  - id: content-link-ceiling
+    rule: ADR 043
+    file: packs/core/config-registry.yaml
+    search: "    max: 600\n    ceiling: true\n    scopes: [platform, tenant]\n    consumers: [adapter-content]\n"
+    replace: "    max: 600\n    scopes: [platform, tenant]\n    consumers: [adapter-content]\n"
+    run: cargo test -p server --all-features --test content a_link_opens_the_page
+    fails_with: "AN AGENCY MADE ITS LINKS LIVE LONGER"
+    needs: [db]

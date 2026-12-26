@@ -1,0 +1,5 @@
+# Whose class opens the learning content (ADR 043). An agency writes its page table with the class's `code`.
+format: content/1
+entity: individual
+class: level_id
+code: code

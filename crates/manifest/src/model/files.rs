@@ -55,6 +55,8 @@ pub struct Manifest {
     pub crm: crate::CrmPeople,
     /// Who may be enrolled on an outside training platform (`training.yaml`, ADR 044).
     pub training: crate::TrainingPeople,
+    /// Whose class opens the learning content (`content.yaml`, ADR 043).
+    pub content: Option<crate::ContentFile>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

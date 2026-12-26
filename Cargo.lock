@@ -34,6 +34,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-content"
+version = "0.1.0"
+dependencies = [
+ "kernel-api",
+ "ring",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-crm"
 version = "0.1.0"
 dependencies = [
@@ -2850,6 +2860,7 @@ dependencies = [
  "adapter-ai",
  "adapter-ai-http",
  "adapter-channels",
+ "adapter-content",
  "adapter-crm",
  "adapter-inbound",
  "adapter-lookup",

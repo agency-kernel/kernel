@@ -17,6 +17,7 @@ groups:
   - { id: identity, label: registry.group.identity }
   - { id: ai, label: registry.group.ai }
   - { id: crm, label: registry.group.crm }
+  - { id: content, label: registry.group.content }
   - { id: sms, label: registry.group.sms }
   - { id: training, label: registry.group.training }
   - { id: workers, label: registry.group.workers }
@@ -185,6 +186,10 @@ keys:
   sms.twilio_token: { group: sms, order: 50, risk: high, help: registry.help.sms.twilio_token, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
+  content.roles: { group: content, order: 10, risk: high, help: registry.help.content.roles, level: advanced }
+  content.pages: { group: content, order: 20, risk: medium, help: registry.help.content.pages, level: advanced }
+  content.link_seconds: { group: content, order: 30, risk: medium, help: registry.help.content.link_seconds, level: advanced }
+  content.simulator_key: { group: content, order: 40, risk: low, help: registry.help.content.simulator_key, level: advanced }
   training.enrol: { group: training, order: 10, risk: high, help: registry.help.training.enrol, level: advanced }
   training.groups: { group: training, order: 20, risk: medium, help: registry.help.training.groups, level: advanced }
   training.enrol_settled: { group: training, order: 15, risk: high, help: registry.help.training.enrol_settled, level: advanced }

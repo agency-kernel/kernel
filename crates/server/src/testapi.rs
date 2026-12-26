@@ -7,7 +7,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, TimeDelta, Utc};
 use kernel_api::{
-    ActorId, Cause, ConfigKey, PortError, Reason, RecordId, RequestCtx, Uuid, messaging,
+    ActorId, Cause, ConfigKey, PortError, Reason, RecordId, RequestCtx, TenantId, Uuid, messaging,
 };
 use serde::Deserialize;
 use serde_json::{Value as J, json};
@@ -25,6 +25,7 @@ pub fn routes() -> Router<Shared> {
         .route("/test/tokens", post(token))
         .route("/test/scenarios/{name}", post(scenario))
         .route("/test/webhooks/joined", post(joined))
+        .route("/test/content/{tenant}", get(content))
 }
 
 /// Roles that may mint tokens for other people and build scenarios (declared config, set by the pack).
@@ -302,5 +303,34 @@ mod tests {
                 "the key when the pack has no text for {t}/{v}"
             );
         }
+    }
+}
+
+#[derive(Deserialize)]
+struct ContentLink {
+    page: String,
+    until: i64,
+    signature: String,
+}
+
+/// The page of the simulated learning platform (`adapter_content::simulator`). No sign-in: the signed link is all a
+/// browser brings. Anything but a link this platform made for this test tenant is not found.
+async fn content(
+    State(s): State<Shared>,
+    Path(tenant): Path<Uuid>,
+    Query(l): Query<ContentLink>,
+) -> Result<String, Problem> {
+    use adapter_content::simulator::{Closed, KEY, open};
+    let c = RequestCtx::system(TenantId(tenant), Cause::Webhook);
+    let test = s.kernel.is_test_tenant(c.tenant).await;
+    if !test.unwrap_or(false) {
+        return Err(Problem(PortError::NotFound));
+    }
+    let key = s.kernel.secret_for(&c, KEY.0).await?;
+    let key = key.ok_or(Problem(PortError::NotFound))?;
+    match open(&key, &l.page, l.until, &l.signature, s.clock.now(c.tenant)) {
+        Ok(()) => Ok(format!("Simulated learning content: {}", l.page)),
+        Err(Closed::Expired) => Err(Problem(PortError::refused("content.link_expired"))),
+        Err(Closed::NotOurs) => Err(Problem(PortError::NotFound)),
     }
 }
