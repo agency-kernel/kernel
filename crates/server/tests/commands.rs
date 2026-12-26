@@ -13,7 +13,7 @@ use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
 use kernel_api::{
-    ActorId, Cause, Clock, PortError, Record, Records, RequestCtx, TenantId, Uuid, Value,
+    ActorId, Cause, Clock, PortError, Record, RecordId, Records, RequestCtx, TenantId, Uuid, Value,
 };
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
@@ -1193,5 +1193,135 @@ async fn the_tutor_extends_a_session_under_way_near_its_end_only() {
         "settled at its new end: {j}"
     );
 
+    w.done().await;
+}
+
+/// A finished or cancelled session is archived, one still to come or under way is not. From then on its coordinator
+/// reads it and nobody changes it; its tutor and its family no longer see it. Who would lose it cannot archive it.
+#[tokio::test]
+async fn a_finished_session_is_archived_by_those_who_still_read_it() {
+    let Some(w) = world().await else { return };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (_, child, parent_tok) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let other = Uuid::new_v4();
+    let elsewhere = Uuid::new_v4();
+    w.db.add_org(w.tenant, &[(elsewhere, None)]).await;
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(other),
+        elsewhere,
+        "coordinator",
+        &[elsewhere],
+    )
+    .await;
+    let other = w.s.auth.issue(w.tenant, ActorId(other), 3600).unwrap();
+    // A coordinator of the school writes a session's title: only the access policies stand in the way.
+    let own = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(own), w.site, "coordinator", &[w.site])
+        .await;
+    let own = RequestCtx::user(w.tenant, ActorId(own));
+    let retitle = async |id: Uuid| {
+        let now = w.s.kernel.get(&own, "occurrences", RecordId(id)).await?;
+        let set = Record::from([
+            ("title".into(), Value::Text("Changed".into())),
+            ("version".into(), now["version"].clone()),
+        ]);
+        w.s.kernel
+            .update(&own, "occurrences", RecordId(id), set)
+            .await
+    };
+    let all = [
+        ("planned", false),
+        ("in_progress", false),
+        ("done", true),
+        ("beneficiary_absent", true),
+        ("provider_absent", true),
+        ("missed", true),
+        ("cancelled", true),
+    ];
+    for (day, (state, may)) in (7..).zip(all) {
+        let id = w
+            .occurrence(
+                tutor,
+                child,
+                &format!("2026-12-{day:02}T16:00:00Z"),
+                &format!("2026-12-{day:02}T17:00:00Z"),
+            )
+            .await;
+        let part = Uuid::new_v4();
+        w.db.exec(&format!(
+            "UPDATE occurrences SET status = '{state}' WHERE id = '{id}';
+             INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role)
+             VALUES ('{}', '{part}', '{id}', '{}', '{child}', 'beneficiary')",
+            w.tenant.0, w.site
+        ))
+        .await;
+        let part = format!("/v1/records/participation/{part}");
+        let attend = async |value: &str| {
+            let version = w.ok("GET", &part, None).await["version"].clone();
+            let set = json!({ "attendance": value, "version": version });
+            w.req("PATCH", &part, &w.admin, None, Some(set)).await
+        };
+        let read = format!("/v1/occurrences/{id}");
+        let archive = format!("/v1/commands/occurrences/{id}/archive");
+        let run = async |tok: &str| {
+            w.call(&archive, tok, None, Some(json!({ "inputs": {} })))
+                .await
+        };
+        // Too early for anyone; later, refused to who would no longer read it.
+        let refused = if may { 403 } else { 409 };
+        let (st, j) = run(&tutor_tok).await;
+        assert_eq!(st, refused, "a tutor archives a {state} session: {j}");
+        let (st, j) = run(&parent_tok).await;
+        assert_eq!(st, refused, "a parent archives a {state} session: {j}");
+        assert_eq!(
+            run(&other).await.0,
+            StatusCode::NOT_FOUND,
+            "another school's coordinator learns of a {state} session"
+        );
+        assert_eq!(w.get(id).await["status"], json!(state));
+
+        let before = retitle(id).await;
+        assert!(
+            !may || before.is_ok(),
+            "a {state} session takes a title: {before:?}"
+        );
+        // Who came may still be corrected before (which may derive the state again: set back here).
+        if state == "missed" {
+            let (st, j) = attend("late").await;
+            assert_eq!(st, StatusCode::OK, "attendance before: {j}");
+            w.db.exec(&format!(
+                "UPDATE occurrences SET status = 'missed' WHERE id = '{id}'"
+            ))
+            .await;
+        }
+        let (st, j) = run(&w.admin).await;
+        assert_eq!(st.is_success(), may, "a {state} session is archived: {j}");
+        assert_eq!(
+            w.get(id).await["status"],
+            json!(if may { "archived" } else { state })
+        );
+        for tok in [&tutor_tok, &parent_tok] {
+            let sees = w.call(&read, tok, None, None).await.0 == StatusCode::OK;
+            assert_eq!(sees, !may, "who sees a {state} session once archived");
+        }
+        if may {
+            let (st, _) = run(&w.admin).await;
+            assert!(st.is_client_error(), "archived twice");
+            // Read, and changed no more: neither the session nor who came to it.
+            let (st, j) = attend("present").await;
+            assert_eq!(
+                (st, &j["code"]),
+                (StatusCode::CONFLICT, &json!("occurrence.archived")),
+                "ATTENDANCE of an archived session: {j}"
+            );
+            let after = retitle(id).await;
+            assert!(
+                matches!(after, Err(PortError::Forbidden)),
+                "an archived session is changed: {after:?}"
+            );
+        }
+    }
     w.done().await;
 }

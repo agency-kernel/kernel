@@ -342,6 +342,8 @@ reason.occurrence.not_open: "Participants are added before the session starts (i
 reason.occurrence.delivery_mode_mismatch: "The delivery mode is the pair's"
 reason.occurrence.not_in_group_slot: "A session in a joint session takes its time: move the joint session, or move this one out of it"
 reason.occurrence.cancelled: "This session is cancelled"
+reason.occurrence.archived: "This session is archived: nothing on it changes any more"
+reason.occurrence.joint_not_archived: "Archive the joint session first, then the sessions it is made of"
 reason.engagement.provider_not_eligible: "The provider of a pair must hold the tutor role"
 reason.engagement.referent_not_eligible: "The referent of a pair must hold a staff role"
 reason.engagement.site_required: "An in-person pair needs a site"

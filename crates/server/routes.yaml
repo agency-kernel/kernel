@@ -404,6 +404,7 @@ routes:
       learner.assign_group: {}
       learner.reactivate: {}
       occurrence.add_time: {}
+      occurrence.archive: {}
       occurrence.cancel: { inputs: { reason: site_closed } }
       occurrence.confirm_held: {}
       occurrence.absent_beneficiary: { inputs: { reason: illness } }

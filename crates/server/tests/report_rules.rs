@@ -10,7 +10,9 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, PortError, RequestCtx, TenantId, Uuid};
+use kernel_api::{
+    ActorId, Clock, PortError, Record, RecordId, Records, RequestCtx, TenantId, Uuid, Value,
+};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -469,52 +471,44 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         Some("occurrence.cancelled"),
         "FROZEN section: {st} {j}"
     );
-    for ((_, report, section, score), cancelled) in open.iter().zip([false, true]) {
+    // What its people may still do on a session's report.
+    let tries = async |(_, report, section, score): &(Uuid, Uuid, Uuid, Uuid)| {
         let hand_in = format!("/v1/records/report_section/{section}/hand_in");
-        for (what, (st, j)) in [
-            (
-                "edit",
-                write("report_section", *section, json!({ "summary": "Decimals" })).await,
-            ),
+        let sign = format!("/v1/reports/{report}/sign");
+        let sections = format!("/v1/reports/{report}/sections");
+        let run = Some(json!({ "inputs": {} }));
+        let edit = json!({ "summary": "Decimals" });
+        [
+            ("edit", write("report_section", *section, edit).await),
             (
                 "score",
                 write("report_score", *score, json!({ "score": "excelling" })).await,
             ),
-            (
-                "open",
-                w.call(
-                    &w.staff,
-                    "POST",
-                    &format!("/v1/reports/{report}/sections"),
-                    None,
-                )
-                .await,
-            ),
-            (
-                "hand in",
-                w.call(&tutor, "POST", &hand_in, Some(json!({ "inputs": {} })))
-                    .await,
-            ),
-            (
-                "sign",
-                w.call(&tutor, "POST", &format!("/v1/reports/{report}/sign"), None)
-                    .await,
-            ),
-        ] {
-            if cancelled {
-                assert_eq!(
-                    j["code"].as_str(),
-                    Some("occurrence.cancelled"),
-                    "FROZEN {what}: a cancelled session: {st} {j}"
-                );
-            } else {
-                assert!(
-                    st.is_success(),
-                    "{what} of a session that goes on: {st} {j}"
-                );
-            }
-        }
+            ("open", w.call(&w.staff, "POST", &sections, None).await),
+            ("hand in", w.call(&tutor, "POST", &hand_in, run).await),
+            ("sign", w.call(&tutor, "POST", &sign, None).await),
+        ]
+    };
+    for (what, (st, j)) in tries(&open[0]).await {
+        assert!(
+            st.is_success(),
+            "{what} of a session that goes on: {st} {j}"
+        );
     }
+    let frozen = async |code: &str| {
+        for (what, (st, j)) in tries(&open[1]).await {
+            // An archived session is hidden from its tutor, who learns no reason, and from the module that opens
+            // sections.
+            let hidden = match what {
+                "open" => st == StatusCode::NOT_FOUND,
+                "sign" => st == StatusCode::FORBIDDEN,
+                _ => false,
+            };
+            let known = j["code"] == json!(code) || code == "occurrence.archived" && hidden;
+            assert!(known, "FROZEN {what}: {code}: {st} {j}");
+        }
+    };
+    frozen("occurrence.cancelled").await;
     let j = w
         .ok(
             "GET",
@@ -526,6 +520,26 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         j["items"].as_array().unwrap().len(),
         2,
         "a list tells them apart: {j}"
+    );
+    // Put away, it is no less frozen.
+    let archive = async |s: Uuid| {
+        let path = format!("/v1/commands/occurrences/{s}/archive");
+        w.ok("POST", &path, Some(json!({ "inputs": {} }))).await;
+    };
+    archive(open[1].0).await;
+    frozen("occurrence.archived").await;
+    // Who still reads the session is told why, on the report itself too.
+    let summary = Record::from([
+        ("summary".into(), Value::Text("Late".into())),
+        ("version".into(), Value::Int(1)),
+    ]);
+    let r =
+        w.s.kernel
+            .update(&ctx, "reports", RecordId(open[1].1), summary);
+    let r = r.await;
+    assert!(
+        matches!(&r, Err(PortError::Refused(x)) if x.code == "occurrence.archived"),
+        "THE REPORT of an archived session: {r:?}"
     );
     // Long after: no second report, and nobody is reminded of the one that was open.
     w.at("2027-01-20T10:00:00Z").await;
@@ -550,6 +564,20 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
     );
     let j = w.ok("GET", "/test/messages", None).await;
     let of = |m: &&J| m["template"] == json!("message.report.section_overdue");
-    let late = j["items"].as_array().unwrap().iter().filter(of).count();
-    assert_eq!(late, 0, "NO REMINDER for a cancelled session: {j}");
+    let late: Vec<&J> = j["items"].as_array().unwrap().iter().filter(of).collect();
+    // One session is only cancelled, the other was archived after.
+    let put_away = |m: &J| m["record"] == json!(open[1].2);
+    assert!(
+        !late.iter().any(|m| put_away(m)),
+        "REMINDED of an archived session: {j}"
+    );
+    assert_eq!(late.len(), 0, "NO REMINDER for a cancelled session: {j}");
+    // The one handed in waits for nobody either once its session is put away.
+    archive(open[0].0).await;
+    let j = w.ok("GET", "/v1/report-digest", None).await;
+    let waiting = |s: &J| s["awaiting_validation"] != json!(0);
+    assert!(
+        !j["sites"].as_array().unwrap().iter().any(waiting),
+        "NOT AWAITED once archived: {j}"
+    );
 }

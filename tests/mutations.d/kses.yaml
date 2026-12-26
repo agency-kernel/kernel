@@ -389,6 +389,95 @@ mutations:
     fails_with: "a tutor reopens their own justification"
     needs: [db]
 
+  # k-event-archive: an archived session is read by coordinators alone, and changed by nobody.
+  - id: archive-hides-the-session
+    rule: arch-1
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.status == \"archived\" }\nunless"
+    replace: "when { resource.status == \"none\" }\nunless"
+    run: cargo test -p server --all-features --test commands a_finished_session_is_archived_by_those_who_still_read_it
+    fails_with: "a tutor archives a done session"
+    needs: [db]
+
+  - id: archive-read-only
+    rule: arch-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"archived-read-only\")\nforbid (principal, action == Action::\"edit\", resource is Occurrence)\nwhen { resource.status == \"archived\" };"
+    replace: "@id(\"archived-read-only\")\nforbid (principal, action == Action::\"edit\", resource is Occurrence)\nwhen { resource.status == \"none\" };"
+    run: cargo test -p server --all-features --test commands a_finished_session_is_archived_by_those_who_still_read_it
+    fails_with: "an archived session is changed"
+    needs: [db]
+
+  # A section is frozen once its session is put away.
+  - id: archive-freezes-section
+    rule: arch-2
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "related.occurrence.status == 'archived'"
+    replace: "related.occurrence.status == 'none'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "FROZEN edit: occurrence.archived"
+    needs: [db]
+
+  # ... its scores.
+  - id: archive-freezes-score
+    rule: arch-2
+    file: packs/tutoring/blueprints/report_score.yaml
+    search: "related.occurrence.status == 'archived'"
+    replace: "related.occurrence.status == 'none'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "FROZEN score: occurrence.archived"
+    needs: [db]
+
+  # ... and the report itself.
+  - id: archive-freezes-report
+    rule: arch-2
+    file: packs/tutoring/blueprints/report.yaml
+    search: "related.occurrence.status == 'archived'"
+    replace: "related.occurrence.status == 'none'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "THE REPORT of an archived session"
+    needs: [db]
+
+  # ... and who came.
+  - id: archive-freezes-attendance
+    rule: arch-2
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "related.occurrence.status == 'archived'"
+    replace: "related.occurrence.status == 'none'"
+    run: cargo test -p server --all-features --test commands a_finished_session_is_archived_by_those_who_still_read_it
+    fails_with: "ATTENDANCE of an archived session"
+    needs: [db]
+
+  # Nobody is reminded of its report.
+  - id: archive-no-reminder
+    rule: arch-2
+    file: packs/tutoring/automations.yaml
+    search: "!(related.occurrence.status in ['cancelled', 'archived'])"
+    replace: "related.occurrence.status != 'cancelled'"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "REMINDED of an archived session"
+    needs: [db]
+
+  # ... and the daily staff report does not wait for one handed in.
+  - id: archive-not-awaited
+    rule: arch-2
+    file: crates/mod-reports/src/digest.rs
+    search: "for r in &handed_in {\n            if frozen(r)? {"
+    replace: "for r in &handed_in {\n            if false && frozen(r)? {"
+    run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
+    fails_with: "NOT AWAITED once archived"
+    needs: [db]
+
+  # A joint session goes before its children, whose states it is read from.
+  - id: archive-joint-first
+    rule: arch-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.parent_id == null || related.parent.status == 'archived'"
+    replace: "record.parent_id == null || related.parent.status != 'none'"
+    run: cargo test -p server --all-features --test joint a_joint_session_is_archived_before_its_children
+    fails_with: "A CHILD BEFORE ITS JOINT SESSION"
+    needs: [db]
+
   - id: absence-own-session-done
     rule: absj-3
     file: packs/tutoring/blueprints/occurrence.yaml

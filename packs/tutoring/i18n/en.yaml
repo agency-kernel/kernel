@@ -1,5 +1,6 @@
 # English labels for the tutoring pack.
 command.occurrence.cancel: "Cancel the session"
+command.occurrence.archive: "Archive the session"
 command.occurrence.add_time: "Extend by 15 minutes"
 command.occurrence.move: "Move the session"
 command.report.sign: "Sign the report"

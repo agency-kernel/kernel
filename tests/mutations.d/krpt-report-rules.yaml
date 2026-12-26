@@ -165,8 +165,8 @@ mutations:
   - id: report-no-reminder-after-cancel
     rule: rpr-2
     file: packs/tutoring/automations.yaml
-    search: "record.status == 'draft' && related.occurrence.status != 'cancelled'"
-    replace: "record.status == 'draft'"
+    search: "record.status == 'draft' && !(related.occurrence.status in ['cancelled', 'archived'])"
+    replace: "record.status == 'draft' && related.occurrence.status != 'archived'"
     run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
     fails_with: "NO REMINDER"
     needs: [db]
@@ -194,8 +194,8 @@ mutations:
   - id: report-cancelled-not-overdue
     rule: rpr-2
     file: crates/mod-reports/src/digest.rs
-    search: "is_some_and(|s| s == states.called_off)"
-    replace: "is_some_and(|s| s == states.called_off && false)"
+    search: "is_some_and(|s| states.frozen.contains(&s))"
+    replace: "is_some_and(|s| states.frozen.contains(&s) && false)"
     run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
     fails_with: "NOT OVERDUE once cancelled"
     needs: [db]

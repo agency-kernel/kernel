@@ -812,7 +812,7 @@ fn tutoring_commands_declare_inputs_guards_and_set() {
     assert_eq!(c.set["overridden"], "true");
     let rep = tutoring().blueprint("report").unwrap();
     assert_eq!(rep.commands["sign"].set["signed_at"], "now");
-    assert_eq!(rep.locks.len(), 3);
+    assert_eq!(rep.locks.len(), 4);
     assert_eq!(
         rep.locks[1].refused.as_deref(),
         Some("occurrence.cancelled")
@@ -1301,6 +1301,7 @@ fn flow_steps_and_template_variants() {
             "automation.invitation_staff/v1.tell",
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
+            "automation.report_section_overdue/v3.tell_author",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();

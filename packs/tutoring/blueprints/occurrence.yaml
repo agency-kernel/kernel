@@ -528,6 +528,17 @@ commands:
       overridden: "true"
       cancel_reason_id: inputs.reason_id
       cancel_explained: "inputs.reason_id == null ? null : inputs.detail != null"
+  # Puts a finished or cancelled session away: from then on only coordinators read it and nobody changes it, its report or
+  # its attendance (`hide-archived`, `archived-read-only`, the locks of those records). So only they archive: the kernel
+  # refuses a write that takes the record out of its writer's own view. One session at a time, a joint session
+  # before its children: its state is read from theirs until it is archived itself.
+  archive:
+    label: command.occurrence.archive
+    from: [done, beneficiary_absent, provider_absent, missed, cancelled]
+    to: archived
+    by: [user]
+    guards:
+      - { require: "record.parent_id == null || related.parent.status == 'archived'", refused: occurrence.joint_not_archived }
   # Extends a session under way by 15 minutes (f-video-extend), in its last 10 minutes, in person and remote alike
   # (a remote session is settled at its end): by who may edit it (its provider, staff), while it lasts at most
   # 3 hours. Its end moves, so its end-of-session timer and status follow; the declared conflicts hold, so a room
