@@ -222,6 +222,7 @@ keys:
   views.read_max: { group: lists, order: 100, risk: low, help: registry.help.views.read_max, level: platform }
   prefs.kept: { group: lists, order: 102, risk: low, help: registry.help.prefs.kept, level: platform }
   prefs.max_bytes: { group: lists, order: 104, risk: low, help: registry.help.prefs.max_bytes, level: platform }
+  tenant_fields.values_max_bytes: { group: lists, order: 106, risk: low, help: registry.help.tenant_fields.values_max_bytes, level: platform }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max, level: platform }
   video.chat.read_max: { group: lists, order: 280, risk: low, help: registry.help.video.chat.read_max, level: platform }
   series.read_max_occurrences: { group: lists, order: 120, risk: low, help: registry.help.series.read_max_occurrences, level: platform }

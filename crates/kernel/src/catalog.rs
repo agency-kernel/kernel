@@ -394,6 +394,8 @@ pub struct Table {
     pub labels: Vec<LabelCol>,
     /// Fields shown only to readers Cedar permits `view_internal` on the row (blueprint `access.internal`).
     pub internal: Vec<&'static str>,
+    /// The part it plays for the fields a tenant adds (ADR 038), with its entity's name.
+    pub tenant_fields: Option<(manifest::tenant_fields::TenantFields, &'static str)>,
     /// Internal fields the row's own person reads too (`access.self_view`): the person attribute and the fields.
     pub self_view: Option<(&'static str, Vec<&'static str>)>,
     /// Internal fields a guardian reads of their child's row too (`access.guardian_view`): the person attribute and
@@ -837,6 +839,7 @@ fn internal(
         display: None,
         labels: vec![],
         internal: vec![],
+        tenant_fields: None,
         self_view: None,
         guardian_view: None,
         person_status: None,
@@ -1386,6 +1389,27 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
             vec![Index {
                 name: "user_prefs_owner",
                 columns: vec!["tenant_id", "owner_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
+        // The values of the fields a tenant adds (ADR 038, kernel `tenant_fields`): one row per record that has any,
+        // `vals` an object by code. Never read or written but through the kernel's reader rule and record writes.
+        internal(
+            "tenant_field_values",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("table_name", Text, false),
+                col("record_id", Uuid, false),
+                col("vals", Jsonb, false),
+                kernel_col("updated_at", Timestamptz, Some("now()")),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "tenant_field_values_record",
+                columns: vec!["tenant_id", "table_name", "record_id"],
                 unique: true,
                 partial: None,
             }],
@@ -2118,6 +2142,7 @@ impl Catalog {
                     .as_ref()
                     .map(|a| a.summary.iter().map(|f| intern(f)).collect())
                     .unwrap_or_default(),
+                tenant_fields: b.tenant_fields.map(|k| (k, intern(&b.entity))),
                 self_view: b
                     .access
                     .as_ref()

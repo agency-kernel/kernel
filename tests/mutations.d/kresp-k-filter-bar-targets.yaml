@@ -1,0 +1,94 @@
+# Mutation checks of K-RESP's k-filter-bar-targets (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-filter-bar-targets.md.
+format: mutations/1
+mutations:
+  # G-PCL-18: a chart is no target: a pack's filter bar over a chart is refused at publish.
+  - id: kresp-fb-chart-target
+    rule: kresp-k-filter-bar-targets-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (!tn || !q || !(list || tile || chart)) {\n"
+    replace: "        if (!tn || !q || !(list || tile)) {\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "not ok 1 - G-PCL-18: A FILTER BAR AND A FILTER PANEL OVER A CHART VALIDATE"
+  # G-PCL-18: a series counting another entity is not checked: it is sent a filter over fields it does not have.
+  - id: kresp-fb-chart-series-entity
+    rule: kresp-k-filter-bar-targets-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (chart) for (const sq of series) entities.add(String(sq.entity));\n"
+    replace: "        if (chart) void series;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "G-PCL-18: every series counts the bar's entity"
+  # G-PCL-18: a series over a list query passes as a count.
+  - id: kresp-fb-chart-series-count
+    rule: kresp-k-filter-bar-targets-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "series.length > 0 && series.every((sq) => sq?.kind === 'count');\n"
+    replace: "series.length > 0 && series.every((sq) => !!sq);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "G-PCL-18: a series over a list query"
+  # G-PCL-23: the compiler checks chips against `in`, which a multi-select never serves: the panel is refused.
+  - id: kresp-fb-chips-compile
+    rule: kresp-k-filter-bar-targets-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        const sent = fl.kind === 'chips' && !fc?.ref && ops.includes('contains_any') ? 'contains_any' : panelOp;\n"
+    replace: "        const sent = panelOp;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "not ok 3 - G-PCL-23: CHIPS OVER A MULTI-SELECT VALIDATE"
+  # G-PCL-23: a multi-select reads as its stored type: its chips send `in`.
+  - id: kresp-fb-many-type
+    rule: kresp-k-filter-bar-targets-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (fm.rules?.multiple) return 'many';\n"
+    replace: "  if (fm.rules?.multiple) return fm.type;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "G-PCL-23: a multi-select reads as many"
+  # G-PCL-23: chips always send `in`.
+  - id: kresp-fb-chips-op
+    rule: kresp-k-filter-bar-targets-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "op: type === 'many' ? 'contains_any' : 'in', values"
+    replace: "op: 'in', values"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "G-PCL-23: chips over a multi-select send contains_any"
+  # G-PCL-23: a `contains_any` term does not read back into its chips: the panel says a filter it cannot show is in use.
+  - id: kresp-fb-chips-reads
+    rule: kresp-k-filter-bar-targets-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  chips: ['in', 'contains_any'],\n"
+    replace: "  chips: ['in'],\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "G-PCL-23: a contains_any term reads back into its chips"
+  # G-PCL-23: the panel asks for `in` on a multi-select, not served there: the chips are not drawn.
+  - id: kresp-fb-chips-shown
+    rule: kresp-k-filter-bar-targets-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (kind === 'chips' && t === 'many') return ['contains_any'];\n"
+    replace: "  // chips ask for their one operator\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "not ok 5 - G-PCL-23: CHIPS OVER A MULTI-SELECT ARE DRAWN"
+  # G-PCL-23: chips over a list of references pass publish (served contains_any), while no renderer draws them.
+  - id: kresp-fb-chips-refs-refused
+    rule: kresp-k-filter-bar-targets-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "fl.kind === 'chips' && !fc?.ref && ops.includes('contains_any')"
+    replace: "fl.kind === 'chips' && ops.includes('contains_any')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "G-PCL-23: chips over a list of references are refused"
+  # G-PCL-18: any control bound to tables takes a chart: saved views, which hold a table's columns and sort, too.
+  - id: kresp-fb-chart-filters-only
+    rule: kresp-k-filter-bar-targets-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        const chart = blockRef.startsWith('filter-') && q?.kind === 'count'"
+    replace: "        const chart = q?.kind === 'count'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-targets.test.ts
+    fails_with: "G-PCL-18: saved views never target a chart"

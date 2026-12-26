@@ -114,8 +114,25 @@ impl Kernel {
         })
     }
 
-    /// Whether a tenant-wide admin membership other than `id` remains with no end set (a lasting one). Read as the kernel, every admin role's
-    /// live rows up to the list cap: a cut read answers no (fail closed: the end is refused).
+    /// Whether the role of the membership `m` is lost with its person's closed record (`closed_roles`): they cannot act
+    /// in it. A row that names nobody counts as lost (fail closed).
+    async fn closed_admin(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: kernel_api::TenantId,
+        m: &Record,
+    ) -> Result<bool, KernelError> {
+        let (Some(Value::Uuid(actor)), Some(Value::Text(role))) =
+            (m.get("actor_id"), m.get("role"))
+        else {
+            return Ok(true);
+        };
+        Ok(self.closed_roles(tx, tenant, *actor).await?.contains(role))
+    }
+
+    /// Whether a tenant-wide admin membership other than `id` remains with no end set (a lasting one), of someone whose
+    /// record is not closed (k-last-admin-closed). Read as the kernel, every admin role's live rows up to the list cap: a
+    /// cut read answers no (fail closed: the end is refused).
     async fn another_admin(
         &self,
         s: &crate::session::Session,
@@ -146,6 +163,7 @@ impl Kernel {
                 if m.get("id") != Some(&Value::Uuid(id))
                     && !matches!(m.get(ENDS_AT), Some(Value::Time(_)))
                     && self.tenant_wide_admin(&s.tx, tenant, &m).await?
+                    && !self.closed_admin(&s.tx, tenant, &m).await?
                 {
                     return Ok(true);
                 }

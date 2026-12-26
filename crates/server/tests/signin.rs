@@ -1596,6 +1596,68 @@ async fn an_admin_set_to_end_does_not_keep_the_agency() {
     let r = w.end(&tok, staff_m).await;
     assert_eq!(r.0, StatusCode::OK, "a lasting stand-in can: {r:?}");
 }
+
+/// An admin whose record is closed (suspended, archived) cannot sign in, so they do not keep the agency
+/// (k-last-admin-closed): a stand-in whose admin role ends tomorrow ends the one admin left who can only while
+/// another lasting admin's record is active.
+#[tokio::test]
+async fn an_admin_whose_access_is_closed_does_not_keep_the_agency() {
+    let Some(w) = world().await else { return };
+    let (staff_m, stand_in_m, other_m) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let (other, record) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.exec(&format!(
+        "UPDATE memberships SET id = '{staff_m}' WHERE tenant_id = '{}' AND role = 'coordinator'",
+        w.a.0
+    ))
+    .await;
+    let tok = w
+        .member(
+            Uuid::new_v4(),
+            "staff-2",
+            &[(stand_in_m, w.a, w.net, "coordinator", &[w.net])],
+        )
+        .await;
+    w.member(
+        other,
+        "staff-3",
+        &[(other_m, w.a, w.net, "coordinator", &[w.net])],
+    )
+    .await;
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = now() + interval '1 day' WHERE tenant_id = '{}' AND id = '{stand_in_m}'",
+        w.a.0
+    ))
+    .await;
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) \
+         VALUES ('{}', '{record}', '{}', 'Kit', 'Bee', 'staff', '{other}', 'active')",
+        w.a.0, w.net
+    ))
+    .await;
+    for status in ["suspended", "archived"] {
+        w.db.exec(&format!(
+            "UPDATE individuals SET status = '{status}' WHERE id = '{record}'"
+        ))
+        .await;
+        let r = w.end(&tok, staff_m).await;
+        assert_eq!(
+            (r.0, r.1["code"].clone()),
+            (StatusCode::CONFLICT, J::from("membership.last_admin")),
+            "A CLOSED ADMIN KEEPS THE AGENCY: the other lasting admin is {status}"
+        );
+    }
+    w.db.exec(&format!(
+        "UPDATE individuals SET status = 'active' WHERE id = '{record}'"
+    ))
+    .await;
+    let r = w.end(&tok, staff_m).await;
+    assert_eq!(
+        r.0,
+        StatusCode::OK,
+        "the other admin can sign in again: {r:?}"
+    );
+}
+
 /// The sign-up screen's read (k-signup-screen part B): the agency's terms version and the caller's own open request,
 /// under the same checks as a request. Closed and unknown agencies answer alike, another subject's request is never
 /// the caller's, and a person linked in the agency is told so.

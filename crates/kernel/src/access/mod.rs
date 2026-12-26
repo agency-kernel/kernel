@@ -120,6 +120,26 @@ impl PrincipalInfo {
         }
     }
 
+    /// This caller holding `role` alone: every part of what the policies know of it, none of another role's.
+    pub(crate) fn only(&self, role: &str) -> Self {
+        fn of<T: Clone>(m: &BTreeMap<String, T>, role: &str) -> BTreeMap<String, T> {
+            let held = m.get_key_value(role);
+            held.map(|(k, v)| (k.clone(), v.clone()))
+                .into_iter()
+                .collect()
+        }
+        Self {
+            roles: self.roles.iter().filter(|r| *r == role).cloned().collect(),
+            scopes: of(&self.scopes, role),
+            children: of(&self.children, role),
+            units: of(&self.units, role),
+            paired: of(&self.paired, role),
+            groups: of(&self.groups, role),
+            areas: of(&self.areas, role),
+            reads: of(&self.reads, role),
+        }
+    }
+
     /// The org units `role` manages for this caller (empty when the role is not held or has no scope).
     pub fn scope_of(&self, role: &str) -> &[Uuid] {
         self.scopes.get(role).map(Vec::as_slice).unwrap_or(&[])
@@ -818,4 +838,38 @@ pub(crate) fn own_rows(
         Residual::Always => Residual::Conditional(own),
         Residual::Conditional(v) => Residual::Conditional(Cond::And(Box::new(v), Box::new(own))),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A caller seen as one role keeps all that role has, its reach included, and nothing of another's.
+    #[test]
+    fn one_role_alone_is_that_role_whole() {
+        let (one, two) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let ids = |held: &[(&str, Uuid)]| -> BTreeMap<String, Vec<Uuid>> {
+            held.iter()
+                .map(|(r, u)| (r.to_string(), vec![*u]))
+                .collect()
+        };
+        let words = |held: &[(&str, &str)]| -> BTreeMap<String, Vec<String>> {
+            held.iter()
+                .map(|(r, w)| (r.to_string(), vec![w.to_string()]))
+                .collect()
+        };
+        let info = |i: &[(&str, Uuid)], w: &[(&str, &str)]| PrincipalInfo {
+            roles: i.iter().map(|(r, _)| r.to_string()).collect(),
+            scopes: ids(i),
+            children: ids(i),
+            units: ids(i),
+            paired: ids(i),
+            groups: ids(i),
+            areas: words(w),
+            reads: words(w),
+        };
+        let both = info(&[("a", one), ("b", two)], &[("a", "site"), ("b", "all")]);
+        assert_eq!(both.only("a"), info(&[("a", one)], &[("a", "site")]));
+        assert_eq!(both.only("c"), PrincipalInfo::default());
+    }
 }

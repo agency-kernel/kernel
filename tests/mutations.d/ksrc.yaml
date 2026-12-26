@@ -360,3 +360,49 @@ mutations:
     replace: "            if false {"
     run: cargo test -p manifest --lib tenant_fields_are_checked
     fails_with: "extend needs internal fields"
+
+  - id: tenant-value-role-rows
+    rule: S66
+    file: crates/kernel/src/tenant_fields.rs
+    search: 'self.seen_as(s, ctx, t, &me.only(role), ids).await?'
+    replace: 'self.seen_as(s, ctx, t, me, ids).await?'
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_read
+    fails_with: "a role opens its own rows only"
+    needs: [db]
+
+  - id: tenant-value-private
+    rule: S66
+    file: crates/kernel/src/tenant_fields.rs
+    search: 'let internal = self.internal_shown_of(s, ctx, t, ids).await?;'
+    replace: 'let internal: BTreeSet<Uuid> = ids.iter().copied().collect();'
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_read
+    fails_with: "both reads their own"
+    needs: [db]
+
+  - id: tenant-value-hidden-is-unknown
+    rule: S66
+    file: crates/kernel/src/tenant_fields.rs
+    search: "            .filter(|(_, r)| r.contains(&id))\n            .map(|(d, _)| (d.code.as_str(), d))"
+    replace: "            .map(|(d, _)| (d.code.as_str(), d))"
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_read
+    fails_with: "secret: "
+    needs: [db]
+
+  - id: tenant-value-self-edit
+    rule: S66
+    file: crates/kernel/src/records.rs
+    search: "            Some(_) => edit,\n            None => self.update_residual"
+    replace: "            Some(_) => self.update_residual(s, ctx, t, &sent, edit, false)?,\n            None => self.update_residual"
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_read
+    fails_with: "a self edit"
+    needs: [db]
+
+  - id: tenant-value-archived
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '            q = q.filter(&lc.field, Op::Eq, Value::Text(lc.initial.clone()));'
+    replace: '            let _ = lc;'
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_read
+    fails_with: '"badge": String\("b1"\), "secret"'
+    needs: [db]
+

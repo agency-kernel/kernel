@@ -80,8 +80,8 @@ mutations:
   - id: version-required-on-update
     rule: gc-4
     file: crates/kernel/src/records.rs
-    search: "        if typed {\n            keep(&mut bad, integrity::version_required(t, expected))?;\n        }\n        invalid_all(bad)?;\n        let cur = self.current(s, ctx, t, id.0, expected).await?;"
-    replace: "        invalid_all(bad)?;\n        let cur = self.current(s, ctx, t, id.0, expected).await?;"
+    search: "        if typed {\n            keep(&mut bad, integrity::version_required(t, expected))?;\n        }\n"
+    replace: "        let _ = typed;\n"
     run: cargo test -p kernel --all-features --lib tests::integrity::stale_and_blind_writes_are_refused
     fails_with: 'right: "record\.version_required"'
     needs: [db]

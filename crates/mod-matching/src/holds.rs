@@ -17,6 +17,8 @@ use kernel_api::Records;
 
 /// An accept for a party that already holds every place of a side with fixed places.
 const ALREADY_HELD: &str = "matching.already_held";
+/// A counterparts search `of` a party, on a matcher whose searched side has not exactly one other side to pair with.
+const ONE_OTHER_SIDE: &str = "matching.of_needs_one_other_side";
 
 /// A party's matching status on one side.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,12 +278,15 @@ impl<R: Records, S: Settings> Matching<R, S> {
     /// The parties of `side` that fit the slot in `body` (the side's `find.request`): their windows that fit, kept
     /// when the party is in the side's pool, each with its status on that side, split into unmatched (a place left)
     /// and matched. Every list is the caller's own; at most the candidate cap of windows, reported as `truncated`.
+    /// With `of`, a party of the other side (the provider whose slot it is), only the parties that pair with it
+    /// under the compatibility rules are kept: the same rules, read as the same principal, as a proposal's.
     pub async fn counterparts(
         &self,
         ctx: &RequestCtx,
         matcher: &str,
         side: &str,
         body: &J,
+        of: Option<Uuid>,
     ) -> PortResult<Counterparts> {
         let m = self.matcher(matcher)?;
         let h = holds_of(m)?;
@@ -347,6 +352,15 @@ impl<R: Records, S: Settings> Matching<R, S> {
             pool.iter()
                 .any(|r| read::uuid(r, &f.pool.party).ok() == Some(*p))
         });
+        if let Some(of) = of {
+            let mut others = h.sides.iter().filter(|o| o.name != s.name);
+            let (Some(other), None) = (others.next(), others.next()) else {
+                return Err(PortError::refused(ONE_OTHER_SIDE));
+            };
+            parties = self
+                .compatible_on(ctx, m, &s.name, &[(other.name.as_str(), vec![of])], parties)
+                .await?;
+        }
         if parties.is_empty() {
             return Ok(out);
         }

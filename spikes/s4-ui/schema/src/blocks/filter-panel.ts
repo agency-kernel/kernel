@@ -58,7 +58,7 @@ const FilterPanelField = z
   })
   .strict()
   .refine((f) => (f.kind === 'ranges') === (f.ranges !== undefined), { message: 'a ranges widget lists its ranges, and only it does', path: ['ranges'] });
-/** Typed filter widgets over target tables. */
+/** Typed filter widgets over target tables, count tiles or charts over count queries (G-PCL-18). */
 export const FilterPanelProps = z
   .object({
     targets: z.array(NodeId).min(1).max(4),

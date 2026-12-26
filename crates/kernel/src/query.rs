@@ -1496,6 +1496,27 @@ pub(crate) fn select_trail(
     )))
 }
 
+/// The rows of a tenant's fields of the records `ids` of `table` (`tenant_fields`, which applies the reader rule).
+pub(crate) fn select_tenant_values(
+    t: &Table,
+    tenant: TenantId,
+    table: &str,
+    ids: &[Uuid],
+) -> Result<Built, KernelError> {
+    kernel_table(t)?;
+    let mut b = Binder::new(tenant);
+    let extra = vec![
+        format!("table_name = {}", b.bind(Param::Text(table.into()))),
+        format!(
+            "record_id = ANY({})",
+            b.bind(Param::UuidArray(ids.to_vec()))
+        ),
+    ];
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let cols = projection(t, &[], &mut b)?;
+    Ok(b.finish(format!("SELECT {cols} FROM {} {w}", t.name)))
+}
+
 /// Deletes one row by id (kernel-internal tables whose rights the kernel checked first).
 pub(crate) fn delete_by_id(t: &Table, tenant: TenantId, id: Uuid) -> Result<Built, KernelError> {
     kernel_table(t)?;
@@ -2008,13 +2029,6 @@ fn update_sql(
     access: &Residual,
     masks: &[LabelMask],
 ) -> Result<Built, KernelError> {
-    // A file's metadata (the files port's own write) or a contact's proof is a change; a label or a stamp alone is not.
-    let port = |f: &String| t.files.contains_key(f.as_str()) || crate::contacts::is_proof(t, f);
-    if fields.is_empty() && !derived.keys().any(port) {
-        return Err(KernelError::Invalid(Reason::new(
-            "record.nothing_to_change",
-        )));
-    }
     let mut b = Binder::new(tenant);
     let mut sets = vec![];
     for (f, v) in fields {

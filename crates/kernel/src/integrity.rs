@@ -211,6 +211,8 @@ impl Kernel {
     /// checks, on the row `current` locked and checked against the write's version; the new state must stay
     /// visible to the editor, and the record rules (its own and its dependents') must hold on the row as written.
     /// `port` holds the values a port writes in a column no caller may name (a file's metadata).
+    /// `beside`: the write changes a tenant's fields, kept in a table of their own, so with no field of its own the
+    /// record still takes a new version.
     /// It makes the [`RecordWrite`] the record builder needs, so no other code can update a blueprint row through
     /// the builders (lesson cw-1).
     #[allow(clippy::too_many_arguments)]
@@ -222,8 +224,14 @@ impl Kernel {
         cur: &Current,
         fields: &Record,
         port: &Record,
+        beside: bool,
         edit: &Residual,
     ) -> Result<Record, KernelError> {
+        if fields.is_empty() && port.is_empty() && !beside {
+            return Err(KernelError::Invalid(Reason::new(
+                "record.nothing_to_change",
+            )));
+        }
         let id = match cur.get(t.id_column) {
             Some(Value::Uuid(id)) => *id,
             _ => {

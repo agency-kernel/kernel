@@ -187,6 +187,7 @@ impl Kernel {
                 &own.cur,
                 &Record::new(),
                 &proof,
+                false,
                 &Residual::Always,
             )
             .await?;

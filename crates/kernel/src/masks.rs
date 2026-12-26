@@ -589,6 +589,8 @@ impl Kernel {
                 }
             }
         }
+        self.with_tenant_fields(s, ctx, t, std::slice::from_mut(&mut rec))
+            .await?;
         Ok(rec)
     }
 }

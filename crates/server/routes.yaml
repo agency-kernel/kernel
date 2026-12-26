@@ -350,7 +350,8 @@ routes:
   # The slot check: a party's agreed proposals whose slot overlaps the one asked, with their live outcome.
   - { method: POST, path: "/v1/matching/slot-check", action: view, entity: proposal, kind: create }
   # The candidates a proposal would name (its flat body), ranked, writing nothing; and the parties of one side that
-  # fit a slot (the other side's perspective), split into unmatched and matched. The caller's own lists only.
+  # fit a slot (the other side's perspective), split into unmatched and matched; with `of` (a party of the other side),
+  # only those who pair with it under the compatibility rules (ADR 022 amendment 4). The caller's own lists only.
   - { method: POST, path: "/v1/matching/candidates", action: view, entity: capacity, kind: create }
   - { method: POST, path: "/v1/matching/counterparts", action: view, entity: capacity, kind: create }
   # Reporting module (planning step 13, crate mod-reports). Opening a report's sections needs the caller to see the

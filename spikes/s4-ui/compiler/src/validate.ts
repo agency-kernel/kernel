@@ -285,7 +285,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       if (n.type === 'block') blocksById.set(n.id, n);
     });
     /**
-     * Controls bound to tables (`bound_to_targets`): every target is a records list on this page, all of one entity,
+     * Controls bound to tables (`bound_to_targets`): every target is a records list on this page (for a filter bar or
+     * panel also a count tile or a chart reading count queries), all of one entity,
      * and a filter bar offers only fields and operators the blueprint's list contract allows for the field's kind
      * (the same rule the server applies, docs/filters.md).
      */
@@ -302,11 +303,16 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // reader picks)
         const list = String(tn?.block).startsWith('table@') && (q?.kind ?? 'list') === 'list';
         const tile = blockRef.startsWith('filter-') && String(tn?.block).startsWith('tile@') && q?.kind === 'count';
-        if (!tn || !q || !(list || tile)) {
+        // G-PCL-18: a chart, whose every series ANDs the control's filter to its own count: each series' query (the
+        // chart's own unless it names one) counts the control's entity
+        const series = String(tn?.block).startsWith('chart@') ? ((tn.props.counts ?? []) as any[]).map((s) => queries[typeof s?.query === 'string' ? s.query : tn.props.query]) : [];
+        const chart = blockRef.startsWith('filter-') && q?.kind === 'count' && series.length > 0 && series.every((sq) => sq?.kind === 'count');
+        if (!tn || !q || !(list || tile || chart)) {
           out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(t) } });
           continue;
         }
         entities.add(String(q.entity));
+        if (chart) for (const sq of series) entities.add(String(sq.entity));
       }
       if (entities.size > 1) out.push({ code: 'ui.filter.target_entity_mismatch', params: { node: where, entities: [...entities].sort().join(',') } });
       const entity = [...entities][0];
@@ -343,7 +349,11 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // `relative` (docs/filters.md), so the kernel's own operators tell it apart, a read-model column included
         if (fl.kind === 'ranges' && ops.includes('relative')) out.push({ code: 'ui.filter.ranges_not_number', params: { node: where, field: name } });
         const panelOp = fl.kind === 'text' ? (fl.op ?? FILTER_PANEL_OP.text) : fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP] : undefined;
-        for (const op of fl.ops ?? (panelOp ? [panelOp] : [])) {
+        // G-PCL-23: chips over a multi-select (the kernel serves `contains_any` there, never `in`) send `contains_any`,
+        // as the renderers do. A list of references is served `contains_any` too, but its chips are not drawn (a
+        // reference reads as `ref`): they keep `in` and are refused
+        const sent = fl.kind === 'chips' && !fc?.ref && ops.includes('contains_any') ? 'contains_any' : panelOp;
+        for (const op of fl.ops ?? (sent ? [sent] : [])) {
           if (ops.includes(op)) continue;
           out.push({ code: op === 'contains' ? 'ui.filter.not_searchable' : 'ui.filter.bad_operator', params: { node: where, field: name, op: String(op) } });
         }

@@ -81,17 +81,26 @@ the Cedar filter), measured in slice work.
     without `view_internal` who sees every male provider missing from a pupil's list, or an accept of a known male
     provider refused, learns that the pupil is not recorded as male (and the like for levels). ADR 004 counts such a
     refusal as telling the hidden value. Here it is the price of the rule itself, and no form of the rule hides it;
-    the rule is a setting a tenant can turn off. Accepting this is the owner's decision, asked with this branch.
+    the rule is a setting a tenant can turn off. The owner accepted this on 23 Dec 2026 ("Yes, accept it", asked
+    with k-match-compatibility part 1b).
   - **Only what the caller may know.** The searched side's parties come from the caller's own ledger list. The
     fixed parties come from the request body, so they are first listed as the caller: one the caller does not see
     is judged as a party with no person record. Asking about a pupil the caller gets 404 on tells nothing of its
     gender or level. A group is checked for every member (the draft and the confirm), whatever the order of the
     list. The persons are read below `kernel.list_limit_max`, so a clamped read cannot pass for a whole one.
   - An accept checks the proposal's pair again before anything is written, so a proposal made while a rule was off,
-    or before a person's record changed, is refused once the pair breaks a rule that is on.
-  - Not yet: the counterparts direction (pupils for a provider's slot names no provider today), the
-    subject-kind table and a pair made by hand on the generic edge (refused by default, warn only if the platform
-    allows): next branches of the same row.
+    or before a person's record changed, is refused once the pair breaks a rule that is on. The check runs as the
+    accepter: one who cannot see the pupil judges it unknown, so a valid pair of a male or level-bound provider is
+    refused. In tutoring every accepter sees the pupil (managers; coordinators, on the proposals of their sites;
+    remote coordinators, who view every person); a pack whose accepters may not must keep that in mind.
+  - **Both directions** (26 Dec): `/v1/matching/counterparts` takes `of`, a party of the other side, and keeps only
+    the people found who pair with it, by the same rules read as the same principal: pupils for a male provider's
+    slot are the boys, as providers for a girl are not the male ones. Either side of `holds:` may be the searched
+    one; `of` the other one is judged as a fixed party (one the caller does not see reads as unknown). Without `of`
+    the search pairs nobody and keeps everyone. A matcher whose searched side has not exactly one other side refuses
+    `of` (`matching.of_needs_one_other_side`).
+  - Not yet: the subject-kind table and a pair made by hand on the generic edge (refused by default, warn only if
+    the platform allows): next branches of the same row.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation).
 - Ending a pair gives the provider's place back (22 Dec 2026, planning T7): a cascade of `end_pair` runs the ledger's

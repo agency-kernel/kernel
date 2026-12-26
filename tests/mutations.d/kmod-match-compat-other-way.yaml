@@ -1,0 +1,21 @@
+# Mutation checks of area `kmod-match-compat-other-way` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # k-match-compatibility, the other direction (ADR 022 amendment 4): pupils for a provider's slot follow the rules.
+  - id: match-compat-other-way-filters
+    rule: kmod-match-compat-other-way-1
+    file: crates/mod-matching/src/holds.rs
+    search: "if let Some(of) = of {"
+    replace: "if let Some(of) = of.filter(|_| false) {"
+    run: cargo test -p server --all-features --test matching pupils_for_a_providers_slot_follow_the_rules
+    fails_with: "pupils for a male provider"
+    needs: [db]
+
+  - id: match-compat-other-way-searched-side
+    rule: kmod-match-compat-other-way-1
+    file: crates/mod-matching/src/holds.rs
+    search: ".compatible_on(ctx, m, &s.name, &[(other.name.as_str(), vec![of])], parties)"
+    replace: ".compatible_on(ctx, m, &other.name, &[(s.name.as_str(), vec![of])], parties)"
+    run: cargo test -p server --all-features --test matching pupils_for_a_providers_slot_follow_the_rules
+    fails_with: "pupils for a female provider"
+    needs: [db]

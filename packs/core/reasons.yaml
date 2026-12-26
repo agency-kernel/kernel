@@ -442,6 +442,7 @@ reasons:
   - { code: matching.group_not_allowed, status: 409 }
   - { code: matching.group_size, status: 422, params: [min, max] }
   - { code: matching.no_holds, status: 409 }
+  - { code: matching.of_needs_one_other_side, status: 409 }
   - { code: matching.incompatible, status: 409 }
   - { code: matching.parties_count, status: 422, params: [min, max] }
   - { code: matching.unknown_side, status: 422, params: [side] }
@@ -484,6 +485,7 @@ reasons:
   - { code: tenant_field.bounds, status: 422 }
   - { code: tenant_field.length, status: 422 }
   - { code: tenant_field.list, status: 422 }
+  - { code: tenant_field.values_too_large, status: 422, params: [max] }
   - { code: ref_item.parent_kind, status: 422 }
   - { code: ref_item.parent_depth, status: 422 }
   - { code: ref_item.link_kind, status: 422 }
