@@ -921,6 +921,17 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.code_sends_per_hour
+  - key: identity.family_code_ttl_seconds
+    owner: kernel
+    type: int
+    default: 604800
+    min: 3600
+    max: 2592000
+    unit: seconds
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.family_code_ttl_seconds
   - key: identity.terms_url
     owner: kernel
     type: https_url

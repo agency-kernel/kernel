@@ -167,6 +167,16 @@ The review of each branch and the deployment configuration remain the controls f
   role. Someone else's membership, one without guardian authority, a delegate or someone acting for another
   gets `identity.not_guardian`.
 
+## Amendment: a family code (24 Dec 2026, f-family-code)
+
+- Staff hand a family a 6-digit code that links a guardian to a person the agency already knows
+  (`POST /v1/records/{entity}/{id}/family-code`, `Kernel::issue_family_code`): only someone who may `edit` that
+  record, only for a table guardians read (`access.guardian_view`), and only once the record names its person (who
+  may be linked is the pack's rule, so the kernel mints no person here). The code is answered once. Only its hash is
+  kept, with its expiry (`identity.family_code_ttl_seconds`); it is never trailed or sent through the outbox. A new
+  code for the same person closes the open one.
+- A guardian will use the code with one of their own guardian memberships (part 2 of f-family-code).
+
 ## How it is enforced or revisited
 
 Login flows covered by E2E on golden tenants. API-only use: licence gate check 5 (amendment of 27 Nov 2026).

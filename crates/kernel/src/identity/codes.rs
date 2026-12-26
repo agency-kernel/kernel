@@ -110,13 +110,13 @@ pub(crate) fn digest(parts: &[&str]) -> String {
 
 /// `digits` random digits (`identity.code_digits`) from the operating system's generator behind every v4 id (its version
 /// and variant bytes skipped; the modulo bias is far below 0.01%).
-fn new_code(digits: usize) -> String {
+pub(super) fn new_code(digits: usize) -> String {
     let b = Uuid::new_v4().into_bytes();
     let n = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[7], b[9]]);
     format!("{:0digits$}", n % 10u64.pow(digits as u32))
 }
 
-fn int(v: &serde_json::Value, key: ConfigKey) -> Result<i64, KernelError> {
+pub(super) fn int(v: &serde_json::Value, key: ConfigKey) -> Result<i64, KernelError> {
     v.as_i64()
         .ok_or_else(|| KernelError::Config(format!("{} is not a number", key.0)))
 }

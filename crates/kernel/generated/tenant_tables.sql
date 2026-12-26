@@ -420,6 +420,22 @@ CREATE TABLE IF NOT EXISTS client_diagnostics (
 CREATE INDEX IF NOT EXISTS client_diagnostics_hour ON client_diagnostics (tenant_id, hour);
 SELECT kernel_protect('client_diagnostics');
 
+CREATE TABLE IF NOT EXISTS family_codes (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  actor_id uuid NOT NULL,
+  code_hash text NOT NULL,
+  issued_by uuid NOT NULL,
+  issued_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  used_by uuid,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS family_codes_hash ON family_codes (tenant_id, code_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS family_codes_open ON family_codes (tenant_id, actor_id) WHERE used_at IS NULL;
+SELECT kernel_protect('family_codes');
+
 CREATE TABLE IF NOT EXISTS contact_points (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -1900,6 +1916,13 @@ BEGIN
     PERFORM kernel_protect(format('%I.client_diagnostics', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS client_diagnostics_hour ON %I.client_diagnostics (tenant_id, hour)', s);
+  IF to_regclass(format('%I.family_codes', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.family_codes (LIKE public.family_codes INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.family_codes ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.family_codes', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS family_codes_hash ON %I.family_codes (tenant_id, code_hash)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS family_codes_open ON %I.family_codes (tenant_id, actor_id) WHERE used_at IS NULL', s);
   IF to_regclass(format('%I.contact_points', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.contact_points (LIKE public.contact_points INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.contact_points ADD PRIMARY KEY (tenant_id, id)', s);
@@ -2301,7 +2324,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'family_codes', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

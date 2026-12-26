@@ -116,6 +116,7 @@ registry.help.identity.code_attempts_max: "Wrong codes allowed before a code is 
 registry.help.identity.code_sends_per_hour: "The most codes sent to one email address or phone number in an hour, whoever asks. It limits messages to someone who did not ask."
 registry.help.identity.code_ttl_seconds: "How long a code sent to an email address or a phone number can be used. Shorter is safer; too short and slow messages arrive dead."
 registry.help.identity.code_digits: "How many digits a code sent to an email address or a phone number has. More is harder to guess and longer to type."
+registry.help.identity.family_code_ttl_seconds: "How long a family code handed to a family can link a guardian to their child. A new code for the same person replaces the open one."
 registry.help.identity.jwks_cache_seconds: "Seconds the identity provider's sign-in keys are used before they are read again. A revoked key stays accepted at most this long."
 registry.help.identity.jwks_fetch_timeout_seconds: "Seconds to wait for the identity provider's key set before sign-ins with a new key fail."
 registry.help.identity.jwks_max_bytes: "The largest key set accepted from the identity provider, in bytes."

@@ -280,6 +280,7 @@ keys:
   identity.code_sends_per_hour: { group: identity, order: 98, risk: medium, help: registry.help.identity.code_sends_per_hour, level: advanced }
   identity.terms_url: { group: identity, order: 99, risk: high, help: registry.help.identity.terms_url, level: advanced }
   identity.child_role: { group: identity, order: 110, risk: high, help: registry.help.identity.child_role, level: platform }
+  identity.family_code_ttl_seconds: { group: identity, order: 120, risk: medium, help: registry.help.identity.family_code_ttl_seconds, level: advanced }
   messaging.lease_seconds: { group: workers, order: 10, risk: medium, help: registry.help.messaging.lease_seconds, level: platform }
   messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch, level: platform }
   automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch, level: platform }
