@@ -199,3 +199,13 @@ occurrences.rating:
   path: /v1/occurrences/{id}/rating
   input:
     - { name: stars, type: int }
+# Row k-call-chat-files, part 1: the chat of a session's call, read and written by the people in the call during it,
+# read by staff in scope who may watch (anyone else, or the chat switched off: not found).
+occurrences.chat:
+  method: GET
+  path: /v1/occurrences/{id}/chat
+occurrences.chat_send:
+  method: POST
+  path: /v1/occurrences/{id}/chat
+  input:
+    - { name: body, type: text, required: true }

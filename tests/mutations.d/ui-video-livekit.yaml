@@ -782,3 +782,123 @@ mutations:
     dir: spikes/s4-ui
     run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-rating -g \"closes the question even when\""
     fails_with: "A FAILED NOT NOW KEEPS THE QUESTION OPEN"
+  - id: kch-page-in-the-call
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "hand: handApi(p, ctx), chat: chatApi(p, ctx), key,"
+    replace: "hand: handApi(p, ctx), key,"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"reads the chat, sends\""
+    fails_with: "NO CHAT IN THE CALL"
+  - id: kch-page-watcher-reads
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "renew: () => Promise.resolve(null), chat: chatApi(p, ctx), key,"
+    replace: "renew: () => Promise.resolve(null), key,"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a watcher reads\""
+    fails_with: "A WATCHER DOES NOT READ THE CHAT"
+  - id: kch-page-watcher-no-box
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "      {chat.mayWrite && ("
+    replace: "      {true && ("
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a watcher reads\""
+    fails_with: "A WATCHER HAS A BOX TO WRITE IN"
+  - id: kch-page-not-found-shows-nothing
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "        if (!r.ok && r.status === 404) return setChat(null);"
+    replace: "        if (false) return setChat(null);"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"no chat for this person\""
+    fails_with: "A CHAT TAKEN AWAY STAYS SHOWN"
+  - id: kch-page-read-again
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "    const timer = setInterval(read, CHAT_POLL_MS);"
+    replace: "    const timer = 0;"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"reads the chat, sends\""
+    fails_with: "A NEW MESSAGE NEVER SHOWN"
+  - id: kch-page-mine-as-you
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat.ts
+    search: "  if (me !== null && by === me) return { key: 'video.chat.you', text: 'You' };"
+    replace: "  if (false) return { key: 'video.chat.you', text: 'You' };"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"reads the chat, sends\""
+    fails_with: "OWN MESSAGE NOT SHOWN AS ONE"
+  - id: kch-page-never-named
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat.ts
+    search: "  return { key: 'video.chat.someone', text: 'Someone no longer in the call' };"
+    replace: "  return { key: '', text: by };"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"reads the chat, sends\""
+    fails_with: "NOT AS THE CALL SHOWS PEOPLE"
+  - id: kch-page-sent-once
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat.ts
+    search: "  return chat.messages.some((x) => x.id === m.id) ? chat : "
+    replace: "  return false ? chat : "
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/video-call-chat.test.ts"
+    fails_with: "A MESSAGE SHOWN TWICE"
+  - id: kch-page-limit-said
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat.ts
+    search: "  if (e?.code === 'call.chat_too_long')"
+    replace: "  if (false)"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a refused message\""
+    fails_with: "THE LIMIT NOT SAID"
+  - id: kch-page-empty-said
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat.ts
+    search: "  if (e?.code === 'call.chat_empty') return"
+    replace: "  if (false) return"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a refused message\""
+    fails_with: "AN EMPTY MESSAGE NOT SAID"
+  - id: kch-page-box-limit
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "            maxLength={chat.maxChars}\n"
+    replace: "            data-chat-limit\n"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a refused message\""
+    fails_with: "THE BOX IGNORES THE AGENCY"
+  - id: kch-page-refused-kept
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "          const why = refusalOf(r.errors);"
+    replace: "          setText('');\n          const why = refusalOf(r.errors);"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a refused message\""
+    fails_with: "A REFUSED MESSAGE LOST"
+  - id: kch-page-typed-kept
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "            setText((t) => (t === sending ? '' : t));"
+    replace: "            setText('');"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"what is typed while\""
+    fails_with: "WORDS TYPED DURING A SEND ERASED"
+  - id: kch-page-slow-line-shown
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "        if (n < shown.current) return;"
+    replace: "        if (n !== asked.current) return;"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"on a slow line\""
+    fails_with: "A SLOW LINE NEVER SHOWS THE CHAT"
+  - id: kch-page-late-read-dropped
+    rule: kch-2
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "        if (n < shown.current) return;"
+    replace: "        if (n < 0) return;"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"a read answered late\""
+    fails_with: "A LATE READ TOOK BACK A MESSAGE SENT"
