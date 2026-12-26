@@ -212,7 +212,7 @@ mod tests {
         );
         // A twin: the same head and condition granting view_internal.
         let twin = format!(
-            "{view_only}\n@id(\"tutor-own-internal-twin\")\npermit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is ReportSection)\nwhen {{ resource.tenant == principal.tenant && resource.author == principal }};\n"
+            "{view_only}\n@id(\"tutor-own-internal-twin\")\npermit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is ReportSection)\nwhen {{ resource.tenant == principal.tenant && resource.author == principal && resource.status != \"deleted\" }};\n"
         );
         engine
             .with_policies(&twin)

@@ -247,6 +247,7 @@ registry.help.report.required_for_meetings: "The answers needed before the repor
 registry.help.report.required_on_site: "The answers a tutor must give before handing in the report of a session on site."
 registry.help.report.validated_by: "Who validates a report handed in, notes an observation or sends it back, among the staff who may edit it, each in the sites where they hold the role. Never its author. With an empty list nobody does."
 registry.help.report.corrected_by: "Who reopens a validated report for a correction, among the staff who may edit it, each in the sites where they hold the role. Never its author. With an empty list nobody does."
+registry.help.report.deleted_by: "Who deletes a report that is not validated yet, among the staff who may edit it, each in the sites where they hold the role. Never its author. With an empty list nobody does."
 registry.help.report.scored_roles: "Participation roles that get a score in each report section."
 registry.help.report.section_due_days: "Days after a session ends before its report sections are due and reminders start."
 registry.help.report.section_roles: "Participation roles that write their own section of a session report."

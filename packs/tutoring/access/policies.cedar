@@ -351,6 +351,13 @@ when { resource.tenant == principal.tenant && resource.site in Role::"coordinato
 permit (principal in Role::"parent", action == Action::"view", resource is ReportSection)
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status == "validated" };
 
+// A section staff deleted reads like an unknown id to the family, whatever else lets them read it, and to its author
+// (their own permit below leaves it out: a forbid may not read the author, an internal field). Staff in scope still see
+// it, state `deleted`; so does the module, which opens no second one in its place.
+@id("deleted-report-sections-hidden-from-families")
+forbid (principal in Role::"parent", action == Action::"view", resource is ReportSection)
+when { resource.status == "deleted" && Role::"parent".children.contains(resource.beneficiary) };
+
 @id("manager-report-sections")
 permit (principal in Role::"manager", action in [Action::"view", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant };
@@ -361,7 +368,7 @@ when { resource.tenant == principal.tenant };
 
 @id("tutor-own-report-sections")
 permit (principal in Role::"tutor", action in [Action::"view", Action::"edit", Action::"view_internal"], resource is ReportSection)
-when { resource.tenant == principal.tenant && resource.author == principal };
+when { resource.tenant == principal.tenant && resource.author == principal && resource.status != "deleted" };
 
 @id("tutor-own-report-scores")
 permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is ReportScore)

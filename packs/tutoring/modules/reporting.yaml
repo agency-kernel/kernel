@@ -7,7 +7,7 @@ version: 1.0.0
 label: module.reporting
 provides:
   entities: [report_section, report_score, session_feedback]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }
@@ -20,6 +20,7 @@ provides:
     - report.required_for_meetings
     - report.validated_by
     - report.corrected_by
+    - report.deleted_by
     - report.sections_read_max
     - report.digest_read_max
     - report.period_batch_max

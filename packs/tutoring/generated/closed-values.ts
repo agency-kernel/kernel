@@ -17,7 +17,7 @@ export type ClosedValues = {
   'availabilities.status': 'active' | 'archived';
   'capacities.status': 'active' | 'archived';
   'proposals.status': 'proposed' | 'agreed' | 'declined';
-  'report_sections.status': 'draft' | 'submitted' | 'validated';
+  'report_sections.status': 'draft' | 'submitted' | 'validated' | 'deleted';
   'session_feedback.status': 'draft' | 'complete';
   'ref_items.status': 'active' | 'archived';
   'option_lists.status': 'active' | 'archived';
@@ -114,6 +114,7 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
     { value: 'draft', label: 'state.report_section.draft' },
     { value: 'submitted', label: 'state.report_section.submitted' },
     { value: 'validated', label: 'state.report_section.validated' },
+    { value: 'deleted', label: 'state.report_section.deleted' },
   ],
   'session_feedback.status': [
     { value: 'draft', label: 'state.session_feedback.draft' },

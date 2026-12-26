@@ -1412,7 +1412,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   feeling_code text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT report_sections_status_values CHECK (status IN ('draft', 'submitted', 'validated')),
+  CONSTRAINT report_sections_status_values CHECK (status IN ('draft', 'submitted', 'validated', 'deleted')),
   PRIMARY KEY (tenant_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS report_sections_once ON report_sections (tenant_id, report_id, author_id);
