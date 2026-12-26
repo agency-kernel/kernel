@@ -18,6 +18,7 @@ pub mod failed_messages;
 pub mod family_codes;
 pub mod files;
 pub mod health;
+pub mod help_chat;
 pub mod history;
 pub mod inbound;
 pub mod inbox;
@@ -404,6 +405,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(settings_explain::routes())
         .merge(settings_secrets::routes())
         .merge(screens::routes())
+        .merge(help_chat::routes())
         .merge(signin::routes())
         .merge(signup::routes())
         .merge(contact_codes::routes())

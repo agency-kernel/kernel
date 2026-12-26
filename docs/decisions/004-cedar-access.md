@@ -350,6 +350,10 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     first `coordinator:site` and `remote_coordinator:agency`, as before the setting. Beyond the site is `view` alone:
     no `view_internal` (contacts), no change, and no record that only listed roles read (`access.readers`), which
     follow the pack's own scopes.
+- A background check is written by the tutor alone and decided by staff in scope (26 Dec 2026, k-background-check):
+  staff hold `edit` for their decisions, so the entry has no plain update and its one command is `subject_only`; every
+  decision refuses the person themselves, whatever other role they hold. The record keeps the result (which document,
+  its date, who decided and when), never a number, a copy or free text.
 
 ## How it is enforced or revisited
 

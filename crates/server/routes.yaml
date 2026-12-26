@@ -450,6 +450,10 @@ routes:
       programme.suspend: {}
       programme.resume: {}
       programme.close: {}
+      background_check.resubmit: { inputs: { document: criminal_record, issued_on: "2026-01-05", sworn: true } }
+      background_check.approve: {}
+      background_check.turn_down: { inputs: { reason: unreadable } }
+      background_check.reopen: {}
       vsc_report.hand_in: {}
       vsc_report.approve: {}
       vsc_report.send_back: { inputs: { reason: incomplete } }
@@ -549,6 +553,10 @@ kernel:
   # the tenant's `Help`: the published link and phone, and the texts of the caller's own audiences only.
   # `crates/server/tests/help.rs` checks a system cause, another tenant and another audience.
   - { method: GET, path: "/v1/help", action: view, resource: Help, kind: detail }
+  # f-ai-help-chat (`crates/server/src/help_chat.rs`): whoever reads the help asks the help assistant; the body is the
+  # conversation, nothing is kept, the prompt holds no record. Off until `ai.features` lists help_chat; the simulator
+  # only, so no model is called. `crates/server/tests/help_chat.rs`.
+  - { method: POST, path: "/v1/help/chat", action: view, resource: Help, kind: write, probe_body: { messages: [{ from: person, text: probe }] } }
 # end bo-screens
 # c-secrets: a tenant's provider secrets (ADR 034, `crates/server/src/settings_secrets.rs`), write only: the settings
 # readers see whether each is set, the settings editors (a tenant-wide admin) set, replace and delete one. No answer

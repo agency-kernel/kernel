@@ -117,6 +117,12 @@ entity Individual {
 entity SpecialNeed {
   tenant: Tenant,
 };
+entity BackgroundCheck {
+  person: User,
+  site: OrgUnit,
+  status: String,
+  tenant: Tenant,
+};
 entity Cohort {
   site: OrgUnit,
   tenant: Tenant,
@@ -279,6 +285,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
   resource: [
     Assessment,
     Availability,
+    BackgroundCheck,
     CallChatRead,
     CallMessage,
     CallRating,

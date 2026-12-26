@@ -2618,6 +2618,33 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.department_roles
+  # The documents a tutor may give for their background check, and how old each may be when they enter it.
+  - key: background_check.documents
+    owner: kernel
+    type: text_list
+    default: [criminal_record, honorability]
+    allowed: [criminal_record, honorability]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.documents
+  - key: background_check.criminal_record_months
+    owner: kernel
+    type: int
+    default: 3
+    min: 1
+    max: 36
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.criminal_record_months
+  - key: background_check.honorability_months
+    owner: kernel
+    type: int
+    default: 6
+    min: 1
+    max: 36
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.honorability_months
   # Who reads a special-needs answer (blueprint `access.readers`, kernel `readers`), as `mode:role` entries, and the modes
   # whose lists show it. An empty list: nobody. Never wider than what a role reads of people.
   - key: health.readers

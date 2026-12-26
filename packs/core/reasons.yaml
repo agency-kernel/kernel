@@ -504,6 +504,12 @@ reasons:
   - { code: ref_item.link_archived, status: 422 }
   - { code: programme.dates, status: 422 }
   # Service-commitment reports (back office lane KD6, D15).
+  - { code: background_check.own_check, status: 409 }
+  - { code: background_check.person_not_eligible, status: 422 }
+  - { code: background_check.statement_needed, status: 422 }
+  - { code: background_check.document_not_accepted, status: 422 }
+  - { code: background_check.issued_in_future, status: 422 }
+  - { code: background_check.document_too_old, status: 422 }
   - { code: vsc_report.own_report, status: 409 }
   - { code: vsc_report.period, status: 422 }
   - { code: vsc_report.person_not_eligible, status: 422 }
@@ -553,6 +559,7 @@ reasons:
   # a failure code an adapter may not report (provider text), and a provider list the deployment refuses at start.
   - { code: ai.unknown_feature, status: 422, params: [feature] }
   - { code: ai.no_question, status: 422 }
+  - { code: ai.unknown_speaker, status: 422 }
   - { code: ai.question_too_long, status: 422, params: [max] }
   - { code: ai.switched_off, status: 409 }
   - { code: ai.not_connected, status: 409 }
