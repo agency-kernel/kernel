@@ -145,10 +145,8 @@ impl<R: Records, S: Settings> Matching<R, S> {
         Ok(out)
     }
 
-    /// Of `candidates` (parties of the side the matcher searches), the ones that fit the fixed parties `fixed`
-    /// (each other side's name and parties: one, or every member of a group), in their order. A candidate fits only
-    /// when it fits every fixed party. A fixed party the caller does not see reads as one with no person record. A
-    /// matcher without rules, or with every rule off, keeps them all.
+    /// Of `candidates` (parties of the side a proposal names, the one the matcher searches), the ones that fit the
+    /// fixed parties `fixed`: see [`Self::compatible_on`].
     pub(crate) async fn compatible(
         &self,
         ctx: &RequestCtx,
@@ -156,18 +154,38 @@ impl<R: Records, S: Settings> Matching<R, S> {
         fixed: &[(&str, Vec<Uuid>)],
         candidates: Vec<Uuid>,
     ) -> PortResult<Vec<Uuid>> {
-        let (Some(k), Some(h)) = (&m.compatibility, &m.holds) else {
+        let Some(h) = &m.holds else {
+            return Ok(candidates);
+        };
+        let searched = h
+            .sides
+            .iter()
+            .find(|s| s.proposal == m.proposal.party)
+            .ok_or_else(|| internal("no side is the searched one"))?;
+        self.compatible_on(ctx, m, &searched.name, fixed, candidates)
+            .await
+    }
+
+    /// Of `candidates` (parties of the side named `searched`), the ones that fit the fixed parties `fixed` (each
+    /// other side's name and parties: one, or every member of a group), in their order. A candidate fits only when
+    /// it fits every fixed party. A fixed party the caller does not see reads as one with no person record. A
+    /// matcher without rules, or with every rule off, keeps them all. Either side may be the searched one: the
+    /// rules name both, so pupils for a provider and providers for a pupil are judged by the same rules.
+    pub(crate) async fn compatible_on(
+        &self,
+        ctx: &RequestCtx,
+        m: &MatcherDecl,
+        searched: &str,
+        fixed: &[(&str, Vec<Uuid>)],
+        candidates: Vec<Uuid>,
+    ) -> PortResult<Vec<Uuid>> {
+        let Some(k) = &m.compatibility else {
             return Ok(candidates);
         };
         let rules = self.rules_on(ctx, k).await?;
         if rules.is_empty() || candidates.is_empty() {
             return Ok(candidates);
         }
-        let searched = h
-            .sides
-            .iter()
-            .find(|s| s.proposal == m.proposal.party)
-            .ok_or_else(|| internal("no side is the searched one"))?;
         let fixed_parties: Vec<Uuid> = fixed
             .iter()
             .flat_map(|(_, ps)| ps.iter().copied())
@@ -205,7 +223,7 @@ impl<R: Records, S: Settings> Matching<R, S> {
         'candidate: for c in candidates {
             for rec in &persons[&c] {
                 for set in &fixed_sets {
-                    let mut vars = vec![(searched.name.as_str(), rec.clone())];
+                    let mut vars = vec![(searched, rec.clone())];
                     vars.extend(set.iter().cloned());
                     for r in &rules {
                         if !cel::holds(&r.when, &vars)? {

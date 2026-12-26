@@ -439,6 +439,7 @@ reasons:
   - { code: matching.group_not_allowed, status: 409 }
   - { code: matching.group_size, status: 422, params: [min, max] }
   - { code: matching.no_holds, status: 409 }
+  - { code: matching.of_needs_one_other_side, status: 409 }
   - { code: matching.incompatible, status: 409 }
   - { code: matching.parties_count, status: 422, params: [min, max] }
   - { code: matching.unknown_side, status: 422, params: [side] }

@@ -2407,3 +2407,140 @@ async fn a_group_follows_the_rules_for_every_member() {
     .await;
     assert_eq!(st, StatusCode::CREATED, "a group that fits: {j}");
 }
+
+/// The other direction (k-match-compatibility): pupils for a provider's slot, `of` that provider, follow the same
+/// rules as providers for a pupil. A male provider gets only the boy; a female one both; a provider the caller cannot
+/// see is judged as one with no person record, so the answer tells nothing of them; with the rule off, nobody is kept
+/// out; without `of` the search pairs nobody and keeps everyone.
+#[tokio::test]
+async fn pupils_for_a_providers_slot_follow_the_rules() {
+    let Some(w) = world().await else { return };
+    let n = J::Null;
+    let (male, female) = (
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+    );
+    // A male provider of site B, whom site A's coordinator does not see.
+    let hidden = w.provider(w.site_b, 3, 3, 840, 1080).await;
+    for (actor, gender) in [(male, "male"), (female, "female")] {
+        w.person(false, actor, "tutor", json!(gender), n.clone(), n.clone())
+            .await;
+    }
+    let body = json!({ "site_id": w.site_b, "first_name": "Probe", "last_name": "Tutor", "kind": "tutor",
+        "gender": "male" });
+    let id = w.create("manager", "individual", body).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET actor_id = '{hidden}' WHERE tenant_id = '{}' AND id = '{id}'",
+        w.tenant.0
+    ))
+    .await;
+    let (girl, boy) = (w.id["child"], w.id["child_2"]);
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["manager"]));
+    for (actor, gender) in [(girl, "female"), (boy, "male")] {
+        w.person(false, actor, "learner", json!(gender), n.clone(), n.clone())
+            .await;
+        let win: Record = [
+            ("site_id", Value::Uuid(w.site_a)),
+            ("party_id", Value::Uuid(actor)),
+            ("weekday", Value::Text("wed".into())),
+            ("start_minute", Value::Int(840)),
+            ("end_minute", Value::Int(1020)),
+            ("valid_from", Value::Date("2026-09-01".parse().unwrap())),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_string(), b))
+        .collect();
+        w.s.kernel
+            .create(&ctx, "availabilities", win)
+            .await
+            .unwrap();
+    }
+    let pupils = |who: &'static str, of: Option<Uuid>| {
+        let w = &w;
+        async move {
+            let mut body = json!({
+                "matcher": MATCHER, "side": "beneficiary", "weekday": "wed",
+                "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07",
+            });
+            if let Some(of) = of {
+                body["of"] = json!(of);
+            }
+            let (st, j) = w
+                .call("POST", "/v1/matching/counterparts", who, Some(body))
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            for leak in ["gender", "\"male\"", "incompatible"] {
+                assert!(
+                    !j.to_string().contains(leak),
+                    "counterparts name {leak}: {j}"
+                );
+            }
+            let mut all = parties(&j, "unmatched", "party");
+            all.extend(parties(&j, "matched", "party"));
+            all.sort();
+            all
+        }
+    };
+    let ids = |v: &[Uuid]| {
+        let mut v: Vec<String> = v.iter().map(Uuid::to_string).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        pupils("coord_a", None).await,
+        ids(&[girl, boy]),
+        "without `of`, nobody is paired"
+    );
+    assert_eq!(
+        pupils("coord_a", Some(female)).await,
+        ids(&[girl, boy]),
+        "pupils for a female provider"
+    );
+    assert_eq!(
+        pupils("coord_a", Some(male)).await,
+        ids(&[boy]),
+        "pupils for a male provider"
+    );
+    assert_eq!(
+        pupils("manager", Some(hidden)).await,
+        ids(&[boy]),
+        "the manager sees the site B provider"
+    );
+    assert_eq!(
+        pupils("coord_a", Some(hidden)).await,
+        ids(&[girl, boy]),
+        "a provider the caller cannot see is judged as unknown"
+    );
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+        .await;
+    w.s.kernel
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, ActorId(admin)),
+            "matching.rule.gender",
+            json!(false),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        pupils("coord_a", Some(male)).await,
+        ids(&[girl, boy]),
+        "the gender rule off"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/matching/counterparts",
+            "coord_a",
+            Some(json!({
+                "matcher": MATCHER, "side": "beneficiary", "of": 7, "weekday": "wed",
+                "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07",
+            })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "an `of` that is not a uuid: {j}"
+    );
+}

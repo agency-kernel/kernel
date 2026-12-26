@@ -27,6 +27,8 @@ const REQUEST: &str = "request";
 /// Slot check keys: the side and the party asked about.
 const SIDE: &str = "side";
 const PARTY: &str = "party";
+/// Counterparts key: the party of the other side the people found must pair with.
+const OF: &str = "of";
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -301,7 +303,8 @@ fn status_json(x: &mod_matching::holds::Status) -> J {
     })
 }
 
-/// A counterparts body is flat: `matcher`, `side` and the side's `find.request` fields (the slot).
+/// A counterparts body is flat: `matcher`, `side`, optionally `of` (a party of the other side, whom the people
+/// found must pair with under the compatibility rules) and the side's `find.request` fields (the slot).
 async fn counterparts(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -315,9 +318,14 @@ async fn counterparts(
     };
     let matcher = text(MATCHER)?;
     let side = text(SIDE)?;
+    let of = match b.remove(OF) {
+        None | Some(J::Null) => None,
+        Some(J::String(v)) => Some(Uuid::parse_str(&v).map_err(|_| wrong_type(OF))?),
+        Some(_) => return Err(wrong_type(OF)),
+    };
     let r = s
         .matching()
-        .counterparts(&c, &matcher, &side, &J::Object(b))
+        .counterparts(&c, &matcher, &side, &J::Object(b), of)
         .await?;
     let fits = |xs: &[mod_matching::holds::Fit]| -> Vec<J> {
         xs.iter()

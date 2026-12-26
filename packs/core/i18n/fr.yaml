@@ -718,6 +718,7 @@ reason.matching.group_not_allowed: "Ce type de prestation n'accepte pas les grou
 reason.matching.incompatible: "Ce binôme ne respecte pas les règles d'appariement de la structure"
 reason.matching.group_size: "Un groupe compte entre le nombre minimal et le nombre maximal de bénéficiaires"
 reason.matching.no_holds: "Cet appariement ne suit pas qui est déjà apparié"
+reason.matching.of_needs_one_other_side: "Cet appariement n'a pas un seul autre côté avec qui apparier"
 reason.matching.parties_count: "Demandez le statut d'un nombre de personnes compris entre le minimum et le maximum"
 reason.matching.unknown_side: "Cet appariement n'a pas ce côté"
 reason.onboarding.no_journey: "Aucun parcours d'inscription n'est prévu pour cette personne"
