@@ -142,9 +142,8 @@ mutations:
   - id: kgap-files-trail-digests
     rule: kgap-files-4-1
     file: crates/kernel/src/records.rs
-    search: "            digests.as_ref(),"
-    replace: "            None,"
-    needs: [db]
+    search: "port_digests(&cur, &port).unwrap_or_default();"
+    replace: "Record::new();"
     run: cargo test -q -p kernel --lib tests::files::a_file_is_read_and_deleted_through_its_records_access
     fails_with: "ADR 031: a file's put, replace or delete left no digest in the trail"
   - id: kgap-files-get-by-digest

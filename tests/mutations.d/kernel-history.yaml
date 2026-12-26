@@ -59,8 +59,8 @@ mutations:
   - id: field-mask-history-inputs
     rule: S66
     file: crates/kernel/src/history.rs
-    search: "                    && inputs_shown"
-    replace: "                    && true"
+    search: "                    if inputs_shown {"
+    replace: "                    if true {"
     run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
     fails_with: "manager reads history inputs"
     needs: [db]

@@ -497,6 +497,7 @@ reasons:
   - { code: tenant_field.bounds, status: 422 }
   - { code: tenant_field.length, status: 422 }
   - { code: tenant_field.list, status: 422 }
+  - { code: tenant_field.too_many, status: 422, params: [max] }
   - { code: tenant_field.values_too_large, status: 422, params: [max] }
   - { code: ref_item.parent_kind, status: 422 }
   - { code: ref_item.parent_depth, status: 422 }

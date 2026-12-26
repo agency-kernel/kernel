@@ -52,8 +52,15 @@ pub(crate) const PUSH_TOKEN_MAX: ConfigKey = ConfigKey("messaging.push_token_max
 /// The longest value of one tenant secret (ADR 034).
 pub(crate) const SECRET_MAX_BYTES: ConfigKey = ConfigKey("secrets.value_max_bytes");
 
-/// Fields a tenant adds (ADR 038): most bytes of values on a record.
+/// Fields a tenant adds (ADR 038): most active ones on an entity, most bytes of values on a record.
+pub(crate) const TENANT_FIELDS_MAX: ConfigKey = ConfigKey("tenant_fields.per_entity_max");
 pub(crate) const TENANT_FIELDS_BYTES: ConfigKey = ConfigKey("tenant_fields.values_max_bytes");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TenantFieldLimits {
+    pub per_entity: u32,
+    pub bytes: u32,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
@@ -85,7 +92,7 @@ pub(crate) struct Limits {
     pub secret_bytes: usize,
     /// Most bytes of one person's preferences.
     pub prefs_bytes: usize,
-    pub tenant_field_bytes: u32,
+    pub tenant_fields: TenantFieldLimits,
     /// Most push devices of one person (ADR 045).
     pub push_devices: i64,
     /// The longest push token, in bytes.
@@ -164,7 +171,11 @@ impl Limits {
             },
             secret_bytes: get(SECRET_MAX_BYTES) as usize,
             prefs_bytes: get(PREFS_MAX_BYTES) as usize,
-            tenant_field_bytes: get(TENANT_FIELDS_BYTES),
+            tenant_fields: TenantFieldLimits {
+                per_entity: under_list_max(TENANT_FIELDS_MAX, get(TENANT_FIELDS_MAX), list.max)
+                    .unwrap_or_else(|e| panic!("{e}")),
+                bytes: get(TENANT_FIELDS_BYTES),
+            },
             push_devices: i64::from(get(PUSH_MAX_DEVICES)),
             push_token: get(PUSH_TOKEN_MAX) as usize,
         }

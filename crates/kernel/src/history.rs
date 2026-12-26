@@ -112,12 +112,22 @@ impl Kernel {
                 fetch = fetch.saturating_mul(4).min(cap);
             };
             let truncated = rows.len() > max as usize || more;
+            // A tenant's fields have a reader rule of their own (ADR 038): their entries name them to who reads them.
+            let x = self.tenant_fields_read(&s, ctx, t, id.0).await?;
+            let named = |k: &str| {
+                k.split_once('.')
+                    .is_some_and(|(p, _)| p == crate::tenant_fields::PREFIX)
+            };
             let mut entries = vec![];
             for mut e in rows.into_iter().take(max as usize) {
-                if let Some(inputs) = e.inputs.take()
-                    && inputs_shown
-                {
-                    e.inputs = Some(self.visible_inputs(&s, ctx, t, inputs).await?);
+                if let Some(inputs) = e.inputs.take() {
+                    let (mut own, rest): (BTreeMap<_, _>, BTreeMap<_, _>) =
+                        inputs.into_iter().partition(|(k, _)| named(k));
+                    own.retain(|k, _| x.contains(k));
+                    if inputs_shown {
+                        own.extend(self.visible_inputs(&s, ctx, t, rest).await?);
+                    }
+                    e.inputs = (inputs_shown || !own.is_empty()).then_some(own);
                 }
                 entries.push(e);
             }

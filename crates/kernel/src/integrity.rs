@@ -197,6 +197,7 @@ impl Kernel {
         crate::masks::refuse_hidden(false, hidden)?;
         // Each choice fits its declared source on the row as stored (ADR 035).
         self.check_sources(s, ctx, t, None, &rec).await?;
+        self.check_definition_count(s, ctx, t, None, &rec).await?;
         // Overlap rules (step 4) on the same row, in the same transaction (an inverted range is left to the rules).
         self.check_conflicts(s, ctx, t, &rec, None, None).await?;
         self.check_roster(s, ctx, t, None, &rec).await?;
@@ -295,6 +296,8 @@ impl Kernel {
         self.cascade_labels(s, ctx, t, id, &rec, fields).await?;
         // Each choice, and each one kept under a parent this write changes, fits its declared source (ADR 035).
         self.check_sources(s, ctx, t, Some(cur), &rec).await?;
+        self.check_definition_count(s, ctx, t, Some(cur), &rec)
+            .await?;
         // Record rules hold on the row as stored, whichever path wrote it (GD15, steps 3b and 4).
         // The fields this write sets (the caller's, a command's `set` ones and its lifecycle field).
         let written: BTreeSet<String> = fields.keys().cloned().collect();

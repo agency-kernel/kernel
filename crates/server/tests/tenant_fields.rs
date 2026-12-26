@@ -20,8 +20,8 @@ use tower::ServiceExt;
 
 /// `coord`, `tutor`, `parent` and `child` are at the site, the manager on the network; `both` is a tutor there and
 /// follows the whole network from afar; `other` manages another agency.
-const PEOPLE: [&str; 7] = [
-    "manager", "coord", "tutor", "parent", "child", "both", "other",
+const PEOPLE: [&str; 8] = [
+    "manager", "coord", "tutor", "parent", "child", "both", "runner", "other",
 ];
 /// Every member who may neither read nor write a definition.
 const OTHERS: [&str; 4] = ["coord", "tutor", "parent", "child"];
@@ -31,11 +31,16 @@ struct W {
     _db: TestDb,
     tok: BTreeMap<&'static str, String>,
     id: BTreeMap<&'static str, Uuid>,
+    tenant: TenantId,
     site: Uuid,
     other_site: Uuid,
 }
 
 async fn world() -> Option<W> {
+    world_of(manifest::tutoring()).await
+}
+
+async fn world_of(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -50,14 +55,17 @@ async fn world() -> Option<W> {
     )
     .await;
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    // A parent of the child, who may add them as a person.
+    db.add_guardian(tenant, ActorId(id["parent"]), site, &[id["child"]])
+        .await;
     for (who, unit, role, scope) in [
         ("manager", net, "manager", vec![]),
         ("coord", site, "coordinator", vec![site]),
         ("tutor", site, "tutor", vec![]),
-        ("parent", site, "parent", vec![]),
         ("child", site, "learner", vec![]),
         ("both", site, "tutor", vec![]),
         ("both", net, "remote_coordinator", vec![]),
+        ("runner", net, "test_admin", vec![]),
     ] {
         db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)
             .await;
@@ -76,7 +84,6 @@ async fn world() -> Option<W> {
     .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     let s = Arc::new(AppState {
         // These tests are not about the edge: its rate keys at their declared maximum.
         kernel: Arc::new(server::edge::widest_rates(man).into_iter().fold(
@@ -101,6 +108,7 @@ async fn world() -> Option<W> {
         _db: db,
         tok,
         id,
+        tenant,
         site,
         other_site,
     })
@@ -348,10 +356,25 @@ impl W {
         let rows = j["items"].as_array().unwrap();
         rows.iter().find(|r| r["id"] == id).expect("listed").clone()
     }
+
+    /// The changes of a tenant's fields that `who` reads in the record's history.
+    async fn told(&self, who: &str, id: &str) -> Vec<String> {
+        let path = format!("/v1/history/individual/{id}");
+        let (st, j) = self.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who} history: {j}");
+        let entries = j["items"].as_array().or(j["entries"].as_array());
+        let mut out = vec![];
+        for e in entries.unwrap() {
+            for (k, v) in e["inputs"].as_object().into_iter().flatten() {
+                out.push(format!("{k} {}", v.as_str().unwrap()));
+            }
+        }
+        out
+    }
 }
 
 /// A new field is private to who reads the record's internal fields; `read_by` opens it to a role on the rows that role
-/// alone lets its holder view, in the record and in the list. A field nobody told you of answers as one that
+/// alone lets its holder view, in the record, the list and the history. A field nobody told you of answers as one that
 /// does not exist.
 #[tokio::test]
 async fn a_field_is_read_by_who_is_given_it_and_nobody_else() {
@@ -393,6 +416,14 @@ async fn a_field_is_read_by_who_is_given_it_and_nobody_else() {
     for j in [w.read("both", &pupil).await, w.listed("both", &pupil).await] {
         assert!(j.get("x").is_none(), "a role opens its own rows only: {j}");
     }
+
+    let all = w.told("manager", &own).await;
+    assert_eq!(all, ["x.badge set", "x.secret set"]);
+    assert_eq!(w.told("both", &own).await, ["x.badge set"]);
+    assert!(
+        w.told("both", &pupil).await.is_empty(),
+        "history of a pupil"
+    );
 
     // Their own profile is theirs to edit, and a tenant's field is not part of it.
     let send = |x: J| json!({ "phone": "0102", "x": x });
@@ -454,23 +485,36 @@ async fn a_field_is_read_by_who_is_given_it_and_nobody_else() {
     assert_eq!(w.read("manager", &own).await["x"], back);
 }
 
-/// A value has its definition's type, goes with its record (one version, one list of refusals, one preview),
+/// A value has its definition's type and rules, goes with its record (one version, one list of refusals, one preview),
 /// and a write changes only the codes it names.
 #[tokio::test]
 async fn values_are_typed_and_written_with_their_record() {
     let Some(w) = world().await else { return };
+    let list = json!({ "code": "sizes", "label": "Sizes" });
+    let list = w.create("manager", "option_list", list).await;
+    let elsewhere = json!({ "code": "tints", "label": "Tints" });
+    let elsewhere = w.create("manager", "option_list", elsewhere).await;
+    let mut value = BTreeMap::new();
+    for (code, l) in [("s", &list), ("m", &list), ("red", &elsewhere)] {
+        let v = json!({ "list_id": l, "code": code, "label": code });
+        value.insert(code, w.create("manager", "option_value", v).await);
+    }
+    let bounds = json!({ "min_value": 0, "max_value": 10 });
     for (code, ty, more) in [
-        ("note", "text", json!({})),
+        ("note", "text", json!({ "max_len": 5 })),
         ("story", "long_text", json!({})),
-        ("height", "int", json!({})),
-        ("rate", "decimal", json!({})),
+        ("height", "int", bounds.clone()),
+        ("rate", "decimal", bounds),
         ("since", "date", json!({})),
         ("vip", "bool", json!({})),
+        ("size", "choice", json!({ "list_id": list })),
+        ("sizes", "choices", json!({ "list_id": list })),
     ] {
         w.define(code, ty, more).await;
     }
+    let (s, m, red) = (&value["s"], &value["m"], &value["red"]);
     let x = json!({
-        "note": "hello", "height": 3, "rate": "2.5", "since": "2026-01-31", "vip": false,
+        "note": "hello", "height": 3, "rate": "2.5", "since": "2026-01-31", "vip": false, "size": s, "sizes": [s],
     });
     let id = w
         .create("manager", "individual", w.person("tutor", "tutor", x))
@@ -480,11 +524,18 @@ async fn values_are_typed_and_written_with_their_record() {
     assert_eq!(kept["x"]["story"], J::Null, "{kept}");
 
     for (code, bad, why) in [
+        ("note", json!("too long"), "field.too_long"),
         ("note", json!(3), "field.wrong_type"),
+        ("height", json!(11), "field.too_large"),
         ("height", json!("tall"), "field.wrong_type"),
+        ("rate", json!("-0.1"), "field.too_small"),
         ("rate", json!("0.00001"), "field.decimal_scale"),
         ("since", json!("2026-02-30"), "field.wrong_type"),
         ("vip", json!("maybe"), "field.wrong_type"),
+        ("size", json!(red), "field.ref_not_found"),
+        ("size", json!("s"), "field.wrong_type"),
+        ("sizes", json!([m, red]), "field.ref_not_found"),
+        ("sizes", json!([m, m]), "field.repeated_option"),
         (
             "story",
             json!("x".repeat(17_000)),
@@ -498,12 +549,23 @@ async fn values_are_typed_and_written_with_their_record() {
     }
     assert_eq!(w.read("manager", &id).await, kept, "a refused write");
 
+    // A retired choice stays where it is and is not chosen anew.
+    w.archive("option_values", s).await;
+    let body = w.person("tutor", "both", json!({ "size": s }));
+    let path = "/v1/records/individual";
+    let r = w.call("POST", path, "manager", Some(body)).await;
+    assert_eq!(
+        refused(&r),
+        (404, "field.ref_not_found"),
+        "CHOSEN ANEW: {}",
+        r.1
+    );
     let r = w
         .patch(
             "manager",
             "individual",
             &id,
-            json!({ "x": { "height": 4 } }),
+            json!({ "x": { "sizes": [s, m] } }),
         )
         .await;
     assert_eq!(r.0, StatusCode::OK, "{}", r.1);
@@ -515,7 +577,7 @@ async fn values_are_typed_and_written_with_their_record() {
     let r = w.call("PATCH", &path, "manager", Some(stale)).await;
     assert_eq!(r.0, StatusCode::CONFLICT, "{}", r.1);
 
-    let both = json!({ "kind": "nobody", "x": { "height": "tall" } });
+    let both = json!({ "kind": "nobody", "x": { "height": 99 } });
     let r = w.patch("manager", "individual", &id, both).await;
     let all = r.1.to_string();
     assert!(
@@ -543,4 +605,166 @@ async fn values_are_typed_and_written_with_their_record() {
         .call("POST", "/v1/records/option_list", "manager", Some(closed))
         .await;
     assert_eq!(refused(&r), (422, "field.unknown"), "{}", r.1);
+}
+
+/// `required` is asked of the person who creates a record and reads the field there; code that creates one goes
+/// through. An agency has a bounded number of active fields.
+#[tokio::test]
+async fn a_required_field_is_asked_of_a_person() {
+    let Some(w) = world().await else { return };
+    let id = w.define("badge", "text", json!({ "required": true })).await;
+    let path = "/v1/records/individual";
+    for x in [json!({}), json!({ "badge": null }), json!({ "badge": "" })] {
+        let body = w.person("tutor", "tutor", x);
+        let r = w.call("POST", path, "manager", Some(body)).await;
+        assert_eq!(refused(&r), (422, "field.missing"), "{}", r.1);
+        assert_eq!(r.1["params"]["field"], "x.badge", "{}", r.1);
+    }
+    let mut silent = w.person("tutor", "tutor", json!({}));
+    silent.as_object_mut().unwrap().remove("x");
+    let r = w.call("POST", path, "manager", Some(silent)).await;
+    assert_eq!(refused(&r), (422, "field.missing"), "x left out: {}", r.1);
+
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["manager"]));
+    let text = |s: &str| kernel_api::Value::Text(s.into());
+    let made = kernel_api::Record::from([
+        ("site_id".to_string(), kernel_api::Value::Uuid(w.site)),
+        ("first_name".to_string(), text("Ada")),
+        ("last_name".to_string(), text("Byrd")),
+        ("kind".to_string(), text("tutor")),
+    ]);
+    let mut other = made.clone();
+    let made = kernel_api::Records::create(&*w.s.kernel, &ctx, "individuals", made).await;
+    let Some(kernel_api::Value::Uuid(old)) = made.expect("code creates")["id"].clone().into()
+    else {
+        panic!("no id")
+    };
+    let old = old.to_string();
+    let r = w
+        .patch(
+            "manager",
+            "individual",
+            &old,
+            json!({ "first_name": "Eve" }),
+        )
+        .await;
+    assert_eq!(
+        r.0,
+        StatusCode::OK,
+        "without a value it stays valid: {}",
+        r.1
+    );
+    // Code that names another of the fields is no person either.
+    w.define("note", "text", json!({})).await;
+    let x = json!({ "note": "n" });
+    other.insert("x".into(), kernel_api::Value::Json(x.clone()));
+    let r = kernel_api::Records::create(&*w.s.kernel, &ctx, "individuals", other).await;
+    assert!(r.is_ok(), "CODE THAT SENDS ONE: {r:?}");
+
+    // An import leaves it without a value, whatever its rows name.
+    let mut rows = vec![w.person("tutor", "nobody", json!({}))];
+    rows[0].as_object_mut().unwrap().remove("x");
+    for x in [x, json!({ "badge": "" })] {
+        rows.push(w.person("tutor", "nobody", x));
+    }
+    let items: Vec<J> = rows.iter().map(|r| json!({ "fields": r })).collect();
+    let bulk = "/v1/bulk/individual/create";
+    let body = json!({ "items": items });
+    let (st, job) = w.call("POST", bulk, "manager", Some(body)).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    let (st, j) = w.call("POST", "/test/timers/run", "runner", None).await;
+    assert!(st.is_success(), "{j}");
+    let path = format!("/v1/bulk/individual/jobs/{}", job["id"].as_str().unwrap());
+    let (_, job) = w.call("GET", &path, "manager", None).await;
+    let done = job["results"].as_array().unwrap();
+    assert!(
+        done.len() == 3 && done.iter().all(|i| i["outcome"] == "ok"),
+        "AN IMPORT: {job}"
+    );
+
+    // Someone who may not read the field is not told of it: a parent adds their child.
+    let mut child = w.person("learner", "child", json!({}));
+    child.as_object_mut().unwrap().remove("x");
+    let path = "/v1/records/individual";
+    let (st, j) = w.call("POST", path, "parent", Some(child)).await;
+    assert_eq!(st, StatusCode::CREATED, "A FIELD THEY DO NOT READ: {j}");
+    assert!(!j.to_string().contains("badge"), "{j}");
+
+    let empty = json!({ "x": { "badge": null } });
+    let r = w.patch("manager", "individual", &old, empty).await;
+    assert_eq!(refused(&r), (422, "field.null_not_allowed"), "{}", r.1);
+
+    for n in 2..50 {
+        w.define(&format!("f{n}"), "bool", json!({})).await;
+    }
+    let one = def("more", "bool", json!({}));
+    let path = "/v1/records/tenant_field";
+    let r = w.call("POST", path, "manager", Some(one.clone())).await;
+    assert_eq!(refused(&r), (422, "tenant_field.too_many"), "{}", r.1);
+    // A limit set below what is there stops new fields only.
+    let mut lower = w.s.manifest.clone();
+    let key = "tenant_fields.per_entity_max".to_string();
+    lower.pack_config.insert(key, json!(1));
+    let low = w._db.kernel(Arc::new(SystemClock)).with_manifest(&lower);
+    let (_, cur) = w
+        .call("GET", &format!("{path}/{id}"), "manager", None)
+        .await;
+    let label = kernel_api::Record::from([
+        ("label".to_string(), text("Badge number")),
+        (
+            "version".to_string(),
+            kernel_api::Value::Int(cur["version"].as_i64().unwrap()),
+        ),
+    ]);
+    let at = kernel_api::RecordId(id.parse().unwrap());
+    let r = kernel_api::Records::update(&low, &ctx, "tenant_fields", at, label).await;
+    assert!(r.is_ok(), "BELOW WHAT IS THERE: {r:?}");
+    let more = one.as_object().unwrap().iter().map(|(k, v)| {
+        let v = v.as_str().map_or(kernel_api::Value::Null, text);
+        (k.clone(), v)
+    });
+    let more = more.filter(|(_, v)| *v != kernel_api::Value::Null);
+    let r = kernel_api::Records::create(&low, &ctx, "tenant_fields", more.collect()).await;
+    assert!(
+        format!("{r:?}").contains("too_many"),
+        "the limit is low: {r:?}"
+    );
+    w.archive("tenant_fields", &id).await;
+    w.create("manager", "tenant_field", one).await;
+    let back = format!("/v1/commands/tenant_fields/{id}/reactivate");
+    let r = w.call("POST", &back, "manager", Some(json!({}))).await;
+    assert_eq!(refused(&r), (422, "tenant_field.too_many"), "{}", r.1);
+}
+
+/// An event of a write names the added fields it changed, never their values.
+#[tokio::test]
+async fn an_event_names_the_changed_fields() {
+    let mut man = manifest::tutoring().clone();
+    let told = r#"
+id: probe
+version: 1
+label: automation.pair_matched
+run_as: reminders
+trigger: { record_changed: { entity: individual, fields: [] } }
+actions:
+  - notify: { id: tell, to: actor_id, channel: in_app, template: message.pair.matched, purpose: session_updates }
+"#;
+    let probe = serde_yaml_ng::from_str(told).unwrap();
+    man.automations.automations.push(probe);
+    let Some(w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    w.define("badge", "text", json!({})).await;
+    w.define("note", "text", json!({})).await;
+    let x = json!({ "badge": "B-17", "note": "same" });
+    let id = w
+        .create("manager", "individual", w.person("tutor", "tutor", x))
+        .await;
+    let x = json!({ "x": { "badge": "B-18", "note": "same" } });
+    let r = w.patch("manager", "individual", &id, x).await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    let named = "SELECT count(*) FROM jobs WHERE event->'fields' = '[\"x.badge\"]'";
+    assert_eq!(w._db.scalar(named).await, 1, "THE EVENT");
+    let value = "SELECT count(*) FROM jobs WHERE event::text LIKE '%B-1%'";
+    assert_eq!(w._db.scalar(value).await, 0, "no value");
 }

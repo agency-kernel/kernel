@@ -36,6 +36,15 @@ pub struct Cond {
     pub or_empty: bool,
 }
 
+/// The target holds exactly `value` in `column`.
+pub(crate) fn holds(column: &'static str, value: String) -> Cond {
+    Cond {
+        column,
+        any: vec![value],
+        or_empty: false,
+    }
+}
+
 impl Source {
     /// The source of field `f` of `b`, whose target blueprint is `tb` in table `target` (names are checked at load).
     pub(crate) fn of(
@@ -201,13 +210,13 @@ impl Kernel {
                 })
                 .collect();
             if let Some((first, _)) = moved.first()
-                && !self.all_fit(s, ctx, src, &kept, &conds).await?
+                && !self.all_fit(s, ctx, src.target, &kept, &conds).await?
             {
                 // Names the changed parent the choice no longer fits; the first one for a hidden target, fit or not.
                 let mut d = first;
                 for (x, column) in &moved {
                     let own = Vec::from_iter(Source::asked(x, column, rec));
-                    if !self.all_fit(s, ctx, src, &kept, &own).await? {
+                    if !self.all_fit(s, ctx, src.target, &kept, &own).await? {
                         d = x;
                         break;
                     }
@@ -225,8 +234,8 @@ impl Kernel {
             rest.extend(src.by_roles(&s.principal.roles));
             conds.extend(rest.clone());
             rest.extend(src.fixed.clone());
-            if !self.all_fit(s, ctx, src, &new, &conds).await?
-                || !self.all_fit(s, ctx, src, &handed, &rest).await?
+            if !self.all_fit(s, ctx, src.target, &new, &conds).await?
+                || !self.all_fit(s, ctx, src.target, &handed, &rest).await?
             {
                 return Err(KernelError::Invalid(
                     Reason::new("field.ref_not_found").with("field", *f),
@@ -237,18 +246,18 @@ impl Kernel {
     }
 
     /// Does the writer see every one of `ids`, each fitting `conds`? One query, none for no id.
-    async fn all_fit(
+    pub(crate) async fn all_fit(
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        src: &Source,
+        target: &str,
         ids: &[Uuid],
         conds: &[Cond],
     ) -> Result<bool, KernelError> {
         if ids.is_empty() {
             return Ok(true);
         }
-        let tt = self.exposed(src.target)?;
+        let tt = self.exposed(target)?;
         let view = self.residual(s, ctx, tt, "view")?;
         if view == Residual::Never {
             return Ok(false);

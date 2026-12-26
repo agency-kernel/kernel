@@ -1602,9 +1602,18 @@ pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelE
             Reason::new("field.reserved_actor").with("field", col),
         ));
     }
-    let Some(r) = t.rules.get(col) else {
-        return Ok(());
-    };
+    match t.rules.get(col) {
+        Some(r) => check_against(r, col, v),
+        None => Ok(()),
+    }
+}
+
+/// Checks a value of the field named `col` against rules, the blueprint's or a tenant's definition's (ADR 038).
+pub(crate) fn check_against(
+    r: &manifest::FieldRules,
+    col: &str,
+    v: &Value,
+) -> Result<(), KernelError> {
     let s = match v {
         Value::Text(s) => s,
         Value::Int(i) => return check_range(r, col, *i),

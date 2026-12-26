@@ -354,4 +354,5 @@ registry.help.diagnostics.message_max_chars: "Le plus long message d'un rapport 
 registry.help.diagnostics.stack_max_chars: "La plus longue pile d'un rapport de plantage qui est gardée ; une plus longue est coupée, pas refusée."
 registry.help.prefs.kept: "Les choix qu'une personne retrouve sur chaque appareil où elle se connecte, comme clair ou sombre et liste ou cartes. Un choix retiré ici n'est plus gardé ni servi."
 registry.help.prefs.max_bytes: "Le nombre maximal d'octets que les choix gardés d'une personne occupent ensemble."
+registry.help.tenant_fields.per_entity_max: "Le nombre maximal de champs actifs qu'une agence ajoute à un type de fiche. Archiver un champ libère une place."
 registry.help.tenant_fields.values_max_bytes: "Le nombre maximal d'octets que prennent les valeurs des champs ajoutés sur une fiche."

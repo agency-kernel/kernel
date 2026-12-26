@@ -257,6 +257,8 @@ impl Kernel {
         dry_run: bool,
     ) -> PortResult<Record> {
         let t = self.exposed(entity)?;
+        let mut fields = fields;
+        crate::tenant_fields::asked(t, &mut fields);
         if fields.contains_key(t.id_column) {
             // The chosen id is refused with every other field refusal of the create (planning step 5).
             let mut rest = fields.clone();
@@ -326,6 +328,8 @@ impl Kernel {
                     );
                 }
             }
+            let mut rec = rec;
+            crate::tenant_fields::asked(c, &mut rec);
             kids.push((c, by, rec));
         }
         if let Some(r) = Reason::gather(bad) {
@@ -333,6 +337,7 @@ impl Kernel {
         }
         let id = Uuid::now_v7();
         let mut parent = fields;
+        crate::tenant_fields::asked(t, &mut parent);
         parent.insert(t.id_column.to_string(), Value::Uuid(id));
         let mut writes = vec![Write::Create {
             entity: t.name.to_string(),
@@ -533,16 +538,23 @@ impl Kernel {
         // create condition, in the same transaction (a refusal rolls the insert back).
         self.check_new_invitation(s, ctx, t, &fields).await?;
         // A tenant's fields, on the row as stored: who reads them there may fill them (ADR 038).
+        let mut told = None;
         if let Some(x) = &sent {
-            let (x, bad) = self.check_tenant_fields(s, ctx, t, id, x).await?;
+            let (x, bad) = self.check_tenant_fields(s, ctx, t, id, x, true).await?;
             invalid_all(bad)?;
             self.store_tenant_fields(s, ctx, t, id, &x).await?;
+            told = Some(x.told).filter(|t| !t.is_empty());
         }
-        self.trail(&s.tx, ctx, t, id, "create", None, state.clone(), None)
+        let done = (state.clone(), told.as_ref());
+        self.trail(&s.tx, ctx, t, id, "create", None, done.0, done.1)
             .await?;
         let ev = automations::WriteEvent {
             created: true,
-            fields: rec.keys().cloned().collect(),
+            fields: rec
+                .keys()
+                .chain(told.iter().flat_map(|t| t.keys()))
+                .cloned()
+                .collect(),
             from: None,
             to: state,
             command: None,
@@ -655,7 +667,7 @@ impl Kernel {
         let t = self.exposed(entity)?;
         self.module_gate(&s.tx, ctx.tenant, t).await?;
         // Every field refusal of the update at once (422, planning step 5), before the record is read.
-        let x = crate::tenant_fields::take(t, &mut fields).filter(|x| !x.is_empty());
+        let x = crate::tenant_fields::take(t, &mut fields).filter(|x| !x.vals.is_empty());
         let mut bad = self.json_refusals(t, &fields);
         bad.extend(subjects_fixed(t, &fields));
         bad.extend(crate::lifecycle::variants_fixed(t, &fields));
@@ -690,7 +702,7 @@ impl Kernel {
         };
         let mut beside = None;
         if let (Some(x), Some(_)) = (&x, &cur) {
-            let (x, more) = self.check_tenant_fields(s, ctx, t, id.0, x).await?;
+            let (x, more) = self.check_tenant_fields(s, ctx, t, id.0, x, false).await?;
             bad.extend(more);
             beside = Some(x);
         }
@@ -789,7 +801,10 @@ impl Kernel {
         self.check_values_from(s, ctx, t, Some(&cur), &fields_all)
             .await?;
         // ADR 031 decision 6: a port's file write leaves which file went and which came (digests, never bytes).
-        let digests = port_digests(&cur, &port);
+        // ... and an added field which code was set or cleared, never its value (ADR 038).
+        let mut noted = port_digests(&cur, &port).unwrap_or_default();
+        let added = beside.as_ref().map(|x| x.told.clone()).unwrap_or_default();
+        noted.extend(added.clone());
         let rec = self
             .apply(s, ctx, t, &cur, &fields, &port, beside.is_some(), &edit)
             .await?;
@@ -807,16 +822,17 @@ impl Kernel {
             "update",
             change.0.clone(),
             change.1.clone(),
-            digests.as_ref(),
+            Some(&noted).filter(|n| !n.is_empty()),
         )
         .await?;
-        let ev = automations::WriteEvent {
+        let mut ev = automations::WriteEvent {
             created: false,
             fields: fields_all.keys().cloned().collect(),
             from: change.0,
             to: change.1,
             command: None,
         };
+        ev.fields.extend(added.into_keys());
         self.plan_on_write(s, ctx, t, &ev, &rec).await?;
         let w = crate::cascade::Trigger {
             command: None,
