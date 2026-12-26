@@ -7,6 +7,7 @@
 // picked (`selection_versions:<table>`), each item judged as that record's single update.
 // Prototype against the planned F0-a layout: shared types are passed in until the split lands.
 import { z } from 'zod';
+import { essential } from '../common.ts';
 
 /** Most rows one bulk action sends. */
 export const BULK_MAX_ITEMS = 200;
@@ -18,7 +19,22 @@ export const versionsKey = (table: string) => `selection_versions:${table}`;
 /** A value an action sends on every item: fixed, or the day it runs in the agency's zone. */
 const Fixed = z.union([z.string().max(200), z.number(), z.boolean(), z.object({ today: z.literal(true) }).strict()]);
 
-export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; CommandRef: z.ZodTypeAny }) {
+export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; CommandRef: z.ZodTypeAny; QueryRef: z.ZodTypeAny }) {
+  /** G-PCW-50: one asked value. A reference is chosen with the form's ref-picker (`picker`: a records list of its
+   *  target), required for one; `multiline` asks a text over several lines (a detail). Essential: an ask whose picker
+   *  the reader may not search denies its action (never a reference asked as a bare id, never an action without it). */
+  const Ask = essential(
+    z
+      .object({
+        field: z.string(),
+        label: t.Label.optional(),
+        required: z.boolean().optional(),
+        picker: essential(z.object({ query: t.QueryRef, placeholder: t.Label.optional() }).strict().optional()),
+        multiline: z.boolean().optional(),
+      })
+      .strict()
+      .refine((x) => !(x.picker && x.multiline), { message: 'an asked value is picked or written, not both' }),
+  );
   return z
     .object({
       targets: z.array(t.NodeId).length(1),
@@ -34,7 +50,7 @@ export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; Com
               confirm: t.Label.optional(),
               danger: z.boolean().optional(),
               /** Asked once before it runs (a command's inputs, an update's fields), sent on every item. */
-              ask: z.array(z.object({ field: z.string(), label: t.Label.optional(), required: z.boolean().optional() }).strict()).min(1).max(BULK_MAX_ASK).optional(),
+              ask: essential(z.array(Ask).min(1).max(BULK_MAX_ASK).optional()),
               /** Sent on every item as they are. */
               values: z.record(z.string(), Fixed).optional(),
             })

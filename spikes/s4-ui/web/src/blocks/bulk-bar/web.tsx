@@ -4,13 +4,17 @@
 // (G-PCW-40) opens a small form first: its values are sent on every item, and its button is the confirmation.
 import { useState } from 'react';
 import { countText, interpolate } from '@s4/runtime';
-import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
+import { useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { RefPicker } from '../../records-blocks.tsx';
 import { BULK_MAX_ITEMS } from '@s4/schema';
 import { useBulkBar, type Asked } from './hooks.ts';
 import './styles.css';
 
-/** One asked value: a list, a day, a yes/no or a text, as the meta types it. */
-function AskInput({ a, value, set }: { a: Asked; value: unknown; set: (v: unknown) => void }) {
+/** One asked value: a list, a day, a yes/no or a text, as the meta types it; a reference with the form's ref-picker,
+ *  a detail over several lines (G-PCW-50). */
+function AskInput({ a, value, set, ctx, shown }: { a: Asked; value: unknown; set: (v: unknown, label?: string) => void; ctx: RenderCtx; shown?: string }) {
+  if (a.picker) return <RefPicker m={a.m} f={{ field: a.field, picker: a.picker }} id={`ask-${a.field}`} ctx={ctx} value={value} label={shown} set={(v, l) => set(v ?? undefined, l)} />;
+  if (a.multiline) return <textarea value={String(value ?? '')} required={a.required} rows={3} onChange={(e) => set(e.target.value || undefined)} />;
   if (a.options.length)
     return (
       <select value={String(value ?? '')} required={a.required} onChange={(e) => set(e.target.value || undefined)}>
@@ -30,8 +34,9 @@ export function BulkBar({ node, ctx }: NodeProps) {
   const b = useBulkBar(node, ctx);
   const [asking, setAsking] = useState<any>(null);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [picked, setPicked] = useState<Record<string, string>>({});
   useHoldPopups(Object.keys(answers).length > 0); // ADR 036: no popup over a half-filled action
-  const close = () => (setAsking(null), setAnswers({}));
+  const close = () => (setAsking(null), setAnswers({}), setPicked({}));
   const asked = asking ? b.asks(asking) : [];
   const ready = asked.every((x) => !x.required || (answers[x.field] !== undefined && answers[x.field] !== ''));
   if (!b.entity || (!b.ids.length && !b.result)) return null;
@@ -52,7 +57,7 @@ export function BulkBar({ node, ctx }: NodeProps) {
               {asked.map((x) => (
                 <label key={x.field} data-ask={x.field}>
                   <span>{x.label}</span>
-                  <AskInput a={x} value={answers[x.field]} set={(v) => setAnswers((cur) => ({ ...cur, [x.field]: v }))} />
+                  <AskInput a={x} ctx={ctx} value={answers[x.field]} shown={picked[x.field]} set={(v, l) => (setAnswers((cur) => ({ ...cur, [x.field]: v })), l !== undefined && setPicked((cur) => ({ ...cur, [x.field]: l })))} />
                 </label>
               ))}
               <button type="submit" className={`btn primary${asking.danger ? ' danger' : ''}`} disabled={!ready}>

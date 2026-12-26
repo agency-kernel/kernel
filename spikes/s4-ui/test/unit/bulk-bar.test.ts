@@ -130,3 +130,33 @@ test('an action asks a command input or a field its update takes, and is a comma
   assert.ok(!props({ ...update, values: { level: 'x' } }), 'a field is asked or fixed, not both');
   assert.ok(props({ command: 'learner.archive', values: { on: { today: true } } }));
 });
+
+// G-PCW-50 (k-bulk-picker): a reference is asked with the form's ref-picker of its target, never a text box; an ask
+// whose picker the reader may not search denies its action.
+test('an asked reference takes a picker of its target, and goes with it', () => {
+  const t = 'oakridge-tutoring';
+  const at = (action: any, more?: (f: any) => void) => (f: any) => (f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'bulk', block: 'bulk-bar@1', props: { targets: ['list'], actions: [action, { command: 'learner.archive' }] } }), more?.(f));
+  const move = (x: object) => ({ update: true, label: 'Move to a site', ask: [{ field: 'site_id', required: true, ...x }] });
+  const picked = move({ picker: { query: 'q.org_units.list' } });
+  assert.deepEqual(bundleFor(t, at(picked)).errors, []);
+  assert.deepEqual(bar(bundleFor(t, at(picked)).bundle, ['manager']).props.actions[0].ask[0].picker, { query: 'q.org_units.list' }, 'the picker reaches the client');
+  const codes = (a: any) => bundleFor(t, at(a)).errors.map((e) => `${e.code}:${e.params.field ?? ''}`);
+  assert.ok(codes(move({})).includes('ui.bulk.ref_needs_picker:site_id'), 'BULK PICKER: A REFERENCE IS ASKED AS A TEXT BOX');
+  assert.ok(codes(move({ picker: { query: 'q.learners.list' } })).includes('ui.bulk.picker_wrong_query:site_id'), 'BULK PICKER: A PICKER OF ANOTHER ENTITY');
+  assert.ok(codes({ update: true, label: 'Level', ask: [{ field: 'level', picker: { query: 'q.org_units.list' } }] }).includes('ui.bulk.picker_not_a_ref:level'), 'BULK PICKER: A PICKER ON A PLAIN VALUE');
+  assert.ok(codes(move({ multiline: true })).includes('ui.bulk.multiline_not_text:site_id'), 'BULK PICKER: MULTILINE ON A NON-TEXT');
+  assert.deepEqual(codes({ update: true, label: 'Level', ask: [{ field: 'level', multiline: true }] }), []);
+  assert.ok(!BLOCK_PROPS['bulk-bar@1'].safeParse({ targets: ['list'], actions: [move({ picker: { query: 'q.org_units.list' }, multiline: true })] }).success, 'picked or written, not both');
+  assert.deepEqual(bar(bundleFor(t, at(picked)).bundle, ['coordinator']).props.actions.map((a: any) => a.command ?? 'update'), ['update', 'learner.archive']);
+  // the reader may not search the picker's query: the action goes (not only the ask: its other asks would stay),
+  // the others stay
+  const two = { ...picked, ask: [{ field: 'level' }, ...picked.ask] };
+  const blind = bundleFor(t, at(two, (f) => (f.cedar.roles.coordinator.queries = f.cedar.roles.coordinator.queries.filter((q: string) => q !== 'q.org_units.list')))).bundle;
+  assert.deepEqual(bar(blind, ['coordinator'])?.props.actions.map((a: any) => a.command ?? 'update'), ['learner.archive'], 'BULK PICKER: AN ACTION STAYS WITHOUT ITS PICKER');
+});
+
+test('a command input written to a reference field is a reference of that field\'s target', () => {
+  const refs = (core as any).records.engagement.commands.end_pair.refs;
+  assert.equal(refs.end_reason_id, 'option_value', 'BULK PICKER: AN INPUT OF A REFERENCE IS NOT ONE');
+  assert.equal(refs.detail, undefined);
+});
