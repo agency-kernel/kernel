@@ -29,12 +29,18 @@ pub enum Failure {
     KeyRefused,
     /// The provider will never send to this number (unknown, blocked, unsubscribed).
     NumberRefused,
+    /// The provider refuses the message itself, whoever it is for.
+    MessageRefused,
+    /// The provider refuses who the message is from: no message of the agency leaves until its sender is corrected.
+    SenderRefused,
     /// The provider has no room now: its own limit, or it is overloaded. Nothing left.
     Busy,
     /// The provider was not reached: nothing left.
     NotReached,
     /// The request was sent and no answer can be read: the message may have left.
     NoAnswer,
+    /// The provider answers, and has no way to say whether it got a message (`find` only).
+    CannotTell,
 }
 
 pub type Reply<'a, T> = Pin<Box<dyn Future<Output = Result<T, Failure>> + Send + 'a>>;
@@ -42,7 +48,8 @@ pub type Reply<'a, T> = Pin<Box<dyn Future<Output = Result<T, Failure>> + Send +
 pub trait Service: Send + Sync {
     /// Its declaration (kind `sms`, one secret: its key).
     fn declaration(&self) -> ProviderDecl;
-    /// Sends the message once, however often its key comes; the answer is the provider's reference.
+    /// Sends the message; the answer is the provider's reference. A provider that takes a key for repeated requests
+    /// gets `sms.key`: a send that a crash cut short comes again.
     fn send<'a>(&'a self, line: Line<'a>, sms: &'a Sms<'a>) -> Reply<'a, String>;
     /// The reference of the message with this key; `None` only when the provider certainly never got it.
     fn find<'a>(&'a self, line: Line<'a>, key: &'a str) -> Reply<'a, Option<String>>;

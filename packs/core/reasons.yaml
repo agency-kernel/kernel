@@ -117,6 +117,8 @@ reasons:
   - { code: sms.no_text, status: 422 }
   - { code: sms.text_too_long, status: 409 }
   - { code: sms.refused, status: 409 }
+  - { code: sms.message_refused, status: 409 }
+  - { code: sms.sender_refused, status: 503 }
   - { code: sms.unavailable, status: 503 }
   # Enrolment on a training platform (ADR 044).
   - { code: training.not_connected, status: 409 }

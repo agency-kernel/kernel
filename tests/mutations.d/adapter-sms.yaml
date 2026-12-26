@@ -37,8 +37,8 @@ mutations:
   - id: sms-lost-answer
     rule: ADR 010
     file: crates/adapter-channels/src/sms/mod.rs
-    search: "            Failure::NoAnswer => later(RESULT_UNKNOWN),\n"
-    replace: "            Failure::NoAnswer => later(\"sms.unavailable\"),\n"
+    search: "            Failure::NoAnswer | Failure::CannotTell => later(RESULT_UNKNOWN),\n"
+    replace: "            Failure::NoAnswer | Failure::CannotTell => later(\"sms.unavailable\"),\n"
     run: cargo test -p adapter-channels each_answer_of_a_provider
     fails_with: "WRONG ANSWER FOR NoAnswer"
 
@@ -142,3 +142,35 @@ mutations:
     replace: "        let text = match &msg.text.clone().filter(|t| t.is_empty()) {"
     run: cargo test -p adapter-channels the_agencys_own_text_goes_first_as_it_is
     fails_with: "THE AGENCY'S OWN TEXT WAS NOT SENT AS IT IS"
+
+  - id: sms-twilio-own-address
+    rule: ADR 010
+    file: crates/adapter-sms-twilio/src/lib.rs
+    search: "if !is_sid(account, \"AC\") {"
+    replace: "if account.is_empty() && !is_sid(account, \"AC\") {"
+    run: cargo test -p adapter-sms-twilio an_account_id_that_is_none_is_never_put_in_an_address
+    fails_with: "A TOKEN WENT TO \"AC\""
+
+  - id: sms-twilio-server-error
+    rule: ADR 010
+    file: crates/adapter-sms-twilio/src/lib.rs
+    search: "            _ => Failure::NoAnswer,\n        },"
+    replace: "            _ => Failure::NotReached,\n        },"
+    run: cargo test -p adapter-sms-twilio each_answer
+    fails_with: "WRONG MEANING OF 500"
+
+  - id: sms-twilio-cut
+    rule: ADR 010
+    file: crates/adapter-sms-twilio/src/lib.rs
+    search: "Err(_) => return Err(Failure::NoAnswer),"
+    replace: "Err(_) => return Err(Failure::NotReached),"
+    run: cargo test -p adapter-sms-twilio no_server_is_not_reached_and_a_cut_connection_is_no_answer
+    fails_with: "A CUT REQUEST WOULD BE SENT AGAIN"
+
+  - id: sms-twilio-no-redirect
+    rule: ADR 010
+    file: crates/adapter-sms-twilio/src/lib.rs
+    search: ".redirect(reqwest::redirect::Policy::none())"
+    replace: ".redirect(reqwest::redirect::Policy::limited(1))"
+    run: cargo test -p adapter-sms-twilio each_answer
+    fails_with: "A REQUEST WENT ON AFTER 302"

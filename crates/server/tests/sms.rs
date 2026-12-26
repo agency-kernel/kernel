@@ -202,3 +202,16 @@ async fn every_template_of_the_pack_reads_whole() {
     }
     assert!(read > 0);
 }
+
+/// Twilio is not on offer yet; what it declares (its kind and its secret key) is what the core pack knows.
+#[tokio::test]
+async fn the_core_pack_takes_twilios_declaration() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let k = db
+        .kernel(Arc::new(SystemClock))
+        .with_manifest(manifest::tutoring())
+        .with_providers(vec![DECLARED, adapter_sms_twilio::DECLARATION]);
+    assert!(k.is_ok(), "{:?}", k.err());
+}

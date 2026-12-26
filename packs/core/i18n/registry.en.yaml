@@ -275,6 +275,7 @@ registry.help.training.groups: "The platform's own id of the group for each way 
 registry.help.training.enrol_settled: "Off, only people the team has not validated yet are enrolled. On, everyone who teaches today is enrolled too, and the platform writes to each of them."
 registry.help.training.check_hours: "How often each person is checked again, so that a new way of teaching or a departure reaches the training platform."
 registry.help.training.simulator_key: "The key of the simulated training platform. It calls nothing: for demonstrations and tests."
+registry.help.sms.twilio_token: "The auth token of the organisation's own Twilio account. Tested on a simulator: not yet used with Twilio itself."
 registry.help.secrets.value_max_bytes: "The longest value of one provider secret (an API key, a password, a token) a tenant may store."
 registry.help.views.name_max_length: "The longest name of a saved view."
 registry.help.views.read_max: "The most saved views one list offers a person."

@@ -241,7 +241,19 @@ async fn each_answer_of_a_provider() {
     let failed = |c: &'static str| vec![Outcome::Failed(Reason::new(c))];
     for (answer, retried, want, reports) in [
         (Failure::NumberRefused, false, "sms.refused", vec![]),
+        (
+            Failure::MessageRefused,
+            false,
+            "sms.message_refused",
+            vec![],
+        ),
         (Failure::Busy, true, "sms.unavailable", vec![]),
+        (
+            Failure::SenderRefused,
+            true,
+            "sms.sender_refused",
+            failed("sms.sender_refused"),
+        ),
         (
             Failure::NotReached,
             true,

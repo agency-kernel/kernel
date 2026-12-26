@@ -275,6 +275,7 @@ registry.help.training.groups: "L'identifiant du groupe de chaque mode sur la pl
 registry.help.training.enrol_settled: "Désactivé, seules les personnes que l'équipe n'a pas encore validées sont inscrites. Activé, toutes celles qui accompagnent déjà le sont aussi, et la plateforme écrit à chacune."
 registry.help.training.check_hours: "La fréquence à laquelle chaque personne est revérifiée, pour qu'un nouveau mode d'accompagnement ou un départ arrive sur la plateforme de formation."
 registry.help.training.simulator_key: "La clé de la plateforme de formation simulée. Elle n'appelle rien : pour les démonstrations et les tests."
+registry.help.sms.twilio_token: "Le jeton du compte Twilio de l'organisation. Testé sur un simulateur : pas encore utilisé avec Twilio."
 registry.help.secrets.value_max_bytes: "La plus longue valeur d'un secret de fournisseur (clé d'API, mot de passe, jeton) qu'un client peut enregistrer."
 registry.help.views.name_max_length: "Le plus long nom d'une vue enregistrée."
 registry.help.views.read_max: "Le nombre maximal de vues enregistrées qu'une liste propose à une personne."

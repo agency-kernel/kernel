@@ -182,6 +182,7 @@ keys:
   sms.allowed_prefixes: { group: sms, order: 20, risk: high, help: registry.help.sms.allowed_prefixes, level: advanced }
   sms.text_max: { group: sms, order: 30, risk: medium, help: registry.help.sms.text_max, level: advanced }
   sms.simulator_key: { group: sms, order: 40, risk: low, help: registry.help.sms.simulator_key, level: advanced }
+  sms.twilio_token: { group: sms, order: 50, risk: high, help: registry.help.sms.twilio_token, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
   training.enrol: { group: training, order: 10, risk: high, help: registry.help.training.enrol, level: advanced }

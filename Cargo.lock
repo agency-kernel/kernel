@@ -66,6 +66,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-sms-twilio"
+version = "0.1.0"
+dependencies = [
+ "adapter-channels",
+ "axum",
+ "kernel-api",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-training"
 version = "0.1.0"
 dependencies = [
@@ -2839,6 +2852,7 @@ dependencies = [
  "adapter-crm",
  "adapter-inbound",
  "adapter-lookup",
+ "adapter-sms-twilio",
  "adapter-training",
  "adapter-video",
  "axum",

@@ -21,6 +21,7 @@ production_rust: &production_rust
     - crates/adapter-crm/src
     - crates/adapter-ai-http/src
     - crates/adapter-training/src
+    - crates/adapter-sms-twilio/src
     - crates/adapter-video/src
     - crates/server/src
   exclude:

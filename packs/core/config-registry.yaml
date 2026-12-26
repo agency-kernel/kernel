@@ -1660,6 +1660,14 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-training]
     label: config.training.simulator_key
+  - key: sms.twilio_token
+    owner: adapter-sms-twilio
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-sms-twilio]
+    label: config.sms.twilio_token
   - key: secrets.value_max_bytes
     owner: kernel
     type: int
