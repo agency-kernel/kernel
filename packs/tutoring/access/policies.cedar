@@ -128,11 +128,12 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_planning", action in [Action::"view", Action::"edit"], resource is Occurrence)
 when { resource.tenant == principal.tenant };
 
-// Archived occurrences are hidden from everyone except coordinators, and nobody edits them.
+// Archived occurrences are hidden from everyone except coordinators, and nobody edits them. (What pauses quiet pairs
+// counts them: a session that was held was held.)
 @id("hide-archived")
 forbid (principal, action == Action::"view", resource is Occurrence)
 when { resource.status == "archived" }
-unless { principal in Role::"coordinator" };
+unless { principal in Role::"coordinator" || principal in Role::"system_pair_quiet" };
 
 @id("archived-read-only")
 forbid (principal, action == Action::"edit", resource is Occurrence)

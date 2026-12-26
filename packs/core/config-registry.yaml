@@ -230,6 +230,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.series.follow_engagement
+  # A remote pair with no session held or planned for a while is paused by itself, and resumed once one is planned
+  # (`mod_occurrences::idle`): whether, and after how many days.
+  - key: engagement.pause_quiet
+    owner: mod-occurrences
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.engagement.pause_quiet
+  - key: engagement.quiet_days
+    owner: mod-occurrences
+    type: int
+    default: 60
+    min: 7
+    max: 365
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    unit: days
+    label: config.engagement.quiet_days
   # Occurrence kinds that are groups with children (a joint session): a series edit that changes the slot of one
   # moves it by the module's bound move command, so its children follow with their own guards and messages.
   - key: series.group_kinds

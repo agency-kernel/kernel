@@ -398,7 +398,9 @@ routes:
       engagement.change_referent: { inputs: { referent_id: "00000000-0000-0000-0000-000000000001", end_kind: reassigned } }
       engagement.end_pair: { inputs: { end_kind: completed } }
       engagement.pause: {}
+      engagement.pause_quiet: {}
       engagement.resume: {}
+      engagement.resume_quiet: {}
       event_summary.fill_in: { inputs: { text: probe } }
       event_summary.rewrite: { inputs: { text: probe } }
       invitation.invite: { inputs: { valid_hours: 24 } }

@@ -261,6 +261,8 @@ registry.help.booking.single_types: "Les types de réunion pour une seule famill
 registry.help.booking.default_places: "Combien de personnes peuvent réserver une réunion sans nombre de places. Plafonné par la valeur de la plateforme."
 registry.help.booking.slots_max: "Combien de réunions de chaque type sont proposées, les plus proches d'abord. Plafonné par la valeur de la plateforme."
 registry.help.series.group_kinds: "Types de séance qui contiennent des séances enfants. Modifier la série déplace aussi leurs enfants."
+registry.help.engagement.pause_quiet: "Si un binôme à distance actif sans séance tenue ou planifiée depuis un moment se met en pause de lui-même, pendant l'année scolaire en cours. Il reprend de lui-même dès qu'une séance est planifiée ; un binôme mis en pause par l'équipe le reste."
+registry.help.engagement.quiet_days: "Combien de jours un binôme actif peut rester sans séance tenue ou planifiée avant de se mettre en pause de lui-même. Toute modification du binôme relance le décompte, une nouvelle année scolaire aussi."
 registry.help.series.max_occurrences: "Le nombre maximal de séances qu'une série peut créer. Une série plus longue est refusée, pour qu'une erreur de dates ne remplisse pas le calendrier."
 registry.help.series.monthly_short_month: "Ce que fait une série mensuelle un jour qu'un mois n'a pas (le 31) : sauter ce mois ou prendre son dernier jour."
 registry.help.series.read_max_occurrences: "Le nombre maximal de séances lues pour une série quand elle est modifiée ou recréée."

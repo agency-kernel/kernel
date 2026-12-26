@@ -23,6 +23,7 @@ use kernel::crm::CrmSync;
 use kernel::training::Enrolment;
 use kernel::{Dispatcher, Kernel, Stop};
 use kernel_api::{PortError, TenantId};
+use mod_occurrences::idle::QuietPairs;
 
 use crate::{AppRunner, AppState};
 
@@ -148,10 +149,16 @@ pub struct Jobs {
     kernel: Arc<Kernel>,
     /// When the diagnostics were last purged (once an hour is enough: reports are kept by the hour).
     purged: Mutex<Option<Instant>>,
+    quiet: QuietPairs<Arc<Kernel>, Arc<Kernel>>,
+    /// When the quiet pairs were last looked for.
+    swept: Mutex<Option<Instant>>,
 }
 
 /// How often a worker purges the client diagnostics past their retention.
 const PURGE_EVERY: Duration = Duration::from_secs(3600);
+
+/// How often a worker pauses the pairs with no session for a while, and resumes those that have one again: they are counted in days.
+const SWEEP_EVERY: Duration = Duration::from_secs(24 * 3600);
 
 /// Is a purge due at `now`, the last one at `last` (none yet: due)?
 fn purge_due(last: Option<Instant>, now: Instant) -> bool {
@@ -175,6 +182,8 @@ impl Jobs {
             stop,
             kernel: s.kernel.clone(),
             purged: Mutex::default(),
+            quiet: s.quiet_pairs(),
+            swept: Mutex::default(),
         })
     }
 }
@@ -201,6 +210,33 @@ impl Jobs {
         }
         failures("diagnostics", out)
     }
+
+    /// Pauses and resumes every tenant's quiet pairs, as [`Jobs::purge_diagnostics`] purges: one tenant at
+    /// a time, once a day.
+    async fn sweep_quiet_pairs(&self, now: Instant) -> Vec<String> {
+        let last = *self.swept.lock().expect("sweep clock");
+        if last.is_some_and(|t| now.duration_since(t) < SWEEP_EVERY) {
+            return vec![];
+        }
+        let tenants = match self.kernel.tenant_ids().await {
+            Ok(t) => t,
+            Err(e) => return vec![format!("quiet pairs: {}", PortError::from(e).reason())],
+        };
+        *self.swept.lock().expect("sweep clock") = Some(now);
+        let (mut out, mut pairs) = (vec![], vec![]);
+        for t in tenants {
+            if self.stop.requested() {
+                break;
+            }
+            let swept = self.quiet.sweep(&crate::quiet_ctx(t)).await;
+            for (id, why) in swept.iter().flat_map(|s| &s.failed) {
+                pairs.push(format!("quiet pairs {t}: pair {id}: {why}"));
+            }
+            out.push((t, swept));
+        }
+        pairs.extend(failures("quiet pairs", out));
+        pairs
+    }
 }
 
 fn failures<T>(what: &str, r: Vec<(TenantId, Result<T, PortError>)>) -> Vec<String> {
@@ -216,6 +252,7 @@ impl Rounds for Jobs {
         out.extend(failures("crm", self.crm.run_all().await));
         out.extend(failures("training", self.training.run_all().await));
         out.extend(self.purge_diagnostics(Instant::now()).await);
+        out.extend(self.sweep_quiet_pairs(Instant::now()).await);
         out
     }
 

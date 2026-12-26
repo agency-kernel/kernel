@@ -261,6 +261,8 @@ registry.help.booking.single_types: "Meeting types that seat one family unless t
 registry.help.booking.default_places: "How many people may book a meeting that gives no number of places. Capped by the platform value."
 registry.help.booking.slots_max: "How many meetings of each type are offered, soonest first. Capped by the platform value."
 registry.help.series.group_kinds: "Session kinds that hold child sessions. A series edit moves their children with them."
+registry.help.engagement.pause_quiet: "Whether an active remote pair with no session held or planned for a while is paused by itself, within the current school year. It resumes by itself once a session is planned; a pair staff pause stays paused."
+registry.help.engagement.quiet_days: "How many days an active pair may go with no session held or planned before it is paused by itself. A change to the pair starts the count again, and so does a new school year."
 registry.help.series.max_occurrences: "The most sessions one series may generate. A longer series is refused, so a typo in its dates cannot fill the calendar."
 registry.help.series.monthly_short_month: "What a monthly series does on a day a month lacks (the 31st): skip that month or use its last day."
 registry.help.series.read_max_occurrences: "The most sessions read for one series when it is edited or regenerated."

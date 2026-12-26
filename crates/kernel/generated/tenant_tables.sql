@@ -1272,6 +1272,7 @@ CREATE TABLE IF NOT EXISTS engagements (
   ended_at timestamptz,
   notes text,
   weekly_hours numeric(18,1) CHECK (weekly_hours BETWEEN 0 AND 40),
+  auto_paused boolean NOT NULL DEFAULT false,
   status text NOT NULL,
   site_label text,
   service_type_label text,

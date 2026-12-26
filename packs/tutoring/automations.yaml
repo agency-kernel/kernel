@@ -22,6 +22,8 @@ principals:
   - { id: booking, label: principal.booking }
   # Reads the holidays that close a site's days (crates/mod-occurrences/src/holidays.rs).
   - { id: calendar, label: principal.calendar }
+  # Pauses the remote pairs with no session for a while, and resumes them (crates/mod-occurrences/src/idle.rs).
+  - { id: pair_quiet, label: principal.pair_quiet }
 automations:
   # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
   - id: session_reminder

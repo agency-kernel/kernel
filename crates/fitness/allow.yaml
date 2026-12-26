@@ -103,6 +103,7 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/chat.rs, what: call_messages, reason: "module binding: the call_message table, the call chat only its flow principal reads and writes" }
   - { rule: H1, file: crates/mod-occurrences/src/chat.rs, what: call_chat_reads, reason: "module binding: the call_chat_read table, the trace of staff reading a call chat, only its flow principal reads and writes (row k-call-chat-trace)" }
   - { rule: H1, file: crates/mod-occurrences/src/rating.rs, what: call_ratings, reason: "module binding: the call_rating table, the call ratings only its flow principal reads (row k-call-rating, as the rooms; debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/idle.rs, what: remote, reason: "module binding: the delivery mode of the pairs that pause by themselves (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: series, max: 2, reason: "module binding: series blueprint and table constants (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: occurrence, reason: "module binding: error when the pack has no occurrence blueprint (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: period, reason: "parameter name of the declared reason period.closed (reasons.yaml params)" }

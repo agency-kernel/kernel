@@ -1267,6 +1267,160 @@ mutations:
     fails_with: "a validated report gains someone"
     needs: [db]
 
+  # k-pair-lifecycle (idle.rs): only a remote pair with no session for the days set is paused by itself, and resumed.
+  - id: pair-quiet-off
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: "if self.settings.setting(ctx, ON).await?.as_bool() != Some(true) {"
+    replace: "if self.settings.setting(ctx, ON).await?.as_bool().is_none() {"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
+    fails_with: "off by default, pairs are paused"
+    needs: [db]
+
+  - id: pair-quiet-sessions
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: "&& !self.has_session(ctx, n, &p, since, false).await?"
+    replace: "&& (!self.has_session(ctx, n, &p, since, false).await? || true)"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
+    fails_with: "PAUSED ALL THE SAME: a session within the days"
+    needs: [db]
+
+  - id: pair-quiet-archived
+    rule: quiet-1
+    file: packs/tutoring/access/policies.cedar
+    search: "unless { principal in Role::\"coordinator\" || principal in Role::\"system_pair_quiet\" };"
+    replace: "unless { principal in Role::\"coordinator\" };"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
+    fails_with: "PAUSED ALL THE SAME: an archived session"
+    needs: [db]
+
+  - id: pair-quiet-cancelled
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: "&[(Op::Lt, &n.called_off), (Op::Gt, &n.called_off)]"
+    replace: "&[(Op::Le, &n.called_off), (Op::Gt, &n.called_off)]"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
+    fails_with: "the quiet pairs"
+    needs: [db]
+
+  - id: pair-quiet-starts-later
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: ".filter(\"starts_on\", Op::Le, Value::Date(day(since)))"
+    replace: ".filter(\"starts_on\", Op::Le, Value::Date(day(now)))"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
+    fails_with: "PAUSED ALL THE SAME: a pair that starts later"
+    needs: [db]
+
+  - id: pair-quiet-changed
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: ".filter(\"updated_at\", Op::Le, Value::Time(since))"
+    replace: ".filter(\"updated_at\", Op::Le, Value::Time(now))"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
+    fails_with: "PAUSED ALL THE SAME: a pair changed within the days"
+    needs: [db]
+
+  - id: pair-quiet-earlier-year
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: "let over = opt_date"
+    replace: "let over = false && opt_date"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
+    fails_with: "PAUSED ALL THE SAME: a pair of an earlier year"
+    needs: [db]
+
+  - id: pair-quiet-between-years
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: "if years.is_empty() {"
+    replace: "if true {"
+    run: cargo test -p server --all-features --test pair_quiet between_two_school_years_no_pair_is_paused
+    fails_with: "a pair is paused between two years"
+    needs: [db]
+
+  - id: pair-quiet-manual-pause
+    rule: quiet-2
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "refused: engagement.already_paused }\n    set:\n      auto_paused: \"false\""
+    replace: "refused: engagement.already_paused }\n    set:\n      auto_paused: \"record.auto_paused\""
+    run: cargo test -p server --all-features --test pair_quiet a_pair_paused_by_itself_resumes_with_a_session_and_one_staff_paused_does_not
+    fails_with: "a manual pause keeps the mark"
+    needs: [db]
+
+  - id: pair-quiet-planned
+    rule: quiet-2
+    file: crates/mod-occurrences/src/idle.rs
+    search: "if self.has_session(ctx, n, &p, now, true).await?"
+    replace: "if (self.has_session(ctx, n, &p, now, true).await? || true)"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_paused_by_itself_resumes_with_a_session_and_one_staff_paused_does_not
+    fails_with: "RESUMED ALL THE SAME: a pair with nothing planned"
+    needs: [db]
+
+  - id: pair-quiet-twin
+    rule: quiet-2
+    file: crates/mod-occurrences/src/idle.rs
+    search: "&& self.none(ctx, pairs, twin).await?"
+    replace: "&& (self.none(ctx, pairs, twin).await? || true)"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_paused_by_itself_resumes_with_a_session_and_one_staff_paused_does_not
+    fails_with: "RESUMED ALL THE SAME: a second pair of the same two"
+    needs: [db]
+
+  - id: pair-quiet-year-begins
+    rule: quiet-1
+    file: crates/mod-occurrences/src/idle.rs
+    search: "if year.is_some_and(|(_, last)| day(since) < last) {"
+    replace: "if year.is_some_and(|(_, last)| day(now) < last) {"
+    run: cargo test -p server --all-features --test pair_quiet a_year_that_has_just_begun_pauses_no_pair
+    fails_with: "THE BREAK BEFORE THE YEAR COUNTS"
+    needs: [db]
+
+  - id: pair-quiet-cut-page
+    rule: quiet-3
+    file: crates/mod-occurrences/src/idle.rs
+    search: "            if rows.is_empty() {"
+    replace: "            if rows.is_empty() || out.len() % 1000 != 0 {"
+    run: cargo test -p server --all-features --test pair_quiet a_read_cut_short_leaves_no_pair_out
+    fails_with: "A READ CUT SHORT ENDS THE SWEEP"
+    needs: [db]
+
+  - id: pair-quiet-one-fails
+    rule: quiet-4
+    file: crates/mod-occurrences/src/idle.rs
+    search: "        Err(e) => failed.push((id, e.reason().to_string())),"
+    replace: "        Err(e) => return Err(e),"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_that_fails_stops_no_other
+    fails_with: "ONE PAIR ENDS THE SWEEP"
+    needs: [db]
+
+  - id: pair-quiet-failure-said
+    rule: quiet-4
+    file: crates/server/src/worker.rs
+    search: "swept.iter().flat_map(|s| &s.failed)"
+    replace: "swept.iter().flat_map(|s| s.failed.iter().skip(1))"
+    run: cargo test -p server --all-features --test pair_quiet a_pair_that_fails_stops_no_other
+    fails_with: "THE WORKER SAYS NOTHING OF IT"
+    needs: [db]
+
+  - id: pair-quiet-every-page
+    rule: quiet-3
+    file: crates/mod-occurrences/src/idle.rs
+    search: "            if rows.is_empty() {"
+    replace: "            if rows.is_empty() || !out.is_empty() {"
+    run: cargo test -p server --all-features --test pair_quiet every_quiet_pair_of_the_agency_is_paused_and_no_other_agencys
+    fails_with: "each quiet pair, page after page"
+    needs: [db]
+
+  - id: pair-quiet-worker
+    rule: quiet-3
+    file: crates/server/src/worker.rs
+    search: "out.extend(self.sweep_quiet_pairs(Instant::now()).await);"
+    replace: "let _ = self.sweep_quiet_pairs(Instant::now());"
+    run: cargo test -p server --all-features --test pair_quiet every_quiet_pair_of_the_agency_is_paused_and_no_other_agencys
+    fails_with: "the worker pauses no pair"
+    needs: [db]
+
   - id: roster-signed-report-is-fixed
     rule: rost-3
     file: crates/mod-occurrences/src/participants.rs
