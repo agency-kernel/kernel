@@ -23,6 +23,7 @@ mod recipient_sets;
 pub(crate) mod recipients;
 mod switch;
 pub(crate) mod texts;
+mod unsent;
 
 use std::collections::BTreeMap;
 

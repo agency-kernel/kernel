@@ -227,6 +227,9 @@ preferred, opted_out). No address is stored in the outbox, and login identifiers
   the guardian.
 - Else the row is `refused` with `messaging.opted_out` or `messaging.no_contact_point` (`party`, `channel`,
   `purpose`).
+- An email address in a domain of `messaging.unsent_domains` (a list, empty by default), or in a domain below one, is
+  refused with `messaging.unsent_domain`. Nobody is reached instead. It is for addresses made for children with no
+  mailbox behind them, and covers every step.
 
 The reached Party's language (x-locale-per-person) is read in the same transaction from where the pack keeps it:
 `messaging.yaml` `recipient_locale: { entity, party, field }` (tutoring: the `locale` of the individual whose

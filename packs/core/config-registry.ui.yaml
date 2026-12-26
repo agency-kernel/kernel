@@ -134,6 +134,7 @@ keys:
   messaging.channels: { group: messaging, order: 44, risk: medium, help: registry.help.messaging.channels, level: advanced }
   messaging.recipients_max: { group: messaging, order: 45, risk: medium, help: registry.help.messaging.recipients_max, level: advanced }
   messaging.texts: { group: messaging, order: 46, risk: medium, help: registry.help.messaging.texts, level: advanced }
+  messaging.unsent_domains: { group: messaging, order: 48, risk: medium, help: registry.help.messaging.unsent_domains, level: advanced }
   messaging.text_max_length: { group: messaging, order: 49, risk: low, help: registry.help.messaging.text_max_length, level: platform }
   messaging.app_url: { group: messaging, order: 47, risk: high, help: registry.help.messaging.app_url, level: platform }
   messaging.test_recipients: { group: messaging, order: 50, risk: high, help: registry.help.messaging.test_recipients, level: advanced, words: registry.words.messaging.test_recipients }

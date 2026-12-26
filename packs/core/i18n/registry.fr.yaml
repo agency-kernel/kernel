@@ -166,6 +166,7 @@ registry.help.messaging.off: "Les messages listés ici ne sont envoyés à perso
 registry.help.messaging.recipients_max: "Le nombre maximal de personnes qu'un message automatique peut joindre pour un même élément. Un message qui en joindrait davantage n'est envoyé à personne, et le refus est enregistré."
 registry.help.messaging.text_max_length: "Le nombre maximal de caractères d'un texte de message."
 registry.help.messaging.texts: "Vos propres mots pour un message, par canal et par langue. Retirez un texte pour reprendre le texte standard."
+registry.help.messaging.unsent_domains: "Les adresses de ces domaines, par exemple eleves.example.test, ne reçoivent aucun message. À utiliser pour les adresses créées pour des enfants sans boîte de réception. Les sous-domaines sont compris."
 registry.help.messaging.retry_base_seconds: "Délai avant le premier nouvel essai d'un envoi échoué ; il double à chaque essai."
 registry.help.messaging.retry_max_seconds: "Le plus long délai entre deux essais d'envoi."
 registry.help.messaging.sender_name: "Affiché comme expéditeur de vos messages, 60 caractères au plus. Vide : l'expéditeur du canal."
