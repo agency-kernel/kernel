@@ -25,4 +25,11 @@ fn tables_and_states_come_from_the_pack() {
         assert!(lc.has_state(st), "{st}");
     }
     assert_ne!(s.handed_in, s.validated);
+    let mut frozen = s.frozen.clone();
+    frozen.sort();
+    assert_eq!(
+        frozen,
+        ["archived", "cancelled"],
+        "WHERE A REPORT IS FROZEN"
+    );
 }

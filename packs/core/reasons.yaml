@@ -228,6 +228,8 @@ reasons:
   - { code: occurrence.not_open, status: 409, params: [status] }
   - { code: occurrence.delivery_mode_mismatch, status: 422 }
   - { code: occurrence.cancelled, status: 409 }
+  - { code: occurrence.archived, status: 409 }
+  - { code: occurrence.joint_not_archived, status: 409 }
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }
   - { code: engagement.site_required, status: 422 }

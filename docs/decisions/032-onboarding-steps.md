@@ -54,7 +54,8 @@ of the pack.
   no entity: the route is hidden when the module is off, as a module's own routes are.
 - **Who.** Every read and write is the caller's own: Cedar decides who sees and edits the subject; the module adds
   the step's `by` (the subject is the caller's own person record, through its actor; staff is anyone else the
-  kernel lets edit it) and the lock order. Personal acceptances are never done by staff.
+  kernel lets edit it) and the lock order. Personal acceptances are never done by staff, and nobody reviews their
+  own record, nor that of whom they act for: acting for a colleague does not make a person someone else.
   A person's own acceptance runs the command as them, and they may not `edit` their own record. The blueprint
   names the field in `access.self_update.module_fields`. A module-only command that sets only the row's own
   person's self-edit fields, the person acting as themself, then runs under the self edit's grant

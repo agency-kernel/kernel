@@ -106,10 +106,10 @@ impl<R: Records> Onboarding<R> {
     /// Records step `step` of `person`'s journey done on `on`, as the caller (ADR 032 part 2), and returns the new
     /// dossier. Only the steps that write nothing but their date (an acceptance, a review) are done here. The step
     /// must be open (every step it comes after done, itself not done), and the caller must be whom it is for: an
-    /// acceptance is the person's own (not an actor on their behalf), a review the staff's. The date is written by
-    /// the subject's module-only step command, run as the caller, so the kernel's access (the staff's edit, the
-    /// person's self-edit grant for their own acceptance) and the record rules decide the rest; no generic edge
-    /// runs that command or takes a step date.
+    /// acceptance is the person's own (not an actor on their behalf), a review the staff's (never of oneself, nor of
+    /// whom the caller acts for). The date is written by the subject's module-only step command, run as the caller,
+    /// so the kernel's access (the staff's edit, the person's self-edit grant for their own acceptance) and the
+    /// record rules decide the rest; no generic edge runs that command or takes a step date.
     pub async fn step(
         &self,
         ctx: &RequestCtx,
@@ -132,7 +132,7 @@ impl<R: Records> Onboarding<R> {
         }
         let own = ctx.actor == ctx.subject
             && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0);
-        if own && !decl.by.contains(&StepBy::Subject) {
+        if is_theirs(ctx, j, raw) && !decl.by.contains(&StepBy::Subject) {
             return Err(PortError::refused(STAFF_ONLY));
         }
         if !own && !decl.by.contains(&StepBy::Staff) {
@@ -286,6 +286,11 @@ pub fn derive(j: &JourneyDecl, rec: &Record) -> PortResult<Dossier> {
     }
     // The loader requires a last rule `true`.
     Err(internal(&format!("journey {}: no status rule holds", j.id)))
+}
+
+/// Is the record the caller's, or that of whom they act for? For what nobody may confirm about themself.
+fn is_theirs(ctx: &RequestCtx, j: &JourneyDecl, raw: &Record) -> bool {
+    matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0 || *a == ctx.subject.0)
 }
 
 /// Locks the steps of `waits` for a person the pack trains who has not completed the training. A step done already stays

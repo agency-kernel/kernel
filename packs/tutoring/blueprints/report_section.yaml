@@ -174,6 +174,7 @@ rules:
     refused: report.occurrence_mismatch
   # Nothing is opened once its session is cancelled.
   - { require: "related.occurrence.status != 'cancelled'", refused: occurrence.cancelled, on_set: [occurrence_id] }
+  - { require: "related.occurrence.status != 'archived'", refused: occurrence.archived, on_set: [occurrence_id] }
   # Each subject is an active subject of the agency when it is set (G58; a section keeps one archived later).
   - { require: "record.subject_1_id == null || (related.subject_1.kind == 'subject' && related.subject_1.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_1_id] }
   - { require: "record.subject_2_id == null || (related.subject_2.kind == 'subject' && related.subject_2.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_2_id] }
@@ -184,6 +185,8 @@ locks:
   # A report may open while its session is under way (`report.opens_in`), and that session may still be cancelled:
   # nothing more is written or handed in then, as on the report itself.
   - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
+  # ... and the same once the session is put away, whatever it had been.
+  - { when: "related.occurrence.status == 'archived'", refused: occurrence.archived }
   # A signed report freezes its sections whole: no field, no command (no reopening a section of a signed report).
   - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
 # No `create` list: the module writes a section and its score rows in one unit of work, so it gives the section's

@@ -36,9 +36,11 @@ rules:
     refused: report.occurrence_mismatch
   # No row is added once its session is cancelled.
   - { require: "record.occurrence_id == null || related.occurrence.status != 'cancelled'", refused: occurrence.cancelled, on_set: [occurrence_id] }
+  - { require: "record.occurrence_id == null || related.occurrence.status != 'archived'", refused: occurrence.archived, on_set: [occurrence_id] }
 # Frozen with its section once handed in, with the report once it is signed, and once its session is cancelled.
 locks:
   - { when: "record.occurrence_id != null && related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
+  - { when: "record.occurrence_id != null && related.occurrence.status == 'archived'", refused: occurrence.archived }
   - { when: "related.section.status != 'draft'", refused: report_section.locked }
   - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
 create:

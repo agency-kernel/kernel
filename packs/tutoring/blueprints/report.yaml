@@ -71,6 +71,7 @@ locks:
   # refused, whoever writes. A lock, not a record rule: a rule would be checked again when the session is written,
   # so a session with a draft report could not be cancelled (the cascade dropping that draft is step 8).
   - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
+  - { when: "related.occurrence.status == 'archived'", refused: occurrence.archived }
   - { fields: [engagement_id], when: "true" }
 access:
   entity_type: Report

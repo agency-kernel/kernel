@@ -517,6 +517,64 @@ async fn joint_status_follows_its_children() {
     w.done().await;
 }
 
+/// A joint session is archived before its children, which it leaves as they are: until then its state is read from
+/// theirs, and an archived child would no longer tell whether it was held.
+#[tokio::test]
+async fn a_joint_session_is_archived_before_its_children() {
+    let Some(w) = world().await else { return };
+    w.clock("2026-12-01T10:00:00Z").await;
+    let j = w.joint(w.site).await;
+    w.clock("2026-12-08T18:00:00Z").await;
+    w.run_timers().await;
+    // Held by A alone.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'done' WHERE id IN ('{}', '{}');
+         UPDATE occurrences SET status = 'missed' WHERE id = '{}'",
+        j.a, j.parent, j.b
+    ))
+    .await;
+    let archive = async |id: Uuid| {
+        let path = format!("/v1/commands/occurrences/{id}/archive");
+        let r = w.call("POST", &path, &w.admin, Some(json!({ "inputs": {} })));
+        let r = r.await;
+        w.run_timers().await;
+        r
+    };
+    let all = async || {
+        (
+            w.status(j.parent).await,
+            w.status(j.a).await,
+            w.status(j.b).await,
+        )
+    };
+    let is = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+    let (st, b) = archive(j.a).await;
+    assert_eq!(
+        (st, &b["code"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("occurrence.joint_not_archived")
+        ),
+        "A CHILD BEFORE ITS JOINT SESSION: {b}"
+    );
+    assert_eq!(all().await, is("done", "done", "missed"));
+    let (st, b) = archive(j.parent).await;
+    assert!(st.is_success(), "{b}");
+    assert_eq!(all().await, is("archived", "done", "missed"));
+    let trail = w.actions(j.parent).await;
+    for id in [j.a, j.b] {
+        let (st, b) = archive(id).await;
+        assert!(st.is_success(), "{b}");
+    }
+    assert_eq!(all().await, is("archived", "archived", "archived"));
+    assert_eq!(
+        w.actions(j.parent).await,
+        trail,
+        "nothing more is written on it"
+    );
+    w.done().await;
+}
+
 /// Scope: each tutor lists and opens their own child; the lead tutor (who sees the session) gets it with only
 /// their own child nested; the other tutor sees their child alone, and neither can open the other's.
 #[tokio::test]

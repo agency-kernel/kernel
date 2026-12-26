@@ -614,3 +614,19 @@ automations:
           template: message.report.section_overdue
           purpose: session_updates
           payload: { due_at: due_at }
+
+  # ... nor once the session is put away: its report is frozen too.
+  - id: report_section_overdue
+    version: 3
+    label: automation.report_section_overdue
+    run_as: reminders
+    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }
+    when: "record.status == 'draft' && !(related.occurrence.status in ['cancelled', 'archived'])"
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.section_overdue
+          purpose: session_updates
+          payload: { due_at: due_at }

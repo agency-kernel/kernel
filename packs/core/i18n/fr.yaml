@@ -342,6 +342,8 @@ reason.occurrence.not_open: "Les participants s'ajoutent avant le début de la s
 reason.occurrence.delivery_mode_mismatch: "Le mode de la séance est celui du binôme"
 reason.occurrence.not_in_group_slot: "Une séance dans une séance commune en prend l'horaire : déplacez la séance commune, ou sortez-en celle-ci"
 reason.occurrence.cancelled: "Cette séance est annulée"
+reason.occurrence.archived: "Cette séance est archivée : plus rien n'y change"
+reason.occurrence.joint_not_archived: "Archivez d'abord la séance commune, puis les séances qui la composent"
 reason.engagement.provider_not_eligible: "L'intervenant d'un binôme doit avoir le rôle de tuteur"
 reason.engagement.referent_not_eligible: "Le référent d'un binôme doit avoir un rôle d'équipe"
 reason.engagement.site_required: "Un binôme en présentiel doit avoir un site"

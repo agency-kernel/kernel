@@ -665,3 +665,27 @@ mutations:
     run: cargo test -p server --all-features --test video_chat a_read_shows_the_newest_messages_up_to_the_cap
     fails_with: "NOT THE NEWEST MESSAGES UP TO THE CAP"
     needs: [db]
+  - id: kch-topic-call-told
+    rule: kch-4
+    file: crates/server/src/chat.rs
+    search: "    tell(\n        &c,\n        &sent.room_link,"
+    replace: "    tell(\n        &c,\n        \"\",\n        // &sent.room_link,"
+    run: cargo test -p server --all-features --test board_relay
+    fails_with: "THE CALL IS NOT TOLD OF THE MESSAGE"
+    needs: [db]
+  - id: kch-topic-chat-topic
+    rule: kch-4
+    file: crates/server/src/chat.rs
+    search: "pub const TOPIC: &str = \"chat\";"
+    replace: "pub const TOPIC: &str = \"board\";"
+    run: cargo test -p server --all-features --test board_relay
+    fails_with: "ANOTHER TOPIC OR ROOM"
+    needs: [db]
+  - id: kch-topic-no-text
+    rule: kch-4
+    file: crates/server/src/chat.rs
+    search: "        &json!({ \"t\": \"message\", \"id\": m.id, \"sent_at\": m.sent_at.to_rfc3339() }),"
+    replace: "        &json!({ \"t\": \"message\", \"id\": m.id, \"sent_at\": m.sent_at.to_rfc3339(), \"body\": m.body }),"
+    run: cargo test -p server --all-features --test board_relay
+    fails_with: "SOMETHING ELSE THAN THE MESSAGE'S ID AND TIME"
+    needs: [db]

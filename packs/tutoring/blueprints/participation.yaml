@@ -126,6 +126,8 @@ cascades:
 # Having come to a welcome meeting is final: it unlocked the person's next onboarding step (k-meeting-booking).
 locks:
   - { fields: [attendance], when: "record.attendance in ['present', 'late'] && related.occurrence.meeting_type == 'welcome'" }
+  # Nobody changes who came to a session once it is put away; a late word from the call provider is still kept.
+  - { fields: [attendance, absence_reason, absence_reason_id, attendance_note], when: "related.occurrence.status == 'archived'", refused: occurrence.archived }
 # An absence carries its reason; a reason goes with an absence only (every writer).
 rules:
   - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null || record.absence_reason_id != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason, absence_reason_id] }

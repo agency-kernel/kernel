@@ -47,8 +47,8 @@ pub struct States {
     pub draft: String,
     pub handed_in: String,
     pub validated: String,
-    /// The session's state in which a draft is no longer written: nobody is waited for.
-    pub called_off: String,
+    /// The session's states in which its report is frozen: nobody is waited for (called off, put away).
+    pub frozen: Vec<String>,
 }
 
 impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Reporting<R, S, C> {
@@ -91,11 +91,13 @@ impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Repo
         )
         .await?;
         let mut sites: BTreeMap<Uuid, SiteCounts> = BTreeMap::new();
-        let called_off = |r: &Record| -> PortResult<bool> {
-            Ok(read::opt_text(r, f::OCCURRENCE_STATUS)?.is_some_and(|s| s == states.called_off))
-        };
+        let frozen =
+            |r: &Record| -> PortResult<bool> {
+                Ok(read::opt_text(r, f::OCCURRENCE_STATUS)?
+                    .is_some_and(|s| states.frozen.contains(&s)))
+            };
         for r in &drafts {
-            if called_off(r)? {
+            if frozen(r)? {
                 continue;
             }
             let c = sites.entry(read::uuid(r, f::SITE)?).or_default();
@@ -111,6 +113,9 @@ impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Repo
             }
         }
         for r in &handed_in {
+            if frozen(r)? {
+                continue;
+            }
             sites
                 .entry(read::uuid(r, f::SITE)?)
                 .or_default()
@@ -132,11 +137,19 @@ impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Repo
     }
 }
 
-/// The state the command that calls a session off leads to: the one another module of the pack binds to `void_one`.
-fn called_off(m: &manifest::Manifest) -> PortResult<String> {
+/// The state the command another module binds to `void_one` leads to (called off), and the final ones it goes on to
+/// (put away).
+fn frozen(m: &manifest::Manifest) -> PortResult<Vec<String>> {
     let b = m.modules.iter().find_map(|md| md.binding(VOID_ONE));
-    b.and_then(|b| m.blueprint(&b.entity)?.commands.get(&b.command)?.to.clone())
-        .ok_or_else(|| crate::wiring(format!("no command is bound to {VOID_ONE}")))
+    let found = b.and_then(|b| {
+        let commands = &m.blueprint(&b.entity)?.commands;
+        let off = commands.get(&b.command)?.to.clone()?;
+        let last = |to: &String| !commands.values().any(|c| c.from.contains(to));
+        let after = commands.values().filter(|c| c.from.contains(&off));
+        let after = after.filter_map(|c| c.to.clone()).filter(last);
+        Some(after.chain([off.clone()]).collect())
+    });
+    found.ok_or_else(|| crate::wiring(format!("no command is bound to {VOID_ONE}")))
 }
 
 impl States {
@@ -166,7 +179,7 @@ impl States {
             draft: lc.initial.clone(),
             handed_in: to(HANDOVER)?,
             validated: to(CLEARANCE)?,
-            called_off: called_off(m)?,
+            frozen: frozen(m)?,
         })
     }
 }
