@@ -33,6 +33,7 @@ export const RESOURCES = {
   versions: { path: '/v1/settings/versions', live: true, fixture: 'config-versions', adapt: versionsFrom },
   connections: { path: '/v1/settings/connections', live: true, fixture: 'settings-connections' },
   secrets: { path: '/v1/settings/secrets', live: true, fixture: 'settings-secrets' },
+  popups: { path: '/v1/popups', live: true, fixture: 'popups' },
   roles: { path: '/v1/settings/access', live: true, fixture: 'settings-access' },
 } as const;
 export type Resource = keyof typeof RESOURCES;
