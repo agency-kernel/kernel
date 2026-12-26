@@ -593,6 +593,46 @@ async fn the_actor_is_left_out_and_an_opt_out_wins() {
     w.db.drop_db().await;
 }
 
+/// An address in a domain the agency lists receives nothing, whoever the step reaches; the others are sent.
+#[tokio::test]
+async fn an_address_in_an_unsent_domain_receives_nothing() {
+    let Some(w) = world_on(telling_on("[{ field: beneficiary_id }]", "email", "")).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let ctx = RequestCtx::user(a.id, a.admin);
+    let list = serde_json::json!(["pupils.example.test"]);
+    w.k.set_tenant_setting(&ctx, "messaging.unsent_domains", list)
+        .await
+        .unwrap();
+    let mut told = vec![];
+    for value in ["kid@pupils.example.test", "kid@example.test"] {
+        let s = w.session(&a).await;
+        w.db.bootstrap_member(a.id, ActorId(s.beneficiary), a.here, "learner", &[])
+            .await;
+        let point = ContactPoint {
+            party: s.beneficiary,
+            channel: "email",
+            value,
+            verified: true,
+            purposes: &["session_updates"],
+            preferred: true,
+            opted_out: false,
+        };
+        w.db.add_contact_point(a.id, point).await;
+        told.push(s.beneficiary);
+    }
+    assert_eq!(w.told(&a).await, sorted(told.clone()));
+    let end = w.sent(&a).await;
+    assert_eq!(
+        end[&told[0]],
+        refused("messaging.unsent_domain"),
+        "an address in a listed domain was written to"
+    );
+    assert_eq!(end[&told[1]], sent());
+    w.db.drop_db().await;
+}
+
 /// Every message step the shipped pack runs today reaches people who may view its record, each with the membership
 /// such a person holds. A step on another entity or field fails here until its people are listed.
 #[tokio::test]

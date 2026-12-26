@@ -1082,6 +1082,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.messaging.recipients_max
+  # Email domains that receive no message: addresses an agency makes for children, with no mailbox behind them. A domain
+  # covers those below it.
+  - key: messaging.unsent_domains
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.unsent_domains
   # The app's own https address, which links in messages open. Empty: a message with a link is not sent. Platform only:
   # no agency's setting can send its people to another site.
   - key: messaging.app_url

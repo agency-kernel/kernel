@@ -166,6 +166,7 @@ registry.help.messaging.off: "Each message listed here is not sent, to anyone. A
 registry.help.messaging.recipients_max: "The most people one automatic message may reach for one record. A message that would reach more is not sent to anyone, and the refusal is recorded."
 registry.help.messaging.text_max_length: "The most characters one message text may hold."
 registry.help.messaging.texts: "Your own words for a message, by channel and language. Remove a text to use the standard one again."
+registry.help.messaging.unsent_domains: "Addresses in these domains, such as pupils.example.test, receive no message at all. Use it for addresses made for children with no mailbox behind them. Domains below a listed one are covered too."
 registry.help.messaging.retry_base_seconds: "Delay before the first retry of a failed send; it doubles on each attempt."
 registry.help.messaging.retry_max_seconds: "The longest delay between two send attempts."
 registry.help.messaging.sender_name: "Shown as the sender of your messages, 60 characters at most. Empty: the channel's own sender."

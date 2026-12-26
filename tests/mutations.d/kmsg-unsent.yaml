@@ -1,0 +1,20 @@
+# Lane K-MSG, row f-invites-email: email domains that receive nothing.
+format: mutations/1
+mutations:
+
+  - id: kmsg-unsent-refused
+    rule: kmsg-unsent-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "is_some_and(|a| is_unsent(a, &r.unsent))"
+    replace: "is_some_and(|a| is_unsent(a, &r.unsent) && false)"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::an_address_in_an_unsent_domain
+    fails_with: "an address in a listed domain was written to"
+    needs: [db]
+
+  - id: kmsg-unsent-boundary
+    rule: kmsg-unsent-1
+    file: crates/kernel/src/messaging/unsent.rs
+    search: "rest.is_empty() || rest.ends_with('.')"
+    replace: "rest.is_empty() || !rest.is_empty()"
+    run: cargo test -p kernel --all-features --lib messaging::unsent::tests
+    fails_with: "kid@otherpupils.example.test, "

@@ -34,6 +34,7 @@ use uuid::Uuid;
 
 use super::policy::{local_times, parse_hhmm, quiet_until};
 use super::recipients::{Request, Resolved};
+use super::unsent::{UNSENT_DOMAINS, is_unsent};
 use super::{DELIVERIES, StepDecl};
 use crate::db::Param;
 use crate::lease::{ClaimSpec, LeasedTable, Release, Stop, backoff};
@@ -213,6 +214,8 @@ struct Round {
     now: DateTime<Utc>,
     allow: Vec<String>,
     inbox: Vec<String>,
+    /// Email domains that receive nothing.
+    unsent: Vec<String>,
     /// `messaging.app_url` when it can carry a link.
     app_url: Option<String>,
     /// The agency's own texts (`messaging.texts`).
@@ -405,6 +408,7 @@ impl Dispatcher {
             now: k.clock.now(tenant),
             allow: text_list(&k.k_setting(&ctx, TEST_RECIPIENTS).await?),
             inbox: text_list(&k.k_setting(&ctx, INBOX_CHANNELS).await?),
+            unsent: text_list(&k.k_setting(&ctx, UNSENT_DOMAINS).await?),
             app_url: super::links::base(&settings::text(k, &ctx, super::links::APP_URL).await?),
             texts: k.own_texts(&ctx).await?,
             sender_name: Some(settings::text(k, &ctx, super::channels::SENDER_NAME).await?)
@@ -530,6 +534,14 @@ impl Dispatcher {
                 return Ok(Err(Hold::Refuse(reason)));
             }
         };
+        if address.as_ref().is_some_and(|a| is_unsent(a, &r.unsent)) {
+            let _ = tx.commit().await;
+            return Ok(Err(Hold::Refuse(
+                Reason::new("messaging.unsent_domain")
+                    .with("party", reached.to_string())
+                    .with("channel", channel),
+            )));
+        }
         // The reached Party's language, read in the same transaction (x-locale-per-person).
         let locale = k
             .party_locale(&tx, tenant, decl.locale.as_ref(), reached)
