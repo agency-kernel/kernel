@@ -16,8 +16,8 @@ mutations:
   - id: fill-ui-auto-over-words
     rule: S64
     file: spikes/s4-ui/web/src/blocks/picker/logic.ts
-    search: " && !(auto && cur.byHand.has(k))"
-    replace: " && (auto || true)"
+    search: "(auto || (suggestion && filled[k] == null))"
+    replace: "(suggestion && filled[k] == null)"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/field-source.test.ts'
     fails_with: "an automatic choice"
@@ -87,3 +87,13 @@ mutations:
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/form-choices.test.ts'
     fails_with: "the suggestion filled nothing"
+
+  # A suggestion without a town leaves the one the person wrote.
+  - id: lookup-ui-part-missing
+    rule: S64
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "(auto || (suggestion && filled[k] == null))"
+    replace: "auto"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/form-choices.test.ts'
+    fails_with: "empties what the person wrote"

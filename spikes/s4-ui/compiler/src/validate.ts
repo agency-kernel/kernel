@@ -591,6 +591,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
                 if (!fm.ref && fm.type === 'uuid' && picker.send !== undefined) {
                   const dq = queries[picker.query];
                   if (!(DIRECTORY_LINK_FIELDS as readonly string[]).includes(picker.send)) out.push({ code: 'ui.form.picker_bad_send', params: { node: where, field: name, send: String(picker.send) } });
+                  if (picker.create) out.push({ code: 'ui.form.picker_bad_create', params: { node: where, field: name } }); // nobody is added to the directory from a form
                   if (!dq) continue; // reported as an unknown query
                   if (dq.kind !== 'directory') {
                     out.push({ code: 'ui.form.picker_wrong_query', params: { node: where, field: name, query: picker.query, entity: String(dq.entity) } });
@@ -615,6 +616,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
                 if (pq.entity !== fm.ref || (pq.kind ?? 'list') !== 'list') {
                   out.push({ code: 'ui.form.picker_wrong_query', params: { node: where, field: name, query: picker.query, entity: fm.ref } });
                   continue;
+                }
+                if (picker.create) {
+                  const to = tc?.fields?.[picker.create.field];
+                  if (picker.multiple || picker.create.command !== `${fm.ref}.create` || to?.type !== 'text' || !tc?.create?.includes(picker.create.field)) out.push({ code: 'ui.form.picker_bad_create', params: { node: where, field: name } });
                 }
                 if (!tc?.list.search.length) out.push({ code: 'ui.query.no_search', params: { query: picker.query, entity: fm.ref } });
                 for (const need of ['id', ...(tc?.display ?? [])])

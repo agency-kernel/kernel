@@ -68,6 +68,7 @@ test('the validator refuses a people picker that could send something other than
   // ... and ask for linked people only: an unlinked person would send nothing
   refused((f) => delete f.tenant.queries[LINKED].args['is_not_empty.actor_id'], 'ui.form.picker_send_may_be_empty', 'actor_id', 'a people picker whose query lists unlinked people');
   // it sends a link field, never the directory's own id (lesson ia-1)
+  refused((f) => (personField(f).picker.create = { command: 'individual.create', field: 'first_name' }), 'ui.form.picker_bad_create', 'person_id', 'a people picker that adds a person');
   refused((f) => (personField(f).picker.send = 'id'), 'ui.form.picker_bad_send', 'person_id', 'a people picker sending the directory id');
   // it reads a directory query, not a records list
   refused((f) => (personField(f).picker.query = 'q.cohorts.list'), 'ui.form.picker_wrong_query', 'person_id', 'a people picker on a records list');

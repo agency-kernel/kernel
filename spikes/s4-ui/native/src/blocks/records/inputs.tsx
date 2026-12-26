@@ -10,7 +10,7 @@ import { decimalInput, describedIds, fieldHelp, decimalInputText, decimalOf, dec
 import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
 import { filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
-import { useOnlyOption } from '../../../../web/src/blocks/picker/hooks.ts';
+import { useAdded, useOnlyOption } from '../../../../web/src/blocks/picker/hooks.ts';
 import { yesNoOf } from '../../../../web/src/inputs/yes-no-logic.ts';
 import { pickerHint } from '../../../../web/src/blocks/picker/hint.ts';
 import { NativeSegmented } from '../../../../web/src/blocks/segmented/native.tsx';
@@ -183,10 +183,12 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
   }, [q]);
   // A declared source (ADR 035): only what fits the form's values, once its parents are set.
   const args = pickerArgs(sourceOf(m), values, target, dq);
-  const rows = useRecords({}, ctx, args ?? {}, open && args ? f.picker.query : undefined).res.rows;
+  const read = useRecords({}, ctx, args ?? {}, open && args ? f.picker.query : undefined);
+  const rows = read.res.rows;
   const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
   const hint = pickerHint(m, meta, values, q, ctx);
   useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
+  const added = useAdded({ m, query: f.picker.query, target, values, ctx, filling }, dq === q && !read.loading ? f.picker.create : undefined, q, rows.map(show), (r, text) => (set(String(r.id), text, filledBy(sourceOf(m), target, r)), setOpen(false), setQ('')));
   const placeholder = f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'));
   return (
     <View style={{ gap: th.space(1) }}>
@@ -219,6 +221,11 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
               </Pressable>,
             ];
           })}
+          {added.offer ? (
+            <Pressable role="option" aria-selected={false} onPress={() => void added.add()} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: th.space(2) }}>
+              <Text style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>{interpolate(ctx.s('picker.add', 'Add “{label}”'), { label: added.text })}</Text>
+            </Pressable>
+          ) : null}
           {other ? (
             <Pressable role="option" aria-selected={false} onPress={() => (set(null, ctx.s('picker.other', 'Other')), setOpen(false), setQ(''))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: th.space(2) }}>
               <Text style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>{ctx.s('picker.other', 'Other')}</Text>
@@ -226,6 +233,7 @@ export function RefPicker({ m, f, value, values = {}, filling = false, other = f
           ) : null}
         </View>
       ) : null}
+      {open && added.note ? <Text role={'status' as any} style={{ fontSize: th.small, fontFamily: th.family, color: th.c('text.muted') }}>{added.note}</Text> : null}
       {hint && (hint.waiting || open) ? <Text style={{ fontSize: th.small, fontFamily: th.family, color: th.c('text.muted') }}>{hint.text}</Text> : null}
     </View>
   );

@@ -2,7 +2,7 @@
 // check is crates/server/tests/field_sources.rs; here, that the form never offers more, and sends the clear.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearedBy, clearedValues, edited, filledBy, keptArgs, missingWords, newEdit, onlyArgs, optionText, otherAsked, pickerArgs, waitingFor, type Source } from '../../web/src/blocks/picker/logic.ts';
+import { addedRecord, clearedBy, clearedValues, edited, filledBy, keptArgs, likeArgs, missingWords, newEdit, onlyArgs, optionText, otherAsked, pickerArgs, sameText, type Source, waitingFor } from '../../web/src/blocks/picker/logic.ts';
 
 const target: any = { status_field: 'status', list: { operators: { modes: ['contains_any'], link_id: ['in'], cycle: ['in'] } } };
 const src = (s: Partial<Source>): Source => ({ where: {}, live: [], depends: [], ...s });
@@ -116,4 +116,16 @@ test('"Other": its words are asked for once it is chosen, kept when the record h
   assert.deepEqual(missingWords(meta, shown, { club_id: null, club_other: ' ' }, { club_id: 'Other' }), ['club_other']);
   assert.deepEqual(missingWords(meta, shown, { club_id: null, club_other: 'Abroad' }, { club_id: 'Other' }), []);
   assert.deepEqual(filledBy(src({ other: 'club_other' }), target, { label: 'North' }), { club_other: null });
+});
+
+test('adding to the list: the record fits the source, and an entry that differs in case or spacing is the same one', () => {
+  const s = src({ where: { kind: 'activity' }, live: ['active'], depends: [{ on: 'type_id', match: 'link_id', or_empty: false, when_empty: 'none' }] });
+  assert.deepEqual(addedRecord(s, { type_id: 't1' }, 'label', '  Bow  making '), { kind: 'activity', link_id: 't1', label: 'Bow making' });
+  assert.equal(addedRecord(s, {}, 'label', 'Bow making'), null, 'no parent yet');
+  assert.equal(addedRecord(src({ depends: [{ on: 'kind', match: 'cycle', map: { a: ['x', 'y'] }, or_empty: false, when_empty: 'none' }] }), { kind: 'a' }, 'label', 'x'), null, 'a mapped parent names no one value');
+  assert.ok(sameText(' judo  KIDS', 'Judo kids'));
+  assert.ok(!sameText('Judo', 'Judo 2'));
+  const like = likeArgs(s, { type_id: 't1' }, target, 'Judo');
+  assert.equal(like.q, 'Judo');
+  assert.ok(!like.filter.includes('active'), 'an archived entry is found too');
 });

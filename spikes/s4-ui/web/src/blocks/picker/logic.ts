@@ -87,6 +87,29 @@ export function pickerArgs(s: Source | undefined, values: Values, target: Entity
   };
 }
 
+const plain = (x: string) => x.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+/** Are two texts one entry to a reader: the same words, whatever their case and spacing? */
+export const sameText = (a: string, b: string): boolean => plain(a) === plain(b);
+
+/** The record that adds `text` to the list this source offers: its fixed fields and its parents, so that it fits. Null
+ *  when a parent is a mapped value or a list: nothing tells which one it would be. */
+export function addedRecord(s: Source | undefined, values: Values, field: string, text: string): Values | null {
+  const out: Values = { ...(s?.where ?? {}) };
+  for (const d of s?.depends ?? []) {
+    const v = d.on === undefined ? undefined : values[d.on];
+    if (d.map || typeof v !== 'string' || v === '') return null;
+    out[d.match] = v;
+  }
+  return { ...out, [field]: text.trim().replace(/\s+/g, ' ') };
+}
+
+/** The controls of the read that looks for an entry like `text`, archived ones included; the server gives fewer a page
+ *  where it is told to. */
+export function likeArgs(s: Source | undefined, values: Values, target: EntityMeta | null, text: string): Record<string, string> {
+  const base = s && sourceFilter(s, values, target, true);
+  return { q: text.trim(), limit: '200', ...(base ? { filter: JSON.stringify(base) } : {}) };
+}
+
 /** Letters still missing before the picker searches (0: it may). */
 export const tooShort = (s: Source | undefined, q: string): number => Math.max(0, (s?.search?.min_length ?? 0) - q.trim().length);
 
@@ -156,9 +179,10 @@ export const newEdit = (given: Record<string, any>): Edit => ({ values: { ...giv
  *  of them. All are sent as edits: the server clears none by itself. The same choice again fills nothing, and one the
  *  form made by itself (`auto`) leaves what the person wrote. */
 export function edited(meta: EntityMeta | null, cur: Edit, shown: string[], n: string, v: unknown, label?: string, filled: Values = {}, auto = false): Edit {
-  // A suggestion fills even when its text is what was typed already; typing passes no `filled`.
+  // A suggestion fills even when its text is what was typed already; typing passes no `filled`. A part it does not have
+  // empties what an earlier suggestion filled, never what the person wrote.
   const suggestion = !!sourceOf(meta?.fields.find((f) => f.name === n))?.connector;
-  const fills = (k: string) => (suggestion || v !== cur.values[n]) && k !== n && shown.includes(k) && !(auto && cur.byHand.has(k));
+  const fills = (k: string) => (suggestion || v !== cur.values[n]) && k !== n && shown.includes(k) && !(cur.byHand.has(k) && (auto || (suggestion && filled[k] == null)));
   const next: Values = { ...Object.fromEntries(Object.entries(filled).filter(([k]) => fills(k))), [n]: v };
   const moved = Object.keys(next).filter((k) => next[k] !== cur.values[k]);
   const cleared = [...new Set(moved.flatMap((k) => clearedBy(meta, k, shown)))].filter((k) => !(k in next));
