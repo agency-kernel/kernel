@@ -314,6 +314,8 @@ reason.config.group_not_allowed: "{key} cannot differ by {dimension}, so group {
 reason.config.group_value_not_allowed: "Group {group} cannot set {key}: its value is confirmed in the settings or must be one of a list"
 reason.config.too_many_groups: "At most {max} groups"
 reason.config.too_many_group_values: "At most {max} values in group {group}"
+reason.config.ambiguous_group: "Groups {groups} can apply together and give {key} different values: give them one value or conditions that do not overlap"
+reason.config.target_missing: "Reading {key} needs its {dimension}, or to say there is none"
 reason.config.unknown_time_zone: "Setting {key} is not a known time zone"
 reason.config.unknown_org_unit: "Unit {unit} not found"
 reason.config.scope_not_allowed: "Setting {key} cannot be set at {scope} level"

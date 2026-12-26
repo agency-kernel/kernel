@@ -2958,6 +2958,60 @@ fn a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites() {
     );
 }
 
+/// ADR 011 groups (26 Dec, rev6): a key the agency sets reads its site as a unit of the agency's own tree, so a
+/// pack value naming a site would load and never apply. It is refused; the same value by mode still loads.
+#[test]
+fn a_pack_value_of_a_tenant_key_names_no_site() {
+    let reg = (
+        REGISTRY,
+        "    label: config.occurrence.late_alert_minutes",
+        "    label: config.occurrence.late_alert_minutes\n    targets: [mode, org_unit]",
+    );
+    let targeted = |when: &'static str| {
+        (
+            CONFIG,
+            CONFIG_AT,
+            Box::leak(
+                format!("{CONFIG_AT}targeted:\n  - {{ key: occurrence.late_alert_minutes, applies_when: {{ {when} }}, value: 3 }}\n")
+                    .into_boxed_str(),
+            ) as &str,
+        )
+    };
+    // The site is declared, so only the scope refuses the value, not the vocabulary.
+    let north = [
+        (
+            "packs/tutoring/targets.yaml",
+            "dimensions:\n",
+            "dimensions:\n  org_unit: { values: [north] }\n",
+        ),
+        (
+            "packs/tutoring/i18n/en.yaml",
+            "target.programme.mentoring: \"Mentoring\"\n",
+            "target.programme.mentoring: \"Mentoring\"\ntarget.org_unit.north: \"North\"\n",
+        ),
+        (
+            "packs/tutoring/i18n/fr.yaml",
+            "target.programme.mentoring: \"Mentorat\"\n",
+            "target.programme.mentoring: \"Mentorat\"\ntarget.org_unit.north: \"Nord\"\n",
+        ),
+    ];
+    let e = tutoring_with_all(&[
+        reg,
+        north[0],
+        north[1],
+        north[2],
+        targeted("org_unit: north"),
+    ])
+    .expect_err("A PACK VALUE FOR A SITE OF A TENANT KEY LOADED");
+    assert!(
+        e.to_string().contains(
+            "occurrence.late_alert_minutes: a pack value of a key the agency sets may not name a site"
+        ),
+        "{e}"
+    );
+    tutoring_with_all(&[reg, targeted("mode: remote")]).expect("a pack value by mode loads");
+}
+
 /// Lesson series-cal-2: a date list key bounds its length; `union` is for list keys at org-unit scope only.
 #[test]
 fn date_list_keys_are_bounded_and_union_needs_a_unit_list() {

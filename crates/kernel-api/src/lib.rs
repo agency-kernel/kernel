@@ -847,6 +847,10 @@ pub mod targets {
         pub org_unit: Option<String>,
         pub period: Option<String>,
         pub kind: Option<String>,
+        /// The dimensions the context has no value for (a record without a mode). A key that takes groups is read
+        /// only once each dimension it lists is set or named here (`config.target_missing`), so leaving a target
+        /// out cannot skip a group (ADR 011, 26 Dec).
+        pub absent: BTreeSet<Dimension>,
     }
 
     impl Targets {

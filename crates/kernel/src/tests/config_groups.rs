@@ -1,11 +1,14 @@
 //! Groups (tier 1, ADR 011 amendment of 26 Dec, row k-config-groups part 1): a tenant's groups and their values go
 //! through drafts, publish, history and restore with its other values; every refusal is answered at once and
 //! nothing is written; a unit of another tenant is never a group's unit; a key takes only the groups its
-//! registry `targets:` allow; the limits hold.
+//! registry `targets:` allow; the limits hold. Part 2: a read takes the value of the groups that hold in its context,
+//! names each target the key lists, and fails closed on two groups that disagree.
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use kernel_api::{ActorId, PortError, RequestCtx, TenantId};
+use kernel_api::targets::{Dimension, Targets};
+use kernel_api::{ActorId, ConfigKey, PortError, RequestCtx, Settings, TenantId};
+use manifest::Manifest;
 use serde_json::{Value as J, json};
 use uuid::Uuid;
 
@@ -23,9 +26,13 @@ struct World {
     k: Arc<Kernel>,
     admin: RequestCtx,
     other: RequestCtx,
-    /// Sites A and B under the network; X is the other tenant's.
+    /// A tutor at site A.
+    tutor: RequestCtx,
+    /// Sites A and B under the network N, school C under A; X is the other tenant's.
+    n: Uuid,
     a: Uuid,
     b: Uuid,
+    c: Uuid,
     x: Uuid,
 }
 
@@ -34,25 +41,27 @@ async fn world() -> Option<World> {
     let (tenant, other) = (TenantId(Uuid::new_v4()), TenantId(Uuid::new_v4()));
     db.add_tenant(tenant, true).await;
     db.add_tenant(other, true).await;
-    let (n, a, b, x) = (
+    let (n, a, b, c, x) = (
+        Uuid::new_v4(),
         Uuid::new_v4(),
         Uuid::new_v4(),
         Uuid::new_v4(),
         Uuid::new_v4(),
     );
-    db.add_org(tenant, &[(n, None), (a, Some(n)), (b, Some(n))])
-        .await;
+    db.add_org(
+        tenant,
+        &[(n, None), (a, Some(n)), (b, Some(n)), (c, Some(a))],
+    )
+    .await;
     db.add_org(other, &[(x, None)]).await;
     let (admin, admin2) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
     db.bootstrap_member(tenant, admin, n, "coordinator", &[n])
         .await;
     db.bootstrap_member(other, admin2, x, "coordinator", &[x])
         .await;
-    let m = pack_with(&[(
-        REG,
-        "    label: config.booking.default_places\n",
-        "    label: config.booking.default_places\n    targets: [mode, programme, audience, org_unit]\n",
-    )]);
+    let tutor = ActorId(Uuid::new_v4());
+    db.bootstrap_member(tenant, tutor, a, "tutor", &[]).await;
+    let m = world_pack();
     // Two sites per group at most, so the cap is reached without a big tree.
     let k = Arc::new(
         db.kernel_on(Arc::new(FixedClock(0)), m)
@@ -64,10 +73,22 @@ async fn world() -> Option<World> {
         k,
         admin: RequestCtx::user(tenant, admin),
         other: RequestCtx::user(other, admin2),
+        tutor: RequestCtx::user(tenant, tutor),
+        n,
         a,
         b,
+        c,
         x,
     })
+}
+
+/// The pack of the world: the key takes every dimension a group may name.
+fn world_pack() -> &'static Manifest {
+    pack_with(&[(
+        REG,
+        "    label: config.booking.default_places\n",
+        "    label: config.booking.default_places\n    targets: [mode, programme, audience, org_unit]\n",
+    )])
 }
 
 fn changes(c: &[(&str, Option<J>)]) -> BTreeMap<String, Option<J>> {
@@ -102,6 +123,27 @@ impl World {
     async fn overlay(&self, ctx: &RequestCtx) -> BTreeMap<String, J> {
         let (h, _) = self.k.config_history(ctx).await.unwrap();
         h.into_iter().next().map(|v| v.overlay).unwrap_or_default()
+    }
+
+    /// The key read by `ctx` in `mode` at `unit`, the programme absent; the refusal's code when refused.
+    async fn read(&self, ctx: &RequestCtx, mode: &str, unit: Uuid) -> Result<J, String> {
+        let t = Targets {
+            mode: Some(mode.into()),
+            org_unit: Some(unit.to_string()),
+            absent: [Dimension::Programme].into(),
+            ..Default::default()
+        };
+        self.read_at(ctx, &t).await
+    }
+
+    async fn read_at(&self, ctx: &RequestCtx, t: &Targets) -> Result<J, String> {
+        self.k
+            .setting_for(ctx, ConfigKey(KEY), t)
+            .await
+            .map_err(|e| match e {
+                PortError::Invalid(r) | PortError::Refused(r) => r.code.to_string(),
+                other => panic!("a typed refusal, got {other:?}"),
+            })
     }
 
     async fn refused(&self, ctx: &RequestCtx, c: &[(&str, Option<J>)]) -> Vec<String> {
@@ -435,6 +477,197 @@ async fn the_audit_shows_a_groups_label_and_conditions_and_skips_what_did_not_ch
         w.db.scalar(ALL).await - before,
         1,
         "AN UNCHANGED GROUP OR VALUE WAS AUDITED"
+    );
+    w.db.drop_db().await;
+}
+
+/// The group level answers before the agency's value, where its conditions hold: a site holds for its schools, never
+/// for a sibling or the network above it; a role group for whoever holds the role, never for what a caller says.
+#[tokio::test]
+async fn a_read_takes_the_group_that_holds_in_its_context() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.a.to_string(), w.b.to_string());
+    w.publish(
+        &w.admin,
+        &[
+            (KEY, Some(json!(4))),
+            (
+                "group:north",
+                group("A, remote", json!({ "mode": ["remote"], "org_unit": [a] })),
+            ),
+            (&format!("group:north:{KEY}"), Some(json!(6))),
+            (
+                "group:tutors_b",
+                group(
+                    "Tutors at B",
+                    json!({ "audience": ["tutor"], "org_unit": [b] }),
+                ),
+            ),
+            (&format!("group:tutors_b:{KEY}"), Some(json!(2))),
+        ],
+    )
+    .await;
+    let at = |mode: &'static str, unit: Uuid| w.read(&w.admin, mode, unit);
+    assert_eq!(at("remote", w.a).await, Ok(json!(6)));
+    assert_eq!(
+        at("remote", w.c).await,
+        Ok(json!(6)),
+        "A SITE'S GROUP DID NOT HOLD FOR ITS SCHOOL"
+    );
+    assert_eq!(at("in_person", w.a).await, Ok(json!(4)));
+    assert_eq!(
+        at("remote", w.b).await,
+        Ok(json!(4)),
+        "a sibling is not inside the site"
+    );
+    assert_eq!(
+        at("remote", w.n).await,
+        Ok(json!(4)),
+        "a site's group holds below it, not above"
+    );
+    // The audience is the principal's: the tutor at B gets 2, the coordinator 4.
+    assert_eq!(w.read(&w.tutor, "in_person", w.b).await, Ok(json!(2)));
+    assert_eq!(w.read(&w.admin, "in_person", w.b).await, Ok(json!(4)));
+    // A unit of another tenant, or no unit at all, is refused, never read as the agency's value.
+    assert_eq!(
+        at("remote", w.x).await,
+        Err("config.unknown_org_unit".into()),
+        "ANOTHER TENANT'S UNIT WAS READ"
+    );
+    w.db.drop_db().await;
+}
+
+/// A read names each dimension the key lists, or says it has none: leaving one out cannot skip a group.
+#[tokio::test]
+async fn a_read_without_a_target_the_key_lists_is_refused() {
+    let Some(w) = world().await else { return };
+    let mut t = Targets {
+        mode: Some("remote".into()),
+        org_unit: Some(w.a.to_string()),
+        ..Default::default()
+    };
+    assert_eq!(
+        w.read_at(&w.admin, &t).await,
+        Err("config.target_missing".into()),
+        "A READ WITHOUT ITS PROGRAMME WAS ANSWERED"
+    );
+    t.absent.insert(Dimension::Programme);
+    assert!(w.read_at(&w.admin, &t).await.is_ok());
+    t.org_unit = None;
+    assert_eq!(
+        w.read_at(&w.admin, &t).await,
+        Err("config.target_missing".into())
+    );
+    t.absent.insert(Dimension::OrgUnit);
+    assert!(w.read_at(&w.admin, &t).await.is_ok());
+    w.db.drop_db().await;
+}
+
+/// Two groups that hold in one context and give the key different values fail closed, whichever is more specific:
+/// neither order nor specificity decides.
+#[tokio::test]
+async fn a_read_that_finds_two_groups_that_disagree_fails_closed() {
+    let Some(w) = world().await else { return };
+    w.publish(
+        &w.admin,
+        &[
+            (
+                "group:distance",
+                group("Remote", json!({ "mode": ["remote"] })),
+            ),
+            (&format!("group:distance:{KEY}"), Some(json!(6))),
+            (
+                "group:distance_a",
+                group(
+                    "Remote at A",
+                    json!({ "mode": ["remote"], "org_unit": [w.a.to_string()] }),
+                ),
+            ),
+            (&format!("group:distance_a:{KEY}"), Some(json!(7))),
+        ],
+    )
+    .await;
+    assert_eq!(
+        w.read(&w.admin, "remote", w.a).await,
+        Err("config.ambiguous_group".into()),
+        "A READ CHOSE BETWEEN TWO GROUPS THAT DISAGREE"
+    );
+    assert_eq!(w.read(&w.admin, "remote", w.b).await, Ok(json!(6)));
+    w.db.drop_db().await;
+}
+
+/// rev6 #208: a role group holds only for whoever holds every role it lists, a programme group only for its
+/// programme; two groups that hold and agree are read; a group's value is held to a platform ceiling lowered later.
+#[tokio::test]
+async fn a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling() {
+    let Some(w) = world().await else { return };
+    let a = w.a.to_string();
+    w.publish(
+        &w.admin,
+        &[
+            (KEY, Some(json!(4))),
+            (
+                "group:pairs",
+                group(
+                    "Tutors who are referents",
+                    json!({ "audience": ["tutor", "referent"], "programme": ["homework_help"] }),
+                ),
+            ),
+            (&format!("group:pairs:{KEY}"), Some(json!(9))),
+            (
+                "group:mentors",
+                group("Mentoring", json!({ "programme": ["mentoring"] })),
+            ),
+            (&format!("group:mentors:{KEY}"), Some(json!(8))),
+            (
+                "group:mentors_a",
+                group(
+                    "Mentoring at A",
+                    json!({ "programme": ["mentoring"], "org_unit": [a] }),
+                ),
+            ),
+            (&format!("group:mentors_a:{KEY}"), Some(json!(8))),
+        ],
+    )
+    .await;
+    let t = |programme: &str, unit: Uuid| Targets {
+        mode: Some("in_person".into()),
+        programme: Some(programme.into()),
+        org_unit: Some(unit.to_string()),
+        ..Default::default()
+    };
+    assert_eq!(
+        w.read_at(&w.admin, &t("homework_help", w.b)).await,
+        Ok(json!(4)),
+        "A PROGRAMME GROUP HELD FOR ANOTHER PROGRAMME"
+    );
+    assert_eq!(
+        w.read_at(&w.tutor, &t("homework_help", w.a)).await,
+        Ok(json!(4)),
+        "A GROUP HELD FOR ONE OF ITS TWO ROLES"
+    );
+    assert_eq!(
+        w.read_at(&w.admin, &t("mentoring", w.b)).await,
+        Ok(json!(8)),
+        "A PROGRAMME GROUP DID NOT HOLD FOR ITS PROGRAMME"
+    );
+    assert_eq!(
+        w.read_at(&w.admin, &t("mentoring", w.a)).await,
+        Ok(json!(8)),
+        "TWO GROUPS THAT AGREE WERE REFUSED"
+    );
+    // The host lowers the ceiling after the publish: the group's 8 is read as the platform's 5.
+    let lower =
+        w.db.kernel_on(Arc::new(FixedClock(0)), world_pack())
+            .with_platform_setting(KEY, json!(5))
+            .unwrap();
+    assert_eq!(
+        lower
+            .setting_for(&w.admin, ConfigKey(KEY), &t("mentoring", w.b))
+            .await
+            .unwrap(),
+        json!(5),
+        "A GROUP WENT ABOVE THE PLATFORM CEILING"
     );
     w.db.drop_db().await;
 }

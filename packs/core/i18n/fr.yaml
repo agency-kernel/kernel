@@ -314,6 +314,8 @@ reason.config.group_not_allowed: "{key} ne peut pas varier selon {dimension}, le
 reason.config.group_value_not_allowed: "Le groupe {group} ne peut pas fixer {key} : sa valeur se confirme dans les réglages ou doit faire partie d'une liste"
 reason.config.too_many_groups: "Au plus {max} groupes"
 reason.config.too_many_group_values: "Au plus {max} valeurs dans le groupe {group}"
+reason.config.ambiguous_group: "Les groupes {groups} peuvent s'appliquer ensemble et donnent à {key} des valeurs différentes : donnez-leur une seule valeur ou des conditions qui ne se recoupent pas"
+reason.config.target_missing: "Lire {key} demande son {dimension}, ou de dire qu'il n'y en a pas"
 reason.config.unknown_time_zone: "Le réglage {key} n'est pas un fuseau horaire connu"
 reason.config.unknown_org_unit: "Unité {unit} introuvable"
 reason.config.scope_not_allowed: "Le réglage {key} ne peut pas être fixé au niveau {scope}"

@@ -109,6 +109,8 @@ reasons:
   - { code: config.group_value_not_allowed, status: 422, params: [key, group] }
   - { code: config.too_many_groups, status: 422, params: [max] }
   - { code: config.too_many_group_values, status: 422, params: [group, max] }
+  - { code: config.ambiguous_group, status: 422, params: [key, groups] }
+  - { code: config.target_missing, status: 422, params: [key, dimension] }
   - { code: secrets.not_configured, status: 409, params: [] }
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }
