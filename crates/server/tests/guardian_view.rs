@@ -66,6 +66,7 @@ fn reads_no_third_person(r: &J) {
         "second_contact_email",
         "second_contact_phone",
         "exit_reason_id",
+        "exit_reason_label",
     ] {
         // Present and null: a field missing from the answer would prove nothing.
         assert_eq!(r.get(f), Some(&J::Null), "NOT FOR A GUARDIAN: {f} in {r}");

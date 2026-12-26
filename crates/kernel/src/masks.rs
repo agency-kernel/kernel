@@ -82,6 +82,15 @@ fn form_touches(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<&'static str> {
     among(t, all.iter().map(String::as_str))
 }
 
+/// The internal choices a write of `written` has checked again, because they follow a field it may change (ADR 035):
+/// `field.choice_outdated` would tell that the hidden choice is there and does not fit.
+fn choice_touches(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<&'static str> {
+    let moved = may_change(t, written);
+    let again = t.sources.iter();
+    let again = again.filter(|(_, src)| src.parents().any(|on| moved.contains(on)));
+    among(t, again.map(|(f, _)| *f))
+}
+
 /// What a write of `t` checks on the row: its record rules and its overlap rule. `written` is what the write names
 /// (`None` for a create, which sets every field): a rule with `on_set` runs only when the write changes one of its
 /// fields (`RecordRule::applies`), so it reads nothing on a write that names none of them. Decided on the fields
@@ -143,6 +152,7 @@ pub(crate) fn update_touches(t: &Table, fields: &Record) -> BTreeSet<&'static st
     let written: BTreeSet<&str> = fields.keys().map(String::as_str).collect();
     let mut out = among(t, written.iter().copied());
     out.extend(record_reads(t, t.locks.iter().map(|l| l.when.as_str())));
+    out.extend(choice_touches(t, &written));
     out.extend(row_checks(t, Some(&written)));
     out.extend(form_touches(t, &written));
     out
@@ -162,6 +172,7 @@ pub(crate) fn command_touches(
     // The rules a command's own writes (its `set`, its lifecycle field) bring in.
     out.extend(row_checks(t, Some(&command_writes(t, c, fields))));
     out.extend(form_touches(t, &command_writes(t, c, fields)));
+    out.extend(choice_touches(t, &command_writes(t, c, fields)));
     out.extend(among(t, c.set.keys().map(String::as_str)));
     // A required field is read (whether it holds a value).
     out.extend(among(t, c.requires.iter().map(String::as_str)));
@@ -783,6 +794,29 @@ mod tests {
         assert!(
             update_touches(t, &Record::new()).contains("report_id"),
             "a lock or rule through an internal key is not counted"
+        );
+    }
+
+    /// A person's exit reason follows their kind and modes: who may not read it may not change those either, whatever
+    /// it holds (k-exit-reason-labels). A create that names no reason is not concerned: there is none.
+    #[test]
+    fn a_hidden_choice_counts_where_the_write_changes_what_it_follows() {
+        let cat = Catalog::builtin();
+        let t = cat.table("individuals").unwrap();
+        let write = |f: &str| Record::from([(f.to_string(), Value::Null)]);
+        let counted = |f: &str| update_touches(t, &write(f)).contains("exit_reason_id");
+        assert!(
+            counted("modes") && counted("kind"),
+            "HIDDEN CHOICE: a parent's change asks it again"
+        );
+        assert!(!counted("first_name"));
+        assert!(!create_touches(t, &write("modes")).contains("exit_reason_id"));
+        // A command that sets the parent itself.
+        let mut c = t.commands.values().next().unwrap().clone();
+        c.set = [("modes".to_string(), "null".to_string())].into();
+        assert!(
+            command_touches(t, &c, &Record::new()).contains("exit_reason_id"),
+            "HIDDEN CHOICE BY COMMAND: a parent a command sets asks it again"
         );
     }
 

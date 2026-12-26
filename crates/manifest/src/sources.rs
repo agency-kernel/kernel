@@ -56,7 +56,7 @@ pub const SUGGESTED: [&str; 3] = ["street", "postcode", "town"];
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DependsDecl {
-    /// A text or uuid field of this record, or [`ROLES`].
+    /// A text or uuid field of this record, a multiple one (any of its values will do), or [`ROLES`].
     pub on: String,
     /// The field of the target compared with it: equal to it, or a list holding it.
     #[serde(rename = "match")]
@@ -309,14 +309,15 @@ fn depends(b: &Blueprint, tb: &Blueprint, f: &Field, d: &DependsDecl) -> Result<
     if internal(b, &of.name) {
         return Err("is internal".into());
     }
-    if !matches!(of.ty, FieldType::Text | FieldType::Uuid) {
-        return Err("is not a text or uuid field".into());
+    let several = of.ty == FieldType::Json && of.rules.multiple;
+    if !several && !matches!(of.ty, FieldType::Text | FieldType::Uuid) {
+        return Err("is not a text, uuid or multiple field".into());
     }
     if let Some(v) = listed(of, d.map.keys()) {
         return Err(format!("map: {v} is not an option of it"));
     }
     if d.map.is_empty() {
-        if ids != (of.ty == FieldType::Uuid) {
+        if ids != (of.ty == FieldType::Uuid || of.ref_list().is_some()) {
             return Err(format!("{} is of another type", mf.name));
         }
         // Both name records: of the same entity, or the comparison never holds.
