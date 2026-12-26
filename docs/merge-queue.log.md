@@ -961,3 +961,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 17:41 | `approved/krpt/report-discard/537a69bc49c1 approved/kgap/bulk-picker/c3e94f7d14aa approved/kform/onboarding-situation-rules/d3142573830a` | 1 | batch-incomplete | not passed: ci=cancelled; every tag kept: each approval runs alone next | https://github.com/agency-kernel/kernel/actions/runs/51979166023 |
 | 2026-12-26 18:06 | `approved/krpt/report-discard/537a69bc49c1` | 1 | landed | main is now 1158cde2670e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51979166023 |
 | 2026-12-26 18:35 | `approved/kgap/bulk-picker/c3e94f7d14aa` | 1 | landed | main is now 395dc30961e6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51979166023 |
+| 2026-12-26 19:04 | `approved/kform/onboarding-situation-rules/d3142573830a` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/51979166023 |
