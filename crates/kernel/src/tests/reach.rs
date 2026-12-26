@@ -1004,3 +1004,77 @@ async fn an_ended_role_reaches_nothing_beside_a_live_one() {
         );
     }
 }
+
+/// A role lost with a person's record (`access.person_status`) reaches nothing, while another role of theirs still
+/// passes the policy (k-closed-role-reach): what a member hands out, delegates and changes for the whole tenant reads
+/// open roles only. The agency lets tutors do all three here, so only the reach stands in the way; each case is also
+/// run with the record active, where it is allowed.
+#[tokio::test]
+async fn a_closed_role_reaches_nothing_beside_an_open_one() {
+    let Some(w) = world().await else { return };
+    let source = format!(
+        "{}\n@id(\"tutors-grant\")\npermit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"create\"], resource is Membership)\nwhen {{ resource.tenant == principal.tenant && resource.org_unit in Role::\"tutor\".scope }};\n\
+         @id(\"tutors-delegate\")\npermit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"create\"], resource is Delegation)\nwhen {{ resource.tenant == principal.tenant && resource.org_unit in Role::\"tutor\".scope }};\n\
+         @id(\"tutors-see-units\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n\
+         @id(\"tutors-set\")\npermit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Settings)\nwhen {{ resource.tenant == principal.tenant }};\n",
+        manifest::tutoring().policies
+    );
+    w.k.publish_policies(&w.net_coord, &source)
+        .await
+        .expect("published");
+    for status in ["active", "suspended", "archived"] {
+        let open = status == "active";
+        let expect = |refused: &'static str| if open { "created" } else { refused };
+        // The network's coordinator, a tutor of one site too; their staff record is the one that closes.
+        let u = Uuid::new_v4();
+        seat(
+            &w.admin,
+            &w.t,
+            u,
+            w.t.org.net,
+            "coordinator",
+            &[w.t.org.net],
+        )
+        .await;
+        seat(&w.admin, &w.t, u, w.site, "tutor", &[w.site]).await;
+        w.admin
+            .execute(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) VALUES ($1, $2, $3, 'Kit', 'Bee', 'staff', $4, $5)",
+                &[&w.t.id.0, &Uuid::new_v4(), &w.site, &u, &status],
+            )
+            .await
+            .unwrap();
+        let c = ctx(w.t.id, u);
+        assert_eq!(
+            code(create(&w, &c, membership(w.site, "referent", &[])).await),
+            expect("membership.beyond_reach"),
+            "A CLOSED ROLE GRANTS: a coordinator's record is {status}"
+        );
+        // What the open role reaches is theirs to give still.
+        assert_eq!(
+            code(create(&w, &c, membership(w.site, "learner", &[])).await),
+            "created",
+            "the open role grants, the staff record {status}"
+        );
+        let subject = Uuid::new_v4();
+        seat(&w.admin, &w.t, subject, w.site, "referent", &[]).await;
+        let delegation = Record::from([
+            ("actor_id".into(), Value::Uuid(u)),
+            ("subject_id".into(), Value::Uuid(subject)),
+            ("org_unit_id".into(), Value::Uuid(w.site)),
+        ]);
+        assert_eq!(
+            code(w.k.create(&c, "delegations", delegation).await),
+            expect("membership.beyond_reach"),
+            "A CLOSED ROLE DELEGATES: a coordinator's record is {status}"
+        );
+        assert_eq!(
+            w.k.set_tenant_setting(&c, "tenant.time_zone", serde_json::json!("Europe/Paris"))
+                .await
+                .map(|()| "created".to_string())
+                .unwrap_or_else(|e| e.reason().code),
+            expect("access.not_admin"),
+            "A CLOSED ROLE SETS a value for the whole tenant: a coordinator's record is {status}"
+        );
+    }
+}

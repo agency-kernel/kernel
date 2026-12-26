@@ -319,6 +319,9 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     no such row (staff without one, a new account) loses nothing. Every option of the kind field must carry a role,
     or the blueprint is refused at load, so no kind stays open by omission. Tutoring closes `suspended` and
     `archived`, never `pre_registered`, so a person still finishes joining.
+    The roles lost are lost to a writer's own reach too (kernel `reach`): beside an open role they hand out, delegate
+    and change nothing for the whole tenant through the closed one, and an invitation they made links nobody while
+    their record is closed (k-closed-role-reach, 26 Dec 2026).
   - *A contact its person shares (amendment, 24 Dec 2026, G-PCM2-CONTACTS).* A lookup may show one field of a person,
     an internal one included, to the people `shown_to` names, by that person's own choice: `shared_by` names a bool
     field of theirs and `states` the states of the record in which it holds. Everyone else reads null in that column,

@@ -825,6 +825,57 @@ async fn the_inviter_and_the_invitee_are_judged_again_at_redeem() {
     assert_eq!((w.links().await, w.accounts().await), (0, 0));
 }
 
+/// An inviter whose record is closed since (suspended, archived) lost the role that vouched: their open invitations
+/// link nobody until the record is active again (k-closed-role-reach). The pack's own policies, no other role needed.
+#[tokio::test]
+async fn an_inviter_whose_access_is_closed_no_longer_vouches() {
+    let Some(w) = world().await else { return };
+    let site = w.a.org.sites[0][0];
+    let (inviter, invitee) = (Uuid::new_v4(), Uuid::new_v4());
+    member_at(&w.admin, &w.a, inviter, site, "coordinator", &[site]).await;
+    member_at(&w.admin, &w.a, invitee, site, "tutor", &[]).await;
+    let record = Uuid::new_v4();
+    w.admin
+        .execute(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) VALUES ($1, $2, $3, 'Kit', 'Bee', 'staff', $4, 'active')",
+            &[&w.a.id.0, &record, &site, &inviter],
+        )
+        .await
+        .unwrap();
+    let inv = w
+        .invitation_by(
+            w.a.id,
+            inviter,
+            site,
+            invitee,
+            "x@example.test",
+            "open",
+            NOW + 3600,
+        )
+        .await;
+    for (status, expect) in [
+        (
+            "suspended",
+            Err("identity.invitee_out_of_scope".to_string()),
+        ),
+        ("archived", Err("identity.invitee_out_of_scope".to_string())),
+        ("active", Ok(ActorId(invitee))),
+    ] {
+        w.admin
+            .execute(
+                "UPDATE individuals SET status = $2 WHERE id = $1",
+                &[&record, &status],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            w.accept(w.a.id, inv, "s1", Some("x@example.test")).await,
+            expect,
+            "A CLOSED INVITER VOUCHES: their record is {status}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_invitees_children_delegations_and_membership_count_are_checked() {
     let Some(w) = world().await else { return };
