@@ -1,0 +1,88 @@
+{
+  "version": 2,
+  "draft": {
+    "texts": {
+      "en": {
+        "welcome.ok": "I have read it",
+        "welcome.text": "The new term starts on Monday. Please check your sessions.",
+        "welcome.title": "Welcome back"
+      },
+      "fr": {
+        "welcome.ok": "J’ai lu",
+        "welcome.text": "La nouvelle période commence lundi. Vérifiez vos séances.",
+        "welcome.title": "Bon retour"
+      }
+    },
+    "format": "popups/1",
+    "popups": [
+      {
+        "as": "dialog",
+        "id": "welcome",
+        "on": [
+          "sign_in"
+        ],
+        "for": [
+          {
+            "audience": [
+              "tutor",
+              "coordinator"
+            ]
+          }
+        ],
+        "from": "2027-01-04",
+        "show": "until_done",
+        "text": "welcome.text",
+        "title": "welcome.title",
+        "actions": [
+          {
+            "label": "welcome.ok",
+            "acknowledge": true
+          }
+        ]
+      }
+    ]
+  },
+  "live": {
+    "texts": {
+      "en": {
+        "welcome.ok": "I have read it",
+        "welcome.text": "The new term starts on Monday. Please check your sessions.",
+        "welcome.title": "Welcome back"
+      },
+      "fr": {
+        "welcome.ok": "J’ai lu",
+        "welcome.text": "La nouvelle période commence lundi. Vérifiez vos séances.",
+        "welcome.title": "Bon retour"
+      }
+    },
+    "format": "popups/1",
+    "popups": [
+      {
+        "as": "dialog",
+        "id": "welcome",
+        "on": [
+          "sign_in"
+        ],
+        "for": [
+          {
+            "audience": [
+              "tutor",
+              "coordinator"
+            ]
+          }
+        ],
+        "from": "2027-01-04",
+        "show": "until_done",
+        "text": "welcome.text",
+        "title": "welcome.title",
+        "actions": [
+          {
+            "label": "welcome.ok",
+            "acknowledge": true
+          }
+        ]
+      }
+    ]
+  },
+  "pack": []
+}
