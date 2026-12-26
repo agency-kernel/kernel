@@ -144,10 +144,13 @@ async fn world() -> Option<W> {
     )
     .await;
     let mut id = BTreeMap::new();
-    for k in ["manager", "coord_a", "other", "gina", "gus", "kid"] {
+    for k in [
+        "manager", "coord_a", "coord_b", "other", "gina", "gus", "kid",
+    ] {
         id.insert(k, Uuid::new_v4());
     }
-    for k in ["gina", "gus"] {
+    // The two coordinators are parents here too: each may have a record of their own.
+    for k in ["gina", "gus", "coord_a", "coord_b"] {
         db.bootstrap_member(tenant, ActorId(id[k]), site_a, "parent", &[])
             .await;
     }
@@ -165,6 +168,21 @@ async fn world() -> Option<W> {
         "coordinator",
         &[site_a],
     )
+    .await;
+    // coord_a may act for coord_b, another coordinator of the same site.
+    db.bootstrap_member(
+        tenant,
+        ActorId(id["coord_b"]),
+        site_a,
+        "coordinator",
+        &[site_a],
+    )
+    .await;
+    db.exec(&format!(
+        "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id) \
+         VALUES ('{}', gen_random_uuid(), '{}', '{}', '{site_a}')",
+        tenant.0, id["coord_a"], id["coord_b"]
+    ))
     .await;
     let other_tenant = TenantId(Uuid::new_v4());
     db.add_tenant(other_tenant, true).await;
@@ -437,7 +455,6 @@ async fn a_step_is_done_in_order_by_whom_it_is_for() {
     }
 }
 
-/// A step on a person the caller may not see answers exactly like one on an unknown id.
 /// Acting for her child is not acting as herself: a guardian's own acceptance is not hers to tick while she acts for
 /// the child, and the step stays to do.
 #[tokio::test]
@@ -456,12 +473,61 @@ async fn a_guardian_acting_for_her_child_does_not_accept_her_own_rules() {
         "gina accepts her own rules while acting for her child"
     );
     assert_eq!(
+        code(w.step("coord_a", &gina, "rules").await),
+        refused("onboarding.subject_only"),
+        "acting as oneself makes any record one's own"
+    );
+    assert_eq!(
         states(&w.dossier("manager", &gina).await.1)[1],
         "rules:available",
         "the step stays to do"
     );
 }
 
+/// A review is by someone else: staff who have a record of their own review neither it nor a colleague's by acting for
+/// that colleague.
+#[tokio::test]
+async fn nobody_reviews_their_own_record_through_a_colleague() {
+    let Some(w) = world().await else { return };
+    let review = async |id: &str| {
+        let path = format!("/v1/onboarding/{id}/steps/validation");
+        let r = w
+            .call_for("POST", &path, "coord_a", Some("coord_b"), None)
+            .await;
+        (r.0, r.1["code"].clone())
+    };
+    let ready = async |actor: J| {
+        let extra = json!({ "actor_id": actor });
+        let id = w.person(w.site_a, "guardian", extra).await;
+        let done = [
+            ("info_meeting_on", "2026-10-01"),
+            ("rules_accepted_on", "2026-10-02"),
+        ];
+        w.set(&id, &done).await;
+        id
+    };
+    for (who, whose) in [("coord_a", "their own"), ("coord_b", "the colleague's own")] {
+        let id = ready(json!(w.id[who])).await;
+        assert_eq!(
+            review(&id).await,
+            (StatusCode::CONFLICT, json!("onboarding.staff_only")),
+            "a coordinator reviews {whose} record through a colleague"
+        );
+        assert_eq!(
+            states(&w.dossier("manager", &id).await.1)[2],
+            "validation:available",
+            "the review stays to do"
+        );
+    }
+    let gina = ready(json!(w.id["gina"])).await;
+    assert_eq!(
+        review(&gina).await,
+        (StatusCode::OK, J::Null),
+        "a coordinator acting for a colleague reviews anyone else's"
+    );
+}
+
+/// A step on a person the caller may not see answers exactly like one on an unknown id.
 #[tokio::test]
 async fn a_hidden_person_takes_no_step() {
     let Some(w) = world().await else { return };

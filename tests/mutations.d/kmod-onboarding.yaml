@@ -89,8 +89,8 @@ mutations:
     file: crates/mod-onboarding/src/lib.rs
     search: "        let own = ctx.actor == ctx.subject\n            && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0);"
     replace: "        let own = ctx.actor == ctx.subject;"
-    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
-    fails_with: "a coordinator reviews a record that is not their own person's"
+    run: cargo test -p server --all-features --test onboarding a_guardian_acting_for_her_child_does_not_accept_her_own_rules
+    fails_with: "acting as oneself makes any record one's own"
     needs: [db]
 
   - id: onboarding-own-is-acting-as-themself
@@ -105,10 +105,37 @@ mutations:
   - id: onboarding-review-by-the-person
     rule: kmod-onboarding-step-1
     file: crates/mod-onboarding/src/lib.rs
-    search: "if own && !decl.by.contains(&StepBy::Subject) {"
-    replace: "if false && own && !decl.by.contains(&StepBy::Subject) {"
+    search: "if is_theirs(ctx, j, raw) && !decl.by.contains(&StepBy::Subject) {"
+    replace: "if false && is_theirs(ctx, j, raw) && !decl.by.contains(&StepBy::Subject) {"
     run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
     fails_with: "the person validates their own record"
+    needs: [db]
+
+  - id: onboarding-review-of-ones-own-through-a-colleague
+    rule: kconn-review-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "if *a == ctx.actor.0 || *a == ctx.subject.0)"
+    replace: "if *a == ctx.actor.0 && ctx.actor == ctx.subject)"
+    run: cargo test -p server --all-features --test onboarding nobody_reviews_their_own_record_through_a_colleague
+    fails_with: "a coordinator reviews their own record through a colleague"
+    needs: [db]
+
+  - id: onboarding-review-of-the-colleagues-own
+    rule: kconn-review-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "if *a == ctx.actor.0 || *a == ctx.subject.0)"
+    replace: "if *a == ctx.actor.0)"
+    run: cargo test -p server --all-features --test onboarding nobody_reviews_their_own_record_through_a_colleague
+    fails_with: "a coordinator reviews the colleague's own record through a colleague"
+    needs: [db]
+
+  - id: onboarding-review-of-anyone-else
+    rule: kconn-review-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "    matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0 || *a == ctx.subject.0)"
+    replace: "    { let _ = (ctx, j, raw); true }"
+    run: cargo test -p server --all-features --test onboarding a_step_is_done_in_order_by_whom_it_is_for
+    fails_with: "a coordinator reviews a record that is not their own person's"
     needs: [db]
 
   - id: onboarding-step-out-of-order
