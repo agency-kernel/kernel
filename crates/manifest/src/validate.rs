@@ -2035,6 +2035,17 @@ fn blueprint(
                 ));
             }
         }
+        if let Some(key) = &c.roles_key {
+            let list = m.key(key).is_some_and(|k| k.ty == KeyType::TextList);
+            if !list || c.by != [CauseName::User] {
+                return Err(err(
+                    f,
+                    format!(
+                        "command {name}: roles_key {key}: not a text_list key on a command run by users alone"
+                    ),
+                ));
+            }
+        }
         requires_when(m, b, c)
             .map_err(|e| err(f, format!("command {name}: requires_when: {e}")))?;
         given_by(b, c).map_err(|e| err(f, format!("command {name}: given_by: {e}")))?;

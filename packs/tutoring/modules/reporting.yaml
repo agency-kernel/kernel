@@ -18,6 +18,8 @@ provides:
     - report.required_by_video
     - report.required_on_site
     - report.required_for_meetings
+    - report.validated_by
+    - report.corrected_by
     - report.sections_read_max
     - report.digest_read_max
     - report.period_batch_max

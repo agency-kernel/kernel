@@ -274,3 +274,60 @@ mutations:
     replace: "if beside {"
     run: cargo test -p manifest a_command_takes_another_answer_for_a_field_it_requires
     fails_with: "no refusal: command hand_in: given_by: report_id"
+  # The write follows the agency's list of roles, not only the row's flag.
+  - id: report-command-role-list
+    rule: rpr-6
+    file: crates/kernel/src/lifecycle.rs
+    search: "        let edit = self.edit_by_listed(s, ctx, t, cmd, &asked, edit)?;\n"
+    replace: "        // whoever may edit it\n"
+    run: cargo test -p server --all-features --test reports an_agency_chooses_who_validates_and_corrects
+    fails_with: "NOT LISTED"
+    needs: [db]
+
+  # The row's flag says what the write will.
+  - id: report-command-role-flag
+    rule: rpr-6
+    file: crates/kernel/src/browse.rs
+    search: "                    && listed\n"
+    replace: "                    && (listed || true)\n"
+    run: cargo test -p server --all-features --test reports an_agency_chooses_who_validates_and_corrects
+    fails_with: "FLAG follows the list"
+    needs: [db]
+
+  # A listed role held at another site opens nothing here: the write, then the flag, with every role put together.
+  - id: report-command-role-elsewhere
+    rule: rpr-6
+    file: crates/kernel/src/lifecycle.rs
+    search: "        let edit = self.edit_by_listed(s, ctx, t, cmd, &asked, edit)?;\n"
+    replace: "        let edit = match self.edit_by_listed(s, ctx, t, cmd, &asked, edit.clone())? {\n            Residual::Never => Residual::Never,\n            _ => edit,\n        };\n"
+    run: cargo test -p server --all-features --test reports an_agency_chooses_who_validates_and_corrects
+    fails_with: " LISTED ELSEWHERE: "
+    needs: [db]
+
+  - id: report-command-role-elsewhere-flag
+    rule: rpr-6
+    file: crates/kernel/src/browse.rs
+    search: "                        let theirs = self.edit_by_listed(s, ctx, t, c, &asked, edit.clone())?;\n"
+    replace: "                        let theirs = match self.edit_by_listed(s, ctx, t, c, &asked, edit.clone())? {\n                            Residual::Never => Residual::Never,\n                            _ => edit.clone(),\n                        };\n"
+    run: cargo test -p server --all-features --test reports an_agency_chooses_who_validates_and_corrects
+    fails_with: "FLAG, LISTED ELSEWHERE"
+    needs: [db]
+
+  # A listed role gets no more than the policies give it.
+  - id: report-role-list-not-wider
+    rule: rpr-6
+    file: crates/kernel/src/lifecycle.rs
+    search: "        let edit = self.edit_by_listed(s, ctx, t, cmd, &asked, edit)?;\n        self.may_edit("
+    replace: "        let edit = Residual::Always;\n        self.may_edit("
+    run: cargo test -p server --all-features --test reports an_agency_chooses_who_validates_and_corrects
+    fails_with: "NO WIDER than the policies"
+    needs: [db]
+
+  # A misspelt list would leave the command to nobody, or to everybody.
+  - id: command-roles-key-checked
+    rule: rpr-6
+    file: crates/manifest/src/validate.rs
+    search: "if !list || c.by != [CauseName::User] {"
+    replace: "if false && (!list || c.by != [CauseName::User]) {"
+    run: cargo test -p manifest a_command_names_its_roles_by_a_declared_list
+    fails_with: "no refusal: not a text_list key"

@@ -1658,6 +1658,139 @@ async fn hand_in_requires_the_form_of_the_session_mode() {
     w.done().await;
 }
 
+/// Rights over reports are the agency's (CR-5): its own policy set lets managers edit and a guardian read a report
+/// handed in before anyone validated it, masks kept; its two role lists then say who validates and who reopens, among
+/// the people that set lets edit. Neither list gives a right the policies do not, and nobody judges their own.
+#[tokio::test]
+async fn an_agency_chooses_who_validates_and_corrects() {
+    let Some(w) = world().await else { return };
+    let Some(plain) = world().await else { return };
+    let handed_in = async |w: &W, child: &str| {
+        w.clock(at("2026-11-04T17:00:00Z")).await;
+        let parts = [("tutor", "provider"), (child, "beneficiary")];
+        let end = "2026-11-04T16:00:00Z";
+        let (_, rep) = w.session(w.site_a, "tutor", child, &parts, end).await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let sec = w.sections(rep, "tutor").await["tutor"].clone();
+        w.complete(&sec, "tutor").await;
+        let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        sec["id"].clone()
+    };
+    let set = async |w: &W, key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    let can = async |w: &W, id: &J, who: &str, c: &str| {
+        let (st, j) = w.get("report_section", id, who).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j["_can"][c] == json!(true)
+    };
+    let fix = json!({ "detail": "Name the chapters" });
+    let sec = handed_in(&w, "child").await;
+
+    // As shipped: a listed role the policies do not let edit gains nothing from the list.
+    assert!(!can(&w, &sec, "manager", "approve").await);
+    let (st, _) = w.command(&sec, "approve", "manager", json!({})).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "NO WIDER than the policies");
+    assert!(can(&w, &sec, "coord_a", "approve").await);
+    let (st, _) = w.get("report_section", &sec, "parent").await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "not before it is validated");
+
+    let own_set = format!(
+        "{}\n{}",
+        w.s.manifest.policies,
+        r#"
+permit (principal in Role::"manager", action == Action::"edit", resource is ReportSection)
+when { resource.tenant == principal.tenant };
+permit (principal in Role::"parent", action == Action::"view", resource is ReportSection)
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status != "draft" };
+"#
+    );
+    let k = &w.s.kernel;
+    k.publish_policies(&w.ctx("admin"), &own_set).await.unwrap();
+    let (st, j) = w.get("report_section", &sec, "parent").await;
+    assert_eq!(st, StatusCode::OK, "a guardian reads it handed in: {j}");
+    assert_eq!(j["author_id"], J::Null, "MASK KEPT: {j}");
+    let (st, _) = w.command(&sec, "approve", "parent", json!({})).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "reading is no more than reading");
+
+    // Managers alone validate, coordinators alone reopen: the flag and the write agree, both ways.
+    set(&w, "report.validated_by", json!(["manager"])).await;
+    set(&w, "report.corrected_by", json!(["coordinator"])).await;
+    for (c, inputs) in [
+        ("approve", json!({})),
+        ("observe", json!({ "text": "Seen" })),
+        ("send_back", json!({ "reason": "incomplete" })),
+    ] {
+        assert!(
+            !can(&w, &sec, "coord_a", c).await,
+            "FLAG follows the list: {c}"
+        );
+        let (st, j) = w.command(&sec, c, "coord_a", inputs).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "NOT LISTED {c}: {j}");
+        assert!(can(&w, &sec, "manager", c).await, "{c}");
+    }
+    // Never the author, listed or not.
+    w.db.exec(&format!(
+        "UPDATE report_sections SET author_id = '{}' WHERE id = '{}'",
+        w.id["manager"],
+        sec.as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = w.command(&sec, "approve", "manager", json!({})).await;
+    let own = (StatusCode::CONFLICT, "report_section.own_section");
+    assert_eq!((st, code(&j)), own, "FOUR EYES: {j}");
+    w.db.exec(&format!(
+        "UPDATE report_sections SET author_id = '{}' WHERE id = '{}'",
+        w.id["tutor"],
+        sec.as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = w.command(&sec, "approve", "manager", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, _) = w.command(&sec, "reopen", "manager", fix.clone()).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "the other list");
+    let (st, j) = w.command(&sec, "reopen", "coord_a", fix).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // Back in the author's hands it is editable again, by a manager too under the agency's own set.
+    let text = json!({ "summary": "Fractions, corrected" });
+    let (st, j) = w.patch("report_section", &sec, "manager", text).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    // A role opens nothing beyond its own scope: here the agency lists remote coordinators, whom its policies let edit
+    // in their sites. The coordinator of site A holds that role at site B only, then at site A.
+    let remote_edits = format!(
+        "{own_set}\n{}",
+        r#"
+permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit"], resource is ReportSection)
+when { resource.tenant == principal.tenant && resource.site in Role::"remote_coordinator".scope };
+"#
+    );
+    k.publish_policies(&w.ctx("admin"), &remote_edits)
+        .await
+        .unwrap();
+    set(&w, "report.validated_by", json!(["remote_coordinator"])).await;
+    let sec = handed_in(&w, "child").await;
+    let a = ActorId(w.id["coord_a"]);
+    for (site, opens) in [(w.site_b, false), (w.site_a, true)] {
+        w.db.bootstrap_member(w.tenant, a, site, "remote_coordinator", &[site])
+            .await;
+        let flag = can(&w, &sec, "coord_a", "approve").await;
+        assert_eq!(flag, opens, "FLAG, LISTED ELSEWHERE");
+        let (st, j) = w.command(&sec, "approve", "coord_a", json!({})).await;
+        assert_eq!(st == StatusCode::OK, opens, "LISTED ELSEWHERE: {j}");
+        assert!(opens || st == StatusCode::FORBIDDEN, "{st} {j}");
+    }
+
+    // Another agency keeps what is shipped.
+    let sec = handed_in(&plain, "child").await;
+    let (st, j) = plain.command(&sec, "approve", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    plain.done().await;
+    w.done().await;
+}
+
 /// G14–G16: the author hands in a complete section (their own act), staff validate it or send it back with a
 /// reason, a validated section is reopened for a correction; nobody validates, sends back or reopens their own
 /// section; handed in, the section and its score rows are frozen for every writer.

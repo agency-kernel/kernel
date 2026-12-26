@@ -1008,6 +1008,27 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
+    /// Those of `ids` that `r` allows.
+    async fn ids_allowed(
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        ids: &[Uuid],
+        r: &Residual,
+    ) -> Result<BTreeSet<Uuid>, KernelError> {
+        Ok(match r {
+            Residual::Never => BTreeSet::new(),
+            Residual::Always => ids.iter().copied().collect(),
+            Residual::Conditional(_) => {
+                s.tx.query(&query::ids_matching(t, ctx.tenant, ids, r)?)
+                    .await?
+                    .iter()
+                    .map(|row| row.get::<_, Uuid>(0))
+                    .collect()
+            }
+        })
+    }
+
     /// Per row: `edit` and each command → may the caller run it now. Mirrors the write path's checks: edit
     /// access (one query for all rows), a read-only state (no `edit`), the command's states and causes, a
     /// subject-only command only for the subject acting as themself on their own record, and (GA5, P7) the field
@@ -1029,17 +1050,7 @@ impl Kernel {
                 _ => None,
             })
             .collect();
-        let editable: std::collections::BTreeSet<Uuid> = match &edit {
-            Residual::Never => Default::default(),
-            Residual::Always => ids.iter().copied().collect(),
-            Residual::Conditional(_) => {
-                s.tx.query(&query::ids_matching(t, ctx.tenant, &ids, &edit)?)
-                    .await?
-                    .iter()
-                    .map(|row| row.get::<_, Uuid>(0))
-                    .collect()
-            }
-        };
+        let editable = Self::ids_allowed(s, ctx, t, &ids, &edit).await?;
         // ADR 004 field masks: a write that sets or checks a field the caller may not see on the row is refused
         // (`field.hidden`) whatever the field holds, so its flag is false there, the same for every value.
         let shown = self.internal_shown_of(s, ctx, t, &ids).await?;
@@ -1066,17 +1077,8 @@ impl Kernel {
                     .iter()
                     .map(|f| (f.to_string(), Value::Null))
                     .collect();
-                match self.update_residual(s, ctx, t, &own, Residual::Never, false)? {
-                    Residual::Never => BTreeSet::new(),
-                    Residual::Always => ids.iter().copied().collect(),
-                    r => {
-                        s.tx.query(&query::ids_matching(t, ctx.tenant, &ids, &r)?)
-                            .await?
-                            .iter()
-                            .map(|row| row.get::<_, Uuid>(0))
-                            .collect()
-                    }
-                }
+                let own = self.update_residual(s, ctx, t, &own, Residual::Never, false)?;
+                Self::ids_allowed(s, ctx, t, &ids, &own).await?
             }
             None => BTreeSet::new(),
         };
@@ -1085,6 +1087,8 @@ impl Kernel {
         let mut out = Vec::with_capacity(rows.len());
         // What each form requires is a setting of the agency: read once for the page.
         let mut asked = crate::command::Asked::new();
+        // The rows each list of roles (`roles_key`) lets the caller run a command on, read once for the page too.
+        let mut by_list: BTreeMap<&str, BTreeSet<Uuid>> = BTreeMap::new();
         for (row, id) in rows.iter().zip(&ids) {
             let internal_ok = shown.contains(id);
             let can_edit = editable.contains(id);
@@ -1141,8 +1145,19 @@ impl Kernel {
                     };
                 if allowed {
                     crate::command::ask_fields(self, &s.tx, ctx.tenant, c, &mut asked).await?;
+                    if let Some(key) = c.roles_key.as_deref()
+                        && !by_list.contains_key(key)
+                    {
+                        let theirs = self.edit_by_listed(s, ctx, t, c, &asked, edit.clone())?;
+                        by_list.insert(key, Self::ids_allowed(s, ctx, t, &ids, &theirs).await?);
+                    }
                 }
+                let listed = c
+                    .roles_key
+                    .as_deref()
+                    .is_none_or(|k| by_list.get(k).is_some_and(|on| on.contains(id)));
                 let met = allowed
+                    && listed
                     && self
                         .command_ok(
                             s,

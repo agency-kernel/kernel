@@ -16,6 +16,7 @@ use manifest::{ChoicesDecl, CommandDecl, FieldType, InputDecl, InputFormat, Lock
 use uuid::Uuid;
 
 use crate::KernelError;
+use crate::access::Residual;
 use crate::catalog::{SqlType, Table};
 use crate::db::tx::TenantTx;
 
@@ -561,7 +562,7 @@ fn holds_one_of(rec: &Record, field: &str, listed: &[Option<String>]) -> bool {
     listed.iter().any(|l| l.as_deref() == v)
 }
 
-/// What each `fields_key` of a command lists for the caller's tenant.
+/// What each `fields_key` and `roles_key` of a command lists for the caller's tenant.
 pub(crate) type Asked = std::collections::BTreeMap<String, Vec<String>>;
 
 /// Adds to `asked` the lists command `c` names that it does not hold yet (a page of rows reads each once).
@@ -572,7 +573,8 @@ pub(crate) async fn ask_fields(
     c: &CommandDecl,
     asked: &mut Asked,
 ) -> Result<(), KernelError> {
-    for key in c.requires_when.iter().filter_map(|w| w.fields_key.as_ref()) {
+    let forms = c.requires_when.iter().filter_map(|w| w.fields_key.as_ref());
+    for key in forms.chain(&c.roles_key) {
         if asked.contains_key(key) {
             continue;
         }
@@ -582,6 +584,32 @@ pub(crate) async fn ask_fields(
         asked.insert(key.clone(), list);
     }
     Ok(())
+}
+
+impl crate::Kernel {
+    /// `edit`, the caller's right to edit a record of `t`, held to the roles command `c` lists (`roles_key`, read into
+    /// `asked`): what a listed role of theirs reaches itself. One they hold at another site opens nothing here, and
+    /// without a listed role nothing is left. A command without a list keeps `edit`.
+    pub(crate) fn edit_by_listed(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        c: &CommandDecl,
+        asked: &Asked,
+        edit: Residual,
+    ) -> Result<Residual, KernelError> {
+        let Some(key) = &c.roles_key else {
+            return Ok(edit);
+        };
+        let listed = asked.get(key).map_or(&[][..], Vec::as_slice);
+        if !listed.iter().any(|r| s.principal.roles.contains(r)) {
+            return Ok(Residual::Never);
+        }
+        let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+        let theirs = self.residual_as(s, ctx, map, Some(listed), "edit")?;
+        Ok(crate::access::both(edit, theirs))
+    }
 }
 
 /// The fields command `c` requires of `rec`: its `requires`, then the fields of each `requires_when` entry whose

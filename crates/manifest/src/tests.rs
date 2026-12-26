@@ -4420,6 +4420,30 @@ fn an_automation_condition_reads_a_fixed_parent_only() {
     );
 }
 
+/// A command's list of roles is a declared list, on a command only people run: a flow holds no role an agency lists.
+#[test]
+fn a_command_names_its_roles_by_a_declared_list() {
+    const FILE: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let key = "    roles_key: report.corrected_by\n";
+    for to in [
+        "    roles_key: report.corrected_byy\n",
+        "    roles_key: report.section_due_days\n",
+    ] {
+        refused(
+            FILE,
+            key,
+            to,
+            "not a text_list key on a command run by users alone",
+        );
+    }
+    refused(
+        FILE,
+        "    by: [user]\n    roles_key: report.corrected_by\n",
+        "    by: [user, flow]\n    roles_key: report.corrected_by\n",
+        "not a text_list key on a command run by users alone",
+    );
+}
+
 /// What entering a state does may follow settings: each names a declared list that may hold what it is asked for.
 #[test]
 fn an_effect_follows_only_a_list_that_may_ask_for_it() {
