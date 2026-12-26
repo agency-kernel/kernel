@@ -79,10 +79,11 @@ function Hosted({ session, manifest }: { session: Session; manifest: ClientManif
   const st = useScreenHost({ base: session.base, sel, width, registry, home: HOME, location, openLink: (h) => Linking.openURL(h) });
   // test hook, beside the host's own (__s4): the route the host opened, with its args (native/test/**)
   (globalThis as any).__s4route = st.loc;
-  const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, session.asked, session.sel.locale, setLocale);
+  // never for a newcomer (k-signup-screen), who may read nothing of the agency's, as on the web
+  const languages = useLanguageChoice(st.status === 'ready' && !st.newcomer ? st.ctx.api : undefined, session.asked, session.sel.locale, setLocale);
   // k-client-diagnostics, as in NativeApp: what breaks is reported, naming the page shown, never the person
   useEffect(catchCrashes, []);
-  useReports(st.status === 'ready' ? (st.ctx.api as any) : undefined, { client: 'native', app_version: manifest.app_version, platform: Platform.OS }, st.status === 'ready' ? st.doc.page : undefined);
+  useReports(st.status === 'ready' && !st.newcomer ? (st.ctx.api as any) : undefined, { client: 'native', app_version: manifest.app_version, platform: Platform.OS }, st.status === 'ready' ? st.doc.page : undefined);
   return (
     <HostCtx.Provider value={st}>
       <NativeChrome st={st} Link={RouterNavLink} locale={sel.locale} onSignOut={session.signOut} languages={languages}>

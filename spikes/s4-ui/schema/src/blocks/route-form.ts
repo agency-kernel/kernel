@@ -32,3 +32,12 @@ export const RouteForm2Props = RouteFormProps.extend({
    *  may not read leaves the input empty: a start is a help, never a condition of the form. */
   start_values: map(BindingRef).optional(),
 }).strict();
+
+/** `route-form@3` (kmob #147): `consent`, an input the person agrees to and never types. A required tick names the
+ * agreement (`label`, `{version}` in it) and links its text (`url`); the input is sent with `version` only once ticked.
+ * With no version or no address the form says it is not open yet (`unpublished`) and posts nothing: a consent is never sent
+ * to a text the person cannot read. No downgrade: a client without it would post no consent, or one never shown. */
+export const RouteFormConsent = z
+  .object({ input: z.string().regex(/^[a-z][a-z0-9_]*$/), version: BindingRef, url: BindingRef, label: Label, unpublished: Label })
+  .strict();
+export const RouteForm3Props = RouteForm2Props.extend({ consent: essential(RouteFormConsent) }).strict();

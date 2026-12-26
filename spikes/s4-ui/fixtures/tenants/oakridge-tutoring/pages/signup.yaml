@@ -1,0 +1,23 @@
+# k-signup-screen: the form a person signed in at the identity provider sees when they are nobody in the agency. It
+# posts to the kernel's sign-up route with the terms version GET /v1/sign-up answered, once the person ticked the
+# consent that names it and links the text (route-form@3, kmob #147; no address: not open yet); a filed request opens
+# the waiting page. Every label, option and refusal comes from the platform and the pack.
+format: ui/1
+id: page.signup
+route: /sign-up
+title: { t: title.signup }
+params: { terms_version: { type: string }, terms_url: { type: string } }
+layout:
+  type: stack
+  id: root
+  children:
+    - { type: block, id: intro, block: notice@1, props: { label: { t: notice.signup_intro } } }
+    - type: block
+      id: form
+      block: route-form@3
+      props:
+        call: signups.request
+        title: { t: title.signup }
+        inputs: [name, account_type, track, message]
+        consent: { input: terms_version, version: params.terms_version, url: params.terms_url, label: { t: consent.signup_terms }, unpublished: { t: notice.signup_closed } }
+        on_success: { route: page.signup_waiting }

@@ -1,0 +1,11 @@
+# k-signup-screen: the request is filed; a coordinator answers it. Shown on every visit until then (GET /v1/sign-up
+# answers the person's open request).
+format: ui/1
+id: page.signup_waiting
+route: /sign-up/waiting
+title: { t: title.signup_waiting }
+layout:
+  type: stack
+  id: root
+  children:
+    - { type: block, id: waiting, block: notice@1, props: { label: { t: notice.signup_waiting } } }

@@ -1,6 +1,7 @@
 // What a form posting to a declared module route shows and sends (`route-form@1`, `@2`). Pure: the block renders it.
 import type { CallInput, CheckTone, DocCall } from '@s4/schema';
 import { minutesInput } from './minutes.ts';
+import { evalArgs } from './core.ts';
 
 type Values = Record<string, string>;
 
@@ -121,6 +122,25 @@ export function fixedForm(decl: DocCall, layout: string[] | undefined, values: V
   const whole = (n: string) => /^\d+$/.test(String(fixed[n] ?? '').trim());
   const sent = decl.input.filter((i) => isFixed(i.name)).map((i) => (i.widget === 'minutes' && whole(i.name) ? { ...i, widget: undefined } : i));
   return { shown, body: { ...bodyOf(shown, all), ...bodyOf(sent, fixed) }, ready: complete(shown, all) && complete(sent, fixed) };
+}
+
+/** route-form@3's `consent` (kmob #147), read from the page: `readable` with the version and its text's address, or
+ *  not readable when either is missing (the form then posts nothing). */
+export type Consent = { input: string; readable: true; version: string; url: string } | { input: string; readable: false };
+export function consentOf(c: { input: string; version: string; url: string } | undefined, scope: Record<string, unknown>): Consent | null {
+  if (!c) return null;
+  const { version, url } = evalArgs({ version: c.version, url: c.url }, scope);
+  return version.trim() && /^https:\/\/[^\s"<>\\]+$/.test(url.trim()) ? { input: c.input, readable: true, version: version.trim(), url: url.trim() } : { input: c.input, readable: false };
+}
+
+/** A form with a consent: its input is never shown, and it is sent (with the version) only once the person ticked it;
+ *  until then the form is not ready, and an unreadable consent never is. */
+export function consentForm(decl: DocCall, layout: string[] | undefined, values: Values, fixed: Values, consent: Consent | null, ticked: boolean): { shown: CallInput[]; body: Record<string, unknown>; ready: boolean } {
+  if (!consent) return fixedForm(decl, layout, values, fixed);
+  const f = fixedForm(decl, layout, values, { ...fixed, [consent.input]: consent.readable ? consent.version : '' });
+  if (consent.readable && ticked) return f;
+  const { [consent.input]: _, ...body } = f.body;
+  return { shown: f.shown, body, ready: false };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
