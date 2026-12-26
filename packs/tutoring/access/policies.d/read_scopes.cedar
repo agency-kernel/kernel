@@ -35,4 +35,20 @@ when {
     (Role::"referent".reads.contains("departments") && resource has department && Role::"referent".areas.contains(resource.department))
   )
 };
+
+// The pairs they follow (the pair's referent), at any site: view only, for a role whose list has `managed`. A referent
+// reads theirs whatever the list says (`referent-engagements`).
+@id("coordinator-pairs-followed")
+permit (principal in Role::"coordinator", action == Action::"view", resource is Engagement)
+when {
+  resource.tenant == principal.tenant && Role::"coordinator".reads.contains("managed") &&
+  resource has referent && resource.referent == principal
+};
+
+@id("remote-coordinator-pairs-followed")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Engagement)
+when {
+  resource.tenant == principal.tenant && Role::"remote_coordinator".reads.contains("managed") &&
+  resource has referent && resource.referent == principal
+};
 // ---- end: reading people beyond the site ----

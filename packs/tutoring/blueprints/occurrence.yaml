@@ -32,7 +32,8 @@ fields:
   # Planning (docs/planning-module.md step 1): the pair it belongs to, its room, its service type and its
   # delivery mode. Occurrences reference the pair, never copy it (GD16). Mode and type will choose the lifecycle
   # variant (step 9); mode also scopes remote coordinators (policies).
-  - { name: engagement_id, type: uuid, nullable: true, label: field.occurrence.engagement, ref: engagement }
+  # Planning on a pair changes it, so the writer must be able to change that pair, not only see it (`ref_edit`).
+  - { name: engagement_id, type: uuid, nullable: true, label: field.occurrence.engagement, ref: engagement, ref_edit: true }
   - { name: classroom_id, type: uuid, nullable: true, label: field.occurrence.classroom, ref: classroom }
   - { name: service_type_id, type: uuid, nullable: true, label: field.occurrence.service_type, ref: service_type }
   - { name: delivery_mode, type: text, default: in_person, label: field.occurrence.delivery_mode, rules: { options: [in_person, remote] } }

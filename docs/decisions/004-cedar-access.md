@@ -334,7 +334,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     follow one rule. A membership may also name `groups` (ids, `Role::"<role>".groups`; programmes in the tutoring
     pack) and `areas` (words, `.areas`; departments): `reach` holds both inside the granter's own, or to a granter of
     every unit. An access attribute may be `through` a field naming a person's record (`on: id`), for the account
-    behind it: who follows someone. Authority over such a person counts as reaching the records of who they follow.
+    behind it: who follows someone. `managed` reads the pairs someone follows too (their referent).
+    Authority over such a person counts as reaching the records of who they follow.
     A role reads what any of its scopes reaches; an empty list, or a person without the field, matches nothing. At
     first `coordinator:site` and `remote_coordinator:agency`, as before the setting. Beyond the site is `view` alone:
     no `view_internal` (contacts), no change, and no record that only listed roles read (`access.readers`), which

@@ -172,3 +172,75 @@ mutations:
     run: cargo test -p server --all-features --test read_scopes who_follows_someone_elsewhere
     fails_with: "WHO FOLLOWS"
     needs: [db]
+
+  - id: kppl-scopes-pairs-coordinator-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && resource has referent && resource.referent == principal"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: coordinator:site <1>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-coordinator-own
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && Role::\"coordinator\".reads.contains(\"managed\")"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: coordinator:managed <2>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-remote-coordinator-listed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"remote_coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && resource has referent && resource.referent == principal"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: remote_coordinator:site <1>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-remote-coordinator-own
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "resource.tenant == principal.tenant && Role::\"remote_coordinator\".reads.contains(\"managed\") &&\n  resource has referent && resource.referent == principal"
+    replace: "resource.tenant == principal.tenant && Role::\"remote_coordinator\".reads.contains(\"managed\")"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "THE PAIRS: remote_coordinator:managed <4>"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-view-only
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is Engagement)"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Engagement)"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "A PAIR IS CHANGED"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-no-session
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "label: field.occurrence.engagement, ref: engagement, ref_edit: true }"
+    replace: "label: field.occurrence.engagement, ref: engagement }"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "PLANNED ON A PAIR ONLY READ: coordinator: /v1/occurrences: 201"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-no-series
+    rule: ADR-004
+    file: packs/tutoring/blueprints/series.yaml
+    search: "label: field.occurrence.engagement, ref: engagement, ref_edit: true }"
+    replace: "label: field.occurrence.engagement, ref: engagement }"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "A SERIES ROW ON A PAIR ONLY READ"
+    needs: [db]
+
+  - id: kppl-scopes-pairs-remote-view-only
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: "permit (principal in Role::\"remote_coordinator\", action == Action::\"view\", resource is Engagement)"
+    replace: "permit (principal in Role::\"remote_coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Engagement)"
+    run: cargo test -p server --all-features --test read_scopes managed_reaches_the_pairs_someone_follows
+    fails_with: "A PAIR IS CHANGED: remote_coordinator"
+    needs: [db]

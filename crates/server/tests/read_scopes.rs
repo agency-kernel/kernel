@@ -11,7 +11,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, Uuid, Value};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -19,6 +19,7 @@ use tower::ServiceExt;
 const PEOPLE: &str = "/v1/records/individual";
 const NEEDS: &str = "/v1/records/special_need";
 const SEATS: &str = "/v1/records/membership";
+const PAIRS: &str = "/v1/records/engagement";
 const KEY: &str = "people.read_scopes";
 const ROLES: [&str; 3] = ["coordinator", "remote_coordinator", "referent"];
 /// The pupils: `near` at the staff's own site, the others at another one, each reached one way or by nothing.
@@ -155,6 +156,11 @@ impl W {
         let (st, j) = self.call("POST", path, &self.manager, Some(body)).await;
         assert_eq!(st, StatusCode::CREATED, "{path}: {j}");
         j["id"].as_str().unwrap().to_string()
+    }
+    async fn staff_id(&self, role: usize) -> Uuid {
+        let path = format!("{PEOPLE}/{}", self.records[role]);
+        let (_, j) = self.call("GET", &path, &self.manager, None).await;
+        j["actor_id"].as_str().unwrap().parse().unwrap()
     }
     async fn set(&self, v: J) {
         self.s
@@ -396,5 +402,139 @@ async fn who_follows_someone_elsewhere_is_out_of_a_sites_reach() {
         let body = json!({ "actor_id": Uuid::new_v4(), "org_unit_id": w.near, "role": "parent", "children": [ward] });
         let (st, j) = w.call("POST", SEATS, &w.staff[0], Some(body)).await;
         assert_eq!(st == StatusCode::CREATED, ok, "WHO FOLLOWS: {st} {j}");
+    }
+}
+
+/// `managed` reaches the pairs someone follows (their referent) at any site, on every path, and only to read them; the
+/// other scopes reach no pair, and a list without it none beyond what the role reads anyway.
+#[tokio::test]
+async fn managed_reaches_the_pairs_someone_follows() {
+    let Some(w) = world().await else { return };
+    let t = w.admin.tenant.0;
+    let kind = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO service_types (tenant_id, id, name, status) VALUES ('{t}', '{kind}', 'Tutoring', 'active')"
+    ))
+    .await;
+    // Who a session at their own site is planned for: a tutor and a pupil who are not the pair's.
+    let [tutor, pupil] = [(); 2].map(|_| Uuid::new_v4());
+    for (id, role) in [(tutor, "tutor"), (pupil, "learner")] {
+        w.db.bootstrap_member(w.admin.tenant, ActorId(id), w.near, role, &[])
+            .await;
+    }
+    let period = json!({ "org_unit_id": w.near, "kind": "school_year", "name": "2026-2027",
+        "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [] });
+    let period = w.made("/v1/periods", period).await;
+    for i in [0, 1] {
+        let [followed, other] = [(); 2].map(|_| Uuid::now_v7());
+        // Both at the other site, where the staff records are; the referent of the second is nobody they know.
+        for (id, referent) in [(followed, "s.actor_id"), (other, "gen_random_uuid()")] {
+            w.db.exec(&format!(
+                "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, \
+                   referent_id, starts_on, status, delivery_mode) \
+                 SELECT s.tenant_id, '{id}', s.site_id, 'Pair', '{kind}', gen_random_uuid(), gen_random_uuid(), \
+                   {referent}, '2026-12-01', 'active', 'in_person' \
+                 FROM individuals s WHERE s.tenant_id = '{t}' AND s.id = '{}'",
+                w.records[i]
+            ))
+            .await;
+        }
+        let (role, tok) = (ROLES[i], &w.staff[i]);
+        for (scope, sees) in [
+            ("site", false),
+            ("programmes", false),
+            ("departments", false),
+            ("managed", true),
+        ] {
+            w.set(json!([format!("{role}:{scope}")])).await;
+            let why = format!("{role}:{scope}");
+            let (st, j) = w.call("GET", PAIRS, tok, None).await;
+            assert_eq!(st, StatusCode::OK, "{why}: {j}");
+            let listed = j["items"].as_array().unwrap();
+            let ids: Vec<&str> = listed.iter().map(|r| r["id"].as_str().unwrap()).collect();
+            let want = if sees {
+                vec![followed.to_string()]
+            } else {
+                vec![]
+            };
+            assert_eq!(ids, want, "THE PAIRS: {why} <{}>", ids.len());
+            let (_, j) = w.call("GET", &format!("{PAIRS}/count"), tok, None).await;
+            assert_eq!(j["total"], json!(want.len()), "THE PAIRS' COUNT: {why}");
+            let (st, csv) = w
+                .raw("GET", &format!("{PAIRS}/export.csv"), tok, None)
+                .await;
+            for (id, seen) in [(followed, sees), (other, false)] {
+                if st == StatusCode::OK {
+                    assert_eq!(
+                        csv.contains(&id.to_string()),
+                        seen,
+                        "THE PAIRS' EXPORT: {why}"
+                    );
+                }
+                let (st, j) = w.call("GET", &format!("{PAIRS}/{id}"), tok, None).await;
+                assert_eq!(st == StatusCode::OK, seen, "THE PAIR: {why}: {j}");
+            }
+        }
+        // Followed, not managed: the pair is read, never changed.
+        let path = format!("{PAIRS}/{followed}");
+        let (_, j) = w.call("GET", &path, tok, None).await;
+        let body = json!({ "title": "Mine", "version": j["version"] });
+        let (st, j) = w.call("PATCH", &path, tok, Some(body)).await;
+        assert!(st.is_client_error(), "A PAIR IS CHANGED: {role}: {st} {j}");
+        // Nor planned on: no session and no series of their own site hangs on it.
+        let session = json!({ "site_id": w.near, "provider_id": tutor, "beneficiary_id": pupil, "title": "Maths",
+            "starts_at": "2027-02-01T09:00:00Z", "ends_at": "2027-02-01T10:00:00Z" });
+        let series = json!({ "site_id": w.near, "provider_id": tutor, "beneficiary_id": pupil, "title": "Maths",
+            "period_id": period, "starts_at": "2027-01-04T16:00:00Z", "time_zone": "Europe/Paris",
+            "rrule": "FREQ=WEEKLY;BYDAY=MO", "duration_minutes": 60, "until_on": "2027-01-31" });
+        for (path, body) in [("/v1/occurrences", session), ("/v1/series", series)] {
+            let mut on = body.clone();
+            on["engagement_id"] = json!(followed);
+            let (st, j) = w.call("POST", path, tok, Some(on)).await;
+            assert!(
+                st.is_client_error(),
+                "PLANNED ON A PAIR ONLY READ: {role}: {path}: {st} {j}"
+            );
+            if role == "coordinator" {
+                assert_eq!(j["code"], json!("field.ref_not_found"), "{path}: {j}");
+                let (st, j) = w.call("POST", path, tok, Some(body)).await;
+                assert_eq!(st, StatusCode::CREATED, "{path} without the pair: {j}");
+            }
+        }
+        // The series' own line, without the sessions it would generate (they ask the same).
+        if role == "coordinator" {
+            let id = w.staff_id(i).await;
+            let at = Value::Time("2027-01-04T16:00:00Z".parse().unwrap());
+            let last = Value::Time("2027-01-31T22:00:00Z".parse().unwrap());
+            let row: Record = [
+                ("site_id", w.near),
+                ("provider_id", tutor),
+                ("beneficiary_id", pupil),
+                ("period_id", period.parse().unwrap()),
+                ("engagement_id", followed),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), Value::Uuid(v)))
+            .chain(
+                [
+                    ("title", "Maths"),
+                    ("time_zone", "Europe/Paris"),
+                    ("rrule", "FREQ=WEEKLY;BYDAY=MO"),
+                ]
+                .map(|(k, v)| (k.to_string(), Value::Text(v.into()))),
+            )
+            .chain([
+                ("starts_at".to_string(), at),
+                ("horizon_end".to_string(), last),
+                ("duration_minutes".to_string(), Value::Int(60)),
+            ])
+            .collect();
+            let ctx = RequestCtx::user(w.admin.tenant, ActorId(id));
+            let made = Records::create(w.s.kernel.as_ref(), &ctx, "series", row).await;
+            assert!(
+                format!("{made:?}").contains("field.ref_not_found"),
+                "A SERIES ROW ON A PAIR ONLY READ: {made:?}"
+            );
+        }
     }
 }
