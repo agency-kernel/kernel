@@ -2804,6 +2804,25 @@ fn int_keys_declare_bounds() {
     );
 }
 
+/// ADR 011 groups (26 Dec): `safety` is for int keys, and a key varies by site through the unit level or through
+/// groups of sites, never both.
+#[test]
+fn a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    refused(
+        REG,
+        "    label: config.tenant.time_zone\n",
+        "    label: config.tenant.time_zone\n    safety: lower\n",
+        "tenant.time_zone: safety is for int keys",
+    );
+    refused(
+        REG,
+        "    scopes: [platform, pack, tenant, org_unit]\n",
+        "    scopes: [platform, pack, tenant, org_unit]\n    targets: [org_unit]\n",
+        "a key of the unit scope does not also take groups of sites",
+    );
+}
+
 /// Lesson series-cal-2: a date list key bounds its length; `union` is for list keys at org-unit scope only.
 #[test]
 fn date_list_keys_are_bounded_and_union_needs_a_unit_list() {

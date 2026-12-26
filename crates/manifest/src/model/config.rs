@@ -64,6 +64,25 @@ impl KeyType {
     }
 }
 
+/// Which direction of an `int` key is the stricter one (ADR 011, groups of 26 Dec): the value read is the strictest
+/// of every value that applies, and no tenant, group or unit value may be weaker than the platform's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Safety {
+    Lower,
+    Higher,
+}
+
+impl Safety {
+    /// The stricter of two values.
+    pub fn stricter(self, a: i64, b: i64) -> i64 {
+        match self {
+            Safety::Lower => a.min(b),
+            Safety::Higher => a.max(b),
+        }
+    }
+}
+
 /// How a value set at several org units of one branch of the tree is combined (ADR 011, org-unit level).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -153,6 +172,10 @@ pub struct KeyDecl {
     /// fits), or each value of a free `text_list`.
     #[serde(default)]
     pub format: Option<String>,
+    /// A safety key (`int` only), ADR 011 groups: from part 2 the read takes the strictest value that applies, never
+    /// weaker than the platform's. Nothing reads it yet.
+    #[serde(default)]
+    pub safety: Option<Safety>,
 }
 
 /// Maps `depth` deep with a text at each end.

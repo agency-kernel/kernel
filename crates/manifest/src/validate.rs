@@ -111,6 +111,8 @@ pub const KERNEL_TABLES: &[&str] = &[
     "config_drafts",
     "config_snapshots",
     "org_unit_config_values",
+    "config_groups",
+    "config_group_values",
     "contact_points",
     "client_diagnostics",
     "signup_codes",
@@ -547,6 +549,20 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
             return Err(err(
                 f,
                 format!("{}: bounds and ceiling are for int keys", k.key),
+            ));
+        }
+        if k.safety.is_some() && k.ty != KeyType::Int {
+            return Err(err(f, format!("{}: safety is for int keys", k.key)));
+        }
+        // A key varies by site in one way only: the unit level (scope) or groups of sites (targets), ADR 011.
+        let sites = Dimension::OrgUnit.as_str();
+        if k.scopes.contains(&Scope::OrgUnit) && k.targets.iter().any(|t| t == sites) {
+            return Err(err(
+                f,
+                format!(
+                    "{}: a key of the unit scope does not also take groups of sites",
+                    k.key
+                ),
             ));
         }
         let list = matches!(k.ty, KeyType::TextList | KeyType::DateList);

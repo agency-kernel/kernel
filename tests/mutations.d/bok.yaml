@@ -10,3 +10,21 @@ mutations:
     run: cargo test -p server --all-features --test settings_explain explain_never_answers_a_secret_value
     fails_with: "SECRET VALUE ANSWERED by explain"
     needs: [db]
+
+  # Groups (ADR 011 of 26 Dec): `safety` is for int keys, refused at load on any other type.
+  - id: bok-cg-safety-int-only
+    rule: ADR011
+    file: crates/manifest/src/validate.rs
+    search: "        if k.safety.is_some() && k.ty != KeyType::Int {"
+    replace: "        if false && k.safety.is_some() && k.ty != KeyType::Int {"
+    run: cargo test -p manifest --lib tests::a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites
+    fails_with: "tenant.time_zone: safety is for int keys"
+
+  # A key of the unit scope never also takes groups of sites, refused at load.
+  - id: bok-cg-unit-scope-no-site-groups
+    rule: ADR011
+    file: crates/manifest/src/validate.rs
+    search: "        if k.scopes.contains(&Scope::OrgUnit) && k.targets.iter().any(|t| t == sites) {"
+    replace: "        if false && k.scopes.contains(&Scope::OrgUnit) && k.targets.iter().any(|t| t == sites) {"
+    run: cargo test -p manifest --lib tests::a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites
+    fails_with: "a key of the unit scope does not also take groups of sites"
