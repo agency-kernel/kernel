@@ -1,0 +1,22 @@
+# Mutation checks of K-RESP's k-toolbar-phone-width (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-k-toolbar-phone-width.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # The compact toolbar's search box keeps the full toolbar's floor: the last icon wraps to a second row on a phone.
+  - id: kresp-tb-search-shrinks
+    rule: kresp-k-toolbar-phone-width-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".toolbar[data-compact] input[type=search] { min-width: 5.5rem; flex-basis: 5.5rem; }"
+    replace: ".toolbar[data-compact] input[type=search] { --off-min-width: 5.5rem; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off toolbar-phone -g "web 390"'
+    fails_with: "G-PCL-24 web 390: THE PHONE TOOLBAR KEEPS SEARCH AND ITS ICONS ON ONE ROW"
+  # The toolbar no longer says it is compact: the phone rule never applies.
+  - id: kresp-tb-marked-compact
+    rule: kresp-k-toolbar-phone-width-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: " data-compact={compact || undefined}>"
+    replace: ">"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off toolbar-phone -g "web 360"'
+    fails_with: "G-PCL-24 web 360: THE PHONE TOOLBAR KEEPS SEARCH AND ITS ICONS ON ONE ROW"

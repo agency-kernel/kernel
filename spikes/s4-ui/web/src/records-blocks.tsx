@@ -553,7 +553,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   return (
     <div data-columns={cols.map(fieldOf).join(',')} className={`block table-block records${p.density === 'compact' ? ' dense' : ''}`} data-node={node.id} aria-busy={loading || undefined}>
       {p.title && <h2>{p.title}</h2>}
-      <div className="toolbar" role="toolbar" aria-label={p.title ?? node.id}>
+      <div className="toolbar" role="toolbar" aria-label={p.title ?? node.id} data-compact={compact || undefined}>
         {p.search && (
           <input type="search" aria-label={p.search.label ?? ctx.s('table.search', 'Search')} placeholder={p.search.label ?? ctx.s('table.search', 'Search')} value={q} onChange={(e) => setQ(e.target.value)} />
         )}

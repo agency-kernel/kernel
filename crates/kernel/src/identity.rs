@@ -95,6 +95,8 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         INVITATION_CREATOR,
         INSERT_ACCOUNT_IN_TX,
         SELECT_ACCOUNT_IN_TX,
+        children::INSERT_CHILD,
+        children::LIST_CHILD,
         signup::TOP_UNITS,
         codes::SEND_LOCK,
         codes::RECENT_SENDS,
