@@ -10,6 +10,8 @@ use kernel_api::messaging::Message;
 /// A template's text in the reader's language, as the pack wrote it.
 pub struct Template {
     pub text: String,
+    /// For a channel with subjects. `{sender}` is the name the message is from.
+    pub subject: String,
     /// How each date variable is written, a `strftime` pattern.
     pub dates: BTreeMap<String, String>,
 }

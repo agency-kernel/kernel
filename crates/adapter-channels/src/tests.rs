@@ -13,8 +13,14 @@ use super::*;
 
 /// Every adapter of every crate, each run through the conformance suite below. A new `impl Channels for` must be
 /// added here (fitness test `every_adapter_runs_the_conformance_suite`).
-/// `Gate` (sms and push) runs it in `sms/tests.rs` and `push/tests.rs`.
-const CHECKED: [&str; 4] = ["CaptureChannels", "NoChannels", "ProviderStub", "Gate"];
+/// `Gate` (sms and push) runs it in `sms/tests.rs` and `push/tests.rs`, `EmailGate` in `email/tests.rs`.
+const CHECKED: [&str; 5] = [
+    "CaptureChannels",
+    "NoChannels",
+    "ProviderStub",
+    "Gate",
+    "EmailGate",
+];
 /// Test doubles in this file that break the contract on purpose (to show the suite fails).
 const BROKEN_ON_PURPOSE: [&str; 3] = ["ForgetfulLive", "ShiftyMode", "RawHtml"];
 

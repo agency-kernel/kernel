@@ -19,6 +19,7 @@ groups:
   - { id: crm, label: registry.group.crm }
   - { id: content, label: registry.group.content }
   - { id: sms, label: registry.group.sms }
+  - { id: email, label: registry.group.email }
   - { id: training, label: registry.group.training }
   - { id: workers, label: registry.group.workers }
   - { id: help, label: registry.group.help }
@@ -192,6 +193,7 @@ keys:
   sms.text_max: { group: sms, order: 30, risk: medium, help: registry.help.sms.text_max, level: advanced }
   sms.simulator_key: { group: sms, order: 40, risk: low, help: registry.help.sms.simulator_key, level: advanced }
   sms.twilio_token: { group: sms, order: 50, risk: high, help: registry.help.sms.twilio_token, level: advanced }
+  email.simulator_key: { group: email, order: 10, risk: low, help: registry.help.email.simulator_key, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
   content.roles: { group: content, order: 10, risk: high, help: registry.help.content.roles, level: advanced }

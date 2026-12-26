@@ -32,6 +32,16 @@ fn code(e: &PortError) -> String {
 
 /// Every rule the adapter breaks (empty: it conforms).
 pub async fn check(adapter: &dyn Channels) -> Vec<String> {
+    check_to(adapter, "sms", "+15550100").await
+}
+
+/// [`check`] with a channel and an address the adapter takes: one it refuses skips the rules of an accepted message.
+pub async fn check_to(adapter: &dyn Channels, channel: &str, address: &str) -> Vec<String> {
+    let sample = |environment, key: &str| Message {
+        channel: channel.into(),
+        address: Some(address.into()),
+        ..sample(environment, key)
+    };
     let mut out = vec![];
     let ctx = RequestCtx::system(TenantId(Uuid::new_v4()), kernel_api::Cause::Flow);
     let mode = adapter.mode();

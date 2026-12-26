@@ -373,7 +373,11 @@ async fn a_device_the_provider_gave_up_goes() {
         fn template(&self, _: &Message) -> Option<Template> {
             let text = "Late: {title}".into();
             let dates = Default::default();
-            Some(Template { text, dates })
+            Some(Template {
+                text,
+                subject: String::new(),
+                dates,
+            })
         }
     }
     const STEP: &str = "provider_late.tell_beneficiary";

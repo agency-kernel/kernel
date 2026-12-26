@@ -1,4 +1,4 @@
-//! The way from a channel to a tenant's outside provider, the same for every channel (c-sms-twilio).
+//! The way from a channel to a tenant's outside provider, the same for every channel (c-sms-twilio, c-email-smtp).
 //! A provider is one [`Service`]; a channel's gate calls it through its [`Link`] only, which reads the tenant's
 //! connection and key and turns each answer into what the dispatcher does next. Nothing here logs an address or a text.
 use std::collections::BTreeMap;

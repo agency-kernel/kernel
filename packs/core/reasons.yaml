@@ -147,6 +147,14 @@ reasons:
   - { code: content.page_refused, status: 409 }
   - { code: content.unavailable, status: 503 }
   - { code: content.link_expired, status: 410 }
+  - { code: email.not_connected, status: 409 }
+  - { code: email.connection_changed, status: 503 }
+  - { code: email.address_invalid, status: 422 }
+  - { code: email.no_text, status: 422 }
+  - { code: email.refused, status: 409 }
+  - { code: email.message_refused, status: 409 }
+  - { code: email.sender_refused, status: 503 }
+  - { code: email.unavailable, status: 503 }
   - { code: config.out_of_range, status: 422, params: [key, min, max] }
   # Config drafts and versions (ADR 029): publish and restore need a reason; no draft to publish or discard; no
   # published version of that number.

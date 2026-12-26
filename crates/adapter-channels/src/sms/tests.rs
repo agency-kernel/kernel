@@ -25,6 +25,7 @@ impl Texts for Pack {
         let dates = [("day", "%d/%m"), ("name", "%d")];
         (m.template == "message.sample").then(|| Template {
             text: text.into(),
+            subject: String::new(),
             dates: dates.map(|(k, v)| (k.into(), v.into())).into(),
         })
     }
