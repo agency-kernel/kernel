@@ -1,0 +1,51 @@
+# k-form-start-values (G-PCW-12): what a route form's inputs start with.
+format: mutations/1
+mutations:
+  - id: kform-start-web
+    rule: G-PCW-12
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "startValues(decl, p.inputs, evalArgs(p.start_values, ctx.scope), evalArgs(p.values, ctx.scope))"
+    replace: "startValues(decl, p.inputs)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-start -g "form-start web"'
+    fails_with: "FORM START web: the input is empty"
+  - id: kform-start-native
+    rule: G-PCW-12
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: "[p.args, p.values, p.start_values].map("
+    replace: "[p.args].map("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-start -g "form-start native"'
+    fails_with: "FORM START native: the last form's values stay"
+  - id: kform-start-preview
+    rule: G-PCW-12
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "if (decl?.preview && Object.keys(p.start_values ?? {}).length)"
+    replace: "if (decl?.preview && Object.keys(p.start_values ?? {}).length > 99)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-start -g "form-start web"'
+    fails_with: "FORM START web: no preview as it opens"
+  - id: kform-start-refused
+    rule: G-PCW-12
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "i.options?.includes(v) ? v : null"
+    replace: "i.options ? v : null"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form-start.test.ts
+    fails_with: "START REFUSED"
+  - id: kform-start-hidden
+    rule: G-PCW-12
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: " || (layout && !layout.includes(i.name))) continue;"
+    replace: ") continue;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form-start.test.ts
+    fails_with: "START HIDDEN"
+  - id: kform-start-picked
+    rule: G-PCW-12
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (!laid || refs.has(k))"
+    replace: "if (!laid)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form-start.test.ts
+    fails_with: "START PICKED"

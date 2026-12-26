@@ -811,7 +811,7 @@ export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = 
     if (n.type === 'block' && n.props.source) used.add(n.props.source);
     if (n.type === 'repeat') used.add(n.source);
     // a binding that reads the page's record (`<data>.<field>`: a table's filter_from, a form's values) needs its entry
-    if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {})]) used.add(String(v).split('.')[0]);
+    if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {}), ...Object.values(n.props.start_values ?? {})]) used.add(String(v).split('.')[0]);
   });
   const data = Object.fromEntries(Object.entries(page.data ?? {}).filter(([k, v]: any) => used.has(k) && c.canQuery(v.query))) as ScreenDoc['data'];
   const strings = b.strings[sel.locale] ?? {};

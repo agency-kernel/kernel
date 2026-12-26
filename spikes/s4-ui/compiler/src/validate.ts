@@ -455,6 +455,15 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             if (from === 'params' && !declared) out.push({ code: 'ui.form.value_unknown_param', params: { node: where, field: k, param } });
             if (from === 'row') out.push({ code: 'ui.form.value_no_row', params: { node: where, field: k } });
           }
+          // Start values (`start_values`, G-PCW-12): each an input the form lays out and the reader can change, typed or
+          // chosen in place (never picked from records), read as a fixed one is.
+          for (const [k, v] of Object.entries<any>(props.start_values ?? {})) {
+            const laid = names.has(k) && (!props.inputs || props.inputs.includes(k)) && !Object.hasOwn(props.values ?? {}, k);
+            if (!laid || refs.has(k)) out.push({ code: names.has(k) ? 'ui.call.start_not_editable' : 'ui.call.unknown_input', params: { node: where, call: props.call, input: k } });
+            const [from, param] = String(v).split('.');
+            if (from === 'params' && !(page.params && Object.hasOwn(page.params, param))) out.push({ code: 'ui.form.value_unknown_param', params: { node: where, field: k, param } });
+            if (from === 'row') out.push({ code: 'ui.form.value_no_row', params: { node: where, field: k } });
+          }
           // the column sent and the column shown are columns of the source's query
           for (const src of Object.values<any>(props.sources ?? {})) {
             const cols = queries[src?.query]?.fields;

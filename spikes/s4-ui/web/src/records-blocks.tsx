@@ -1083,7 +1083,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const extra = Object.keys(given).filter((k) => !all.includes(k));
   const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
-  const rules = useFormRules(meta, { ...values, ...fixed }, api(ctx), p.mode === 'create' ? null : (src ?? {}));
+  const rules = useFormRules(meta, { ...values, ...fixed }, api(ctx), p.mode === 'create' ? null : (src ?? {}), p.command);
   const drawn = drawnValues(values, rules.states);
   // A field whose `show_if` does not hold over the form's values is not drawn, and a create does not send it.
   const hidden = hiddenFields(p.layout, drawn);

@@ -50,7 +50,7 @@ export const NON_ACCESS_REF_KINDS = ['asset', 'binding'] as const;
  * those readers skip them. The schema walk reads the `map` role instead; a fitness test (refs.test.ts) holds every
  * free map of every schema under one of these keys, and no reference under any of them. `fields_meta` is added by the
  * compiler (field metadata of a records form). */
-export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'icon_map', 'option_labels', 'params', 'values', 'fields_meta', 'filter_from'] as const;
+export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'icon_map', 'option_labels', 'params', 'values', 'start_values', 'fields_meta', 'filter_from'] as const;
 /** A page data entry (`page.data.<name>`), checked as the query it runs. */
 export const SourceRef = z.string().meta({ ref: 'source' });
 

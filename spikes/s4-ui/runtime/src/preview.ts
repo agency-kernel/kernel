@@ -3,6 +3,7 @@
 // refusal at the field it names. No field rule is evaluated here: the reason code, its params and the labels all
 // come from the server, so the screen can never disagree with the write. Generic for every records form.
 import type { ReasonCode } from '@s4/schema';
+import type { FieldForm } from './form-rules.ts';
 import type { EntityMeta, FieldMeta } from './records.ts';
 import { celBool, evalArgs, fieldOf } from './core.ts';
 
@@ -17,7 +18,7 @@ export type WriteOutcome = { ok: true } | { ok: false; error: ReasonCode; errors
 /** `choices` (G66): the options of the input offered for each value of the record's `by` field (a session's mode),
  *  as the tenant holds them; the server refuses one outside the record's list. `ref` and `source` (ADR 035): the input
  *  writes a reference, and this is its target and what it offers for this command, as a field's are served. */
-export type InputMeta = { name: string; type: string; label: string; required: boolean; options: { value: string; label: string }[]; choices?: { by: string; lists: Record<string, string[]> | null } | null; ref?: string | null; source?: unknown };
+export type InputMeta = { name: string; type: string; label: string; required: boolean; options: { value: string; label: string }[]; choices?: { by: string; lists: Record<string, string[]> | null } | null; ref?: string | null; source?: unknown; /** ADR 033: its conditions, over `inputs` and the record. */ form?: FieldForm | null };
 
 /** The blueprint command a form runs (`<entity>.<name>`), or null for a plain create or update. */
 export function commandOf(meta: EntityMeta | null, command: string | undefined): (EntityMeta['commands'][string] & { inputs?: InputMeta[] }) | null {

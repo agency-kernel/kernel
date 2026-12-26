@@ -3,6 +3,7 @@
 // server applies the same rules to the write, and its preview is the authority when the two disagree. Both evaluators
 // run the shared cases in crates/manifest/tests/form-rules.cases.json.
 import { evaluate } from '@marcbachmann/cel-js';
+import { commandOf } from './preview.ts';
 import type { EntityMeta } from './records.ts';
 
 /** A field's conditions, as served. `when_hidden`: what the write does with the value of a hidden field. */
@@ -42,14 +43,16 @@ function typed(type: string, v: unknown): unknown {
 /** A record with the values its fields hold for a condition. */
 export const formRecord = (meta: EntityMeta, values: Record<string, unknown>) => Object.fromEntries(meta.fields.map((f) => [f.name, typed(f.type, values[f.name])]));
 
-/** Each field with a rule, for the form's `values` (its record, then what the person changed). A field hidden with
- *  `clear` reads as empty for the others, one hidden with `keep` or read-only as stored: as the write leaves it. A
+/** Each field, and each input of `command`, with a rule, for the form's `values` (its record, then what the person
+ *  changed). A field hidden with `clear` reads as empty for the others, one hidden with `keep` or read-only as stored: as the write leaves it. A
  *  field's own `read_only` reads it as stored, so typing never locks it. A field hidden with `refuse` stays while it
  *  holds a value: the person has to empty it. A condition on a related record that is not known decides nothing (the
  *  field shows, not required, not read-only): the server's preview answers. */
-export function formStates(meta: EntityMeta | null, values: Record<string, unknown>, ctx: FormContext): Record<string, FieldState> {
+export function formStates(meta: EntityMeta | null, values: Record<string, unknown>, ctx: FormContext, command?: string): Record<string, FieldState> {
   const ruled = (meta?.fields ?? []).filter((f) => f.form);
-  if (!meta || !ruled.length) return {};
+  const inputs = commandOf(meta, command)?.inputs ?? [];
+  const asked = inputs.filter((i) => i.form);
+  if (!meta || !(ruled.length || asked.length)) return {};
   // What a field holds when nobody gave it a value, or once the write clears it.
   const empty = formRecord(meta, Object.fromEntries(Object.entries(meta.form?.defaults ?? {}).map(([f, d]) => [f, d === 'now' ? ctx.now : d])));
   // the time of the write is not known before it: nothing to show
@@ -60,6 +63,22 @@ export function formStates(meta: EntityMeta | null, values: Record<string, unkno
   const env = (rec: Record<string, unknown>) => ({ record: rec, related: ctx.related ?? {}, settings: meta.form?.settings ?? {}, now: ctx.now, today: ctx.today });
   const unknown = (meta.form?.relations ?? []).filter((r) => ctx.related?.[r.name] === undefined).map((r) => new RegExp(`\\brelated\\.${r.name}\\b`));
   const holds = (expr: string, e: Record<string, unknown>, open: boolean) => (unknown.some((r) => r.test(expr)) ? open : ruleHolds(expr, e));
+  const fields = settle(ruled, { given, base, empty, kept, stored: (f) => (ctx.create ? start(f) : ctx.stored?.[f]) }, env, holds);
+  // A command's inputs (`inputs.<name>`): a hidden one reads as not given. The record is the one before the command,
+  // with the fields the form sends.
+  const before = { ...base, ...Object.fromEntries(ruled.filter((f) => !fields[f.name].sent).map((f) => [f.name, kept[f.name]])) };
+  const said = Object.fromEntries(inputs.map((i) => [i.name, typed(i.type, values[i.name])]));
+  const none = Object.fromEntries(inputs.map((i) => [i.name, null]));
+  return { ...fields, ...settle(asked, { given: said, base: said, empty: none, kept: none, stored: () => undefined }, (now) => ({ ...env(before), inputs: now }), holds) };
+}
+
+type Ruled = { name: string; form?: FieldForm | null };
+type Values = Record<string, unknown>;
+
+/** The state of each of `ruled`: `given` what the form holds, `base` with the defaults, `empty` what a cleared one
+ *  reads as, `kept` one the write leaves alone (`stored`: as drawn), `env` the variables of a condition for the values
+ *  at hand. */
+function settle(ruled: Ruled[], { given, base, empty, kept, stored }: { given: Values; base: Values; empty: Values; kept: Values; stored: (f: string) => unknown }, env: (now: Values) => Values, holds: (expr: string, e: Values, open: boolean) => boolean): Record<string, FieldState> {
   // Load refuses a cycle, so the chain settles within as many rounds as there are fields.
   let hidden = new Set<string>();
   let locked = new Set<string>();
@@ -87,7 +106,7 @@ export function formStates(meta: EntityMeta | null, values: Record<string, unkno
           required: shown && !!f.form!.required && holds(f.form!.required, e, false),
           read_only: locked.has(f.name),
           sent: shown ? !locked.has(f.name) : f.form!.when_hidden === 'refuse',
-          ...(locked.has(f.name) ? { stored: ctx.create ? start(f.name) : ctx.stored?.[f.name] } : {}),
+          ...(locked.has(f.name) ? { stored: stored(f.name) } : {}),
         },
       ];
     }),
@@ -110,7 +129,10 @@ export const shownFields = (fields: string[], states: Record<string, FieldState>
 /** The form's values as drawn: a read-only field shows what is stored, not what was typed before it locked. */
 export const drawnValues = <T>(values: Record<string, T>, states: Record<string, FieldState>): Record<string, T> => ({ ...values, ...Object.fromEntries(Object.entries(states).filter(([, s]) => s.read_only).map(([f, s]) => [f, s.stored as T])) });
 /** A write body without the fields a rule hides or locks: the server keeps or decides their value. */
-export const sentBody = (body: Record<string, unknown>, states: Record<string, FieldState>) => Object.fromEntries(Object.entries(body).filter(([f]) => states[f]?.sent !== false));
+export const sentBody = (body: Record<string, unknown>, states: Record<string, FieldState>) => {
+  const sent = (o: object) => Object.fromEntries(Object.entries(o).filter(([f]) => states[f]?.sent !== false));
+  return typeof body.inputs === 'object' && body.inputs ? { ...sent(body), inputs: sent(body.inputs) } : sent(body);
+};
 
 /** The fields a form does not draw, by its own `show_if` (`hidden`) or by a form rule: a create sends none of them. */
 export const undrawn = (fields: string[], hidden: ReadonlySet<string>, states: Record<string, FieldState>) => new Set(fields.filter((f) => hidden.has(f) || states[f]?.visible === false));

@@ -24,4 +24,11 @@ export const RouteFormProps = z
  * page declares) or a quoted literal. Every key is an input of the call, none laid out by `inputs`; a binding the
  * principal may not read denies the form. No downgrade: a client without it would post without the fixed values, so it
  * gets the update notice. */
-export const RouteForm2Props = RouteFormProps.extend({ values: essential(map(BindingRef).optional()) }).strict();
+export const RouteForm2Props = RouteFormProps.extend({
+  values: essential(map(BindingRef).optional()),
+  /** G-PCW-12: what an input the form lays out starts with (a new session opened on a day and a time of the calendar):
+   *  the same bindings as `values`, but shown and freely changed. Not for an input picked from a list of records, whose
+   *  choice an address cannot show by name. A value the input could not hold is left out, and a binding the principal
+   *  may not read leaves the input empty: a start is a help, never a condition of the form. */
+  start_values: map(BindingRef).optional(),
+}).strict();
