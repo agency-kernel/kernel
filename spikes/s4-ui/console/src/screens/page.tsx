@@ -52,7 +52,7 @@ function Screens({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o:
   const [error, setError] = useState('');
   useEffect(() => {
     let on = true;
-    loadScreen(token, route, role, platform, lang).then((x) => on && setScreen(x));
+    loadScreen(token, tenant, route, role, platform, lang).then((x) => on && setScreen(x));
     return () => {
       on = false;
     };

@@ -347,6 +347,10 @@ fn check_actions(m: &Manifest, p: &Popup) -> Result<(), String> {
         if p.snooze.is_some() || p.actions.iter().any(|a| a.close) {
             return Err("a blocking popup cannot be dismissed or put off".into());
         }
+        // Taken, its action must end it: this one would come back at once, for ever.
+        if p.show == Show::EveryTime {
+            return Err("a blocking popup ends by its action: not every_time".into());
+        }
     }
     if p.show == Show::UntilDone && !acknowledged && p.when.is_none() {
         return Err("until_done needs acknowledge or a condition that stops holding".into());

@@ -44,7 +44,8 @@ count or a name the reader may not see.
      `self_view` or `self_update` person, read in their own full view), `counts`, `now` and `today`. Mode, programme
      and status are read here, on the record;
    - in a tenant's popup only, `units` (org units: the caller belongs to one or to a unit under it) and `people`
-     (accounts of the tenant), since a pack knows no ids. Each one given must hold beside `for`: they only narrow.
+     (accounts of the tenant), since a pack knows no ids. Each one given must hold beside `for`: they only narrow. A
+     unit counts for the roles `for` names: a coordinator of one unit who teaches in another is no coordinator there.
    Here an expression that fails counts as **false**: a popup not shown is safer than one that blocks a person by
    mistake. (A form rule fails the other way, ADR 033.)
 4. **Never more than the reader may read.** A count runs through the ordinary count of that entity under the caller's
@@ -74,20 +75,25 @@ count or a name the reader may not see.
      (`popup.no_acknowledge`, 409).
 7. **Blocking.** It covers the app until one of its actions is taken: `acknowledge: true` (sets `done`), or a route
    where the person makes `when` false. It is a reminder, not an access rule: the API answers as before, and what must
-   be refused is refused by Cedar or a record rule. Load refuses a blocking popup that offers neither way out, or that
-   offers a close or a snooze. It is not answered on the pages its own actions lead to, and signing out always stays
-   possible. The first `shown` and the `done` of a blocking popup write a trail entry (on the person's mark: popup id,
-   revision, actor), so an agency can say who was asked and who agreed. A signature or a legal consent stays a
-   `subject_only` command (ADR 004), which a popup may link to but never replaces.
+   be refused is refused by Cedar or a record rule. Load refuses a blocking popup that offers neither way out, that
+   offers a close or a snooze, or that is `every_time` (its action would not end it). It is not answered on the pages
+   its own actions lead to, and signing out always stays possible. The first `shown` and the `done` of a blocking popup
+   write a trail entry (on the person's mark: popup id, revision, actor), so an agency can say who was asked and who
+   agreed. A signature or a legal consent stays a `subject_only` command (ADR 004), which a popup may link to but never
+   replaces.
 8. **A tenant's popups.** One document per tenant (`popups/1`, with its texts per language in the document) as `draft`
    and `live`, with a version, checked at publish and written to the trail: the storage, access (`Settings`), stale
    check and later move into the config draft of ADR 030 decision 1. It may also switch a pack popup off by id, unless
-   the pack marks it `locked`. Its condition may not walk a list (`all`, `exists`, `map`, `filter`; `in` stays),
-   since nested walks cost far more than their length says. Its length and what can nest in it are bounded
-   before it is parsed: the parser recurses, and a stack overflow stops the process. A text needs one language only, and is read in the
-   reader's, then English, then any. A popup the pack no longer fits after an upgrade is not shown. The trail entry
-   of a publish holds the document, so the words someone agreed to stay readable. It cannot change a pack popup's audience or text (texts: ADR 030 labels). Ids of the
-   two levels never meet: a tenant's are answered with the prefix `tenant.`.
+   the pack marks it `locked`. A locked one also comes before every other at its moment, whatever priority an agency
+   gives its own, and an agency's blocking popup must offer `acknowledge`: nobody checks that its condition ever stops
+   holding. The document is read and written by a tenant-wide admin only: it may name people and units. Its condition
+   may not walk a list (`all`, `exists`, `map`, `filter`; `in` stays), since nested walks cost far more than their
+   length says. Its length and what can nest in it are bounded before it is parsed: the parser recurses, and a stack
+   overflow stops the process. A text needs one language only, and is read in the reader's, then English, then any. A
+   popup the pack no longer fits after an upgrade is not shown and takes no mark. The trail entry of a publish holds the
+   document, so the words someone agreed to stay readable. The audit log (ADR 029) gets a row with the two versions and
+   the typed reason, never the document, which may name people. It cannot change a pack popup's audience or text (texts:
+   ADR 030 labels). Ids of the two levels never meet: a tenant's are answered with the prefix `tenant.`.
 9. **Limits are declared keys** with a min and max (ADR 024): `popups.enabled` (a kill switch), `popups.live_max`,
    `popups.banner_max`, `popups.text_max`, `popups.document_max_bytes`, and for a pack's file `popups.declared_max`,
    `popups.counts_max` and `popups.condition_max_length`. A tenant can only lower them.

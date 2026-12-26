@@ -574,6 +574,10 @@ kernel:
   - { method: GET, path: "/v1/messages/failed", action: view, resource: Settings, kind: list }
 # Popups (ADR 036, `kernel::popups`): what the caller is shown at a moment, and their own marks. The kernel checks the
 # action on the caller's `Popup`; `crates/server/tests/popups.rs` probes them for another person and another tenant.
+  # The tenant's own popups (ADR 036 decision 8): its draft and live document, under its settings access.
+  - { method: GET, path: "/v1/popups", action: view, resource: Settings, kind: detail }
+  - { method: PUT, path: "/v1/popups/draft", action: edit, resource: Settings, kind: write, probe_body: { version: 0, draft: { format: popups/1 } } }
+  - { method: POST, path: "/v1/popups/publish", action: edit, resource: Settings, kind: write, probe_body: { version: 0, reason: probe } }
   - { method: GET, path: "/v1/popups/now", action: view, resource: Popup, kind: read }
   - { method: POST, path: "/v1/popups/{id}/{mark}", action: edit, resource: Popup, kind: write, probe_body: { revision: 1 } }
 # k-user-prefs: the signed-in person's own preferences (`crates/server/src/prefs.rs`, `kernel::user_prefs`): `Prefs` is
