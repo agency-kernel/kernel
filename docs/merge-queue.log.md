@@ -868,3 +868,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 02:14 | `approved/kgap/related-exists/d6b2564b4a6b` | 1 | landed | in a batch of 10; main is now c93cde7c46d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51878496940 |
 | 2026-12-26 02:14 | `approved/kconn/training-3/a28e3f032799` | 1 | landed | in a batch of 10; main is now c93cde7c46d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51878496940 |
 | 2026-12-26 02:18 | `approved/ksrc/tenant-field-values/8d50e36478a8` | 1 | conflict | ksrc/tenant-field-values does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51878496940 |
+| 2026-12-26 02:42 | `approved/orch/unprobed-slice/fc9c54fb45c0` | 1 | landed | main is now b42b63cb33b1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51882176389 |
