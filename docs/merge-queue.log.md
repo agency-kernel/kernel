@@ -904,3 +904,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 08:24 | `approved/kppl/tutor-adds-pupil/444005a734a3` | 1 | landed | in a batch of 5; main is now abd8af602bec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51917814928 |
 | 2026-12-26 08:24 | `approved/kppl/share-staff/2ab587823ef0` | 1 | landed | in a batch of 5; main is now abd8af602bec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51917814928 |
 | 2026-12-26 08:24 | `approved/ksrc/tenant-field-defs/315c47a8b150` | 1 | landed | in a batch of 5; main is now abd8af602bec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51917814928 |
+| 2026-12-26 08:24 | `approved/boui/bundle-11/1394fc5be8a8` | 1 | landed | in a batch of 5; main is now abd8af602bec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51917814928 |
