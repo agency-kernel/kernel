@@ -100,3 +100,9 @@
 .list-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1 1 180px; }
 .list-form input { height: 36px; padding: 0 10px; border: 1px solid #d5dae2; border-radius: 7px; font: inherit; font-size: 13px; color: var(--ink); }
 .list-form .btn { min-height: 40px; }
+/* Filters (board L1): the list's filter bar as people see it; the chosen filter's settings beside it. */
+.list-frame { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.list-frame .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.list-frame .gone { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: #fafbfc; }
+.chip-pick { min-height: 44px; padding: 0 16px; border: 2px solid #d5dae2; border-radius: 99px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; }
+.chip-pick[aria-pressed='true'] { border-color: var(--accent); background: #eef1fd; }

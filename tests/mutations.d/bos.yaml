@@ -254,6 +254,69 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "stays said"'
     fails_with: "forms: a refusal stays said in its round"
+  # Filters: each change is planned on the newest document answered, so a move made during a save is not refused.
+  - id: bos-filters-planned-in-turn
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "      const r = await saveDraft(token, tenant, latest.current, plan(latest.current.draft));"
+    replace: "      const r = await saveDraft(token, tenant, o, plan(o.draft));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "during its save"'
+    fails_with: "filters: each change is planned on the newest answer"
+  # Filters: the name field shows what was typed, else the saved name as last answered.
+  - id: bos-filters-field-follows
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "  const text = typed[lang] ?? own ?? '';"
+    replace: "  const text = typed[lang] ?? '';"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "during its save"'
+    fails_with: "filters: the field shows the saved name"
+  # Filters: the last filter shown stays, as the runtime shows every filter of a bar with none left (review #101).
+  - id: bos-filters-last-kept
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "disabled={first && last} onClick={() => show(false)}"
+    replace: "onClick={() => show(false)}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "last filter shown"'
+    fails_with: "filters: the last filter is kept"
+  # Filters: a save refused as stale reads the screens again and says so.
+  - id: bos-filters-stale-said
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "        setError(t('forms.stale'));"
+    replace: "        setError('');"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "colleague"'
+    fails_with: "filters: a stale save is said"
+  # Filters: a move counts only the filters shown, so it never swaps with one taken off the list.
+  - id: bos-filters-move-skips
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "move(names.filter((n) => !x.hide_fields?.includes(n)), x.field_order, cur.name, by)"
+    replace: "move(names, x.field_order, cur.name, by)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "skips"'
+    fails_with: "filters: a move skips removed filters"
+  # Screens: setEntry keeps each name once, as publish refuses a repeat (review #102, #103).
+  - id: bos-screens-names-once-filters
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/model.ts
+    search: "if (next[k]) next[k] = [...new Set(next[k])];"
+    replace: "if (next[k]) next[k] = [...next[k]];"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "pressed twice"'
+    fails_with: "filters: a name is hidden once"
+  # Filters (board L1): "Remove from this list" takes the filter off the list in the draft.
+  - id: bos-filters-remove-hides
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "onClick={() => show(false)}"
+    replace: "onClick={() => show(true)}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/filters -g "taken off the list"'
+    fails_with: "filters: remove hides the filter in the draft"
   # Shared lists (bo-option-lists): every read names the agency the console shows (X-Tenant), so an operator who opened
   # an agency reads that agency's lists, never the lists of the agency their sign-in names.
   - id: bos-lists-tenant-header

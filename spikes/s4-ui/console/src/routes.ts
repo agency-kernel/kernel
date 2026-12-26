@@ -39,6 +39,7 @@ export const PAGES: readonly Page[] = [
   { id: 'home', console: 'agency', section: 'home', label: 'menu.agency.home' },
   { id: 'theme', console: 'agency', section: 'look', label: 'page.tenant.theme', resource: 'theme' },
   { id: 'screens', console: 'agency', section: 'look', label: 'page.tenant.screens' },
+  { id: 'filters', console: 'agency', section: 'look', label: 'page.tenant.filters' },
   { id: 'terminology', console: 'agency', section: 'look', label: 'page.tenant.terminology' },
   { id: 'help', console: 'agency', section: 'look', label: 'page.tenant.help' },
   // the pack's forms through the screen overlays; the agency's own fields and rules follow (k-tenant-fields,

@@ -316,6 +316,7 @@
   "overview.tenant_line": "{environment} · {placement}",
   "overview.tenant_unknown": "The agency list does not name {tenant}.",
   "page.platform.connections": "Connections",
+  "page.tenant.filters": "Filters",
   "page.tenant.forms": "Forms",
   "page.tenant.help": "Help",
   "page.tenant.lists": "Shared lists",
