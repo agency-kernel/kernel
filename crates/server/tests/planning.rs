@@ -1231,3 +1231,104 @@ async fn a_tutor_whose_role_ended_is_not_eligible_for_a_pair() {
         "a tutor whose role ended is not eligible: {j}"
     );
 }
+
+/// k-pair-lifecycle: naming a pair's referent makes them the follow-up manager of its two people, in the same unit of
+/// work, whoever may name one; nobody else's manager changes, and a later edit of the pair keeps one staff chose.
+#[tokio::test]
+async fn a_pairs_referent_becomes_the_manager_of_its_two_people() {
+    let Some(w) = world().await else { return };
+    let st = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Homework help" }),
+        )
+        .await;
+    let person = async |kind: &str, who: &str, status: &str| {
+        let id = Uuid::now_v7();
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) \
+             VALUES ('{}', '{id}', '{}', 'Ada', 'Example', '{kind}', '{}', '{status}')",
+            w.tenant.0, w.site_a, w.id[who]
+        ))
+        .await;
+        id
+    };
+    let (tutor, child) = (
+        person("tutor", "tutor", "active").await,
+        person("learner", "child", "active").await,
+    );
+    let gone = person("learner", "child", "archived").await;
+    let outside = person("learner", "child_b", "active").await;
+    // The referent's other records come first: only the staff one follows people.
+    person("guardian", "referent", "active").await;
+    person("staff", "referent", "archived").await;
+    let referent = person("staff", "referent", "active").await;
+    let coord = person("staff", "coord_a", "active").await;
+    let managers = async |want: Option<Uuid>, what: &str| {
+        let left = cell(&w, "individual", "managed_by", &gone.to_string()).await;
+        assert_eq!(left, json!(null), "an archived record is given a manager");
+        for (id, want) in [(tutor, want), (child, want), (outside, None)] {
+            assert_eq!(
+                cell(&w, "individual", "managed_by", &id.to_string()).await,
+                json!(want),
+                "{what}"
+            );
+        }
+    };
+    let pair = |referent: Option<&str>| {
+        json!({
+            "title": "Maths", "service_type_id": st, "delivery_mode": "remote", "provider_id": w.id["tutor"],
+            "beneficiary_id": w.id["child"], "referent_id": referent.map(|r| w.id[r]), "starts_on": "2026-09-01"
+        })
+    };
+    w.create("remote", "engagement", pair(None)).await;
+    managers(None, "a pair with no referent names a manager").await;
+
+    // A remote coordinator plans pairs and changes no person's record.
+    let id = w
+        .create("remote", "engagement", pair(Some("referent")))
+        .await;
+    managers(Some(referent), "the referent follows the two people").await;
+
+    let path = format!("/v1/records/engagement/{id}");
+    let change =
+        |to: &str| json!({ "inputs": { "referent_id": w.id[to], "end_kind": "reassigned" } });
+    let (s, j) = w
+        .call(
+            "POST",
+            &format!("{path}/change_referent"),
+            "remote",
+            Some(change("coord_a")),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    managers(Some(coord), "the new referent follows the two people").await;
+
+    // Staff name another manager by hand: an edit that leaves the referent alone leaves them.
+    w.db.exec(&format!(
+        "UPDATE individuals SET managed_by = '{referent}' WHERE id IN ('{tutor}', '{child}')"
+    ))
+    .await;
+    let (_, now) = w.call("GET", &path, "remote", None).await;
+    let edit = json!({ "notes": "x", "version": now["version"] });
+    let (s, j) = w.call("PATCH", &path, "remote", Some(edit)).await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    managers(Some(referent), "an edit of the notes names a manager").await;
+
+    // A referent with no staff record: the pair is planned all the same.
+    let (s, j) = w
+        .call(
+            "POST",
+            "/v1/records/engagement",
+            "remote",
+            Some(pair(Some("manager"))),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{j}");
+    managers(
+        Some(referent),
+        "a referent with no record takes the manager away",
+    )
+    .await;
+}

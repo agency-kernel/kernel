@@ -106,6 +106,7 @@ relations:
   referent_roles: { entity: membership, on: referent_id, to: actor_id, many: true }
   sessions: { entity: occurrence, on: id, to: engagement_id, many: true }
   provider_places: { entity: capacity, on: provider_id, to: party_id, many: true }
+  referent_person: { entity: individual, on: referent_id, to: actor_id, many: true }
   provider_person: { entity: individual, on: provider_id, to: actor_id, many: true }
   beneficiary_person: { entity: individual, on: beneficiary_id, to: actor_id, many: true }
 # What ending a pair does, all or nothing (planning T7). Whoever may end the pair starts it, and it runs as the
@@ -116,7 +117,20 @@ relations:
 #   told once, of the pair (automation `pair_ended`), not once per session.
 # - The provider gets their place back (the ledger's `release_places`).
 # - Neither person has a follow-up manager any more, until staff name one.
+# Naming a referent, at the create or by `change_referent`, makes them the follow-up manager of the two people, in the same
+# unit of work (k-pair-lifecycle), as the principal `pair_referent` (access/policies.d/pair-referent.cedar): whoever may
+# name a pair's referent needs no right on its people. A referent with no staff record leaves them as they are.
 cascades:
+  - relation: provider_person
+    on_set: [referent_id]
+    assign: { field: managed_by, from: referent_person, when: "record.kind == 'staff' && record.status != 'archived'" }
+    when: "record.status != 'archived'"
+    run_as: pair_referent
+  - relation: beneficiary_person
+    on_set: [referent_id]
+    assign: { field: managed_by, from: referent_person, when: "record.kind == 'staff' && record.status != 'archived'" }
+    when: "record.status != 'archived'"
+    run_as: pair_referent
   - relation: sessions
     command: end_pair
     run: cancel

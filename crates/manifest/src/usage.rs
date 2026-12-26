@@ -65,13 +65,16 @@ fn cascades(
         || each.is_some_and(|e| {
             has(&e.copy) || value.is_none() && [&e.name, &e.from, &e.to].iter().any(|f| *f == field)
         });
-    let when = c
-        .when
-        .as_deref()
-        .is_some_and(|w| reads(w, &["record"], field) && value.is_none_or(|v| holds(w, v)));
+    let when = asks(c.when.as_deref(), field, value)
+        || value.is_none() && c.assign.as_ref().is_some_and(|a| a.field == field);
     (own == entity && (both || has(&c.on_set) || each.is_some_and(|e| gives(&e.when))))
         || (target == entity
             && (both || when || has(&c.clear) || each.is_some_and(|e| gives(&e.set))))
+}
+
+/// Does the condition on a related record read `field` (and hold for `value`)?
+fn asks(when: Option<&str>, field: &str, value: Option<&str>) -> bool {
+    when.is_some_and(|w| reads(w, &["record"], field) && value.is_none_or(|v| holds(w, v)))
 }
 
 /// One use: what uses it, and its name there (a page id, `entity: what`, an automation's or a matcher's id).
@@ -178,6 +181,13 @@ pub fn uses(m: &Manifest, entity: &str, field: &str, value: Option<&str>) -> Vec
         }
         for c in &b.cascades {
             let target = b.relations.get(&c.relation).map(|r| r.entity.as_str());
+            // The records an assign chooses from.
+            let source = (c.assign.as_ref())
+                .filter(|a| b.relations.get(&a.from).is_some_and(|r| r.entity == entity));
+            if source.is_some_and(|a| asks(a.when.as_deref(), field, value)) {
+                let at = format!("{}: cascade {}", b.entity, c.relation);
+                add(UsedBy::Automation, at);
+            }
             if target.is_some_and(|t| cascades(&b.entity, t, c, entity, field, value)) {
                 add(
                     UsedBy::Automation,
@@ -312,10 +322,9 @@ pub fn compared_labels(m: &Manifest) -> Vec<(String, String)> {
                 label(m, owner, f).then(|| format!("{}.{f}", owner.entity))
             });
         }
-        // A cascade's `when` is asked of the related record.
-        for c in &b.cascades {
-            let target = b.relations.get(&c.relation).and_then(|r| find(&r.entity));
-            if let (Some(w), Some(tb)) = (&c.when, target) {
+        // A cascade's conditions are asked of the related records.
+        for (c, (rel, w)) in (b.cascades.iter()).flat_map(|c| c.conditions().map(move |x| (c, x))) {
+            if let Some(tb) = b.relations.get(rel).and_then(|r| find(&r.entity)) {
                 look(format!("{}: cascade {}", b.entity, c.relation), w, &|e| {
                     let (path, f) = selection(e)?;
                     (path == ["record"] && label(m, tb, f)).then(|| format!("{}.{f}", tb.entity))

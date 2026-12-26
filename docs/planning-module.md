@@ -356,6 +356,8 @@ session, which other pairs share; the provider gets one place back in every ledg
 less the pairs still live); neither person has a follow-up manager until staff name one; the pupil and the tutor are
 told once in the app (`pair_ended`), and the staff tell the family. A tenant without matching has no ledger to give
 back to. A second end is refused.
+Naming a pair's referent, at its create or by `change_referent`, makes them the follow-up manager of its two people (cascade
+`assign`, principal `pair_referent`); with several pairs, the last one named counts.
 
 **Step 12 status (built, branch `feat/matching`, ADR 022).** A new module crate `mod-matching`, module `matching`
 (needs `scheduling`), on two new entities of the tutoring pack: `capacity` (the ledger: places and places left per

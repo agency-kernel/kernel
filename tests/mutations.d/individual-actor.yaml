@@ -94,7 +94,7 @@ mutations:
   - id: relation-visible-cascade
     rule: ia-3
     file: crates/manifest/src/visible.rs
-    search: "    if b.cascades.iter().any(|c| c.relation == rel) {"
+    search: "    if b.cascades.iter().any(|c| c.follows(rel)) {"
     replace: "    if false {"
     run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
     fails_with: "a cascade's relation"

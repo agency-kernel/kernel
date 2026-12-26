@@ -12,6 +12,8 @@ principals:
   - { id: invitations, label: principal.invitations }
   # Finishes what ending a pair starts (blueprints/engagement.yaml `cascades`).
   - { id: pair_end, label: principal.pair_end }
+  # Makes a pair's referent the follow-up manager of its people (blueprints/engagement.yaml `cascades`).
+  - { id: pair_referent, label: principal.pair_referent }
   # The matching module reads both persons of a pair as itself for its compatibility rules (matching.yaml).
   - { id: matching, label: principal.matching }
   # Follows up on someone taken off a session (blueprints/participation.yaml `cascades`).

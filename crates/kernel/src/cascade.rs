@@ -13,12 +13,14 @@
 //! - **Field cascades** copy the fields a write set to each related record in the declared states, by the one
 //!   update path (computed from the version just read, so a concurrent edit makes the whole write stale). Only the
 //!   fields whose value differs are written: a record a command cascade already moved is not written twice.
+//! - **Assign** points a field of each related record at the record another relation finds, when a write sets one of the
+//!   declared fields, by the one update path.
 //! - **Create** makes, when a record is created, one linked record per span of a setting that meets the record's own
 //!   dates (a school year's terms), as the same caller through the one create path.
 //! - **Rederive** plans, in the write's transaction, a derive job now for the record a one-relation points at (by
 //!   its new and its old key), so a status derived from related records follows them.
 //!
-//! A command's cascade (the first two) may narrow its records (`when`) and run as a declared principal (`run_as`):
+//! A command's cascade (the first two) and an assign may narrow their records (`when`) and run as a declared principal (`run_as`):
 //! its writes then go through the same paths under that principal's context and policies only. They are the pack's
 //! consequence of the command, so the caller's own rights on the related records neither help nor hinder; a record
 //! the principal may not change still refuses the whole write. It is skipped for a tenant with the related entity's
@@ -28,7 +30,7 @@
 use std::sync::atomic::Ordering;
 
 use kernel_api::{Dir, ListQuery, Op, Record, RecordId, RequestCtx, Value};
-use manifest::{CascadeDecl, CreateEach, YearSpan};
+use manifest::{Assign, CascadeDecl, CreateEach, YearSpan};
 
 use crate::access::Residual;
 use crate::automations::WriteEvent;
@@ -125,6 +127,14 @@ impl Kernel {
                 continue;
             }
             let ctx = handed.as_ref().unwrap_or(ctx);
+            if let Some(a) = &c.assign {
+                if changed(&w, &c.on_set).next().is_some() {
+                    self.assign(s, ctx, (t, target), c, a, w.rec)
+                        .await
+                        .map_err(|e| hidden(c, e))?;
+                }
+                continue;
+            }
             if !c.clear.is_empty() {
                 self.clear(s, ctx, target, rel, c, w.rec)
                     .await
@@ -148,7 +158,7 @@ impl Kernel {
                     .linked(s, ctx, target, rel, w.rec, Some(&cmd.from))
                     .await
                     .map_err(|e| hidden(c, e))?;
-                for r in self.chosen(ctx, target, c, rows)? {
+                for r in self.chosen(ctx, target, c.when.as_deref(), rows)? {
                     // `linked` read only the records in the command's `from` states.
                     let id = record_id(target, &r)?;
                     Box::pin(self.s_command(
@@ -167,14 +177,7 @@ impl Kernel {
                     h.clear();
                 }
             }
-            let set: Record = c
-                .fields
-                .iter()
-                .filter(|f| w.ev.fields.contains(f))
-                .filter(|f| {
-                    w.before
-                        .is_none_or(|b| b.get(f.as_str()) != w.rec.get(f.as_str()))
-                })
+            let set: Record = changed(&w, &c.fields)
                 .filter_map(|f| w.rec.get(f).map(|v| (f.clone(), v.clone())))
                 .collect();
             if set.is_empty() {
@@ -230,10 +233,10 @@ impl Kernel {
         &self,
         ctx: &RequestCtx,
         target: &Table,
-        c: &CascadeDecl,
+        when: Option<&str>,
         rows: Vec<Record>,
     ) -> Result<Vec<Record>, KernelError> {
-        let Some(when) = &c.when else {
+        let Some(when) = when else {
             return Ok(rows);
         };
         let now = self.clock.now(ctx.tenant);
@@ -241,12 +244,51 @@ impl Kernel {
         for r in rows {
             let holds = command::Env::new(target, &r, ctx, now)
                 .boolean(when)
-                .map_err(|e| KernelError::Config(format!("cascade over {}: {e}", c.relation)))?;
+                .map_err(|e| KernelError::Config(format!("cascade over {}: {e}", target.name)))?;
             if holds {
                 out.push(r);
             }
         }
         Ok(out)
+    }
+
+    /// An assign cascade: `a.field` of each related record points at the first record `a.from` finds. None found:
+    /// nothing is written.
+    async fn assign(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        (t, target): (&Table, &Table),
+        c: &CascadeDecl,
+        a: &Assign,
+        rec: &Record,
+    ) -> Result<(), KernelError> {
+        let rel = |name: &str| {
+            (t.relations.get(name))
+                .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))
+        };
+        let (to, from) = (rel(&c.relation)?, rel(&a.from)?);
+        let source = self.internal(from.table)?;
+        let found = self.linked(s, ctx, source, from, rec, None).await?;
+        let found = self.chosen(ctx, source, a.when.as_deref(), found)?;
+        let Some(first) = found.first() else {
+            return Ok(());
+        };
+        let value = Value::Uuid(record_id(source, first)?.0);
+        let rows = self.linked(s, ctx, target, to, rec, None).await?;
+        for r in self.chosen(ctx, target, c.when.as_deref(), rows)? {
+            if r.get(a.field.as_str()) == Some(&value) {
+                continue;
+            }
+            let version = r.get(manifest::VERSION).cloned().unwrap_or(Value::Null);
+            let fields = Record::from([
+                (a.field.clone(), value.clone()),
+                (manifest::VERSION.into(), version),
+            ]);
+            let id = record_id(target, &r)?;
+            Box::pin(self.s_update(s, ctx, target.name, id, fields)).await?;
+        }
+        Ok(())
     }
 
     /// A clear cascade: empties the declared fields of each related record that has one set.
@@ -260,7 +302,7 @@ impl Kernel {
         rec: &Record,
     ) -> Result<(), KernelError> {
         let rows = self.linked(s, ctx, target, rel, rec, None).await?;
-        for r in self.chosen(ctx, target, c, rows)? {
+        for r in self.chosen(ctx, target, c.when.as_deref(), rows)? {
             let mut fields: Record = c
                 .clear
                 .iter()
@@ -467,6 +509,13 @@ impl Kernel {
         }
         rows.iter().map(|r| db::decode(target, r)).collect()
     }
+}
+
+/// Those of `fields` the write set to another value (a create sets them all).
+fn changed<'a>(w: &'a Trigger<'_>, fields: &'a [String]) -> impl Iterator<Item = &'a String> {
+    (fields.iter())
+        .filter(|f| w.ev.fields.contains(f))
+        .filter(|f| (w.before).is_none_or(|b| b.get(f.as_str()) != w.rec.get(f.as_str())))
 }
 
 fn record_id(t: &Table, r: &Record) -> Result<RecordId, KernelError> {

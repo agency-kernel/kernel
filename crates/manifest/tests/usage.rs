@@ -104,18 +104,23 @@ fn a_blueprint_uses_fields_in_its_timers_cascades_and_sources() {
     assert!(role("provider"), "a row a timer looks through");
     assert!(!role("organiser"));
 
-    let ended = "engagement: cascade provider_person";
-    assert!(
+    // The field two cascades write, one by clearing it and one by an assign: each on its own.
+    let managed = |keep: fn(&manifest::CascadeDecl) -> bool| {
+        let mut m = pack();
+        let e = b(&mut m, "engagement");
+        m.blueprints[e].cascades.retain(keep);
+        let name = "engagement: cascade provider_person";
         found(
             &m,
             "individual",
             "managed_by",
             None,
             UsedBy::Automation,
-            ended
-        ),
-        "a field a cascade clears"
-    );
+            name,
+        )
+    };
+    assert!(managed(|c| c.assign.is_none()), "a field a cascade clears");
+    assert!(managed(|c| c.clear.is_empty()), "a field a cascade assigns");
 
     // A source: the field it depends on, the one it matches, and what it copies.
     let i = b(&mut m, "individual");
