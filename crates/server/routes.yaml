@@ -386,6 +386,7 @@ routes:
       event_summary.fill_in: { inputs: { text: probe } }
       event_summary.rewrite: { inputs: { text: probe } }
       invitation.invite: { inputs: { valid_hours: 24 } }
+      invitation.resend: { inputs: { valid_hours: 24 } }
       invitation.withdraw: {}
       learner.archive: {}
       media_item.archive: {}

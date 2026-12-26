@@ -308,6 +308,7 @@ reasons:
   - { code: identity.kind_held, status: 409 }
   - { code: identity.invitation_not_open, status: 409 }
   - { code: identity.invitation_expired, status: 409 }
+  - { code: identity.invitation_replaced, status: 409 }
   - { code: identity.invitation_email_mismatch, status: 403 }
   - { code: identity.already_linked, status: 409 }
   - { code: identity.invitee_out_of_scope, status: 403 }
@@ -350,6 +351,7 @@ reasons:
   - { code: messaging.template_unknown, status: 422, params: [template] }
   - { code: messaging.always_sent, status: 422, params: [template] }
   - { code: messaging.switched_off, status: 409, params: [template] }
+  - { code: messaging.no_longer_due, status: 409 }
   - { code: messaging.text_unknown, status: 422, params: [at] }
   - { code: messaging.text_empty, status: 422, params: [at] }
   - { code: messaging.text_too_long, status: 422, params: [at, max] }

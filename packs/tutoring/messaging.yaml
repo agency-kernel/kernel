@@ -4,7 +4,8 @@
 # matching variant wins), never by one key per target (H10).
 format: messaging/1
 channels: [in_app, sms, email, push]
-purposes: [session_updates, billing, emergency]
+# `sign_in`: what a person needs to sign in at all (an invitation).
+purposes: [session_updates, billing, emergency, sign_in]
 # A reached Party's language (x-locale-per-person): the `locale` of the individual whose `actor_id` is that Party.
 recipient_locale: { entity: individual, party: actor_id, field: locale }
 # A reached Party's own time zone (k-reader-time-zone): the `time_zone` of that same individual.
@@ -185,9 +186,8 @@ templates:
     label: message_name.invitation.online
     required: true
     variables:
-      first_name: text
-      activation_link: text
-      valid_days: int
+      activation_link: link
+      valid_hours: int
     shows: [activation_link]
     variants:
       - { id: default, text: message.invitation.online }
@@ -195,8 +195,8 @@ templates:
     label: message_name.invitation.on_site
     required: true
     variables:
-      activation_link: text
-      valid_days: int
+      activation_link: link
+      valid_hours: int
     shows: [activation_link]
     variants:
       - { id: default, text: message.invitation.on_site }
@@ -204,8 +204,8 @@ templates:
     label: message_name.invitation.family
     required: true
     variables:
-      activation_link: text
-      valid_days: int
+      activation_link: link
+      valid_hours: int
     shows: [activation_link]
     variants:
       - { id: default, text: message.invitation.family }
@@ -213,8 +213,8 @@ templates:
     label: message_name.invitation.volunteer
     required: true
     variables:
-      activation_link: text
-      valid_days: int
+      activation_link: link
+      valid_hours: int
     shows: [activation_link]
     variants:
       - { id: default, text: message.invitation.volunteer }
@@ -222,8 +222,8 @@ templates:
     label: message_name.invitation.staff
     required: true
     variables:
-      activation_link: text
-      valid_days: int
+      activation_link: link
+      valid_hours: int
     shows: [activation_link]
     variants:
       - { id: default, text: message.invitation.staff }

@@ -8,6 +8,8 @@ format: automations/1
 principals:
   - { id: reminders, label: principal.reminders }
   - { id: planning, label: principal.planning }
+  # Writes to invited people; it reads invitations and nothing else.
+  - { id: invitations, label: principal.invitations }
   # Finishes what ending a pair starts (blueprints/engagement.yaml `cascades`).
   - { id: pair_end, label: principal.pair_end }
   # The matching module reads both persons of a pair as itself for its compatibility rules (matching.yaml).
@@ -483,6 +485,98 @@ automations:
             pupil_name: beneficiary_label
             tutor_name: provider_label
           settings: { help_link: help.link }
+  # An invitation, sent or sent again, writes to its own address: the person has no contact point and no access yet. One
+  # welcome per kind of person. The link names the agency and the round; it signs nobody in by itself.
+  - id: invitation_online
+    version: 1
+    label: automation.invitation_online
+    run_as: invitations
+    trigger: { command_run: { entity: invitation, commands: [invite, resend] } }
+    when: "record.kind == 'online'"
+    actions:
+      - notify:
+          id: tell
+          to: actor_id
+          address: email
+          while_in: [open]
+          until: expires_at
+          channel: email
+          template: message.invitation.online
+          purpose: sign_in
+          link: { page: page.invitation, agency: agency, fields: { round: round } }
+          payload: { valid_hours: valid_hours }
+  - id: invitation_on_site
+    version: 1
+    label: automation.invitation_on_site
+    run_as: invitations
+    trigger: { command_run: { entity: invitation, commands: [invite, resend] } }
+    when: "record.kind == 'on_site'"
+    actions:
+      - notify:
+          id: tell
+          to: actor_id
+          address: email
+          while_in: [open]
+          until: expires_at
+          channel: email
+          template: message.invitation.on_site
+          purpose: sign_in
+          link: { page: page.invitation, agency: agency, fields: { round: round } }
+          payload: { valid_hours: valid_hours }
+  - id: invitation_family
+    version: 1
+    label: automation.invitation_family
+    run_as: invitations
+    trigger: { command_run: { entity: invitation, commands: [invite, resend] } }
+    when: "record.kind == 'family'"
+    actions:
+      - notify:
+          id: tell
+          to: actor_id
+          address: email
+          while_in: [open]
+          until: expires_at
+          channel: email
+          template: message.invitation.family
+          purpose: sign_in
+          link: { page: page.invitation, agency: agency, fields: { round: round } }
+          payload: { valid_hours: valid_hours }
+  - id: invitation_volunteer
+    version: 1
+    label: automation.invitation_volunteer
+    run_as: invitations
+    trigger: { command_run: { entity: invitation, commands: [invite, resend] } }
+    when: "record.kind == 'volunteer'"
+    actions:
+      - notify:
+          id: tell
+          to: actor_id
+          address: email
+          while_in: [open]
+          until: expires_at
+          channel: email
+          template: message.invitation.volunteer
+          purpose: sign_in
+          link: { page: page.invitation, agency: agency, fields: { round: round } }
+          payload: { valid_hours: valid_hours }
+  - id: invitation_staff
+    version: 1
+    label: automation.invitation_staff
+    run_as: invitations
+    trigger: { command_run: { entity: invitation, commands: [invite, resend] } }
+    when: "record.kind == null || record.kind == 'staff'"
+    actions:
+      - notify:
+          id: tell
+          to: actor_id
+          address: email
+          while_in: [open]
+          until: expires_at
+          channel: email
+          template: message.invitation.staff
+          purpose: sign_in
+          link: { page: page.invitation, agency: agency, fields: { round: round } }
+          payload: { valid_hours: valid_hours }
   # One session planned ahead on its own: the pupil, their guardians and the tutor are told once each. The sessions a
   # series generates say nothing one by one, nor does a joint session (its children's people hear about their own).
   - id: session_planned

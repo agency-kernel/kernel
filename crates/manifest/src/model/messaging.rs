@@ -22,6 +22,14 @@ pub struct Notify {
     /// the one person it names: someone invited has none yet. Read when the message is sent, never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// The states its record must still be in when a message to an `address` is sent; elsewhere it is refused, as an
+    /// invitation withdrawn while its message waited. Empty asks for none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub while_in: Vec<String>,
+    /// The timestamp of its record until which a message to an `address` is still sent; empty on the record, it always
+    /// is. An invitation that ran out while its message waited is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
     /// Leaves out the person whose act caused the message (an automation on a record event only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub except_actor: bool,

@@ -7,6 +7,7 @@ use kernel_api::{Record, RecordId, Records, RequestCtx, Value};
 use manifest::Manifest;
 use uuid::Uuid;
 
+use super::message_channels::set;
 use super::notify_recipients::{APP, Agency, W, pack_with, world_on};
 use crate::Dispatcher;
 use crate::testkit::ContactPoint;
@@ -33,6 +34,12 @@ fn inviting(channel: &str) -> &'static Manifest {
     pack_with(&[
         ("packs/tutoring/access/policies.cedar", door, &sees),
         ("packs/tutoring/automations.yaml", "automations:\n", &auto),
+        // The pack's own welcome stays quiet: these tests read theirs.
+        (
+            "packs/tutoring/automations.yaml",
+            "record.kind == null || record.kind == 'staff'",
+            "record.kind == 'staff'",
+        ),
         ("packs/tutoring/messaging.yaml", "templates:\n", template),
         ("packs/tutoring/i18n/en.yaml", text, &words),
         ("packs/tutoring/i18n/fr.yaml", text, &words),
@@ -82,6 +89,9 @@ async fn an_invited_person_is_written_to_at_the_invitations_address() {
         return;
     };
     let a = w.agency().await;
+    // The agency sends this message on another channel: the address stays with the email provider all the same.
+    let sms = serde_json::json!({ "message.test.invited": { "email": "sms" } });
+    set(&w, &a, "messaging.channels", sms).await.unwrap();
     let who = w.member(&a, "tutor", a.here, &[]).await;
     let id = w.invited(&a, who).await;
     assert_eq!(w.told(&a).await, vec![who]);
@@ -96,6 +106,7 @@ async fn an_invited_person_is_written_to_at_the_invitations_address() {
         "someone who cannot view the invitation is still written to"
     );
     assert_eq!((got[0].to, got[0].record.0), (who, id));
+    assert_eq!(got[0].channel, "email", "another provider gets the address");
     assert_eq!(got[0].address.as_deref(), Some("corrected@example.test"));
     let link = format!("{APP}#/page.invitation?id={id}&agency={}", a.id.0);
     assert_eq!(got[0].params["open"], link, "the link names the agency");
@@ -133,9 +144,13 @@ async fn an_invited_person_is_written_to_at_the_invitations_address() {
 /// The app's inbox has no address: such a step reaches nobody there, whatever channel the platform makes an inbox.
 #[tokio::test]
 async fn an_address_step_never_writes_to_an_inbox() {
-    let Some(w) = world_on(inviting("in_app")).await else {
+    let Some(W { db, k }) = world_on(inviting("email")).await else {
         return;
     };
+    let inbox = ("messaging.inbox_channels", serde_json::json!(["email"]));
+    let k = Arc::into_inner(k).unwrap();
+    let k = Arc::new(k.with_platform_setting(inbox.0, inbox.1).unwrap());
+    let w = W { db, k };
     let a = w.agency().await;
     let who = w.member(&a, "tutor", a.here, &[]).await;
     w.invited(&a, who).await;

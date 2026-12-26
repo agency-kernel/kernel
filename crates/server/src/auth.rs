@@ -286,6 +286,22 @@ pub fn address_header_from_env() -> Result<HeaderName, String> {
     address_header_name(&v)
 }
 
+/// The round of the link opened, `{ "round": 2 }`. No body, or none named, is the first: what an app that knows no
+/// rounds sends.
+fn redeem_round(body: &[u8]) -> Result<i64, PortError> {
+    #[derive(Default, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Opened {
+        round: Option<i64>,
+    }
+    let wrong = |_| PortError::Invalid(Reason::new("field.wrong_type").with("field", "round"));
+    let opened: Opened = match body {
+        [] => Opened::default(),
+        b => serde_json::from_slice(b).map_err(wrong)?,
+    };
+    Ok(opened.round.unwrap_or(1))
+}
+
 fn redeem_limited(scope: &str, retry_after: u64) -> PortError {
     PortError::Refused(
         Reason::new("edge.rate_limited")
@@ -452,8 +468,9 @@ impl SignIn {
         kernel: &Kernel,
         h: &HeaderMap,
         invitation: &str,
+        body: &[u8],
     ) -> Result<ActorId, PortError> {
-        let r = self.redeem_checked(kernel, h, invitation).await;
+        let r = self.redeem_checked(kernel, h, invitation, body).await;
         if let Err(e) = &r {
             (self.log)(&refusal_log(e));
         }
@@ -470,16 +487,17 @@ impl SignIn {
         kernel: &Kernel,
         h: &HeaderMap,
         invitation: &str,
+        body: &[u8],
     ) -> Result<ActorId, PortError> {
         let invitation = crate::records::bad_id(invitation).map_err(|p| p.0)?.0;
+        let round = redeem_round(body)?;
         let (tenant, token, id) = self.admitted(h).await?;
         kernel.invitation_exists(tenant, invitation).await?;
         // The provider gets the token under the scheme's usual spelling, whatever letter case the client sent.
         let email = self.verified_email(&format!("Bearer {token}"), &id).await?;
         Ok(kernel
-            .accept_invitation(
-                tenant,
-                invitation,
+            .accept_invitation_round(
+                (tenant, invitation, round),
                 &id.issuer,
                 &id.subject,
                 email.as_deref(),

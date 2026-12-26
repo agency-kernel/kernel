@@ -666,6 +666,10 @@ async fn same_tenant_scope_probes() {
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
         ),
         (
+            "/v1/commands/invitations/{id}/resend",
+            "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
+        ),
+        (
             "/v1/commands/invitations/{id}/withdraw",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
         ),

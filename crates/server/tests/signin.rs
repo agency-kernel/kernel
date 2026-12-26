@@ -19,8 +19,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
-use kernel::SystemClock;
 use kernel::testkit::TestDb;
+use kernel::{Automations, Dispatcher, SystemClock};
+use kernel_api::messaging::Message;
 use kernel_api::{ActorId, Clock, TenantId, Uuid};
 use rsa::pkcs1::EncodeRsaPrivateKey;
 use rsa::traits::PublicKeyParts;
@@ -33,6 +34,7 @@ use tower::ServiceExt;
 
 const ISS: &str = "https://id.example.test";
 const AUD: &str = "platform-project";
+const APP: &str = "https://app.example.test/";
 
 struct Key {
     kid: &'static str,
@@ -189,7 +191,14 @@ async fn world_with(limits: RedeemLimits) -> Option<W> {
     let clock: Arc<dyn Clock> = test_clock.clone();
     let m = manifest::tutoring();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone())),
+        kernel: Arc::new(
+            db.kernel(clock.clone())
+                .with_platform_setting("messaging.app_url", APP.into())
+                .unwrap()
+                // This clock is the real one: a night run would hold every email until the morning.
+                .with_platform_setting("messaging.quiet_hours_channels", json!([]))
+                .unwrap(),
+        ),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: m,
@@ -268,13 +277,18 @@ impl W {
 
     /// Staff create and send an invitation through the pack's routes; returns its id.
     async fn invite(&self, actor: Uuid, email: &str) -> Uuid {
+        self.invite_as(actor, email, J::Null).await
+    }
+
+    /// The same, with the welcome `kind` its message uses.
+    async fn invite_as(&self, actor: Uuid, email: &str, kind: J) -> Uuid {
         let (st, j) = self
             .req(
                 "POST",
                 "/v1/records/invitation",
                 &self.staff,
                 Some(self.a),
-                Some(json!({ "org_unit_id": self.net, "actor_id": actor, "email": email })),
+                Some(json!({ "org_unit_id": self.net, "actor_id": actor, "email": email, "kind": kind })),
             )
             .await;
         assert!(st.is_success(), "create: {st} {j}");
@@ -302,6 +316,32 @@ impl W {
             None,
         )
         .await
+    }
+
+    /// Runs what is due and returns what the agency's people were sent, as the adapter gets it.
+    async fn sent(&self) -> Vec<Message> {
+        let k = self.s.kernel.clone();
+        Automations::new(k.clone()).drain(self.a).await.unwrap();
+        let cap = Arc::new(CaptureChannels::new());
+        let d = Dispatcher::new(k, cap.clone()).unwrap();
+        d.drain(self.a).await.unwrap();
+        cap.captured(self.a)
+    }
+
+    /// What the app does with a link: it opens the invitation in the agency the link names, in the link's round.
+    async fn follow(&self, link: &J, tok: &str) -> (StatusCode, J) {
+        let page = format!("{APP}#/page.invitation?");
+        let args = link
+            .as_str()
+            .unwrap()
+            .strip_prefix(&page)
+            .expect("the page");
+        let arg: BTreeMap<&str, &str> = args.split('&').filter_map(|a| a.split_once('=')).collect();
+        let round: i64 = arg["round"].parse().unwrap();
+        let path = format!("/v1/sign-in/invitations/{}/redeem", arg["id"]);
+        let agency = TenantId(Uuid::parse_str(arg["agency"]).unwrap());
+        let body = json!({ "round": round });
+        self.req("POST", &path, tok, Some(agency), Some(body)).await
     }
 
     async fn list(&self, tok: &str, tenant: Option<TenantId>) -> (StatusCode, String) {
@@ -361,6 +401,143 @@ async fn an_invited_tutor_signs_in_once_and_only_in_their_tenant() {
         "a used invitation tells someone else only that the email differs"
     );
     assert_eq!(w.db.count(w.a, "account_links").await, 2);
+}
+
+/// Everyone invited reads the welcome for the kind of person they are, at the invited address, with a link that signs
+/// them in once. The outbox holds neither the address nor the link.
+#[tokio::test]
+async fn each_kind_of_person_is_written_to_and_signs_in_once_through_the_link() {
+    let Some(w) = world().await else { return };
+    for (kind, role, scope) in [
+        (json!("online"), "tutor", vec![]),
+        (json!("on_site"), "tutor", vec![]),
+        (json!("family"), "parent", vec![]),
+        (json!("volunteer"), "tutor", vec![]),
+        (json!("staff"), "coordinator", vec![w.net]),
+        (J::Null, "coordinator", vec![w.net]),
+    ] {
+        let who = Uuid::new_v4();
+        w.db.bootstrap_member(w.a, ActorId(who), w.net, role, &scope)
+            .await;
+        let name = kind.as_str().unwrap_or("staff").to_string();
+        let (sub, email) = (format!("sub-{who}"), format!("p-{who}@example.test"));
+        w.invite_as(who, &email, kind).await;
+        let got = w.sent().await;
+        assert_eq!(got.len(), 1, "one message for {name}");
+        let m = &got[0];
+        assert_eq!(
+            (m.template.as_str(), m.address.as_deref(), m.to),
+            (
+                format!("message.invitation.{name}").as_str(),
+                Some(email.as_str()),
+                who
+            ),
+            "the welcome of {name}"
+        );
+        assert_eq!(m.params["valid_hours"], 24);
+        let kept = format!(
+            "SELECT count(*) FROM deliveries d WHERE d::text LIKE '%{email}%' OR d::text LIKE '%{APP}%'"
+        );
+        assert_eq!(w.db.scalar(&kept).await, 0, "the outbox keeps no address");
+        w.user(&sub, &email, true);
+        let tok = TRUSTED.token(&sub);
+        let link = &m.params["activation_link"];
+        let (st, j) = w.follow(link, &tok).await;
+        assert_eq!(st, StatusCode::OK, "{name} signs in through the link: {j}");
+        assert_eq!(j["actor"], json!(who));
+        let (st, j) = w.follow(link, &tok).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::CONFLICT, Some("identity.invitation_not_open")),
+            "the link of {name} works once"
+        );
+    }
+}
+
+/// Sent again, expired or not: a new message, a new end, and only its link works. Who is not the invitee learns none of
+/// it, and an app that names no round holds the first link.
+#[tokio::test]
+async fn an_invitation_sent_again_leaves_only_its_newest_link_working() {
+    let Some(w) = world().await else { return };
+    let email = "parent@example.test";
+    let inv = w.invite_as(w.parent, email, json!("family")).await;
+    let first = w.sent().await.remove(0).params["activation_link"].clone();
+    let past = "UPDATE invitations SET expires_at = now() - interval '1 minute'";
+    w.db.exec(past).await;
+    let again = format!("/v1/commands/invitations/{inv}/resend");
+    let inputs = json!({ "inputs": { "valid_hours": 48 } });
+    let (st, j) = w
+        .req("POST", &again, &w.staff, Some(w.a), Some(inputs))
+        .await;
+    assert!(st.is_success(), "resend: {st} {j}");
+    let got = w.sent().await;
+    assert_eq!(got.len(), 1, "an invitation sent again is a new message");
+    assert_eq!(got[0].params["valid_hours"], 48);
+    let newest = &got[0].params["activation_link"];
+    assert_ne!(*newest, first, "a new message has a new link");
+
+    let (other, tok) = (TRUSTED.token("stranger"), TRUSTED.token("parent-1"));
+    w.user("stranger", "someone@example.test", true);
+    w.user("parent-1", email, true);
+    let (_, j) = w.follow(&first, &other).await;
+    assert_eq!(
+        j["code"], "identity.invitation_email_mismatch",
+        "someone else learns that it was sent again"
+    );
+    let replaced = (StatusCode::CONFLICT, json!("identity.invitation_replaced"));
+    let (st, j) = w.follow(&first, &tok).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        replaced,
+        "the link sent before still works"
+    );
+    let (st, j) = w.redeem(inv, &tok, w.a).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        replaced,
+        "no round means the first"
+    );
+    let bad = format!("/v1/sign-in/invitations/{inv}/redeem");
+    let (st, j) = w
+        .req("POST", &bad, &tok, Some(w.a), Some(json!({ "round": "x" })))
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("field.wrong_type"))
+    );
+    let (st, j) = w.follow(newest, &tok).await;
+    assert_eq!(st, StatusCode::OK, "the newest link: {j}");
+}
+
+/// An invitation taken back, or over, while its message waits writes to nobody.
+#[tokio::test]
+async fn an_invitation_taken_back_before_it_leaves_writes_to_nobody() {
+    let Some(w) = world().await else { return };
+    let inv = w.invite(w.tutor, "tutor@example.test").await;
+    Automations::new(w.s.kernel.clone())
+        .drain(w.a)
+        .await
+        .unwrap();
+    let back = format!("/v1/commands/invitations/{inv}/withdraw");
+    let (st, j) = w
+        .req("POST", &back, &w.staff, Some(w.a), Some(json!({})))
+        .await;
+    assert!(st.is_success(), "withdraw: {st} {j}");
+    assert!(
+        w.sent().await.is_empty(),
+        "an invitation taken back is sent"
+    );
+    let why = "SELECT count(*) FROM deliveries WHERE state = 'refused' AND reason->>'code' = 'messaging.no_longer_due'";
+    assert_eq!(w.db.scalar(why).await, 1, "staff read why");
+
+    let inv = w.invite(w.parent, "parent@example.test").await;
+    Automations::new(w.s.kernel.clone())
+        .drain(w.a)
+        .await
+        .unwrap();
+    let over = format!("UPDATE invitations SET expires_at = now() WHERE id = '{inv}'");
+    w.db.exec(&over).await;
+    assert!(w.sent().await.is_empty(), "an expired invitation is sent");
 }
 
 #[tokio::test]

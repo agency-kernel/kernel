@@ -1,0 +1,11 @@
+# Findings: kmsg/invite-resend
+
+Same columns as [lessons.md](../lessons.md). Lane K-MSG, row f-invites-email, part 3.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kmsg-invite-1 | Staff could mark an invitation as sent, and nobody was written to | Sending an invitation, or sending it again, writes to its address with the welcome of its kind and a link that signs the person in once | server `signin` each_kind_of_person_is_written_to_and_signs_in_once_through_the_link; mutation kmsg-invite-round-raised | 006 | enforced |
+| kmsg-invite-2 | A second message for the same invitation would leave two working links | The link carries its round; only the newest is accepted, and only the invited email learns that an older one was replaced. The round is no secret | server `signin` an_invitation_sent_again_leaves_only_its_newest_link_working; mutations kmsg-invite-newest, kmsg-invite-round-passed | 006 | enforced |
+| kmsg-invite-3 | An invitation withdrawn while its message waited for the morning was sent all the same (review of invite-address) | A message about a record that nobody checks access to says in which states it is still due (`while_in`), read when it is sent | server `signin` an_invitation_taken_back_before_it_leaves_writes_to_nobody; mutations kmsg-invite-taken-back, kmsg-invite-state-known | 006 | enforced |
+| kmsg-invite-4 | A step could give a record's email address to the SMS provider: by its own channel (same review), or by the agency's choice of another channel | An address read from a record goes only to the kind of provider it is for: the loader refuses another channel, and the agency's choice leaves such a step alone | manifest a_records_own_address_reaches_its_one_person, kernel an_invited_person_is_written_to_at_the_invitations_address; mutations kmsg-invite-email-only, kmsg-invite-own-channel | 006 | enforced |
+| kmsg-invite-5 | An invitation that expired while its message waited for the morning was still sent, with a dead link (review of invite-resend) | A message with an end says so (`until`), and it is judged when the message is sent | server `signin` an_invitation_taken_back_before_it_leaves_writes_to_nobody; mutations kmsg-invite-over, kmsg-invite-until-time | 006 | enforced |

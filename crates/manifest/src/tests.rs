@@ -1294,6 +1294,11 @@ fn flow_steps_and_template_variants() {
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
+            "automation.invitation_online/v1.tell",
+            "automation.invitation_on_site/v1.tell",
+            "automation.invitation_family/v1.tell",
+            "automation.invitation_volunteer/v1.tell",
+            "automation.invitation_staff/v1.tell",
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
         ]
@@ -2535,7 +2540,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 16);
+    assert_eq!(m.live_automations().len(), 21);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -10107,6 +10112,52 @@ fn a_records_own_address_reaches_its_one_person() {
             "somebody else gets the message: {many} {e}"
         );
     }
+    // Its address goes to an email provider only, and the states it waits in are the record's own.
+    let sms =
+        step("invitation", "          to: actor_id\n").replace("channel: email", "channel: sms");
+    let e = tutoring_with(AUTO, "automations:\n", &sms)
+        .expect_err("an address goes to the sms provider")
+        .to_string();
+    assert!(
+        e.contains("address: an email address on the channel sms"),
+        "{e}"
+    );
+    let waits = |s: &str| {
+        load(
+            "invitation",
+            &format!("          to: actor_id\n          while_in: [{s}]\n"),
+        )
+    };
+    assert_eq!(waits("open"), "");
+    let until = |f: &str| {
+        load(
+            "invitation",
+            &format!("          to: actor_id\n          until: {f}\n"),
+        )
+    };
+    assert_eq!(until("expires_at"), "");
+    let e = until("round");
+    assert!(
+        e.contains("address: until: round of invitation is Int"),
+        "it ends at no time: {e}"
+    );
+    let e = waits("opened");
+    assert!(
+        e.contains("while_in: opened is no state of invitation"),
+        "a state nobody has: {e}"
+    );
+    let bare = step(
+        "invitation",
+        "          to: actor_id\n          while_in: [open]\n",
+    )
+    .replace("          address: email\n", "");
+    let e = tutoring_with(AUTO, "automations:\n", &bare)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("while_in and until need an address"),
+        "a state nobody reads: {e}"
+    );
     // The link's extra arguments: distinct names, each a number the record always shows.
     for (link, why) in [
         ("{ page: page.x, agency: id }", "gives one argument twice"),

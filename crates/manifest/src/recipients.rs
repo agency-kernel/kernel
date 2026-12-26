@@ -153,12 +153,25 @@ pub(crate) fn check(
 /// guardian ever gets a message sent to somebody else's address.
 fn address(b: &Blueprint, n: &Notify) -> Result<(), String> {
     let Some(f) = &n.address else {
-        return Ok(());
+        return match (n.while_in.as_slice(), &n.until) {
+            ([], None) => Ok(()),
+            _ => Err("while_in and until need an address".into()),
+        };
     };
+    let known = |s: &String| b.lifecycle.as_ref().is_some_and(|lc| lc.has_state(s));
+    if let Some(s) = n.while_in.iter().find(|s| !known(s)) {
+        return Err(format!("while_in: {s} is no state of {}", b.entity));
+    }
     readable(b, f, FieldType::Text)?;
     let email = |d: &crate::Field| d.rules.format.as_deref() == Some("email") && !d.rules.multiple;
     if !b.field(f).is_some_and(email) {
         return Err(format!("{f} of {} is not one email address", b.entity));
+    }
+    if let Some(end) = &n.until {
+        typed(b, end, FieldType::Timestamp).map_err(|e| format!("until: {e}"))?;
+    }
+    if n.channel != "email" {
+        return Err(format!("an email address on the channel {}", n.channel));
     }
     let one = n.to.is_some() || matches!(n.recipients.as_slice(), [RecipientSet::Field(_)]);
     if !one || n.fallback != Fallback::None {

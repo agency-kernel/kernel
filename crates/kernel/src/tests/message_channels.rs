@@ -9,7 +9,7 @@ use super::notify_recipients::{Agency, Session, W, world};
 const T: &str = "message.report.write_now";
 const PHONE: &str = "+15550100";
 
-async fn set(w: &W, a: &Agency, key: &str, v: J) -> Result<(), PortError> {
+pub(super) async fn set(w: &W, a: &Agency, key: &str, v: J) -> Result<(), PortError> {
     let ctx = RequestCtx::user(a.id, a.admin);
     w.k.set_tenant_setting(&ctx, key, v).await
 }
