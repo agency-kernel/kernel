@@ -890,3 +890,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 05:54 | `approved/kform/popup-tenant/ea0d49dc4d06` | 1 | landed | in a batch of 3; main is now 03f2eab431d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51902833086 |
 | 2026-12-26 05:54 | `approved/bos/public-pages-tab/337efd378541` | 1 | landed | in a batch of 3; main is now 03f2eab431d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51902833086 |
 | 2026-12-26 05:54 | `approved/kresp/k-ui-picker-clear-r2/8c161df732b1` | 1 | landed | in a batch of 3; main is now 03f2eab431d7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51902833086 |
+| 2026-12-26 05:55 | `approved/bos/screens-tenant/5a2cfbe2b124` | 1 | conflict | bos/screens-tenant does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51902833086 |
