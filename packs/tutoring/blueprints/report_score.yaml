@@ -41,7 +41,9 @@ rules:
 locks:
   - { when: "record.occurrence_id != null && related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
   - { when: "record.occurrence_id != null && related.occurrence.status == 'archived'", refused: occurrence.archived }
-  - { when: "related.section.status != 'draft'", refused: report_section.locked }
+  - { when: "related.section.status != 'draft' && related.section.status != 'deleted'", refused: report_section.locked }
+  # A deleted report is not scored either, but people are still taken off its session and put back (`removed_at`).
+  - { fields: [score, attitude, comment], when: "related.section.status == 'deleted'", refused: report_section.locked }
   - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
 create:
   fields: [section_id, report_id, occurrence_id, participation_id, site_id, author_id, beneficiary_id]

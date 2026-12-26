@@ -1791,6 +1791,196 @@ when { resource.tenant == principal.tenant && resource.site in Role::"remote_coo
     w.done().await;
 }
 
+/// Staff delete a report not validated yet, one by one or in bulk (G-PCW-6): in their scope, never their own, by the
+/// roles the agency lists. Its author and the family then read it like an unknown id, staff still see it, nothing opens
+/// it again, and a validated one stays.
+#[tokio::test]
+async fn staff_delete_a_report_before_it_is_validated() {
+    let Some(w) = world().await else { return };
+    // The families of this agency read a report before it is validated: the case in which one could see it deleted.
+    let own_set = format!(
+        "{}\n{}",
+        w.s.manifest.policies,
+        r#"
+permit (principal in Role::"parent", action == Action::"view", resource is ReportSection)
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
+"#
+    );
+    let k = &w.s.kernel;
+    k.publish_policies(&w.ctx("admin"), &own_set).await.unwrap();
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let mut secs = vec![];
+    for end in ["10:00", "12:00", "14:00", "16:00"] {
+        let end = format!("2026-11-04T{end}:00Z");
+        let (_, rep) = w.session(w.site_a, "tutor", "child", &parts, &end).await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        secs.push((rep, w.sections(rep, "tutor").await["tutor"].clone()));
+    }
+    let id = |i: usize| secs[i].1["id"].clone();
+    let status =
+        async |i: usize| w.get("report_section", &id(i), "coord_a").await.1["status"].clone();
+    let discard = async |i: usize, who: &str| w.command(&id(i), "discard", who, json!({})).await;
+
+    // Its author, a coordinator of another site and a guardian delete nothing.
+    let (st, j) = discard(0, "tutor").await;
+    assert_ne!(st, StatusCode::OK, "NOT ITS AUTHOR: {j}");
+    let end = "2026-11-04T16:00:00Z";
+    let far = [("tutor_b", "provider"), ("child2", "beneficiary")];
+    let (_, rep) = w.session(w.site_b, "tutor_b", "child2", &far, end).await;
+    assert_eq!(w.open(rep, "tutor_b").await.0, StatusCode::OK);
+    let far = w.sections(rep, "tutor_b").await["tutor_b"]["id"].clone();
+    let (st, j) = w.command(&far, "discard", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "another site: {j}");
+    let (st, _) = discard(0, "parent").await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Nor staff the agency does not list.
+    let key = "report.deleted_by";
+    k.set_tenant_setting(&w.ctx("admin"), key, json!(["manager"]))
+        .await
+        .unwrap();
+    let (st, j) = discard(0, "coord_a").await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "DELETED BY A ROLE NOT LISTED: {j}"
+    );
+    k.set_tenant_setting(&w.ctx("admin"), key, json!(["coordinator"]))
+        .await
+        .unwrap();
+    // Nor one's own, even for a listed role.
+    let author = async |i: usize, who: &str| {
+        w.db.exec(&format!(
+            "UPDATE report_sections SET author_id = '{}' WHERE id = '{}'",
+            w.id[who],
+            id(i).as_str().unwrap()
+        ))
+        .await;
+    };
+    author(0, "coord_a").await;
+    let (st, j) = discard(0, "coord_a").await;
+    let own = (StatusCode::CONFLICT, "report_section.own_section");
+    assert_eq!((st, code(&j)), own, "FOUR EYES: {j}");
+    author(0, "tutor").await;
+
+    // A draft and one handed in; the validated one stays.
+    for i in [1, 2] {
+        w.complete(&secs[i].1, "tutor").await;
+        let (st, j) = w.command(&id(i), "hand_in", "tutor", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let (st, j) = w.command(&id(2), "approve", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = discard(0, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let items = json!({ "items": [{ "id": id(1) }, { "id": id(2) }] });
+    let path = "/v1/bulk/report_section/discard";
+    let (st, job) = w.call("POST", path, "coord_a", Some(items)).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    w.run_timers().await;
+    let job = format!(
+        "/v1/bulk/report_section/jobs/{}",
+        job["id"].as_str().unwrap()
+    );
+    let j = w.ok("GET", &job, "coord_a", None).await;
+    assert_eq!(j["results"][0]["outcome"], "ok", "{j}");
+    assert_eq!(
+        j["results"][1]["outcome"], "refused",
+        "VALIDATED STAYS: {j}"
+    );
+    let now = [
+        status(0).await,
+        status(1).await,
+        status(2).await,
+        status(3).await,
+    ];
+    assert_eq!(now, ["deleted", "deleted", "validated", "draft"]);
+
+    // Like an unknown id to its author and the family, in the list too; staff see it, and it is over.
+    for i in [0, 1] {
+        for who in ["tutor", "parent"] {
+            let (st, j) = w.get("report_section", &id(i), who).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "DELETED, READ by {who}: {j}");
+            let seen = w.sections(secs[i].0, who).await;
+            assert!(seen.is_empty(), "DELETED, LISTED for {who}: {seen:?}");
+        }
+        let text = json!({ "summary": "Again" });
+        let (st, j) = w.patch("report_section", &id(i), "coord_a", text).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{j}");
+        let (st, j) = discard(i, "coord_a").await;
+        assert_eq!(st, StatusCode::CONFLICT, "{j}");
+        // Nothing opens it again.
+        let (st, j) = w.open(secs[i].0, "tutor").await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            w.sections(secs[i].0, "coord_a").await.len(),
+            1,
+            "OPENED AGAIN"
+        );
+        assert_eq!(status(i).await, json!("deleted"));
+    }
+    // Nobody is reminded of it at its deadline: only the two drafts are still asked for.
+    w.clock(at("2026-11-12T12:00:00Z")).await;
+    w.run_timers().await;
+    let late = w.sent("message.report.section_overdue").await;
+    assert_eq!(late.len(), 2, "REMINDED of a deleted report: {late:?}");
+    w.done().await;
+}
+
+/// A deleted report does not freeze its session: a pupil is taken off it and put back. Nobody
+/// scores it.
+#[tokio::test]
+async fn people_join_and_leave_a_session_whose_report_was_deleted() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let parts = [
+        ("tutor", "provider"),
+        ("child", "beneficiary"),
+        ("child2", "beneficiary"),
+    ];
+    let end = "2026-11-04T16:00:00Z";
+    let (occ, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    w.complete(&sec, "tutor").await;
+    let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.command(&sec["id"], "discard", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let row = async || {
+        let rows = w.scores(&sec, "coord_a").await;
+        let of = json!(w.id["child2"]);
+        rows.iter()
+            .find(|s| s["beneficiary_id"] == of)
+            .unwrap()
+            .clone()
+    };
+    for (path, want, off) in [
+        ("participants/remove", StatusCode::OK, true),
+        ("participants", StatusCode::CREATED, false),
+    ] {
+        let mut b = json!({ "party_id": w.id["child2"] });
+        if !off {
+            b["role"] = json!("beneficiary");
+        }
+        let path = format!("/v1/occurrences/{occ}/{path}");
+        let (st, j) = w.call("POST", &path, "coord_a", Some(b)).await;
+        assert_eq!(st, want, "FROZEN by a deleted report: {path}: {j}");
+        assert_eq!(row().await["removed_at"].is_string(), off, "{path}");
+    }
+    let (st, j) = w
+        .patch(
+            "report_score",
+            &row().await["id"],
+            "coord_a",
+            json!({ "score": "excelling" }),
+        )
+        .await;
+    let locked = (StatusCode::CONFLICT, "report_section.locked");
+    assert_eq!((st, code(&j)), locked, "SCORED once deleted: {j}");
+    w.done().await;
+}
+
 /// G14–G16: the author hands in a complete section (their own act), staff validate it or send it back with a
 /// reason, a validated section is reopened for a correction; nobody validates, sends back or reopens their own
 /// section; handed in, the section and its score rows are frozen for every writer.

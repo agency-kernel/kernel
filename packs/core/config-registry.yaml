@@ -2436,6 +2436,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.corrected_by
+  # Who deletes a report not validated yet, among the people the access rules let edit it, and never its author.
+  - key: report.deleted_by
+    owner: kernel
+    type: text_list
+    default: [coordinator, remote_coordinator, referent, manager]
+    allowed: [coordinator, remote_coordinator, referent, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.deleted_by
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

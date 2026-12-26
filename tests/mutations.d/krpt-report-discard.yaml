@@ -1,0 +1,70 @@
+format: mutations/1
+# Staff delete a report not validated yet (command `discard` of packs/tutoring/blueprints/report_section.yaml).
+mutations:
+  # Its author no longer reads it.
+  - id: report-deleted-hidden-from-author
+    rule: rpr-10
+    file: packs/tutoring/access/policies.cedar
+    search: " && resource.status != \"deleted\" };"
+    replace: " };"
+    run: cargo test -p server --all-features --test reports staff_delete_a_report_before_it_is_validated
+    fails_with: "DELETED, READ by tutor"
+    needs: [db]
+
+  # Nor does the family, whatever else lets them read reports.
+  - id: report-deleted-hidden-from-family
+    rule: rpr-10
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.status == \"deleted\" && Role::\"parent\""
+    replace: "when { false && Role::\"parent\""
+    run: cargo test -p server --all-features --test reports staff_delete_a_report_before_it_is_validated
+    fails_with: "DELETED, READ by parent"
+    needs: [db]
+
+  # Nobody deletes their own, listed or not.
+  - id: report-delete-not-own
+    rule: rpr-10
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    roles_key: report.deleted_by\n    guards:\n      - { require: \"record.author_id != actor\""
+    replace: "    roles_key: report.deleted_by\n    guards:\n      - { require: \"record.author_id != null\""
+    run: cargo test -p server --all-features --test reports staff_delete_a_report_before_it_is_validated
+    fails_with: "FOUR EYES"
+    needs: [db]
+
+  # A validated report stays.
+  - id: report-delete-not-validated
+    rule: rpr-10
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    from: [draft, submitted]\n    to: deleted"
+    replace: "    from: [draft, submitted, validated]\n    to: deleted"
+    run: cargo test -p server --all-features --test reports staff_delete_a_report_before_it_is_validated
+    fails_with: "VALIDATED STAYS"
+    needs: [db]
+
+  # The agency says who deletes.
+  - id: report-delete-listed
+    rule: rpr-10
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    roles_key: report.deleted_by\n    guards:"
+    replace: "    guards:"
+    run: cargo test -p server --all-features --test reports staff_delete_a_report_before_it_is_validated
+    fails_with: "DELETED BY A ROLE NOT LISTED"
+    needs: [db]
+  # A deleted report freezes nobody on its session.
+  - id: report-deleted-frees-the-roster
+    rule: rpr-10
+    file: packs/tutoring/blueprints/report_score.yaml
+    search: "  - { when: \"related.section.status != 'draft' && related.section.status != 'deleted'\", refused: report_section.locked }\n"
+    replace: "  - { when: \"related.section.status != 'draft'\", refused: report_section.locked }\n"
+    run: cargo test -p server --all-features --test reports people_join_and_leave_a_session_whose_report_was_deleted
+    fails_with: "FROZEN by a deleted report"
+    needs: [db]
+  # And nobody scores it.
+  - id: report-deleted-not-scored
+    rule: rpr-10
+    file: packs/tutoring/blueprints/report_score.yaml
+    search: "  - { fields: [score, attitude, comment], when: \"related.section.status == 'deleted'\", refused: report_section.locked }\n"
+    replace: "  # no lock\n"
+    run: cargo test -p server --all-features --test reports people_join_and_leave_a_session_whose_report_was_deleted
+    fails_with: "SCORED once deleted"
+    needs: [db]

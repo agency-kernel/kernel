@@ -434,6 +434,7 @@ routes:
       report_section.send_back: { inputs: { reason: incomplete } }
       report_section.hand_in: {}
       report_section.observe: { inputs: { text: probe } }
+      report_section.discard: {}
       report_section.approve: {}
       report_section.reopen_for_roster: {}
       session_feedback.complete: {}

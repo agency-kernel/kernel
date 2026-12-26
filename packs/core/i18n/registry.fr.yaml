@@ -247,6 +247,7 @@ registry.help.report.required_for_meetings: "Les réponses à donner avant de re
 registry.help.report.required_on_site: "Les réponses à donner avant de remettre le compte rendu d'une séance sur place."
 registry.help.report.validated_by: "Qui valide un compte rendu remis, y note une observation ou le renvoie, parmi le personnel qui peut le modifier, chacun dans les sites où il a ce rôle. Jamais son auteur. Avec une liste vide, personne ne le fait."
 registry.help.report.corrected_by: "Qui rouvre un compte rendu validé pour le corriger, parmi le personnel qui peut le modifier, chacun dans les sites où il a ce rôle. Jamais son auteur. Avec une liste vide, personne ne le fait."
+registry.help.report.deleted_by: "Qui supprime un compte rendu pas encore validé, parmi le personnel qui peut le modifier, chacun dans les sites où il a ce rôle. Jamais son auteur. Avec une liste vide, personne ne le fait."
 registry.help.report.scored_roles: "Rôles de participation qui reçoivent une note dans chaque partie du rapport."
 registry.help.report.section_due_days: "Jours après la fin d'une séance avant que les parties du rapport soient dues et que les rappels commencent."
 registry.help.report.section_roles: "Rôles de participation qui rédigent leur propre partie d'un rapport de séance."

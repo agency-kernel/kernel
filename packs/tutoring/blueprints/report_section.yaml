@@ -80,6 +80,8 @@ lifecycle:
     - { id: draft, label: state.report_section.draft }
     - { id: submitted, label: state.report_section.submitted }
     - { id: validated, label: state.report_section.validated }
+    # Deleted by staff: its author and the family read it like an unknown id (policies.cedar).
+    - { id: deleted, label: state.report_section.deleted }
   transitions: []
 commands:
   # The author hands their section in; it needs its form's required answers and every score row filled.
@@ -151,6 +153,16 @@ commands:
     from: [submitted]
     to: draft
     by: [flow]
+  # A report opened by mistake or for nothing: staff delete it before it is validated, one by one or in bulk. A
+  # validated one stays. It is never opened again for the same session and author.
+  discard:
+    label: command.report_section.discard
+    from: [draft, submitted]
+    to: deleted
+    by: [user]
+    roles_key: report.deleted_by
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_section }
   # A correction after validation: the section goes back to its author, with a detail of what to correct.
   reopen:
     label: command.report_section.reopen
