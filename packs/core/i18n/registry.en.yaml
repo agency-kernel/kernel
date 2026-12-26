@@ -232,6 +232,7 @@ registry.help.occurrence.room_seats_policy: "Whether a session with more people 
 registry.help.occurrence.provider_adds_people: "Whether the tutor of an in-person session may add people to it themselves."
 registry.help.occurrence.provider_removes_people: "Whether the tutor of an in-person session may take people off it themselves."
 registry.help.series.extend_max_pairs: "How many pairs staff may extend in one go. Capped by the platform value."
+registry.help.occurrence.within_commitment: "Whether a session of a tutor is refused on a day before their commitment starts or after it ends. A tutor without dates is not bound."
 registry.help.series.follow_engagement: "What happens to a tutor's series when their commitment dates change: off, propose (shown to staff, applied once they confirm) or apply (at once)."
 registry.help.booking.types: "The meeting types a person books for themselves, such as an information meeting."
 registry.help.booking.audience_roles: "Who sees a meeting's slots: each audience with a role it admits. A star means only when a guardian books for them."

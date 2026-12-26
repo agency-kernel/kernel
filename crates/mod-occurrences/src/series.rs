@@ -588,6 +588,11 @@ impl<R: Records, S: Settings> Planner<R, S> {
             &draft,
             self.fresh(ctx, &draft, &BTreeSet::new(), 0).await?,
         ));
+        // Told only to whoever may plan there, as for one session (`Occurrences::create`).
+        if let Err(why) = self.within(ctx, &draft, &[], &writes).await {
+            self.records.dry_run(ctx, writes).await?;
+            return Err(why);
+        }
         // The series is the row the unit of work stored (or would store, for a preview): one source for both, never
         // a read back, which a caller who may create but not view a series would be refused.
         let (first, occ) = self.commit_all(ctx, writes).await?;
@@ -610,6 +615,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
             if writes.is_empty() {
                 return Ok(vec![]);
             }
+            self.within(ctx, &s, &occ, &writes).await?;
             match self.commit(ctx, writes).await {
                 Err(PortError::Refused(r)) if r.code == "record.duplicate" && attempt < 2 => {
                     attempt += 1;
@@ -831,6 +837,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
             if writes.is_empty() {
                 return Ok(vec![]);
             }
+            self.within(ctx, &s, &occ, &writes).await?;
             match self.commit(ctx, writes).await {
                 Err(PortError::Refused(r))
                     if (r.code == "record.stale" || r.code == "record.duplicate")
@@ -1143,6 +1150,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     }
                 }
                 let moves = start != o.starts_at || start + dur != o.ends_at;
+                let had = [o.clone()];
                 let group = o.kind.as_ref().is_some_and(|k| groups.contains(k));
                 if moves && group {
                     // A joint session changing slot: the move command (it marks it `overridden` itself), then
@@ -1154,6 +1162,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     if !r.is_empty() {
                         writes.push(update(crate::ENTITY, o.id, o.version + 1, r));
                     }
+                    self.within(ctx, &s, &had, &writes).await?;
                     return self.commit(ctx, writes).await;
                 }
                 let mut r = Record::from([
@@ -1162,8 +1171,9 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     ("overridden".to_string(), Value::Bool(true)),
                 ]);
                 title(&mut r);
-                self.commit(ctx, vec![update(crate::ENTITY, o.id, o.version, r)])
-                    .await
+                let writes = vec![update(crate::ENTITY, o.id, o.version, r)];
+                self.within(ctx, &s, &had, &writes).await?;
+                self.commit(ctx, writes).await
             }
             EditScope::Following => {
                 let (old_rule, new_rule) = self.split_rules(ctx, &s, anchor).await?;
@@ -1210,6 +1220,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 ];
                 writes.extend(moves);
                 writes.extend(with_roster(&new, self.fresh(ctx, &new, &have, used).await?));
+                self.within(ctx, &new, &occ, &writes).await?;
                 self.commit(ctx, writes).await
             }
             EditScope::All => {
@@ -1234,6 +1245,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 let mut writes = vec![update(ENTITY, s.id, s.version, r)];
                 writes.extend(moves);
                 writes.extend(with_roster(&new, self.fresh(ctx, &new, &have, used).await?));
+                self.within(ctx, &new, &occ, &writes).await?;
                 self.commit(ctx, writes).await
             }
         }

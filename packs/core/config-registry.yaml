@@ -124,6 +124,14 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.room_seats_policy
+  # A tutor's sessions are planned within their commitment dates only; a tutor without dates is not bound.
+  - key: occurrence.within_commitment
+    owner: mod-occurrences
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.occurrence.within_commitment
   # What the provider of an in-person session may do to its roster: add people, take people off. Two rights, off by default.
   - key: occurrence.provider_adds_people
     owner: mod-occurrences

@@ -126,6 +126,11 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if !on.writes.is_empty() || later {
             // Again with the rest: a pair ended or changed since refuses the whole extension.
             let mut writes = vec![write];
+            for s in &series {
+                let own = |w: &&Write| matches!(w, Write::Create { fields, .. } if fields.get("series_id") == Some(&Value::Uuid(s.id.0)));
+                self.within(ctx, s, &[], on.writes.iter().filter(own))
+                    .await?;
+            }
             writes.extend(on.writes);
             done.added = self.commit(ctx, writes).await?;
         }

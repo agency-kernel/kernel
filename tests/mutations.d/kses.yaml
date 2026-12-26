@@ -1635,8 +1635,8 @@ mutations:
   - id: holidays-hidden-school-session
     rule: hol-3
     file: crates/mod-occurrences/src/lib.rs
-    search: "if let Some(why) = closed {\n            self.records.dry_run(ctx, writes).await?;"
-    replace: "if let Some(why) = closed {"
+    search: "if let Some(why) = outside.err().or(closed) {\n            self.records.dry_run(ctx, writes).await?;"
+    replace: "if let Some(why) = outside.err().or(closed) {"
     run: cargo test -p server --all-features --test periods a_holiday_does_not_tell_a_hidden_school_from_an_unknown_one
     fails_with: "a session tells coord_a of a hidden school"
     needs: [db]
@@ -1783,7 +1783,6 @@ mutations:
     replace: "is_some_and(|n| n > gone.len())"
     run: cargo test -p server --all-features --test pair_extend a_change_is_refused_before_anything_is_told
     fails_with: "more is cancelled than was shown"
-    needs: [db]
 
   - id: follow-dates-all-sent
     rule: foll-4
@@ -1801,4 +1800,121 @@ mutations:
     replace: "            let used = self.lineage_count(ctx, &s).await? + occ.len();\n            let next"
     run: cargo test -p server --all-features --test pair_extend a_cut_commitment_can_be_restored
     fails_with: "a series cut cannot be extended"
+    needs: [db]
+
+  - id: within-one-session
+    rule: foll-5
+    file: crates/mod-occurrences/src/lib.rs
+    search: "if let Some(why) = outside.err().or(closed) {"
+    replace: "if let Some(why) = closed {"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "a session is planned outside the commitment"
+    needs: [db]
+
+  - id: within-new-series
+    rule: foll-5
+    file: crates/mod-occurrences/src/series.rs
+    search: "if let Err(why) = self.within(ctx, &draft, &[], &writes).await {"
+    replace: "if let (Err(why), false) = (self.within(ctx, &draft, &[], &writes).await, true) {"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "a series is planned outside the commitment"
+    needs: [db]
+
+  - id: within-pair-extension
+    rule: foll-5
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "                self.within(ctx, s, &[], on.writes.iter().filter(own))\n                    .await?;"
+    replace: "                let _ = self.within(ctx, s, &[], on.writes.iter().filter(own))\n                    .await;"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "an extension of the pair is planned outside the commitment"
+    needs: [db]
+
+  - id: within-moved-session
+    rule: foll-5
+    file: crates/mod-occurrences/src/series.rs
+    search: "                self.within(ctx, &s, &had, &writes).await?;\n                self.commit(ctx, writes).await"
+    replace: "                self.commit(ctx, writes).await"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "a moved session is planned outside the commitment"
+    needs: [db]
+
+  - id: within-moved-joint-session
+    rule: foll-5
+    file: crates/mod-occurrences/src/series.rs
+    search: "                    self.within(ctx, &s, &had, &writes).await?;\n                    return self.commit(ctx, writes).await;"
+    replace: "                    return self.commit(ctx, writes).await;"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "a moved joint session is planned outside the commitment"
+    needs: [db]
+
+  - id: within-second-record
+    rule: foll-7
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "        spans.retain(|s| *s != (None, None));\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test pair_extend a_second_record_without_dates_does_not_lift_the_commitment
+    fails_with: "A RECORD WITHOUT DATES LIFTS THE COMMITMENT"
+    needs: [db]
+
+  - id: within-first-day
+    rule: foll-5
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "from.is_none_or(|f| f <= *d) && "
+    replace: "from.is_none_or(|_| true) && "
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "an early session is planned outside the commitment"
+    needs: [db]
+
+  - id: within-last-day
+    rule: foll-5
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "to.is_none_or(|t| *d <= t)"
+    replace: "to.is_none_or(|t| *d < t)"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "the last day is in the commitment"
+    needs: [db]
+
+  - id: within-keeps-its-day
+    rule: foll-5
+    file: crates/mod-occurrences/src/commitment.rs
+    search: ".filter(|d| !had.contains(d))"
+    replace: ".filter(|d| !had.contains(d) || true)"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "a session keeps its day outside the commitment"
+    needs: [db]
+
+  - id: within-switched-off
+    rule: foll-5
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "if days.is_empty() || !settings::bool_at(set, ctx, WITHIN, site).await? {"
+    replace: "if days.is_empty() || (!settings::bool_at(set, ctx, WITHIN, site).await? && false) {"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "an agency that switched it off"
+    needs: [db]
+
+  - id: within-agreed-end
+    rule: foll-5
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "Ok((opt_date(row, STARTS)?, opt_date(row, ENDS)?))"
+    replace: "Ok((opt_date(row, STARTS)?, opt_date(row, STARTS)?.and_then(|d| Some(d + chrono::Months::new(u32::try_from(read::int(row, MONTHS).ok()?).ok()?)))))"
+    run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
+    fails_with: "a session past an agreed end is planned outside the commitment"
+    needs: [db]
+
+  - id: within-hidden-school-session
+    rule: foll-6
+    file: crates/mod-occurrences/src/lib.rs
+    search: "if let Some(why) = outside.err().or(closed) {\n            self.records.dry_run(ctx, writes).await?;"
+    replace: "if let Some(why) = outside.err().or(closed) {"
+    run: cargo test -p server --all-features --test pair_extend the_commitment_does_not_tell_a_hidden_school_from_an_unknown_one
+    fails_with: "a session tells of a hidden school"
+    needs: [db]
+
+  - id: within-hidden-school-series
+    rule: foll-6
+    file: crates/mod-occurrences/src/series.rs
+    search: "&writes).await {\n            self.records.dry_run(ctx, writes).await?;"
+    replace: "&writes).await {"
+    run: cargo test -p server --all-features --test pair_extend the_commitment_does_not_tell_a_hidden_school_from_an_unknown_one
+    fails_with: "a series tells of a hidden school"
     needs: [db]

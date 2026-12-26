@@ -511,6 +511,7 @@ async fn create_occurrence(
     // G-PCB-5: the room's check counts its places when it has a cap, else its one beneficiary.
     let expected = b.max_participants.as_ref().and_then(J::as_i64);
     let o = occurrences(&s)
+        .with_commitments(s.manifest)?
         .with_run(run)
         .create(
             &c,
