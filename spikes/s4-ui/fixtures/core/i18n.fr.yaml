@@ -190,6 +190,13 @@ settings.reset: Revenir à la valeur par défaut
 settings.undo: Annuler
 settings.saved: Enregistré.
 settings.conflict: Les paramètres ont été modifiés par quelqu'un d'autre. Ils sont affichés tels qu'enregistrés, avec vos modifications par-dessus ; vérifiez puis enregistrez à nouveau.
+reason.content.not_allowed: "Votre rôle n'ouvre pas les contenus pédagogiques"
+reason.content.no_class: "Cette personne n'a pas de classe"
+reason.content.no_page: "Aucune page n'est réglée pour la classe {class}"
+reason.content.not_connected: "Aucune plateforme de contenus n'est connectée"
+reason.content.page_refused: "La plateforme de contenus n'a pas cette page"
+reason.content.unavailable: "La plateforme de contenus n'a pas répondu. Réessayez plus tard."
+reason.content.link_expired: "Ce lien a expiré. Ouvrez à nouveau les contenus."
 reason.config.out_of_range: "{key} doit être compris entre {min} et {max}."
 reason.config.not_tenant_scoped: "{key} ne peut pas être fixé par l'agence."
 reason.config.bad_value: "{key} : cette valeur n'est pas acceptée."

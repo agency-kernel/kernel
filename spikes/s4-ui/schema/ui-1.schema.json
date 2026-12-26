@@ -1716,6 +1716,21 @@
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$"
              },
+             "offered": {
+              "type": "object",
+              "properties": {
+               "call": {
+                "type": "string",
+                "pattern": "^[a-z_]+\\.[a-z_]+$",
+                "ref": "call"
+               }
+              },
+              "required": [
+               "call"
+              ],
+              "additionalProperties": false,
+              "essential": true
+             },
              "args": {
               "type": "object",
               "propertyNames": {

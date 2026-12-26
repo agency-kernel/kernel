@@ -37,9 +37,12 @@ export const LinkAction = z.object({ link: z.string(), label: Label, show_if: Ce
  * and when are the server's: a refusal or an unknown record offers nothing) and the URL is https (http only to a
  * loopback host) on one of the tenant's `link_hosts`: checked when the screen is compiled (a tenant without hosts, or
  * a route that is not a GET, gets no action) and again on the URL the route gave, when it renders.
+ *
+ * `offered` (ADR 043): for a link that lives a minute. That GET route, asked when shown, says whether there is one;
+ * `call` is asked at the click, and its URL may also be a path of the server that answered.
  */
 export const LinkFromAction = z
-  .object({ call: CallRef, link_from: z.string().regex(/^[a-z][a-z0-9_]*$/), args: Args.optional(), label: Label, show_if: Cel.optional() })
+  .object({ call: CallRef, link_from: z.string().regex(/^[a-z][a-z0-9_]*$/), offered: essential(z.strictObject({ call: CallRef })).optional(), args: Args.optional(), label: Label, show_if: Cel.optional() })
   .strict();
 export const PluginAction = z.object({ plugin: PluginRef, args: Args.optional(), label: Label }).strict();
 /** Opens the form (a dialog drawer on a route) that posts to a declared module route: shown only to whom may make the

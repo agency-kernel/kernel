@@ -191,6 +191,13 @@ settings.reset: Use the default
 settings.undo: Undo
 settings.saved: Saved.
 settings.conflict: The settings were changed by someone else. They are shown as now stored, with your changes on top; review and save again.
+reason.content.not_allowed: "Your role does not open the learning content"
+reason.content.no_class: "This person has no class"
+reason.content.no_page: "No page is set for the class {class}"
+reason.content.not_connected: "No learning platform is connected"
+reason.content.page_refused: "The learning platform does not have this page"
+reason.content.unavailable: "The learning platform did not answer. Try again later."
+reason.content.link_expired: "This link has expired. Open the content again."
 reason.config.out_of_range: "{key} must be between {min} and {max}."
 reason.config.not_tenant_scoped: "{key} cannot be set by the agency."
 reason.config.bad_value: "{key}: this value is not accepted."
