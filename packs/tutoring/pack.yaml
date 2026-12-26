@@ -1,7 +1,7 @@
 format: pack/1
 id: tutoring
 label: pack.tutoring
-blueprints: [org_unit, membership, delegation, invitation, signup, period, series, occurrence, occurrence_room, occurrence_board, occurrence_watch, call_rating, call_message, participation, report, learner, individual, special_need, cohort, service_type, classroom, engagement, availability, capacity, proposal, report_section, report_score, session_feedback, ref_item, option_list, option_value, tenant_field, programme, vsc_report, assessment, media_item, site_profile, site_contact, partner, legacy_ref, event_summary, notification_setting]
+blueprints: [org_unit, membership, delegation, invitation, signup, period, series, occurrence, occurrence_room, occurrence_board, occurrence_watch, call_rating, call_message, call_chat_read, participation, report, learner, individual, special_need, cohort, service_type, classroom, engagement, availability, capacity, proposal, report_section, report_score, session_feedback, ref_item, option_list, option_value, tenant_field, programme, vsc_report, assessment, media_item, site_profile, site_contact, partner, legacy_ref, event_summary, notification_setting]
 # Modules this pack ships (modules/<id>.yaml). Which are on is config: `modules.enabled` (pack default, tenant value).
 modules: [scheduling, roster, matching, reporting, onboarding]
 # Words a tenant may rename in its glossary (ADR 030 decision 10): texts term.<id>.one and term.<id>.other in i18n.

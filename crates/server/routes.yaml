@@ -111,6 +111,9 @@ routes:
   # the call read and write inside the window; staff in scope (`video.watch.roles`) read at any time; anyone else gets
   # not found. `video.chat.enabled`, `video.chat.max_chars` and `video.chat.keep_days` are the module's settings.
   - { method: GET, path: "/v1/occurrences/{id}/chat", action: view, entity: occurrence, kind: detail }
+  # Row k-call-chat-trace: the traces of staff reading a session's chat (one a reader and hour), for the people who
+  # may watch the session, at any time (anyone else: not found).
+  - { method: GET, path: "/v1/occurrences/{id}/chat/reads", action: view, entity: occurrence, kind: detail }
   - method: POST
     path: "/v1/occurrences/{id}/chat"
     action: view

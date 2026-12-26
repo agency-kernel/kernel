@@ -23,7 +23,9 @@ use crate::{Problem, Shared, ctx};
 pub const TOPIC: &str = "chat";
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route("/v1/occurrences/{id}/chat", get(read).post(send))
+    Router::new()
+        .route("/v1/occurrences/{id}/chat", get(read).post(send))
+        .route("/v1/occurrences/{id}/chat/reads", get(reads))
 }
 
 #[derive(Deserialize)]
@@ -60,6 +62,25 @@ async fn read(
         "messages": chat.messages.iter().map(message).collect::<Vec<_>>(),
         "may_write": chat.may_write,
         "max_chars": chat.max_chars,
+    })))
+}
+
+/// The traces of staff reading this session's chat, newest hour first (row k-call-chat-trace): for a person who may
+/// watch it, at any time; anyone else gets the answer an unknown session gets.
+async fn reads(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let o = occurrence(&i)?;
+    let (_, who) = joiner(&s, &c, o).await?;
+    let reads = s.derivation()?.chat_reads(&c, o, &who).await?;
+    Ok(Json(json!({
+        "items": reads.iter().map(|r| json!({
+            "reader_id": r.reader, "hour": r.hour.to_rfc3339(), "read_at": r.first_at.to_rfc3339(),
+        })).collect::<Vec<_>>(),
     })))
 }
 
