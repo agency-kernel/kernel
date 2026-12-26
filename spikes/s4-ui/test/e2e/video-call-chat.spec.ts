@@ -235,3 +235,15 @@ test('a read answered late never takes back a message a send just showed', async
   await page.waitForTimeout(150);
   await expect(chat.locator('[data-chat-mine]'), 'A LATE READ TOOK BACK A MESSAGE SENT').toHaveText('Youjust now', { timeout: 100 });
 });
+
+test('back on the line after a loss, the messages sent meanwhile are read at once', async ({ page }) => {
+  const server: Server = { messages: [msg(1, 'pupil', 'Hello')], mayWrite: true, max: 1000 };
+  const { chat, dock, errors } = await joined(page, server);
+  await expect.poll(() => lines(chat)).toHaveLength(1);
+  await page.evaluate(() => (window as any).__lk.drop());
+  // a message sent while the line is lost: its notice never reaches this call
+  server.messages.push(msg(3, 'pupil', 'Are you back?'));
+  await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'joined', { timeout: 20_000 });
+  await expect.poll(() => lines(chat), { timeout: 3000, message: 'A MESSAGE SENT DURING THE LOSS WAITS FOR THE SAFETY READ' }).toHaveLength(2);
+  expect(errors).toEqual([]);
+});

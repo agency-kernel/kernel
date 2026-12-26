@@ -98,6 +98,13 @@ export function LiveCall({
     chatListeners.current.add(fn);
     return () => void chatListeners.current.delete(fn);
   }, []);
+  // back on the line after a loss: the notices sent meanwhile were missed, so the chat is read again at once rather
+  // than at its next safety read
+  const lastLink = useRef(link);
+  useEffect(() => {
+    if (lastLink.current === 'reconnecting' && link === 'joined') chatListeners.current.forEach((fn) => fn());
+    lastLink.current = link;
+  }, [link]);
   const numbers = useRef(new Map<string, number>());
   // the connections that are over (lost, left, failed): a late failure of one of them changes nothing shown
   const [ended] = useState(() => new WeakSet<object>());
