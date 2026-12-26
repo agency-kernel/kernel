@@ -107,6 +107,12 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
                     "entity takes exactly the entities tenants extend: {opened:?}"
                 ));
             }
+            // A choice's values are read through its list: the list's own relation to them.
+            let list = b.field("list_id").and_then(|f| f.single_ref());
+            let list = list.and_then(|l| m.blueprint(l));
+            if !list.is_some_and(|l| l.relations.get("values").is_some_and(|r| r.many)) {
+                return Err("list_id needs a list with a relation values to many".into());
+            }
             let code = b.field("code").and_then(|f| f.rules.format.as_deref());
             let key = ["tenant_id", "entity", "code"];
             if code != Some("name")

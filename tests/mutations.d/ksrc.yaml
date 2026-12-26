@@ -13,7 +13,7 @@ mutations:
   - id: source-kept-choice
     rule: S64
     file: crates/kernel/src/sources.rs
-    search: "                && !self.all_fit(s, ctx, src, &kept, &conds).await?"
+    search: "                && !self.all_fit(s, ctx, src.target, &kept, &conds).await?"
     replace: "                && false"
     run: cargo test -p server --all-features --test field_sources a_parent_changed_under_a_kept_choice
     fails_with: "a kept choice of the old parent"
@@ -319,6 +319,8 @@ mutations:
     run: cargo test -p manifest --lib the_uses_of_a_field
     fails_with: "the calendar"
 
+
+
   - id: source-other-alone
     rule: S64
     file: crates/kernel/src/sources.rs
@@ -388,6 +390,15 @@ mutations:
     fails_with: "secret: "
     needs: [db]
 
+  - id: tenant-value-history
+    rule: S66
+    file: crates/kernel/src/history.rs
+    search: '                    own.retain(|k, _| x.contains(k));'
+    replace: '                    let _ = &x;'
+    run: cargo test -p server --all-features --test tenant_fields a_field_is_read
+    fails_with: "x.secret set"
+    needs: [db]
+
   - id: tenant-value-self-edit
     rule: S66
     file: crates/kernel/src/records.rs
@@ -404,5 +415,78 @@ mutations:
     replace: '            let _ = lc;'
     run: cargo test -p server --all-features --test tenant_fields a_field_is_read
     fails_with: '"badge": String\("b1"\), "secret"'
+    needs: [db]
+
+  - id: tenant-value-own-list
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '        self.all_fit(s, ctx, values.table, ids, &conds).await'
+    replace: '        self.all_fit(s, ctx, values.table, ids, &conds[1..]).await'
+    run: cargo test -p server --all-features --test tenant_fields values_are_typed
+    fails_with: "size: "
+    needs: [db]
+
+  - id: tenant-value-required
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '        if sent.asked {'
+    replace: '        if false {'
+    run: cargo test -p server --all-features --test tenant_fields a_required_field
+    fails_with: "badge"
+    needs: [db]
+
+  - id: tenant-value-required-person
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '        if sent.asked {'
+    replace: '        if create {'
+    run: cargo test -p server --all-features --test tenant_fields a_required_field
+    fails_with: 'CODE THAT SENDS ONE'
+    needs: [db]
+
+  - id: tenant-value-required-hidden
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '            let missing = seen'
+    replace: 'let every: BTreeMap<_, _> = defs.iter().map(|d| (d.code.as_str(), d)).collect(); let missing = every'
+    run: cargo test -p server --all-features --test tenant_fields a_required_field
+    fails_with: 'A FIELD THEY DO NOT READ'
+    needs: [db]
+
+  - id: tenant-value-chosen-anew
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '            conds.push(holds(c.name, lc.initial.clone()));'
+    replace: '            let _ = (c, lc);'
+    run: cargo test -p server --all-features --test tenant_fields values_are_typed
+    fails_with: 'CHOSEN ANEW'
+    needs: [db]
+
+  - id: tenant-value-count-new
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '(TenantFields::Definitions, _))) || stayed {'
+    replace: '(TenantFields::Definitions, _))) || (stayed && false) {'
+    run: cargo test -p server --all-features --test tenant_fields a_required_field
+    fails_with: 'BELOW WHAT IS THERE'
+    needs: [db]
+
+  - id: tenant-value-event
+    rule: S64
+    file: crates/kernel/src/records.rs
+    search: 'ev.fields.extend(added.into_keys());'
+    replace: 'drop(added);'
+    run: cargo test -p server --all-features --test tenant_fields an_event_names
+    fails_with: 'THE EVENT'
+    needs: [db]
+
+  - id: tenant-value-count
+    rule: S64
+    file: crates/kernel/src/tenant_fields.rs
+    search: '        if counted && active.len() > max as usize {'
+    replace: '        if false && counted {'
+    run: cargo test -p server --all-features --test tenant_fields a_required_field
+    fails_with: "tenant_field.too_many"
+
     needs: [db]
 

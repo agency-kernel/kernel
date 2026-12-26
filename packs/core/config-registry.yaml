@@ -1487,7 +1487,17 @@ keys:
     min: 256
     max: 65536
     label: config.prefs.max_bytes
-  # Fields a tenant adds (ADR 038): the size of the values one record keeps.
+  # Fields a tenant adds (ADR 038): the active ones an entity takes, read with every page of its records, and the size
+  # of the values one record keeps.
+  - key: tenant_fields.per_entity_max
+    owner: kernel
+    type: int
+    default: 50
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 200
+    label: config.tenant_fields.per_entity_max
   - key: tenant_fields.values_max_bytes
     owner: kernel
     type: int

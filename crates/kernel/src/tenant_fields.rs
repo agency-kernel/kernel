@@ -4,7 +4,8 @@
 //! exactly as one that does not exist.
 use std::collections::{BTreeMap, BTreeSet};
 
-use kernel_api::{ListQuery, Op, Reason, Record, RequestCtx, Value};
+use kernel_api::{Cause, ListQuery, Op, Reason, Record, RequestCtx, Value};
+use manifest::FieldRules;
 pub(crate) use manifest::tenant_fields::PREFIX;
 use manifest::tenant_fields::TenantFields;
 use serde_json::{Map, Value as J};
@@ -13,16 +14,26 @@ use uuid::Uuid;
 use crate::access::{PrincipalInfo, Residual};
 use crate::catalog::{Catalog, SqlType, Table};
 use crate::command::value_json;
+use crate::sources::holds;
 use crate::{Kernel, KernelError, Session, db, query};
 
 const VALUES: &str = "tenant_field_values";
 /// Decimals a tenant's `decimal` keeps, exactly; a value with more is refused.
 const SCALE: u8 = 4;
+/// Beside the codes of a create that asks for the required ones; no code is written so.
+const ASKED: &str = "?";
+/// What a trail row keeps of a changed field: never its value.
+const SET: &str = "set";
+const CLEARED: &str = "cleared";
+
 /// An active definition.
 #[derive(Debug, Clone)]
 pub(crate) struct Def {
     pub code: String,
     ty: String,
+    required: bool,
+    rules: FieldRules,
+    list: Option<Uuid>,
     read_by: Vec<String>,
 }
 
@@ -31,7 +42,8 @@ pub(crate) struct Checked {
     /// The stored row, when the record has one.
     row: Option<Uuid>,
     vals: Map<String, J>,
-    changed: bool,
+    /// The changed codes as the trail keeps them.
+    pub told: Record,
 }
 
 fn invalid(code: &str, field: &str) -> Reason {
@@ -54,16 +66,28 @@ fn opened(t: &Table) -> Option<&'static str> {
 pub(crate) fn sent_value(t: &Table, j: &J) -> Option<Result<Value, Reason>> {
     opened(t)?;
     Some(match j {
+        J::Object(o) if o.contains_key(ASKED) => Err(invalid("field.unknown", &name(ASKED))),
         J::Object(_) => Ok(Value::Json(j.clone())),
         _ => Err(invalid("field.wrong_type", PREFIX)),
     })
 }
 
+/// What a write sends of a tenant's fields.
+pub(crate) struct Sent {
+    /// Each code it names, with its value.
+    pub vals: Map<String, J>,
+    /// Is a required field asked of it ([`asked`])?
+    asked: bool,
+}
+
 /// Takes a tenant's fields out of a write. Left in, they are refused as any field the entity does not have.
-pub(crate) fn take(t: &Table, fields: &mut Record) -> Option<Map<String, J>> {
+pub(crate) fn take(t: &Table, fields: &mut Record) -> Option<Sent> {
     opened(t)?;
     match fields.remove(PREFIX)? {
-        Value::Json(J::Object(o)) => Some(o),
+        Value::Json(J::Object(mut vals)) => Some(Sent {
+            asked: vals.remove(ASKED).is_some(),
+            vals,
+        }),
         other => {
             fields.insert(PREFIX.to_string(), other);
             None
@@ -71,15 +95,44 @@ pub(crate) fn take(t: &Table, fields: &mut Record) -> Option<Map<String, J>> {
     }
 }
 
+/// Marks a create that a person makes, whether or not it names a tenant's field: `required` is asked of it, and of no
+/// other. An import, an automation and a module's code are not marked, whatever they send (ADR 038 decision 6).
+pub(crate) fn asked(t: &Table, fields: &mut Record) {
+    if opened(t).is_none() {
+        return;
+    }
+    let x = fields
+        .entry(PREFIX.to_string())
+        .or_insert_with(|| Value::Json(J::Object(Map::new())));
+    if let Value::Json(J::Object(vals)) = x {
+        vals.insert(ASKED.to_string(), J::Bool(true));
+    }
+}
+
 impl Def {
     fn of(r: &Record) -> Result<Self, KernelError> {
         let text = |f: &str| crate::records::text_of(r, f);
+        let int = |f: &str| match r.get(f) {
+            Some(Value::Int(i)) => Some(*i),
+            _ => None,
+        };
         let (Some(code), Some(ty)) = (text("code"), text("type")) else {
             return Err(KernelError::Config("a definition without a code".into()));
         };
         Ok(Self {
             code,
             ty,
+            required: r.get("required") == Some(&Value::Bool(true)),
+            rules: FieldRules {
+                min: int("min_value"),
+                max: int("max_value"),
+                max_len: int("max_len").and_then(|n| u32::try_from(n).ok()),
+                ..FieldRules::default()
+            },
+            list: match r.get("list_id") {
+                Some(Value::Uuid(u)) => Some(*u),
+                _ => None,
+            },
             read_by: match r.get("read_by") {
                 Some(Value::Json(J::Array(l))) => l
                     .iter()
@@ -90,7 +143,7 @@ impl Def {
         })
     }
 
-    /// The value as it is stored, of the definition's type. `null` and an empty text are no value.
+    /// The value as it is stored: typed and within the definition's rules. `null` and an empty text are no value.
     fn checked(&self, j: &J) -> Result<J, Reason> {
         let field = name(&self.code);
         if j.is_null() || j.as_str() == Some("") {
@@ -103,13 +156,40 @@ impl Def {
             "decimal" => SqlType::Numeric(SCALE),
             "date" => SqlType::Date,
             "bool" => SqlType::Bool,
+            "choice" => SqlType::Uuid,
+            "choices" => {
+                let items = j.as_array().ok_or_else(wrong)?;
+                let mut seen = BTreeSet::new();
+                for x in items {
+                    let id = x.as_str().and_then(|s| Uuid::parse_str(s).ok());
+                    if !seen.insert(id.ok_or_else(wrong)?) {
+                        return Err(
+                            invalid("field.repeated_option", &field).with("value", x.clone())
+                        );
+                    }
+                }
+                let ids: Vec<J> = seen.iter().map(|u| u.to_string().into()).collect();
+                return Ok(if ids.is_empty() { J::Null } else { ids.into() });
+            }
             _ => return Err(wrong()),
         };
         if let (SqlType::Numeric(_), Some(s)) = (ty, j.as_str()) {
             db::numeric::canonical(s, SCALE).map_err(|e| db::numeric::reason(e, &field, SCALE))?;
         }
         let v = crate::filter::typed_value(ty, j).ok_or_else(wrong)?;
-        Ok(value_json(&v))
+        match query::check_against(&self.rules, &field, &v) {
+            Err(KernelError::Invalid(r)) => Err(r),
+            _ => Ok(value_json(&v)),
+        }
+    }
+}
+
+/// The choices a stored or sent value names.
+fn choices(j: &J) -> BTreeSet<Uuid> {
+    let one = |x: &J| x.as_str().and_then(|s| Uuid::parse_str(s).ok());
+    match j {
+        J::Array(l) => l.iter().filter_map(one).collect(),
+        x => one(x).into_iter().collect(),
     }
 }
 
@@ -148,12 +228,39 @@ impl Kernel {
         if let Some(lc) = &d.lifecycle {
             q = q.filter(&lc.field, Op::Eq, Value::Text(lc.initial.clone()));
         }
-        // The next change bounds them, under the list maximum.
+        // Bounded by `tenant_fields.per_entity_max`, which stays under the list maximum.
         q.limit = Some(self.limits.list.max);
         let q = q.order("sort_order", kernel_api::Dir::Asc);
         let built = query::select_list(d, ctx.tenant, &q, &Residual::Always, self.limits.list)?;
         let rows = s.tx.query(&built).await?;
         rows.iter().map(|r| db::decode(d, r)).collect()
+    }
+
+    /// An entity takes at most the declared number of active fields: checked on a definition as written, when it is
+    /// new or comes back. Any other change stays free, also when the limit went below what is there.
+    pub(crate) async fn check_definition_count(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        before: Option<&Record>,
+        rec: &Record,
+    ) -> Result<(), KernelError> {
+        let state = t.lifecycle.as_ref().map(|l| l.field.as_str());
+        let stayed = before.is_some_and(|b| state.is_none_or(|f| b.get(f) == rec.get(f)));
+        if !matches!(t.tenant_fields, Some((TenantFields::Definitions, _))) || stayed {
+            return Ok(());
+        }
+        let entity = crate::records::text_of(rec, "entity").unwrap_or_default();
+        let active = self.active_defs(s, ctx, &entity).await?;
+        let max = self.limits.tenant_fields.per_entity;
+        let counted = active.iter().any(|d| d.get("id") == rec.get("id"));
+        if counted && active.len() > max as usize {
+            return Err(KernelError::Invalid(
+                Reason::new("tenant_field.too_many").with("max", max),
+            ));
+        }
+        Ok(())
     }
 
     /// For each of `defs`, the rows among `ids` where the caller reads it (ADR 038 decision 4).
@@ -187,6 +294,7 @@ impl Kernel {
     }
 
     /// The rows among `ids` that `p` views.
+    /// It asks the engine as `p`, without the support rule of `residual_as`: `read_by` names no support role.
     async fn seen_as(
         &self,
         s: &Session,
@@ -273,15 +381,31 @@ impl Kernel {
         Ok(())
     }
 
+    /// The names (`x.<code>`) of the tenant's fields the caller reads on record `id`.
+    pub(crate) async fn tenant_fields_read(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+    ) -> Result<BTreeSet<String>, KernelError> {
+        let defs = self.tenant_defs(s, ctx, t).await?;
+        let readers = self.readers(s, ctx, t, &defs, &[id]).await?;
+        let seen = defs.iter().zip(&readers).filter(|(_, r)| r.contains(&id));
+        Ok(seen.map(|(d, _)| name(&d.code)).collect())
+    }
+
     /// Checks what a write sends for record `id`, on the row as it is stored: every refusal at once. A code that is
-    /// unknown, archived or hidden from the writer has one answer.
+    /// unknown, archived or hidden from the writer has one answer. A create a person makes ([`asked`]) must have a value
+    /// for each required field that person reads there.
     pub(crate) async fn check_tenant_fields(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
         id: Uuid,
-        sent: &Map<String, J>,
+        sent: &Sent,
+        create: bool,
     ) -> Result<(Checked, Vec<Reason>), KernelError> {
         let defs = self.tenant_defs(s, ctx, t).await?;
         let readers = self.readers(s, ctx, t, &defs, &[id]).await?;
@@ -293,9 +417,11 @@ impl Kernel {
             .collect();
         let stored = self.stored(s, ctx, t, &[id]).await?.remove(&id);
         let (row, mut vals) = stored.map_or((None, Map::new()), |(r, v)| (Some(r), v));
+        let person = ctx.cause == Cause::User;
         let mut bad: Vec<Reason> = vec![];
-        let mut changed = false;
-        for (code, j) in sent {
+        let mut refused = BTreeSet::new();
+        let mut told = Record::new();
+        for (code, j) in &sent.vals {
             let field = name(code);
             let Some(d) = seen.get(code.as_str()) else {
                 bad.push(invalid("field.unknown", &field));
@@ -304,21 +430,70 @@ impl Kernel {
             let v = match d.checked(j) {
                 Ok(v) => v,
                 Err(r) => {
+                    refused.insert(code.as_str());
                     bad.push(r);
                     continue;
                 }
             };
             if v.is_null() {
-                changed |= vals.remove(code).is_some();
+                if d.required && person && !create {
+                    bad.push(invalid("field.null_not_allowed", &field));
+                } else if vals.remove(code).is_some() {
+                    told.insert(field, Value::Text(CLEARED.into()));
+                }
                 continue;
             }
-            changed |= vals.insert(code.clone(), v.clone()) != Some(v);
+            let old = vals.get(code);
+            if let Some(list) = d.list {
+                // A choice kept from before stays valid after it is archived, as a pack's own does (ADR 035).
+                let held = old.map(choices).unwrap_or_default();
+                let new: Vec<Uuid> = choices(&v).difference(&held).copied().collect();
+                if !self.chosen_from(s, ctx, list, &new).await? {
+                    refused.insert(code.as_str());
+                    bad.push(invalid("field.ref_not_found", &field));
+                    continue;
+                }
+            }
+            if old != Some(&v) {
+                vals.insert(code.clone(), v);
+                told.insert(field, Value::Text(SET.into()));
+            }
         }
-        let max = self.limits.tenant_field_bytes;
+        if sent.asked {
+            let missing = seen
+                .iter()
+                .filter(|(c, d)| d.required && !vals.contains_key(**c) && !refused.contains(*c));
+            bad.extend(missing.map(|(c, _)| invalid("field.missing", &name(c))));
+        }
+        let max = self.limits.tenant_fields.bytes;
         if J::Object(vals.clone()).to_string().len() > max as usize {
             bad.push(Reason::new("tenant_field.values_too_large").with("max", max));
         }
-        Ok((Checked { row, vals, changed }, bad))
+        Ok((Checked { row, vals, told }, bad))
+    }
+
+    /// Is each of `ids` a live value of the option list `list` that the writer sees?
+    async fn chosen_from(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        list: Uuid,
+        ids: &[Uuid],
+    ) -> Result<bool, KernelError> {
+        let d = self.catalog.definitions()?;
+        let values = d
+            .refs
+            .get("list_id")
+            .and_then(|l| self.catalog.table(l)?.relations.get("values"))
+            .ok_or_else(|| KernelError::Config("an option list without values".into()))?;
+        let mut conds = vec![holds(values.to, list.to_string())];
+        let vt = self.exposed(values.table)?;
+        if let Some(lc) = &vt.lifecycle
+            && let Some(c) = vt.column(&lc.field)
+        {
+            conds.push(holds(c.name, lc.initial.clone()));
+        }
+        self.all_fit(s, ctx, values.table, ids, &conds).await
     }
 
     /// Stores a checked write, in the record's own unit of work: the record's row is new or locked, so no other write
@@ -331,7 +506,7 @@ impl Kernel {
         id: Uuid,
         c: &Checked,
     ) -> Result<(), KernelError> {
-        if !c.changed {
+        if c.told.is_empty() {
             return Ok(());
         }
         let vt = self.internal(VALUES)?;
