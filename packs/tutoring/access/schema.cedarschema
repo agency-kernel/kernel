@@ -8,9 +8,10 @@ entity Role {
   paired: Set<User>,       // the other party of the caller's live pairs in this role (a blueprint's `pairs`)
   groups: Set<Group>,      // the groups the caller was given with this role
   areas: Set<String>,      // the areas the caller was given with it
-  reads: Set<String>,      // how far this role reads (setting `people.read_scopes`)
+  reads: Set<String>,      // how far this role reads (settings `people.read_scopes`, `access.read_scopes`)
+  hides: Set<Group>,       // the kinds of record kept from this role (setting `access.hidden_types`)
 };
-entity Group;               // what a role's `groups` name (the pack says what: an attribute with `ref: Group`)
+entity Group;               // what a role's `groups` and `hides` name (the pack says what: an attribute with `ref: Group`)
 entity User in [Role] {
   tenant: Tenant,
 };
@@ -141,6 +142,7 @@ entity Engagement {
   mode: String,
   provider: User,
   referent?: User,
+  service_type: Group,
   site?: OrgUnit,
   status: String,
   tenant: Tenant,

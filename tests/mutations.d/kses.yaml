@@ -882,6 +882,59 @@ mutations:
     fails_with: "a series with a learner too many"
     needs: [db]
 
+  # k-pair-lifecycle: which pairs a coordinator reads.
+  - id: pair-scopes-own
+    rule: scope-1
+    file: packs/tutoring/access/policies.cedar
+    search: "(Role::\"coordinator\".reads.contains(\"site_pairs\") ||"
+    replace: "(true ||"
+    run: cargo test -p server --all-features --test planning a_coordinator_reads_the_pairs_the_agency_leaves_them
+    fails_with: "THE LIST: only those they are the referent of"
+    needs: [db]
+
+  - id: pair-scopes-hidden
+    rule: scope-1
+    file: packs/tutoring/access/policies.cedar
+    search: "  !(Role::\"coordinator\".hides.contains(resource.service_type)) &&\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning a_coordinator_reads_the_pairs_the_agency_leaves_them
+    fails_with: "THE LIST: a type kept from them"
+    needs: [db]
+
+  - id: pair-scopes-hidden-followed
+    rule: scope-1
+    file: packs/tutoring/access/policies.d/read_scopes.cedar
+    search: " &&\n  !(Role::\"coordinator\".hides.contains(resource.service_type))"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning a_coordinator_reads_the_pairs_the_agency_leaves_them
+    fails_with: "THE LIST: a type kept from who follows it"
+    needs: [db]
+
+  - id: hidden-types-format
+    rule: scope-2
+    file: packs/core/config-registry.yaml
+    search: "    format: role_id\n    allowed: [coordinator]\n"
+    replace: "\n"
+    run: cargo test -p manifest --lib a_list_key_holds_only_entries_of_its_format
+    fails_with: "AN ENTRY THAT HIDES NOTHING IS TAKEN"
+
+  - id: hidden-types-role
+    rule: scope-2
+    file: crates/manifest/src/model/config.rs
+    search: "self.allowed.iter().any(|a| Some(a.as_str()) == s)"
+    replace: "role || self.allowed.iter().any(|a| Some(a.as_str()) == s)"
+    run: cargo test -p manifest --lib a_list_key_holds_only_entries_of_its_format
+    fails_with: "AN ENTRY THAT HIDES NOTHING IS TAKEN: coordnator"
+
+  - id: pair-scopes-handover-flag
+    rule: scope-3
+    file: crates/kernel/src/browse.rs
+    search: "kept.get(name).is_none_or(|ids| ids.contains(id))"
+    replace: "kept.get(name).is_none_or(|ids| ids.len() < 9999)"
+    run: cargo test -p server --all-features --test planning a_coordinator_reads_the_pairs_the_agency_leaves_them
+    fails_with: "A BUTTON THAT FAILS"
+    needs: [db]
+
   # The parts of a joint session share its room.
   - id: room-seats-joint
     rule: schk-3

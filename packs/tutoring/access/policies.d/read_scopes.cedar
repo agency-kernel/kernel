@@ -37,12 +37,14 @@ when {
 };
 
 // The pairs they follow (the pair's referent), at any site: view only, for a role whose list has `managed`. A referent
-// reads theirs whatever the list says (`referent-engagements`).
+// reads theirs whatever the list says (`referent-engagements`). A coordinator reads none of a service type the agency
+// keeps from them (`access.hidden_types`), as at their own sites.
 @id("coordinator-pairs-followed")
 permit (principal in Role::"coordinator", action == Action::"view", resource is Engagement)
 when {
   resource.tenant == principal.tenant && Role::"coordinator".reads.contains("managed") &&
-  resource has referent && resource.referent == principal
+  resource has referent && resource.referent == principal &&
+  !(Role::"coordinator".hides.contains(resource.service_type))
 };
 
 @id("remote-coordinator-pairs-followed")

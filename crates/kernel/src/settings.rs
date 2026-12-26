@@ -465,7 +465,12 @@ impl Kernel {
                 default: hide(base),
                 min,
                 max,
-                options: d.allowed.clone(),
+                // The roles of `role:id` entries are no choices of the list itself.
+                options: if d.format.is_some() {
+                    vec![]
+                } else {
+                    d.allowed.clone()
+                },
                 can_edit,
                 unit: d.unit.map(|u| u.as_str()),
             });

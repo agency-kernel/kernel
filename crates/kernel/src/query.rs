@@ -1139,6 +1139,32 @@ pub(crate) fn ids_matching(
     Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
 }
 
+/// `ids_matching` as it would be if nobody stood in `column` (an optional reference): the rows a caller still reaches
+/// once they hand them to somebody else.
+pub(crate) fn ids_matching_without(
+    t: &Table,
+    tenant: TenantId,
+    ids: &[Uuid],
+    access: &Residual,
+    column: &str,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let ph = b.bind(Param::UuidArray(ids.to_vec()));
+    let own = vec![format!("{} = ANY({ph})", t.id_column)];
+    let inner = where_clause(t, &mut b, own, &Residual::Always)?;
+    let columns = t.columns.iter().map(|c| match c.name == column {
+        true => format!("NULL::uuid AS {}", c.name),
+        false => c.name.to_string(),
+    });
+    let columns = columns.collect::<Vec<_>>().join(", ");
+    let w = where_clause(t, &mut b, vec![], access)?;
+    Ok(b.finish(format!(
+        "SELECT {id} FROM (SELECT {columns} FROM {name} {inner}) AS {name} {w}",
+        id = t.id_column,
+        name = t.name
+    )))
+}
+
 /// `ids_matching` narrowed to the rows whose text columns hold the given values (a `refs` list's `ref_where`). The
 /// columns are the target's own (validated at load); an unknown one fails closed.
 pub(crate) fn ids_matching_where(

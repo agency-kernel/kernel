@@ -202,8 +202,19 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Classroom)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
+// Of their sites, a coordinator reads and changes every pair, or only those they are the referent of, as the agency says
+// (`access.read_scopes`), and none of a service type it keeps from them (`access.hidden_types`). They still
+// plan any pair there: the referent they name may be another.
 @id("coordinator-engagements")
-permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Engagement)
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Engagement)
+when {
+  resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope &&
+  !(Role::"coordinator".hides.contains(resource.service_type)) &&
+  (Role::"coordinator".reads.contains("site_pairs") || (resource has referent && resource.referent == principal))
+};
+
+@id("coordinator-plans-engagements")
+permit (principal in Role::"coordinator", action == Action::"create", resource is Engagement)
 when { resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-availability")

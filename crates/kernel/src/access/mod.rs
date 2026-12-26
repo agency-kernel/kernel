@@ -103,9 +103,11 @@ pub struct PrincipalInfo {
     /// `Role::"<role>".groups` and `.areas` under that role's own head.
     pub groups: BTreeMap<String, Vec<Uuid>>,
     pub areas: BTreeMap<String, Vec<String>>,
-    /// How far each role reads, as the agency lists it (`people.read_scopes`): words only the pack's policies know,
+    /// How far each role reads, as the agency lists it (`people.read_scopes`, `access.read_scopes`): words only the pack's policies know,
     /// read as `Role::"<role>".reads`. The same for every holder of the role; empty until a session read the setting.
     pub reads: BTreeMap<String, Vec<String>>,
+    /// The kinds of record the agency keeps from each role (`access.hidden_types`), read as `Role::"<role>".hides`.
+    pub hides: BTreeMap<String, Vec<Uuid>>,
 }
 
 impl PrincipalInfo {
@@ -137,6 +139,7 @@ impl PrincipalInfo {
             groups: of(&self.groups, role),
             areas: of(&self.areas, role),
             reads: of(&self.reads, role),
+            hides: of(&self.hides, role),
         }
     }
 
@@ -221,6 +224,7 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
                 "groups": p.groups_of(r).iter().map(|g| ent("Group", &g.to_string())).collect::<Vec<_>>(),
                 "areas": p.areas_of(r),
                 "reads": p.reads_of(r),
+                "hides": p.hides.get(r).into_iter().flatten().map(|g| ent("Group", &g.to_string())).collect::<Vec<_>>(),
             },
             "parents": [],
         }));
@@ -867,6 +871,7 @@ mod tests {
             groups: ids(i),
             areas: words(w),
             reads: words(w),
+            hides: ids(i),
         };
         let both = info(&[("a", one), ("b", two)], &[("a", "site"), ("b", "all")]);
         assert_eq!(both.only("a"), info(&[("a", one)], &[("a", "site")]));

@@ -202,9 +202,10 @@ pub fn cedar_schema(c: &Catalog) -> String {
          \x20 paired: Set<User>,       // the other party of the caller's live pairs in this role (a blueprint's `pairs`)\n\
          \x20 groups: Set<Group>,      // the groups the caller was given with this role\n\
          \x20 areas: Set<String>,      // the areas the caller was given with it\n\
-         \x20 reads: Set<String>,      // how far this role reads (setting `people.read_scopes`)\n\
+         \x20 reads: Set<String>,      // how far this role reads (settings `people.read_scopes`, `access.read_scopes`)\n\
+         \x20 hides: Set<Group>,       // the kinds of record kept from this role (setting `access.hidden_types`)\n\
          };\n\
-         entity Group;               // what a role's `groups` name (the pack says what: an attribute with `ref: Group`)\n\
+         entity Group;               // what a role's `groups` and `hides` name (the pack says what: an attribute with `ref: Group`)\n\
          entity User in [Role] {\n\
          \x20 tenant: Tenant,\n\
          };\n\

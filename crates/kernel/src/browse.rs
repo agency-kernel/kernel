@@ -1029,6 +1029,49 @@ impl Kernel {
         })
     }
 
+    /// Of `editable`, the rows still in the caller's reach after each command that gives them to somebody else: one that
+    /// sets, from a required input, an optional reference the access policies read. Nobody moves a record out of their
+    /// own reach (`apply`), so the flag of such a command is off where only that reference lets the caller in.
+    async fn kept_when_given(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        editable: &BTreeSet<Uuid>,
+        edit: &Residual,
+    ) -> Result<BTreeMap<String, BTreeSet<Uuid>>, KernelError> {
+        let mut out = BTreeMap::new();
+        let Some(map) = t.access.as_ref().filter(|_| !editable.is_empty()) else {
+            return Ok(out);
+        };
+        let reads = |f: &str| {
+            let a = map.attrs.values().find(|a| a.column == f);
+            a.is_some_and(|a| a.nullable && a.ent_type.is_some() && a.people.is_none())
+        };
+        for (name, c) in &t.commands {
+            let given = |src: &str| {
+                let i = src.trim().strip_prefix("inputs.");
+                i.is_some_and(|i| c.inputs.iter().any(|x| x.required && x.name == i))
+            };
+            let Some((f, _)) = c.set.iter().find(|(f, src)| reads(f) && given(src)) else {
+                continue;
+            };
+            let after = edit.clone().and(self.residual(s, ctx, t, "view")?);
+            let ids: Vec<Uuid> = editable.iter().copied().collect();
+            let kept = match &after {
+                Residual::Never => BTreeSet::new(),
+                Residual::Always => editable.clone(),
+                Residual::Conditional(_) => {
+                    let q = query::ids_matching_without(t, ctx.tenant, &ids, &after, f)?;
+                    let rows = s.tx.query(&q).await?;
+                    rows.iter().map(|row| row.get::<_, Uuid>(0)).collect()
+                }
+            };
+            out.insert(name.clone(), kept);
+        }
+        Ok(out)
+    }
+
     /// Per row: `edit` and each command → may the caller run it now. Mirrors the write path's checks: edit
     /// access (one query for all rows), a read-only state (no `edit`), the command's states and causes, a
     /// subject-only command only for the subject acting as themself on their own record, and (GA5, P7) the field
@@ -1083,6 +1126,7 @@ impl Kernel {
             None => BTreeSet::new(),
         };
         let cause = crate::cause_name(ctx.cause);
+        let kept = self.kept_when_given(s, ctx, t, &editable, &edit).await?;
         let offsets = self.instant_offsets(s, ctx, t, t.commands.values()).await?;
         let mut out = Vec::with_capacity(rows.len());
         // What each form requires is a setting of the agency: read once for the page.
@@ -1136,8 +1180,9 @@ impl Kernel {
                         && c.subject_field
                             .as_ref()
                             .is_none_or(|sf| row.get(sf) == Some(&Value::Uuid(ctx.subject.0))));
+                let can_run = can_edit && kept.get(name).is_none_or(|ids| ids.contains(id));
                 let allowed =
-                    can_edit && in_state && c.by.contains(&cause) && subject_ok && !hidden && {
+                    can_run && in_state && c.by.contains(&cause) && subject_ok && !hidden && {
                         let rh = self
                             .related_hidden(s, ctx, t, row, crate::masks::command_srcs(t, c))
                             .await?;

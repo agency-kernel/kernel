@@ -57,15 +57,23 @@ pub fn kept_word(name: &str, s: &str) -> bool {
     name == "name" && CEL_WORDS.contains(&s)
 }
 
+/// The format of a setting's `role:id` entries: its key's `allowed` names the roles that read it.
+pub(crate) const ROLE_ID: &str = "role_id";
+
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 10] = [
+pub const FORMATS: [(&str, &str); 11] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     // A stable key a condition reads as a member (`record.x.<name>`): a letter first, then lowercase letters and digits
     // joined by single `_`. The kernel also refuses the words CEL keeps ([`CEL_WORDS`]).
     ("name", r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$"),
+    // A role and the id of a record: `coordinator:<uuid>`.
+    (
+        ROLE_ID,
+        r"^[a-z][a-z_]*:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+    ),
     ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
     // An IANA time zone name, such as `America/New_York` or `UTC` (k-reader-time-zone). The pattern is its shape; the
     // kernel also refuses a name of that shape that is no zone it knows.
@@ -566,7 +574,8 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
         if let Some(x) = &k.format
             && (!matches!(k.ty, KeyType::Text | KeyType::TextList)
-                || !k.allowed.is_empty()
+                || k.allowed.is_empty() == (x == ROLE_ID)
+                || (x == ROLE_ID && k.ty != KeyType::TextList)
                 || k.pairs
                 || format_pattern(x).is_none())
         {

@@ -46,6 +46,8 @@ keys:
   people.create_family_roles: { group: organisation, order: 236, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.create_staff_roles: { group: organisation, order: 238, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.read_scopes: { group: organisation, order: 239, risk: high, help: registry.help.people.read_scopes, level: advanced }
+  access.read_scopes: { group: organisation, order: 240, risk: high, help: registry.help.access.read_scopes, level: advanced }
+  access.hidden_types: { group: organisation, order: 241, risk: high, help: registry.help.access.hidden_types, level: advanced }
   person.teaching_min_age: { group: organisation, order: 122, risk: medium, help: registry.help.person.teaching_min_age, level: advanced }
   person.engagement_past_start: { group: organisation, order: 124, risk: medium, help: registry.help.person.engagement_past_start, level: advanced }
   person.engagement_min_months: { group: organisation, order: 126, risk: medium, help: registry.help.person.engagement_min_months, level: advanced }

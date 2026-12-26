@@ -198,7 +198,7 @@ pub struct KeyDecl {
     #[serde(default)]
     pub shared_names: bool,
     /// A named format of the core list (`FORMATS`) a free `text` value must match (the empty text, not set, always
-    /// fits), or each value of a free `text_list`.
+    /// fits), or each value of a free `text_list`. With `role_id`, `allowed` names the roles an entry may start with.
     #[serde(default)]
     pub format: Option<String>,
     /// An `int` key that is a duration: the unit its value counts in (G-PCL-30). A key whose name ends in
@@ -326,8 +326,12 @@ impl KeyDecl {
                         == a.len()
             }),
         };
-        // `allowed` holds a text value, or each value of a text list (a list of choices, G66).
-        let allowed = |s: &str| self.allowed.iter().any(|a| a == s);
+        // `allowed` holds a text value, or each value of a text list (a list of choices, G66); the role of a `role_id`.
+        let role = self.format.as_deref() == Some(crate::validate::ROLE_ID);
+        let allowed = |s: &str| {
+            let s = if role { s.split(':').next() } else { Some(s) };
+            self.allowed.iter().any(|a| Some(a.as_str()) == s)
+        };
         typed
             && (self.open()
                 || match self.ty {

@@ -350,6 +350,13 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     first `coordinator:site` and `remote_coordinator:agency`, as before the setting. Beyond the site is `view` alone:
     no `view_internal` (contacts), no change, and no record that only listed roles read (`access.readers`), which
     follow the pack's own scopes.
+  - *Which pairs a coordinator reads (amendment, 25 Dec 2026, k-pair-lifecycle).* The same door, with a second list: the
+    tenant's setting `access.read_scopes` adds its words to `Role::"<role>".reads`. With `coordinator:site_pairs`, the
+    pack's value, a coordinator reads every pair of their sites; without it, those they are the referent of.
+    `access.hidden_types` (`coordinator:id` entries; the key's `allowed` names the roles that have it) names service
+    types, read as `Role::"<role>".hides`, whose pairs a coordinator does not read. Both only narrow what the policy
+    opens; planning a pair (`create`) stays the coordinator's. Handing over a pair they would no longer read is the
+    manager's: nobody moves a record out of their own reach, so `change_referent` is refused and its `_can` is off.
 - A background check is written by the tutor alone and decided by staff in scope (26 Dec 2026, k-background-check):
   staff hold `edit` for their decisions, so the entry has no plain update and its one command is `subject_only`; every
   decision refuses the person themselves, whatever other role they hold. The record keeps the result (which document,

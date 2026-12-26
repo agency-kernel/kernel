@@ -18,23 +18,45 @@ use crate::catalog::{Readers, Table};
 use crate::db::Param;
 use crate::{Kernel, KernelError, Session, query};
 
-/// The lists read when a session opens: each key of a blueprint's `access.readers`, and [`READ_SCOPES`], with its
-/// values.
+/// The lists read when a session opens: each key of a blueprint's `access.readers`, [`READ_SCOPES`] and [`HIDDEN`], with
+/// its values.
 pub(crate) type Lists = BTreeMap<String, Vec<String>>;
 
 /// How far each role reads: `role:scope` entries of words the pack's policies know (`Role::"<role>".reads`). A role
 /// reads what any of its scopes reaches; one that is not listed reads no further than its policies say without asking.
-const READ_SCOPES: ConfigKey = ConfigKey("people.read_scopes");
+/// One key for the people, one for the pairs: no word stands in both.
+const READ_SCOPES: [ConfigKey; 2] = [
+    ConfigKey("people.read_scopes"),
+    ConfigKey("access.read_scopes"),
+];
+
+/// The kinds of record kept from a role: `role:id` entries (`Role::"<role>".hides`). It only takes away.
+const HIDDEN: ConfigKey = ConfigKey("access.hidden_types");
 
 /// The scopes each role has in `lists`.
 pub(crate) fn read_scopes(lists: &Lists) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for x in lists.get(READ_SCOPES.0).into_iter().flatten() {
-        if let Some((role, scope)) = x.split_once(':') {
-            out.entry(role.into()).or_default().push(scope.into());
+    for (role, scope) in READ_SCOPES.iter().flat_map(|k| entries(lists, k)) {
+        out.entry(role.into()).or_default().push(scope.into());
+    }
+    out
+}
+
+/// The kinds of record kept from each role in `lists`.
+pub(crate) fn hidden(lists: &Lists) -> BTreeMap<String, Vec<Uuid>> {
+    let mut out: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
+    for (role, id) in entries(lists, &HIDDEN) {
+        if let Ok(id) = id.parse() {
+            out.entry(role.into()).or_default().push(id);
         }
     }
     out
+}
+
+/// The `role:what` entries of a list.
+fn entries<'a>(lists: &'a Lists, key: &ConfigKey) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let l = lists.get(key.0).into_iter().flatten();
+    l.filter_map(|x| x.split_once(':'))
 }
 
 pub(crate) fn words(v: &serde_json::Value) -> Vec<String> {
@@ -67,14 +89,16 @@ impl Readers {
 impl Kernel {
     /// The scopes each role has before an agency says otherwise.
     pub(crate) fn pack_read_scopes(&self) -> Result<BTreeMap<String, Vec<String>>, KernelError> {
-        let own = words(&self.base_setting(READ_SCOPES.0)?);
-        Ok(read_scopes(&Lists::from([(READ_SCOPES.0.into(), own)])))
+        let own = |k: &ConfigKey| Ok((k.0.into(), words(&self.base_setting(k.0)?)));
+        let own: Result<Lists, KernelError> = READ_SCOPES.iter().map(own).collect();
+        Ok(read_scopes(&own?))
     }
 
     /// Every scope an agency may give each role: what a policy set must hold for before it is published.
     pub(crate) fn all_read_scopes(&self) -> Result<BTreeMap<String, Vec<String>>, KernelError> {
-        let all = self.decl(READ_SCOPES.0)?.1.allowed.clone();
-        Ok(read_scopes(&Lists::from([(READ_SCOPES.0.into(), all)])))
+        let all = |k: &ConfigKey| Ok((k.0.into(), self.decl(k.0)?.1.allowed.clone()));
+        let all: Result<Lists, KernelError> = READ_SCOPES.iter().map(all).collect();
+        Ok(read_scopes(&all?))
     }
 
     /// Whether the caller reads this record without what the agency's list ([`READ_SCOPES`]) opens to their roles. What
@@ -101,10 +125,10 @@ impl Kernel {
         tx: &crate::TenantTx,
         tenant: TenantId,
     ) -> Result<Lists, KernelError> {
-        let mut out = Lists::from([(
-            READ_SCOPES.0.to_string(),
-            words(&self.base_setting(READ_SCOPES.0)?),
-        )]);
+        let mut out = Lists::new();
+        for k in READ_SCOPES.iter().chain([&HIDDEN]) {
+            out.insert(k.0.to_string(), words(&self.base_setting(k.0)?));
+        }
         for r in self.catalog.tables().filter_map(|t| t.readers.as_ref()) {
             for key in [&r.roles, &r.lists] {
                 out.insert(key.clone(), words(&self.base_setting(key)?));
