@@ -321,6 +321,9 @@ pub struct CommandDecl {
     /// Only the subject may run it, never someone acting on their behalf (ADR 004).
     #[serde(default)]
     pub subject_only: bool,
+    /// A `text_list` key: only a person holding one of the roles it lists runs the command, on the records the policies
+    /// let that role edit (403 otherwise). It narrows; it never lets anyone reach more than the policies do.
+    pub roles_key: Option<String>,
     /// Field holding the person the command is about (for `subject_only`). It cannot change after create.
     pub subject_field: Option<String>,
     /// Reason code when the record's state does not allow the command (409); default

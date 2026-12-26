@@ -201,11 +201,19 @@ impl AppState {
         self.dispatcher()?.drain(tenant).await
     }
     /// The onboarding module (ADR 032) on the kernel's records.
-    pub async fn onboarding(&self, ctx: &RequestCtx) -> PortResult<Onboarding<Arc<Kernel>>> {
+    pub async fn onboarding(
+        &self,
+        ctx: &RequestCtx,
+    ) -> PortResult<Onboarding<Arc<Kernel>, Arc<Kernel>>> {
         let waits = Settings::setting(&*self.kernel, ctx, mod_onboarding::STEPS).await?;
         let waits = waits.as_array().into_iter().flatten();
         let waits = waits.filter_map(|s| s.as_str().map(String::from)).collect();
-        Ok(Onboarding::new(self.kernel.clone(), self.manifest, waits))
+        Ok(Onboarding::new(
+            self.kernel.clone(),
+            self.kernel.clone(),
+            self.manifest,
+            waits,
+        ))
     }
     /// The matching module (ADR 022) on the kernel's records and settings.
     pub fn matching(&self) -> Matching<Arc<Kernel>, Arc<Kernel>> {

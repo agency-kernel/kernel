@@ -3868,9 +3868,11 @@ fn onboarding_journeys_load() {
 fn onboarding_hand_in_checks_load() {
     const O: &str = "packs/tutoring/onboarding.yaml";
     const H: &str = "hand_in:\n  journeys: [remote_tutor, in_person_tutor]\n  wanted: pupils_wanted\n  programmes: programme_ids\n  modes: { field: modes, remote: remote, in_person: in_person }\n  slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }\n  in_person_hours: { start: occurrence.related_read_max, end: series.max_occurrences }\njourneys:\n";
+    // The pack's own block, replaced by `H` (which names stand-in settings for the hours).
+    const PACK: &str = "hand_in:\n  journeys: [remote_tutor, in_person_tutor]\n  wanted: pupils_wanted\n  programmes: programme_ids\n  modes: { field: modes, remote: remote, in_person: in_person }\n  slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }\njourneys:\n";
     let with = |from: &str, to: &str| {
         assert!(H.contains(from), "{from} is not in the block");
-        tutoring_edited(&[(O, "journeys:\n", H.replace(from, to).as_str())], &[])
+        tutoring_edited(&[(O, PACK, H.replace(from, to).as_str())], &[])
     };
     let m = with("", "").expect("the hand-in checks load");
     let h = m.onboarding.hand_in.as_ref().expect("declared");
@@ -4433,6 +4435,30 @@ fn an_automation_condition_reads_a_fixed_parent_only() {
     assert!(
         e.contains("when reads internal field report.homework"),
         "{e}"
+    );
+}
+
+/// A command's list of roles is a declared list, on a command only people run: a flow holds no role an agency lists.
+#[test]
+fn a_command_names_its_roles_by_a_declared_list() {
+    const FILE: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let key = "    roles_key: report.corrected_by\n";
+    for to in [
+        "    roles_key: report.corrected_byy\n",
+        "    roles_key: report.section_due_days\n",
+    ] {
+        refused(
+            FILE,
+            key,
+            to,
+            "not a text_list key on a command run by users alone",
+        );
+    }
+    refused(
+        FILE,
+        "    by: [user]\n    roles_key: report.corrected_by\n",
+        "    by: [user, flow]\n    roles_key: report.corrected_by\n",
+        "not a text_list key on a command run by users alone",
     );
 }
 

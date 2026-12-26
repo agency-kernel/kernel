@@ -24,7 +24,7 @@ struct W {
     tok: BTreeMap<&'static str, String>,
     /// The manager on the kernel port, as the onboarding module calls it.
     manager: kernel_api::RequestCtx,
-    /// Users by name: two guardians with a sign-in at site A (`gina`, `gus`) and the staff.
+    /// Users by name: two guardians with a sign-in at site A (`gina`, `gus`), a tutor there (`tess`) and the staff.
     id: BTreeMap<&'static str, Uuid>,
 }
 
@@ -103,6 +103,19 @@ impl W {
             .await
             .expect("the step dates");
     }
+    /// A weekly window created by the manager: the tutor's own slot (`owner` is `party_id`) or a programme's window
+    /// (`programme_id`), on `day` (null: every day) from `start` to `end` minutes.
+    async fn window(&self, owner: J, day: Option<&str>, start: i64, end: i64) -> String {
+        let mut body = json!({ "site_id": self.site_a, "kind": "available", "weekday": day, "start_minute": start, "end_minute": end, "valid_from": "2026-01-05" });
+        for (k, v) in owner.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        let (st, j) = self
+            .call("POST", "/v1/records/availability", "manager", Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j["id"].as_str().unwrap().to_string()
+    }
     async fn step(&self, who: &str, id: &str, step: &str) -> (StatusCode, J) {
         self.call(
             "POST",
@@ -130,6 +143,11 @@ fn states(j: &J) -> Vec<String> {
 }
 
 async fn world() -> Option<W> {
+    world_with(&[]).await
+}
+
+/// The world with these platform settings.
+async fn world_with(platform: &[(&str, J)]) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -145,7 +163,7 @@ async fn world() -> Option<W> {
     .await;
     let mut id = BTreeMap::new();
     for k in [
-        "manager", "coord_a", "coord_b", "other", "gina", "gus", "kid",
+        "manager", "coord_a", "coord_b", "other", "gina", "gus", "kid", "tess",
     ] {
         id.insert(k, Uuid::new_v4());
     }
@@ -160,6 +178,8 @@ async fn world() -> Option<W> {
     db.add_guardian(tenant, ActorId(id["gina"]), site_a, &[id["kid"]])
         .await;
     db.bootstrap_member(tenant, ActorId(id["manager"]), net, "manager", &[])
+        .await;
+    db.bootstrap_member(tenant, ActorId(id["tess"]), site_a, "tutor", &[])
         .await;
     db.bootstrap_member(
         tenant,
@@ -200,7 +220,10 @@ async fn world() -> Option<W> {
     let clock: Arc<dyn Clock> = test_clock.clone();
     let man = manifest::tutoring();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
+        kernel: Arc::new(platform.iter().fold(
+            db.kernel(clock.clone()).with_manifest(man),
+            |k, (key, v)| k.with_platform_setting(key, v.clone()).unwrap(),
+        )),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: man,
@@ -210,7 +233,7 @@ async fn world() -> Option<W> {
         edge: Default::default(),
     });
     let mut tok = BTreeMap::new();
-    for who in ["manager", "coord_a", "gina", "gus"] {
+    for who in ["manager", "coord_a", "gina", "gus", "tess"] {
         tok.insert(who, s.auth.issue(tenant, ActorId(id[who]), 3600).unwrap());
     }
     tok.insert(
@@ -553,4 +576,129 @@ async fn a_hidden_person_takes_no_step() {
     }
     let (st, j) = w.step("manager", &south, "validation").await;
     assert_eq!((st, j["status"].clone()), (StatusCode::OK, json!("active")));
+}
+
+/// #120: a tutor hands in their charter with at least as many distinct weekly slots as pupils wanted, counted as of
+/// the step (an archived or ended slot is not offered); the team's validation counts again, as the rows may have
+/// changed.
+#[tokio::test]
+async fn a_tutor_hands_in_as_many_slots_as_pupils_wanted() {
+    let Some(w) = world().await else { return };
+    let code = |r: (StatusCode, J)| (r.0, r.1["code"].clone(), r.1["params"].clone());
+    let short = |offered: i64| {
+        (
+            StatusCode::CONFLICT,
+            json!("onboarding.availabilities_short"),
+            json!({ "wanted": 2, "offered": offered }),
+        )
+    };
+    let tess = w
+        .person(
+            w.site_a,
+            "tutor",
+            json!({ "actor_id": w.id["tess"], "pupils_wanted": 2 }),
+        )
+        .await;
+    w.set(&tess, &[("info_meeting_on", "2026-10-01")]).await;
+    let mine = json!({ "party_id": w.id["tess"] });
+    w.window(mine.clone(), Some("mon"), 960, 1020).await;
+    assert_eq!(
+        code(w.step("tess", &tess, "charter").await),
+        short(1),
+        "the check reads the tutor's slots, whoever asks"
+    );
+    w.window(mine.clone(), Some("mon"), 960, 1020).await;
+    assert_eq!(
+        code(w.step("tess", &tess, "charter").await),
+        short(1),
+        "the same slot twice counts once"
+    );
+    let archived = w.window(mine.clone(), Some("tue"), 960, 1020).await;
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/availability/{archived}/archive"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        code(w.step("tess", &tess, "charter").await),
+        short(1),
+        "an archived slot is not offered"
+    );
+    let mut ended = mine.clone();
+    ended["valid_until"] = json!("2026-06-30");
+    w.window(ended, Some("wed"), 960, 1020).await;
+    assert_eq!(
+        code(w.step("tess", &tess, "charter").await),
+        short(1),
+        "an ended slot is not offered"
+    );
+    w.window(json!({ "party_id": w.id["gus"] }), Some("sat"), 960, 1020)
+        .await;
+    assert_eq!(
+        code(w.step("tess", &tess, "charter").await),
+        short(1),
+        "another person's slot is not the tutor's"
+    );
+    let mut busy = mine.clone();
+    busy["kind"] = json!("unavailable");
+    w.window(busy, Some("sun"), 960, 1020).await;
+    assert_eq!(
+        code(w.step("tess", &tess, "charter").await),
+        short(1),
+        "an unavailable row is not offered"
+    );
+    let thursday = w.window(mine.clone(), Some("thu"), 960, 1020).await;
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(st, StatusCode::OK, "two distinct slots: {j}");
+    // The validation counts again: a slot archived since is no longer offered.
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/availability/{thursday}/archive"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        code(w.step("coord_a", &tess, "validation").await),
+        short(1),
+        "the validation reads the slots as they are now"
+    );
+    w.window(mine, Some("fri"), 960, 1000).await;
+    let (st, j) = w.step("coord_a", &tess, "validation").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}
+
+/// #120: more slots than `onboarding.hand_in_read_max` are refused, never counted from a cut list.
+#[tokio::test]
+async fn more_slots_than_the_read_cap_are_refused() {
+    let Some(w) = world_with(&[("onboarding.hand_in_read_max", json!(2))]).await else {
+        return;
+    };
+    let tess = w
+        .person(
+            w.site_a,
+            "tutor",
+            json!({ "actor_id": w.id["tess"], "pupils_wanted": 1 }),
+        )
+        .await;
+    w.set(&tess, &[("info_meeting_on", "2026-10-01")]).await;
+    for day in ["mon", "tue", "wed"] {
+        w.window(json!({ "party_id": w.id["tess"] }), Some(day), 960, 1020)
+            .await;
+    }
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("onboarding.slots_over_read_max")
+        ),
+        "more slots than the cap are refused, not cut: {j}"
+    );
 }

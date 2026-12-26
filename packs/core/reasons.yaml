@@ -461,6 +461,8 @@ reasons:
   - { code: onboarding.step_kind_not_here, status: 409 }
   - { code: onboarding.step_done, status: 409 }
   - { code: onboarding.step_locked, status: 409 }
+  - { code: onboarding.availabilities_short, status: 409 }
+  - { code: onboarding.slots_over_read_max, status: 409 }
   - { code: onboarding.subject_only, status: 409 }
   - { code: onboarding.staff_only, status: 409 }
   - { code: record.module_only, status: 422, params: [entity] }

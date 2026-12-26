@@ -56,6 +56,16 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.occurrence.related_read_max
+  # #120: the most weekly slots the onboarding profile checks read (more is refused, not cut).
+  - key: onboarding.hand_in_read_max
+    owner: mod-onboarding
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-onboarding]
+    label: config.onboarding.hand_in_read_max
   - key: series.max_occurrences
     owner: mod-occurrences
     type: int
@@ -2351,6 +2361,24 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.required_for_meetings
+  # Who validates, observes or returns a report handed in, and who reopens one validated (blueprint `roles_key`).
+  # Among the people the agency's access rules let edit the report, and never its author.
+  - key: report.validated_by
+    owner: kernel
+    type: text_list
+    default: [coordinator, remote_coordinator, referent, manager]
+    allowed: [coordinator, remote_coordinator, referent, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.validated_by
+  - key: report.corrected_by
+    owner: kernel
+    type: text_list
+    default: [coordinator, remote_coordinator, referent, manager]
+    allowed: [coordinator, remote_coordinator, referent, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.corrected_by
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

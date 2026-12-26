@@ -12,9 +12,11 @@ use std::sync::Arc;
 use cel_interpreter::{Context, Program, Value as Cel};
 use kernel_api::{
     ConfigKey, NaiveDate, PortError, PortResult, Reason, Record, RecordId, Records, RequestCtx,
-    Uuid, Value,
+    Settings, Uuid, Value,
 };
 use manifest::{JourneyDecl, Manifest, StepBy, StepKind, TrainingPeople};
+
+pub mod hand_in;
 
 /// This module's id in the pack's module manifests: its routes are gated with it.
 pub const MODULE: &str = "onboarding";
@@ -86,18 +88,20 @@ pub struct Dossier {
     pub steps: Vec<StepState>,
 }
 
-pub struct Onboarding<R: Records> {
+pub struct Onboarding<R: Records, S: Settings> {
     records: R,
+    settings: S,
     man: &'static Manifest,
     /// The steps that wait for the training, as `journey/step` ([`STEPS`]).
     waits: Vec<String>,
 }
 
-impl<R: Records> Onboarding<R> {
+impl<R: Records, S: Settings> Onboarding<R, S> {
     /// `waits`: the agency's value of [`STEPS`].
-    pub fn new(records: R, man: &'static Manifest, waits: Vec<String>) -> Self {
+    pub fn new(records: R, settings: S, man: &'static Manifest, waits: Vec<String>) -> Self {
         Self {
             records,
+            settings,
             man,
             waits,
         }
@@ -144,6 +148,9 @@ impl<R: Records> Onboarding<R> {
         if !own && !decl.by.contains(&StepBy::Staff) {
             return Err(PortError::refused(SUBJECT_ONLY));
         }
+        // The hand-in (the person's acceptance) and the approval (a review) check the rows across records the pack
+        // declares (#120), as the caller reads them: rows may have changed between the two.
+        hand_in::check(&self.records, &self.settings, self.man, ctx, j, raw, on).await?;
         let mut fields = Record::new();
         fields.insert(decl.done.clone(), Value::Date(on));
         if let Some(v) = raw.get("version") {

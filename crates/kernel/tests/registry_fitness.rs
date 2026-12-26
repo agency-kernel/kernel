@@ -158,8 +158,13 @@ fn config_keys_are_declared_and_consumed() {
         .blueprints
         .iter()
         .flat_map(|b| b.commands.values())
-        .flat_map(|c| &c.requires_when)
-        .filter_map(|w| w.fields_key.as_deref())
+        .flat_map(|c| {
+            let forms = c
+                .requires_when
+                .iter()
+                .filter_map(|w| w.fields_key.as_deref());
+            forms.chain(c.roles_key.as_deref())
+        })
         .collect();
     // Named by an effect of a derived state, read by the consumer through `states_key` and `listed`.
     let effect_keys: BTreeSet<&str> = m

@@ -114,6 +114,8 @@ keys:
   report.required_by_video: { group: reports, order: 36, risk: medium, help: registry.help.report.required_by_video, level: advanced }
   report.required_on_site: { group: reports, order: 37, risk: medium, help: registry.help.report.required_on_site, level: advanced }
   report.required_for_meetings: { group: reports, order: 38, risk: medium, help: registry.help.report.required_for_meetings, level: advanced }
+  report.validated_by: { group: reports, order: 39, risk: high, help: registry.help.report.validated_by, level: advanced }
+  report.corrected_by: { group: reports, order: 45, risk: high, help: registry.help.report.corrected_by, level: advanced }
   report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max, level: platform }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max, level: platform }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }
@@ -229,6 +231,7 @@ keys:
   prefs.max_bytes: { group: lists, order: 104, risk: low, help: registry.help.prefs.max_bytes, level: platform }
   tenant_fields.values_max_bytes: { group: lists, order: 106, risk: low, help: registry.help.tenant_fields.values_max_bytes, level: platform }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max, level: platform }
+  onboarding.hand_in_read_max: { group: lists, order: 112, risk: low, help: registry.help.onboarding.hand_in_read_max, level: platform }
   video.chat.read_max: { group: lists, order: 280, risk: low, help: registry.help.video.chat.read_max, level: platform }
   series.read_max_occurrences: { group: lists, order: 120, risk: low, help: registry.help.series.read_max_occurrences, level: platform }
   occurrence.participations_read_max: { group: lists, order: 130, risk: low, help: registry.help.occurrence.participations_read_max, level: platform }

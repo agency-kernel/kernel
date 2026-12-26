@@ -111,6 +111,7 @@ commands:
     from: [submitted]
     to: validated
     by: [user]
+    roles_key: report.validated_by
     guards:
       - { require: "record.author_id != actor", refused: report_section.own_section }
     set:
@@ -122,6 +123,7 @@ commands:
     from: [submitted]
     to: submitted
     by: [user]
+    roles_key: report.validated_by
     inputs:
       - { name: text, type: text, required: true, max: 2000, label: input.report_section.observe.text }
     guards:
@@ -134,6 +136,7 @@ commands:
     from: [submitted]
     to: draft
     by: [user]
+    roles_key: report.validated_by
     inputs:
       - { name: reason, type: text, required: true, options: [incomplete, inaccurate, other], label: input.report_section.send_back.reason }
       - { name: detail, type: text, max: 500, required_when: "inputs.reason == 'other'", label: input.report_section.send_back.detail }
@@ -154,6 +157,7 @@ commands:
     from: [validated]
     to: draft
     by: [user]
+    roles_key: report.corrected_by
     inputs:
       - { name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }
     guards:

@@ -615,6 +615,8 @@ impl Kernel {
         } else {
             edit
         };
+        // The agency's own list of who runs it, on this record.
+        let edit = self.edit_by_listed(s, ctx, t, cmd, &asked, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self
             .apply(s, ctx, t, &cur, &fields, &Record::new(), false, &edit)
