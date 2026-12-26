@@ -894,3 +894,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 06:21 | `approved/krpt/feedback-answers/3394ab03aefc` | 1 | landed | in a batch of 2; main is now 16981ef7111b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51905160605 |
 | 2026-12-26 06:21 | `approved/kgap/bulk-action-form/75eff4ae470d` | 1 | landed | in a batch of 2; main is now 16981ef7111b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51905160605 |
 | 2026-12-26 06:43 | `approved/bok/config-groups-1b/bb343b5fa43b` | 1 | landed | main is now dad090e3a1be; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51907972233 |
+| 2026-12-26 07:06 | `approved/boui/bundle-10/7f372422c8b9` | 1 | landed | in a batch of 2; main is now ba1fb8577bcd; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51910774373 |
