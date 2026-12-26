@@ -1,12 +1,39 @@
-//! A guardian's children (f-guardian-child): the role a guardian's new child gets (`identity.child_role`), checked
-//! at load. Empty, the default, means guardians add no children.
-use kernel_api::ConfigKey;
+//! A guardian adds their own child (f-guardian-child): a signed-in member whose membership carries guardian authority
+//! (`access.children_roles`) adds a person they then have legal authority for, in one unit of work.
+//!
+//! [`Kernel::add_child`]: off unless the pack names the child's role (`identity.child_role`), which answers
+//! `identity.not_member` like an agency that takes no sign-ups. The caller acts for themself and names one of their
+//! own memberships whose role carries guardian authority (`identity.not_guardian` otherwise, for someone else's or an
+//! unknown one too). The kernel then mints the child's actor, gives it a membership in that role at the guardian
+//! membership's org unit (no scope, no children), lists it in the guardian membership's `children` (at most
+//! `records.membership_children_max`), and trails both writes with the caller's context. These are the kernel's
+//! own writes, never a system principal's: no pack policy lets any principal write memberships for this.
+//!
+//! Last, the caller's principal is read again in the same transaction (it now holds the child) and the child's
+//! record is created as the caller: the pack's access rules, rules and references decide it as for any create, and
+//! the kernel sets its `actor_id` (`field.not_creatable` for a caller naming one). Any refusal rolls everything back:
+//! no actor, membership or link is left without its record.
+use kernel_api::{ActorId, ConfigKey, Reason, Record, RequestCtx, Value};
+use uuid::Uuid;
 
+use super::refusal;
+use crate::access::Residual;
+use crate::db::Param;
+use crate::principal::{MEMBERSHIPS, uuids};
+use crate::query::Built;
 use crate::reach::CHILDREN_ROLES;
-use crate::{Kernel, KernelError};
+use crate::session::CONTENDED_RETRIES;
+use crate::{Kernel, KernelError, db, query, text_of};
 
 /// The role a guardian's new child gets (registry: text, platform and pack; empty: guardians add no children).
 pub(crate) const CHILD_ROLE: ConfigKey = ConfigKey("identity.child_role");
+
+/// The child's membership: the kernel's own write, at the guardian membership's org unit.
+pub(crate) const INSERT_CHILD: &str = "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope, \
+     children) VALUES ($1, $2, $3, $4, $5, '[]'::jsonb, '[]'::jsonb)";
+/// The guardian membership with the child listed (`$3`: the whole list, as stored).
+pub(crate) const LIST_CHILD: &str = "UPDATE memberships SET children = $3, version = version + 1, \
+     updated_at = now() WHERE tenant_id = $1 AND id = $2";
 
 impl Kernel {
     /// Refuses at load a child role a guardian could not hand out: a role of `access.role_order` ranked below every
@@ -36,5 +63,151 @@ impl Kernel {
             }
         }
         Ok(())
+    }
+
+    /// The role a guardian's new child gets (`identity.child_role`, empty for none), checked again on every read: the
+    /// role order and the guardian roles keep a platform level, so an operator's change on a running server could
+    /// move the ranks after the load check (review).
+    pub(crate) fn child_role(&self) -> Result<String, KernelError> {
+        self.check_child_role()?;
+        Ok(self
+            .base_setting(CHILD_ROLE.0)?
+            .as_str()
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// Adds a child of the guardian membership `membership` (the caller's own) and creates its `entity` record
+    /// from `fields` as the caller; returns the child's actor and the record as the caller sees it. See the module documentation for the order and the refusals.
+    pub async fn add_child(
+        &self,
+        ctx: &RequestCtx,
+        membership: Uuid,
+        entity: &str,
+        fields: Record,
+    ) -> Result<(ActorId, Record), KernelError> {
+        let role = self.child_role()?;
+        if role.is_empty() {
+            return Err(refusal("identity.not_member"));
+        }
+        // Only for oneself: a guardian acting for someone, or a delegate, adds no child in their name.
+        if ctx.actor != ctx.subject {
+            return Err(refusal("identity.not_guardian"));
+        }
+        if fields.contains_key("actor_id") {
+            return Err(KernelError::Invalid(
+                Reason::new("field.not_creatable").with("field", "actor_id"),
+            ));
+        }
+        let mut retries = 0;
+        loop {
+            let mut s = self.open(ctx, true).await?;
+            let r = async {
+                let child = self.list_new_child(&s, ctx, membership, &role).await?;
+                // The child is now the caller's: read the principal again, then the record is theirs to create.
+                s.principal = self.principal(&s.tx, ctx).await?;
+                let mut fields = fields.clone();
+                fields.insert("actor_id".into(), Value::Uuid(child.0));
+                let record = self.s_create(&s, ctx, entity, fields).await?;
+                // The answer is the record as they read it, not every value they sent.
+                let id = match record.get("id") {
+                    Some(Value::Uuid(id)) => *id,
+                    _ => {
+                        return Err(KernelError::Config(format!(
+                            "{entity}: a record without an id"
+                        )));
+                    }
+                };
+                let read = self.s_get(&s, ctx, entity, kernel_api::RecordId(id));
+                let record = read.await?;
+                Ok((child, record))
+            }
+            .await;
+            match self.finish(s, r).await {
+                Err(KernelError::Contended(_)) if retries < CONTENDED_RETRIES => retries += 1,
+                r => break r,
+            }
+        }
+    }
+
+    /// Mints the child, adds its membership and lists it in the caller's guardian membership; returns the child.
+    async fn list_new_child(
+        &self,
+        s: &crate::session::Session,
+        ctx: &RequestCtx,
+        membership: Uuid,
+        role: &str,
+    ) -> Result<ActorId, KernelError> {
+        let not_guardian = || refusal("identity.not_guardian");
+        let t = self.catalog.table(MEMBERSHIPS).ok_or_else(not_guardian)?;
+        let rows =
+            s.tx.query(&query::select_by_id_for_update(
+                t,
+                ctx.tenant,
+                membership,
+                &Residual::Always,
+            )?)
+            .await?;
+        let mut g = db::decode(t, rows.first().ok_or_else(not_guardian)?)?;
+        let own = g.get("actor_id") == Some(&Value::Uuid(ctx.actor.0));
+        let carries = self
+            .base_setting(CHILDREN_ROLES.0)?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str())
+            .any(|r| text_of(&g, "role").as_deref() == Some(r));
+        if !own || !carries {
+            return Err(not_guardian());
+        }
+        let unit = match g.get("org_unit_id") {
+            Some(Value::Uuid(u)) => *u,
+            _ => return Err(not_guardian()),
+        };
+        // The role must be one the caller holds there now: the principal reads live memberships only, so an ended
+        // guardian role adds no child, whatever its row still says.
+        let held = text_of(&g, "role").is_some_and(|r| s.principal.units_of(&r).contains(&unit));
+        // And the row as locked: an end that came in between the principal's read and this lock shows here.
+        let live = match g.get("ends_at") {
+            None | Some(Value::Null) => true,
+            Some(Value::Time(at)) => *at > self.clock.now(ctx.tenant),
+            _ => false,
+        };
+        if !held || !live {
+            return Err(not_guardian());
+        }
+        let child = Uuid::now_v7();
+        let mut children = uuids(g.get("children"));
+        children.push(child);
+        let list =
+            serde_json::Value::from(children.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+        g.insert("children".into(), Value::Json(list.clone()));
+        self.check_children_count(t, &g)?;
+        let id = Uuid::new_v4();
+        s.tx.query(&Built {
+            sql: INSERT_CHILD.to_string(),
+            params: vec![
+                Param::Uuid(ctx.tenant.0),
+                Param::Uuid(id),
+                Param::Uuid(child),
+                Param::Uuid(unit),
+                Param::Text(role.to_string()),
+            ],
+        })
+        .await?;
+        self.trail(&s.tx, ctx, t, id, "create", None, None, None)
+            .await?;
+        s.tx.query(&Built {
+            sql: LIST_CHILD.to_string(),
+            params: vec![
+                Param::Uuid(ctx.tenant.0),
+                Param::Uuid(membership),
+                Param::Json(list),
+            ],
+        })
+        .await?;
+        self.trail(&s.tx, ctx, t, membership, "update", None, None, None)
+            .await?;
+        Ok(ActorId(child))
     }
 }

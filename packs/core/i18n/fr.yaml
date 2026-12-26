@@ -201,6 +201,7 @@ reason.identity.unknown_account: "Cette connexion n'est encore liée à aucune o
 reason.identity.not_member: "Vous n'êtes pas membre de cette organisation"
 reason.identity.access_closed: "Votre accès est fermé. Contactez la structure pour le rouvrir"
 reason.identity.kind_held: "Cette personne a déjà une fiche de ce type. Demandez à la structure de la modifier"
+reason.identity.not_guardian: "Seul un responsable légal ajoute un enfant, pour lui-même, par sa propre adhésion de responsable"
 reason.identity.invitation_not_open: "Cette invitation a déjà été utilisée ou a été retirée"
 reason.identity.invitation_expired: "Cette invitation a expiré ; demandez-en une nouvelle"
 reason.identity.invitation_replaced: "Une invitation plus récente vous a été envoyée ; ouvrez le lien du dernier message"

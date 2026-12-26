@@ -83,3 +83,67 @@ async fn the_platform_may_not_name_the_child_role() {
     );
     db.drop_db().await;
 }
+
+/// The role order and the guardian roles keep a platform level: on a pack that names a child role but no order, an
+/// operator's later change could rank the child role above its guardian. The role is read through the load check
+/// again, so add_child is refused from then on.
+#[tokio::test]
+async fn a_later_platform_order_is_checked_on_every_read() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    const ISS: &str = "https://id.example.test";
+    const ORDER: &str = "access.role_order";
+    let mut m = manifest::tutoring().clone();
+    m.pack_config.remove(ORDER);
+    let k = db.kernel_for(Arc::new(StaticDirectory::default()), NOW, &m);
+    db.admin()
+        .await
+        .batch_execute(&format!(
+            "INSERT INTO platform_operators (id, issuer, subject, email, role)
+             VALUES (gen_random_uuid(), '{ISS}', 'op', 'op@example.test', 'platform_admin')"
+        ))
+        .await
+        .expect("operator");
+    let by = k.operator_sign_in(ISS, "op").await.expect("operator");
+    let order = |v: i64, roles: &[&str]| crate::platform::values::PlatformValuesChange {
+        version: v,
+        values: [(ORDER.to_string(), Some(serde_json::json!(roles)))].into(),
+        reason: "x".into(),
+    };
+    let staff = [
+        "tutor",
+        "referent",
+        "remote_coordinator",
+        "coordinator",
+        "manager",
+    ];
+    let good: Vec<&str> = ["learner", "parent"]
+        .iter()
+        .chain(&staff)
+        .copied()
+        .collect();
+    k.set_platform_values(&by, &order(0, &good))
+        .await
+        .expect("set");
+    assert_eq!(
+        k.child_role().expect("read"),
+        "learner",
+        "the pack's learner, ranked below parent"
+    );
+    let bad: Vec<&str> = ["parent", "learner"]
+        .iter()
+        .chain(&staff)
+        .copied()
+        .collect();
+    k.set_platform_values(&by, &order(1, &bad))
+        .await
+        .expect("set");
+    let got = k.child_role().err().map(|e| e.to_string());
+    assert!(
+        got.as_deref()
+            .is_some_and(|e| e.contains("learner does not rank below the guardian role parent")),
+        "a child role ranked above its guardian by a later platform order is read: {got:?}"
+    );
+    db.drop_all(&[]).await;
+}

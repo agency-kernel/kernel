@@ -582,6 +582,105 @@ mutations:
     fails_with: "a parent never writes a staff-only field"
     needs: [db]
 
+  # f-guardian-child part 2: a guardian adds their own child.
+  - id: kid-child-locks-guardian
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "            s.tx.query(&query::select_by_id_for_update("
+    replace: "            s.tx.query(&query::select_by_id("
+    run: cargo test -p server --all-features --test children adds_at_once_list_every_child
+    fails_with: "four adds at once: four children, all four listed on the parent"
+    needs: [db]
+
+  - id: kid-child-answer-as-read
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "                let record = read.await?;"
+    replace: "                let record = {\n                    drop(read);\n                    record\n                };"
+    run: cargo test -p server --all-features --test children a_parent_adds_a_learner_of_their_site_who_becomes_their_child
+    fails_with: "the answer is the record as they read it"
+    needs: [db]
+
+  - id: kid-child-own-membership
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "        if !own || !carries {"
+    replace: "        if !carries {"
+    run: cargo test -p server --all-features --test children only_a_guardian_adds_a_child_for_themself_and_a_refusal_leaves_nothing
+    fails_with: "another parent's guardian membership"
+    needs: [db]
+
+  - id: kid-child-guardian-role
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "        if !own || !carries {"
+    replace: "        if !own {"
+    run: cargo test -p server --all-features --test children only_a_guardian_adds_a_child_for_themself_and_a_refusal_leaves_nothing
+    fails_with: "a membership without guardian authority"
+    needs: [db]
+
+  - id: kid-child-live-guardian
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "        if !held || !live {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test children an_ended_guardian_role_adds_no_child
+    fails_with: "a guardian whose role there has ended adds no child"
+    needs: [db]
+
+  - id: kid-child-role-declared
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "            return Err(bad(format!(\"{role} is no role of access.role_order\")));"
+    replace: "            return Ok(());"
+    run: cargo test -p kernel --all-features --lib tests::child_role::a_child_role_a_guardian_could_not_hand_out_does_not_load
+    fails_with: "a child role that is a role the order does not list loads"
+    needs: [db]
+
+  - id: kid-child-role-below-guardian
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "            if !self.role_rank(g)?.is_some_and(|gr| rank < gr) {"
+    replace: "            if !self.role_rank(g)?.is_some_and(|gr| rank <= gr + 9) {"
+    run: cargo test -p kernel --all-features --lib tests::child_role::a_child_role_a_guardian_could_not_hand_out_does_not_load
+    fails_with: "a child role that is the guardian role itself loads"
+    needs: [db]
+
+  - id: kid-child-not-acting-for
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "        if ctx.actor != ctx.subject {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test children only_a_guardian_adds_a_child_for_themself_and_a_refusal_leaves_nothing
+    fails_with: "a guardian acting for someone adds no child"
+    needs: [db]
+
+  - id: kid-child-actor-kernel-set
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "        if fields.contains_key(\"actor_id\") {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test children only_a_guardian_adds_a_child_for_themself_and_a_refusal_leaves_nothing
+    fails_with: "a caller naming the actor"
+    needs: [db]
+
+  - id: kid-child-switch
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "        if role.is_empty() {\n            return Err(refusal(\"identity.not_member\"));"
+    replace: "        if false {\n            return Err(refusal(\"identity.not_member\"));"
+    run: cargo test -p server --all-features --test children the_pack_turns_it_on_and_holds_the_children_limit
+    fails_with: "a pack that names no child role adds no children"
+    needs: [db]
+
+  - id: kid-child-count
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "        self.check_children_count(t, &g)?;"
+    replace: "        let _ = &g;"
+    run: cargo test -p server --all-features --test children the_pack_turns_it_on_and_holds_the_children_limit
+    fails_with: "a guardian membership lists at most records.membership_children_max children"
+
   - id: kid-pack-lists-parents
     rule: kid-1
     file: packs/tutoring/config.yaml
@@ -589,6 +688,15 @@ mutations:
     replace: "  people.create_pupil_roles: [manager]\n"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_only_while_the_agency_lists_parents
     fails_with: "the pack lists parents"
+    needs: [db]
+
+  - id: kid-route-pack-lists-parents
+    rule: kid-1
+    file: packs/tutoring/config.yaml
+    search: "  people.create_pupil_roles: [manager, parent]\n"
+    replace: "  people.create_pupil_roles: [manager]\n"
+    run: cargo test -p server --all-features --test children adds_a_child_only_while_the_agency_lists_parents
+    fails_with: "the pack lists parents for the route"
     needs: [db]
 
   - id: kid-create-names-count
@@ -614,25 +722,6 @@ mutations:
     replace: "        r.on_set.is_empty() || !given.is_empty()\n"
     run: cargo test -p kernel --all-features --lib an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
     fails_with: "a create reads nothing for an on_set rule whose fields it leaves empty"
-
-  - id: kid-child-role-declared
-    rule: kid-1
-    file: crates/kernel/src/identity/children.rs
-    search: "            return Err(bad(format!(\"{role} is no role of access.role_order\")));"
-    replace: "            return Ok(());"
-    run: cargo test -p kernel --all-features --lib tests::child_role::a_child_role_a_guardian_could_not_hand_out_does_not_load
-    fails_with: "a child role that is a role the order does not list loads"
-    needs: [db]
-
-  - id: kid-child-role-below-guardian
-    rule: kid-1
-    file: crates/kernel/src/identity/children.rs
-    search: "            if !self.role_rank(g)?.is_some_and(|gr| rank < gr) {"
-    replace: "            if !self.role_rank(g)?.is_some_and(|gr| rank <= gr + 9) {"
-    run: cargo test -p kernel --all-features --lib tests::child_role::a_child_role_a_guardian_could_not_hand_out_does_not_load
-    fails_with: "a child role that is the guardian role itself loads"
-    needs: [db]
-
   - id: kid-create-rule-reads-decide
     rule: kid-1
     file: crates/kernel/src/masks.rs
@@ -684,4 +773,13 @@ mutations:
     replace: " && !(resource has programme) };"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_the_site_alone_reads
     fails_with: "a parent opens their child beyond the site by a follower with an account"
+    needs: [db]
+
+  - id: kid-child-role-checked-on-read
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "    pub(crate) fn child_role(&self) -> Result<String, KernelError> {\n        self.check_child_role()?;\n"
+    replace: "    pub(crate) fn child_role(&self) -> Result<String, KernelError> {\n"
+    run: cargo test -p kernel --all-features --lib tests::child_role::a_later_platform_order_is_checked_on_every_read
+    fails_with: "a child role ranked above its guardian by a later platform order is read"
     needs: [db]

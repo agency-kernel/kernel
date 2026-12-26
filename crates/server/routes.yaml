@@ -300,6 +300,9 @@ routes:
   # Ending a role (k-access-end, crates/server/src/memberships.rs): a writer who could grant the membership ends it now;
   # it then gives no right and no address. The last tenant-wide admin is kept.
   - { method: POST, path: "/v1/memberships/{id}/end", action: create, entity: membership, kind: write, probe_body: {} }
+  # A guardian adds their own child (f-guardian-child, crates/server/src/children.rs): their own guardian membership,
+  # the child record's entity and fields; the kernel mints the child, lists it and creates the record as the caller.
+  - { method: POST, path: "/v1/children", action: create, entity: membership, kind: create }
   # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
   # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each
   # input fills the proposal field of its name. `planning_server.rs` checks them against the matcher's request.

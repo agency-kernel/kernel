@@ -7,6 +7,7 @@ pub mod board;
 mod booking;
 pub mod bulk;
 pub mod chat;
+pub mod children;
 pub mod config_messages;
 pub mod contact_codes;
 mod content;
@@ -380,6 +381,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(signup::routes())
         .merge(contact_codes::routes())
         .merge(memberships::routes())
+        .merge(children::routes())
         .merge(ui::routes())
         .merge(usage::routes())
         .merge(ui::native_routes());

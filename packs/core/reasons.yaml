@@ -314,6 +314,7 @@ reasons:
   - { code: identity.not_member, status: 403 }
   - { code: identity.access_closed, status: 403 }
   - { code: identity.kind_held, status: 409 }
+  - { code: identity.not_guardian, status: 403 }
   - { code: identity.invitation_not_open, status: 409 }
   - { code: identity.invitation_expired, status: 409 }
   - { code: identity.invitation_replaced, status: 409 }

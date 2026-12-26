@@ -150,6 +150,23 @@ The review of each branch and the deployment configuration remain the controls f
   mapping.
 - Dev tokens (HS256, a key made at start-up) exist only in `testkit` builds.
 
+## Amendment: a child added by their guardian (24 Dec 2026, f-guardian-child)
+
+- A guardian adds their own child (`POST /v1/children`, `Kernel::add_child`): a signed-in member acting for themself
+  names one of their own memberships whose role carries guardian authority (`access.children_roles`), one they hold at
+  its org unit now (an ended role adds no child). In one unit of work the kernel mints the child's actor, gives it a
+  membership in the pack's `identity.child_role` at that membership's unit (no scope, no children), lists it in the
+  guardian membership's `children` (`records.membership_children_max` holds), and trails both writes with the
+  caller's context. Then the child's record is created as the caller, under the pack's policies and rules, with the
+  `actor_id` the kernel sets. Any refusal leaves no actor, membership or link.
+- The child gets no account and no login email: they are reached only through the guardian (Decision, child
+  accounts), and nobody signs in as them until an account is linked by the usual means.
+- Off unless the pack names `identity.child_role` (empty answers `identity.not_member`, as an agency that takes no
+  sign-ups). The kernel writes that membership itself, outside the record rules, so the role is checked at load: a
+  role of `access.role_order` ranked below every guardian role (`check_child_role`), never a guardian's or a staff
+  role. Someone else's membership, one without guardian authority, a delegate or someone acting for another
+  gets `identity.not_guardian`.
+
 ## How it is enforced or revisited
 
 Login flows covered by E2E on golden tenants. API-only use: licence gate check 5 (amendment of 27 Nov 2026).
