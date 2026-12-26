@@ -851,3 +851,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-25 23:39 | `approved/kmob/push-devices/21f69e280958` | 1 | landed | in a batch of 2; main is now 18b1bd626b2d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51862327429 |
 | 2026-12-25 23:40 | `approved/kmsg/invite-resend/534f6e23004b` | 1 | conflict | kmsg/invite-resend does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51862327429 |
 | 2026-12-25 23:40 | `approved/kmob/push-simulator/216acd71cfaf` | 1 | conflict | kmob/push-simulator does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51862327429 |
+| 2026-12-26 00:03 | `approved/ksrc/lookup-other/9cf1507cbe8a` | 1 | landed | main is now 48152b707bc1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51864003335 |
