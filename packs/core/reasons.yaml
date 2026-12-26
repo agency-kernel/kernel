@@ -551,6 +551,7 @@ reasons:
   # a failure code an adapter may not report (provider text), and a provider list the deployment refuses at start.
   - { code: ai.unknown_feature, status: 422, params: [feature] }
   - { code: ai.no_question, status: 422 }
+  - { code: ai.unknown_speaker, status: 422 }
   - { code: ai.question_too_long, status: 422, params: [max] }
   - { code: ai.switched_off, status: 409 }
   - { code: ai.not_connected, status: 409 }

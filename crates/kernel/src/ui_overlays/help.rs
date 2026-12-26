@@ -80,4 +80,20 @@ impl Kernel {
             texts,
         })
     }
+
+    /// Whether the caller may ask the help chat (f-ai-help-chat): whoever reads the agency's help, by the same Cedar
+    /// `view` on `Help`; a system cause may not. It reads no record, so nothing it allows names a person.
+    pub async fn may_ask_help(&self, ctx: &RequestCtx) -> PortResult<()> {
+        let s = self.open(ctx, false).await?;
+        let now = self.clock.now(ctx.tenant).timestamp();
+        let r = if s
+            .engine
+            .help_allowed(ctx.tenant, ctx.actor, &s.principal, "view", now)
+        {
+            Ok(())
+        } else {
+            Err(KernelError::Forbidden)
+        };
+        Ok(self.finish(s, r).await?)
+    }
 }

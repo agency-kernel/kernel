@@ -777,3 +777,42 @@ mutations:
     run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
     fails_with: "A PERSON READS THE TRACES"
     needs: [db]
+  # f-ai-help-chat (rule kai-1): the help chat asks Cedar, holds the person's words and the platform's text only.
+  - id: kai-help-asks-cedar
+    rule: kai-1
+    file: crates/server/src/help_chat.rs
+    search: "    s.kernel.may_ask_help(&c).await?;"
+    replace: "    let _ = s.kernel.clone();"
+    run: cargo test -p server --all-features --test help_chat
+    fails_with: "WHO MAY NOT READ THE HELP ASKED IT"
+    needs: [db]
+  - id: kai-help-no-system-cause
+    rule: kai-1
+    file: crates/kernel/src/ui_overlays/help.rs
+    search: "        let r = if s\n            .engine\n            .help_allowed(ctx.tenant, ctx.actor, &s.principal, \"view\", now)\n        {\n            Ok(())"
+    replace: "        let r = if now != 0 {\n            Ok(())"
+    run: cargo test -p server --all-features --test help_chat
+    fails_with: "CAUSE ASKS THE HELP CHAT"
+    needs: [db]
+  - id: kai-help-words-only
+    rule: kai-1
+    file: crates/server/src/help_chat.rs
+    search: "                text: m.text,"
+    replace: "                text: format!(\"{} [about a pupil]\", m.text),"
+    run: cargo test -p server --all-features --lib help_chat
+    fails_with: "THE QUESTION HOLDS MORE THAN THE CONVERSATION"
+  - id: kai-help-known-speakers
+    rule: kai-1
+    file: crates/server/src/help_chat.rs
+    search: "        _ => Err(invalid(\"ai.unknown_speaker\")),"
+    replace: "        _ => Ok(Speaker::Person),"
+    run: cargo test -p server --all-features --lib help_chat
+    fails_with: "A SPEAKER OTHER THAN THE PERSON OR THE ASSISTANT"
+  - id: kai-help-sign-in-first
+    rule: kai-1
+    file: crates/server/src/help_chat.rs
+    search: "    body: Result<Json<Body>, JsonRejection>,\n) -> Result<Json<J>, Problem> {\n    let c = ctx(&s, &h, signed.as_deref()).await?;"
+    replace: "    body: Result<Json<Body>, JsonRejection>,\n) -> Result<Json<J>, Problem> {\n    let body = body.map_err(|_| invalid(\"field.wrong_type\"))?;\n    let body: Result<Json<Body>, JsonRejection> = Ok(body);\n    let c = ctx(&s, &h, signed.as_deref()).await?;"
+    run: cargo test -p server --all-features --test platform an_operator_token_opens_no_tenant_route
+    fails_with: "TENANT ROUTE OPEN to an operator token"
+    needs: [db]
