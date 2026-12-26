@@ -56,6 +56,20 @@ fn an_automation_uses_what_starts_it_its_conditions_and_what_it_tells() {
         "a schedule's filter"
     );
     assert!(by(&m, "title", None, "session_reminder"), "a value told");
+    let told = found(
+        &m,
+        "occurrence",
+        "starts_at",
+        None,
+        UsedBy::Automation,
+        "meeting_info_booked",
+    );
+    assert!(told, "a parent's value told");
+    let of = |v| by(&m, "meeting_type", v, "meeting_info_missed");
+    assert!(
+        of(None) && of(Some("information")) && !of(Some("welcome")),
+        "the fixed values it waits for"
+    );
 }
 
 #[test]

@@ -1411,6 +1411,22 @@ fn flow_steps_and_template_variants() {
             "automation.invitation_family/v1.tell",
             "automation.invitation_volunteer/v1.tell",
             "automation.invitation_staff/v1.tell",
+            "automation.meeting_info_booked/v1.tell",
+            "automation.meeting_welcome_booked/v1.tell",
+            "automation.meeting_info_reminder_day/v1.tell",
+            "automation.meeting_info_reminder_hour/v1.tell",
+            "automation.meeting_welcome_reminder_day/v1.tell",
+            "automation.meeting_welcome_reminder_hour/v1.tell",
+            "automation.meeting_info_missed/v1.tell",
+            "automation.meeting_welcome_missed/v1.tell",
+            "automation.meeting_info_cancelled/v1.tell",
+            "automation.meeting_welcome_cancelled/v1.tell",
+            "automation.meeting_info_moved/v1.tell",
+            "automation.meeting_welcome_moved/v1.tell",
+            "automation.onboarding_meeting_done/v1.tell",
+            "automation.onboarding_rules_done/v1.tell",
+            "automation.onboarding_completed_tutor/v1.tell",
+            "automation.onboarding_completed_family/v1.tell",
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
             "automation.report_section_overdue/v3.tell_author",
@@ -1428,7 +1444,7 @@ fn flow_steps_and_template_variants() {
     let all = m.flow_steps();
     let s = &all[0];
     assert_eq!(
-        s.payload_types().get("starts_at"),
+        s.payload_types(m).get("starts_at"),
         Some(&FieldType::Timestamp)
     );
 }
@@ -2653,7 +2669,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 21);
+    assert_eq!(m.live_automations().len(), 37);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -2671,7 +2687,7 @@ fn automations_resolve_in_the_pack() {
         AUTO,
         "offset: { days: -1 }",
         "offset: { days: -1, minutes: 5 }",
-        "exactly one of minutes or days",
+        "exactly one of minutes, days, before or after",
     );
     refused(
         AUTO,
@@ -4729,8 +4745,14 @@ fn edge_fields_are_an_update_the_edge_offers() {
     }
     // With no `fields`, the edge's own list alone declares the update; its fields are checked the same way.
     let fields = "  fields: [joined_at, left_at, attendance, absence_reason, absence_reason_id, attendance_note]\n";
-    // (The overlap rule's roster and the cascade onto score rows ask for a closed list, so they are taken out here,
-    // with the relation only that cascade reads.)
+    // (The overlap rule's roster, the cascade onto score rows and the messages of a booking ask for a closed list, so
+    // they are taken out here, with the relations only these read.)
+    let autos = tutoring_sources();
+    let autos = autos.files.iter().find(|(p, _)| *p == AUTO).unwrap().1;
+    let booked = autos.find("  - id: meeting_info_booked").unwrap();
+    let end = autos.find("  - id: meeting_info_reminder_day").unwrap();
+    let booked = &autos[booked..end];
+    let session = "  session: { entity: occurrence, on: occurrence_id, read: kernel }\n";
     let scores = "  - { relation: scores, fields: [removed_at], run_as: session_roster }\n";
     let to_scores =
         "  scores: { entity: report_score, on: id, to: participation_id, many: true }\n";
@@ -4739,6 +4761,8 @@ fn edge_fields_are_an_update_the_edge_offers() {
         (PART, fields, ""),
         (PART, scores, ""),
         (PART, to_scores, ""),
+        (PART, session, ""),
+        (AUTO, booked, ""),
         (OCC, roster, ""),
     ]);
     assert!(edge_only.is_ok(), "{:?}", edge_only.err());
@@ -4747,6 +4771,8 @@ fn edge_fields_are_an_update_the_edge_offers() {
         (PART, &whole, "  edge_fields: [id]\n"),
         (PART, scores, ""),
         (PART, to_scores, ""),
+        (PART, session, ""),
+        (AUTO, booked, ""),
         (OCC, roster, ""),
     ])
     .expect_err("no refusal: an edge list naming the id");
@@ -11183,4 +11209,101 @@ fn each_refusal_of_a_follow_stands_alone() {
         let e = refused(of);
         assert!(e.contains("both entities need access rules"), "{e}");
     }
+}
+
+/// A delay is a setting only when the setting can never turn "before" into "after"; and a job is planned by fixed values
+/// alone, which no later write can change under it.
+#[test]
+fn a_delay_setting_and_its_fixed_values_are_checked_at_load() {
+    const AT: &str =
+        "offset: { before: reminder.signup_first_minutes }, where: { meeting_type: [information] }";
+    let load = |to: &str| {
+        let e = tutoring_with(AUTO, AT, to).err();
+        e.map(|e| e.to_string()).unwrap_or_default()
+    };
+    assert_eq!(
+        load("offset: { before: reminder.signup_first_minutes }, where: { kind: [meeting] }"),
+        ""
+    );
+    for (to, why) in [
+        (
+            "offset: { before: messaging.quiet_hours_start }",
+            "is no int key",
+        ),
+        ("offset: { after: no.such_key }", "is no int key"),
+        (
+            "offset: { minutes: 5, before: reminder.signup_first_minutes }",
+            "exactly one of minutes, days, before or after",
+        ),
+        (
+            "offset: { minutes: 5 }, where: { status: [planned] }",
+            "where status is no list of values of a fixed field",
+        ),
+        (
+            "offset: { minutes: 5 }, where: { meeting_type: [] }",
+            "where meeting_type is no list of values of a fixed field",
+        ),
+    ] {
+        let e = load(to);
+        assert!(e.contains(why), "a wrong delay loads: {to} {e}");
+    }
+    // A key that may be negative would put the reminder after the start.
+    let min = "    default: 1440\n    min: 60\n";
+    let e = tutoring_with(
+        "packs/core/config-registry.yaml",
+        min,
+        "    default: 1440\n    min: -60\n",
+    );
+    let e = e.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(
+        e.contains("is no int key with a min of 0"),
+        "a delay may be negative: {e}"
+    );
+}
+
+/// A message shows a field of its record's parent through a fixed link only, and never an internal one.
+#[test]
+fn a_message_shows_a_visible_field_of_a_fixed_parent_only() {
+    const FROM: &str = "payload: { starts_at: session.starts_at }";
+    for (to, why) in [
+        (
+            "occurrence.starts_at",
+            "occurrence is no single read: kernel relation",
+        ),
+        (
+            "sections.starts_at",
+            "sections is no single read: kernel relation",
+        ),
+        ("session.no_such", "reads unknown field no_such"),
+        ("session.meeting_type", "reads nullable field meeting_type"),
+        ("session.title", "is Time in template"),
+    ] {
+        let e = tutoring_with(AUTO, FROM, &format!("payload: {{ starts_at: {to} }}"));
+        let e = e.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(e.contains(why), "a wrong parent field loads: {to} {e}");
+    }
+    // A field that this payload alone reads, so nothing else refuses it.
+    let told = |internal: &str| {
+        const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
+        let field = "  - { name: ends_at, type: timestamp, label: field.occurrence.ends_at }\n";
+        let more = format!("{field}{}", field.replace("name: ends_at", "name: told_at"));
+        let access = "access:\n  entity_type: Occurrence\n";
+        let e = tutoring_with_all(&[
+            (OCC, field, &more),
+            (
+                OCC,
+                "update: { module_only: true }",
+                "update: { module_only: true, fields: [title] }",
+            ),
+            (OCC, access, &format!("{access}{internal}")),
+            (AUTO, FROM, "payload: { starts_at: session.told_at }"),
+        ]);
+        e.err().map(|e| e.to_string()).unwrap_or_default()
+    };
+    assert_eq!(told(""), "");
+    let e = told("  internal: [told_at]\n");
+    assert!(
+        e.contains("payload starts_at reads internal field"),
+        "an internal field of the parent is told: {e}"
+    );
 }

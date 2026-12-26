@@ -229,83 +229,84 @@ templates:
       - { id: default, text: message.invitation.staff }
   - key: message.onboarding.step_completed
     label: message_name.onboarding.step_completed
-    variables:
-      first_name: text
+    variables: { first_name: text }
     variants:
       - { id: default, text: message.onboarding.step_completed }
   - key: message.onboarding.completed
     label: message_name.onboarding.completed
-    variables:
-      first_name: text
-      platform_link: text
+    variables: { first_name: text }
     variants:
       - { id: default, text: message.onboarding.completed }
+  - key: message.onboarding.completed_family
+    label: message_name.onboarding.completed_family
+    variables: { first_name: text }
+    variants:
+      - { id: default, text: message.onboarding.completed_family }
   - key: message.onboarding.info_booked
     label: message_name.onboarding.info_booked
-    variables:
-      first_name: text
-      starts_at: time
-      reschedule_link: text
-      team_email: text
+    variables: { starts_at: time }
     variants:
       - { id: default, text: message.onboarding.info_booked }
   - key: message.onboarding.info_reminder_day
     label: message_name.onboarding.info_reminder_day
-    variables:
-      first_name: text
-      starts_at: time
-      platform_link: text
-      team_email: text
+    variables: { starts_at: time }
     variants:
       - { id: default, text: message.onboarding.info_reminder_day }
   - key: message.onboarding.info_reminder_hour
     label: message_name.onboarding.info_reminder_hour
-    variables:
-      starts_at: time
+    variables: { starts_at: time }
     variants:
       - { id: default, text: message.onboarding.info_reminder_hour }
   - key: message.onboarding.info_attended
     label: message_name.onboarding.info_attended
-    variables:
-      first_name: text
+    variables: { first_name: text }
     variants:
       - { id: default, text: message.onboarding.info_attended }
   - key: message.onboarding.info_missed
     label: message_name.onboarding.info_missed
-    variables:
-      first_name: text
+    variables: {}
     variants:
       - { id: default, text: message.onboarding.info_missed }
+  - key: message.onboarding.info_cancelled
+    label: message_name.onboarding.info_cancelled
+    variables: { starts_at: time }
+    variants:
+      - { id: default, text: message.onboarding.info_cancelled }
+  - key: message.onboarding.info_moved
+    label: message_name.onboarding.info_moved
+    variables: { starts_at: time }
+    variants:
+      - { id: default, text: message.onboarding.info_moved }
   - key: message.onboarding.welcome_booked
     label: message_name.onboarding.welcome_booked
-    variables:
-      pupil_name: text
-      starts_at: time
-      platform_link: text
+    variables: { pupil_name: text, starts_at: time }
     variants:
       - { id: default, text: message.onboarding.welcome_booked }
   - key: message.onboarding.welcome_reminder_day
     label: message_name.onboarding.welcome_reminder_day
-    variables:
-      starts_at: time
-      contact_email: text
+    variables: { starts_at: time }
     variants:
       - { id: default, text: message.onboarding.welcome_reminder_day }
   - key: message.onboarding.welcome_reminder_hour
     label: message_name.onboarding.welcome_reminder_hour
-    variables:
-      starts_at: time
-      contact_email: text
+    variables: { starts_at: time }
     variants:
       - { id: default, text: message.onboarding.welcome_reminder_hour }
+  - key: message.onboarding.welcome_missed
+    label: message_name.onboarding.welcome_missed
+    variables: {}
+    variants:
+      - { id: default, text: message.onboarding.welcome_missed }
   - key: message.onboarding.welcome_cancelled
     label: message_name.onboarding.welcome_cancelled
-    variables:
-      first_name: text
-      pupil_name: text
-      starts_at: time
+    variables: { starts_at: time }
     variants:
       - { id: default, text: message.onboarding.welcome_cancelled }
+  - key: message.onboarding.welcome_moved
+    label: message_name.onboarding.welcome_moved
+    variables: { starts_at: time }
+    variants:
+      - { id: default, text: message.onboarding.welcome_moved }
   - key: message.background_check.pending
     label: message_name.background_check.pending
     variables:

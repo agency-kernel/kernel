@@ -26,6 +26,7 @@ pub(crate) fn relative_instant(
     offset: &Offset,
     tz: Tz,
 ) -> Option<DateTime<Utc>> {
+    // An offset a setting gives is read first (`Kernel::offset_in`): one still unread has no instant.
     match (offset.minutes, offset.days) {
         (Some(m), None) => base.checked_add_signed(TimeDelta::try_minutes(m)?),
         (None, Some(d)) => {
@@ -151,6 +152,7 @@ mod tests {
         let days = Offset {
             days: Some(-1),
             minutes: None,
+            ..Default::default()
         };
         assert_eq!(
             relative_instant(start, &days, paris()),
@@ -159,6 +161,7 @@ mod tests {
         let mins = Offset {
             minutes: Some(-1440),
             days: None,
+            ..Default::default()
         };
         assert_eq!(
             relative_instant(start, &mins, paris()),
@@ -169,6 +172,7 @@ mod tests {
         let plus = Offset {
             days: Some(1),
             minutes: None,
+            ..Default::default()
         };
         assert_eq!(
             relative_instant(base, &plus, paris()),

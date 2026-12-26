@@ -103,8 +103,8 @@ mutations:
   - id: zone-change-replan
     rule: C50
     file: crates/kernel/src/automations/replan.rs
-    search: "        if key == TIME_ZONE.0 {"
-    replace: "        if key == TIME_ZONE.0 && key.is_empty() {"
+    search: "        if key == TIME_ZONE.0 || offsets"
+    replace: "        if key == TIME_ZONE.0 && key.is_empty() || offsets"
     run: cargo test -p kernel --all-features --lib tests::automations::a_zone_change_replans_and_never_fires_twice
     fails_with: "a_zone_change_replans_and_never_fires_twice.*panicked"
     needs: [db]

@@ -138,6 +138,9 @@ keys:
   messaging.channels: { group: messaging, order: 44, risk: medium, help: registry.help.messaging.channels, level: advanced }
   messaging.recipients_max: { group: messaging, order: 45, risk: medium, help: registry.help.messaging.recipients_max, level: advanced }
   messaging.texts: { group: messaging, order: 46, risk: medium, help: registry.help.messaging.texts, level: advanced }
+  reminder.signup_missed_minutes: { group: messaging, order: 145, risk: low, help: registry.help.reminder.signup_missed_minutes, level: advanced }
+  reminder.signup_second_minutes: { group: messaging, order: 144, risk: low, help: registry.help.reminder.signup_second_minutes, level: advanced }
+  reminder.signup_first_minutes: { group: messaging, order: 143, risk: low, help: registry.help.reminder.signup_first_minutes, level: advanced }
   messaging.unsent_domains: { group: messaging, order: 48, risk: medium, help: registry.help.messaging.unsent_domains, level: advanced }
   messaging.text_max_length: { group: messaging, order: 49, risk: low, help: registry.help.messaging.text_max_length, level: platform }
   messaging.app_url: { group: messaging, order: 47, risk: high, help: registry.help.messaging.app_url, level: platform }

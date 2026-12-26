@@ -18,7 +18,9 @@ use uuid::Uuid;
 use super::{
     EventKind, JobEvent, JobKind, JobUnit, NewJob, QUEUE, Settled, asap, cel, principal_ctx, time,
 };
-use crate::db::Param;
+use crate::access::Residual;
+use crate::catalog::Table;
+use crate::db::{self, Param};
 use crate::lease::{ClaimSpec, Release, Stop, backoff};
 use crate::query::{self, Binder};
 use crate::{Kernel, KernelError, Session};
@@ -336,6 +338,33 @@ impl Automations<NoTimers> {
     }
 }
 
+impl Kernel {
+    /// A field of a parent of `rec`, a payload's `<relation>.<field>`: read as the kernel through the record's fixed
+    /// `read: kernel` link, never an internal field (both checked at load).
+    async fn parent_field(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        rec: &Record,
+        relation: &str,
+        field: &str,
+    ) -> Result<Option<Value>, KernelError> {
+        let rel = t
+            .relations
+            .get(relation)
+            .ok_or_else(|| KernelError::Config(format!("{}: no relation {relation}", t.name)))?;
+        let Some(Value::Uuid(id)) = rec.get(rel.on) else {
+            return Ok(None);
+        };
+        let of = self.internal(rel.table)?;
+        let q = query::select_by_id(of, ctx.tenant, *id, &Residual::Always)?;
+        let rows = s.tx.query(&q).await?;
+        let parent = rows.first().map(|r| db::decode(of, r)).transpose()?;
+        Ok(parent.and_then(|p| p.get(field).cloned()))
+    }
+}
+
 impl<H: TimerHandler> Automations<H> {
     /// The same runner, running the timer jobs `timers` handles.
     pub fn with_timers<T: TimerHandler>(self, timers: T) -> Automations<T> {
@@ -550,8 +579,9 @@ impl<H: TimerHandler> Automations<H> {
         if let Trigger::RelativeTime { field, offset, .. } = &spec.trigger {
             let planned = job.event.at.as_deref();
             let tz = k.zone_in(&s.tx, ctx.tenant).await?;
+            let offset = k.offset_in(&s.tx, ctx.tenant, offset).await?;
             let instant =
-                super::time_of(&rec, field).and_then(|b| time::relative_instant(b, offset, tz));
+                super::time_of(&rec, field).and_then(|b| time::relative_instant(b, &offset, tz));
             let now_at = instant.map(|i| i.to_rfc3339());
             if planned.is_none() || planned != now_at.as_deref() {
                 if let Some(at) = instant {
@@ -607,13 +637,14 @@ impl<H: TimerHandler> Automations<H> {
                     if n.except_actor {
                         reached.retain(|p| Some(*p) != job.event.actor);
                     }
-                    let params: serde_json::Map<String, serde_json::Value> = n
-                        .payload
-                        .iter()
-                        .map(|(var, f)| {
-                            (var.clone(), cel::param(rec.get(f).unwrap_or(&Value::Null)))
-                        })
-                        .collect();
+                    let mut params = serde_json::Map::new();
+                    for (var, f) in &n.payload {
+                        let v = match f.split_once('.') {
+                            Some((parent, f)) => k.parent_field(s, ctx, t, &rec, parent, f).await?,
+                            None => rec.get(f).cloned(),
+                        };
+                        params.insert(var.clone(), cel::param(&v.unwrap_or(Value::Null)));
+                    }
                     for to in &reached {
                         k.s_deliver(
                             s,

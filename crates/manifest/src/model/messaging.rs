@@ -51,8 +51,9 @@ pub struct Notify {
     pub purpose: String,
     #[serde(default)]
     pub fallback: Fallback,
-    /// Template variables and the record fields they come from. Types are the fields' types; they must equal the
-    /// template's declared variables (publish check, GM6).
+    /// Template variables and the record fields they come from; in an automation also a field of a parent of the record,
+    /// `<relation>.<field>`. Types are the fields' types; they must equal the template's declared variables (publish
+    /// check, GM6).
     #[serde(default)]
     pub payload: BTreeMap<String, String>,
     /// Text variables that show a person's name, each with the label of the step's record that holds it: read as the
@@ -263,12 +264,18 @@ impl FlowStep<'_> {
     pub fn step(&self) -> String {
         self.step.clone()
     }
-    /// Payload variables with their types (from the blueprint's fields).
-    pub fn payload_types(&self) -> BTreeMap<String, FieldType> {
-        self.notify
-            .payload
-            .iter()
-            .filter_map(|(v, f)| self.blueprint.field(f).map(|fd| (v.clone(), fd.ty)))
+    /// Payload variables with their types (from the fields of the blueprint, or of the parent they name).
+    pub fn payload_types(&self, m: &Manifest) -> BTreeMap<String, FieldType> {
+        let field = |source: &str| match source.split_once('.') {
+            None => self.blueprint.field(source),
+            Some((name, field)) => {
+                let parent = m.blueprint(&self.blueprint.relations.get(name)?.entity)?;
+                parent.field(field)
+            }
+        };
+        let payload = self.notify.payload.iter();
+        payload
+            .filter_map(|(v, f)| Some((v.clone(), field(f)?.ty)))
             .collect()
     }
 }

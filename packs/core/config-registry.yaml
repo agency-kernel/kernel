@@ -1130,6 +1130,37 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.messaging.off
+  # When the messages about a sign-up meeting go, around its start and its end.
+  - key: reminder.signup_first_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 1440
+    min: 60
+    max: 20160
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.reminder.signup_first_minutes
+  - key: reminder.signup_second_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 60
+    min: 5
+    max: 1440
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.reminder.signup_second_minutes
+  - key: reminder.signup_missed_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 1440
+    min: 0
+    max: 20160
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.reminder.signup_missed_minutes
   # The name an agency's messages come from. Empty: the channel's own.
   - key: messaging.sender_name
     owner: kernel

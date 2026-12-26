@@ -111,6 +111,8 @@ read_model:
     - { name: occurrence_starts_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.participation.occurrence_starts_at }
 relations:
   occurrence: { entity: occurrence, on: occurrence_id }
+  # The same session for the messages about it: a fixed link, read as the kernel.
+  session: { entity: occurrence, on: occurrence_id, read: kernel }
   sections: { entity: report_section, on: occurrence_id, to: occurrence_id, many: true }
   scores: { entity: report_score, on: id, to: participation_id, many: true }
 # The outcome of an in-person session follows the attendance, recorded during it or later: the session's state is

@@ -25,8 +25,14 @@ automations:
 ```
 
 - **Triggers** (closed list): `record_created { entity }`, `record_changed { entity, fields? }`,
-  `state_entered { entity, states }`, `relative_time { entity, field, offset: { minutes | days } }`,
+  `state_entered { entity, states }`, `relative_time { entity, field, offset: { minutes | days | before | after }, where? }`,
   `schedule { at: "HH:MM", days?, for_each: entity, filter? }`. Anything else is a load error.
+- **Delay as a setting** (`before: <key>`, `after: <key>`): the minutes an `int` key with a `min` of 0 or more gives, so
+  each agency chooses how long before or after, inside the key's limits, and never on which side. Changing the setting
+  re-plans every pending job in the same transaction; what already ran is not run again.
+- **Fixed values** (`where: { meeting_type: [welcome] }`, relative times only): a job is planned for these records alone.
+  Only a text field that no write changes after creation may be named (a lock that always holds, a lifecycle variant's
+  field), since it is read once.
 - **Fan-out filter** (`filter`, schedules only): CEL over `record` and `now` (the firing's instant, the same for
   every page) in a subset that compiles to the typed list filter of [filters.md](filters.md), so a firing reads
   only matching rows, in SQL, under the principal's view rule, and `automations.fanout_max` counts matching

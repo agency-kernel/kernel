@@ -1,0 +1,11 @@
+# Findings: lane K-MSG, row f-messages-onboarding (messages of a sign-up and its meetings)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kmsg-onb-1 | A reminder's delay written in the pack is the same for every agency, and a signed one read from a setting could put a reminder after the start | The pack says before or after, the setting says how long, never below 0; a change re-plans what waits in its own transaction | `a_booked_meeting_is_reminded_twice`, `a_delay_setting_and_its_fixed_values_are_checked_at_load`; mutations kmsg-delay-replanned, kmsg-delay-side, kmsg-delay-negative | 008 | enforced |
+| kmsg-onb-2 | A condition is read when a job runs, so a reminder of meetings alone would have left jobs waiting for every session | A time that concerns some records only names the fixed values they hold (`where`); a field that may change is refused there | `a_delay_setting_and_its_fixed_values_are_checked_at_load`, `a_session_waits_for_no_meeting_message`; mutations kmsg-where-planned, kmsg-where-fixed | 008 | enforced |
+| kmsg-onb-3 | A booking knows its meeting only by reference, and a message showed fields of its own record alone | A message reads a parent's field through a fixed link checked at load, never an internal one | `a_message_shows_a_visible_field_of_a_fixed_parent_only`, `whoever_books_a_meeting_is_told`; mutations kmsg-parent-fixed-link, kmsg-parent-internal | 004 | enforced |
+| kmsg-onb-4 | An absence is a mistake at first more often than a decision, and a message cannot be taken back | Who missed a meeting is told after a delay the agency sets, from the attendance as it is then | `whoever_missed_a_meeting_is_asked_to_choose_another`; mutation kmsg-onb-missed-absent | - | enforced |
+| kmsg-onb-5 | The test of an internal parent field passed with the check gone: another rule refused the pack first, and the assert looked for the one word "internal" (review of signup-messages) | A refusal's test first loads the same pack without the fault, then asserts the refusal's own words | `a_message_shows_a_visible_field_of_a_fixed_parent_only`; mutation kmsg-parent-internal | 004 | enforced |

@@ -161,6 +161,8 @@ pub(crate) struct Declarations {
     pub tables: BTreeMap<String, String>,
     /// Blueprints with module timer instants (`derived`, its variants, `timers`), by table.
     pub timers: BTreeMap<String, manifest::Blueprint>,
+    /// The settings that give an offset, of any version: a pending job is pinned to the one it was planned with.
+    pub offset_keys: std::collections::BTreeSet<String>,
     /// Every declared automation id (any version): what `flow_set` keys may name.
     pub ids: std::collections::BTreeSet<String>,
     /// Reason codes declared `rerun_cures` (`reasons.yaml`): a job refused with one is retried, never
@@ -205,6 +207,13 @@ impl Declarations {
             .iter()
             .filter(|r| r.rerun_cures)
             .map(|r| r.code.clone())
+            .collect();
+        let offsets = m.automations.automations.iter().map(|a| &a.trigger);
+        d.offset_keys = offsets
+            .filter_map(|t| match t {
+                Trigger::RelativeTime { offset, .. } => offset.key().map(String::from),
+                _ => None,
+            })
             .collect();
         for a in m.live_automations() {
             if matches!(a.trigger, Trigger::Schedule { .. }) {
@@ -620,8 +629,15 @@ impl Kernel {
                     )),
                     _ => None,
                 },
-                Trigger::RelativeTime { field, offset, .. }
-                    if ev.created || ev.fields.contains(field) =>
+                Trigger::RelativeTime {
+                    field,
+                    offset,
+                    where_in,
+                    ..
+                } if (ev.created || ev.fields.contains(field))
+                    && where_in.iter().all(|(f, values)| {
+                        matches!(rec.get(f), Some(Value::Text(v)) if values.contains(v))
+                    }) =>
                 {
                     let Some(base) = time_of(rec, field) else {
                         continue;
@@ -634,7 +650,8 @@ impl Kernel {
                             z
                         }
                     };
-                    let Some(at) = time::relative_instant(base, offset, tz) else {
+                    let offset = self.offset_in(&s.tx, ctx.tenant, offset).await?;
+                    let Some(at) = time::relative_instant(base, &offset, tz) else {
                         continue;
                     };
                     let (key, event) = relative_job(a, id, at);

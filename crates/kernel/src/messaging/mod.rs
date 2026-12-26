@@ -126,7 +126,7 @@ impl Declarations {
                         template: s.notify.template.clone(),
                         purpose: s.notify.purpose.clone(),
                         fallback: s.notify.fallback,
-                        payload: s.payload_types(),
+                        payload: s.payload_types(m),
                         entity: s.blueprint.entity.clone(),
                         table: s.blueprint.table.clone(),
                         recipients: recipient_sets::sources(m, s.blueprint, s.notify),

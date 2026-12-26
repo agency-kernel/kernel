@@ -1,0 +1,71 @@
+# Lane K-MSG, row f-messages-onboarding: messages of a sign-up and its meetings, their delays and what they show.
+format: mutations/1
+mutations:
+
+  - id: kmsg-delay-replanned
+    rule: kmsg-onb-1
+    file: crates/kernel/src/automations/replan.rs
+    search: "offsets.is_some_and(|o| o.contains(key))"
+    replace: "offsets.is_some_and(|o| o.contains(key) && false)"
+    run: cargo test -p server --all-features --test onboarding_messages a_booked_meeting_is_reminded_twice
+    fails_with: "the first reminder"
+    needs: [db]
+
+  - id: kmsg-delay-side
+    rule: kmsg-onb-1
+    file: crates/kernel/src/automations/replan.rs
+    search: "if offset.before.is_some() { -n } else { n }"
+    replace: "if offset.before.is_some() { n } else { n }"
+    run: cargo test -p server --all-features --test onboarding_messages a_moved_meeting_tells_whoever_booked_it
+    fails_with: "no reminder of the new time"
+    needs: [db]
+
+  - id: kmsg-delay-negative
+    rule: kmsg-onb-1
+    file: crates/manifest/src/validate.rs
+    search: "d.ty == KeyType::Int && d.min.is_some_and(|m| m >= 0)"
+    replace: "d.ty == KeyType::Int && d.min.is_some_and(|m| m >= 0 || m < 0)"
+    run: cargo test -p manifest --lib a_delay_setting_and_its_fixed_values_are_checked_at_load
+    fails_with: "a delay may be negative"
+
+  - id: kmsg-where-planned
+    rule: kmsg-onb-2
+    file: crates/kernel/src/automations/mod.rs
+    search: "if values.contains(v))"
+    replace: "if values.contains(v) || !values.is_empty())"
+    run: cargo test -p server --all-features --test onboarding_messages a_session_waits_for_no_meeting_message
+    fails_with: "a job waits for a meeting of another type"
+    needs: [db]
+
+  - id: kmsg-where-fixed
+    rule: kmsg-onb-2
+    file: crates/manifest/src/validate.rs
+    search: "if !fixed || values.is_empty() {"
+    replace: "if (!fixed && false) || values.is_empty() {"
+    run: cargo test -p manifest --lib a_delay_setting_and_its_fixed_values_are_checked_at_load
+    fails_with: "a wrong delay loads"
+
+  - id: kmsg-parent-fixed-link
+    rule: kmsg-onb-3
+    file: crates/manifest/src/validate.rs
+    search: "let kernel = |r: &&RelationDecl| r.read == RelationRead::Kernel && !r.many;"
+    replace: "let kernel = |r: &&RelationDecl| r.read == RelationRead::Kernel || !r.many;"
+    run: cargo test -p manifest --lib a_message_shows_a_visible_field_of_a_fixed_parent_only
+    fails_with: "a wrong parent field loads"
+
+  - id: kmsg-parent-internal
+    rule: kmsg-onb-3
+    file: crates/manifest/src/validate.rs
+    search: "        if b.access\n            .as_ref()\n            .is_some_and(|a| a.internal.contains(field))\n        {\n            return Err(err(\n                f,\n                format!(\"step {step}: payload {var} reads internal"
+    replace: "        if !source.contains('.') && b.access\n            .as_ref()\n            .is_some_and(|a| a.internal.contains(field))\n        {\n            return Err(err(\n                f,\n                format!(\"step {step}: payload {var} reads internal"
+    run: cargo test -p manifest --lib a_message_shows_a_visible_field_of_a_fixed_parent_only
+    fails_with: "an internal field of the parent is told"
+
+  - id: kmsg-onb-missed-absent
+    rule: kmsg-onb-4
+    file: packs/tutoring/automations.yaml
+    search: ", attendance: [absent_excused, absent_unexcused] } } }]\n          channel: email\n          template: message.onboarding.info_missed\n"
+    replace: " } } }]\n          channel: email\n          template: message.onboarding.info_missed\n"
+    run: cargo test -p server --all-features --test onboarding_messages whoever_missed_a_meeting
+    fails_with: "who missed the meeting"
+    needs: [db]

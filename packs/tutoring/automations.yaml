@@ -579,6 +579,239 @@ automations:
           purpose: sign_in
           link: { page: page.invitation, agency: agency, fields: { round: round } }
           payload: { valid_hours: valid_hours }
+  # Someone booked a place on a meeting themselves, or for their child: whoever booked it is told, here and in the
+  # messages below. A place that staff gave says nothing: nobody chose it on the platform.
+  - id: meeting_info_booked
+    version: 1
+    label: automation.meeting_info_booked
+    run_as: reminders
+    trigger: { state_entered: { entity: participation, states: [active] } }
+    when: "record.booked_by != null && related.session.meeting_type == 'information' && related.session.status == 'planned'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: booked_by }]
+          channel: email
+          template: message.onboarding.info_booked
+          purpose: session_updates
+          payload: { starts_at: session.starts_at }
+  - id: meeting_welcome_booked
+    version: 1
+    label: automation.meeting_welcome_booked
+    run_as: reminders
+    trigger: { state_entered: { entity: participation, states: [active] } }
+    when: "record.booked_by != null && related.session.meeting_type == 'welcome' && related.session.status == 'planned'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: booked_by }]
+          channel: email
+          template: message.onboarding.welcome_booked
+          purpose: session_updates
+          payload: { starts_at: session.starts_at }
+          names: { pupil_name: party_label }
+  # The two reminders of a meeting, each as long before it as the agency sets (`reminder.signup_*`). A meeting that
+  # started, or was cancelled, reminds nobody.
+  - id: meeting_info_reminder_day
+    version: 1
+    label: automation.meeting_info_reminder_day
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { before: reminder.signup_first_minutes }, where: { meeting_type: [information] } } }
+    when: "record.status == 'planned' && record.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: email
+          template: message.onboarding.info_reminder_day
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  - id: meeting_info_reminder_hour
+    version: 1
+    label: automation.meeting_info_reminder_hour
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { before: reminder.signup_second_minutes }, where: { meeting_type: [information] } } }
+    when: "record.status == 'planned' && record.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: in_app
+          template: message.onboarding.info_reminder_hour
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  - id: meeting_welcome_reminder_day
+    version: 1
+    label: automation.meeting_welcome_reminder_day
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { before: reminder.signup_first_minutes }, where: { meeting_type: [welcome] } } }
+    when: "record.status == 'planned' && record.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: email
+          template: message.onboarding.welcome_reminder_day
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  - id: meeting_welcome_reminder_hour
+    version: 1
+    label: automation.meeting_welcome_reminder_hour
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { before: reminder.signup_second_minutes }, where: { meeting_type: [welcome] } } }
+    when: "record.status == 'planned' && record.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: in_app
+          template: message.onboarding.welcome_reminder_hour
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  # Whoever was marked absent is asked to choose another date, as long after the meeting as the agency sets: time to put
+  # a mistake right first. Coming is told by the step it completes (`onboarding_meeting_done`).
+  - id: meeting_info_missed
+    version: 1
+    label: automation.meeting_info_missed
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: ends_at, offset: { after: reminder.signup_missed_minutes }, where: { meeting_type: [information] } } }
+    when: "record.status != 'cancelled'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active], attendance: [absent_excused, absent_unexcused] } } }]
+          channel: email
+          template: message.onboarding.info_missed
+          purpose: session_updates
+  - id: meeting_welcome_missed
+    version: 1
+    label: automation.meeting_welcome_missed
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: ends_at, offset: { after: reminder.signup_missed_minutes }, where: { meeting_type: [welcome] } } }
+    when: "record.status != 'cancelled'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active], attendance: [absent_excused, absent_unexcused] } } }]
+          channel: email
+          template: message.onboarding.welcome_missed
+          purpose: session_updates
+  # A cancelled meeting frees everyone who booked it: they are asked to book another one.
+  - id: meeting_info_cancelled
+    version: 1
+    label: automation.meeting_info_cancelled
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.meeting_type == 'information' && record.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: email
+          template: message.onboarding.info_cancelled
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  - id: meeting_welcome_cancelled
+    version: 1
+    label: automation.meeting_welcome_cancelled
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.meeting_type == 'welcome' && record.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: email
+          template: message.onboarding.welcome_cancelled
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  # A meeting moved on: whoever booked it learns its new time, and the reminders follow it.
+  - id: meeting_info_moved
+    version: 1
+    label: automation.meeting_info_moved
+    run_as: reminders
+    trigger: { command_run: { entity: occurrence, commands: [move] } }
+    when: "record.meeting_type == 'information'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: email
+          template: message.onboarding.info_moved
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  - id: meeting_welcome_moved
+    version: 1
+    label: automation.meeting_welcome_moved
+    run_as: reminders
+    trigger: { command_run: { entity: occurrence, commands: [move] } }
+    when: "record.meeting_type == 'welcome'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
+          channel: email
+          template: message.onboarding.welcome_moved
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+  # The steps of a sign-up, each told to the person when its date is set (ADR 032). The last one, the team's validation,
+  # completes the file.
+  - id: onboarding_meeting_done
+    version: 1
+    label: automation.onboarding_meeting_done
+    run_as: reminders
+    trigger: { record_changed: { entity: individual, fields: [info_meeting_on] } }
+    when: "record.info_meeting_on != null"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: actor_id }]
+          channel: email
+          template: message.onboarding.info_attended
+          purpose: session_updates
+          payload: { first_name: first_name }
+  - id: onboarding_rules_done
+    version: 1
+    label: automation.onboarding_rules_done
+    run_as: reminders
+    trigger: { record_changed: { entity: individual, fields: [rules_accepted_on] } }
+    when: "record.rules_accepted_on != null"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: actor_id }]
+          channel: email
+          template: message.onboarding.step_completed
+          purpose: session_updates
+          payload: { first_name: first_name }
+  - id: onboarding_completed_tutor
+    version: 1
+    label: automation.onboarding_completed_tutor
+    run_as: reminders
+    trigger: { record_changed: { entity: individual, fields: [record_validated_on] } }
+    when: "record.record_validated_on != null && record.kind == 'tutor'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: actor_id }]
+          channel: email
+          template: message.onboarding.completed
+          purpose: session_updates
+          payload: { first_name: first_name }
+  - id: onboarding_completed_family
+    version: 1
+    label: automation.onboarding_completed_family
+    run_as: reminders
+    trigger: { record_changed: { entity: individual, fields: [record_validated_on] } }
+    when: "record.record_validated_on != null && record.kind == 'guardian'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: actor_id }]
+          channel: email
+          template: message.onboarding.completed_family
+          purpose: session_updates
+          payload: { first_name: first_name }
   # One session planned ahead on its own: the pupil, their guardians and the tutor are told once each. The sessions a
   # series generates say nothing one by one, nor does a joint session (its children's people hear about their own).
   - id: session_planned

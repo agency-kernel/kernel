@@ -275,7 +275,8 @@ templates:
 ```
 
 A blueprint timer's `notify` step names `channel`, `template`, `purpose`, optional `fallback: guardian`, and a
-`payload` mapping each template variable to a record field. Publish-time validation refuses: undeclared channels,
+`payload` mapping each template variable to a record field; an automation's may also name a field of a parent of its
+record (`starts_at: session.starts_at`), through a single `read: kernel` relation, never an internal field. Publish-time validation refuses: undeclared channels,
 purposes or templates; a placeholder that is not a variable; a payload missing or adding a variable, naming an unknown
 or nullable field, or of the wrong type; a template key that spells a target value (`..._remote`, `config.target_in_name`); not exactly one default variant;
 `applies_when` dimensions or values outside the closed vocabulary (`targets.yaml`, `config.unknown_target`, the same
@@ -314,6 +315,23 @@ for reconciliation; its own statements are the `sent` mark, the route stamp and 
 both: the dispatcher's rate-limit deferral under the recipient's lock (C29) and a job's completion with its
 effects. Automations send through the same outbox: their message steps are flow `automation.<id>`, step
 `v<version>.<notify id>`, keyed by the job key.
+
+## Sign-ups and their meetings (f-messages-onboarding)
+
+| When | Message | Channel | To |
+|---|---|---|---|
+| a place is booked | `info_booked`, `welcome_booked` | email | whoever booked it |
+| `reminder.signup_first_minutes` before the start | `info_reminder_day`, `welcome_reminder_day` | email | whoever booked a place still held |
+| `reminder.signup_second_minutes` before the start | `info_reminder_hour`, `welcome_reminder_hour` | in the app | the same |
+| `reminder.signup_missed_minutes` after the end | `info_missed`, `welcome_missed` | email | whoever booked for someone marked absent |
+| the meeting is moved | `info_moved`, `welcome_moved` | email | whoever booked a place still held |
+| the meeting is cancelled | `info_cancelled`, `welcome_cancelled` | email | whoever booked a place still held |
+| the meeting's step is done | `info_attended` | email | the person |
+| the rules are accepted | `step_completed` | email | the person |
+| the team validates the file | `completed` (tutor), `completed_family` | email | the person |
+
+Each is one entry of `messaging.off`, `messaging.channels` and `messaging.texts`, like any other message. A place that
+staff gave has no booker and sends nothing. An absence marked after the delay sends nothing.
 
 ## Adding a channel adapter
 
