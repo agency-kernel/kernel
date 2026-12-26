@@ -43,6 +43,8 @@ pub use signup::SignupStatus;
 /// The invitation blueprint's table (core contract) and the columns the kernel reads.
 pub(crate) const INVITATIONS: &str = "invitations";
 pub(crate) const INVITATION_COLUMNS: [&str; 4] = ["actor_id", "org_unit_id", "email", "expires_at"];
+/// The input of the redeeming command that takes the round of the link opened.
+const ROUND: &str = "round";
 const LINKS: &str = "account_links";
 
 /// The accounts table: platform data, not a tenant table (no `tenant_id`, no RLS; allow-listed in
@@ -449,10 +451,26 @@ impl Kernel {
     /// email comes next, so someone who is not the invitee learns nothing about the invitation's state; then the
     /// invitee's scope against the inviter's (the invitation's creator, now); then the pack's `redeem` command
     /// (single use, expiry); then the links; the account is added last, only when everything else passed.
+    ///
+    /// `accept_invitation` is the first link sent (round 1); an app that names no round means it.
     pub async fn accept_invitation(
         &self,
         tenant: TenantId,
         invitation: Uuid,
+        issuer: &str,
+        subject: &str,
+        verified_email: Option<&str>,
+    ) -> Result<ActorId, KernelError> {
+        let of = (tenant, invitation, 1);
+        self.accept_invitation_round(of, issuer, subject, verified_email)
+            .await
+    }
+
+    /// [`Kernel::accept_invitation`] through the link sent in `round`. The pack's command judges it when it declares
+    /// the input `round`: an invitation sent again leaves only its newest link working.
+    pub async fn accept_invitation_round(
+        &self,
+        (tenant, invitation, round): (TenantId, Uuid, i64),
         issuer: &str,
         subject: &str,
         verified_email: Option<&str>,
@@ -463,6 +481,11 @@ impl Kernel {
         let sys = RequestCtx::system(tenant, Cause::Webhook);
         let t = self.exposed(INVITATIONS)?;
         let redeem = self.redeem_command(t)?;
+        let judged = t.commands[redeem].inputs.iter().any(|i| i.name == ROUND);
+        let inputs: Record = judged
+            .then(|| (ROUND.to_string(), Value::Int(round)))
+            .into_iter()
+            .collect();
         let existing = self.account_of(issuer, subject).await?;
         let shared_db = self.shared_db(tenant).await?;
         // A block of its own: `unit!` returns early on a failed open (an unknown tenant), which maps below.
@@ -513,7 +536,7 @@ impl Kernel {
                         INVITATIONS,
                         RecordId(invitation),
                         redeem,
-                        Record::new(),
+                        inputs.clone(),
                         Record::new(),
                     )
                     .await?;

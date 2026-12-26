@@ -639,6 +639,10 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             let manifest::Action::Notify(n) = act else {
                 continue;
             };
+            // An invited person has no access yet: the step writes to the record's own address (`notify_address`).
+            if n.address.is_some() {
+                continue;
+            }
             let entity = auto.trigger.entity();
             let to = n.to.as_deref().unwrap_or_default();
             let (id, mut people) = match (entity, to) {

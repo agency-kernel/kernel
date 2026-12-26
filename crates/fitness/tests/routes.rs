@@ -123,6 +123,7 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         "health",
         "kernel",
         "inbound",
+        "signed_links",
         "platform",
         "ui",
     ] {
@@ -149,6 +150,16 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
                     s("kind") == "inbound"
                         && key.0 == "POST"
                         && key.1.starts_with("/v1/inbound/")
+                        && r["action"].is_null()
+                        && r["command"].is_null()
+                        && r["guard"].is_null()
+                        && r["entity"].is_null()
+                }
+                // Signed links of the test API: no action, only `kind: link`, only GET under /test/.
+                _ if section == "signed_links" => {
+                    s("kind") == "link"
+                        && key.0 == "GET"
+                        && key.1.starts_with("/test/")
                         && r["action"].is_null()
                         && r["command"].is_null()
                         && r["guard"].is_null()

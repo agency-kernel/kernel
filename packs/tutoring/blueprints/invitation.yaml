@@ -16,6 +16,12 @@ fields:
   - { name: email, type: text, label: field.invitation.email, rules: { format: email, max_len: 254 } }
   - { name: expires_at, type: timestamp, nullable: true, label: field.invitation.expires_at }
   - { name: status, type: text, label: field.common.status }
+  # Which welcome the message uses; empty reads the staff one.
+  - { name: kind, type: text, nullable: true, label: field.invitation.kind, rules: { options: [online, on_site, family, volunteer, staff] } }
+  # How many times it was sent. The link carries it, and only the newest one works: no secret, the sign-in still needs
+  # the invited email, verified by the identity provider.
+  - { name: round, type: int, default: 1, label: field.invitation.round }
+  - { name: valid_hours, type: int, default: 0, label: field.invitation.valid_hours }
 indexes:
   - { name: invitations_actor, columns: [tenant_id, actor_id] }
 lifecycle:
@@ -44,6 +50,19 @@ commands:
       - { name: valid_hours, type: int, required: true, min: 1, max: 336, label: input.invitation.invite.valid_hours }
     set:
       expires_at: "now + duration(string(inputs.valid_hours) + 'h')"
+      valid_hours: "inputs.valid_hours"
+  # Sends it again, expired or not: a new link and a new end; the link sent before stops working.
+  resend:
+    label: command.invitation.resend
+    from: [open]
+    to: open
+    by: [user]
+    inputs:
+      - { name: valid_hours, type: int, required: true, min: 1, max: 336, label: input.invitation.resend.valid_hours }
+    set:
+      expires_at: "now + duration(string(inputs.valid_hours) + 'h')"
+      valid_hours: "inputs.valid_hours"
+      round: "record.round + 1"
   withdraw:
     label: command.invitation.withdraw
     from: [draft, open]
@@ -57,9 +76,12 @@ commands:
     by: [webhook]
     module_only: true
     refused: identity.invitation_not_open
+    inputs:
+      - { name: round, type: int, required: true, min: 1, label: field.invitation.round }
     guards:
+      - { require: "inputs.round == record.round", refused: identity.invitation_replaced }
       - { require: "record.expires_at != null && now < record.expires_at", refused: identity.invitation_expired }
 create:
-  fields: [org_unit_id, actor_id, email]
+  fields: [org_unit_id, actor_id, email, kind]
 update:
   fields: []

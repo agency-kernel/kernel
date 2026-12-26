@@ -107,7 +107,10 @@ until a policy lets a participant view the session; a substitute views it from 2
 point: someone just invited has none. It is read when the message is sent and never stored, so a corrected address is
 followed. It reaches the one person of a field, with no fallback, never on an inbox channel, and an opt-out still wins.
 That person need not view the record, for they have no access yet: whoever writes the record chooses the address, and the
-text shows them only fields that are not internal.
+text shows them only fields that are not internal. The channel is `email`, and stays so when the agency sends the message
+on another one: no other provider gets the address. `while_in: [open]` names the states the record must still be in when
+the message is sent; in any other it is refused (`messaging.no_longer_due`), as for an invitation withdrawn overnight.
+`until: expires_at` names the record's own end: once it has passed the message is refused the same way.
 
 `reply_to` names one person (`{ field: provider_id }` or a `through`): replies go to their own contact point on the
 same channel and purpose. It is read when the message is sent and never stored; everyone reached learns it, so an
@@ -127,6 +130,13 @@ Two more arguments serve someone who is signed out, as an invited person is. `ag
 so the app knows the agency before it asks for a sign-in. `fields: { n: round }` adds the record's own number as it is
 when the message is sent; only a step with an `address` has it, since no inbox shows that message. A link is no secret:
 its page asks for whatever right it needs.
+
+Invitations use all three: the tutoring pack writes to the invitation's `email` when staff run `invite` or `resend`, with
+one welcome per `kind` (empty reads the staff one). `resend` raises the invitation's `round`, which the link carries, and
+`POST /v1/sign-in/invitations/{id}/redeem` with `{ "round": 2 }` refuses an older one (`identity.invitation_replaced`).
+Without a body it means round 1. Sent during quiet hours, an invitation waits for the morning like any
+other email. A message that fails leaves the invitation open, and staff see it among the failed
+messages.
 
 `names` puts people's names in the text: `names: { tutor_name: provider_label }`, a text variable and a label of the
 step's record that holds a person's display (`person_names` in `messaging.yaml` says whose). The record is read as the

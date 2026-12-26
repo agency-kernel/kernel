@@ -325,6 +325,10 @@ routes:
   # One step of the dossier done today, as the caller (ADR 032 part 2): an acceptance by the person, a review by staff,
   # in the journey's order. The generic edge never writes a step date (individual.yaml `edge_fields`).
   - { method: POST, path: "/v1/onboarding/{id}/steps/{step}", action: edit, entity: individual, kind: write, module: onboarding }
+  # Row c-learning-content (ADR 043): a short-lived link to the page of the person's class, for the roles the agency
+  # chose (`content.roles`)
+  - { method: GET, path: "/v1/individuals/{id}/learning-content", action: view, entity: individual, kind: detail }
+  - { method: GET, path: "/v1/individuals/{id}/learning-content/offered", action: view, entity: individual, kind: detail }
   - method: POST
     path: "/v1/matching/proposals/{id}/accept"
     command: agree
@@ -349,6 +353,9 @@ routes:
   # daily site staff report lists the sections the caller may see, per site.
   - { method: POST, path: "/v1/reports/{id}/sections", action: view, entity: report_section, id_of: report, kind: write, probe_body: {} }
   - { method: GET, path: "/v1/report-digest", action: view, entity: report_section, kind: list }
+  # How popular each weekly slot of a programme is, 1 to 4 (k-programmes): worked out on read from the caller's own
+  # lists, for the roles `programme.popularity_roles` lists.
+  - { method: GET, path: "/v1/programmes/{id}/slot-popularity", action: view, entity: availability, id_of: programme, kind: detail }
   # Periodic reports opened for a site's people in one go (G54, crate mod-reports): `entity` is the report entity the
   # handler opens (its field and relation contract: `mod_reports::periodic`), one per person eligible at the site for
   # the period, skipping those who have theirs. Every read and create is the caller's own.
@@ -386,6 +393,7 @@ routes:
       event_summary.fill_in: { inputs: { text: probe } }
       event_summary.rewrite: { inputs: { text: probe } }
       invitation.invite: { inputs: { valid_hours: 24 } }
+      invitation.resend: { inputs: { valid_hours: 24 } }
       invitation.withdraw: {}
       learner.archive: {}
       media_item.archive: {}
@@ -619,6 +627,10 @@ health:
 # caller's identity. Only `kind: inbound` entries go here, POST under /v1/inbound/. Walls: `tests/inbound.rs`.
 inbound:
   - { method: POST, path: "/v1/inbound/{tenant}/{source}", kind: inbound }
+# Signed links a browser opens (test API only, `crates/server/src/testapi.rs`): no token and no action, the signature is
+# the right, and it ends with the link. Only `kind: link` entries go here, GET under /test/. Walls: `tests/content.rs`.
+signed_links:
+  - { method: GET, path: "/test/content/{tenant}", kind: link }
 # The product web app (`crates/server/src/ui.rs`): static files of the built renderer under /app/, from the
 # directory AP_UI_DIR names. No action: the files carry no tenant data (the app reads that from /v1 with the reader's
 # token). Only `kind: ui` entries go here, under /app.

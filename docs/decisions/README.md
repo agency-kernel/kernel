@@ -48,3 +48,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [044](044-training-platform.md) | Training platform: enrolled out with the least it needs, completed in by one signed message, one onboarding step unlocked once | proposed |
 | [045](045-push-devices.md) | Push notifications: a device registers itself for its signed-in person, one token one person, the most recently seen device gets the message, Firebase and a simulator as providers | proposed |
 | [046](046-following-fields.md) | A field that starts from, or follows, a related record while a condition holds: the server writes the copy, its readers alone learn of it | proposed |
+| [043](043-learning-content.md) | Learning content of an outside platform: a short-lived link to the page of the class, for the roles an agency chose; the platform learns the page alone | proposed |

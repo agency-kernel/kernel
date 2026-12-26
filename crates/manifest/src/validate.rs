@@ -558,6 +558,9 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
                 ),
             ));
         }
+        if k.shared_names && !k.pairs {
+            return Err(err(f, format!("{}: shared_names is for pairs", k.key)));
+        }
         if (k.confirm || k.pairs) && k.ty != KeyType::TextList {
             return Err(err(
                 f,

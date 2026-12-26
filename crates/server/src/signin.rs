@@ -4,9 +4,11 @@
 //! invited person, and answers who the caller now signs in as. Dev-token builds have no identity provider: the
 //! route then answers `auth.idp_unavailable`. Attempts are limited per client address (the edge's header) and per
 //! signed-in subject (`identity.redeem_per_minute_*`), and the invitation is looked up before the provider's userinfo is
-//! asked.
+//! asked. The body may name the round of the link opened (`{ "round": 2 }`): one sent before the newest answers
+//! `identity.invitation_replaced`.
 use axum::Json;
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::post;
@@ -24,12 +26,13 @@ async fn redeem(
     State(s): State<Shared>,
     h: HeaderMap,
     Path(id): Path<String>,
+    body: Bytes,
 ) -> Result<Json<J>, Problem> {
     let Auth::Oidc(sign_in) = &s.auth else {
         return Err(Problem(PortError::Unavailable(Reason::new(
             "auth.idp_unavailable",
         ))));
     };
-    let actor = sign_in.redeem(&s.kernel, &h, &id).await?;
+    let actor = sign_in.redeem(&s.kernel, &h, &id, &body).await?;
     Ok(Json(json!({ "actor": actor.0 })))
 }

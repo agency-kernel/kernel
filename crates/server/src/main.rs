@@ -133,6 +133,7 @@ fn state(
             adapter_crm::simulator::DECLARATION,
             adapter_channels::sms::simulator::DECLARATION,
             adapter_training::simulator::DECLARATION,
+            adapter_content::simulator::DECLARATION,
             adapter_channels::push::DECLARATION,
         ])
         .and_then(|k| {

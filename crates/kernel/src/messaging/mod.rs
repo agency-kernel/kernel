@@ -69,6 +69,8 @@ pub(crate) struct StepDecl {
     pub recipients: Vec<recipient_sets::Source>,
     /// The field of its record that holds the address, instead of the person's contact points.
     pub address: Option<String>,
+    /// When a message to that address is still sent.
+    pub due: address::Due,
     /// An automation's step: whoever it reaches must be able to view its record when it is sent.
     pub viewers_only: bool,
     /// Whose address replies go to.
@@ -134,6 +136,10 @@ impl Declarations {
                             .and_then(|r| recipient_sets::source(m, s.blueprint, r)),
                         link: s.notify.link.clone(),
                         address: s.notify.address.clone(),
+                        due: address::Due {
+                            while_in: s.notify.while_in.clone(),
+                            until: s.notify.until.clone(),
+                        },
                         names: s.notify.names.clone(),
                         settings: s.notify.settings.clone(),
                         // A person written to at the record's own address (an invited one) has no access yet.
@@ -286,9 +292,14 @@ impl Kernel {
             })?;
         check_params(&step.payload, &intent.params)?;
         check_targets(&decl.targets, &intent.targets)?;
-        let channel = self
-            .channel_used(s, ctx, &step.template, &step.channel)
-            .await?;
+        // A record's own email address stays on the pack's channel: another provider would be handed it.
+        let channel = match step.address {
+            Some(_) => step.channel.clone(),
+            None => {
+                self.channel_used(s, ctx, &step.template, &step.channel)
+                    .await?
+            }
+        };
         let known = (
             intent.flow.as_str(),
             intent.step.as_str(),

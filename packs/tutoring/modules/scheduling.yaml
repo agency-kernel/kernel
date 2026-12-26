@@ -43,6 +43,7 @@ provides:
     - { method: POST, path: "/v1/bookings/{id}/attendance" }
     - { method: GET, path: "/v1/periods" }
     - { method: POST, path: "/v1/periods" }
+    - { method: GET, path: "/v1/programmes/{id}/slot-popularity" }
     - { method: POST, path: "/v1/reports/{id}/sign" }
   config_keys:
     - occurrence.late_alert_minutes
@@ -74,6 +75,9 @@ provides:
     - booking.slots_max
     - calendar.closed_days
     - period.list_max
+    - programme.popularity_roles
+    - programme.popularity_modes
+    - programme.popularity_read_max
   reasons:
     - occurrence.unknown_status
     - occurrence.ends_before_start
@@ -83,6 +87,7 @@ provides:
     - period.current_archived
     - period.in_use
     - period.closed
+    - programme.popularity_not_allowed
     - series.time_zone_invalid
     - series.start_nonexistent
     - series.rrule_invalid

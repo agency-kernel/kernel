@@ -9,6 +9,7 @@ pub mod bulk;
 pub mod chat;
 pub mod config_messages;
 pub mod contact_codes;
+mod content;
 pub mod devices;
 pub mod diagnostics;
 pub mod edge;
@@ -28,6 +29,7 @@ pub mod onboarding;
 pub mod origin;
 mod pairs;
 pub mod platform;
+mod popularity;
 pub mod popups;
 pub mod prefs;
 pub mod rating;
@@ -350,9 +352,11 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(pairs::routes())
         .merge(lookup::routes())
         .merge(booking::routes())
+        .merge(popularity::routes())
         .merge(history::routes())
         .merge(files::routes())
         .merge(inbound::routes())
+        .merge(content::routes())
         .merge(inbox::routes())
         .merge(popups::routes())
         .merge(languages::routes())

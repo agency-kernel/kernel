@@ -1294,6 +1294,11 @@ fn flow_steps_and_template_variants() {
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
+            "automation.invitation_online/v1.tell",
+            "automation.invitation_on_site/v1.tell",
+            "automation.invitation_family/v1.tell",
+            "automation.invitation_volunteer/v1.tell",
+            "automation.invitation_staff/v1.tell",
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
         ]
@@ -2535,7 +2540,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 16);
+    assert_eq!(m.live_automations().len(), 21);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -9083,6 +9088,38 @@ fn the_crm_list_is_closed_and_says_what_is_sensitive() {
 }
 
 #[test]
+fn the_learning_content_names_a_class_with_a_code() {
+    let path = "packs/tutoring/content.yaml";
+    let m = crate::tutoring();
+    let of = m.content.as_ref().unwrap();
+    assert_eq!(of.tables(&m.blueprints), Some(("individuals", "ref_items")));
+    let why = "not a reference to a record with a text";
+    for (from, to) in [
+        ("entity: individual", "entity: nobody"),
+        ("class: level_id", "class: last_name"),
+        ("class: level_id", "class: level_ids"),
+        ("code: code", "code: description"),
+        ("code: code", "code: main"),
+    ] {
+        refused(path, from, to, why);
+    }
+    refused(path, "content/1", "content/2", "format content/2");
+    let pages = m.registry.iter().find(|d| d.key == "content.pages");
+    let takes = |v: &[&str]| pages.unwrap().accepts(&serde_json::json!(v));
+    assert!(
+        takes(&["c6=/six", "c6b=/six"]),
+        "TWO CLASSES CANNOT SHARE A PAGE"
+    );
+    assert!(!takes(&["c6=/six", "c6=/five"]), "ONE CLASS HAS TWO PAGES");
+    refused(
+        "packs/core/config-registry.yaml",
+        "    pairs: true\n    shared_names: true\n    # The longest page, in bytes.\n    max: 200",
+        "    shared_names: true",
+        "shared_names is for pairs",
+    );
+}
+
+#[test]
 fn a_confirmed_key_starts_empty() {
     let registry = "packs/core/config-registry.yaml";
     let refusal = |from: &str, to: &str| {
@@ -10107,6 +10144,52 @@ fn a_records_own_address_reaches_its_one_person() {
             "somebody else gets the message: {many} {e}"
         );
     }
+    // Its address goes to an email provider only, and the states it waits in are the record's own.
+    let sms =
+        step("invitation", "          to: actor_id\n").replace("channel: email", "channel: sms");
+    let e = tutoring_with(AUTO, "automations:\n", &sms)
+        .expect_err("an address goes to the sms provider")
+        .to_string();
+    assert!(
+        e.contains("address: an email address on the channel sms"),
+        "{e}"
+    );
+    let waits = |s: &str| {
+        load(
+            "invitation",
+            &format!("          to: actor_id\n          while_in: [{s}]\n"),
+        )
+    };
+    assert_eq!(waits("open"), "");
+    let until = |f: &str| {
+        load(
+            "invitation",
+            &format!("          to: actor_id\n          until: {f}\n"),
+        )
+    };
+    assert_eq!(until("expires_at"), "");
+    let e = until("round");
+    assert!(
+        e.contains("address: until: round of invitation is Int"),
+        "it ends at no time: {e}"
+    );
+    let e = waits("opened");
+    assert!(
+        e.contains("while_in: opened is no state of invitation"),
+        "a state nobody has: {e}"
+    );
+    let bare = step(
+        "invitation",
+        "          to: actor_id\n          while_in: [open]\n",
+    )
+    .replace("          address: email\n", "");
+    let e = tutoring_with(AUTO, "automations:\n", &bare)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("while_in and until need an address"),
+        "a state nobody reads: {e}"
+    );
     // The link's extra arguments: distinct names, each a number the record always shows.
     for (link, why) in [
         ("{ page: page.x, agency: id }", "gives one argument twice"),

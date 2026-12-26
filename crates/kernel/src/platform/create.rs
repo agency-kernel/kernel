@@ -234,13 +234,16 @@ impl Kernel {
         Ok((id, until))
     }
 
-    /// The one command a person runs that makes an invitation redeemable, with the most its inputs allow. Its names
+    /// The one command a person runs that makes a new invitation redeemable (sending it again is another), with the most its inputs allow. Its names
     /// are the pack's, never the kernel's.
     fn send_command(&self, t: &Table) -> Result<(String, Record), KernelError> {
         let redeem = self.redeem_command(t)?;
         let ready = &t.commands[redeem].from;
         let mut found = t.commands.iter().filter(|(_, c)| {
             !c.module_only
+                && t.lifecycle
+                    .as_ref()
+                    .is_some_and(|l| c.from.contains(&l.initial))
                 && c.by.contains(&crate::lifecycle::cause_name(Cause::User))
                 && c.to.as_ref().is_some_and(|to| ready.contains(to))
         });

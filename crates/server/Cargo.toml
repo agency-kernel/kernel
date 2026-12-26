@@ -22,6 +22,7 @@ adapter-channels.workspace = true
 adapter-inbound.workspace = true
 adapter-ai.workspace = true
 adapter-lookup.workspace = true
+adapter-content.workspace = true
 adapter-crm.workspace = true
 adapter-training.workspace = true
 adapter-video.workspace = true

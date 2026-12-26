@@ -9,6 +9,7 @@ pub mod action_inputs;
 pub mod ai_features;
 pub mod cel;
 pub mod connections;
+pub mod content;
 pub mod crm;
 pub mod expr;
 pub mod fanout;
@@ -46,6 +47,7 @@ use std::collections::BTreeMap;
 
 pub use ai_features::AiFeature;
 pub use connections::ConnectionKind;
+pub use content::ContentFile;
 pub use crm::{CrmField, CrmLeft, CrmPeople};
 pub use model::*;
 pub use modules::{Binding, Module, ModuleRefusal, Needs, Provides, RouteDecl, in_range};
@@ -88,7 +90,7 @@ impl Manifest {
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
     /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`, `packs/<pack>/crm.yaml`,
-    /// `packs/<pack>/training.yaml`.
+    /// `packs/<pack>/training.yaml`, `packs/<pack>/content.yaml`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
         let mut pack: Option<PackFile> = None;
         let mut blueprints = BTreeMap::new();
@@ -112,6 +114,7 @@ impl Manifest {
         let mut popups = popups::PopupsFile::default();
         let mut crm: Option<crm::CrmFile> = None;
         let mut trained: Option<training::TrainingFile> = None;
+        let mut content: Option<ContentFile> = None;
         let mut targeting = targets::Sources::default();
         for (path, text) in &src.files {
             let parts: Vec<&str> = path.split('/').collect();
@@ -227,6 +230,7 @@ impl Manifest {
                 }
                 [_, _, "crm.yaml"] => crm = Some(yaml(path, text)?),
                 [_, _, "training.yaml"] => trained = Some(yaml(path, text)?),
+                [_, _, "content.yaml"] => content = Some(yaml(path, text)?),
                 // Read by the lock check (tests), not part of the manifest.
                 [_, _, "automations.lock"] => {}
                 [_, _, "targets.yaml"] | [_, _, "ui", ..] => {
@@ -283,6 +287,9 @@ impl Manifest {
             Some(f) => training::people(f, &ordered, &onboarding, &mut registry)?,
             None => TrainingPeople::default(),
         };
+        if let Some(c) = &content {
+            c.check(&ordered)?;
+        }
         let m = Manifest {
             pack: pack.id,
             pack_label: pack.label,
@@ -319,6 +326,7 @@ impl Manifest {
             popups,
             crm,
             training,
+            content,
         };
         let mut m = m;
         m.targets.values = validate::dimension_values(&m)?;

@@ -478,6 +478,7 @@ impl Dispatcher {
             table,
             viewers_only,
             address: by_address,
+            due,
             reply_to,
             link,
             names,
@@ -511,7 +512,10 @@ impl Dispatcher {
         };
         let of = (table.as_str(), c.uuid("record_id"));
         let resolved = match by_address {
-            Some(field) => k.resolve_address(&tx, tenant, &request, of, field).await,
+            Some(field) => {
+                k.resolve_address(&tx, tenant, &request, of, (field, due))
+                    .await
+            }
             None => k.resolve_recipient(&tx, tenant, &request).await,
         };
         let Resolved {

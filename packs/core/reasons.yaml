@@ -135,6 +135,13 @@ reasons:
   - { code: training.unknown_person, status: 409 }
   - { code: training.refused, status: 409 }
   - { code: training.unavailable, status: 503 }
+  - { code: content.not_allowed, status: 403 }
+  - { code: content.no_class, status: 409 }
+  - { code: content.no_page, status: 409, params: [class] }
+  - { code: content.not_connected, status: 409 }
+  - { code: content.page_refused, status: 409 }
+  - { code: content.unavailable, status: 503 }
+  - { code: content.link_expired, status: 410 }
   - { code: config.out_of_range, status: 422, params: [key, min, max] }
   # Config drafts and versions (ADR 029): publish and restore need a reason; no draft to publish or discard; no
   # published version of that number.
@@ -309,6 +316,7 @@ reasons:
   - { code: identity.kind_held, status: 409 }
   - { code: identity.invitation_not_open, status: 409 }
   - { code: identity.invitation_expired, status: 409 }
+  - { code: identity.invitation_replaced, status: 409 }
   - { code: identity.invitation_email_mismatch, status: 403 }
   - { code: identity.already_linked, status: 409 }
   - { code: identity.invitee_out_of_scope, status: 403 }
@@ -351,6 +359,7 @@ reasons:
   - { code: messaging.template_unknown, status: 422, params: [template] }
   - { code: messaging.always_sent, status: 422, params: [template] }
   - { code: messaging.switched_off, status: 409, params: [template] }
+  - { code: messaging.no_longer_due, status: 409 }
   - { code: messaging.text_unknown, status: 422, params: [at] }
   - { code: messaging.text_empty, status: 422, params: [at] }
   - { code: messaging.text_too_long, status: 422, params: [at, max] }
@@ -447,6 +456,7 @@ reasons:
   - { code: report_section.too_many, status: 409, params: [max] }
   - { code: report_period.too_many, status: 409, params: [max] }
   - { code: report_section.report_signed, status: 409 }
+  - { code: programme.popularity_not_allowed, status: 403 }
   - { code: report_digest.bad_day, status: 422, params: [day] }
   # Session feedback (G13).
   - { code: session_feedback.occurrence_mismatch, status: 422 }

@@ -10,6 +10,7 @@ members = [
   "crates/mod-reports",
   "crates/adapter-ai",
   "crates/adapter-lookup",
+  "crates/adapter-content",
   "crates/adapter-crm",
   "crates/adapter-ai-http",
   "crates/adapter-training",
@@ -37,6 +38,7 @@ mod-onboarding = { path = "crates/mod-onboarding" }
 mod-reports = { path = "crates/mod-reports" }
 adapter-ai = { path = "crates/adapter-ai" }
 adapter-lookup = { path = "crates/adapter-lookup" }
+adapter-content = { path = "crates/adapter-content" }
 adapter-crm = { path = "crates/adapter-crm" }
 adapter-ai-http = { path = "crates/adapter-ai-http" }
 adapter-training = { path = "crates/adapter-training" }

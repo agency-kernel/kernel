@@ -1,0 +1,81 @@
+# Lane K-MSG, row f-invites-email: an invitation is sent by message, and sent again.
+format: mutations/1
+mutations:
+
+  - id: kmsg-invite-newest
+    rule: kmsg-invite-2
+    file: packs/tutoring/blueprints/invitation.yaml
+    search: "inputs.round == record.round"
+    replace: "inputs.round <= record.round"
+    run: cargo test -p server --all-features --test signin an_invitation_sent_again
+    fails_with: "the link sent before still works"
+    needs: [db]
+
+  - id: kmsg-invite-round-raised
+    rule: kmsg-invite-1
+    file: packs/tutoring/blueprints/invitation.yaml
+    search: "round: \"record.round + 1\""
+    replace: "round: \"record.round\""
+    run: cargo test -p server --all-features --test signin an_invitation_sent_again
+    fails_with: "a new message has a new link"
+    needs: [db]
+
+  - id: kmsg-invite-round-passed
+    rule: kmsg-invite-2
+    file: crates/server/src/auth.rs
+    search: "(tenant, invitation, round),\n"
+    replace: "(tenant, invitation, { let _ = round; 1 }),\n"
+    run: cargo test -p server --all-features --test signin an_invitation_sent_again
+    fails_with: "the newest link:"
+    needs: [db]
+
+  - id: kmsg-invite-taken-back
+    rule: kmsg-invite-3
+    file: crates/kernel/src/messaging/address.rs
+    search: "(self.while_in.is_empty() ||"
+    replace: "(true || self.while_in.is_empty() ||"
+    run: cargo test -p server --all-features --test signin an_invitation_taken_back
+    fails_with: "an invitation taken back is sent"
+    needs: [db]
+
+  - id: kmsg-invite-state-known
+    rule: kmsg-invite-3
+    file: crates/manifest/src/recipients.rs
+    search: "n.while_in.iter().find(|s| !known(s))"
+    replace: "n.while_in.iter().find(|s| false && !known(s))"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "a state nobody has"
+
+  - id: kmsg-invite-email-only
+    rule: kmsg-invite-4
+    file: crates/manifest/src/recipients.rs
+    search: "if n.channel != \"email\" {"
+    replace: "if n.channel.is_empty() {"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "an address goes to the sms provider"
+
+  - id: kmsg-invite-own-channel
+    rule: kmsg-invite-4
+    file: crates/kernel/src/messaging/mod.rs
+    search: "Some(_) => step.channel.clone(),"
+    replace: "Some(_) => self.channel_used(s, ctx, &step.template, &step.channel).await?,"
+    run: cargo test -p kernel --all-features --lib tests::notify_address::an_invited_person
+    fails_with: "another provider gets the address"
+    needs: [db]
+
+  - id: kmsg-invite-over
+    rule: kmsg-invite-5
+    file: crates/kernel/src/messaging/address.rs
+    search: "Some(Value::Time(end)) => now < *end,"
+    replace: "Some(Value::Time(end)) => now < *end || true,"
+    run: cargo test -p server --all-features --test signin an_invitation_taken_back
+    fails_with: "an expired invitation is sent"
+    needs: [db]
+
+  - id: kmsg-invite-until-time
+    rule: kmsg-invite-5
+    file: crates/manifest/src/recipients.rs
+    search: "typed(b, end, FieldType::Timestamp).map_err(|e| format!(\"until: {e}\"))?;"
+    replace: "let _ = typed(b, end, FieldType::Timestamp);"
+    run: cargo test -p manifest --lib tests::a_records_own_address
+    fails_with: "it ends at no time"

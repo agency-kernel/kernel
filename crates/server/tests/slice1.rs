@@ -630,6 +630,14 @@ async fn same_tenant_scope_probes() {
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_takes_no_step (another site's coordinator, another tenant)",
         ),
         (
+            "/v1/individuals/{id}/learning-content",
+            "no list route for individuals in this world (the generic edge serves them): covered by content.rs a_role_without_the_right_never_gets_a_link (another site's pupil) and two_agencies_open_their_own_content_only",
+        ),
+        (
+            "/v1/individuals/{id}/learning-content/offered",
+            "no list route for individuals in this world (the generic edge serves them): covered by content.rs a_role_without_the_right_never_gets_a_link (another site's pupil)",
+        ),
+        (
             "/v1/onboarding/{id}",
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_reads_like_an_unknown_one (another site's coordinator, another agency)",
         ),
@@ -663,6 +671,10 @@ async fn same_tenant_scope_probes() {
         ),
         (
             "/v1/commands/invitations/{id}/invite",
+            "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
+        ),
+        (
+            "/v1/commands/invitations/{id}/resend",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
         ),
         (
@@ -892,6 +904,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/reports/{id}/sections",
             "no report in this world: covered by reports.rs opening_sections_refusals and who_reads_and_corrects_sections",
+        ),
+        (
+            "/v1/programmes/{id}/slot-popularity",
+            "no programme in this world: covered by slot_popularity.rs rates_count_only_the_people_the_reader_sees (another site, a programme hidden from the reader, another agency)",
         ),
         (
             "/v1/report-digest",

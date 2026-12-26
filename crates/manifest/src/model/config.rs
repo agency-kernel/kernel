@@ -146,6 +146,9 @@ pub struct KeyDecl {
     /// default language among those it offers); checked at load and on every tenant write.
     #[serde(default)]
     pub member_of: Option<String>,
+    /// Several choices of a `pairs` key may have the same name (two classes open one page).
+    #[serde(default)]
+    pub shared_names: bool,
     /// A named format of the core list (`FORMATS`) a free `text` value must match (the empty text, not set, always
     /// fits), or each value of a free `text_list`.
     #[serde(default)]
@@ -182,7 +185,7 @@ impl KeyDecl {
                             .is_some_and(|m| i64::try_from(name.len()).is_ok_and(|n| n <= m))
                         && !name.contains(|c: char| c == '=' || c.is_control() || c.is_whitespace())
                         && choices.insert(choice)
-                        && names.insert(name)
+                        && (names.insert(name) || self.shared_names)
                 })
             })
         })
