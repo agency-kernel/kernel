@@ -310,6 +310,17 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       const entity = [...entities][0];
       const c = entity ? core.records?.[entity] : undefined;
       if (!c) return;
+      // G-PCW-40: what a bulk action asks or fixes is one of its command's inputs, or a field the entity's update
+      // takes; an update action needs an entity that has one
+      if (blockRef === 'bulk-bar@1')
+        for (const a of props.actions ?? []) {
+          const command = typeof a.command === 'string' ? a.command.split('.') : [];
+          if (command.length && command[0] !== entity) out.push({ code: 'ui.bulk.command_entity_mismatch', params: { node: where, command: a.command, entity } });
+          if (a.update && !c.update) out.push({ code: 'ui.bulk.no_update', params: { node: where, entity } });
+          const takes: string[] = a.update ? (c.update ?? []) : (c.commands[command[1]]?.inputs ?? []);
+          for (const field of [...(a.ask ?? []).map((x: any) => String(x.field)), ...Object.keys(a.values ?? {})])
+            if (!takes.includes(field)) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input', params: { node: where, field, action: a.update ? 'update' : String(a.command) } });
+        }
       for (const fl of props.fields ?? []) {
         const name = fieldOf(fl);
         const fc = c.fields[name];

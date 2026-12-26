@@ -2,12 +2,21 @@
 // table's selection from page state (`selection:<table>`, set by the table's selection column) and sends one bulk
 // job per action (`/v1/bulk/{entity}/{command}`, items `{ id }`); the server judges each item as the single command
 // would. Each action is pruned with its command; a bar with none left, or whose table is not sent, is not sent.
+// G-PCW-40: an action asks for values once (`ask`) and sends fixed ones (`values`, `{ today: true }` the agency's day),
+// as every item's inputs; an `update` action sends them as every item's fields with the version of the row the person
+// picked (`selection_versions:<table>`), each item judged as that record's single update.
 // Prototype against the planned F0-a layout: shared types are passed in until the split lands.
 import { z } from 'zod';
 
 /** Most rows one bulk action sends. */
 export const BULK_MAX_ITEMS = 200;
+/** Most values one action asks for. */
+export const BULK_MAX_ASK = 4;
 export const selectionKey = (table: string) => `selection:${table}`;
+/** The version of each picked row, as the person saw it (a JSON object, id to version). */
+export const versionsKey = (table: string) => `selection_versions:${table}`;
+/** A value an action sends on every item: fixed, or the day it runs in the agency's zone. */
+const Fixed = z.union([z.string().max(200), z.number(), z.boolean(), z.object({ today: z.literal(true) }).strict()]);
 
 export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; CommandRef: z.ZodTypeAny }) {
   return z
@@ -15,7 +24,25 @@ export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; Com
       targets: z.array(t.NodeId).length(1),
       /** Each a blueprint command of the table's entity, run on every selected row. */
       actions: z
-        .array(z.object({ command: t.CommandRef, label: t.Label.optional(), confirm: t.Label.optional(), danger: z.boolean().optional() }).strict())
+        .array(
+          z
+            .object({
+              command: t.CommandRef.optional(),
+              /** A plain update of the same fields on every row, each judged as that record's single update. */
+              update: z.literal(true).optional(),
+              label: t.Label.optional(),
+              confirm: t.Label.optional(),
+              danger: z.boolean().optional(),
+              /** Asked once before it runs (a command's inputs, an update's fields), sent on every item. */
+              ask: z.array(z.object({ field: z.string(), label: t.Label.optional(), required: z.boolean().optional() }).strict()).min(1).max(BULK_MAX_ASK).optional(),
+              /** Sent on every item as they are. */
+              values: z.record(z.string(), Fixed).optional(),
+            })
+            .strict()
+            .refine((a) => !!a.command !== !!a.update, { message: 'an action is a command or an update' })
+            .refine((a) => !a.update || a.label !== undefined, { message: 'an update action has a label' })
+            .refine((a) => !(a.ask ?? []).some((x) => x.field in (a.values ?? {})), { message: 'a field is asked or fixed, not both' }),
+        )
         .min(1)
         .max(6),
     })

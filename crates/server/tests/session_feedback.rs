@@ -955,18 +955,46 @@ async fn a_pupil_answers_from_the_agencys_lists() {
     }
     let of = |codes: &[&str]| J::from(codes.iter().map(|c| value[c].clone()).collect::<Vec<_>>());
     let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
-    let rated = json!({ "rating_overall": 5, "rating_manner": 4, "rating_clarity": 4, "rating_exercises": 3,
-        "most_useful_other": "The drawings" });
+    let rated = json!({ "rating_overall": 5, "rating_manner": 4, "rating_clarity": 4, "rating_exercises": 3 });
     let (st, row) = w
         .create("child", w.body(occ, "tutor", "child", rated))
         .await;
     assert_eq!(st, StatusCode::CREATED, "{row}");
-    let id = row["id"].as_str().unwrap().to_string();
-    let (_, j) = w.complete("child", &id).await;
+    let full = row["id"].as_str().unwrap().to_string();
+    let (_, j) = w.complete("child", &full).await;
     assert_eq!(
         j["code"], "command.field_required",
         "nothing helped most: {j}"
     );
+    // The full form takes none of the short one's answers.
+    let answers = json!({ "feeling_id": value["proud"], "impact_id": value["confident"],
+        "most_useful_ids": of(&["maps", "games", "notes"]), "most_useful_other": "The drawings" });
+    for (f, v) in answers.as_object().unwrap() {
+        let (_, j) = w
+            .patch("child", &full, &row["version"], json!({ f: v }))
+            .await;
+        assert_eq!(
+            j["code"], "session_feedback.not_on_form",
+            "THE FULL FORM TOOK {f}: {j}"
+        );
+    }
+
+    // The agency moves to the short form (`feedback.form`): it takes them all, and asks for none.
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    let k = &w.s.kernel;
+    k.set_tenant_setting(&admin, "feedback.form", json!("short"))
+        .await
+        .unwrap();
+    let occ = w.session("tutor", "child", "2026-03-03T10:00:00Z").await;
+    let remote = format!("UPDATE occurrences SET delivery_mode = 'remote' WHERE id = '{occ}'");
+    w.db.exec(&remote).await;
+    let words = json!({ "most_useful_other": "The drawings" });
+    let (st, row) = w
+        .create("child", w.body(occ, "tutor", "child", words))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "THE SHORT FORM TAKES THEM: {row}");
+    assert_eq!(row["form"], json!("short"), "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
     for (what, body, code) in [
         (
             "a retired feeling",
@@ -1007,14 +1035,12 @@ async fn a_pupil_answers_from_the_agencys_lists() {
         let (_, j) = w.patch("child", &id, &row["version"], body).await;
         assert_eq!(j["code"], code, "{what}: {j}");
     }
-    let answers = json!({ "feeling_id": value["proud"], "impact_id": value["confident"],
-        "most_useful_ids": of(&["maps", "games", "notes"]) });
     let (st, row) = w
         .patch("child", &id, &row["version"], answers.clone())
         .await;
-    assert_eq!(st, StatusCode::OK, "{row}");
+    assert_eq!(st, StatusCode::OK, "THE SHORT FORM TAKES THEM: {row}");
     let (st, j) = w.complete("child", &id).await;
-    assert_eq!(st, StatusCode::OK, "the list's answer completes: {j}");
+    assert_eq!(st, StatusCode::OK, "{j}");
     let (_, seen) = w.get("manager", &id).await;
     let (_, tutor) = w.get("tutor", &id).await;
     for f in ["feeling_id", "impact_id", "most_useful_ids"] {
@@ -1026,50 +1052,79 @@ async fn a_pupil_answers_from_the_agencys_lists() {
         J::Null,
         "the tutor reads most_useful_other: {tutor}"
     );
-    // Staff correct these answers too; what helped most stays answered, by the list here.
-    let path = format!("/v1/records/session_feedback/{id}/correct");
-    let correct = async |version: &J, mut body: J| {
+    // Staff read them in the agency's own words, on the record and in the list; the session's tutor reads none.
+    let words = json!([{ "id": value["maps"], "label": "maps" }, { "id": value["games"], "label": "games" },
+        { "id": value["notes"], "label": "notes" }]);
+    for (who, feeling, impact, helped) in [
+        ("manager", json!("proud"), json!("confident"), words),
+        ("tutor", J::Null, J::Null, J::Null),
+    ] {
+        let (_, one) = w.get(who, &id).await;
+        let (_, list) = w
+            .call("GET", "/v1/records/session_feedback", who, None)
+            .await;
+        let items = list["items"].as_array().unwrap();
+        let listed = items.iter().find(|r| r["id"] == json!(id)).unwrap();
+        for r in [&one, listed] {
+            assert_eq!(
+                (
+                    &r["feeling_label"],
+                    &r["impact_label"],
+                    &r["most_useful_labels"]
+                ),
+                (&feeling, &impact, &helped),
+                "THE WORDS as {who} reads them: {r}"
+            );
+        }
+    }
+    // Staff correct these answers too.
+    let correct = async |id: &str, version: &J, mut body: J| {
         body["version"] = version.clone();
         body["inputs"] = json!({ "reason": "unsuitable" });
+        let path = format!("/v1/records/session_feedback/{id}/correct");
         w.call("POST", &path, "manager", Some(body)).await
     };
-    for none in [J::Null, json!([])] {
-        let (_, j) = correct(&seen["version"], json!({ "most_useful_ids": none })).await;
-        assert_eq!(
-            j["code"], "session_feedback.answer_needed",
-            "WHAT HELPED MOST STAYS ANSWERED: {j}"
-        );
-    }
-    let better = json!({ "rating_overall": 4, "feeling_id": null, "impact_id": null,
-        "most_useful_ids": of(&["maps"]), "most_useful_other": null });
-    let (st, j) = correct(&seen["version"], better.clone()).await;
+    let better = json!({ "feeling_id": null, "impact_id": null, "most_useful_ids": of(&["maps"]),
+        "most_useful_other": null });
+    let (st, j) = correct(&id, &seen["version"], better.clone()).await;
     assert_eq!(st, StatusCode::OK, "THE LIST'S ANSWERS ARE CORRECTED: {j}");
     for f in ["feeling_id", "impact_id", "most_useful_ids"] {
         assert_eq!(j[f], better[f], "{f}: {j}");
     }
 
-    // The short form (`feedback.form`) asks for none of them, and holds none.
-    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
-    let k = &w.s.kernel;
-    k.set_tenant_setting(&admin, "feedback.form", json!("short"))
-        .await
-        .unwrap();
-    let occ = w.session("tutor", "child", "2026-03-03T10:00:00Z").await;
-    let remote = format!("UPDATE occurrences SET delivery_mode = 'remote' WHERE id = '{occ}'");
-    w.db.exec(&remote).await;
-    for (f, v) in [
-        ("feeling_id", value["proud"].clone()),
-        ("impact_id", value["confident"].clone()),
-        ("most_useful_ids", of(&["maps"])),
-        ("most_useful_other", json!("The drawings")),
-    ] {
-        let body = w.body(occ, "tutor", "child", json!({ f: v }));
-        let (_, j) = w.create("child", body).await;
-        assert_eq!(
-            j["code"], "session_feedback.not_on_form",
-            "the short form holds {f}: {j}"
-        );
+    // A full feedback that already held some keeps them: it completes on them, and only `correct` takes one out.
+    let held = format!(
+        "UPDATE session_feedback SET most_useful_ids = '{}', most_useful_other = 'The drawings', feeling_id = '{}'
+         WHERE id = '{full}'",
+        of(&["maps"]),
+        value["proud"].as_str().unwrap()
+    );
+    w.db.exec(&held).await;
+    // The last choice taken out of a list leaves it empty: that is taking the answer out, and none is left.
+    let (_, seen) = w.get("child", &full).await;
+    let none = json!({ "most_useful_ids": [] });
+    let (st, j) = w.patch("child", &full, &seen["version"], none).await;
+    assert_eq!(st, StatusCode::OK, "AN EMPTY LIST TAKES IT OUT: {j}");
+    let (_, j) = w.complete("child", &full).await;
+    assert_eq!(j["code"], "command.field_required", "NONE IS LEFT: {j}");
+    w.db.exec(&held).await;
+    let (st, j) = w.complete("child", &full).await;
+    assert_eq!(st, StatusCode::OK, "WHAT IT HELD COMPLETES IT: {j}");
+    let (_, seen) = w.get("manager", &full).await;
+    assert_eq!(
+        json!([seen["form"], seen["most_useful_ids"], seen["feeling_id"]]),
+        json!(["full", of(&["maps"]), value["proud"]]),
+        "WHAT IT HELD IS KEPT"
+    );
+    for none in [J::Null, json!([])] {
+        let body = json!({ "most_useful_ids": none });
+        let (st, j) = correct(&full, &seen["version"], body).await;
+        assert!(!st.is_success(), "WHAT HELPED MOST STAYS ANSWERED: {j}");
     }
+    let less = json!({ "rating_overall": 4, "most_useful_other": null });
+    let (st, j) = correct(&full, &seen["version"], less).await;
+    assert_eq!(st, StatusCode::OK, "ONE ANSWER IS TAKEN OUT: {j}");
+    assert_eq!(j["feeling_id"], value["proud"], "THE OTHERS STAY: {j}");
 }
 
 /// The agency's form (`feedback.form`, G-PCW-15) is the one of the feedback started after it is set: one already

@@ -33,8 +33,8 @@ fields:
   - { name: rating_exercises, type: int, nullable: true, label: field.session_feedback.rating_exercises, rules: { min: 1, max: 5 } }
   # What the pupil liked best (a single choice).
   - { name: appreciation, type: text, nullable: true, label: field.session_feedback.appreciation, rules: { options: [exercises, reading, discussion, presentation, other] } }
-  # From the agency's own lists, all optional: how it felt, what it changed, and what helped most (three at most, in
-  # place of the closed answer above) with, for "other", the pupil's own words: a field of its own, never a value.
+  # The short form's questions, all optional, answered from the agency's own lists: how it felt, what it changed, and
+  # what helped most (three at most) with, for "other", the pupil's own words: a field of its own, never a value.
   - { name: feeling_id, type: uuid, nullable: true, label: field.session_feedback.feeling_id, ref: option_value, ref_where: { list_code: feedback_feeling }, source: { live: [active], search: { labels: labels } } }
   - { name: impact_id, type: uuid, nullable: true, label: field.session_feedback.impact_id, ref: option_value, ref_where: { list_code: feedback_impact }, source: { live: [active], search: { labels: labels } } }
   - { name: most_useful_ids, type: json, nullable: true, label: field.session_feedback.most_useful_ids, ref: option_value, ref_where: { list_code: feedback_most_useful }, rules: { multiple: true }, source: { live: [active], search: { labels: labels } } }
@@ -66,6 +66,7 @@ commands:
     subject_only: true
     subject_field: beneficiary_id
     requires_when:
+      # A full feedback that already holds what helped most, from the list, is not asked the closed one.
       - { when: { form: [full, null] }, fields: [rating_overall, rating_manner, rating_clarity, rating_exercises] }
       - { when: { form: [full, null], most_useful_ids: [null] }, fields: [appreciation] }
     # Still a session that took place (it is checked again here: a draft outlives a later change of the session).
@@ -114,9 +115,12 @@ rules:
   - require: "record.form != 'short' || (record.rating_overall == null && record.rating_manner == null && record.rating_clarity == null && record.rating_exercises == null && record.appreciation == null)"
     refused: session_feedback.not_on_form
     on_set: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]
-  - require: "record.form != 'short' || (record.feeling_id == null && record.impact_id == null && record.most_useful_ids == null && record.most_useful_other == null)"
-    refused: session_feedback.not_on_form
-    on_set: [feeling_id, impact_id, most_useful_ids, most_useful_other]
+  # The full form does not ask the short one's questions. One rule per answer: what a full feedback already holds
+  # stays, and is taken out one answer at a time.
+  - { require: "record.form == 'short' || record.feeling_id == null", refused: session_feedback.not_on_form, on_set: [feeling_id] }
+  - { require: "record.form == 'short' || record.impact_id == null", refused: session_feedback.not_on_form, on_set: [impact_id] }
+  - { require: "record.form == 'short' || record.most_useful_ids == null || size(record.most_useful_ids) == 0", refused: session_feedback.not_on_form, on_set: [most_useful_ids] }
+  - { require: "record.form == 'short' || record.most_useful_other == null", refused: session_feedback.not_on_form, on_set: [most_useful_other] }
   - require: "record.form != 'short' || record.message_to_provider == null || size(record.message_to_provider) <= 500"
     refused: session_feedback.message_too_long
     on_set: [message_to_provider]
@@ -147,6 +151,12 @@ read_model:
     # feedback names the session each one is about, like report sections and event summaries do.
     - { name: occurrence_title, of: occurrence_id, label: field.session_feedback.occurrence_title }
     - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.session_feedback.occurrence_starts_at }
+    # ... and the agency's own words for how it felt and what it changed. Internal like the choices.
+    - { name: feeling_label, of: feeling_id, label: field.session_feedback.feeling_label }
+    - { name: impact_label, of: impact_id, label: field.session_feedback.impact_label }
+  # What helped most, in the agency's own words. Internal like the list.
+  list_labels:
+    - { name: most_useful_labels, of: most_useful_ids, label: field.session_feedback.most_useful_labels }
 access:
   entity_type: SessionFeedback
   attrs:
@@ -159,4 +169,4 @@ access:
   # the guardian (`view_internal`), never by the session's tutor, who reads only the message addressed to them, as
   # the product shows a tutor (on remote tutoring, the only mode with pupil feedback). Read as null without
   # `view_internal`, and a filter or sort on them sees nulls (ADR 004 field masks).
-  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other]
+  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other, feeling_label, impact_label, most_useful_labels]

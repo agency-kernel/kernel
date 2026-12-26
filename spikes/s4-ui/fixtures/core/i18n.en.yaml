@@ -371,6 +371,7 @@ shell.help.phone: "Call:"
 shell.help.page: Open the help page
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Back
+bulk.no_version: 'Some picked rows are no longer on the list: pick them again.'
 bulk.selected: '{n} selected'
 bulk.summary: '{ok} succeeded, {refused} refused'
 bulk.title: Selected rows

@@ -12,3 +12,14 @@ cases:
         actions:
           - { command: report.validate }
           - { command: report.archive, confirm: Archive the selected reports?, danger: true }
+  - id: ask-and-update
+    title: An action that asks a reason once, and an update with a fixed value (G-PCW-40)
+    node:
+      type: block
+      id: bulk
+      block: bulk-bar@1
+      props:
+        targets: [list]
+        actions:
+          - { command: occurrence.cancel, label: Cancel, ask: [{ field: reason, required: true }], values: { detail: Holidays } }
+          - { update: true, label: Set the level, ask: [{ field: level, required: true }] }

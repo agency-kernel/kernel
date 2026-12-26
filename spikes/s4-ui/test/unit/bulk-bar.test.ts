@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, BULK_MAX_ITEMS, selectionKey, type ScreenDoc } from '@s4/schema';
-import { bulkTargeted, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll } from '../../web/src/blocks/bulk-bar/logic.ts';
+import { actionItems, bulkTargeted, fixedValues, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from '../../web/src/blocks/bulk-bar/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 test('the selection is page state: a list of ids, anything else none', () => {
@@ -87,4 +87,46 @@ test('a selection is picked under the search and filters, not the page or sort (
   assert.notEqual(selectionScope('bob', '', { level: 'middle' }), at, 'BULK SELECT: A SEARCH KEEPS THE PICKS');
   assert.notEqual(selectionScope('ann', '', { level: 'high' }), at, 'BULK SELECT: A FILTER KEEPS THE PICKS');
   assert.notEqual(selectionScope('ann', '{"field":"status"}', { level: 'middle' }), at);
+});
+
+// G-PCW-40 (k-bulk-action-form): an action asks once and fixes values; a command sends them as every item's inputs,
+// an update as every item's fields with the version of the row as it was picked.
+test('an action sends what it asked and what it fixes on every item; an update with each row as picked', () => {
+  const values = { reason: 'moved', ...fixedValues({ on: { today: true }, kind: 'end' }, '2026-12-26') };
+  assert.deepEqual(values, { reason: 'moved', on: '2026-12-26', kind: 'end' }, 'BULK FORM: TODAY IS NOT THE DAY IT RUNS');
+  assert.deepEqual(
+    actionItems(['a', 'b'], {}, values, {}),
+    [{ id: 'a', inputs: values }, { id: 'b', inputs: values }],
+    'BULK FORM: A PICKED ROW IS SENT WITHOUT THE ASKED VALUE',
+  );
+  assert.deepEqual(actionItems(['a'], {}, {}, {}), [{ id: 'a' }]);
+  assert.deepEqual(
+    actionItems(['a', 'b'], { update: true }, { level: 'high' }, { a: 3, b: 7 }),
+    [{ id: 'a', fields: { level: 'high', version: 3 } }, { id: 'b', fields: { level: 'high', version: 7 } }],
+    'BULK UPDATE: A ROW IS SENT WITHOUT THE VERSION IT WAS PICKED AT',
+  );
+  assert.deepEqual(actionItems(['a', 'b'], { update: true }, { level: 'high' }, { a: 3 }), { missing: 'b' }, 'BULK UPDATE: A ROW OF NO KNOWN VERSION IS SENT');
+  assert.equal(actionItems(Array.from({ length: BULK_MAX_ITEMS + 1 }, (_, i) => `r${i}`), {}, {}, {}), null);
+  // versions are kept for the picked rows only, as last seen
+  assert.deepEqual(versionsOf({ 'selection_versions:list': '{"a":2,"b":"x"}' }, 'list'), { a: 2 });
+  assert.deepEqual(versionsOf({ 'selection_versions:list': '[1]' }, 'list'), {});
+  assert.equal(versionsValue(['a', 'c'], { a: 1, b: 2 }, { a: 4, c: 5 }), '{"a":4,"c":5}', 'BULK UPDATE: A SEEN VERSION IS NOT KEPT');
+  assert.equal(versionsValue([], { a: 1 }, {}), null);
+});
+
+test('an action asks a command input or a field its update takes, and is a command or an update', () => {
+  const t = 'oakridge-tutoring';
+  const at = (action: any) => (f: any) => f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'bulk', block: 'bulk-bar@1', props: { targets: ['list'], actions: [action] } });
+  const update = { update: true, label: 'Move to a level', ask: [{ field: 'level', required: true }], values: { mode: 'remote' } };
+  assert.deepEqual(bundleFor(t, at(update)).errors, []);
+  assert.deepEqual(bar(bundleFor(t, at(update)).bundle, ['manager']).props.actions[0].ask, update.ask, 'BULK FORM: THE ASKED FIELDS ARE NOT SENT TO THE CLIENT');
+  const codes = (a: any) => bundleFor(t, at(a)).errors.map((e) => `${e.code}:${e.params.field ?? ''}`);
+  assert.ok(codes({ ...update, ask: [{ field: 'notes_count' }] }).includes('ui.bulk.not_updatable:notes_count'), 'BULK FORM: AN UPDATE ASKS A FIELD IT CANNOT WRITE');
+  assert.ok(codes({ command: 'learner.archive', ask: [{ field: 'reason' }] }).includes('ui.bulk.unknown_input:reason'), 'BULK FORM: A COMMAND ASKS AN INPUT IT DOES NOT DECLARE');
+  assert.ok(codes({ command: 'learner.archive', values: { why: 'x' } }).includes('ui.bulk.unknown_input:why'));
+  const props = (a: any) => BLOCK_PROPS['bulk-bar@1'].safeParse({ targets: ['list'], actions: [a] }).success;
+  assert.ok(!props({ command: 'learner.archive', update: true, label: 'x' }), 'an action is a command or an update');
+  assert.ok(!props({ update: true }), 'an update action has a label');
+  assert.ok(!props({ ...update, values: { level: 'x' } }), 'a field is asked or fixed, not both');
+  assert.ok(props({ command: 'learner.archive', values: { on: { today: true } } }));
 });

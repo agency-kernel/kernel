@@ -1,0 +1,48 @@
+# Mutation checks of a bulk action that asks (k-bulk-action-form, G-PCW-40; rules: docs/lessons.d/kgap-bulk-action-form.md).
+format: mutations/1
+mutations:
+  # The asked and fixed values are left off the items: the command runs without the reason.
+  - id: kgap-bulk-form-inputs
+    rule: kgap-bulk-action-form-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  if (!a.update) return ids.map((id) => (set ? { id, inputs: { ...values } } : { id }));"
+    replace: "  if (!a.update) return ids.map((id) => ({ id }));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK FORM: A PICKED ROW IS SENT WITHOUT THE ASKED VALUE"
+  # An update's item goes without the version the person saw: a change made since would be overwritten.
+  - id: kgap-bulk-form-version
+    rule: kgap-bulk-action-form-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  return ids.map((id) => ({ id, fields: { ...values, version: versions[id] } }));"
+    replace: "  return ids.map((id) => ({ id, fields: { ...values } }));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK UPDATE: A ROW IS SENT WITHOUT THE VERSION IT WAS PICKED AT"
+  # A picked row of no known version is sent anyway.
+  - id: kgap-bulk-form-missing
+    rule: kgap-bulk-action-form-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  if (missing) return { missing };"
+    replace: "  if (false) return { missing };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK UPDATE: A ROW OF NO KNOWN VERSION IS SENT"
+  # `{ today: true }` is sent as is, not as the day the action runs.
+  - id: kgap-bulk-form-today
+    rule: kgap-bulk-action-form-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "(v as any).today === true ? today : v]));"
+    replace: "(v as any).today === true ? v : v]));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK FORM: TODAY IS NOT THE DAY IT RUNS"
+  # The compiler takes an asked or fixed name the command or the update does not take.
+  - id: kgap-bulk-form-validate
+    rule: kgap-bulk-action-form-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (!takes.includes(field)) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input',"
+    replace: "            if (false) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input',"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK FORM: AN UPDATE ASKS A FIELD IT CANNOT WRITE"
