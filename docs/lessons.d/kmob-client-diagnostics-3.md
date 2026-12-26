@@ -1,0 +1,7 @@
+# Findings: lane K-MOB, kmob/client-diagnostics-3
+
+Same columns as [lessons.md](../lessons.md).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kmob-26 | k-client-diagnostics part 1b (rev6 kmob #209, orchestrator #97): the operators' read of a tenant's diagnostics was a standing read of a tenant table, which ADR 029 item 2 does not allow; the owner said no to an exception (26 Dec, decision O) | An operator reads a tenant's client diagnostics only under a live support grant of their own for that tenant, through the support door (`Kernel::support_session`: the grant asked again, the audit row committed first, a read-only session): `GET /v1/platform/tenants/{id}/support/{grant}/diagnostics`. There is no other operator read of them. Its query refuses a key it does not know (`field.unknown`) and a limit that is no number (`field.wrong_type`), as the records API does: a mistyped filter never widens the read. A report keeps only its hour, so `since` reads from the start of its hour; newest hour first, a week back by the kernel's clock by default, at most the limit with `more` past it | kernel `tests/platform_support.rs` an_operator_reads_diagnostics_only_under_their_own_live_grant, server `tests/platform.rs` an_operator_reads_a_tenants_diagnostics_only_under_a_grant; the door's own walls by bop-support-*; mutations kmob-diag-support-kind, -path, -since, -week, -hour, -limit, -more, -order, -unknown, -cap | 029 | rule |
