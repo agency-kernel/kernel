@@ -14,8 +14,8 @@ export type FormRules = {
   known: number;
 };
 
-/** `stored`: the record edited (`{}` while it is read), null on a create. */
-export function useFormRules(meta: EntityMeta | null, values: Record<string, unknown>, api: Pick<RecordsApi, 'related' | 'meta'>, stored: Record<string, unknown> | null): FormRules {
+/** `stored`: the record edited (`{}` while it is read), null on a create. `command`: the one the form runs. */
+export function useFormRules(meta: EntityMeta | null, values: Record<string, unknown>, api: Pick<RecordsApi, 'related' | 'meta'>, stored: Record<string, unknown> | null, command?: string): FormRules {
   const [known, setKnown] = useState(0);
   const cache = useRef(new Map<string, Record<string, unknown> | null>());
   /** The states of `v`, the related records being those `by` points at. */
@@ -26,7 +26,7 @@ export function useFormRules(meta: EntityMeta | null, values: Record<string, unk
       if (row !== undefined) related[l.name] = row;
     }
     const now = new Date();
-    return formStates(meta, v, { related, now, today: localDay(now, meta?.form?.time_zone), ...(stored ? { stored } : { create: true }) });
+    return formStates(meta, v, { related, now, today: localDay(now, meta?.form?.time_zone), ...(stored ? { stored } : { create: true }) }, command);
   };
   // a locked reference points at the stored record, not at the one chosen before it locked
   const kept = (v: Record<string, unknown>) => drawnValues(v, statesBy(v, v));
