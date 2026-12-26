@@ -1239,6 +1239,10 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 col("expires_at", Timestamptz, false),
                 col("used_at", Timestamptz, true),
                 col("used_by", Uuid, true),
+                // The record the code was issued for: at use it must still name the person (a corrected link
+                // voids the code). Codes from before have none and are refused.
+                col("entity", Text, true),
+                col("record_id", Uuid, true),
             ],
             vec!["tenant_id", "id"],
             vec![
@@ -1259,6 +1263,26 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     }),
                 },
             ],
+        ),
+        // A family code's tries, right or wrong, by the caller (`actor_id`, over all their guardian memberships;
+        // `identity.family_code_tries_per_hour`) and the membership they named.
+        internal(
+            "family_code_tries",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("actor_id", Uuid, false),
+                col("membership_id", Uuid, false),
+                col("tried_at", Timestamptz, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "family_code_tries_caller",
+                columns: vec!["tenant_id", "actor_id", "tried_at"],
+                unique: false,
+                partial: None,
+            }],
         ),
         // Contact points (ADR 006): the only addresses messaging uses. Login identifiers never are. A point is usable
         // when verified, not opted out, and its `purposes` (text list) holds the step's purpose; `preferred` first.
