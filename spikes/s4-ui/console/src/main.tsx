@@ -3,12 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { readSelection, signOut, takeToken } from '@s4/runtime/host';
 import { LangContext, pickLanguage, SAVED_LANGUAGE, strings, useLang } from './i18n';
 import { LanguageChoice, Nav, OperatorBanner, Tabs } from './nav';
-import { NotConnected } from './pages/state';
+import { NotConnected, Resourced } from './pages/state';
 import { PlatformHome, type Overview } from './pages/platform-home';
 import { PacksPage, type Packs } from './pages/packs';
 import { SettingsPage, type Explain } from './pages/settings';
 import { MessagesPage, type MessagesConfig } from './pages/messages';
 import { RolesPage, type AccessMap } from './pages/roles';
+import { PopupsPage, type Docs } from './pages/popups';
 import { PublishPage, type Versions } from './pages/publish';
 import { OverviewPage } from './pages/overview';
 import type { FailedMessages } from './pages/home';
@@ -176,6 +177,7 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'packs') return <Versions list={list} />;
   if (page === 'grants') return <AgencySupport tenant={tenant} />;
   if (page === 'roles') return <Roles tenant={tenant} />;
+  if (page === 'popups') return <Popups tenant={tenant} />;
   return <NotConnected t={t} endpoint={endpoint} />;
 }
 
@@ -244,6 +246,22 @@ function Modules({ tenant, draft }: { tenant: string; draft: ReturnType<typeof u
   const { t, locale } = useLang();
   const v = useResource<ModulesConfig>('modules', token, tenant, locale);
   return <ModulesPage v={v} t={t} edit={draft} />;
+}
+
+/** The agency's popups; who they are for goes by the roles' plain names (GET /v1/settings/access). */
+function Popups({ tenant }: { tenant: string }) {
+  const { t, locale } = useLang();
+  const v = useResource<Docs>('popups', token, tenant, locale);
+  const r = useResource<AccessMap>('roles', token, tenant, locale);
+  return (
+    <Resourced v={v} t={t}>
+      {(docs) => (
+        <Resourced v={r} t={t}>
+          {(m) => <PopupsPage docs={docs} roles={{ names: m.roles, labels: m.labels.roles }} t={t} locale={locale} token={token} tenant={tenant} />}
+        </Resourced>
+      )}
+    </Resourced>
+  );
 }
 
 function Roles({ tenant }: { tenant: string }) {

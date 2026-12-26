@@ -97,6 +97,21 @@ test('fixture settings-deliveries has the shape of a delivery log', async ({ req
   expect(differ(shape(fixture('settings-deliveries')), shape(await answer(request, '/v1/settings/connections/email/deliveries')))).toEqual([]);
 });
 
+test('fixture popups has the shape of /v1/popups, and its draft is one the server saves and publishes', async ({ request }) => {
+  // the seeded agency has no popup: the fixture's own draft is saved and made live, and the answer compared
+  const a = seeded();
+  const headers = { authorization: `Bearer ${a.tokens.admin}`, 'x-tenant': a.tenant };
+  const mine = fixture('popups');
+  const { version } = (await answer(request, '/v1/popups')) as { version: number };
+  const put = await request.put('/v1/popups/draft', { headers, data: { version, draft: mine.draft } });
+  expect(put.status(), JSON.stringify(await put.json())).toBe(200);
+  const pub = await request.post('/v1/popups/publish', { headers, data: { version: version + 1, reason: 'fixture check' } });
+  expect(pub.status(), JSON.stringify(await pub.json())).toBe(200);
+  const live = await pub.json();
+  expect(differ(shape(mine), shape(live))).toEqual([]);
+  expect(live.live, 'THE FIXTURE HOLDS A DRAFT THE SERVER WOULD NOT PUBLISH AS IT IS').toEqual(mine.draft);
+});
+
 test('fixture config-messages has the shape of /v1/config/messages', async ({ request }) => {
   const live = (await answer(request, '/v1/config/messages')) as { templates: { variants: Record<string, unknown> }[] };
   expect(differ(shape(fixture('config-messages')), shape(live))).toEqual([]);
