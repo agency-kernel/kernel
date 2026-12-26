@@ -103,6 +103,7 @@ test('French: the page and the roles read in French; the name in the reader\'s l
   await expect(page.getByRole('group', { name: 'Vos fenêtres' }).getByRole('button', { name: 'Bon retour' })).toBeVisible();
   await expect(editor(page).getByLabel(access.labels.roles.coordinator, { exact: true })).toBeChecked();
   await expect(editor(page).locator('[data-lang="fr"]').getByLabel('Titre')).toHaveValue('Bon retour');
+  await expect(editor(page).getByLabel('Combien de fois')).toHaveValue('until_done');
 });
 
 test('fixtures build: the page reads the fixture', async ({ page }) => {
@@ -118,6 +119,7 @@ test('a popup reads in plain words; a change is saved at the version read, then 
   const e = editor(page);
   await expect(e.getByLabel('Coordinator', { exact: true })).toBeChecked();
   await expect(e.getByLabel(access.labels.roles.parent)).not.toBeChecked();
+  await expect(e.getByLabel('How often')).toHaveValue('until_done');
   const save = saveCard(page).getByRole('button', { name: 'Save' });
   const live = saveCard(page).getByRole('button', { name: 'Make it live' });
   await expect(save).toBeDisabled();
@@ -154,6 +156,143 @@ test('a popup reads in plain words; a change is saved at the version read, then 
   await expect(saveCard(page).getByLabel('Why you make it live'), 'THE REASON STAYS FOR THE NEXT CHANGE').toHaveValue('');
 });
 
+test('a new popup is not saved until it has a title, someone to see it and a moment', async ({ page }) => {
+  const sent = await serve(page);
+  await open(page, LIVE, at, 1280);
+  await page.getByRole('button', { name: 'Add a popup' }).click();
+  const e = editor(page);
+  await expect(e.locator('[data-problem="popups.need_title"]')).toBeVisible();
+  const save = saveCard(page).getByRole('button', { name: 'Save' });
+  await expect(save).toBeDisabled();
+  await e.locator('[data-lang="fr"]').getByLabel('Title').fill('Nouvelle période');
+  await e.getByLabel('When they sign in').uncheck();
+  await expect(e.locator('[data-problem="popups.need_moment"]')).toBeVisible();
+  // the new popup is for the first role; with none left, nobody would see it
+  const first = e.getByLabel(access.labels.roles[access.roles[0]], { exact: true });
+  await expect(first).toBeChecked();
+  await first.uncheck();
+  await expect(e.locator('[data-problem="popups.need_role"]'), 'A POPUP FOR NOBODY IS SAVED').toBeVisible();
+  await first.check();
+  await e.getByLabel('When they sign in').check();
+  await e.getByLabel('From', { exact: true }).fill('2027-02-01');
+  await e.getByLabel('Until', { exact: true }).fill('2027-01-01');
+  await expect(e.locator('[data-problem="popups.need_dates"]')).toBeVisible();
+  await e.getByLabel('Until', { exact: true }).fill('2027-02-01');
+  await expect(e.locator('[data-problem]'), 'ONE DAY (EQUAL DATES) IS REFUSED').toHaveCount(0);
+  await e.getByLabel('Until', { exact: true }).fill('');
+  await save.click();
+  await expect(saveCard(page).getByRole('status')).toBeVisible();
+  const p = (sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: Record<string, unknown>[] }).popups[1];
+  const id = p.id as string;
+  expect(id).toMatch(/^popup_[0-9a-f]{10}$/);
+  expect(p, 'A NEW POPUP STARTS AS A WINDOW AT SIGN-IN, ONCE, WITH A CLOSE BUTTON').toEqual({ id, as: 'dialog', on: ['sign_in'], for: [{ audience: [access.roles[0]] }], show: 'once', title: `${id}.title`, actions: [{ close: true }], from: '2027-02-01' });
+  // the button bar was opened with the shared list of names in one language only (fr): the server reads it in any
+  await expect(page.getByRole('group', { name: 'Your popups' }).getByRole('button', { name: 'Nouvelle période' })).toBeVisible();
+});
+
+test('a blocking popup asks to be acknowledged: no close button, never every time', async ({ page }) => {
+  const one = structuredClone(docs);
+  one.draft.popups[0].actions = [{ close: true }];
+  one.draft.popups[0].snooze = { hours: 24, max: 3 };
+  one.draft.popups[0].show = 'every_time';
+  const sent = await serve(page, one);
+  await open(page, LIVE, at, 1280);
+  const e = editor(page);
+  await e.getByLabel('People must answer before they go on').check();
+  await expect(e.getByLabel('A button to close it')).not.toBeChecked();
+  await expect(e.getByLabel('A button to say they have read it')).toBeChecked();
+  await expect(e.getByLabel('How often')).toHaveValue('until_done');
+  await expect(e.locator('option[value="every_time"]'), 'EVERY TIME IS OFFERED FOR A BLOCKING POPUP').toHaveJSProperty('disabled', true);
+  await expect(e.locator('option[value="banner"]'), 'A STRIP AT THE TOP IS OFFERED FOR A BLOCKING POPUP').toHaveJSProperty('disabled', true);
+  await expect(e.getByLabel('A button to close it'), 'A BLOCKING POPUP CAN BE GIVEN A CLOSE BUTTON').toBeDisabled();
+  await expect(e.getByLabel('A button to say they have read it'), 'A BLOCKING POPUP CAN LOSE ITS READ BUTTON').toBeDisabled();
+  // the button keeps the words it had; with none in any language, the page asks for them
+  await expect(e.locator('[data-lang="en"]').getByLabel('Words on the button')).toHaveValue('I have read it');
+  for (const l of ['en', 'fr']) await e.locator(`[data-lang="${l}"]`).getByLabel('Words on the button').fill('');
+  await expect(e.locator('[data-problem="popups.need_ack_text"]')).toBeVisible();
+  await expect(saveCard(page).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await e.locator('[data-lang="en"]').getByLabel('Words on the button').fill('I agree');
+  await saveCard(page).getByRole('button', { name: 'Save' }).click();
+  await expect(saveCard(page).getByRole('status')).toBeVisible();
+  const p = (sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: Record<string, unknown>[] }).popups[0];
+  expect(p, 'A BLOCKING POPUP KEEPS A WAY OUT').toMatchObject({ blocking: true, show: 'until_done', actions: [{ acknowledge: true, label: 'welcome.ok' }] });
+  expect((p.actions as unknown[]).length).toBe(1);
+  expect(p.snooze, 'A BLOCKING POPUP KEEPS ITS SNOOZE: PUBLISH REFUSES IT').toBeUndefined();
+});
+
+test('until read needs no read button when a condition ends it: another such popup does not hold Save', async ({ page }) => {
+  const two = structuredClone(docs);
+  two.draft.popups.push({ id: 'todo', as: 'banner', on: ['sign_in'], for: [{ audience: ['tutor'] }], show: 'until_done', when: "person.status == 'active'", title: 'todo.title', actions: [{ route: 'route.profile', label: 'todo.go' }, { close: true }] });
+  two.draft.texts.en['todo.title'] = 'To do';
+  two.draft.texts.en['todo.go'] = 'Go';
+  two.live = structuredClone(two.draft);
+  await serve(page, two);
+  await open(page, LIVE, at, 1280);
+  await editor(page).locator('[data-lang="en"]').getByLabel('Title').fill('Welcome again');
+  await expect(saveCard(page).locator('[data-problem-elsewhere]')).toHaveCount(0);
+  await expect(saveCard(page).getByRole('button', { name: 'Save' }), 'A VALID POPUP ELSEWHERE HOLDS SAVE').toBeEnabled();
+});
+
+test('blocking keeps the words of the read button it had, and a strip at the top cannot block', async ({ page }) => {
+  const one = structuredClone(docs);
+  one.draft.popups[0].actions = [{ acknowledge: true, label: 'custom.ok' }];
+  one.draft.texts.en['custom.ok'] = 'Got it';
+  const sent = await serve(page, one);
+  await open(page, LIVE, at, 1280);
+  const e = editor(page);
+  await e.getByLabel('How it opens').selectOption('banner');
+  await expect(e.getByLabel('People must answer before they go on')).toBeDisabled();
+  await e.getByLabel('How it opens').selectOption('sheet');
+  await e.getByLabel('People must answer before they go on').check();
+  await saveCard(page).getByRole('button', { name: 'Save' }).click();
+  await expect(saveCard(page).getByRole('status')).toBeVisible();
+  const p = (sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: Record<string, unknown>[] }).popups[0];
+  expect(p, 'BLOCKING REPLACES THE BUTTON WORDS').toMatchObject({ as: 'sheet', blocking: true, actions: [{ acknowledge: true, label: 'custom.ok' }] });
+});
+
+test('buttons and how often: each is saved, and "until read" asks for the read button', async ({ page }) => {
+  const sent = await serve(page);
+  await open(page, LIVE, at, 1280);
+  const e = editor(page);
+  await e.getByLabel('A button to close it').check();
+  await e.getByLabel('A button to say they have read it').uncheck();
+  await expect(e.locator('[data-problem="popups.need_ack_until"]'), 'UNTIL READ, WITHOUT THE READ BUTTON').toBeVisible();
+  await expect(saveCard(page).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await e.getByLabel('How often').selectOption('daily');
+  await expect(e.locator('[data-problem]')).toHaveCount(0);
+  await saveCard(page).getByRole('button', { name: 'Save' }).click();
+  await expect(saveCard(page).getByRole('status')).toBeVisible();
+  const p = (sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: Record<string, unknown>[] }).popups[0];
+  expect(p).toMatchObject({ show: 'daily', actions: [{ close: true }] });
+});
+
+test('a removed popup takes its words, and a popup added after it has another id', async ({ page }) => {
+  const sent = await serve(page);
+  await open(page, LIVE, at, 1280);
+  await page.getByRole('button', { name: 'Add a popup' }).click();
+  const first = await editor(page).getAttribute('data-popup');
+  await editor(page).locator('[data-lang="en"]').getByLabel('Title').fill('Old title');
+  await editor(page).getByRole('button', { name: 'Remove this popup' }).click();
+  await expect(page.getByRole('group', { name: 'Your popups' }).locator('button[aria-pressed]')).toHaveText(['Welcome back']);
+  await page.getByRole('button', { name: 'Add a popup' }).click();
+  const second = await editor(page).getAttribute('data-popup');
+  expect(second, 'AN ID IS USED AGAIN: WHO CLOSED THE OLD ONE NEVER SEES THE NEW').not.toBe(first);
+  await expect(editor(page).locator('[data-lang="en"]').getByLabel('Title')).toHaveValue('');
+  await editor(page).locator('[data-lang="en"]').getByLabel('Title').fill('New one');
+  await saveCard(page).getByRole('button', { name: 'Save' }).click();
+  await expect(saveCard(page).getByRole('status')).toBeVisible();
+  const draft = sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: { id: string }[]; texts: Record<string, Record<string, string>> };
+  expect(draft.popups.map((x) => x.id)).toEqual(['welcome', second]);
+  expect(Object.keys(draft.texts.en), 'A REMOVED POPUP LEAVES ITS WORDS').not.toContain(`${first}.title`);
+});
+
+test('no role to choose: no popup can be added', async ({ page }) => {
+  await serve(page);
+  await page.route('**/v1/settings/access**', (r) => r.fulfill({ json: { ...access, roles: [] } }));
+  await open(page, LIVE, at, 1280);
+  await expect(page.getByRole('button', { name: 'Add a popup' })).toBeDisabled();
+});
+
 test('the words of a button to say it was read are written per language, and asked for', async ({ page }) => {
   const sent = await serve(page);
   await open(page, LIVE, at, 1280);
@@ -179,6 +318,18 @@ test('the text is optional: emptied in every language, the popup no longer names
   await expect(saveCard(page).getByRole('status')).toBeVisible();
   const p = (sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: Record<string, unknown>[] }).popups[0];
   expect(p.text, 'A KEY WITH NO TEXT IS SENT: PUBLISH REFUSES IT').toBeUndefined();
+});
+
+test('a moment the page does not offer yet is kept as it is', async ({ page }) => {
+  const one = structuredClone(docs);
+  one.draft.popups[0].on = ['sign_in', { page: 'route.sessions' }];
+  const sent = await serve(page, one);
+  await open(page, LIVE, at, 1280);
+  await expect(editor(page).locator('[data-other-moments]')).toHaveText('It also opens at other moments (1), kept as they are.');
+  await editor(page).getByLabel('When they sign in').uncheck();
+  await saveCard(page).getByRole('button', { name: 'Save' }).click();
+  await expect(saveCard(page).getByRole('status')).toBeVisible();
+  expect((sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: { on: unknown[] }[] }).popups[0].on).toEqual([{ page: 'route.sessions' }]);
 });
 
 test('a save refused because someone saved meanwhile reads their version, keeps the change, and the next save goes', async ({ page }) => {
