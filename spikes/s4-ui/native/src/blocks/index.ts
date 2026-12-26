@@ -29,4 +29,5 @@ export const RECORDS_ONLY_BLOCKS: Record<string, ComponentType<NodeProps>> = {
   'onboarding@1': NativeOnboarding,
   'route-form@1': NativeRouteForm,
   'route-form@2': NativeRouteForm,
+  'route-form@3': NativeRouteForm,
 };

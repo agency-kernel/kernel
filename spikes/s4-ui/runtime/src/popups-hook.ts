@@ -63,7 +63,8 @@ function liveFlow(api: RecordsApi, platform: string, route: string): Live {
   return live;
 }
 
-const isOn = (ctx: RenderCtx) => ctx.doc.nav.popups === true && ctx.api.kind === 'records';
+/** Never for a newcomer (k-signup-screen): the agency's popups are the agency's own, which they may not read. */
+const isOn = (ctx: RenderCtx) => ctx.doc.nav.popups === true && ctx.api.kind === 'records' && !ctx.newcomer;
 /** The flow of the app on screen; none where its navigation does not turn popups on, so nothing is ever asked. The only
  *  way to one. */
 export const flowOf = (ctx: RenderCtx, platform: string): Live | null => (isOn(ctx) ? liveFlow(ctx.api as RecordsApi, platform, pageOf(ctx)) : null);

@@ -162,6 +162,17 @@ test('without the flag in the navigation there is no flow and no request', async
   });
 });
 
+test('a newcomer (k-signup-screen) asks for no popup, even where the navigation turns them on', async () => {
+  await served({ status: 200, body: { popup: null, banners: [] } }, async (api, sent) => {
+    const ctx = { api, newcomer: true, doc: { route: 'page.x', page: 'page.x', nav: { popups: true } }, navigate() {} } as any;
+    const flow = flowOf(ctx, 'web');
+    flow?.attach({ draw() {}, go() {}, overlays: popupsFree });
+    await settle();
+    flow?.stop();
+    assert.deepEqual([flow, sent], [null, []], 'A NEWCOMER ASKS FOR THE AGENCY\'S POPUPS');
+  });
+});
+
 test('a blocking popup: no close, stays on another page, ends when the server took the answer', async () => {
   let refuse = true;
   const rules = popup('rules', { blocking: true, actions: [{ acknowledge: true, label: 'I agree' }] });

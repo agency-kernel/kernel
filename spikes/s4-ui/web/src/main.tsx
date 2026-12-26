@@ -129,7 +129,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const st = useScreenHost({ base: '.', sel: selNow, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
   // k-user-prefs: where the server keeps the person's preferences (the records API), their light/dark choice follows
   // them to this device: read once the app is open, unless the address sets the scheme; kept on the device too
-  const records = st.status === 'ready' && st.ctx.api.kind === 'records' ? (st.ctx.api as RecordsApi) : null;
+  // never for a newcomer (k-signup-screen): their preferences are no agency's yet, and the server refuses the read
+  const records = st.status === 'ready' && !st.newcomer && st.ctx.api.kind === 'records' ? (st.ctx.api as RecordsApi) : null;
   // a press of the switch in this visit: the read's answer, however late, never undoes it
   const chose = useRef(false);
   // sends a choice: marked for this person before the write (a closed page or a failed write leaves it, sent again at
@@ -159,10 +160,11 @@ function App({ manifest }: { manifest: ClientManifest }) {
   // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
   const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
-  // f-app-language: the agency's languages, the one shown settled among them once read
-  const langs = useAppLanguages(st.status === 'ready' ? (st.ctx.api as any) : undefined);
+  // f-app-language: the agency's languages, the one shown settled among them once read; never for a newcomer
+  // (k-signup-screen), who may read nothing of the agency's: the sign-up page stays in the address's language
+  const langs = useAppLanguages(st.status === 'ready' && !st.newcomer ? (st.ctx.api as any) : undefined);
   // k-client-diagnostics: what breaks is reported to our own server, naming the page shown, never the person
-  useReports(st.status === 'ready' ? (st.ctx.api as any) : undefined, { client: 'web', app_version: manifest.app_version, platform: 'web' }, st.status === 'ready' ? st.doc.page : undefined);
+  useReports(st.status === 'ready' && !st.newcomer ? (st.ctx.api as any) : undefined, { client: 'web', app_version: manifest.app_version, platform: 'web' }, st.status === 'ready' ? st.doc.page : undefined);
   useEffect(() => {
     if (langs) settleLanguage(window, langs, asked, sel.locale);
   }, [langs]);

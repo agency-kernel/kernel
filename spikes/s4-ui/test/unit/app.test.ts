@@ -22,7 +22,7 @@ test('a product build holds one tenant and nothing the server would not answer t
   assert.deepEqual(readdirSync(join(out, 'data')), ['oakridge-tutoring.json']);
   assert.deepEqual(readdirSync(join(out, 'theme')), ['oakridge-tutoring']);
   const data = JSON.parse(readFileSync(join(out, 'data', 'oakridge-tutoring.json'), 'utf8'));
-  assert.deepEqual(Object.keys(data).sort(), ['api', 'commands', 'queries', 'tenant']);
+  assert.deepEqual(Object.keys(data).sort(), ['api', 'commands', 'queries', 'sign_up', 'tenant'], 'THE DATA FILE CARRIES THE SIGN-UP');
   for (const f of ['index.json', 'blocks.json']) assert.equal(existsSync(join(out, f)), false, f);
   assert.equal(existsSync(join(out, 'docs', 'oakridge-tutoring', 'web-1-unknown-block')), false, 'no test documents');
 });
