@@ -5382,7 +5382,7 @@ fn a_rederive_follows_only_visible_fields() {
         PART,
         line,
         "  - { relation: occurrence, fields: [site_id], on_set: [attendance] }",
-        "on_set goes with rederive",
+        "on_set goes with rederive or assign",
     );
     refused(
         PART,
@@ -5404,6 +5404,61 @@ fn a_rederive_follows_only_visible_fields() {
         e.to_string().contains("derived rule done"),
         "a derived state reads a hidden attendance: {e}"
     );
+}
+
+/// k-pair-lifecycle: an assign cascade follows named fields, points a nullable reference an update may set at a record of
+/// its own entity, and no hidden field decides or shows what it writes.
+#[test]
+fn an_assign_cascade_is_checked_at_load() {
+    const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
+    let assign = "    assign: { field: managed_by, from: referent_person, when: \"record.kind == 'staff' && record.status != 'archived'\" }\n";
+    let head = "  - relation: provider_person\n    on_set: [referent_id]\n";
+    let with = |x: &str| format!("    assign: {{ {x} }}\n");
+    for (from, to, needle) in [
+        (
+            head,
+            "  - relation: provider_person\n".into(),
+            "assign goes with on_set",
+        ),
+        (
+            head,
+            "  - relation: provider_person\n    on_set: [mood]\n".into(),
+            "on_set: no field mood",
+        ),
+        (
+            head,
+            "  - relation: provider_person\n    on_set: [referent_id]\n    clear: [managed_by]\n"
+                .into(),
+            "exactly one",
+        ),
+        (
+            assign,
+            with("field: managed_by, from: nobody"),
+            "no many relation nobody",
+        ),
+        (
+            assign,
+            with("field: last_name, from: referent_person"),
+            "last_name is not a nullable reference to individual",
+        ),
+        (
+            assign,
+            with("field: managed_by, from: referent_roles"),
+            "managed_by is not a nullable reference to membership",
+        ),
+        (
+            assign,
+            with("field: managed_by, from: referent_person, when: \"record.nope == 1\""),
+            "assign: when:",
+        ),
+        (
+            assign,
+            with("field: managed_by, from: referent_person, when: \"record.notes != null\""),
+            "when reads internal field notes of individual",
+        ),
+    ] {
+        refused(PAIR, from, &to, needle);
+    }
 }
 
 /// Planning T7: a command's cascade hands its writes only to a declared principal the run command admits, gives it
@@ -5499,7 +5554,7 @@ fn a_handed_over_cascade_is_checked_at_load() {
         (
             person,
             "{ relation: provider_person, clear: [managed_by],",
-            "when goes with command",
+            "when goes with command or assign",
         ),
     ] {
         refused(PAIR, from, to, needle);

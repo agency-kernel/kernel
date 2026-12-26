@@ -29,8 +29,9 @@ test("an agency admin's token walks every platform page: each is refused in word
     const main = page.locator('main');
     await expect(main.getByRole('heading', { level: 1 }), p).toBeVisible();
     await expect(main.getByRole('status'), p).toHaveCount(0, { timeout: 15_000 });
-    // refused, or still waiting for its endpoint (Versions, until boui/platform-versions lands)
-    await expect(main.locator('[role="alert"], [data-state="not-connected"]').first(), p).toBeVisible();
+    // every platform page reads the server now: refused, never "not connected"
+    await expect(main.getByRole('alert').first(), p).toBeVisible();
+    await expect(main.locator('[data-state="not-connected"]'), p).toHaveCount(0);
     // in words: this server, started without an operator sign-in, opens no platform route (route.not_found)
     for (const a of await main.getByRole('alert').all()) await expect(a, p).toHaveText('This server does not offer this page to your sign-in.');
     // no row of data: a card may stand as a frame around its own refusal

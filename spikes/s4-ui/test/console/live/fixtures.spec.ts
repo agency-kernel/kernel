@@ -19,8 +19,9 @@ function shape(v: unknown, path = ''): Shape {
   return typeof v;
 }
 /** Objects keyed by data, not by field names: a version's overlay holds a value per setting key; a message
- *  template's variables and its variants are keyed by their names. */
-const MAPS = ['.items[].overlay', '.templates[].variables', '.templates[].variants'];
+ *  template's variables and its variants are keyed by their names, and `sent_on` by the pack's channels (which a
+ *  template is sent on is the pack's, not a field: the invitations go by email, the fixture's eight do not). */
+const MAPS = ['.items[].overlay', '.templates[].variables', '.templates[].variants', '.templates[].sent_on'];
 const kinds = (x: Shape): string[] => (typeof x === 'string' ? x.split('|') : [Array.isArray(x) ? 'array' : 'object']);
 function merge(a: Shape, b: Shape): Shape {
   if (a === 'null') return b;

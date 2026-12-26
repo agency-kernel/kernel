@@ -1436,7 +1436,7 @@ fn blueprint(
             }) && r.many
                 && r.read == RelationRead::Caller
                 && r.also.is_empty()
-                && !b.cascades.iter().any(|c| &c.relation == name);
+                && !b.cascades.iter().any(|c| c.follows(name));
             if !ok {
                 return Err(err(
                     f,
@@ -1449,7 +1449,7 @@ fn blueprint(
         }
         // Cascades find their records by `on` alone (a rederive keys its jobs by it): no narrowed relation there.
         if (!r.where_eq.is_empty() || !r.also.is_empty())
-            && b.cascades.iter().any(|c| &c.relation == name)
+            && b.cascades.iter().any(|c| c.follows(name))
         {
             return Err(err(
                 f,
@@ -2829,7 +2829,7 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
             && !b
                 .cascades
                 .iter()
-                .any(|c| &c.relation == n && c.run_as.is_none());
+                .any(|c| c.follows(n) && c.run_as.is_none());
         (n.as_str(), r.entity.as_str(), gated)
     });
     // A relation through a list reaches the list's entity too, gated alike (a relation through is many).
@@ -3521,7 +3521,10 @@ fn hidden_cascade(
         }
         // A condition decides which records are written, and its answer shows in the visible field, state or trail it
         // leaves there: reading a hidden field, it would tell that field to every reader of the record.
-        if let Some(w) = &c.when {
+        for (rel, w) in c.conditions() {
+            let of = b.relations.get(rel).and_then(|r| m.blueprint(&r.entity));
+            let Some(of) = of else { continue };
+            let theirs = internal_of(of);
             for f in crate::cel::fields_of(w, "record") {
                 // The record used whole may read any of them.
                 let hit = match &f {
@@ -3531,10 +3534,17 @@ fn hidden_cascade(
                 if let Some(n) = hit {
                     return Err(format!(
                         "{what}: when reads internal field {n} of {}",
-                        target.entity
+                        of.entity
                     ));
                 }
             }
+        }
+        // An assigned field follows the source's `on_set` fields: hidden on the target, its trail would tell them.
+        if let Some(a) = c.assign.as_ref().filter(|a| theirs.contains(&a.field)) {
+            return Err(format!(
+                "{what}: {} is internal on {}",
+                a.field, target.entity
+            ));
         }
         for n in &c.fields {
             if theirs.contains(n) {

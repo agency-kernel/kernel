@@ -269,6 +269,7 @@
   "messages.language": "Langue",
   "messages.no_default": "Chaque texte de ce message a une condition : aucun n'est modifiable ici pour l'instant.",
   "messages.preview": "Aperçu · données d'exemple",
+  "messages.push_note": "Affiché en notification sur les téléphones où l'application peut notifier",
   "messages.quiet_hours": "Heures calmes {start} – {end} pour ce canal",
   "messages.refused.empty": "Non enregistré : un texte ne peut pas être vide. Pour le texte standard, réinitialisez-le. Vos modifications précédentes sont gardées.",
   "messages.refused.lacks_variable": "Non enregistré : ce message doit montrer {variable}, donc chacun de ses textes garde {variable}. Vos modifications précédentes sont gardées.",

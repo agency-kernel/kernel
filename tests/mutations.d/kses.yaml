@@ -1918,3 +1918,47 @@ mutations:
     run: cargo test -p server --all-features --test pair_extend the_commitment_does_not_tell_a_hidden_school_from_an_unknown_one
     fails_with: "a series tells of a hidden school"
     needs: [db]
+
+  # k-pair-lifecycle: the referent named for a pair follows its two people.
+  - id: referent-follows-people
+    rule: follow-1
+    file: crates/kernel/src/cascade.rs
+    search: "if changed(&w, &c.on_set).next().is_some() {"
+    replace: "if false && changed(&w, &c.on_set).next().is_some() {"
+    run: cargo test -p server --all-features --test planning a_pairs_referent_becomes_the_manager_of_its_two_people
+    fails_with: "the referent follows the two people"
+    needs: [db]
+
+  - id: referent-follows-changes-only
+    rule: follow-1
+    file: crates/kernel/src/cascade.rs
+    search: "if changed(&w, &c.on_set).next().is_some() {"
+    replace: "if w.command.is_none() || changed(&w, &c.on_set).next().is_some() {"
+    run: cargo test -p server --all-features --test planning a_pairs_referent_becomes_the_manager_of_its_two_people
+    fails_with: "an edit of the notes names a manager"
+    needs: [db]
+
+  - id: referent-follows-live-people
+    rule: follow-1
+    file: crates/kernel/src/cascade.rs
+    search: "for r in self.chosen(ctx, target, c.when.as_deref(), rows)? {\n            if r.get(a.field"
+    replace: "for r in self.chosen(ctx, target, None, rows)? {\n            if r.get(a.field"
+    run: cargo test -p server --all-features --test planning a_pairs_referent_becomes_the_manager_of_its_two_people
+    fails_with: "an archived record is given a manager"
+    needs: [db]
+
+  - id: assign-hidden-when
+    rule: follow-1
+    file: crates/manifest/src/validate.rs
+    search: "for (rel, w) in c.conditions() {"
+    replace: "for (rel, w) in c.conditions().filter(|(r, _)| *r == c.relation) {"
+    run: cargo test -p manifest an_assign_cascade_is_checked_at_load
+    fails_with: "when reads internal field notes of individual"
+
+  - id: usage-cascade-assign
+    rule: follow-1
+    file: crates/manifest/src/usage.rs
+    search: "\n        || value.is_none() && c.assign.as_ref().is_some_and(|a| a.field == field);"
+    replace: ";"
+    run: cargo test -p manifest --test usage a_blueprint_uses
+    fails_with: "a field a cascade assigns"

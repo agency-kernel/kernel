@@ -46,7 +46,7 @@ pub(crate) fn other_expressions(b: &Blueprint) -> Vec<(String, &str)> {
 
 pub(crate) fn check(b: &Blueprint, rel: &str) -> Result<(), String> {
     let at = |what: String| format!("relation {rel} (read: visible): {what}");
-    if b.cascades.iter().any(|c| c.relation == rel) {
+    if b.cascades.iter().any(|c| c.follows(rel)) {
         return Err(at("a cascade's relation".into()));
     }
     for (where_, src) in other_expressions(b) {
