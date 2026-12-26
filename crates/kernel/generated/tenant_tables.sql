@@ -1074,6 +1074,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   record_validated_on date,
   contract_signed_on date,
   certificate_on date,
+  training_certificate jsonb,
   trained_on date,
   notes text,
   level_id uuid,

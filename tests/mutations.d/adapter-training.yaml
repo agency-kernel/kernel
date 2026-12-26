@@ -192,8 +192,8 @@ mutations:
   - id: training-step-only-the-trained
     rule: ADR 044
     file: crates/mod-onboarding/src/lib.rs
-    search: "|| !to_train || trained"
-    replace: "|| trained"
+    search: "if !is_trained_here(people, j, rec) || trained"
+    replace: "if trained"
     run: cargo test -p server --all-features --test training_step only_the_people
     fails_with: "A PERSON NOBODY TRAINS WAITS FOR THE TRAINING"
     needs: [db]
@@ -259,4 +259,67 @@ mutations:
     replace: "if ctx.tenant != ctx.tenant {"
     run: cargo test -p server --all-features --test training_step a_completed_training_opens_the_step_once
     fails_with: "A USER ASKED WHOSE KEY THIS IS"
+    needs: [db]
+
+  - id: training-by-hand-certificate
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if !has(&people.certificate) {"
+    replace: "        if !has(&people.certificate) && false {"
+    run: cargo test -p server --all-features --test training_step a_certificate_checked
+    fails_with: "A TRAINING RECORDED WITHOUT ITS CERTIFICATE"
+    needs: [db]
+
+  - id: training-by-hand-once
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if has(&people.done) {"
+    replace: "        if has(&people.done) && false {"
+    run: cargo test -p server --all-features --test training_step a_certificate_checked
+    fails_with: "A TRAINING RECORDED TWICE"
+    needs: [db]
+
+  - id: training-by-hand-only-the-trained
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if !is_trained_here(people, j, raw) {"
+    replace: "        if !is_trained_here(people, j, raw) && false {"
+    run: cargo test -p server --all-features --test training_step a_certificate_checked
+    fails_with: "A PERSON NOBODY TRAINS WAS TRAINED"
+    needs: [db]
+
+  - id: training-by-hand-not-ones-own
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if is_theirs(ctx, j, raw) {"
+    replace: "        if is_theirs(ctx, j, raw) && false {"
+    run: cargo test -p server --all-features --test training_step a_certificate_checked
+    fails_with: "SOMEONE RECORDED THEIR OWN TRAINING"
+    needs: [db]
+
+  - id: training-by-hand-not-through-a-colleague
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if is_theirs(ctx, j, raw) {"
+    replace: "        if is_own(ctx, j, raw) {"
+    run: cargo test -p server --all-features --test training_step nobody_records_their_own
+    fails_with: "MY OWN TRAINING WAS RECORDED THROUGH A COLLEAGUE"
+    needs: [db]
+
+  - id: training-by-hand-not-the-colleagues
+    rule: ADR 044
+    file: crates/mod-onboarding/src/lib.rs
+    search: "if *a == ctx.actor.0 || *a == ctx.subject.0)"
+    replace: "if *a == ctx.actor.0)"
+    run: cargo test -p server --all-features --test training_step nobody_records_their_own
+    fails_with: "THE COLLEAGUE'S OWN TRAINING WAS RECORDED THROUGH A COLLEAGUE"
+    needs: [db]
+
+  - id: training-certificate-internal
+    rule: ADR 044
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "city, notes, training_certificate, exit_reason, birth_date,"
+    replace: "city, notes, exit_reason, birth_date,"
+    run: cargo test -p server --all-features --test training_step the_person_does_not_see
+    fails_with: "THE PERSON SEES THE CERTIFICATE STAFF HOLD"
     needs: [db]

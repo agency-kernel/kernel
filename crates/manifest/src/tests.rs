@@ -9239,6 +9239,11 @@ fn the_training_file_names_choices_of_its_entity() {
         ("group_by: modes", "group_by: kind", "not a choice"),
         ("email: email", "email: birth_date", "not a Text field"),
         (
+            "certificate: training_certificate",
+            "certificate: notes",
+            "not a File field",
+        ),
+        (
             "settled: record_validated_on",
             "settled: email",
             "not a Date field",

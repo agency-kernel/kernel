@@ -17,6 +17,7 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/onboarding/{id}", get(dossier))
         .route("/v1/onboarding/{id}/steps/{step}", post(step))
+        .route("/v1/onboarding/{id}/training", post(trained))
 }
 
 /// `{journey, status, label, status_label, steps: [{id, state, done_on, by, kind, needs_training, label}]}`, the steps in the
@@ -47,6 +48,20 @@ async fn step(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let today = s.clock.now(c.tenant).date_naive();
     let d = s.onboarding(&c).await?.step(&c, id, &step, today).await?;
+    answer(&s, &c, &d, &p).await
+}
+
+/// The person completed the training elsewhere, today: staff checked the certificate on their record (ADR 044).
+async fn trained(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(id): Path<Uuid>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let today = s.clock.now(c.tenant).date_naive();
+    let d = s.onboarding(&c).await?.trained(&c, id, today).await?;
     answer(&s, &c, &d, &p).await
 }
 

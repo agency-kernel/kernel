@@ -22,6 +22,13 @@ pub const MODULE: &str = "onboarding";
 /// The agency's steps that wait for the training (ADR 044), as `journey/step`.
 pub const STEPS: ConfigKey = ConfigKey("training.steps");
 
+/// No certificate on the record, or none the caller may see.
+pub const NO_CERTIFICATE: &str = "training.no_certificate";
+/// The training is recorded already: its day stays.
+pub const TRAINED: &str = "training.done_already";
+/// The pack does not train this person.
+pub const NOT_TRAINED_HERE: &str = "training.not_for_them";
+
 /// A person no journey is declared for (their record matches no journey's `when`).
 pub const NO_JOURNEY: &str = "onboarding.no_journey";
 /// A step id the person's journey does not declare (422).
@@ -130,8 +137,7 @@ impl<R: Records> Onboarding<R> {
             Phase::Locked => return Err(PortError::refused(STEP_LOCKED)),
             Phase::Available => {}
         }
-        let own = ctx.actor == ctx.subject
-            && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0);
+        let own = is_own(ctx, j, raw);
         if is_theirs(ctx, j, raw) && !decl.by.contains(&StepBy::Subject) {
             return Err(PortError::refused(STAFF_ONLY));
         }
@@ -149,6 +155,41 @@ impl<R: Records> Onboarding<R> {
         let cmd = manifest::onboarding::step_command(b, &decl.done).map_err(|e| internal(&e))?;
         self.records
             .command(ctx, &b.table, RecordId(person), cmd, Record::new(), fields)
+            .await?;
+        self.dossier(ctx, person).await
+    }
+
+    /// Records on `on` that `person` completed the training elsewhere, as the caller (ADR 044): staff who may edit the
+    /// record and see the certificate on it, never the person, not even acting for a colleague. Done once, by hand or by the platform's message.
+    pub async fn trained(
+        &self,
+        ctx: &RequestCtx,
+        person: Uuid,
+        on: NaiveDate,
+    ) -> PortResult<Dossier> {
+        let people = &self.man.training;
+        let read = self.read(ctx, person).await?;
+        let (j, raw, _) = self.of(&read)?;
+        if is_theirs(ctx, j, raw) {
+            return Err(PortError::refused(STAFF_ONLY));
+        }
+        if !is_trained_here(people, j, raw) {
+            return Err(PortError::refused(NOT_TRAINED_HERE));
+        }
+        let has = |f: &str| !matches!(raw.get(f), None | Some(Value::Null));
+        if has(&people.done) {
+            return Err(PortError::refused(TRAINED));
+        }
+        if !has(&people.certificate) {
+            return Err(PortError::refused(NO_CERTIFICATE));
+        }
+        let mut fields = Record::from([(people.done.clone(), Value::Date(on))]);
+        if let Some(v) = raw.get("version") {
+            fields.insert("version".into(), v.clone());
+        }
+        let (table, id) = (&people.table, RecordId(person));
+        self.records
+            .command(ctx, table, id, &people.done_command, Record::new(), fields)
             .await?;
         self.dossier(ctx, person).await
     }
@@ -288,9 +329,22 @@ pub fn derive(j: &JourneyDecl, rec: &Record) -> PortResult<Dossier> {
     Err(internal(&format!("journey {}: no status rule holds", j.id)))
 }
 
+/// Is the caller the person themself, acting as nobody else?
+fn is_own(ctx: &RequestCtx, j: &JourneyDecl, raw: &Record) -> bool {
+    ctx.actor == ctx.subject
+        && matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0)
+}
+
 /// Is the record the caller's, or that of whom they act for? For what nobody may confirm about themself.
 fn is_theirs(ctx: &RequestCtx, j: &JourneyDecl, raw: &Record) -> bool {
     matches!(raw.get(&j.actor), Some(Value::Uuid(a)) if *a == ctx.actor.0 || *a == ctx.subject.0)
+}
+
+/// Is the person among the ones the pack trains?
+fn is_trained_here(people: &TrainingPeople, j: &JourneyDecl, rec: &Record) -> bool {
+    let kind = rec.get(&people.people.field);
+    j.subject == people.entity
+        && matches!(kind, Some(Value::Text(v)) if people.people.values.contains(v))
 }
 
 /// Locks the steps of `waits` for a person the pack trains who has not completed the training. A step done already stays
@@ -303,8 +357,7 @@ fn wait_for_training(
     d: &mut Dossier,
 ) {
     let trained = matches!(rec.get(&people.done), Some(Value::Date(_)));
-    let to_train = matches!(rec.get(&people.people.field), Some(Value::Text(v)) if people.people.values.contains(v));
-    if j.subject != people.entity || !to_train || trained {
+    if !is_trained_here(people, j, rec) || trained {
         return;
     }
     for s in &mut d.steps {
