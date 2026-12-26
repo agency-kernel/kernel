@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::Manifest;
 use crate::model::{
-    Blueprint, Fallback, FieldType, KeyDecl, KeyType, Notify, PersonNames, RecipientSet,
+    Blueprint, Fallback, FieldType, KeyDecl, KeyType, Notify, PersonIs, PersonNames, RecipientSet,
     TemplateDecl, Trigger, VarType,
 };
 
@@ -31,11 +31,21 @@ fn readable(b: &Blueprint, name: &str, ty: FieldType) -> Result<(), String> {
     Ok(())
 }
 
+/// Whom a set leaves out: people the step's own record names, in fields it shows.
+fn except(b: &Blueprint, fields: &[String]) -> Result<(), String> {
+    let shown = |f: &String| readable(b, f, FieldType::Uuid).map_err(|e| format!("except: {e}"));
+    fields.iter().try_for_each(shown)
+}
+
 fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
     let entity = |e: &str| m.blueprint(e).ok_or_else(|| format!("unknown entity {e}"));
     match s {
         RecipientSet::Field(f) => typed(b, f, FieldType::Uuid),
         RecipientSet::GuardiansOf(f) => readable(b, f, FieldType::Uuid),
+        RecipientSet::FamilyOf(f) => {
+            readable(b, &f.party, FieldType::Uuid)?;
+            except(b, &f.except)
+        }
         RecipientSet::Related(r) => {
             let of = entity(&r.entity)?;
             readable(of, &r.by, FieldType::Uuid)?;
@@ -52,7 +62,10 @@ fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
                     return Err(format!("where {f} lists no value"));
                 }
             }
-            Ok(())
+            except(b, &r.except)?;
+            r.person.as_ref().map_or(Ok(()), |p| {
+                person_is(entity(&p.entity)?, p).map_err(|e| format!("person: {e}"))
+            })
         }
         RecipientSet::Staff(s) => {
             readable(b, &s.at, FieldType::Uuid)?;
@@ -82,6 +95,36 @@ fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
             readable(entity(of)?, &t.field, FieldType::Uuid)
         }
     }
+}
+
+/// The fields asked of a Party's own record are closed lists it shows, and the values are among their options: a value
+/// nobody can hold would leave everyone out in silence.
+fn person_is(of: &Blueprint, p: &PersonIs) -> Result<(), String> {
+    readable(of, &p.by, FieldType::Uuid)?;
+    if p.where_in.is_empty() {
+        return Err("where names no field".into());
+    }
+    for (name, values) in &p.where_in {
+        let field = of.field(name);
+        let list = field.is_some_and(|f| f.ty == FieldType::Json && f.rules.multiple);
+        let ty = if list {
+            FieldType::Json
+        } else {
+            FieldType::Text
+        };
+        readable(of, name, ty)?;
+        let options = field
+            .map(|f| f.rules.options.as_slice())
+            .unwrap_or_default();
+        let none = values.is_empty();
+        if none {
+            return Err(format!("where {name} gives no value"));
+        }
+        if let Some(v) = values.iter().find(|v| !options.contains(v)) {
+            return Err(format!("{v} is no option of {name}"));
+        }
+    }
+    Ok(())
 }
 
 const ROLE_ORDER: &str = "access.role_order";

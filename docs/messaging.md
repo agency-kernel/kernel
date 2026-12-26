@@ -76,8 +76,15 @@ recipients:
   - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [beneficiary] } }
   - staff: { roles: [coordinator], at: site_id }
   - guardians_of: beneficiary_id             # every guardian, whether or not the Party can be reached
+  - family_of: { party: beneficiary_id }     # every guardian, or the Party when nobody is their guardian
   - through: { on: engagement_id, field: referent_id }   # one reference away
 ```
+
+`except: [provider_id]` leaves out of a `related` or `family_of` set whoever these uuid fields of the step's own record name, when
+another message tells them. A Party whose only guardian is left out has a guardian all the same, so gets nothing
+instead. `related` can also ask more of each person: `person: { entity: individual, by: actor_id,
+where: { volunteer_roles: [civic_service] } }` keeps those with one record of their own that holds one of the values of
+every field listed. The fields are closed lists (one value or several) and no internal ones; a value that is no option is refused at load.
 
 The sets are worked out when the message is queued, in the transaction of its cause, read as the kernel inside the
 tenant. An empty field gives nobody. Each person gets one row per step, whatever number of sets name them. Staff are the
@@ -99,9 +106,8 @@ record under their own live access, a guardian under theirs and not the child's;
 sends (sign-up codes) are not held to it.
 
 So a set reaches no further than the pack's policies. In the tutoring pack a session is viewed by its own tutor and pupil
-(a guardian for theirs) and by its staff: anyone else on its roster, reached by `related` on `participation`, is refused
-until a policy lets a participant view the session; a substitute views it from 24 hours before it starts. With
-`fallback: guardian` the first guardian with a contact is chosen, then judged; no other one is tried.
+(a guardian for theirs), by its staff and by the people on its roster, but for a field event, whose record holds its
+budget; a substitute views it from 24 hours before it starts. With `fallback: guardian` the first guardian with a contact is chosen, then judged; no other one is tried.
 
 `address: email` sends to the address in this text field (`format: email`) of the step's own record, not to a contact
 point: someone just invited has none. It is read when the message is sent and never stored, so a corrected address is

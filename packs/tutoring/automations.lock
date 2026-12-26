@@ -49,3 +49,7 @@ onboarding_completed_tutor 1 73b90fc61e3e0575
 onboarding_completed_family 1 8553d892067be205
 meeting_info_moved 1 96d496a5e3eeb884
 meeting_welcome_moved 1 59276e3b8159a2a8
+session_cancelled 5 bd5db922fa693547
+session_cancelled_family 3 919f91c858740c91
+session_cancelled_remote 1 3215d7cad7629fa5
+session_cancelled_volunteers 1 04fed17629b78fe6

@@ -868,6 +868,112 @@ automations:
           purpose: session_updates
           payload: { due_at: due_at }
 
+  # A cancelled session, by where it takes place (G-TRI-SESJ-8). Whoever cancelled is not told of their own act.
+  # A remote tutorial is `session_cancelled_remote`'s; every other one tells the pupil and the tutor in the app.
+  - id: session_cancelled
+    version: 5
+    label: automation.session_cancelled
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.kind != 'joint' && !(record.kind == 'tutorial' && record.delivery_mode == 'remote') && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          except_actor: true
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_provider
+          to: provider_id
+          except_actor: true
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # The family's SMS when the tutor cancels (F18): not for a remote tutorial, whose family gets an email each time.
+  # It goes to the first who can be reached, as before: to a tutor too, when they are the pupil's one guardian.
+  - id: session_cancelled_family
+    version: 3
+    label: automation.session_cancelled_family
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "event.actor == record.provider_id && record.kind != 'joint' && !(record.kind == 'tutorial' && record.delivery_mode == 'remote')"
+    actions:
+      - notify:
+          id: tell_family
+          to: beneficiary_id
+          channel: sms
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          fallback: guardian
+          payload: { title: title, starts_at: starts_at }
+  # The family and the tutor each get their own email, never one with both addresses. A pupil with no guardian gets the
+  # family's; a tutor who is the pupil's guardian gets the tutor's alone. Coordinators are not told.
+  - id: session_cancelled_remote
+    version: 1
+    label: automation.session_cancelled_remote
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.kind == 'tutorial' && record.delivery_mode == 'remote' && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          except_actor: true
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_family
+          recipients: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]
+          except_actor: true
+          channel: email
+          template: message.occurrence.cancelled_family
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
+      - notify:
+          id: tell_provider
+          to: provider_id
+          except_actor: true
+          channel: email
+          template: message.occurrence.cancelled_provider
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+  # The volunteers on civic service who take part in a session on site, a joint one too: they are on its own roster. The
+  # tutor and the pupil are told above, whatever their roles. An ended pair counts as well: nothing else tells the
+  # volunteers. Whoever only takes part in a field event may not view it, so is not written to.
+  - id: session_cancelled_volunteers
+    version: 1
+    label: automation.session_cancelled_volunteers
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.delivery_mode == 'in_person' && record.kind != 'field_event'"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - related:
+                entity: participation
+                by: occurrence_id
+                party: party_id
+                where: { status: [active] }
+                except: [provider_id, beneficiary_id]
+                person: { entity: individual, by: actor_id, where: { status: [active], volunteer_roles: [civic_service] } }
+          except_actor: true
+          channel: in_app
+          template: message.occurrence.cancelled_volunteer
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+
   # Enrolled on the training platform and not done yet (`training.remind_days`, ADR 044): the enrolment queue notes the
   # day, and the note sends the message.
   - id: training_reminder

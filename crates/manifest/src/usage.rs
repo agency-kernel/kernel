@@ -36,12 +36,20 @@ fn told(own: &Blueprint, n: &Notify, entity: &str, field: &str, value: Option<&s
     };
     let set = |r: &RecipientSet| match r {
         RecipientSet::Field(f) | RecipientSet::GuardiansOf(f) => here(f),
+        RecipientSet::FamilyOf(f) => here(&f.party) || f.except.iter().any(|f| here(f)),
         RecipientSet::Staff(s) => here(&s.at),
         RecipientSet::Related(r) => {
             let named = |vs: &Vec<String>| value.is_none_or(|v| vs.iter().any(|x| x == v));
-            r.entity == entity
-                && (value.is_none() && (r.by == field || r.party == field)
-                    || r.where_in.get(field).is_some_and(named))
+            let person = r.person.as_ref().is_some_and(|p| {
+                p.entity == entity
+                    && (value.is_none() && p.by == field
+                        || p.where_in.get(field).is_some_and(named))
+            });
+            person
+                || r.except.iter().any(|f| here(f))
+                || r.entity == entity
+                    && (value.is_none() && (r.by == field || r.party == field)
+                        || r.where_in.get(field).is_some_and(named))
         }
         RecipientSet::Through(t) => {
             let other = own.field(&t.on).and_then(|f| f.ref_to.as_deref());

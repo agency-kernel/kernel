@@ -79,8 +79,21 @@ pub enum RecipientSet {
     Staff(StaffSet),
     /// Every guardian of the Party in this uuid field, whether or not the Party can be reached.
     GuardiansOf(String),
+    /// Every guardian of a Party, or the Party themself when nobody is their guardian (an adult).
+    FamilyOf(FamilySet),
     /// The Party in a field of the record this one references (a session's pair and its referent).
     Through(ThroughSet),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FamilySet {
+    /// The record's uuid field holding the Party.
+    pub party: String,
+    /// Leaves out whoever these uuid fields of the record name: another message tells them. Someone whose only guardian
+    /// is left out still has one, so is not written to instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -93,6 +106,24 @@ pub struct RelatedSet {
     pub party: String,
     /// Text fields and the values a row must hold (`{ role: [learner] }`); empty takes every row.
     #[serde(default, rename = "where", skip_serializing_if = "BTreeMap::is_empty")]
+    pub where_in: BTreeMap<String, Vec<String>>,
+    /// Leaves out whoever these uuid fields of the step's own record name: another message tells them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<String>,
+    /// Keeps only the Parties whose own record says so (the volunteers among a session's participants).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<PersonIs>,
+}
+
+/// What a Party's own record must hold: one row whose `by` names them and that holds every listed field's value.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonIs {
+    pub entity: String,
+    /// Its uuid field naming the Party.
+    pub by: String,
+    /// Fields with options (one value, or a list that holds one of these) and the values wanted.
+    #[serde(rename = "where")]
     pub where_in: BTreeMap<String, Vec<String>>,
 }
 

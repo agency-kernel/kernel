@@ -339,8 +339,11 @@ offsets (`instants`: `opens_at` = start minus `occurrence.join_window_minutes`, 
 metric and a declared retirement step in S8 (v1 metrics keep their meaning; lesson lv-7).
 
 **Step 10 status (built, branch `feat/commands-as-config`).** Config, plus two small generic features. Cancel:
-the `session_cancelled` automation tells the pupil, the family (SMS, the guardian for a child) and the tutor once
-each; a second cancel is refused and sends nothing; a cancelled session's report is locked (`occurrence.cancelled`)
+the `session_cancelled*` automations tell the pupil and the tutor, on site also the volunteers on civic service who take
+part (not of a field event, which they may not view), and the family by SMS when the tutor cancelled; for a remote
+tutorial the family and the tutor by an email each, whoever cancelled. Whoever cancelled is left out, except that the
+family's SMS goes to the first guardian who can be reached. An ended pair tells the pupil and the tutor once, and the
+volunteers of each session; staff tell the family (lessons `kmsg-can-*`); a second cancel is refused and sends nothing; a cancelled session's report is locked (`occurrence.cancelled`)
 while the cancel of a session with a draft report still passes. Move: `occurrence.move` is a blueprint command
 (new slot as inputs, a reason, guards for not started, to the future and another slot, `overridden` set), for the
 session's provider and staff; the new automation trigger `command_run` sends the move messages for that command
