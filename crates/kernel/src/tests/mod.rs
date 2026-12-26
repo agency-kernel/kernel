@@ -9,6 +9,7 @@ mod cedar_property;
 mod child_role;
 mod codes;
 mod commands;
+mod config_groups;
 mod connection_gate;
 mod diagnostics;
 mod files;

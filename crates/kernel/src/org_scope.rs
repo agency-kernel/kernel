@@ -38,7 +38,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
     vec![BRANCH_VALUES, UNIT_EXISTS]
 }
 
-fn fixed(tenant: TenantId, sql: &str, rest: Vec<Param>) -> Built {
+pub(crate) fn fixed(tenant: TenantId, sql: &str, rest: Vec<Param>) -> Built {
     let mut params = vec![Param::Uuid(tenant.0)];
     params.extend(rest);
     Built {

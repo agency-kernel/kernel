@@ -30,6 +30,7 @@ use serde_json::{Value as J, json};
 use uuid::Uuid;
 
 use crate::access::Residual;
+use crate::config_groups::{Entry, entry};
 use crate::error::refused;
 use crate::platform::audit::Why;
 use crate::session::{CONTENDED_RETRIES, unit};
@@ -158,7 +159,11 @@ impl Kernel {
     /// Every refusal of a set of changes, at once (the settings document's checks).
     fn change_refusals(&self, changes: &BTreeMap<String, Option<J>>) -> Result<(), KernelError> {
         let mut refusals = vec![];
-        for (k, v) in changes {
+        // Groups and their values: `group_refusals`, which reads what is stored.
+        for (k, v) in changes
+            .iter()
+            .filter(|(k, _)| matches!(entry(k), Entry::Key(_)))
+        {
             match v {
                 Some(v) => refusals.extend(self.tenant_value_refusal(k, v)?),
                 None => {
@@ -241,6 +246,8 @@ impl Kernel {
                 out.insert(k.clone(), v.clone());
             }
         }
+        // The groups under their draft names: a snapshot holds them, a restore brings them back.
+        out.extend(self.stored_groups(&s.tx, ctx.tenant).await?.overlay());
         Ok(out)
     }
 
@@ -256,11 +263,15 @@ impl Kernel {
         restored_from: Option<i64>,
     ) -> Result<i64, KernelError> {
         let why = Why::typed(reason)?;
-        for (k, v) in changes {
+        for (k, v) in changes
+            .iter()
+            .filter(|(k, _)| matches!(entry(k), Entry::Key(_)))
+        {
             // A draft or a restore confirms nothing: such a value is added by the settings document only.
             self.put_tenant_value(s, ctx, k, v.clone(), &why, &Confirmed::new())
                 .await?;
         }
+        self.apply_groups(s, ctx, changes, &why).await?;
         let version = self.bump_settings_version(&s.tx, ctx.tenant).await?;
         let overlay = self.overlay(s, ctx).await?;
         let t = self.internal(SNAPSHOTS)?;
@@ -368,6 +379,8 @@ impl Kernel {
                 self.change_refusals(&draft.changes)?;
                 self.lock_version(s, ctx, draft.base_version).await?;
                 self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;
+                self.group_refusals(&s.tx, ctx.tenant, &draft.changes)
+                    .await?;
                 // Refused now rather than at publish.
                 let now = self.overlay(s, ctx).await?;
                 for (k, v) in &draft.changes {
@@ -429,6 +442,9 @@ impl Kernel {
                 self.lock_version(s, ctx, draft.base_version).await?;
                 // Checked again: bounds and ceilings are today's, not the save's.
                 self.change_refusals(&draft.changes)?;
+                // And the groups: the tree and the limits are today's too.
+                self.group_refusals(&s.tx, ctx.tenant, &draft.changes)
+                    .await?;
                 // And the lists (`member_of`): a stored value may have moved since the save.
                 self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;
                 // From the loaded registry, never from the request (ADR 029 amendment of 23 Dec).
@@ -569,6 +585,8 @@ impl Kernel {
                 }
                 // Today's bounds and ceilings: an old value above a since-lowered ceiling is refused.
                 self.change_refusals(&changes)?;
+                // An old version's groups against today's tree, vocabulary and limits.
+                self.group_refusals(&s.tx, ctx.tenant, &changes).await?;
                 // A restore is a tenant write too: its default must be one of its list (rev8 #291).
                 self.member_check(&s.tx, ctx.tenant, &changes).await?;
                 self.apply_and_snapshot(s, ctx, &changes, &reason, false, Some(version))

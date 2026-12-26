@@ -292,3 +292,5 @@ keys:
   lookup.answer_max_bytes: { group: edge, order: 300, risk: low, help: registry.help.lookup.answer_max_bytes, level: platform }
   lookup.cache_seconds: { group: edge, order: 310, risk: low, help: registry.help.lookup.cache_seconds, level: advanced }
   lookup.cache_entries_max: { group: edge, order: 320, risk: low, help: registry.help.lookup.cache_entries_max, level: platform }
+  config.group_name_max_length: { group: organisation, order: 28, risk: low, help: registry.help.config.group_name_max_length, level: platform }
+  config.group_units_max: { group: organisation, order: 29, risk: low, help: registry.help.config.group_units_max, level: platform }
