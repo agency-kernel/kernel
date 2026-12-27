@@ -388,7 +388,7 @@ registry.help.email.simulator_key: "The key of the simulated provider. It sends 
 registry.help.email.sendgrid_key: "The API key of your SendGrid account, with the right to send mail and no other. Tested on a simulator: not yet used with a real account."
 registry.help.email.smtp_password: "The password of the user your mail server knows. Tested on a simulator: not yet used with a real server."
 registry.help.ai.openai_key: "The API key of the organisation's own OpenAI account, which pays for every question. Tested on a simulator: not yet used with a real account."
-registry.help.ai.gemini_key: "The API key of the organisation's own Gemini account, which pays for every question. Tested on a simulator: not yet used with a real account."
+registry.help.ai.gemini_key: "The API key of the organisation's own Gemini account, which pays for every question. Check Google's terms first: the account must be a paid one, as Google may use what is sent with an unpaid key, and the terms must allow a product used by minors. Tested on a simulator: not yet used with a real account."
 registry.help.crm.hubspot_token: "The access token of a private app in the organisation's own HubSpot account, with the right to read and write contacts, to read contact properties, and no other. The account needs a contact property with unique values and the internal name external_person_key, which holds the person's key. Tested on a simulator: not yet used with a real account."
 registry.help.secrets.value_max_bytes: "The longest value of one provider secret (an API key, a password, a token) a tenant may store."
 registry.help.views.name_max_length: "The longest name of a saved view."

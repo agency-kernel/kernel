@@ -4,7 +4,7 @@
 //!
 //! HubSpot writes an email from a template made in the agency's account, so the agency names one for each message
 //! (`email.provider_templates`). The pack's words stay the message: the template shows them as `custom.subject` and
-//! `custom.body`, the second as HTML. In neither can a value be markup.
+//! `custom.body`, the second as HTML. In the text of a page neither can be markup.
 //!
 //! An email is taken first and sent later: an accepted one can still fail at HubSpot, as with every other provider.
 //! HubSpot sends at most one email for a `sendId`, but cannot be asked for one: a lost answer stays unknown.
@@ -100,7 +100,8 @@ fn template_id(named: &str) -> Option<u64> {
 
 fn request(mail: &Email, template: u64) -> Json {
     // It is a mail's subject line, where an escape would be read as it is; a template may show it in its page too. So
-    // the two characters that make markup are left out instead.
+    // the two characters that start and end a tag are left out instead. Quotes stay, French needs them: a template must
+    // not put the subject inside an attribute.
     let subject: String = mail
         .subject
         .chars()

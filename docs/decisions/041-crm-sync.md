@@ -66,7 +66,8 @@ point 7 sends the removal.
   the name a setting, a change of it would hide everyone already sent, and their removals would look done. Before the
   first real run, find out what HubSpot answers when that property is deleted: it must not read as "no such contact".
 - HubSpot refuses a person whole for one name it does not know. A misspelt name stays among the names to empty, so an
-  old name HubSpot says it does not have is left out, and the person is sent. A contact the agency
+  old name HubSpot does not have is left out, and the person is sent. The names it has are asked once for all old
+  names; without an answer the person waits, and is not refused. A contact the agency
   already has with the same email is not taken over: that person is refused until the agency decides by hand.
 
 ## Rejected

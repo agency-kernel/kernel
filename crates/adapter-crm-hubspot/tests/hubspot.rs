@@ -46,13 +46,9 @@ fn not_found() -> (u16, J) {
 impl Held {
     fn answer(&mut self, method: &Method, uri: &Uri, key: &str, body: &J) -> (u16, J) {
         let people = self.accounts.entry(key.to_string()).or_default();
-        if let Some(name) = uri.path().strip_prefix("/crm/v3/properties/contacts/") {
-            let known = self.unknown != Some(name);
-            return if known {
-                (200, json!({ "name": name }))
-            } else {
-                not_found()
-            };
+        if uri.path() == "/crm/v3/properties/contacts" {
+            let known = ["email", "phone", "city", PROPERTY].map(|name| json!({ "name": name }));
+            return (200, json!({ "results": known }));
         }
         let path = uri.path().strip_prefix(CONTACTS).unwrap_or("?");
         let text = |v: &J| v.as_str().unwrap_or_default().to_string();
@@ -273,15 +269,37 @@ async fn a_misspelt_name_blocks_nobody_once_it_is_corrected() {
     // The name HubSpot has is emptied all the same.
     let last = w.calls().pop().unwrap().2;
     let want = json!({ "phone": "1", "city": "", PROPERTY: person().to_string() });
-    assert_eq!(last["inputs"][0]["properties"], want);
-    // Refused for something else, and nobody but HubSpot says that a property is not there: every name stays.
+    assert_eq!(
+        last["inputs"][0]["properties"], want,
+        "A NAME WAS LEFT FULL"
+    );
+    // Refused for something else: HubSpot has every name, so nobody goes again.
     let about = r#"{"category":"VALIDATION_ERROR"}"#;
     w.says(Method::POST, 400, about);
     assert_eq!(w.put(&[("city", None)]).await, Err(Failure::PersonRefused));
     assert_eq!(w.calls().len(), 2);
-    w.says(Method::GET, 404, "<html>Not found</html>");
-    let r = w.put(&corrected).await;
-    assert_eq!(r, Err(Failure::PersonRefused), "A NAME WAS LEFT FULL");
+    // Which names are there was not found out: the connection's fault or a slow HubSpot, never this person's.
+    w.fake.0.lock().unwrap().says = None;
+    for (status, said, want) in [
+        (404, "<html>Not found</html>", Failure::Busy),
+        (400, about, Failure::Busy),
+        (429, about, Failure::Busy),
+        (401, about, Failure::KeyRefused),
+        (503, "", Failure::NoAnswer),
+        (200, "<html>", Failure::NoAnswer),
+    ] {
+        w.says(Method::GET, status, said);
+        let r = w.put(&corrected).await;
+        assert_eq!(r, Err(want), "A PERSON BLAMED FOR {status}");
+    }
+    w.fake.0.lock().unwrap().says = None;
+    w.calls();
+    // One question, however many old names.
+    let many: Vec<String> = (0..60).map(|n| format!("old{n}")).collect();
+    let mut fields: Vec<(&str, Option<&str>)> = many.iter().map(|n| (n.as_str(), None)).collect();
+    fields.push(("telefon", None));
+    assert_eq!(w.put(&fields).await, Ok(()));
+    assert_eq!(w.calls().len(), 3, "A QUESTION FOR EACH NAME");
 }
 
 #[tokio::test]

@@ -4,8 +4,8 @@
 //! The agency makes a contact property with unique values in its account, named [`KEY_PROPERTY`]. It holds our key of a
 //! person, and is the only way a contact is found: never by an email or a name, so a contact the agency
 //! made itself is neither changed nor removed. HubSpot refuses a second contact with an email it already has: such a
-//! person is refused, not merged.
-use std::collections::BTreeMap;
+//! person is refused, not merged. Without that property HubSpot refuses everyone.
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use adapter_crm::{Account, Failure, KIND, Reply, Service};
@@ -78,6 +78,17 @@ struct Contact {
     id: String,
     #[serde(default)]
     properties: BTreeMap<String, Option<String>>,
+}
+
+/// All of them in one answer: this one has no pages.
+#[derive(Deserialize)]
+struct Properties {
+    results: Vec<Property>,
+}
+
+#[derive(Deserialize)]
+struct Property {
+    name: String,
 }
 
 /// The kind of HubSpot's own refusal. Its words are not read: they may repeat a person's values.
@@ -185,26 +196,35 @@ impl HubSpot {
         }
         // HubSpot refuses the whole person for one name it does not know. An old name the agency misspelt is emptied
         // for ever after: one that HubSpot does not have holds nothing to empty.
-        let mut known = properties.clone();
-        for name in properties.iter().filter(|p| p.1.is_empty()).map(|p| p.0) {
-            if self.has_no_property(&account, name).await {
-                known.remove(name);
-            }
+        if properties.values().all(|v| !v.is_empty()) {
+            return first;
         }
+        // One question for all names, so that many of them do not keep the round. No answer to it says nothing about
+        // this person.
+        let there = self.properties(&account).await?;
+        let mut known = properties.clone();
+        known.retain(|name, v| !v.is_empty() || there.contains(name));
         if known.len() == properties.len() {
             return first;
         }
         self.upsert(&account, person, &known).await
     }
 
-    /// Whether HubSpot says so itself. Any other answer, a lost one too, leaves the name to be emptied.
-    async fn has_no_property(&self, account: &Account<'_>, name: &str) -> bool {
-        let mut url = self.url(PROPERTIES);
-        if let Ok(mut path) = url.path_segments_mut() {
-            path.push(name);
+    /// The names of the account's contact properties.
+    async fn properties(&self, account: &Account<'_>) -> Result<BTreeSet<String>, Failure> {
+        let request = self.http.get(self.url(PROPERTIES));
+        let (status, body) = self.call(account, request).await?;
+        if !status.is_success() {
+            let why = refusal(status, &body);
+            // The question names nobody.
+            return Err(if why == Failure::PersonRefused {
+                Failure::Busy
+            } else {
+                why
+            });
         }
-        let answer = self.call(account, self.http.get(url)).await;
-        answer.is_ok_and(|(status, body)| is_gone(status, &body))
+        let said: Properties = serde_json::from_slice(&body).map_err(|_| Failure::NoAnswer)?;
+        Ok(said.results.into_iter().map(|p| p.name).collect())
     }
 
     async fn upsert(
