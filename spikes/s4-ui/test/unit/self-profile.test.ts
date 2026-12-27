@@ -80,6 +80,7 @@ test('G89 the compiler marks an edit form of the person\'s own fields, from the 
   const form = (fields: string[], extra: Record<string, unknown> = {}) => ({ entity: 'individual', mode: 'edit', command: 'individual.update', layout: [{ fields: [fields[0], ...fields.slice(1).map((f) => ({ field: f }))] }], ...extra });
   assert.deepEqual(selfUpdateOf(rc, form(['first_name', 'phone'])), OWN, 'COMPILER MARKS a self-edit form');
   assert.equal(selfUpdateOf(rc, form(['first_name', 'email'])), undefined, 'a field the person may not change');
+  assert.equal(selfUpdateOf(rc, form(['first_name', 'city'])), undefined, 'SELF UNTIL: a field that is theirs for a while only');
   assert.equal(selfUpdateOf(rc, form(['first_name'], { values: { site_id: 'params.site' } })), undefined, 'a fixed field the person may not change');
   assert.equal(selfUpdateOf(rc, form(['first_name'], { mode: 'create' })), undefined);
   assert.equal(selfUpdateOf(rc, form(['first_name'], { command: 'individual.archive' })), undefined);

@@ -84,7 +84,8 @@ export type RecordContract = {
   display: string[];
   create: string[] | null;
   update: string[] | null;
-  /** `access.self_update.fields`: what the record's own person may change themself (G89); empty when none. */
+  /** What the record's own person may always change themself (G89), empty when none: `access.self_update.fields`
+   *  without its `until` ones, theirs for a while only and told by another flag of the row (`_can.self_answers`). */
   self_update: string[];
   /** Blueprint commands: the fields each sets and its declared inputs (what a command form may lay out); each
    *  input's type, and the target of the reference field its `set` writes it to (G-PCW-50: asked with a picker). */
@@ -145,7 +146,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         display: [...String(b.display ?? '').matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]),
         create: b.create?.fields ?? null,
         update: b.update?.fields ?? null,
-        self_update: b.access?.self_update?.fields ?? [],
+        self_update: (b.access?.self_update?.fields ?? []).filter((f: string) => !b.access.self_update.until?.fields?.includes(f)),
         commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name), types: Object.fromEntries((c.inputs ?? []).map((i: any) => [i.name, String(i.type)])), refs: inputRefs(b, c), refFields: inputRefFields(b, c), fixed: Object.entries<any>(c.set ?? {}).filter(([, v]) => typeof v === 'string' && /^'.*'$/.test(v.trim())).map(([f]) => f) }])),
         ruled: (b.form_rules ?? []).flatMap((r: any) => (r.visible === undefined ? [] : (r.fields ?? []))),
         states: (b.lifecycle?.states ?? []).map((st: any) => st.id),
