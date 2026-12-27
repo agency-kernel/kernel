@@ -263,6 +263,16 @@ app serves itself. It is a file in the tree, not a package, so no lockfile row c
 |---|---|---|---|---|
 | `selfie_segmentation.tflite`, **modified** (metadata added, weights unchanged) | npm `@mediapipe/selfie_segmentation` 0.1.1675465747 (Google) | Apache-2.0 | `spikes/s4-ui/web/vendor/selfie-segmentation/` (licence text in `LICENSE`, source, hashes, change and rebuild script in `README.md`) | keep the licence; mark the change (section 4(b): the README says what was changed); ship the notice with the client |
 
+## Vendored fonts
+
+A look serves its font itself: a file in the tree, not a package, so no lockfile row covers it. OFL-1.1 is not on the
+allow-list; it is accepted here for this font only. A row is added for each font (`spikes/s4-ui/test/unit/look.test.ts`
+fails for a font of a look without its row and hash here).
+
+| What | Source | Licence | Where | Obligations |
+|---|---|---|---|---|
+| Schibsted Grotesk, `schibsted-grotesk-latin-wght-normal.woff2`, unchanged (sha256 `c3d28e415a65f0111b8450ec71ee2873b772c9f308b434c6238e6c5475399f70`) | npm `@fontsource-variable/schibsted-grotesk` 6.0.0 (Schibsted-Grotesk Project Authors, 2023) | OFL-1.1, no reserved font name | `spikes/s4-ui/fixtures/core/fonts/` | the copyright and licence travel with every copy: the build puts `LICENSE-schibsted-grotesk.txt` beside the font; never sold by itself; a changed font stays under the OFL |
+
 ## How the gate works
 
 - `deny.toml` holds the allow-list and the Rust exceptions. `cargo deny check licenses` runs for every tracked

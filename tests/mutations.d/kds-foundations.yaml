@@ -1,0 +1,73 @@
+# Mutation checks of the Modern look (ds-foundations; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kds-foundations.md.
+format: mutations/1
+mutations:
+  # The agency's own old values are kept over the Modern look.
+  - id: kds-look-old-agency-values
+    rule: kds-fd-1
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: "  return { overlay: { defaults: overlay?.defaults, assets: overlay?.assets }, pack: { set, schemes, sizes: look.sizes ?? {} } };"
+    replace: "  return { overlay, pack: { set, schemes, sizes: look.sizes ?? {} } };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "NO OLD AGENCY VALUE SHOWS IN MODERN"
+
+  # The pack's old values are laid under the Modern look and show wherever Modern names none.
+  - id: kds-look-old-pack-values
+    rule: kds-fd-1
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: "  const set = { ...computed("
+    replace: "  const set = { ...pack?.set, ...computed("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "NO OLD PACK VALUE SHOWS IN MODERN"
+
+  # The pack's choice wins over the agency's.
+  - id: kds-look-pack-wins
+    rule: kds-fd-1
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: "  return overlay?.look ?? pack?.look ?? CLASSIC;"
+    replace: "  return pack?.look ?? overlay?.look ?? CLASSIC;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "THE CLASSIC LOOK IS UNCHANGED"
+
+  # A mix is taken as drawn, readable or not.
+  - id: kds-look-tone-not-adjusted
+    rule: kds-fd-2
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: "      if (grounds.every((g) => contrast(c, g) >= min)) return c;"
+    replace: "      if (grounds) return c;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "EVERY AGENCY COLOUR IS READABLE"
+
+  # In the dark the agency's colour is only fitted to the text drawn on it, not to the page it is drawn on as text.
+  - id: kds-look-colour-as-text
+    rule: kds-fd-2
+    file: spikes/s4-ui/fixtures/core/tokens.resolver.json
+    search: '"on": ["ref.color.primary.950", "ref.color.neutral.950", "ref.color.neutral.800"]'
+    replace: '"on": ["ref.color.primary.950"]'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "THE AGENCY COLOUR READS AS TEXT"
+
+  # The screen doc names only the sizes of the agency's file, so the look's phone and desktop sizes are never read.
+  - id: kds-look-sizes-in-doc
+    rule: kds-fd-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: '  const sizes = sizesOf(overlay, pack) as SizeClass[];'
+    replace: '  const sizes = sizesOf(b.files.theme, b.files.packTheme) as SizeClass[];'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "THE SCREEN DOC NAMES THE LOOK'S SIZES"
+
+  # An agency's font name with no file takes the look's own font away.
+  - id: kds-look-font-fallback
+    rule: kds-fd-1
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: '  return resolver.looks?.[lookOf(overlay, pack)]?.fonts ?? [];'
+    replace: '  return overlay?.brand?.font ? [] : (resolver.looks?.[lookOf(overlay, pack)]?.fonts ?? []);'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "A FONT NAME WITH NO FILE FALLS BACK TO THE LOOK'S FONT"

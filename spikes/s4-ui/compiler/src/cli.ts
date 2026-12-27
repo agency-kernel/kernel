@@ -16,6 +16,7 @@ import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFi
 import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
 import { installFiles } from './install.ts';
 import { copyPackMedia, mediaPacks } from './media.ts';
+import { fontsOf, layersOf } from './look.ts';
 import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
@@ -115,7 +116,8 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
     for (const density of Object.keys(core.resolver.modifiers.density))
       write(join(OUT, 'theme', name, `${scheme}-${density}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme));
   // a size class the theme sets values for has its own file: `<scheme>-<density>-<size>.json` (G-THEME-28)
-  for (const size of sizesOf(files.theme, files.packTheme))
+  const drawn = layersOf(core.resolver, files.theme, files.packTheme);
+  for (const size of sizesOf(drawn.overlay, drawn.pack))
     for (const scheme of Object.keys(core.resolver.modifiers.scheme))
       for (const density of Object.keys(core.resolver.modifiers.density))
         write(join(OUT, 'theme', name, `${scheme}-${density}-${size}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme, size));
@@ -132,10 +134,16 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
     const media = dir ? copyPackMedia(p.id, dir, OUT, mediaTaken) : { copied: [], refused: [] };
     if (media.refused.length) stop(`${name}: pack ${p.id} media refused: ${media.refused.join('; ')}`);
   }
+  // the look's own font (ds-foundations), behind the agency's own: next to the brand's files, linked like them, with the
+  // font's licence beside it (docs/licences.md, "Vendored fonts")
+  const lookFonts = fontsOf(core.resolver, files.theme, files.packTheme);
+  const noFont = copyBrandFiles({ fonts: [...lookFonts, ...lookFonts.map((f) => ({ ...f, src: f.licence }))] }, join(FIXTURES, 'core', 'fonts'), join(OUT, 'brand', name));
+  if (noFont.length) stop(`${name}: look fonts refused: ${noFont.join('; ')}`);
+  const assets = lookFonts.length ? { ...files.theme?.assets, fonts: [...(files.theme?.assets?.fonts ?? []), ...lookFonts] } : files.theme?.assets;
   const fontsCss = `theme/${name}/${BRAND_FONTS_CSS}`;
-  write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(files.theme?.assets, s, `brand/${name}/`, fontsCss)])));
+  write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(assets, s, `brand/${name}/`, fontsCss)])));
   // the fonts' stylesheet: its URLs are relative to the file, two folders under the app
-  const fonts = brandFor(files.theme?.assets, 'light', `../../brand/${name}/`).fonts;
+  const fonts = brandFor(assets, 'light', `../../brand/${name}/`).fonts;
   if (fonts.length) writeFileSync(join(OUT, fontsCss), `${fontFaceCss(fonts)}\n`);
   // f-phone-app: the tenant's web app manifest and icons, from its name, light theme and brand (compiler/src/install.ts)
   const light = brandFor(files.theme?.assets, 'light', `brand/${name}/`);

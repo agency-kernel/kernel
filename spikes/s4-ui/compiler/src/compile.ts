@@ -7,6 +7,7 @@ import { Action, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FRE
 import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, overlayStrings, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
+import { layersOf } from './look.ts';
 import { sizesOf } from './tokens.ts';
 import type { Core, TenantFiles } from './load.ts';
 
@@ -875,8 +876,9 @@ export function countBlocks(n: DocNode | any): number {
 }
 
 /** The size classes the theme sets values for, as the screen doc lists them (empty: the base theme file at every size). */
-function themeSizes(b: { files: { theme: unknown; packTheme?: unknown } }): { sizes?: SizeClass[] } {
-  const sizes = sizesOf(b.files.theme, b.files.packTheme) as SizeClass[];
+function themeSizes(b: { core: { resolver: unknown }; files: { theme: unknown; packTheme?: unknown } }): { sizes?: SizeClass[] } {
+  const { overlay, pack } = layersOf(b.core.resolver, b.files.theme, b.files.packTheme);
+  const sizes = sizesOf(overlay, pack) as SizeClass[];
   return sizes.length ? { sizes } : {};
 }
 

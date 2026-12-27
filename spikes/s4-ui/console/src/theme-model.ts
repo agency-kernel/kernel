@@ -2,11 +2,12 @@
 // contrast results. Resolution, the pairs and the publish gate are the compiler's own (`@s4/compiler` tokens.ts,
 // imported, never copied): the gate is `validateTheme`'s contrast codes, so the page blocks exactly what publish refuses.
 import { compileTheme, contrast, contrastPairs, themePairs, tokenDefs, validateTheme } from '@s4/compiler/src/tokens.ts';
+import { CLASSIC, layersOf, lookOf, type LookBrand } from '@s4/compiler/src/look.ts';
 import core from '../../fixtures/core/tokens.core.tokens.json';
 import resolver from '../../fixtures/core/tokens.resolver.json';
 
 /** A theme layer as the theme files hold it: token name → value, and per-scheme values. */
-export type Layer = { set?: Record<string, unknown>; schemes?: Record<string, Record<string, unknown>> };
+export type Layer = { set?: Record<string, unknown>; schemes?: Record<string, Record<string, unknown>>; look?: string; brand?: LookBrand };
 /** `GET /v1/config/theme` (fixtures/README.md): the pack's theme and the tenant's overlay. */
 export type ThemeConfig = { version: number; pack: Layer & { id: string; version: string }; overlay: Layer };
 
@@ -27,11 +28,15 @@ export const SWATCHES = [
   { token: 'color.text.default', label: 'theme.swatch.text' },
 ] as const;
 
+/** Whether the theme's look reads the token values this page edits: only the classic one does (compiler look.ts). */
+export const readsValues = (pack: Layer, overlay: Layer): boolean => lookOf(overlay, pack) === CLASSIC;
+
 const defs = tokenDefs(core);
 const alias = (v: unknown) => (typeof v === 'string' && /^\{[^}]+\}$/.test(v) ? v.slice(1, -1) : null);
 
 /** Token values in `scheme` before aliases are followed, in the compiler's layer order (no size class here). */
 function layered(pack: Layer, overlay: Layer, scheme: string): Record<string, unknown> {
+  ({ overlay, pack } = layersOf(resolver, overlay, pack));
   const raw: Record<string, unknown> = Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, d.$value]));
   for (const l of [pack.set, (resolver as any).modifiers.scheme[scheme], pack.schemes?.[scheme], overlay.set, overlay.schemes?.[scheme]])
     for (const [k, v] of Object.entries(l ?? {})) if (k in raw) raw[k] = v;

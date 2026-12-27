@@ -2,6 +2,7 @@
 // native into a theme object; one source for both (ADR 012 point 5).
 import { SIZE_CLASSES, type ReasonCode } from '@s4/schema';
 import { contrast } from './contrast.ts';
+import { layersOf } from './look.ts';
 import { ICON_SET_KEY, ICON_SET_NAMES, TONE_NAMES, TONE_TOKENS } from '@s4/runtime';
 
 export { contrast };
@@ -93,10 +94,11 @@ export type ResolvedToken = { $type: string; $value: unknown };
  * for that scheme (`schemes.<scheme>`), then density. With a size class (G-THEME-28), the pack's `sizes.<size>` follows
  * the pack's scheme values and the agency's follows the agency's. Only
  * known names are written. Reference tokens resolve the others and are not part of the result: renderers read
- * system and component tokens only. The values stay typed (DTCG), so each renderer converts them itself: the web
+ * system and component tokens only. Another look than the classic one gives its own layers (`layersOf`). The values stay typed (DTCG), so each renderer converts them itself: the web
  * to CSS (`compileTheme`), native to React Native values (`native/src/theme`).
  */
 export function resolveTokens(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any, size?: string): Record<string, ResolvedToken> {
+  ({ overlay, pack } = layersOf(resolver, overlay, pack));
   const defs = flatten(core);
   const raw: Flat = Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, d.$value]));
   const layer = (vals: Record<string, unknown> | undefined) => {
@@ -282,6 +284,8 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
         choice(sv, `${source}:${size}:${scheme}`);
       }
     }
+  // from here on, what is drawn: the look's own layers when it is not the classic one
+  ({ overlay, pack } = layersOf(resolver, overlay, pack));
   const min = resolver.constraints.min_contrast.text;
   // the contrast pairs hold for the theme as the base draws it and, per scheme, as each size class draws it
   const sizeVariants: (string | undefined)[] = [undefined, ...sizesOf(overlay, pack)];

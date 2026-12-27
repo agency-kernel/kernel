@@ -603,6 +603,7 @@
   "theme.fix_contrast": "Fix contrast to publish",
   "theme.high_contrast": "High contrast",
   "theme.light": "Light",
+  "theme.look_brand": "This agency has the Modern look. It takes its colours from the brand colour in the agency's theme file; a colour changed here would not show.",
   "theme.no_changes": "No theme changes",
   "theme.other_scheme_fails": "{scheme}: some pairs are too low",
   "theme.preview": "Live preview",
