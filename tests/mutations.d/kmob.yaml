@@ -1185,6 +1185,77 @@ mutations:
     replace: "        let n = f.limit.unwrap_or(l.default).max(1);"
     run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
     fails_with: "DIAGNOSTICS: NEVER ABOVE THE LIST MAX"
+  # k-landing-by-state part 1 (lesson kmob-28): where a member lands follows their roles and their own dossier status.
+  - id: kmob-landing-one-record
+    rule: kmob-28
+    file: crates/mod-onboarding/src/lib.rs
+    search: "(rows.len() == 1).then(|| rows.remove(0)),"
+    replace: "rows.pop(),"
+    run: cargo test -p server --all-features --test onboarding -- a_member_lands_by_their_role_and_their_dossier_status
+    fails_with: "LANDING: TWO RECORDS ARE NONE"
+  - id: kmob-landing-status
+    rule: kmob-28
+    file: crates/server/src/landing.rs
+    search: ".own(&c).await?.map(|d| d.status),"
+    replace: ".own(&c).await?.map(|d| d.journey),"
+    run: cargo test -p server --all-features --test onboarding -- a_member_lands_by_their_role_and_their_dossier_status
+    fails_with: "LANDING: A NEW GUARDIAN LANDS ON HER JOURNEY"
+  - id: kmob-landing-role
+    rule: kmob-28
+    file: crates/server/src/landing.rs
+    search: "let who_ok = who == \"*\" || roles.contains(who);"
+    replace: "let who_ok = who == \"*\" || !roles.is_empty();"
+    run: cargo test -p server --all-features --test onboarding -- a_member_lands_by_their_role_and_their_dossier_status
+    fails_with: "LANDING: A PAIR OF ANOTHER ROLE IS NOT HERS"
+  - id: kmob-landing-star
+    rule: kmob-28
+    file: crates/server/src/landing.rs
+    search: "let who_ok = who == \"*\" || roles.contains(who);"
+    replace: "let who_ok = roles.contains(who);"
+    run: cargo test -p server --all-features --lib -- landing::tests
+    fails_with: "LANDING: A STAR IS ANY ROLE"
+  - id: kmob-landing-state
+    rule: kmob-28
+    file: crates/server/src/landing.rs
+    search: "(who_ok && st == state && !page.is_empty()).then_some(page)"
+    replace: "(who_ok && !st.is_empty() && !page.is_empty()).then_some(page)"
+    run: cargo test -p server --all-features --lib -- landing::tests
+    fails_with: "LANDING: ANOTHER STATE TAKES NO PAGE"
+  - id: kmob-landing-empty-page
+    rule: kmob-28
+    file: crates/server/src/landing.rs
+    search: "(who_ok && st == state && !page.is_empty()).then_some(page)"
+    replace: "(who_ok && st == state).then_some(page)"
+    run: cargo test -p server --all-features --lib -- landing::tests
+    fails_with: "LANDING: A BAD PAIR IS NOTHING"
+  - id: kmob-landing-own-only
+    rule: kmob-28
+    file: crates/kernel/src/user_prefs.rs
+    search: "    ) -> PortResult<std::collections::BTreeSet<String>> {\n        let s = self.prefs_session(ctx, \"view\").await?;"
+    replace: "    ) -> PortResult<std::collections::BTreeSet<String>> {\n        let s = self.open(ctx, false).await?;"
+    run: cargo test -p server --all-features --test onboarding -- a_member_lands_by_their_role_and_their_dossier_status
+    fails_with: "LANDING: NEVER WHILE ACTING FOR SOMEONE"
+  - id: kmob-landing-module-off
+    rule: kmob-28
+    file: crates/server/src/landing.rs
+    search: "        false => None,"
+    replace: "        false => s.onboarding(&c).await?.own(&c).await?.map(|d| d.status),"
+    run: cargo test -p server --all-features --test onboarding -- with_the_onboarding_module_off_everyone_is_a_member
+    fails_with: "LANDING: THE MODULE OFF ONBOARDS NOBODY"
+  - id: kmob-landing-format
+    rule: kmob-28
+    file: packs/core/config-registry.yaml
+    search: "    format: landing_pair\n"
+    replace: "    # format: landing_pair\n"
+    run: cargo test -p manifest --lib -- a_landing_pair_names_a_page_and_no_status_is_member
+    fails_with: "LANDING: A PAIR OF ANOTHER SHAPE IS TAKEN"
+  - id: kmob-landing-no-member-status
+    rule: kmob-28
+    file: crates/manifest/src/onboarding.rs
+    search: "        if r.id == NO_DOSSIER {"
+    replace: "        if r.id == NO_DOSSIER && false {"
+    run: cargo test -p manifest --lib -- a_landing_pair_names_a_page_and_no_status_is_member
+    fails_with: "LANDING: A STATUS NAMED MEMBER LOADS"
   - id: kmob-diag-support-after
     rule: kmob-26
     file: crates/kernel/src/diagnostics.rs

@@ -63,7 +63,7 @@ pub(crate) const ROLE_ID: &str = "role_id";
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 12] = [
+pub const FORMATS: [(&str, &str); 13] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     // A stable key a condition reads as a member (`record.x.<name>`): a letter first, then lowercase letters and digits
@@ -101,6 +101,12 @@ pub const FORMATS: [(&str, &str); 12] = [
     // A phone number a person dials: an optional `+`, then 4 to 24 digits, spaces, dots or dashes, starting and
     // ending with a digit.
     ("phone", r"^\+?[0-9][0-9 .-]{2,22}[0-9]$"),
+    // Where a member lands (k-landing-by-state): a role (`*` for any), their state and a page id, `tutor:pre_registered=
+    // page.onboarding`. A page id only, never an address: the app opens a page of its own.
+    (
+        "landing_pair",
+        r"^(\*|[a-z][a-z_]*):[a-z][a-z0-9_]*=page\.[a-z][a-z0-9_]*$",
+    ),
     // A country's calling code, without the `+`.
     ("calling_code", r"^[1-9][0-9]{0,2}$"),
     // How international numbers start: a `+`, then digits without spaces.

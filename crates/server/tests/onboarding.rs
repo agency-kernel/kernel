@@ -18,6 +18,7 @@ use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
 struct W {
+    db: TestDb,
     s: Shared,
     site_a: Uuid,
     site_b: Uuid,
@@ -243,6 +244,7 @@ async fn world_with(platform: &[(&str, J)]) -> Option<W> {
             .unwrap(),
     );
     Some(W {
+        db,
         s,
         site_a,
         site_b,
@@ -920,5 +922,118 @@ async fn in_person_hours_that_end_before_they_start_are_not_the_persons_fault() 
         st,
         StatusCode::INTERNAL_SERVER_ERROR,
         "hours from 18:20 to 17:30 refused the person: {j}"
+    );
+}
+
+/// k-landing-by-state (`GET /v1/me/landing`): a member lands by their roles and their own dossier status, the first
+/// matching pair of `identity.landing_by_state`; with no dossier their state is `member`; no pair is no page.
+#[tokio::test]
+async fn a_member_lands_by_their_role_and_their_dossier_status() {
+    let pairs = json!([
+        "tutor:pre_registered=page.tutor_start",
+        "parent:pre_registered=page.journey",
+        "*:to_validate=page.waiting_check",
+        "manager:member=page.dashboard",
+    ]);
+    let Some(w) = world_with(&[("identity.landing_by_state", pairs)]).await else {
+        return;
+    };
+    let land = |who: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w.call("GET", "/v1/me/landing", who, None).await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            (j["state"].clone(), j["page"].clone())
+        }
+    };
+    assert_eq!(
+        land("manager").await,
+        (json!("member"), json!("page.dashboard")),
+        "LANDING: NO RECORD OF THEIRS IS MEMBER"
+    );
+    assert_eq!(
+        land("tess").await,
+        (json!("member"), J::Null),
+        "LANDING: A PAIR OF ANOTHER ROLE IS NOT HERS"
+    );
+    let gina = w
+        .person(w.site_a, "guardian", json!({ "actor_id": w.id["gina"] }))
+        .await;
+    assert_eq!(
+        land("gina").await,
+        (json!("pre_registered"), json!("page.journey")),
+        "LANDING: A NEW GUARDIAN LANDS ON HER JOURNEY"
+    );
+    // her own answer only: acting for her child she reads nothing (the check of her own `Prefs` view)
+    let (st, j) = w
+        .call_for("GET", "/v1/me/landing", "gina", Some("kid"), None)
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "LANDING: NEVER WHILE ACTING FOR SOMEONE: {j}"
+    );
+    w.set(&gina, &[("info_meeting_on", "2026-10-01")]).await;
+    assert_eq!(w.step("gina", &gina, "rules").await.0, StatusCode::OK);
+    assert_eq!(
+        land("gina").await,
+        (json!("to_validate"), json!("page.waiting_check")),
+        "LANDING: RULES ACCEPTED, SHE WAITS FOR THE CHECK"
+    );
+    assert_eq!(
+        w.step("coord_a", &gina, "validation").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        land("gina").await,
+        (json!("active"), J::Null),
+        "LANDING: ACTIVE, NO PAIR: THE APP'S OWN HOME"
+    );
+    // two records that name gus name nobody: he lands as a member, never on either one's state
+    for _ in 0..2 {
+        w.person(w.site_a, "guardian", json!({ "actor_id": w.id["gus"] }))
+            .await;
+    }
+    assert_eq!(
+        land("gus").await.0,
+        json!("member"),
+        "LANDING: TWO RECORDS ARE NONE"
+    );
+    // another tenant's manager: their own answer, under the same platform pairs
+    assert_eq!(
+        land("other").await,
+        (json!("member"), json!("page.dashboard"))
+    );
+}
+
+/// With the onboarding module off, an agency onboards nobody: every member lands as `member`, whatever their record.
+#[tokio::test]
+async fn with_the_onboarding_module_off_everyone_is_a_member() {
+    let pairs = json!(["*:pre_registered=page.journey", "*:member=page.home_all"]);
+    let Some(w) = world_with(&[("identity.landing_by_state", pairs)]).await else {
+        return;
+    };
+    w.person(w.site_a, "guardian", json!({ "actor_id": w.id["gina"] }))
+        .await;
+    let land = || async {
+        let (st, j) = w.call("GET", "/v1/me/landing", "gina", None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        (j["state"].clone(), j["page"].clone())
+    };
+    assert_eq!(
+        land().await,
+        (json!("pre_registered"), json!("page.journey"))
+    );
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'modules.enabled', \
+         '[\"scheduling\", \"roster\", \"matching\", \"reporting\"]'::jsonb);",
+        w.manager.tenant.0,
+        Uuid::new_v4(),
+    ))
+    .await;
+    assert_eq!(
+        land().await,
+        (json!("member"), json!("page.home_all")),
+        "LANDING: THE MODULE OFF ONBOARDS NOBODY"
     );
 }

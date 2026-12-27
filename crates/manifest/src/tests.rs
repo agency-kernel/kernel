@@ -12392,3 +12392,39 @@ fn a_providers_template_is_named_for_a_message_of_the_pack() {
         "A TEMPLATE FOR A MESSAGE THE PACK DOES NOT HAVE"
     );
 }
+/// k-landing-by-state: each `role:state=page` pair of `identity.landing_by_state` names a role (`*` for any), a state
+/// and a page id, never an address; a status named like the state of having no dossier (`member`) is refused at load.
+#[test]
+fn a_landing_pair_names_a_page_and_no_status_is_member() {
+    let k = crate::tutoring().key("identity.landing_by_state").unwrap();
+    assert!(k.accepts(&serde_json::json!([
+        "*:member=page.home",
+        "tutor:pre_registered=page.my_week"
+    ])));
+    for bad in [
+        "*:member=javascript:alert(1)",
+        "*:pre_registered=https://elsewhere.example.test/x",
+        "tutor=page.x",
+        "tutor:member=",
+        "Tutor:member=page.x",
+        "tutor:member=page.x;y",
+    ] {
+        assert!(
+            !k.accepts(&serde_json::json!([bad])),
+            "LANDING: A PAIR OF ANOTHER SHAPE IS TAKEN: {bad}"
+        );
+    }
+    let e = tutoring_edited(
+        &[(
+            "packs/tutoring/onboarding.yaml",
+            "{ id: pre_registered,",
+            "{ id: member,",
+        )],
+        &[],
+    )
+    .expect_err("LANDING: A STATUS NAMED MEMBER LOADS");
+    assert!(
+        e.to_string().contains("state of a member with no dossier"),
+        "LANDING: THE REFUSAL NAMES THE RESERVED STATE: {e}"
+    );
+}
