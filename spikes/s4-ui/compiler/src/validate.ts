@@ -214,6 +214,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   for (const a of nav.quick_actions ?? []) action('nav.quick_actions', a);
   // the shell's search: every source's query and route must exist, every label a translation in every locale
   if (nav.search) schemaChecks('nav.search', Search, nav.search);
+  // a hit's `details` are fields of its own query's rows
+  for (const s of nav.search?.sources ?? [])
+    for (const field of Array.isArray(s.details) ? s.details : [])
+      if (queries[s.query]?.fields && !queries[s.query].fields.includes(field)) out.push({ code: 'ui.ref.unknown_field', params: { node: `nav.search.${s.id}`, field } });
   // the inbox bell: its query and route must exist, and the query is the inbox read model (kind `inbox`)
   // G105: the end-session URL is a link like any other: https on one of the tenant's link_hosts
   if (typeof nav.sign_out?.end_session === 'string') link('nav.sign_out', nav.sign_out.end_session);

@@ -4,23 +4,27 @@
 // to where it was when the dialog opened.
 import { useEffect, useRef, useState } from 'react';
 import type { DocNavItem, DocSearchSource } from '@s4/schema';
+import type { EntityMeta } from '@s4/runtime';
 import { toHash } from '@s4/runtime/host';
 import { isMac, isSearchKey, moveActive, navHits, rowHits, type Hit } from './search.ts';
 import { Icon } from '../icons.tsx';
 import './search.css';
 
 type Strings = Record<string, string | undefined>;
-type QueryApi = { query(id: string, args: Record<string, string>): unknown };
+type QueryApi = { query(id: string, args: Record<string, string>): unknown; queries?: Record<string, { entity: string }>; meta?(entity: string): Promise<EntityMeta | null> };
+type Meta = EntityMeta | null;
 type Rows = Record<string, unknown>[];
 
 /** `trigger: false` draws no button of its own (G-PCM2-MENU: the user menu opens it through `opener`); Mod+K still works.
- * `icon` (G-PCC-PW10): the button is an icon, its name the label, its tooltip the label and the shortcut. */
-export function Search({ items, sources, api, strings, trigger = true, icon = false, opener: external }: { items: DocNavItem[]; sources: DocSearchSource[]; api: QueryApi; strings: Strings; trigger?: boolean; icon?: boolean; opener?: { current: (() => void) | null } }) {
+ * `icon` (G-PCC-PW10): the button is an icon, its name the label, its tooltip the label and the shortcut.
+ * `say`: how a detail beside a name reads, with the metadata of the source's entity (a role by its label). */
+export function Search({ items, sources, api, say, strings, trigger = true, icon = false, opener: external }: { items: DocNavItem[]; sources: DocSearchSource[]; api: QueryApi; say?: (meta: Meta, field: string, value: unknown) => string; strings: Strings; trigger?: boolean; icon?: boolean; opener?: { current: (() => void) | null } }) {
   const s = (k: string) => strings[k] ?? k;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [active, setActive] = useState(-1);
   const [rows, setRows] = useState<Record<string, Rows | null>>({});
+  const metas = useRef<Record<string, Meta>>({});
   const opener = useRef<HTMLElement | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -65,13 +69,22 @@ export function Search({ items, sources, api, strings, trigger = true, icon = fa
     setRows(Object.fromEntries(sources.map((x) => [x.id, null])));
     const h = setTimeout(() => {
       const ask = (src: DocSearchSource, args: Record<string, string>) => Promise.resolve(api.query(src.query, args)) as Promise<any>;
-      for (const src of sources)
+      // a source with details waits for its entity's metadata, asked beside the rows, so a code is never shown before
+      // its label; a refused one (null) leaves the details out
+      const worded = async (src: DocSearchSource) => {
+        const entity = api.queries?.[src.query]?.entity;
+        if (src.details && entity && api.meta) metas.current[src.id] = await api.meta(entity).catch(() => null);
+      };
+      for (const src of sources) {
+        const wording = worded(src);
         ask(src, text.trim() ? { q: text.trim() } : {})
           // an entity with no searchable field refuses `q`: its first page, matched here, instead
           .then((r) => (r?.error && text.trim() ? ask(src, {}) : r))
+          .then((r) => wording.then(() => r))
           .then((r) => {
             if (on) setRows((cur) => ({ ...cur, [src.id]: r && !r.error && Array.isArray(r.rows) ? r.rows : [] }));
           });
+      }
     }, 150);
     return () => {
       on = false;
@@ -81,7 +94,7 @@ export function Search({ items, sources, api, strings, trigger = true, icon = fa
 
   const groups: { id: string; label: string; hits: Hit[] }[] = [
     { id: 'pages', label: s('shell.search.pages'), hits: navHits(items, text) },
-    ...sources.map((x) => ({ id: x.id, label: x.label, hits: rows[x.id] ? rowHits(rows[x.id]!, x, text) : [] })),
+    ...sources.map((x) => ({ id: x.id, label: x.label, hits: rows[x.id] ? rowHits(rows[x.id]!, metas.current[x.id] === null ? { ...x, details: undefined } : x, text, say && ((f, v) => say(metas.current[x.id] ?? null, f, v))) : [] })),
   ].filter((g) => g.hits.length > 0);
   const flat = groups.flatMap((g) => g.hits);
   const busy = open && sources.some((x) => !rows[x.id]);
@@ -162,6 +175,7 @@ export function Search({ items, sources, api, strings, trigger = true, icon = fa
                     return (
                       <div key={h.key} id={optId(h)} role="option" aria-selected={on} className="search-hit" data-hit={h.key} onMouseDown={(e) => e.preventDefault()} onClick={() => go(h)}>
                         {h.label}
+                        {h.details && <span className="search-hit-details"> {h.details.join(' · ')}</span>}
                       </div>
                     );
                   })}

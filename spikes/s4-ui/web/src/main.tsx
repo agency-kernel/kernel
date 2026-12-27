@@ -24,6 +24,7 @@ import type { RecordsApi } from '@s4/runtime';
 import { deviceStore, installApp, SELECTION_KEY, selectionSearch } from './install.ts';
 import { loadSettings, signInFirst } from './signin.ts';
 import { CallDock, showDockFrame } from './blocks/video-call/dock.tsx';
+import { fieldText } from './records-blocks.tsx';
 import { SignedOut } from './shell/signed-out.tsx';
 import { GuestPage } from './blocks/video-call/guest-page.tsx';
 import { isGuestAddress } from './blocks/video-call/guest.ts';
@@ -359,7 +360,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
               {doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark'}
             </button>
           )}
-          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} trigger={!fold} icon={um !== undefined} opener={searchOpener} />}
+          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} say={(m, f, v) => fieldText(ctx, m, f, v)} strings={doc.strings} trigger={!fold} icon={um !== undefined} opener={searchOpener} />}
           {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} locale={ctx.locale} />}
           {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page); with a
               declared user menu (G-PCC-PW10) it is in the menu at every size */}

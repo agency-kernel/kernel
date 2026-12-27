@@ -711,7 +711,7 @@ export class Compiler {
       // the search, when declared and the client draws it (the web shell; a native client keeps no search, its plain
       // fallback): its sources are walked above (one this principal may not read or open is gone)
       ...(nav.search && SEARCH_PLATFORMS.has(this.sel.client.platform)
-        ? { search: { sources: (nav.search.sources ?? []).map((s: any) => ({ id: s.id, label: s.label, query: s.query, label_field: s.label_field, route: s.route, arg: s.arg ?? 'id' })) } }
+        ? { search: { sources: (nav.search.sources ?? []).map((s: any) => ({ id: s.id, label: s.label, query: s.query, label_field: s.label_field, ...(s.details ? { details: s.details } : {}), route: s.route, arg: s.arg ?? 'id' })) } }
         : {}),
       // the light/dark switch, when declared and the client draws it (the web shell, like the search)
       ...(nav.scheme_switch === true && SEARCH_PLATFORMS.has(this.sel.client.platform) ? { scheme_switch: true as const } : {}),

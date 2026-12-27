@@ -2491,6 +2491,15 @@
           "type": "string",
           "pattern": "^[a-z_][a-z0-9_]*$"
          },
+         "details": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "pattern": "^[a-z_][a-z0-9_]*$"
+          }
+         },
          "route": {
           "type": "string",
           "pattern": "^page\\.[a-z0-9_.]+$",
