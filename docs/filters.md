@@ -132,3 +132,16 @@ A view the caller cannot read answers 404 (`record.not_found`), whether it exist
 
 Both are declared in the block schema with typed refs (S5 walk and oracle), and the validator checks their fields
 against the pack blueprint list contract (bo-7).
+
+## What an agency may add (ADR 039)
+
+`GET /v1/filter-catalogue/<entity>` lists every filter an agency may add to that entity's list, computed from the
+blueprint: its own fields, those of a record it references (`site_id.name`), its counts and lookups, and the fields the
+agency added (`x.<code>`). Each has its label, group, looks, operators, the pages that show it, and `refused` when it
+cannot be chosen: `sensitive` (named in `access.sensitive`, and not in `list.filter`) or `type`. A field of `self_view`
+or `guardian_view`, and an internal field of a referenced record, are not listed at all. A count, a lookup and a field
+of a referenced record carry the marks of every field they answer by, on the entity that holds it: a lookup of a
+sensitive answer is `sensitive` until this list's own `list.filter` names the lookup, and so is every field behind a
+sensitive reference until it names the reference. It holds names, never a value,
+and answers only who may edit the tenant's settings. Listing a field here enables nothing: the list still filters
+by `list.filter` alone until a filter on it is published (k-filter-config).

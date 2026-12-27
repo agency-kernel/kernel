@@ -1130,3 +1130,72 @@ async fn a_choice_in_a_module_that_is_off_is_not_counted() {
     }
     assert_eq!(held, [json!(1), J::Null], "A MODULE THAT IS OFF");
 }
+
+/// ADR 039: who edits the settings is told every filter the agency may add, by name; its own fields too, and no other
+/// agency's.
+#[tokio::test]
+async fn the_filter_catalogue_is_a_settings_editors() {
+    let Some(w) = world().await else { return };
+    w.define("badge", "text", json!({ "read_by": ["tutor"] }))
+        .await;
+    w.define("size", "int", json!({})).await;
+    let read = async |who: &str| {
+        w.call(
+            "GET",
+            "/v1/filter-catalogue/individual?locale=fr",
+            who,
+            None,
+        )
+        .await
+    };
+    let (st, j) = read("coord").await;
+    assert_eq!(st, StatusCode::OK, "{}", j["code"]);
+    let named = |j: &J, f: &str| {
+        let all = j["filters"].as_array().unwrap();
+        all.iter().find(|e| e["field"] == f).cloned()
+    };
+    let kind = named(&j, "kind").unwrap();
+    assert_eq!(
+        (&kind["group"], &kind["declared"]),
+        (&json!("own"), &json!(true))
+    );
+    assert_eq!(
+        (&kind["looks"], &kind["refused"]),
+        (&json!(["chips", "list"]), &J::Null)
+    );
+    let reason = named(&j, "exit_reason").unwrap();
+    assert_eq!(
+        (&reason["internal"], &reason["declared"]),
+        (&json!(true), &json!(false))
+    );
+    assert!(named(&j, "phone").is_none(), "a field of the person's view");
+    let far = named(&j, "site_id.name").unwrap();
+    assert_eq!(far["group"], "linked");
+    assert_ne!(far["through"], "field.common.site", "a text, not its key");
+    assert_eq!(named(&j, "children_count").unwrap()["group"], "count");
+    assert_eq!(named(&j, "id").unwrap_or_default(), J::Null);
+    assert_eq!(named(&j, "tenant_id").unwrap_or_default(), J::Null);
+    let badge = named(&j, "x.badge").unwrap();
+    assert_eq!(
+        (&badge["group"], &badge["internal"]),
+        (&json!("agency"), &json!(false))
+    );
+    let size = named(&j, "x.size").unwrap();
+    assert_eq!(
+        (&size["looks"], &size["internal"]),
+        (&json!(["range"]), &json!(true))
+    );
+
+    let (st, theirs) = read("other").await;
+    assert_eq!(st, StatusCode::OK, "{}", theirs["code"]);
+    assert!(named(&theirs, "kind").is_some());
+    assert!(
+        named(&theirs, "x.badge").is_none(),
+        "another agency's own field"
+    );
+    for who in ["manager", "tutor", "parent", "child"] {
+        let (st, j) = read(who).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{who} reads the catalogue");
+        assert!(j.get("filters").is_none(), "{who}");
+    }
+}

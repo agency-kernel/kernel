@@ -199,7 +199,7 @@ fn takes(b: &Blueprint, c: &Field) -> Result<(), String> {
     let made = create.is_some_and(|c| {
         c.copy.contains_key(f) || c.from_settings.contains_key(f) || has(&c.as_caller)
     });
-    let shortened = b.shorten.iter().any(|s| s.field == f);
+    let shortened = b.shorten.iter().any(|s| s.field == f) || b.coded.iter().any(|c| c.field == f);
     let cascade = b.cascades.iter().any(|c| has(&c.fields));
     if made || filled(b, f) || shortened || cascade {
         return Err(format!("{f} is already written, or handed on, by a rule"));

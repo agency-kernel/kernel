@@ -66,6 +66,7 @@ test('a French document carries the French texts of the import, order, chart and
   assert.equal(doc.strings['import.title'], 'Importer depuis un fichier');
   assert.equal(doc.strings['order.up'], 'Monter');
   assert.equal(doc.strings['chart.empty'], "Rien à afficher pour l'instant.");
+  assert.equal(doc.strings['compare.title'], 'Côte à côte');
   assert.equal(doc.strings['table.next'], 'Suivant');
   assert.equal(doc.strings['weekly.title'], 'Horaires de la semaine');
 });

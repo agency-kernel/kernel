@@ -159,7 +159,7 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.room_seats_policy
-  # A tutor's sessions are planned within their commitment dates only; a tutor without dates is not bound.
+  # A tutor's sessions are planned within their commitment dates only, and a pair's up to its last day; no dates bind nothing.
   - key: occurrence.within_commitment
     owner: mod-occurrences
     type: bool
@@ -2904,6 +2904,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.department_roles
+  # The table a site's department is read from by its postal code (kernel `coded`); none: it is typed by hand.
+  - key: site.department_table
+    owner: kernel
+    type: text
+    default: none
+    allowed: [none, fr_departments]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.site.department_table
   # The documents a tutor may give for their background check, and how old each may be when they enter it.
   - key: background_check.documents
     owner: kernel

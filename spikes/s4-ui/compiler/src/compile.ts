@@ -136,6 +136,15 @@ export class Compiler {
     if (isLabel(v)) return this.strings[v.t] ?? v.t;
     return '';
   }
+  /** The reader's roles in plain words (G-PCC #380): the labels `roles` declares for the roles this document is
+   *  compiled for (already localised by the walk: they are labels; none is empty, validate.ts), in the order
+   *  declared, joined; '' without `roles`. */
+  roleText(roles: Record<string, unknown> | undefined): string {
+    return Object.entries(roles ?? {})
+      .filter(([r]) => this.sel.roles.includes(r))
+      .map(([, l]) => String(l))
+      .join(', ');
+  }
   /**
    * The one walk (schema/src/walk.ts) with this principal's answers: every reference the schema declares is checked
    * (Cedar, modules, reachability), every label is localised. Returns the pruned value, or DENY.
@@ -718,6 +727,8 @@ export class Compiler {
         ? {
             user_menu: {
               ...(nav.user_menu.name_from ? { name_from: { query: nav.user_menu.name_from.query, field: nav.user_menu.name_from.field } } : {}),
+              // G-PCC #380: the reader's roles in plain words, in the order the menu declares them
+              ...(this.roleText(nav.user_menu.roles?.labels) ? { role: this.roleText(nav.user_menu.roles?.labels) } : {}),
               items: (nav.user_menu.items ?? []).map((i: any) => ({ label: i.label, route: i.route, ...(i.args ? { args: i.args } : {}), ...(i.icon ? { icon: i.icon } : {}) })),
             },
           }
@@ -766,7 +777,7 @@ function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> 
 
 /** The key families the renderers ask for by key (`ctx.s`); each ships whole to every document, in its locale,
  * plus the two loading and error texts of the `state` family (its other keys are packs' state labels). */
-export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|shell|inbox|message|bulk|chart|chooser|file|import|media|order|video|weekly|tile|timeframe)\.|^state\.(loading|error|retry)$/;
+export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|shell|inbox|message|bulk|chart|compare|chooser|file|import|media|order|video|weekly|tile|timeframe)\.|^state\.(loading|error|retry)$/;
 
 /** Strings the renderer asks for by key at run time: fixed families, plus the labels of each command and each module
  * route (`call.<id>`, `call.<id>.<input>...`) the pruned document still names (never one a role may not use). The

@@ -442,3 +442,45 @@ test.describe('on a phone', () => {
       }
     });
 });
+
+test('the call page buttons are the shared button, as in every other block (row k-call-page-buttons)', async ({ page }) => {
+  // a stand-in LiveKit server that refuses the socket, so the call's own buttons show without a media server
+  const http = await import('node:http');
+  const server = http.createServer((_req, res) => res.writeHead(404).end());
+  server.on('upgrade', (_req, socket) => socket.destroy());
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+  try {
+    await setUp(page, { status: 200, body: { room: { service: 'livekit', url: `ws://127.0.0.1:${port}`, token: 't' }, closes_at: '2026-12-01T15:15:00Z' } });
+    await open(page);
+    const r = region(page);
+    await expect(r).toHaveAttribute('data-phase', 'ready');
+    const bare = (where: import('@playwright/test').Locator) =>
+      where.locator('button:visible').evaluateAll((bs) => bs.filter((b) => !b.classList.contains('btn')).map((b) => b.textContent?.trim() || b.outerHTML.slice(0, 80)));
+    expect(await bare(r), 'A CALL PAGE BUTTON IS A BARE BROWSER BUTTON').toEqual([]);
+    // the main action has the agency's primary look, not the browser's grey
+    const join = r.getByRole('button', { name: 'Join the call' });
+    const brand = await r.evaluate((e) => getComputedStyle(e).getPropertyValue('--color-brand-primary').trim());
+    const rgb = await page.evaluate((c) => ((d) => (d.style.color = c, document.body.append(d), getComputedStyle(d).color))(document.createElement('i')), brand);
+    expect(await join.evaluate((b) => getComputedStyle(b).backgroundColor), 'THE CALL’S MAIN BUTTON HAS NOT THE PRIMARY LOOK').toBe(rgb);
+    // a busy button looks busy: the shared button's disabled look (the browser's own grey is overridden by .btn)
+    const off = await page.evaluate(() => {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.disabled = true;
+      document.body.append(b);
+      const c = getComputedStyle(b);
+      const look = [c.opacity, c.cursor];
+      b.remove();
+      return look;
+    });
+    expect(off, 'A DISABLED SHARED BUTTON LOOKS CLICKABLE').toEqual(['0.45', 'not-allowed']);
+    await join.click();
+    const dock = page.locator('[data-call-dock]');
+    await expect(dock.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'failed', { timeout: 30_000 });
+    await expect(dock.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(await bare(dock), 'A CALL DOCK BUTTON IS A BARE BROWSER BUTTON').toEqual([]);
+  } finally {
+    server.close();
+  }
+});

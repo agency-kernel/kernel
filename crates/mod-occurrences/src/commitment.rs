@@ -4,6 +4,10 @@
 //!
 //! The person record is read with the caller's own view: dates the caller may not see, like none declared, bound nothing.
 //! A record without dates (the same person as a parent) takes nothing from the one that has them.
+//!
+//! A session of a pair stays within the pair's own last day too (`commitment_ends_on`), under the same setting. Extending
+//! the pair moves that day itself. Not covered, for either: the `move` command on its own, the children a joint session
+//! takes along, and a pair the caller may not see.
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -14,51 +18,65 @@ use kernel_api::{
 use manifest::Manifest;
 
 use crate::checks::WINDOWS_READ_MAX;
+use crate::checks::opt_date;
 use crate::engagement::{PERSON, dates_of};
+use crate::pairs::COMMITMENT_END;
 use crate::series::{Planner, Series};
 use crate::{Occurrence, recurrence, settings};
 
 const WITHIN: ConfigKey = ConfigKey("occurrence.within_commitment");
 const START: &str = "starts_at";
 
-/// Where a tutor's person record is: its table and the field holding their user id.
+/// Who a session is planned for: its school, its tutor and its pair, when it has one whose last day binds it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Whose {
+    pub site: Uuid,
+    pub tutor: Uuid,
+    pub pair: Option<Uuid>,
+}
+
+/// Where a tutor's person record is: its table and the field holding their user id. And where their pairs are.
 #[derive(Debug, Clone)]
 pub struct People {
     pub(crate) table: String,
     pub(crate) user: String,
+    pub(crate) pairs: String,
 }
 
 impl People {
     /// From the relation of the pair to its tutor's person record.
     pub fn of(m: &Manifest) -> PortResult<Self> {
-        let to = m
+        let pair = m
             .blueprint(crate::BLUEPRINT)
             .and_then(|b| b.field(crate::PAIR_FIELD)?.ref_to.as_deref())
-            .and_then(|e| m.blueprint(e)?.relations.get(PERSON));
+            .and_then(|e| m.blueprint(e));
+        let to = pair.and_then(|b| b.relations.get(PERSON));
         let table = to.and_then(|r| m.blueprint(&r.entity)).map(|b| &b.table);
-        match (to, table) {
-            (Some(r), Some(table)) => Ok(Self {
+        match (to, table, pair) {
+            (Some(r), Some(table), Some(pair)) => Ok(Self {
                 table: table.clone(),
                 user: r.to.clone(),
+                pairs: pair.table.clone(),
             }),
             _ => Err(PortError::Internal("a pair names no person record".into())),
         }
     }
 
-    /// Refuses the first of `days` that no person record of `tutor` allows (`occurrence.outside_commitment`).
+    /// Refuses the first of `days` that no person record of the tutor allows, or that is past the last day of the pair
+    /// (`occurrence.outside_commitment`).
     pub(crate) async fn check(
         &self,
         (records, set): (&impl Records, &impl Settings),
         ctx: &RequestCtx,
-        (site, tutor): (Uuid, Uuid),
+        whose: Whose,
         days: &BTreeSet<NaiveDate>,
     ) -> PortResult<()> {
-        if days.is_empty() || !settings::bool_at(set, ctx, WITHIN, site).await? {
+        if days.is_empty() || !settings::bool_at(set, ctx, WITHIN, whose.site).await? {
             return Ok(());
         }
         let max = settings::int(set, ctx, WINDOWS_READ_MAX).await?;
         let q = ListQuery::default()
-            .filter(&self.user, Op::Eq, Value::Uuid(tutor))
+            .filter(&self.user, Op::Eq, Value::Uuid(whose.tutor))
             .limit(u32::try_from(max).unwrap_or(u32::MAX));
         let rows = records.list(ctx, &self.table, q).await?;
         let mut spans = rows
@@ -66,17 +84,35 @@ impl People {
             .map(dates_of)
             .collect::<PortResult<Vec<(Option<NaiveDate>, Option<NaiveDate>)>>>()?;
         spans.retain(|s| *s != (None, None));
+        let pair_ends = self.pair_ends(records, ctx, whose.pair).await?;
         let allowed = |d: &NaiveDate| {
             let holds = |(from, to): &(Option<NaiveDate>, Option<NaiveDate>)| {
                 from.is_none_or(|f| f <= *d) && to.is_none_or(|t| *d <= t)
             };
-            spans.is_empty() || spans.iter().any(holds)
+            pair_ends.is_none_or(|t| *d <= t) && (spans.is_empty() || spans.iter().any(holds))
         };
         match days.iter().find(|d| !allowed(d)) {
             None => Ok(()),
             Some(d) => Err(PortError::Refused(
                 Reason::new("occurrence.outside_commitment").with("day", d.to_string()),
             )),
+        }
+    }
+
+    /// The last day of `pair`, as the caller sees it.
+    async fn pair_ends(
+        &self,
+        records: &impl Records,
+        ctx: &RequestCtx,
+        pair: Option<Uuid>,
+    ) -> PortResult<Option<NaiveDate>> {
+        let Some(pair) = pair else {
+            return Ok(None);
+        };
+        let q = ListQuery::default().filter("id", Op::Eq, Value::Uuid(pair));
+        match records.list(ctx, &self.pairs, q.limit(1)).await?.first() {
+            Some(p) => opt_date(p, COMMITMENT_END),
+            None => Ok(None),
         }
     }
 }
@@ -112,9 +148,14 @@ impl<R: Records, S: Settings> Planner<R, S> {
             .map(day)
             .filter(|d| !had.contains(d))
             .collect();
+        let whose = Whose {
+            site: s.site_id,
+            tutor: s.provider_id,
+            pair: s.engagement_id,
+        };
         let with = (&self.records, &self.settings);
         People::of(self.manifest)?
-            .check(with, ctx, (s.site_id, s.provider_id), &days)
+            .check(with, ctx, whose, &days)
             .await
     }
 }

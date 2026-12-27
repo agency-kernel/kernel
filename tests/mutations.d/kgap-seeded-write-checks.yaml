@@ -1,0 +1,14 @@
+# Mutation checks of the seed's write-check registration (kgap/seeded-write-checks; rules:
+# docs/lessons.d/kgap-seeded-write-checks.md).
+format: mutations/1
+mutations:
+  # The seed world registers no write check: its records are created before any request reaches `app`, so a pair
+  # in a demo's records is refused and no demo with a pair seeds.
+  - id: kgap-seeded-write-checks
+    rule: kgap-seeded-write-checks-1
+    file: crates/server/tests/seed/mod.rs
+    search: "    server::register_write_checks(&s.kernel, s.clock.clone(), s.manifest);"
+    replace: "    let _ = &s;"
+    run: cargo test -p server --all-features --test seed_pairs a_seed_with_a_pair_in_its_records_seeds
+    fails_with: "engagement: internal error"
+    needs: [db]

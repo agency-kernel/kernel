@@ -1,0 +1,53 @@
+# Mutation checks of the block that puts records side by side (`compare@1`, G-PCL-22).
+# Format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/krpt-compare.md.
+format: mutations/1
+mutations:
+  # The fields that head a column are read by the validator, as every field the block names.
+  - id: ui-compare-heading-field
+    rule: rpr-23
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "for (const f of [props.heading, props.subheading]) if (f) fieldRefs.push(fieldOf(f));"
+    replace: "for (const f of [props.subheading]) if (f) fieldRefs.push(fieldOf(f));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/compare.test.ts
+    fails_with: "COMPARE: UNKNOWN HEADING FIELD"
+
+  # A reader who may not read the page's record gets no block.
+  - id: ui-compare-needs-record
+    rule: rpr-23
+    file: spikes/s4-ui/schema/src/blocks/compare.ts
+    search: "filter_from: essential(map(BindingRef).optional()),"
+    replace: "filter_from: map(BindingRef).optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/compare.test.ts
+    fails_with: "COMPARE: NOT WITHOUT THE RECORD"
+
+  # The list is cut to what is drawn, and the block says how many are not.
+  - id: ui-compare-left-out
+    rule: rpr-23
+    file: spikes/s4-ui/web/src/blocks/compare/web.tsx
+    search: "{more > 0 && ("
+    replace: "{more > 99 && ("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --grep-invert "native app" compare.spec
+    fails_with: "COMPARE: SAYS WHAT IS LEFT OUT"
+
+  # A phone lists each field with its value per record.
+  - id: ui-compare-phone
+    rule: rpr-23
+    file: spikes/s4-ui/web/src/blocks/compare/web.tsx
+    search: "ctx.sizeClass === 'compact' ?"
+    replace: "ctx.sizeClass === ('none' as string) ?"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --grep-invert "native app" compare.spec
+    fails_with: "COMPARE: A PHONE LISTS EACH RECORD"
+
+  # Another page record: the values of the one before are gone while the new list is asked for.
+  - id: ui-compare-other-record
+    rule: rpr-23
+    file: spikes/s4-ui/web/src/blocks/compare/web.tsx
+    search: "const waiting = loading && (answered.current !== asked || !!res.error);"
+    replace: "const waiting = loading && !!res.error;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --grep-invert "native app" compare.spec
+    fails_with: "COMPARE: THE RECORD BEFORE, UNDER THE NEW ONE"

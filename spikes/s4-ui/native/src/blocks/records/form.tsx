@@ -23,7 +23,9 @@ export function NativeRecordsForm(props: NodeProps) {
 function RecordForm({ node, ctx }: NodeProps) {
   const rec = useRecords({ query: node.props.record?.query, args: node.props.record?.args }, ctx);
   const src = rec.res.rows[0];
-  const { p, meta } = tenantForm(node.props, useMeta(ctx, undefined, node.props.entity), src);
+  // Kept from one draw to the next; the preview below follows `served`, which a record read again does not change.
+  const served = useMeta(ctx, undefined, node.props.entity);
+  const { p, meta } = useMemo(() => tenantForm(node.props, served, src), [node.props, served, src]);
   const given = formValues(p.values, { ...ctx.scope, row: src });
   const latest = useRef(newEdit(given));
   const [typedValues, setValues] = useState<Record<string, any>>(() => ({ ...given }));
@@ -107,7 +109,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   }, []);
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
-  }, [enabled, meta, loadedFor, rules.known]);
+  }, [enabled, served, loadedFor, rules.known]);
   const change = (n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => {
     const cur = latest.current;
     // With what the choice fills, and without the choices that depended on it (ADR 035).

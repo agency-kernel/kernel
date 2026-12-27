@@ -129,7 +129,7 @@ export function CallChat({
             onChange={(e) => setText(e.target.value)}
             data-chat-input
           />
-          <button type="submit" disabled={busy} data-chat-send>
+          <button className="btn" type="submit" disabled={busy} data-chat-send>
             {s('video.chat.send', 'Send')}
           </button>
         </form>

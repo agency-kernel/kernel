@@ -1,0 +1,18 @@
+# compare@1 catalogue cases (G-PCL-22). Rows are the records of one list, in its order: one column each.
+cases:
+  - id: moments
+    title: A pupil's reports side by side, one column per role
+    node:
+      type: block
+      id: compare
+      block: compare@1
+      props:
+        query: q.report_sections.list
+        filter_from: { occurrence_id: section.occurrence_id }
+        title: Side by side
+        heading: role
+        subheading: { field: submitted_at, format: date }
+        sections:
+          - label: The session
+            fields: [status, { field: returned_reason, label: Why it was sent back }]
+        max: 3

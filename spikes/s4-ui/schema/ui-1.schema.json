@@ -2691,6 +2691,42 @@
         ],
         "additionalProperties": false
        }
+      },
+      "roles": {
+       "type": "object",
+       "properties": {
+        "labels": {
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "object",
+            "properties": {
+             "t": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "t"
+            ],
+            "additionalProperties": false
+           }
+          ],
+          "is": "label"
+         },
+         "is": "map"
+        }
+       },
+       "required": [
+        "labels"
+       ],
+       "additionalProperties": false
       }
      },
      "additionalProperties": false

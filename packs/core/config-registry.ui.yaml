@@ -56,6 +56,7 @@ keys:
   person.engagement_past_start: { group: organisation, order: 124, risk: medium, help: registry.help.person.engagement_past_start, level: advanced }
   person.engagement_min_months: { group: organisation, order: 126, risk: medium, help: registry.help.person.engagement_min_months, level: advanced }
   person.postal_code_digits: { group: organisation, order: 128, risk: medium, help: registry.help.person.postal_code_digits, level: advanced }
+  site.department_table: { group: organisation, order: 131, risk: medium, help: registry.help.site.department_table, level: advanced }
   person.department_roles: { group: organisation, order: 130, risk: medium, help: registry.help.person.department_roles, level: advanced }
   person.unique_contacts: { group: organisation, order: 135, risk: medium, help: registry.help.person.unique_contacts, level: advanced }
   person.import_columns: { group: organisation, order: 136, risk: low, help: registry.help.person.import_columns, level: advanced }

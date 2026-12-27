@@ -38,7 +38,7 @@ pub(crate) struct Def {
     pub required: bool,
     pub rules: FieldRules,
     pub list: Option<Uuid>,
-    read_by: Vec<String>,
+    pub(crate) read_by: Vec<String>,
 }
 
 /// A checked write of a record's values, not yet stored.

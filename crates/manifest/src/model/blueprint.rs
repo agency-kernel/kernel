@@ -713,6 +713,10 @@ pub struct AccessDecl {
     /// field, a variant field, a display field or a field a computed column reads (checked at load).
     #[serde(default)]
     pub internal: Vec<String>,
+    /// Fields about health, special needs and the like: an agency cannot make one a filter unless `list.filter` names
+    /// it (ADR 039). It hides nothing: that is `internal`.
+    #[serde(default)]
+    pub sensitive: Vec<String>,
     /// Internal fields the record's own person reads too (G6): shown where `view_internal` is permitted, or where
     /// `view` is and the record's `by` attribute (a `User`) is the caller. Never a filter, a sort or a search field.
     #[serde(default)]
@@ -895,6 +899,9 @@ pub struct Blueprint {
     /// Text fields stored short, as the tenant's settings say (`ShortenDecl`), on every create and update.
     #[serde(default)]
     pub shorten: Vec<ShortenDecl>,
+    /// Codes read from another field (a district from a postal code): see [`CodedDecl`].
+    #[serde(default)]
+    pub coded: Vec<CodedDecl>,
     /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
     #[serde(default)]
     pub unique_contacts: Option<UniqueContactsDecl>,

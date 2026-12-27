@@ -438,28 +438,26 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         Ok(self)
     }
 
-    /// The same module planning within a tutor's commitment dates.
+    /// The same module planning within the commitment dates of a tutor and a pair.
     pub fn with_commitments(mut self, manifest: &Manifest) -> PortResult<Self> {
         self.people = Some(commitment::People::of(manifest)?);
         Ok(self)
     }
 
-    /// Refuses a session of `tutor` at `at` outside their commitment, on its day in the site's zone.
+    /// Refuses a session at `at` outside the commitment of its tutor or its pair, on its day in the site's zone.
     async fn within(
         &self,
         ctx: &RequestCtx,
-        (site, tutor): (Uuid, Uuid),
+        whose: commitment::Whose,
         at: DateTime<Utc>,
     ) -> PortResult<()> {
         let Some(people) = &self.people else {
             return Ok(());
         };
-        let zone = settings::text_at(&self.settings, ctx, TENANT_ZONE, site).await?;
+        let zone = settings::text_at(&self.settings, ctx, TENANT_ZONE, whose.site).await?;
         let day = recurrence::local(at, recurrence::zone(&zone)?).date();
         let with = (&self.records, &self.settings);
-        people
-            .check(with, ctx, (site, tutor), &BTreeSet::from([day]))
-            .await
+        people.check(with, ctx, whose, &BTreeSet::from([day])).await
     }
 
     /// The same module reading pairs from `pairs` ([`pair_table`]).
@@ -531,9 +529,12 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         // Checked before a video room is opened; the kernel checks the same blueprint rule on the stored row.
         check_window(new.starts_at, new.ends_at)?;
         self.check_entry(ctx, &new).await?;
-        let outside = self
-            .within(ctx, (new.site_id, new.provider_id), new.starts_at)
-            .await;
+        let whose = commitment::Whose {
+            site: new.site_id,
+            tutor: new.provider_id,
+            pair: new.more.engagement_id,
+        };
+        let outside = self.within(ctx, whose, new.starts_at).await;
         let id = |v: Option<Uuid>| v.map_or(Value::Null, Value::Uuid);
         let mut session = new.more.details.clone();
         session.insert("site_id".into(), Value::Uuid(new.site_id));

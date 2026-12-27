@@ -604,3 +604,92 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/own-fields.test.ts
     fails_with: "RETIRED CHOICE OFFERED"
+
+  - id: filter-catalogue-settings
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '            if !self.settings_allowed(&s, ctx, "edit")? {'
+    replace: '            if !self.settings_allowed(&s, ctx, "edit")? && locale.is_none() {'
+    run: cargo test -p server --all-features --test tenant_fields the_filter_catalogue
+    fails_with: "manager reads the catalogue"
+    needs: [db]
+
+  - id: filter-catalogue-sensitive
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '        if m.sensitive && !declared {'
+    replace: '        if m.sensitive && declared {'
+    run: cargo test -p kernel --lib --all-features filter_catalogue
+    fails_with: 'right: Some\(Sensitive\)'
+
+  - id: filter-catalogue-kernel-fields
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '    if (stamped && !declared) || filter::operand(t, field).is_none() {'
+    replace: '    if filter::operand(t, field).is_none() {'
+    run: cargo test -p kernel --lib --all-features filter_catalogue
+    fails_with: "a kernel field is offered"
+
+  - id: filter-catalogue-person-view
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '        if m.person {'
+    replace: '        if m.person && m.sensitive {'
+    run: cargo test -p kernel --lib --all-features filter_catalogue
+    fails_with: "a field of a person view"
+
+  - id: filter-catalogue-hop-internal
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '            if e.internal {'
+    replace: '            if e.internal && e.declared {'
+    run: cargo test -p kernel --lib --all-features filter_catalogue
+    fails_with: "an internal field through a reference"
+
+  - id: filter-catalogue-lookup-person
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '            Some(f) => vec![f.as_str()],'
+    replace: '            Some(_) => vec![],'
+    run: cargo test -p kernel --lib --all-features no_kernel_field_is_listed
+    fails_with: "a lookup of a person view"
+
+  - id: filter-catalogue-lookup-sensitive
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '        let by = shown.into_iter().chain(by).map(|f| (far, f));'
+    replace: '        let by = shown.into_iter().chain(by).filter(|f| !marks(far, f).sensitive).map(|f| (far, f));'
+    run: cargo test -p kernel --lib --all-features a_lookup_is_judged
+    fails_with: "the same answer, read from the person"
+
+  - id: filter-catalogue-count
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '        held(e, declared, by)'
+    replace: '        held(e, declared, by.into_iter().take(0))'
+    run: cargo test -p kernel --lib --all-features a_count_is_judged
+    fails_with: "minutes_given tells status"
+
+  - id: filter-catalogue-count-sum
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '        out.extend(s.minutes_between.iter().map(|f| (far, f.as_str())));'
+    replace: '        out.extend(s.minutes_between.iter().take(0).map(|f| (far, f.as_str())));'
+    run: cargo test -p kernel --lib --all-features a_count_is_judged
+    fails_with: "minutes_given tells ends_at"
+
+  - id: filter-catalogue-hop-reference
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '            held(e, followed, [(b, f.name.as_str())])'
+    replace: '            held(e, true, [(b, f.name.as_str())])'
+    run: cargo test -p kernel --lib --all-features a_hop_is_judged
+    fails_with: "the reference is sensitive"
+
+  - id: filter-catalogue-hop-person
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '            held(e, followed, [(b, f.name.as_str())])'
+    replace: '            held(e, followed, [(b, f.name.as_str())].into_iter().filter(|(b, f)| !marks(b, f).person))'
+    run: cargo test -p kernel --lib --all-features a_hop_is_judged
+    fails_with: "a person's own reference is followed"

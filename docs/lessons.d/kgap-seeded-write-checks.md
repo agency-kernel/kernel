@@ -1,0 +1,3 @@
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgap-seeded-write-checks-1 | Once the kernel refused an engagement without the matching module's write check, no demo holding a pair could seed: the seed creates a spec's `records` straight through the kernel, and only `app` registered the checks, later. Every pack batch failed. | Every way a process writes registers the modules' write checks before its first write, as each role does at start; a test or example that builds its own state does too (the seed world, here). Registering again is harmless: a module's check replaces its own. | `crates/server/tests/seed_pairs.rs` `a_seed_with_a_pair_in_its_records_seeds`; mutation `kgap-seeded-write-checks` | - | enforced |

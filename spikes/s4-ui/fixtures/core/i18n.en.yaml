@@ -456,6 +456,10 @@ reason.import.too_many_rows: 'The file has {count} rows; at most {max} can be im
 reason.import.unknown_column: 'Column "{column}" is not one of the template''s; it is left out.'
 reason.import.unreadable: 'This file cannot be read. Save it as .xlsx or CSV and try again.'
 reason.import.value_not_option: 'Row {row}: "{value}" is not one of the choices of {field}; the row is left out.'
+compare.field: Field
+compare.left_out: '{n} more not shown'
+compare.left_out.one: '{n} more not shown'
+compare.title: Side by side
 media.blocked: 'Not shown: this address is not allowed here.'
 media.empty: Nothing to show yet.
 media.play: Play

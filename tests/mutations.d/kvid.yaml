@@ -998,3 +998,36 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off shell-help -g "refused question"'
     fails_with: "THE BOX TAKES TYPING WHILE THE ASSISTANT ANSWERS"
+  # k-call-page-buttons (rule kcpb-1): the call page's buttons are the shared button of every other block.
+  - id: kcpb-join-is-the-shared-button
+    rule: kcpb-1
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "<button type=\"button\" className=\"btn primary\" data-call-join"
+    replace: "<button type=\"button\" className=\"primary\" data-call-join"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec -g "shared button"'
+    fails_with: "A CALL PAGE BUTTON IS A BARE BROWSER BUTTON"
+  - id: kcpb-call-buttons-are-the-shared-button
+    rule: kcpb-1
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "<button className=\"btn\" type=\"button\" onClick={() => line.current?.join()}>"
+    replace: "<button type=\"button\" onClick={() => line.current?.join()}>"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec -g "shared button"'
+    fails_with: "A CALL DOCK BUTTON IS A BARE BROWSER BUTTON"
+  - id: kcpb-every-call-button
+    rule: kcpb-1
+    file: spikes/s4-ui/web/src/blocks/video-call/chat-view.tsx
+    search: "<button className=\"btn\" type=\"submit\" disabled={busy} data-chat-send>"
+    replace: "<button type=\"submit\" disabled={busy} data-chat-send>"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-buttons.test.ts
+    fails_with: "A CALL BLOCK BUTTON IS NOT THE SHARED BUTTON"
+  - id: kcpb-disabled-looks-disabled
+    rule: kcpb-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".btn[aria-disabled='true'], .btn:disabled { opacity: 0.45; cursor: not-allowed; }"
+    replace: ".btn[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec -g "shared button"'
+    fails_with: "A DISABLED SHARED BUTTON LOOKS CLICKABLE"

@@ -117,7 +117,8 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if series.is_empty() {
             return Err(PortError::refused("series.none_for_pair"));
         }
-        let on = self.run_on(ctx, &series, until_on).await?;
+        let to: Vec<(Series, NaiveDate)> = series.iter().map(|s| (s.clone(), until_on)).collect();
+        let on = self.run_on(ctx, &to).await?;
         let mut done = Extended {
             added: vec![],
             blocked: on.blocked,
@@ -128,7 +129,10 @@ impl<R: Records, S: Settings> Planner<R, S> {
             let mut writes = vec![write];
             for s in &series {
                 let own = |w: &&Write| matches!(w, Write::Create { fields, .. } if fields.get("series_id") == Some(&Value::Uuid(s.id.0)));
-                self.within(ctx, s, &[], on.writes.iter().filter(own))
+                // The pair's own last day moves with them.
+                let mut s = s.clone();
+                s.engagement_id = None;
+                self.within(ctx, &s, &[], on.writes.iter().filter(own))
                     .await?;
             }
             writes.extend(on.writes);
@@ -137,17 +141,17 @@ impl<R: Records, S: Settings> Planner<R, S> {
         Ok(done)
     }
 
-    /// The writes that run `series` on to `until_on`: their last day and the sessions missing, the taken slots left out.
+    /// The writes that run each series on to its day: their last day and the sessions missing, the taken slots left out.
     pub(crate) async fn run_on(
         &self,
         ctx: &RequestCtx,
-        series: &[Series],
-        until_on: NaiveDate,
+        series: &[(Series, NaiveDate)],
     ) -> PortResult<RunOn> {
         let mut moved = vec![];
         let mut plan = vec![];
         let mut stopped = vec![];
-        for (i, s) in series.iter().enumerate() {
+        for (i, (s, until_on)) in series.iter().enumerate() {
+            let until_on = *until_on;
             let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
             let have = occ.iter().filter_map(|o| o.original_start).collect();
             let used = self.lineage_count(ctx, s).await? + planned(&occ);
@@ -181,7 +185,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let blocked = self.blocked(ctx, series, &mut plan).await?;
         let mut writes = moved;
         for p in plan {
-            writes.extend(with_roster(&series[p.series], vec![p.fields]));
+            writes.extend(with_roster(&series[p.series].0, vec![p.fields]));
         }
         Ok(RunOn {
             writes,
@@ -228,7 +232,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
     async fn blocked(
         &self,
         ctx: &RequestCtx,
-        series: &[Series],
+        series: &[(Series, NaiveDate)],
         plan: &mut Vec<Planned>,
     ) -> PortResult<Vec<Blocked>> {
         if plan.is_empty() {
@@ -258,7 +262,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 .ok_or_else(|| PortError::Internal("a clash names no session".into()))?;
             taken.insert(at);
             out.push(Blocked {
-                series_id: series[p.series].id.0,
+                series_id: series[p.series].0.id.0,
                 starts_at: p.starts_at,
                 why,
             });

@@ -160,12 +160,14 @@ function FileField({ ctx, meta, row, field }: { ctx: RenderCtx; meta: EntityMeta
   );
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
-function Cell({ ctx, meta, row, field, col, format, tones, icons, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
+export function Cell({ ctx, meta, row, field, col, format, tones, icons, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
   const v = col === undefined ? getPath(row, field) : columnValue(row, col);
   return <Formatted v={v} format={format} ctx={ctx} tones={tones} icons={icons} steps={steps} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone, steps))} />;
 }
 /** The zone a block's `zone_field` names on a row, if any. */
 const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);
+/** A field's label: the block's own, else the entity's. */
+export { label as recordFieldLabel };
 const label = (ctx: RenderCtx, meta: EntityMeta | null, c: any) =>
   typeof c === 'object' && c.label ? c.label : (meta?.fields.find((f) => f.name === fieldOf(c))?.label ?? fieldLabel(ctx.doc.strings, fieldOf(c)));
 
@@ -1021,7 +1023,9 @@ export const RecordsForm = (props: NodeProps) => {
 const RecordForm = ({ node, ctx }: NodeProps) => {
   const rec = useBinding({ query: node.props.record?.query, args: node.props.record?.args }, ctx);
   const src = rec.res.rows[0];
-  const { p, meta } = tenantForm(node.props as any, useMeta(ctx, undefined, node.props.entity), src);
+  // Kept from one draw to the next; the preview below follows `served`, which a record read again does not change.
+  const served = useMeta(ctx, undefined, node.props.entity);
+  const { p, meta } = useMemo(() => tenantForm(node.props as any, served, src), [node.props, served, src]);
   // Values from the route or the record (`values`, G26): a field the form lays out starts with its value; any other is
   // fixed, sent with every preview and write (a room created under its school, a contact under its organisation).
   // `row.<field>` reads the form's record (the compiler sends the form only to whom may read it).
@@ -1125,7 +1129,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Changes made before the record, its flags or the metadata arrived are previewed once they have.
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
-  }, [enabled, meta, loadedFor, rules.known]);
+  }, [enabled, served, loadedFor, rules.known]);
   const change = (n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => {
     const cur = latest.current;
     // With what the choice fills, and without the choices that depended on it (ADR 035).

@@ -72,7 +72,7 @@ export function CallDock({ shell = callShell, tenant }: { shell?: CallShell; ten
     >
       {mode === 'mini' && (
         <div className="vc-dock-bar">
-          <button type="button" data-call-back onClick={() => (window.location.hash = call.home)}>
+          <button className="btn" type="button" data-call-back onClick={() => (window.location.hash = call.home)}>
             {s('video.back_to_call', 'Back to the call')}
           </button>
         </div>

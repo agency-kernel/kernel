@@ -1,13 +1,13 @@
 //! The series of a tutor follow the dates of their commitment (k-series-follow-engagement): when its end moves later, the
 //! series that ended with it run on to the new day; when it moves earlier, those that ran past it stop there and their
 //! sessions to come are cancelled. Sessions that have started are never touched, and a series that ends earlier for its
-//! own reason keeps its end.
+//! own reason keeps its end; one whose pair has a last day of its own runs on to that day at most.
 //!
 //! The dates and everything that follows are one unit of work, with the caller's own rights. The agency's setting
 //! `series.follow_engagement` says whether the series follow at all, at once, or only once staff confirm what they were
 //! shown (nothing is written before). A session cancelled here gives its date back to the series, so a later extension
 //! plans it again.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{NaiveDate, TimeDelta};
 use kernel_api::{
@@ -122,13 +122,39 @@ impl<R: Records, S: Settings> Planner<R, S> {
             ..Followed::default()
         };
         let mut gone = BTreeSet::new();
+        let mut pairs_moved = vec![];
         if let (Some(end), Some(user), true) = (end, read::opt_uuid(&row, &to.to)?, mode != "off") {
             let past = |d: Option<NaiveDate>| d.is_some_and(|d| d > end);
             let followed = |d: Option<NaiveDate>| d.is_some() && d == before && d < Some(end);
+            // The pairs move with the tutor's end, but one that ends before it for its own reason keeps its day.
+            let mut own = BTreeMap::new();
+            for p in self.live_pairs(ctx, user).await? {
+                let d = opt_date(&p, COMMITMENT_END)?;
+                if past(d) || followed(d) {
+                    pairs_moved.push(update(
+                        &pairs.table,
+                        RecordId(read::uuid(&p, "id")?),
+                        read::int(&p, manifest::VERSION)?,
+                        Record::from([(COMMITMENT_END.to_string(), Value::Date(end))]),
+                    ));
+                } else if let Some(d) = d {
+                    own.insert(read::uuid(&p, "id")?, d);
+                }
+            }
+            let to = |s: &Series| {
+                let pair = s.engagement_id.and_then(|p| own.get(&p));
+                pair.map_or(end, |d| end.min(*d))
+            };
             let series = self.series_by(ctx, "provider_id", user).await?;
             let (on, rest): (Vec<Series>, Vec<Series>) =
                 series.into_iter().partition(|s| followed(s.until_on));
-            let on = self.run_on(ctx, &on, end).await?;
+            let on: Vec<(Series, NaiveDate)> = on
+                .into_iter()
+                .map(|s| (to(&s), s))
+                .filter(|(to, s)| s.until_on < Some(*to))
+                .map(|(to, s)| (s, to))
+                .collect();
+            let on = self.run_on(ctx, &on).await?;
             writes.extend(on.writes);
             out.extended.blocked = on.blocked;
             out.extended.stopped = on.stopped;
@@ -141,17 +167,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 }
                 writes.extend(cut);
             }
-            for p in self.live_pairs(ctx, user).await? {
-                let d = opt_date(&p, COMMITMENT_END)?;
-                if past(d) || followed(d) {
-                    writes.push(update(
-                        &pairs.table,
-                        RecordId(read::uuid(&p, "id")?),
-                        read::int(&p, manifest::VERSION)?,
-                        Record::from([(COMMITMENT_END.to_string(), Value::Date(end))]),
-                    ));
-                }
-            }
+            writes.extend(pairs_moved);
         }
         if dates.cancelled.is_some_and(|n| n != gone.len()) {
             return Err(PortError::Refused(

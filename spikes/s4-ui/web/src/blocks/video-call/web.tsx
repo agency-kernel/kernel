@@ -79,11 +79,11 @@ function CallPage({ node, ctx }: NodeProps) {
       {watchOnly && s.phase !== 'in_call' && <WatchPart ctx={ctx} ask={watch} hosts={p.hosts ?? []} after={s.phase === 'after'} onRoom={startWatch} />}
       {s.phase === 'ready' && !watchOnly && (
         <div className="vc-actions">
-          <button type="button" onClick={() => dispatch({ kind: 'retest' })}>
+          <button className="btn" type="button" onClick={() => dispatch({ kind: 'retest' })}>
             {ctx.s('video.retest', 'Test again')}
           </button>
           {room ? (
-            <button type="button" className="primary" data-call-join onClick={join}>
+            <button type="button" className="btn primary" data-call-join onClick={join}>
               {ctx.s('video.join', 'Join the call')}
             </button>
           ) : (
@@ -97,7 +97,7 @@ function CallPage({ node, ctx }: NodeProps) {
       {s.phase === 'in_call' && room?.link && (
         <div className="vc-actions">
           <p role="status">{ctx.s('video.in_call', 'The call is in its own window.')}</p>
-          <button type="button" className="primary" onClick={() => dispatch({ kind: 'hang_up' })}>
+          <button type="button" className="btn primary" onClick={() => dispatch({ kind: 'hang_up' })}>
             {ctx.s('video.hang_up', 'I have left the call')}
           </button>
         </div>
@@ -109,13 +109,13 @@ function CallPage({ node, ctx }: NodeProps) {
           {p.after_call && (
             <>
               <p>{ctx.s('video.report_prompt', 'How did it go? Write it down while it is fresh.')}</p>
-              <button type="button" className="primary" onClick={() => ctx.navigate(p.after_call.route, evalArgs(p.after_call.args, ctx.scope))}>
+              <button type="button" className="btn primary" onClick={() => ctx.navigate(p.after_call.route, evalArgs(p.after_call.args, ctx.scope))}>
                 {p.after_call.label}
               </button>
             </>
           )}
           {room && (
-            <button type="button" onClick={() => (link && window.open(link, '_blank', 'noopener,noreferrer'), dispatch({ kind: 'rejoin' }))}>
+            <button className="btn" type="button" onClick={() => (link && window.open(link, '_blank', 'noopener,noreferrer'), dispatch({ kind: 'rejoin' }))}>
               {ctx.s('video.rejoin', 'Join again')}
             </button>
           )}
@@ -220,12 +220,12 @@ function RatePart({ ctx, send, outcome, onEnd }: { ctx: RenderCtx; send: (stars:
       <p>{ctx.s('video.rating.ask', 'How was the call?')}</p>
       <div className="vc-stars">
         {[1, 2, 3, 4, 5].map((n) => (
-          <button key={n} type="button" disabled={busy} data-stars={n} aria-label={ctx.s(`video.rating.stars_${n}`, `${n} of 5`)} onClick={() => answer(n)}>
+          <button className="btn" key={n} type="button" disabled={busy} data-stars={n} aria-label={ctx.s(`video.rating.stars_${n}`, `${n} of 5`)} onClick={() => answer(n)}>
             {'\u2605'}
           </button>
         ))}
       </div>
-      <button type="button" disabled={busy} onClick={() => answer(null)}>
+      <button className="btn" type="button" disabled={busy} onClick={() => answer(null)}>
         {ctx.s('video.rating.not_now', 'Not now')}
       </button>
       {failed && <p role="alert">{ctx.s('video.rating.failed', 'Your answer could not be sent. Try again.')}</p>}
@@ -280,7 +280,7 @@ function WatchPart({
     <div className="vc-actions" data-call-watch>
       {after && <p role="status">{ctx.s('video.watch.ended', 'You stopped watching.')}</p>}
       <p>{ctx.s('video.watch.offer', "You can't join this call right now. Staff who may watch it can do so here; each watch is recorded.")}</p>
-      <button type="button" className="primary" disabled={busy} onClick={go}>
+      <button type="button" className="btn primary" disabled={busy} onClick={go}>
         {ctx.s('video.watch.start', 'Watch the call')}
       </button>
       {said && (

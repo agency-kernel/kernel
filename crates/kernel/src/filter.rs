@@ -481,6 +481,50 @@ fn kind(t: &Table, field: &str, o: Operand) -> Kind {
     }
 }
 
+/// What a client draws to filter by a field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Drawn {
+    Choice,
+    Ref,
+    Text,
+    Number,
+    Date,
+    YesNo,
+    /// An id or a structure: nothing a person could pick from.
+    Nothing,
+}
+
+/// The operators the type of `field` takes, whether or not the pack lets it filter, and what draws them.
+pub(crate) fn by_type(t: &Table, field: &str) -> (Vec<&'static str>, Drawn) {
+    let Some(o) = operand(t, field) else {
+        return (vec![], Drawn::Nothing);
+    };
+    let multi = t
+        .rules
+        .get(field)
+        .is_some_and(|r| r.multiple && !r.options.is_empty());
+    // A multi-select, or a list of references: matched by any of the values (options, or ids).
+    let (ops, drawn) = match kind(t, field, o) {
+        Kind::RefList(_) => (&["contains_any"][..], Drawn::Ref),
+        _ if multi => (&["contains_any"][..], Drawn::Choice),
+        Kind::Closed(_) => (&["eq", "in", "not_in"][..], Drawn::Choice),
+        Kind::Ref(_) => (&["eq", "in", "not_in"][..], Drawn::Ref),
+        Kind::Plain(SqlType::Text) => (&["eq", "in", "not_in"][..], Drawn::Text),
+        Kind::Plain(SqlType::Uuid) => (&["eq", "in", "not_in"][..], Drawn::Nothing),
+        Kind::Plain(SqlType::Int8 | SqlType::Numeric(_)) => (&["eq", "range"][..], Drawn::Number),
+        Kind::Plain(SqlType::Date | SqlType::Timestamptz) => {
+            (&["range", "relative"][..], Drawn::Date)
+        }
+        Kind::Plain(SqlType::Bool) => (&["eq"][..], Drawn::YesNo),
+        Kind::Plain(SqlType::Jsonb | SqlType::Bytea) => (&[][..], Drawn::Nothing),
+    };
+    let mut ops = ops.to_vec();
+    if o.nullable() && !ops.is_empty() {
+        ops.extend(["is_empty", "is_not_empty"]);
+    }
+    (ops, drawn)
+}
+
 /// Operators a field accepts on `t` (empty: not filterable). Served to clients by the meta endpoint.
 pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
     // A related set (G-PCW-18) is asked whether a matching child row exists, nothing else.
@@ -490,32 +534,10 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
     let Some(o) = operand(t, field) else {
         return vec![];
     };
-    let mut ops = vec![];
-    let multi = t
-        .rules
-        .get(field)
-        .is_some_and(|r| r.multiple && !r.options.is_empty())
-        || t.ref_lists.contains_key(field);
-    if t.list.filter.iter().any(|f| f == field) && multi {
-        // A multi-select, or a list of references: matched by any of the values (options, or ids).
-        ops.push("contains_any");
-        if o.nullable() {
-            ops.extend(["is_empty", "is_not_empty"]);
-        }
-    } else if t.list.filter.iter().any(|f| f == field) {
-        ops.extend(match kind(t, field, o) {
-            Kind::Closed(_) | Kind::Ref(_) => &["eq", "in", "not_in"][..],
-            Kind::RefList(_) => &[][..],
-            Kind::Plain(SqlType::Text | SqlType::Uuid) => &["eq", "in", "not_in"][..],
-            Kind::Plain(SqlType::Int8 | SqlType::Numeric(_)) => &["eq", "range"][..],
-            Kind::Plain(SqlType::Date | SqlType::Timestamptz) => &["range", "relative"][..],
-            Kind::Plain(SqlType::Bool) => &["eq"][..],
-            Kind::Plain(SqlType::Jsonb | SqlType::Bytea) => &[][..],
-        });
-        if o.nullable() && !ops.is_empty() {
-            ops.extend(["is_empty", "is_not_empty"]);
-        }
-    }
+    let mut ops = match t.list.filter.iter().any(|f| f == field) {
+        true => by_type(t, field).0,
+        false => vec![],
+    };
     if t.list.search.iter().any(|f| f == field) && o.ty() == SqlType::Text {
         ops.push("contains");
     }

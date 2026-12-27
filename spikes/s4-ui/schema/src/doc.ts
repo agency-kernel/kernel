@@ -27,7 +27,7 @@ export type DocNode =
 export type DocBell = { query: string; route: string; args?: Record<string, string>; label?: string };
 /** G-PCC-PW10: the user menu as the document carries it: labels resolved, the items and the name this principal may
  * reach (else gone). */
-export type DocUserMenu = { name_from?: { query: string; field: string }; items: { label: string; route: string; args?: Record<string, string>; icon?: string }[] };
+export type DocUserMenu = { name_from?: { query: string; field: string }; role?: string; items: { label: string; route: string; args?: Record<string, string>; icon?: string }[] };
 export type DocModeSwitch = { label: string; options: { label: string; route: string; args?: Record<string, string>; icon?: string; id?: string }[] };
 /** A search source as the document carries it: label resolved, reached by this principal (else not sent). */
 export type DocSearchSource = { id: string; label: string; query: string; label_field: string; route: string; arg: string };

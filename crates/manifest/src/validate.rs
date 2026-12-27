@@ -1297,6 +1297,9 @@ fn blueprint(
 
     // `self_view` and `guardian_view`: a person attribute (type User) and internal fields that no list reads.
     if let Some(a) = &b.access {
+        if let Some(x) = a.sensitive.iter().find(|x| b.field(x).is_none()) {
+            return Err(err(f, format!("access.sensitive: unknown field {x}")));
+        }
         person_view(f, b, a, "self_view", a.self_view.as_ref())?;
         person_view(f, b, a, "guardian_view", a.guardian_view.as_ref())?;
     }
@@ -2300,6 +2303,10 @@ fn blueprint(
     for sh in &b.shorten {
         sh.check(m, b)
             .map_err(|e| err(f, format!("shorten {}: {e}", sh.field)))?;
+    }
+    for c in &b.coded {
+        c.check(m, b)
+            .map_err(|e| err(f, format!("coded {}: {e}", c.field)))?;
     }
     if let Some(u) = &b.unique_contacts {
         u.check(m, b)

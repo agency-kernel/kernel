@@ -781,6 +781,42 @@ async fn a_series_with_its_own_end_keeps_it() {
     w.done().await;
 }
 
+/// The tutor's commitment moves later: a series whose pair ends before it runs on to the pair's day at most.
+#[tokio::test]
+async fn a_series_that_follows_its_tutor_stops_at_its_pairs_own_end() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.follow_setting(a, "apply").await;
+    for (day, sessions) in [("2027-01-25", 4), ("2027-02-10", 6)] {
+        let p = w.pair(a, "active").await;
+        w.db.exec(&format!(
+            "UPDATE engagements SET commitment_ends_on = '{day}' WHERE id = '{}'",
+            p.id
+        ))
+        .await;
+        let who = w.person(a, &p).await;
+        let was = w.live(&p).await;
+        let (st, j) = w
+            .commit_for(
+                &a.staff,
+                who,
+                json!("2026-10-31"),
+                json!(3),
+                json!({ "agreed_end_on": "2027-02-28" }),
+            )
+            .await;
+        assert_eq!(st, 200, "{j}");
+        assert_eq!(j["ends_on"], json!("2027-02-28"));
+        assert_eq!(w.ends_on(a, &p).await, json!(day), "the pair keeps its day");
+        assert_eq!(
+            (was, w.live(&p).await),
+            (4, sessions),
+            "RUN ON PAST THE PAIR'S {day}: {j}"
+        );
+    }
+    w.done().await;
+}
+
 /// Each agency's setting: shown first and written once confirmed, or the dates alone. Whoever may not change the
 /// person's record changes nothing.
 #[tokio::test]
@@ -1252,5 +1288,72 @@ async fn the_commitment_does_not_tell_a_hidden_school_from_an_unknown_one() {
         assert_eq!(h.0, u.0, "a session tells of a hidden school on {day}");
         assert_eq!(h.1, u.1, "a series tells of a hidden school on {day}");
     }
+    w.done().await;
+}
+
+/// A session of a pair stays within the pair's own last day, whoever's dates bind the tutor: a session, a series and a
+/// series run on alone are refused past it, and extending the pair moves the day itself.
+#[tokio::test]
+async fn a_session_of_a_pair_stays_within_the_pairs_last_day() {
+    let Some(w) = world().await else { return };
+    let off = |t: &Agency| {
+        format!(
+            "INSERT INTO config_values (tenant_id, id, key, value)
+             VALUES ('{}', '{}', 'occurrence.within_commitment', 'false')",
+            t.tenant.0,
+            Uuid::now_v7()
+        )
+    };
+    w.db.exec(&off(&w.b)).await;
+    let one = |a: &Agency, p: &Pair, pair: Option<Uuid>, day: &str| {
+        let (s, tok) = (w.s.clone(), a.staff.clone());
+        let b = json!({
+            "site_id": a.site, "provider_id": p.tutor, "beneficiary_id": p.child, "title": "One",
+            "engagement_id": pair, "delivery_mode": "in_person",
+            "starts_at": format!("{day}T09:00:00Z"), "ends_at": format!("{day}T10:00:00Z"),
+        });
+        async move { send(&s, "POST", "/v1/occurrences", &tok, Some(b)).await }
+    };
+    let outside = |r: &(u16, J), day: &str, what: &str| {
+        assert_eq!(
+            (r.0, &r.1["code"], &r.1["params"]["day"]),
+            (409, &json!("occurrence.outside_commitment"), &json!(day)),
+            "{what} IS PLANNED PAST THE PAIR: {}",
+            r.1
+        );
+    };
+    let a = &w.a;
+    // Both end on 31 January; nobody declared dates for the tutors.
+    let (p, open) = (w.pair(a, "active").await, w.pair(a, "active").await);
+    w.db.exec(&format!(
+        "UPDATE engagements SET commitment_ends_on = NULL WHERE id = '{}'",
+        open.id
+    ))
+    .await;
+    outside(
+        &one(a, &p, Some(p.id), "2027-02-02").await,
+        "2027-02-02",
+        "A SESSION",
+    );
+    let (st, j) = one(a, &p, Some(p.id), "2027-01-31").await;
+    assert_eq!(st, 201, "THE LAST DAY IS THE PAIR'S: {j}");
+    let (st, j) = one(a, &p, None, "2027-02-02").await;
+    assert_eq!(st, 201, "a session of no pair is bound by none: {j}");
+    let (st, j) = one(a, &open, Some(open.id), "2027-02-02").await;
+    assert_eq!(st, 201, "a pair without a last day binds nothing: {j}");
+    let run_on = json!({ "until_on": "2027-02-28" });
+    let path = format!("/v1/series/{}/extend", p.series);
+    let r = send(&w.s, "POST", &path, &a.staff, Some(run_on)).await;
+    outside(&r, FEBRUARY[0], "A SERIES ALONE");
+    // The pair extended takes its sessions with it, and its new last day binds in turn.
+    let (st, j) = w.extend(a, p.id, "2027-02-28", "").await;
+    assert_eq!(st, 200, "THE PAIR'S OWN EXTENSION IS REFUSED: {j}");
+    assert_eq!(w.ends_on(a, &p).await, json!("2027-02-28"));
+    let r = one(a, &p, Some(p.id), "2027-03-01").await;
+    outside(&r, "2027-03-01", "A SESSION AFTER THE EXTENSION");
+    // The agency that switched it off plans on.
+    let q = w.pair(&w.b, "active").await;
+    let (st, j) = one(&w.b, &q, Some(q.id), "2027-02-02").await;
+    assert_eq!(st, 201, "an agency that switched it off: {j}");
     w.done().await;
 }
