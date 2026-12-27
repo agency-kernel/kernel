@@ -436,9 +436,11 @@ CREATE TABLE IF NOT EXISTS signup_codes (
   sent_at timestamptz NOT NULL,
   proof_hash text,
   used_at timestamptz,
+  left_at timestamptz,
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS signup_codes_address ON signup_codes (tenant_id, channel, address);
+CREATE INDEX IF NOT EXISTS signup_codes_left_on ON signup_codes (tenant_id, channel, left_at);
 SELECT kernel_protect('signup_codes');
 
 CREATE TABLE IF NOT EXISTS client_diagnostics (
@@ -537,6 +539,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS deliveries_once ON deliveries (tenant_id, flow
 CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries (tenant_id, state, next_at);
 CREATE INDEX IF NOT EXISTS deliveries_sent_to ON deliveries (tenant_id, reached_id, channel, sent_at);
 CREATE INDEX IF NOT EXISTS deliveries_log ON deliveries (tenant_id, channel, created_at, id);
+CREATE INDEX IF NOT EXISTS deliveries_sent_on ON deliveries (tenant_id, channel, sent_at);
 SELECT kernel_protect('deliveries');
 
 CREATE TABLE IF NOT EXISTS saved_views (
@@ -2032,6 +2035,7 @@ BEGIN
     PERFORM kernel_protect(format('%I.signup_codes', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS signup_codes_address ON %I.signup_codes (tenant_id, channel, address)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS signup_codes_left_on ON %I.signup_codes (tenant_id, channel, left_at)', s);
   IF to_regclass(format('%I.client_diagnostics', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.client_diagnostics (LIKE public.client_diagnostics INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.client_diagnostics ADD PRIMARY KEY (tenant_id, id)', s);
@@ -2066,6 +2070,7 @@ BEGIN
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_due ON %I.deliveries (tenant_id, state, next_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_sent_to ON %I.deliveries (tenant_id, reached_id, channel, sent_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_log ON %I.deliveries (tenant_id, channel, created_at, id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_sent_on ON %I.deliveries (tenant_id, channel, sent_at)', s);
   IF to_regclass(format('%I.saved_views', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.saved_views (LIKE public.saved_views INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.saved_views ADD PRIMARY KEY (tenant_id, id)', s);

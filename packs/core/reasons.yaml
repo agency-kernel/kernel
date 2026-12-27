@@ -418,6 +418,7 @@ reasons:
   - { code: messaging.attempts_exhausted, status: 503, params: [attempts, last] }
   - { code: messaging.quiet_hours, status: 409, params: [until] }
   - { code: messaging.rate_limited, status: 429, params: [until] }
+  - { code: messaging.monthly_limit, status: 409, params: [channel, limit] }
   - { code: messaging.provider_unavailable, status: 503 }
   - { code: messaging.provider_refused, status: 409 }
   - { code: messaging.result_unknown, status: 503 }

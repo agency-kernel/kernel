@@ -12,7 +12,8 @@
 //!    route by the tenant's environment (capture is the default, live only in production), hold back for quiet
 //!    hours, pick the template variant by `applies_when`;
 //! 4. **reserve**: under a per-recipient advisory lock, check the hourly limit (sent rows and rows other
-//!    dispatchers are sending), then touch the lease (only if still ours and not expired) and stamp the route;
+//!    dispatchers are sending) and, on a paid channel, the agency's monthly limit; then touch the lease (only if still
+//!    ours and not expired) and stamp the route;
 //!    a row whose lease is gone is skipped, never sent. From here to its mark the row says "result unknown": found
 //!    so after a crash or an error, it goes to `unknown` and the adapter is asked, never sent again blindly;
 //! 5. **send** with the row's idempotency key, for half the lease at most; 6. **mark** sent, retry (backoff), unknown,
@@ -24,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Datelike, TimeDelta, Utc};
 use chrono_tz::Tz;
 use kernel_api::messaging::{
     ChannelMode, Channels, Environment, Message, RESULT_UNKNOWN, Receipt, Route, route,
@@ -53,6 +54,9 @@ const QUIET_CHANNELS: ConfigKey = ConfigKey("messaging.quiet_hours_channels");
 const HOLD_RECHECK: ConfigKey = ConfigKey("connections.hold_recheck_seconds");
 const HOLD_MAX: ConfigKey = ConfigKey("connections.hold_max_hours");
 const RATE_PER_HOUR: ConfigKey = ConfigKey("messaging.rate_limit_per_hour");
+/// The channel whose messages are paid one by one, and the most an agency sends on it in a calendar month.
+const PAID_CHANNEL: &str = "sms";
+const PAID_PER_MONTH: ConfigKey = ConfigKey("sms.monthly_max");
 const MAX_ATTEMPTS: ConfigKey = ConfigKey("messaging.max_attempts");
 const RETRY_BASE: ConfigKey = ConfigKey("messaging.retry_base_seconds");
 const RETRY_MAX: ConfigKey = ConfigKey("messaging.retry_max_seconds");
@@ -123,6 +127,22 @@ pub(crate) const RATE_COUNT: &str = "SELECT count(*), min(sent_at) FROM deliveri
      AND reached_id = $2 AND channel = $3 AND ((state = 'sent' AND sent_at > $4) \
      OR (state = 'sending' AND id <> $5 AND lease_until > now()))";
 
+/// Serialises the monthly check of a tenant's channel (`$2`) until commit.
+pub(crate) const MONTH_LOCK: &str =
+    "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/month/' || $2::text, 0))";
+
+/// Messages of channel `$2` that left through an adapter since `$3`, the codes sent outside the outbox among them, plus
+/// those that may have (`$4` the reason "result unknown"): being sent, not known yet, or given up while not known.
+pub(crate) const MONTH_COUNT: &str = "SELECT (SELECT count(*) FROM deliveries WHERE tenant_id = $1 AND channel = $2 \
+     AND sent_at >= $3 AND route = 'adapter') + (SELECT count(*) FROM deliveries WHERE tenant_id = $1 \
+     AND channel = $2 AND route = 'adapter' AND ((state IN ('pending', 'sending', 'unknown', 'checking') \
+     AND reason->>'code' = $4) OR (state = 'dead' AND next_at >= $3 AND reason->'params'->>'last' = $4))) \
+     + (SELECT count(*) FROM signup_codes WHERE tenant_id = $1 AND channel = $2 AND left_at >= $3)";
+
+/// A code (`$2`) leaves through a paid adapter at `$3`, or did not after all (NULL).
+pub(crate) const CODE_LEFT: &str =
+    "UPDATE signup_codes SET left_at = $3 WHERE tenant_id = $1 AND id = $2";
+
 /// Another row of the same message (`$2` this row: its flow, step, record, occurrence and channel) that reached the
 /// person `$3`, or may have (`$4` "result unknown", also where nobody could tell in the end): its state, a sent one
 /// first, then one on its way. Two children of one guardian give two rows and one message.
@@ -143,6 +163,9 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         SEND_AGAIN,
         RATE_LOCK,
         RATE_COUNT,
+        MONTH_LOCK,
+        MONTH_COUNT,
+        CODE_LEFT,
         SAME_MESSAGE,
     ];
     v.extend(OUTBOX.static_sql());
@@ -328,7 +351,8 @@ enum Reserve {
     /// Rate-limited, or the same message is on its way to the person through another row: already put back in the
     /// queue, in the reserve transaction (under the recipient's lock).
     Deferred,
-    /// The person has the same message already, through another row: refused in the reserve transaction.
+    /// The person has the same message already through another row, or the agency's month is full: refused in the
+    /// reserve transaction.
     Refused,
     Lost,
 }
@@ -364,10 +388,31 @@ fn text_list(v: &serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The first instant of `now`'s calendar month in UTC, for every agency: a month on the agency's own clock would start
+/// again when the agency changes its time zone.
+fn month_start(now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let day = now.date_naive().with_day(1)?;
+    Some(day.and_time(chrono::NaiveTime::MIN).and_utc())
+}
+
+/// The refusal of a message past its agency's monthly limit.
+fn monthly_limit(channel: &str, limit: i64) -> Reason {
+    Reason::new("messaging.monthly_limit")
+        .with("channel", channel)
+        .with("limit", limit)
+}
+
 fn exhausted(attempts: i64, last: &str) -> Reason {
     Reason::new("messaging.attempts_exhausted")
         .with("attempts", attempts)
         .with("last", last)
+}
+
+fn code_left(tenant: TenantId, id: Uuid, at: Option<DateTime<Utc>>) -> crate::query::Built {
+    let mut b = Binder::new(tenant);
+    b.bind(Param::Uuid(id));
+    b.bind(at.map_or(Param::Null, Param::Time));
+    b.finish(CODE_LEFT.to_string())
 }
 
 impl Dispatcher {
@@ -461,10 +506,11 @@ impl Dispatcher {
             .as_ref()
             .ok_or_else(|| KernelError::Config("no manifest: messaging is off".into()))?
             .messaging;
+        let now = k.clock.now(tenant);
         Ok(Round {
             off: k.switched_off(&ctx, decl).await?,
             env,
-            now: k.clock.now(tenant),
+            now,
             allow: text_list(&k.k_setting(&ctx, TEST_RECIPIENTS).await?),
             inbox: text_list(&k.k_setting(&ctx, INBOX_CHANNELS).await?),
             unsent: text_list(&k.k_setting(&ctx, UNSENT_DOMAINS).await?),
@@ -872,6 +918,23 @@ impl Dispatcher {
                     });
                 }
             }
+            let leaves = p.route == Route::Adapter && p.mode != ChannelMode::Capture;
+            if leaves && let Some(limit) = self.month_full(&tx, tenant, &p.msg.channel).await? {
+                let reason = monthly_limit(&p.msg.channel, limit);
+                let rel = Release {
+                    state: "refused",
+                    next_at: r.now,
+                    reason: Some(&reason),
+                    give_back: false,
+                };
+                let ours =
+                    Kernel::lease_release_in(&tx, &OUTBOX, tenant, c.id, self.owner, rel).await?;
+                return Ok(if ours {
+                    Reserve::Refused
+                } else {
+                    Reserve::Lost
+                });
+            }
             if !Kernel::lease_touch_in(&tx, &OUTBOX, tenant, c.id, self.owner, r.lease_secs).await?
             {
                 return Ok(Reserve::Lost);
@@ -880,11 +943,7 @@ impl Dispatcher {
             b.bind(Param::Uuid(c.id));
             b.bind(Param::Uuid(p.msg.to));
             b.bind(Param::Text(
-                match p.route {
-                    Route::Adapter if p.mode != ChannelMode::Capture => "adapter",
-                    _ => "capture",
-                }
-                .into(),
+                if leaves { "adapter" } else { "capture" }.into(),
             ));
             b.bind(Param::Text(p.mode.as_str().into()));
             b.bind(Param::Text(p.msg.variant.clone()));
@@ -900,14 +959,70 @@ impl Dispatcher {
         Kernel::end(tx, res).await
     }
 
+    /// The agency's monthly limit when `channel` is paid and the month is full, held until the transaction ends. The
+    /// limit and the clock are read under the lock: a batch may start before the limit is lowered or the month ends.
+    async fn month_full(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: TenantId,
+        channel: &str,
+    ) -> Result<Option<i64>, KernelError> {
+        if channel != PAID_CHANNEL {
+            return Ok(None);
+        }
+        let k = &*self.kernel;
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Text(channel.into()));
+        tx.query(&b.finish(MONTH_LOCK.to_string())).await?;
+        let limit = k
+            .setting_in(tx, tenant, PAID_PER_MONTH)
+            .await?
+            .as_i64()
+            .ok_or_else(|| KernelError::Config(format!("{} is not a number", PAID_PER_MONTH.0)))?;
+        let month = month_start(k.clock.now(tenant))
+            .ok_or_else(|| KernelError::Db("a month without a first day".into()))?;
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Text(channel.into()));
+        b.bind(Param::Time(month));
+        b.bind(Param::Text(RESULT_UNKNOWN.into()));
+        let rows = tx.query(&b.finish(MONTH_COUNT.to_string())).await?;
+        let row = rows
+            .first()
+            .ok_or_else(|| KernelError::Db("count returned no row".into()))?;
+        let n: i64 = row.try_get(0).map_err(|e| KernelError::Db(e.to_string()))?;
+        Ok((n >= limit).then_some(limit))
+    }
+
+    /// Counts the code `id` as sent on `channel`, or refuses it when the agency's month is full.
+    async fn code_leaves(
+        &self,
+        tenant: TenantId,
+        id: Uuid,
+        channel: &str,
+    ) -> Result<(), KernelError> {
+        let k = &*self.kernel;
+        let tx = k.begin(tenant, true).await?;
+        let res = async {
+            if let Some(limit) = self.month_full(&tx, tenant, channel).await? {
+                return Err(KernelError::Refused(monthly_limit(channel, limit)));
+            }
+            tx.query(&code_left(tenant, id, Some(k.clock.now(tenant))))
+                .await?;
+            Ok(())
+        }
+        .await;
+        Kernel::end(tx, res).await
+    }
+
     async fn mark_sent(
         &self,
         q: &'static LeasedTable,
         tenant: TenantId,
         c: &Claimed,
         receipt: &Receipt,
-        now: DateTime<Utc>,
     ) -> Result<Outcome, KernelError> {
+        // Now, not the start of the round: the month and the hour it counts in are those it left in.
+        let now = self.kernel.clock.now(tenant);
         let mut b = Binder::new(tenant);
         b.bind(Param::Uuid(c.id));
         b.bind(Param::Uuid(self.owner));
@@ -1084,7 +1199,7 @@ impl Dispatcher {
         let limit = Duration::from_secs(r.lease_secs.max(1) as u64) / 2;
         let answer = tokio::time::timeout(limit, p.adapter.send(&ctx, &p.msg)).await;
         match answer.unwrap_or_else(|_| Err(PortError::Unavailable(Reason::new(RESULT_UNKNOWN)))) {
-            Ok(receipt) => self.mark_sent(&OUTBOX, tenant, c, &receipt, r.now).await,
+            Ok(receipt) => self.mark_sent(&OUTBOX, tenant, c, &receipt).await,
             // The request may have arrived: ask the adapter later instead of sending again.
             Err(PortError::Unavailable(e)) if e.code == RESULT_UNKNOWN => {
                 let asked = self.ask_later(tenant, c, r).await?;
@@ -1221,7 +1336,7 @@ impl Dispatcher {
             return Ok(Outcome::LostLease);
         }
         match adapter.lookup(&Self::sys(tenant), &c.key(tenant)).await {
-            Ok(Some(receipt)) => self.mark_sent(&CHECKS, tenant, c, &receipt, r.now).await,
+            Ok(Some(receipt)) => self.mark_sent(&CHECKS, tenant, c, &receipt).await,
             Ok(None) => {
                 // It never arrived: send it again, with the same key.
                 let mut b = Binder::new(tenant);
@@ -1265,8 +1380,8 @@ impl Dispatcher {
     /// Sends one message now, outside the outbox, to `address` on `channel` with the pack's `template` (its
     /// unconditional variant) and `params`: on the channel's adapter under the same environment rule as an outbox
     /// row (GM4: capture unless the tenant may reach the adapter, the address allow-listed outside production), or
-    /// to capture. For what must never be stored, such as a sign-up code (kernel `identity::codes`): nothing is
-    /// kept, so a failed send is answered and the person asks again. The message has no Party (`to` is nil); `id`
+    /// to capture. For what must never be stored: a sign-up code (kernel `identity::codes`, whose row is `id`): nothing is
+    /// kept but that it left, so a failed send is answered and the person asks again. The message has no Party (`to` is nil); `id`
     /// is its record and its idempotency key.
     pub(crate) async fn send_now(
         &self,
@@ -1325,10 +1440,24 @@ impl Dispatcher {
             idempotency_key: format!("now:{}:{id}", tenant.0),
             environment: r.env,
         };
-        sender
+        let leaves = sender.mode() != ChannelMode::Capture;
+        if leaves {
+            self.code_leaves(tenant, id, &msg.channel).await?;
+        }
+        let sent = sender
             .send(&RequestCtx::system(tenant, Cause::Webhook), &msg)
-            .await
-            .map(|_| ())
+            .await;
+        // Certainly not sent, so not paid.
+        if leaves
+            && sent
+                .as_ref()
+                .is_err_and(|e| e.reason().code != RESULT_UNKNOWN)
+        {
+            let tx = self.kernel.begin(tenant, true).await?;
+            let res = tx.query(&code_left(tenant, id, None)).await.map(|_| ());
+            Kernel::end(tx, res).await?;
+        }
+        sent.map(|_| ())
     }
 
     /// The rule of the channel's connection (ADR 037 decision 1) for a message that cannot wait: `off` sends nothing,

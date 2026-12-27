@@ -376,6 +376,75 @@ async fn a_code_leaves_over_a_proven_connection_only() {
     }
 }
 
+/// A code by SMS is paid like any other: it counts in the agency's month, whoever sends first, unless it certainly did
+/// not leave.
+#[tokio::test]
+async fn a_code_by_sms_counts_in_the_agencys_month() {
+    use adapter_channels::{CaptureChannels, ProviderStub};
+    use kernel_api::messaging::ChannelMode;
+    const FULL: &str = "messaging.monthly_limit";
+    let Some(w) = world().await else { return };
+    let live = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let capture = || Arc::new(CaptureChannels::new());
+    let none = crate::Dispatcher::new(w.k.clone(), capture()).unwrap();
+    let d = crate::Dispatcher::new(w.k.clone(), capture())
+        .unwrap()
+        .with_adapter("sms", live.clone())
+        .with_adapter("email", live.clone());
+    w.admin
+        .execute(
+            "UPDATE tenants SET environment = 'production' WHERE id = $1",
+            &[&w.a.id.0],
+        )
+        .await
+        .unwrap();
+    let mut n = 0;
+    let mut send = async |d: &crate::Dispatcher, channel: &str| {
+        n += 1;
+        let to = match channel {
+            "sms" => format!("+3363998{n:04}"),
+            _ => format!("ada{n}@example.test"),
+        };
+        d.send_signup_code(w.a.id, ADA, channel, &to)
+            .await
+            .map_err(|e| e.reason().code)
+    };
+    w.set(w.a.id, "sms.monthly_max", "0").await;
+    assert_eq!(
+        send(&d, "sms").await,
+        Err(FULL.into()),
+        "A LIMIT OF ZERO LETS A CODE LEAVE"
+    );
+    w.set(w.a.id, "sms.monthly_max", "2").await;
+    send(&none, "sms").await.unwrap();
+    live.fail_next(1);
+    assert!(send(&d, "sms").await.is_err());
+    assert_eq!(send(&d, "sms").await, Ok(()));
+    live.time_out_next(&[true]);
+    assert_eq!(
+        send(&d, "sms").await,
+        Err("messaging.result_unknown".into()),
+        "A CODE THAT NEVER LEFT IS PAID"
+    );
+    let calls = live.calls().len();
+    assert_eq!(
+        send(&d, "sms").await,
+        Err(FULL.into()),
+        "A CODE IS NOT COUNTED"
+    );
+    assert_eq!(live.calls().len(), calls, "nothing left");
+    assert_eq!(send(&d, "email").await, Ok(()));
+    // Last month's codes are last month's.
+    w.admin
+        .execute(
+            "UPDATE signup_codes SET left_at = left_at - interval '1 month'",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(send(&d, "sms").await, Ok(()), "LAST MONTH'S CODES COUNT");
+}
+
 #[tokio::test]
 async fn parallel_requests_for_one_address_get_no_more_codes_than_the_limit() {
     let Some(w) = world().await else { return };

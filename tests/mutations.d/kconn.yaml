@@ -120,3 +120,147 @@ mutations:
     run: cargo test -p server --all-features --test inbound refused_messages_are_limited_per_client_address
     fails_with: "REFUSED MESSAGES ARE NOT LIMITED"
     needs: [db]
+
+  - id: sms-month-lock
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "tx.query(&b.finish(MONTH_LOCK.to_string())).await?;"
+    replace: "let _ = b;"
+    run: cargo test -p kernel --all-features --lib tests::messaging::the_month_is_counted_under_its_lock
+    fails_with: "COUNTED WITHOUT THE LOCK"
+    needs: [db]
+
+  - id: sms-month-limit
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "(n >= limit).then_some(limit)"
+    replace: "(n > limit).then_some(limit)"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_month_of_zero_stops
+    fails_with: "A LIMIT OF ZERO LETS ONE LEAVE"
+    needs: [db]
+
+  - id: sms-month-paid-only
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if channel != PAID_CHANNEL {"
+    replace: "if channel.is_empty() {"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_month_of_zero_stops
+    fails_with: "AN EMAIL MEETS THE SMS LIMIT"
+    needs: [db]
+
+  - id: sms-month-captured-free
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if leaves && let Some(limit) ="
+    replace: "if let Some(limit) ="
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_month_of_zero_stops
+    fails_with: "A CAPTURED MESSAGE IS LIMITED"
+    needs: [db]
+
+  - id: sms-month-count-sent
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "AND sent_at >= $3 AND route = 'adapter')"
+    replace: "AND sent_at >= $3)"
+    run: cargo test -p kernel --all-features --lib tests::messaging::the_month_counts
+    fails_with: "THE MONTH COUNTS WRONG: state = .sent., sent_at = .2026-12-01T00:00:00Z., route = .capture."
+    needs: [db]
+
+  - id: sms-month-count-given-back
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "state IN ('pending', 'sending', 'unknown', 'checking')"
+    replace: "state IN ('sending', 'unknown', 'checking')"
+    run: cargo test -p kernel --all-features --lib tests::messaging::the_month_counts
+    fails_with: "THE MONTH COUNTS WRONG: state = .pending., next_at = .2027-06-01., reason"
+    needs: [db]
+
+  - id: sms-month-count-not-known
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "state IN ('pending', 'sending', 'unknown', 'checking')"
+    replace: "state IN ('pending', 'sending')"
+    run: cargo test -p kernel --all-features --lib tests::messaging::the_month_counts
+    fails_with: "THE MONTH COUNTS WRONG: state = .unknown."
+    needs: [db]
+
+  - id: sms-month-count-given-up
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "OR (state = 'dead' AND next_at >= $3 AND"
+    replace: "OR (state = 'dead' AND false AND"
+    run: cargo test -p kernel --all-features --lib tests::messaging::the_month_counts
+    fails_with: "THE MONTH COUNTS WRONG: state = .dead., next_at = .2026-12-01"
+    needs: [db]
+
+  - id: sms-month-first-day
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "now.date_naive().with_day(1)?"
+    replace: "now.date_naive()"
+    run: cargo test -p kernel --all-features --lib tests::messaging::the_month_counts
+    fails_with: "THE MONTH COUNTS WRONG: state = .sent., sent_at = .2026-12-01T00:00:00Z."
+    needs: [db]
+
+  - id: sms-month-limit-read-late
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "        let now = self.kernel.clock.now(tenant);\n        let mut b"
+    replace: "        let now = self.kernel.clock.now(tenant) - TimeDelta::hours(1);\n        let mut b"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_batch_meets
+    fails_with: "JANUARY'S MESSAGES COUNT IN DECEMBER"
+    needs: [db]
+
+  - id: sms-month-codes
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if let Some(limit) = self.month_full(&tx, tenant, channel).await? {\n                return"
+    replace: "if let Some(limit) = None::<i64> {\n                return"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_by_sms_counts
+    fails_with: "A LIMIT OF ZERO LETS A CODE LEAVE"
+    needs: [db]
+
+  - id: sms-month-codes-count
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "+ (SELECT count(*) FROM signup_codes WHERE tenant_id = $1 AND channel = $2 AND left_at >= $3)"
+    replace: "+ (SELECT count(*) FROM signup_codes WHERE tenant_id = $1 AND channel = $2 AND left_at >= $3 AND false)"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_by_sms_counts
+    fails_with: "A CODE IS NOT COUNTED"
+    needs: [db]
+
+  - id: sms-month-codes-month
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "AND channel = $2 AND left_at >= $3)"
+    replace: "AND channel = $2 AND left_at IS NOT NULL AND $3 IS NOT NULL)"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_by_sms_counts
+    fails_with: "LAST MONTH'S CODES COUNT"
+    needs: [db]
+
+  - id: sms-month-codes-failed
+    rule: sms-cap-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: ".is_err_and(|e| e.reason().code != RESULT_UNKNOWN)"
+    replace: ".is_err_and(|_| false)"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_by_sms_counts
+    fails_with: "A CODE THAT NEVER LEFT IS PAID"
+    needs: [db]
+
+  - id: sms-month-ceiling
+    rule: sms-cap-1
+    file: packs/core/config-registry.yaml
+    search: "    max: 100000\n    ceiling: true\n    scopes: [platform, tenant]\n    consumers: [kernel]\n    label: config.sms.monthly_max\n"
+    replace: "    max: 100000\n    scopes: [platform, tenant]\n    consumers: [kernel]\n    label: config.sms.monthly_max\n"
+    run: cargo test -p kernel --all-features --lib tests::messaging::an_agencys_month_is_never_above
+    fails_with: "AN AGENCY RAISED THE PLATFORM'S MONTH"
+    needs: [db]
+
+  - id: sms-text-ceiling
+    rule: sms-cap-1
+    file: packs/core/config-registry.yaml
+    search: "    max: 1600\n    ceiling: true\n    scopes: [platform, pack, tenant]\n    consumers: [adapter-channels]\n    label: config.sms.text_max\n"
+    replace: "    max: 1600\n    scopes: [platform, pack, tenant]\n    consumers: [adapter-channels]\n    label: config.sms.text_max\n"
+    run: cargo test -p server --all-features --test sms an_agencys_sms_is_never_longer
+    fails_with: "AN AGENCY RAISED THE LENGTH THE PLATFORM PAYS FOR"
+    needs: [db]

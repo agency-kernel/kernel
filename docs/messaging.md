@@ -317,6 +317,16 @@ zone that still does not parse stops the tenant's round instead of turning into 
 move to the first valid instant; in a repeated hour, to the first of the two. A held row keeps its key and is sent
 when the window ends, with reason `messaging.quiet_hours` or `messaging.rate_limited` recorded meanwhile.
 
+**An agency's paid month.** `sms.monthly_max` (platform value, an agency may only lower it) is the most SMS one agency
+sends in a calendar month. The month is UTC's for every agency: one on the agency's own clock would start again when the
+agency changes its time zone. Reserve counts under a lock per agency, in the transaction that lets the message go, and
+reads the limit and the clock there: two dispatchers never pass it together, nor does a batch that started before the
+limit was lowered or the month ended. What may have been paid counts: sent, being sent, not known yet, and given up
+while not known; a captured message does not. A sign-up code, which leaves outside the outbox, is counted
+(`signup_codes.left_at`) and refused the same way. Past the limit a message is `refused` with `messaging.monthly_limit`, not
+kept for the next month, as a late reminder is wrong. One message counts once, whatever its length: the parts a
+provider bills are bounded by the channel's longest text (`sms.text_max`), which an agency can only shorten.
+
 ## The generic lease core (`kernel/src/lease.rs`)
 
 Claim, touch, release, retry backoff, the attempt cap and the lease guard are not messaging code.
