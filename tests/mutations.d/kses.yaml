@@ -1188,7 +1188,7 @@ mutations:
   - id: roster-provider-in-person-only
     rule: rost-1
     file: crates/mod-occurrences/src/participants.rs
-    search: "let allowed = read::text(o, \"delivery_mode\")? == \"in_person\""
+    search: "let allowed = read::text(o, \"delivery_mode\")? == IN_PERSON"
     replace: "let allowed = read::text(o, \"delivery_mode\")? != \"none\""
     run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
     fails_with: "a tutor changes a remote session"

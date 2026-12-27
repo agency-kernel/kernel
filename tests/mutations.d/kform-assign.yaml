@@ -1,0 +1,136 @@
+# Mutation checks of who works with whom in a group session (lane K-FORM, k-assign-auto; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The agency's own number of pupils per tutor holds for each rule that proposes one.
+  - id: kform-assign-limit
+    rule: K-ASSIGN-1
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "&& out[i].len() < most;"
+    replace: "&& (most > 0 || out[i].is_empty());"
+    run: cargo test -p mod-occurrences --lib the_most_sessions_win_a_place
+    fails_with: "ASSIGN LIMIT PAIR"
+  - id: kform-assign-limit-frequent
+    rule: K-ASSIGN-1
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "if room(&out, i) && left.contains(&p) {"
+    replace: "if left.contains(&p) {"
+    run: cargo test -p mod-occurrences --lib the_most_sessions_win_a_place
+    fails_with: "ASSIGN LIMIT FREQUENT"
+  - id: kform-assign-most-sessions
+    rule: K-ASSIGN-1
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "pairs.sort_by_key(|(n, _, _)| std::cmp::Reverse(*n));"
+    replace: "pairs.sort_by_key(|(n, _, _)| *n);"
+    run: cargo test -p mod-occurrences --lib the_most_sessions_win_a_place
+    fails_with: "ASSIGN MOST SESSIONS"
+  - id: kform-assign-load
+    rule: K-ASSIGN-1
+    file: crates/mod-occurrences/src/assignment.rs
+    search: ".min_by_key(|i| out[*i].len())"
+    replace: ".next()"
+    run: cargo test -p mod-occurrences --lib a_usual_pair_comes_first
+    fails_with: "ASSIGN FEWEST PUPILS"
+  # A session the pupil missed, or one that did not take place, is no session together.
+  - id: kform-assign-absent
+    rule: K-ASSIGN-2
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "if absent || removed(&r)? {"
+    replace: "if (absent && false) || removed(&r)? {"
+    run: cargo test -p server --all-features --test assignment the_proposal_follows
+    fails_with: "ASSIGN ABSENT"
+    needs: [db]
+  - id: kform-assign-held
+    rule: K-ASSIGN-2
+    file: crates/mod-occurrences/src/assignment.rs
+    search: '.typed(ListFilter::In("status".into(), held.clone()))'
+    replace: '.limit(1000)'
+    run: cargo test -p server --all-features --test assignment the_proposal_follows
+    fails_with: "ASSIGN NOT HELD"
+    needs: [db]
+  # A pair that ended is nobody's own tutor.
+  - id: kform-assign-live-pair
+    rule: K-ASSIGN-2
+    file: crates/mod-occurrences/src/assignment.rs
+    search: 'if live.contains(&read::text(&r, "status")?)'
+    replace: 'if (live.is_empty() || !live.is_empty())'
+    run: cargo test -p server --all-features --test assignment the_proposal_follows
+    fails_with: "ASSIGN ENDED PAIR"
+    needs: [db]
+  # Whoever may not change the group session is not told who works with whom.
+  - id: kform-assign-right
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "self.records.dry_run(ctx, vec![may]).await?;"
+    replace: "let _ = may;"
+    run: cargo test -p server --all-features --test assignment a_proposal_is_for_whoever
+    fails_with: "ASSIGN RIGHT"
+    needs: [db]
+  - id: kform-assign-hidden-part
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "if !all.iter().any(|x| x.get(\"id\") == p.get(\"id\")) && !reader.truncated {"
+    replace: "if all.is_empty() && p.is_empty() {"
+    run: cargo test -p server --all-features --test assignment a_proposal_is_for_whoever
+    fails_with: "ASSIGN HIDDEN PART"
+    needs: [db]
+  # The pupils of a tutor who fell ill are not lost.
+  - id: kform-assign-cancelled-part
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment.rs
+    search: 'for s in all.iter().chain([&session]) {'
+    replace: 'for s in all.iter().filter(|p| live(p)).chain([&session]) {'
+    run: cargo test -p server --all-features --test assignment the_pupils_of_a_cancelled_part
+    fails_with: "ASSIGN CANCELLED PART"
+    needs: [db]
+  # A session is its substitute's, and a group session makes nobody the lead's own pupil.
+  - id: kform-assign-substitute
+    rule: K-ASSIGN-2
+    file: crates/mod-occurrences/src/assignment.rs
+    search: 'if given_by(s)? != *provider || groups'
+    replace: 'if groups'
+    run: cargo test -p server --all-features --test assignment sessions_together_are_those
+    fails_with: "ASSIGN SUBSTITUTE"
+    needs: [db]
+  - id: kform-assign-group-session
+    rule: K-ASSIGN-2
+    file: crates/mod-occurrences/src/assignment.rs
+    search: '|| groups.contains(&read::text(s, "kind")?)'
+    replace: '|| groups.is_empty()'
+    run: cargo test -p server --all-features --test assignment sessions_together_are_those
+    fails_with: "ASSIGN GROUP SESSION"
+    needs: [db]
+  - id: kform-assign-group-closed
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment.rs
+    search: '        self.check_open(ctx, &session).await?;'
+    replace: '        let _ = &session;'
+    run: cargo test -p server --all-features --test assignment a_closed_part_keeps_its_pupils_in
+    fails_with: "ASSIGN GROUP CLOSED"
+    needs: [db]
+  # A read cut short is half a roster.
+  - id: kform-assign-too-large
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment.rs
+    search: '        if reader.truncated {'
+    replace: '        if reader.truncated && pupils.is_empty() {'
+    run: cargo test -p server --all-features --test assignment a_group_too_large
+    fails_with: "ASSIGN TOO LARGE"
+    needs: [db]
+  # A tutor named in a pupil's place is no pupil.
+  - id: kform-assign-placeholder
+    rule: K-ASSIGN-2
+    file: crates/mod-occurrences/src/assignment.rs
+    search: 'Ok(Some(named).filter(|n| s.get("provider_id") != Some(&Value::Uuid(*n))))'
+    replace: 'Ok(Some(named))'
+    run: cargo test -p server --all-features --test assignment a_tutor_in_a_pupils_place
+    fails_with: "ASSIGN PLACEHOLDER"
+    needs: [db]
+  # A part that changes no more is proposed nobody else.
+  - id: kform-assign-closed-part
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment.rs
+    search: '!parts[i].closed && out[i].len() < most'
+    replace: 'out[i].len() < most'
+    run: cargo test -p mod-occurrences --lib a_closed_part_keeps
+    fails_with: "ASSIGN CLOSED PART"

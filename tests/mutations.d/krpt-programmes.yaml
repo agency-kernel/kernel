@@ -53,8 +53,8 @@ mutations:
   - id: popularity-as-the-reader
     rule: krpt-programmes-3
     file: crates/mod-occurrences/src/popularity.rs
-    search: "        records: port,\n        caller,\n"
-    replace: "        records: port,\n        caller: &RequestCtx::system(caller.tenant, kernel_api::Cause::Timer),\n"
+    search: "    let mut reader = Reader::new(port, port, caller, READ_MAX).await?;"
+    replace: "    let all = RequestCtx::system(caller.tenant, kernel_api::Cause::Timer);\n    let mut reader = Reader::new(port, port, &all, READ_MAX).await?;"
     run: cargo test -p server --all-features --test slot_popularity rates_count_only_the_people_the_reader_sees
     fails_with: "a coordinator's rates count someone of another site"
     needs: [db]

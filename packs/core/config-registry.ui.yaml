@@ -119,6 +119,11 @@ keys:
   engagement.pause_quiet: { group: sessions, order: 92, risk: medium, help: registry.help.engagement.pause_quiet, level: advanced }
   engagement.quiet_days: { group: sessions, order: 93, risk: medium, help: registry.help.engagement.quiet_days, level: advanced }
   occurrence.organiser_required_for: { group: sessions, order: 90, risk: medium, help: registry.help.occurrence.organiser_required_for, level: advanced }
+  assignment.rules: { group: sessions, order: 94, risk: medium, help: registry.help.assignment.rules, level: advanced }
+  assignment.frequent_sessions: { group: sessions, order: 95, risk: low, help: registry.help.assignment.frequent_sessions, level: advanced }
+  assignment.pupils_max: { group: sessions, order: 96, risk: low, help: registry.help.assignment.pupils_max, level: advanced }
+  assignment.held_states: { group: sessions, order: 97, risk: low, help: registry.help.assignment.held_states, level: platform }
+  assignment.read_max: { group: sessions, order: 98, risk: low, help: registry.help.assignment.read_max, level: platform }
   period.list_max: { group: sessions, order: 100, risk: low, help: registry.help.period.list_max, level: advanced }
   period.terms: { group: organisation, order: 200, risk: low, help: registry.help.period.terms, level: advanced }
   period.target_roles: { group: organisation, order: 210, risk: medium, help: registry.help.period.target_roles, level: platform }

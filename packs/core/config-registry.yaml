@@ -284,6 +284,51 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.series.group_kinds
+  # Who works with whom in an in-person group session (`/v1/occurrences/{id}/assignment`): the rules that place a pupil
+  # with a provider, in the order they run; one left out does not run.
+  - key: assignment.rules
+    owner: mod-occurrences
+    type: text_list
+    default: [usual_pair, frequent_pair, even_load]
+    allowed: [usual_pair, frequent_pair, even_load]
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.assignment.rules
+  - key: assignment.frequent_sessions
+    owner: mod-occurrences
+    type: int
+    default: 3
+    min: 1
+    max: 100
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.assignment.frequent_sessions
+  - key: assignment.pupils_max
+    owner: mod-occurrences
+    type: int
+    default: 4
+    min: 1
+    max: 50
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.assignment.pupils_max
+  # The states of a session its provider and pupil did have together.
+  - key: assignment.held_states
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.assignment.held_states
+  - key: assignment.read_max
+    owner: mod-occurrences
+    type: int
+    default: 5000
+    min: 1
+    max: 50000
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.assignment.read_max
   # Occurrence kinds and meeting types someone organises (G51): a new occurrence whose kind or meeting type is listed
   # needs at least one organiser (`occurrence.organiser_required`).
   - key: occurrence.organiser_required_for

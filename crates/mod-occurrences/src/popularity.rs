@@ -185,17 +185,34 @@ pub fn rates(counts: &[usize]) -> Vec<Option<usize>> {
 }
 
 /// Reads whole lists as the caller, page by page, up to the declared cap.
-struct Reader<'a, R> {
+pub(crate) struct Reader<'a, R> {
     records: &'a R,
     caller: &'a RequestCtx,
     page: u32,
     values: usize,
     max: usize,
-    truncated: bool,
+    pub(crate) truncated: bool,
 }
 
-impl<R: Records> Reader<'_, R> {
-    async fn all(&mut self, table: &str, q: ListQuery) -> PortResult<Vec<Record>> {
+impl<'a, R: Records> Reader<'a, R> {
+    /// A reader for `caller`, each of whose lists is cut at the key `max`.
+    pub(crate) async fn new<S: Settings>(
+        records: &'a R,
+        settings: &S,
+        caller: &'a RequestCtx,
+        max: ConfigKey,
+    ) -> PortResult<Self> {
+        Ok(Self {
+            records,
+            caller,
+            page: limit(settings, caller, PAGE).await?,
+            values: limit(settings, caller, VALUES).await? as usize,
+            max: limit(settings, caller, max).await? as usize,
+            truncated: false,
+        })
+    }
+
+    pub(crate) async fn all(&mut self, table: &str, q: ListQuery) -> PortResult<Vec<Record>> {
         let mut out: Vec<Record> = vec![];
         loop {
             let mut next = q.clone().limit(self.page);
@@ -215,7 +232,12 @@ impl<R: Records> Reader<'_, R> {
     }
 
     /// The rows whose `field` is one of `ids`.
-    async fn of(&mut self, table: &str, field: &str, ids: &[Uuid]) -> PortResult<Vec<Record>> {
+    pub(crate) async fn of(
+        &mut self,
+        table: &str,
+        field: &str,
+        ids: &[Uuid],
+    ) -> PortResult<Vec<Record>> {
         let mut out = vec![];
         for some in ids.chunks(self.values) {
             let q = ListQuery::default()
@@ -247,14 +269,7 @@ pub async fn popularity<P: Records + Settings>(
     }
     let zone = settings::text(port, caller, TIME_ZONE).await?;
     let today = recurrence::local(now, recurrence::zone(&zone)?).date();
-    let mut reader = Reader {
-        records: port,
-        caller,
-        page: limit(port, caller, PAGE).await?,
-        values: limit(port, caller, VALUES).await? as usize,
-        max: limit(port, caller, READ_MAX).await? as usize,
-        truncated: false,
-    };
+    let mut reader = Reader::new(port, port, caller, READ_MAX).await?;
     let slot = |r: &Record| -> PortResult<WeeklySlot> {
         Ok(WeeklySlot {
             weekday: read::text(r, f::WEEKDAY)?,

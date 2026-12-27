@@ -196,6 +196,17 @@ themselves free at exactly that day, start and end. Worked out on read from the 
 Assumptions, to confirm: windows with equal counts share the highest rate of the places they take; a side nobody is
 counted on has no rate.
 
+Who works with whom in an in-person group session (`/v1/occurrences/{id}/assignment`, crate module `assignment`): a
+group session (a kind of `series.group_kinds`) has one part per tutor, its child sessions. `GET` proposes which pupil
+goes to which part and why, and writes nothing. The rules of `assignment.rules` run in the agency's order: the pupil's
+own tutor (`usual_pair`, a live pair), the tutor they had at least `assignment.frequent_sessions` sessions with, most
+first (`frequent_pair`: sessions in `assignment.held_states`, absences left out), then the tutor with the fewest pupils
+(`even_load`). No tutor is proposed more than `assignment.pupils_max` pupils; whoever is left is listed in `left`.
+A session counts for its substitute when it had one, today's part too, and a group session itself counts for nobody:
+its parts say who worked with whom. A cancelled part's pupils are pupils of the group still, so they are proposed to
+another tutor or listed in `left`. A part whose report is signed or accepted keeps its pupils and gets no other.
+Whoever may change the group session and sees all of its parts may ask.
+
 What step 1 does not do yet. The new fields on occurrences (`delivery_mode`, `engagement_id`, `classroom_id`,
 `service_type_id`) are columns and access attributes only: the session routes of `mod-occurrences` do not write
 them, so every session is in person until they do, and the remote-session probes seed theirs as the database owner.
