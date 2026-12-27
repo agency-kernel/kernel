@@ -1094,3 +1094,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 17:19 | `approved/kppl/read-contacts/8986d7c6e405` | 1 | landed | in a batch of 2; main is now e3bce10c1a15; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52137357441 |
 | 2026-12-27 17:20 | `approved/kses/session-states/951995719781` | 1 | conflict | kses/session-states does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52137357441 |
 | 2026-12-27 17:58 | `approved/bos/platform-values/91427994deab` | 1 | landed | in a batch of 7; main is now 2b1966955c68; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52144139858 |
+| 2026-12-27 17:58 | `approved/kresp/k-app-texts-once/30024cf56351` | 1 | landed | in a batch of 7; main is now 2b1966955c68; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52144139858 |
