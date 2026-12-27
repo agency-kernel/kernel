@@ -592,6 +592,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // the row an order block marks (`highlight`) is read from the page the same way: a parameter, the page's
         // record or a literal
         if (blockRef === 'order@1' && props.highlight !== undefined) out.push(...pageBinding(where, 'highlight', props.highlight));
+        // ... and so are the shares a quiz is passed by
+        if (blockRef === 'quiz@1') for (const k of ['pass_from', 'trophy_from']) if (props[k] !== undefined) out.push(...pageBinding(where, k, props[k]));
         // G-PCA-14: an import's fixed list of options goes only to a multi-select field of its entity, each item one
         // of its options (as a records form's, G-PCA-1)
         if (blockRef === 'import@1' && records && typeof props.command === 'string') {
@@ -628,6 +630,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           if (cols) for (const fr of Object.values<string>(tf.params ?? {})) if (!cols.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });
         }
         if (blockRef.startsWith('compare@')) for (const f of [props.heading, props.subheading]) if (f) fieldRefs.push(fieldOf(f));
+        if (blockRef.startsWith('quiz@')) for (const f of [props.fields?.question, ...(props.fields?.answers ?? []), props.fields?.right, props.fields?.explanation]) if (f) fieldRefs.push(f);
         if (props.label_field) fieldRefs.push(props.label_field);
         if (typeof props.zone_field === 'string') fieldRefs.push(props.zone_field);
         if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));

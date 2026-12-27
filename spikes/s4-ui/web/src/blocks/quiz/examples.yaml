@@ -1,0 +1,17 @@
+# quiz@1 catalogue cases (k-media-catalogue-fields). Rows are the questions of one list, in its order.
+cases:
+  - id: questions
+    title: A quiz on one page, its shares read from the page's record
+    node:
+      type: block
+      id: quiz
+      block: quiz@1
+      props:
+        query: q.report_scores.list
+        filter_from: { section_id: section.id }
+        title: Quick quiz
+        fields: { question: comment, answers: [attitude, section_id], right: score }
+        pass_percent: 40
+        trophy_percent: 90
+        trophy_from: section.rating_overall
+        results: { passed: You know your fractions }

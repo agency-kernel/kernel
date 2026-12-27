@@ -482,6 +482,21 @@ order.position: '{label} : position {pos} sur {count}'
 order.reorder: Réordonner
 order.title: Ordre
 order.up: Monter
+quiz.again: Recommencer
+quiz.finish: Voir le résultat
+quiz.next: Question suivante
+quiz.passed: Réussi
+quiz.progress: 'Question {n} sur {total}'
+quiz.retry: 'Pas encore : réessayez'
+quiz.right: Bonne réponse !
+quiz.right_answer: La bonne réponse
+quiz.score: '{n} bonnes réponses sur {total} ({percent} %)'
+quiz.score.one: '{n} bonne réponse sur {total} ({percent} %)'
+quiz.left_out: '{n} autres questions ne sont pas posées'
+quiz.left_out.one: '{n} autre question n’est pas posée'
+quiz.trophy: Bravo, le trophée est à vous
+quiz.wrong: Pas tout à fait
+quiz.your_answer: Votre réponse
 region.close_drawer: Fermer
 table.all: Tous
 table.yes: "Oui"

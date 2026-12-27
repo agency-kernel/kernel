@@ -478,6 +478,21 @@ order.position: '{label}: position {pos} of {count}'
 order.reorder: Reorder
 order.title: Order
 order.up: Up
+quiz.again: Start again
+quiz.finish: See the result
+quiz.next: Next question
+quiz.passed: Passed
+quiz.progress: 'Question {n} of {total}'
+quiz.retry: 'Not yet: try again'
+quiz.right: Right
+quiz.right_answer: Right answer
+quiz.score: '{n} right out of {total} ({percent}%)'
+quiz.score.one: '{n} right out of {total} ({percent}%)'
+quiz.left_out: '{n} more questions are not asked'
+quiz.left_out.one: '{n} more question is not asked'
+quiz.trophy: Bravo, the trophy is yours
+quiz.wrong: Not quite
+quiz.your_answer: Your answer
 region.close_drawer: Close
 table.all: All
 table.yes: "Yes"

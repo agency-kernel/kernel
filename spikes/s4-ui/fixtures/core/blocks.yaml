@@ -50,6 +50,8 @@ media-card@1:  {}
 # A list's records side by side, one column each and a row per field; on a phone each field lists
 # its value per record, so it needs no compact variant (G-PCL-22).
 compare@1:     {}
+# A list's rows asked one at a time and scored on the reader's device; nothing is sent (k-media-catalogue-fields).
+quiz@1:        {}
 # A session's call page: device test, the room link from the join route on listed hosts, the report prompt after.
 video-call@1:  {}
 # G-UIK-4: a dashboard's widget card (icon title, overline, count, icon actions, a short list) or its section header.

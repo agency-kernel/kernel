@@ -17,6 +17,7 @@ import { NativeImport } from '../../web/src/blocks/import/native.tsx';
 import { NativeWeeklyGrid } from '../../web/src/blocks/weekly-grid/native.tsx';
 import { NativeOrder } from '../../web/src/blocks/order/native.tsx';
 import { NativeCompare } from '../../web/src/blocks/compare/native.tsx';
+import { NativeQuiz } from '../../web/src/blocks/quiz/native.tsx';
 import { NativeMediaCards } from '../../web/src/blocks/media-card/native.tsx';
 import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
 import { MINUTES_WIDGET, REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
@@ -821,6 +822,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   ...Object.fromEntries(Object.entries(RECORDS_ONLY_BLOCKS).map(([k, C]) => [k, (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <C {...p} /> : null)])),
   'media-card@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeMediaCards {...p} /> : null),
   'compare@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeCompare {...p} /> : null),
+  'quiz@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeQuiz {...p} /> : null),
   'media@1': NativeMedia,
 });
 
