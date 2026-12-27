@@ -4,9 +4,10 @@
 //! `/app/` from the directory `AP_UI_DIR` names. Unset or empty: no app, and every `/app` path answers like an unknown
 //! route. The app reads its data from `/v1` with the reader's token, under the same access checks as any client.
 //!
-//! The directory is read once, at start-up, into memory (the build is small and does not change while the server
-//! runs): its regular files whose path has no hidden segment (a leading `.`); symbolic links are not followed, so
-//! nothing outside it is ever served. A request is a lookup of its decoded path among those files: there is no file
+//! The directory is read once, at start-up, into memory (the build does not change while the server runs; a
+//! tenant's build holds one document per page, size class and language, a few hundred MB for a large tenant): its
+//! regular files whose path has no hidden segment (a leading `.`); symbolic links are not followed, so nothing outside
+//! it is ever served. A request is a lookup of its decoded path among those files: there is no file
 //! system access per request, which matters because `/app` is anonymous and the edge does not count requests
 //! without a token. A path that names no file (an app route is a hash, never a path) answers `route.not_found`.
 //! HTML answers carry a Content-Security-Policy that allows only the app's own files.
@@ -29,9 +30,11 @@ use kernel_api::{PortError, Reason};
 
 use crate::Problem;
 
-/// The most files and bytes a build may hold (far above a renderer build; a mistaken directory fails at start-up).
-const MAX_FILES: usize = 10_000;
-const MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The most files and bytes a build may hold: about three times the files and twice the bytes of the largest tenant
+/// build measured (6 900 page documents, 269 MB, 27 Dec), so a mistaken directory (a home or root folder) still
+/// fails at start-up.
+const MAX_FILES: usize = 20_000;
+const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 const CSP: &str = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
