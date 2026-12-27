@@ -828,3 +828,27 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "where its choices"'
     fails_with: "forms: records of the shared-list values read as one of the agency's lists"
+  # Manifest: parsed CEL is kept by source, and the kept map starts over at its bound (agency expressions are many).
+  - id: bos-cel-parsed-bounded
+    rule: ADR-015
+    file: crates/manifest/src/cel.rs
+    search: "        m.clear();"
+    replace: "        m.reserve(0);"
+    run: cargo test -q -p manifest --lib parse_tests
+    fails_with: "parse: the kept sources stay bounded"
+  # Manifest: a source parsed once is read back from the kept map, not parsed again.
+  - id: bos-cel-parsed-kept
+    rule: ADR-015
+    file: crates/manifest/src/cel.rs
+    search: "        return Ok((*hit).clone());"
+    replace: "        drop(hit);"
+    run: cargo test -q -p manifest --lib parse_tests
+    fails_with: "parse: a kept source is read back, not parsed again"
+  # Manifest: a refused source is never kept: its error text can be far larger than the source (review #144).
+  - id: bos-cel-refusal-not-kept
+    rule: ADR-015
+    file: crates/manifest/src/cel.rs
+    search: "    let got = parse_anew(src)?;"
+    replace: "    let got = parse_anew(src).inspect_err(|_| { kept().insert(src.to_owned(), Default::default()); })?;"
+    run: cargo test -q -p manifest --lib parse_tests
+    fails_with: "parse: a refused source is not kept"

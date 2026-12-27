@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use cel_interpreter::{Context, Program, Value as Cel};
+use cel_interpreter::{Context, Value as Cel};
 use chrono::{DateTime, NaiveDate, Utc};
 use kernel_api::targets::Targets;
 use kernel_api::{Reason, Record, RequestCtx, Value};
@@ -124,12 +124,12 @@ impl Env {
         self
     }
     fn eval(&self, src: &str) -> Result<Cel, String> {
-        let p = Program::compile(src).map_err(|e| e.to_string())?;
+        let e = manifest::cel::parse(src)?;
         let mut c = Context::default();
         for (k, v) in &self.vars {
             c.add_variable_from_value(k.clone(), v.clone());
         }
-        p.execute(&c).map_err(|e| e.to_string())
+        c.resolve(&e).map_err(|e| e.to_string())
     }
     /// The boolean `src` gives; anything else is an error.
     pub(crate) fn boolean(&self, src: &str) -> Result<bool, String> {
