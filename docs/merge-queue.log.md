@@ -1008,3 +1008,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 02:56 | `approved/bok/config-groups-2c/27c7f86fafc6` | 1 | conflict | bok/config-groups-2c does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52043428780 |
 | 2026-12-27 03:23 | `approved/kmod/profile-checks-inside-2/2c64f1e9d79b` | 1 | landed | main is now ca005864fa67; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52046510754 |
 | 2026-12-27 03:54 | `approved/kppl/school-department/e1b7df7a577f approved/boui/bo-popup-long-title/9ecbfff01dab` | 1 | batch-incomplete | not passed: ci=cancelled; every tag kept: each approval runs alone next | https://github.com/agency-kernel/kernel/actions/runs/52049140842 |
+| 2026-12-27 04:24 | `approved/kppl/school-department/e1b7df7a577f` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52049140842 |
