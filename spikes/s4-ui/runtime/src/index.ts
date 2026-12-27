@@ -33,3 +33,4 @@ export * from './diagnostics.ts';
 export * from "./zones.ts";
 export * from './retry.ts';
 export * from './durations.ts';
+export * from "./mode.ts";

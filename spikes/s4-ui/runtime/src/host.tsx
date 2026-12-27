@@ -10,6 +10,7 @@ import { createContext, createElement, Fragment, useCallback, useContext, useEff
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
 import { agencyTimes, createRecordsApi, relabelMeta, type AgencyTimes, type EntityMeta, type RecordsApi } from './records.ts';
+import { contextMode } from './mode.ts';
 import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
 import { narrowArgs, timeframeState, withControls } from './filters.ts';
 import { idleEntries, openerWording, type ValueWording } from './drawers.ts';
@@ -294,8 +295,8 @@ export function useScreenHost(opts: {
 
   const ctx = useMemo<RenderCtx | null>(() => {
     if (!api || !doc || doc.kind !== 'screen' || !theme) return null;
-    const scope: Record<string, unknown> = { params: shown.args, principal: api.principal, client: { id: sel.client } };
-    const dataKey = JSON.stringify([doc.key, doc.page, shown.args, tick]);
+    const scope = pageScope(doc, shown.args, api.principal, sel.client);
+    const dataKey = JSON.stringify([doc.key, doc.page, shown.args, scope.context, tick]);
     let data: Record<string, QueryResult> = {};
     const pageLoading = api.kind === 'records' && pageData?.key !== dataKey && Object.keys(doc.data).length > 0;
     if (api.kind === 'records') {
@@ -360,8 +361,8 @@ export function useScreenHost(opts: {
   // Page data through the records API: fetched, then the context is rebuilt.
   useEffect(() => {
     if (!api || api.kind !== 'records' || !doc || doc.kind !== 'screen') return;
-    const scope: Record<string, unknown> = { params: shown.args, principal: api.principal, client: { id: sel.client } };
-    const key = JSON.stringify([doc.key, doc.page, shown.args, tick]);
+    const scope = pageScope(doc, shown.args, api.principal, sel.client);
+    const key = JSON.stringify([doc.key, doc.page, shown.args, scope.context, tick]);
     let on = true;
     // G9: an entry that waits on a closed drawer is not fetched (`idleEntries`).
     const idle = idleEntries(doc.root, doc.data, shown.args);
@@ -578,4 +579,15 @@ export function WordedBy({ wording, children }: { wording: Wording | null; child
 export function useWordedMeta(meta: EntityMeta | null, entity: string | undefined): EntityMeta | null {
   const w = useContext(WordingContext);
   return useMemo(() => (w && entity && w.entity === entity ? relabelMeta(meta, w.labels) : meta), [meta, w, entity]);
+}
+
+/**
+ * The page scope a document's bindings and query args read: the route's args (`params`), the reader (`principal`),
+ * the client (`client.id`) and the shell's context (`context.mode`, k-query-context-args: the mode the shell's mode
+ * switch marks current, '' without one). The mode is part of the page's data key: a reader who changes the mode and
+ * comes back before the other page's data arrived must not see the data of the mode before.
+ */
+function pageScope(doc: ScreenDoc, params: Record<string, string>, principal: unknown, client: string): Record<string, unknown> {
+  const base: Record<string, unknown> = { params, principal, client: { id: client } };
+  return { ...base, context: { mode: contextMode(doc.nav as any, doc.route, base) } };
 }

@@ -1,0 +1,88 @@
+# kresp/k-query-context-args (G108, what was left): a page's query args read the shell's mode, `context.mode`.
+format: mutations/1
+mutations:
+  # the host leaves the mode out of the page scope: a list reading context.mode asks for no mode and shows every row
+  - id: kresp-qca-scope
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  return { ...base, context: { mode: contextMode(doc.nav as any, doc.route, base) } };"
+    replace: "  return { ...base, context: { mode: '' } };"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off query-context-args -g "1440"'
+    fails_with: "CONTEXT web 1440: ONLY THE CHOSEN MODE'S ROWS"
+  # a page of no mode forgets the mode last chosen: the learners list never reads the chosen one
+  - id: kresp-qca-memory
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/runtime/src/mode.ts
+    search: "(o) => optionArgs(o, scope), items, lastMode(SHELL_MODE_SWITCH));"
+    replace: "(o) => optionArgs(o, scope), items, undefined);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "A PAGE OF NO MODE READS THE MODE LAST CHOSEN"
+  - id: kresp-qca-unknown-context
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      if (!keys.has(path)) out.push({ code: 'ui.binding.unknown_context', params: { page: pid, key: path || CONTEXT_ROOT } });\n      else if"
+    replace: "      if"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "CONTEXT READS ONLY ITS OWN KEYS"
+  - id: kresp-qca-no-mode
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "else if (path === '.mode' && !modes) out.push"
+    replace: "else if (path === '.mode' && false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "NO MODE WITHOUT A MODE SWITCH"
+  - id: kresp-qca-reserved
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    if (page.data && Object.hasOwn(page.data, CONTEXT_ROOT)) out.push"
+    replace: "    if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "A DATA ENTRY MAY NOT BE NAMED CONTEXT"
+  - id: kresp-qca-fixed
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (typeof v === 'string' && v.startsWith(`${CONTEXT_ROOT}.`)) out.push({ code: 'ui.query.fixed_context'"
+    replace: "if (false) out.push({ code: 'ui.query.fixed_context'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "A QUERY’S OWN ARGS NEVER READ THE CONTEXT"
+  # pre-review F1: a read that only starts like context.mode passes for it, and sends nothing
+  - id: kresp-qca-exact
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "].map((m) => m[1].replace(/\\s+/g, ''));"
+    replace: "].map((m) => m[1].replace(/\\s+/g, '').replace(/^.mode.*/, '.mode'));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "ONLY CONTEXT.MODE EXACTLY: context.modeType"
+  # pre-review F2: a rule reading the context is decided at compile time, always false
+  - id: kresp-qca-rule
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    if (contextReads(expr).length) out.push({ code: 'ui.binding.context_outside_args', params: { where } });"
+    replace: "    if (false) out.push({ code: 'ui.binding.context_outside_args', params: { where } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "A RULE NEVER READS THE CONTEXT"
+  - id: kresp-qca-nav
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "  navContext(nav);"
+    replace: "  void navContext;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "THE NAVIGATION NEVER READS THE CONTEXT"
+  # pre-review F4: the server refuses audience_mode without audience
+  - id: kresp-qca-audience
+    rule: kresp-k-query-context-args-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (all.audience_mode !== undefined && all.audience === undefined) out.push"
+    replace: "if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/query-context-args.test.ts
+    fails_with: "AUDIENCE MODE NEEDS AUDIENCE"
