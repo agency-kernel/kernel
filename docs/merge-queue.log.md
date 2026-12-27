@@ -993,3 +993,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 00:50 | `approved/boui/bo-popup-rules/5edc6829038d` | 1 | landed | in a batch of 2; main is now 5ce8c0b219b0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52030976085 |
 | 2026-12-27 00:50 | `approved/bos/form-sources/1f914421995d` | 1 | landed | in a batch of 2; main is now 5ce8c0b219b0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52030976085 |
 | 2026-12-27 01:24 | `approved/kmod/match-pair-by-hand/773c63b3901f` | 1 | landed | in a batch of 2; main is now 6cd30c5e3cee; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52032620471 |
+| 2026-12-27 01:24 | `approved/kppl/school-lists/c3e60437ff84` | 1 | landed | in a batch of 2; main is now 6cd30c5e3cee; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52032620471 |
