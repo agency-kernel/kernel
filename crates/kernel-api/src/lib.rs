@@ -724,6 +724,22 @@ pub trait Settings: Send + Sync {
         }
     }
 
+    /// The value of a declared key for one record the caller reads (ADR 011, groups, 26 Dec): the targets come from
+    /// the record and the principal, never from the caller. The record's `mode`, `programme` and `kind` fields (as
+    /// the vocabulary or its variants name them) and its org unit, the principal's roles; a dimension the record
+    /// does not give is absent. A record the caller may not read is not found. The default reads with no targets,
+    /// so a key that takes groups is refused (`config.target_missing`), never answered without its record.
+    fn setting_for_record(
+        &self,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        entity: &str,
+        id: RecordId,
+    ) -> impl Future<Output = PortResult<serde_json::Value>> + Send {
+        let _ = (entity, id);
+        self.setting(ctx, key)
+    }
+
     /// The value of a declared key at an org unit of the caller's tenant (ADR 011, org-unit level): for a key
     /// with the `org_unit` scope, the value set at the unit or its nearest ancestor answers (`inherit: nearest`),
     /// or every level's list combined (`inherit: union`); otherwise, and when no unit of the branch sets it, the
@@ -747,6 +763,15 @@ impl<T: Settings> Settings for &T {
     ) -> impl Future<Output = PortResult<serde_json::Value>> + Send {
         (**self).setting_for(c, k, t)
     }
+    fn setting_for_record(
+        &self,
+        c: &RequestCtx,
+        k: ConfigKey,
+        e: &str,
+        id: RecordId,
+    ) -> impl Future<Output = PortResult<serde_json::Value>> + Send {
+        (**self).setting_for_record(c, k, e, id)
+    }
     fn setting_at(
         &self,
         c: &RequestCtx,
@@ -765,6 +790,15 @@ impl<T: Settings> Settings for std::sync::Arc<T> {
         t: &targets::Targets,
     ) -> impl Future<Output = PortResult<serde_json::Value>> + Send {
         (**self).setting_for(c, k, t)
+    }
+    fn setting_for_record(
+        &self,
+        c: &RequestCtx,
+        k: ConfigKey,
+        e: &str,
+        id: RecordId,
+    ) -> impl Future<Output = PortResult<serde_json::Value>> + Send {
+        (**self).setting_for_record(c, k, e, id)
     }
     fn setting_at(
         &self,

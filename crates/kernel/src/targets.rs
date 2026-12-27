@@ -1,11 +1,12 @@
 //! Config values by target (ADR 011, lesson H10): the kernel side of `Settings::setting_for`. The vocabulary, the
 //! precedence and the publish check live in `manifest::targets`; this module resolves one key for one request.
 use kernel_api::targets::{Dimension, Targets};
-use kernel_api::{ConfigKey, Reason, RequestCtx, TenantId};
-use manifest::targets::{self, AppliesWhen, Entry};
+use kernel_api::{ConfigKey, Reason, Record, RecordId, RequestCtx, TenantId, Value};
+use manifest::targets::{self, AppliesWhen, DimensionSource, Entry};
 use manifest::{Safety, Scope};
 
 use crate::db::tx::TenantTx;
+use crate::session::Session;
 use crate::{Kernel, KernelError, messaging};
 
 impl Kernel {
@@ -57,6 +58,155 @@ impl Kernel {
         key: ConfigKey,
     ) -> Result<serde_json::Value, KernelError> {
         self.k_setting_for(ctx, key, &Targets::default()).await
+    }
+
+    /// The value of a declared key for one record the caller reads (ADR 011, groups, 26 Dec; lesson cg-3): the
+    /// targets come from the record, never from the caller. Its `mode`, `programme` and `kind` are the fields the
+    /// vocabulary reads them from (`mode: { field: learner.mode }`), else the access attribute of that name; its `org_unit` is
+    /// the unit it sits in (its org-unit closure). A dimension the record does not give is absent. The audience is
+    /// the principal's, as for every read. A record the caller may not read is not found.
+    pub(crate) async fn k_setting_for_record(
+        &self,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        entity: &str,
+        id: RecordId,
+    ) -> Result<serde_json::Value, KernelError> {
+        let s = self.open(ctx, false).await?;
+        let r = self.s_stored_row(&s, ctx, entity, id).await;
+        let rec = self.finish(s, r).await?;
+        let t = self.record_targets(entity, &rec)?;
+        let t = self.record_targets_of_key(key.0, &t)?;
+        self.k_setting_for(ctx, key, &t).await
+    }
+
+    /// The stored row of a record the caller reads (rev7 #243): the caller's read decides whether the record is found,
+    /// and the targets come from the row as stored, so a field masked from this reader (a child's programme seen by a
+    /// parent as a summary) is never read as absent, and the answer depends on the record, not on who asks.
+    pub(crate) async fn s_stored_row(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+    ) -> Result<Record, KernelError> {
+        self.s_get(s, ctx, entity, id).await?;
+        let t = self.exposed(entity)?;
+        let rows =
+            s.tx.query(&crate::query::select_by_id(
+                t,
+                ctx.tenant,
+                id.0,
+                &crate::access::Residual::Always,
+            )?)
+            .await?;
+        rows.first()
+            .map(|row| crate::db::decode(t, row))
+            .ok_or(KernelError::NotFound)?
+    }
+
+    /// Of a record's targets, the dimensions `key` lists: a key that does not vary by the record's site (or mode)
+    /// is read without it, as a caller would, instead of refused for a target its vocabulary does not hold.
+    /// A dimension the key lists that the record holds but the kernel cannot map (a programme id, a record in two
+    /// units) fails closed with `config.target_missing`: it is never read as absent, which could skip a stricter group.
+    pub(crate) fn record_targets_of_key(
+        &self,
+        key: &str,
+        rt: &RecordTargets,
+    ) -> Result<Targets, KernelError> {
+        let (_, d) = self.decl(key)?;
+        let lists = |x: Dimension| d.targets.iter().any(|t| t == x.as_str());
+        if let Some(dim) = rt.unmapped.iter().find(|x| lists(**x)) {
+            return Err(KernelError::Invalid(
+                Reason::new("config.target_missing")
+                    .with("key", key)
+                    .with("dimension", dim.as_str()),
+            ));
+        }
+        let t = &rt.targets;
+        let mut out = Targets::default();
+        if lists(Dimension::Mode) {
+            out.mode = t.mode.clone();
+        }
+        if lists(Dimension::Programme) {
+            out.programme = t.programme.clone();
+        }
+        if lists(Dimension::Kind) {
+            out.kind = t.kind.clone();
+        }
+        if lists(Dimension::OrgUnit) {
+            out.org_unit = t.org_unit.clone();
+        }
+        out.absent = t.absent.iter().copied().filter(|x| lists(*x)).collect();
+        Ok(out)
+    }
+
+    /// `table` is the record's table, as the record ports name it; the vocabulary names fields by entity. Each of
+    /// mode, programme and kind is read from the field the vocabulary names, else the record's own access attribute
+    /// of that name (`mode: { field: delivery_mode }`): a text value is the target,
+    /// none is absent, any other value is unmapped. The unit is the record itself when it sits in the org tree by its
+    /// own id (a unit), else the one unit it sits in; none is absent, two are unmapped.
+    pub(crate) fn record_targets(
+        &self,
+        table: &str,
+        rec: &Record,
+    ) -> Result<RecordTargets, KernelError> {
+        let cfg = self
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
+        let entity = cfg
+            .listed
+            .iter()
+            .find(|(_, t)| *t == table)
+            .map(|(e, _)| e.as_str());
+        let table = self.exposed(table)?;
+        let mut out = RecordTargets::default();
+        for d in [Dimension::Mode, Dimension::Programme, Dimension::Kind] {
+            let from_vocabulary = match cfg.targets.sources.get(&d) {
+                Some(DimensionSource::Field { field }) => {
+                    entity.and_then(|e| field.strip_prefix(e)?.strip_prefix('.'))
+                }
+                _ => None,
+            };
+            let from_access = table
+                .access
+                .as_ref()
+                .and_then(|a| a.attrs.get(d.as_str()))
+                .map(|a| a.column);
+            match from_vocabulary.or(from_access).and_then(|f| rec.get(f)) {
+                Some(Value::Text(v)) => out.targets.set(d, v),
+                None | Some(Value::Null) => {
+                    out.targets.absent.insert(d);
+                }
+                Some(_) => {
+                    out.unmapped.insert(d);
+                }
+            }
+        }
+        let closures: Vec<&str> = table
+            .access
+            .iter()
+            .flat_map(|a| &a.closures)
+            // The kernel's own org tree closure: the unit the record sits in.
+            .filter(|c| c.table == "org_closure")
+            .map(|c| c.column)
+            .collect();
+        match unit_column(&closures) {
+            UnitColumn::Two => {
+                out.unmapped.insert(Dimension::OrgUnit);
+            }
+            UnitColumn::One(c) => match rec.get(c) {
+                Some(Value::Uuid(u)) => out.targets.org_unit = Some(u.to_string()),
+                _ => {
+                    out.targets.absent.insert(Dimension::OrgUnit);
+                }
+            },
+            UnitColumn::None => {
+                out.targets.absent.insert(Dimension::OrgUnit);
+            }
+        }
+        Ok(out)
     }
 
     pub(crate) async fn k_setting_for(
@@ -204,5 +354,54 @@ impl Kernel {
         }
         out.extend(self.tenant_value(tx, tenant, key).await?.map(|(_, v)| v));
         Ok(out)
+    }
+}
+
+/// A record's targets, and the dimensions it holds a value of that the kernel cannot map to one.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RecordTargets {
+    pub targets: Targets,
+    pub unmapped: std::collections::BTreeSet<Dimension>,
+}
+
+/// Which column gives a record's unit, of the columns it sits in the org tree by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnitColumn<'a> {
+    One(&'a str),
+    None,
+    /// More than one, none of them the record's own id: which one a group of sites means is not decided.
+    Two,
+}
+
+/// A unit sits in itself (the closure's self links), so its own `id` is its unit even beside its `parent`.
+pub(crate) fn unit_column<'a>(closures: &[&'a str]) -> UnitColumn<'a> {
+    if closures.contains(&"id") {
+        return UnitColumn::One("id");
+    }
+    match closures {
+        [c] => UnitColumn::One(c),
+        [] => UnitColumn::None,
+        _ => UnitColumn::Two,
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::{UnitColumn, unit_column};
+
+    #[test]
+    fn a_record_in_two_units_has_no_unit_and_a_unit_is_its_own() {
+        assert_eq!(unit_column(&["site_id"]), UnitColumn::One("site_id"));
+        assert_eq!(
+            unit_column(&["site_id", "home_id"]),
+            UnitColumn::Two,
+            "A RECORD IN TWO UNITS WAS READ AT ONE OF THEM"
+        );
+        assert_eq!(
+            unit_column(&["parent_id", "id"]),
+            UnitColumn::One("id"),
+            "A UNIT WAS NOT READ AT ITSELF"
+        );
+        assert_eq!(unit_column(&[]), UnitColumn::None);
     }
 }

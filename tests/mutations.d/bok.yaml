@@ -392,6 +392,76 @@ mutations:
     fails_with: "A SAFETY READ FAILED"
     needs: [db]
 
+  # A read for a record takes the record's own mode, never none (lesson cg-3).
+  - id: bok-cg-record-mode
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                Some(Value::Text(v)) => out.targets.set(d, v),"
+    replace: "                Some(Value::Text(_)) => { out.targets.absent.insert(d); }"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_for_a_record_takes_the_records_mode_and_site
+    fails_with: "A RECORD WAS READ WITHOUT ITS MODE"
+    needs: [db]
+
+  # ... and the unit it sits in (lesson cg-3).
+  - id: bok-cg-record-unit
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                Some(Value::Uuid(u)) => out.targets.org_unit = Some(u.to_string()),"
+    replace: "                Some(Value::Uuid(_)) => { out.targets.absent.insert(Dimension::OrgUnit); }"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_for_a_record_takes_the_records_mode_and_site
+    fails_with: "A RECORD WAS READ WITHOUT ITS SITE"
+    needs: [db]
+
+  # A record read keeps only the dimensions the key lists (the first pre-review of 3c found every other key refused).
+  - id: bok-cg-record-key-dims
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "        if lists(Dimension::OrgUnit) {\n            out.org_unit"
+    replace: "        if true {\n            out.org_unit"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_for_a_record_takes_the_records_mode_and_site
+    fails_with: "A RECORD READ OF A KEY WITHOUT ITS TARGETS WAS REFUSED"
+    needs: [db]
+
+  # A record's mode is read from its own access attribute too: a pair and a session (rev7 #223, #228).
+  - id: bok-cg-record-access-mode
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                .and_then(|a| a.attrs.get(d.as_str()))"
+    replace: "                .and_then(|a| a.attrs.get(\"no such attribute\"))"
+    run: cargo test -p kernel --lib tests::config_groups::a_pair_a_session_and_a_site_read_their_own_mode_and_unit
+    fails_with: "A PAIR'S MODE WAS NOT READ"
+    needs: [db]
+
+  # A value the kernel cannot map fails closed for a key that lists its dimension, never read as absent. (Dropping
+  # only the early refusal survives: the read's own check refuses a dimension neither set nor absent; what must not
+  # happen is the value marked absent.)
+  - id: bok-cg-record-unmapped
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                    out.unmapped.insert(d);"
+    replace: "                    out.targets.absent.insert(d);"
+    run: cargo test -p kernel --lib tests::config_groups::a_pair_a_session_and_a_site_read_their_own_mode_and_unit
+    fails_with: "A RECORD'S PROGRAMME ID WAS READ AS ABSENT"
+    needs: [db]
+
+  # A unit sits in itself: an org-unit row is read at its own id, not refused for sitting in two closures.
+  - id: bok-cg-unit-is-its-own
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "    if closures.contains(&\"id\") {"
+    replace: "    if closures.contains(&\"no such column\") {"
+    run: cargo test -p kernel --lib targets::unit_tests
+    fails_with: "A UNIT WAS NOT READ AT ITSELF"
+
+  # A record in two units has no unit: never read at the first.
+  - id: bok-cg-two-units
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "        _ => UnitColumn::Two,"
+    replace: "        _ => UnitColumn::One(closures[0]),"
+    run: cargo test -p kernel --lib targets::unit_tests
+    fails_with: "A RECORD IN TWO UNITS WAS READ AT ONE OF THEM"
+
   # Every kernel reader of a safety key takes the strictest rule: the late alert's timer reads through it (rev5 #219).
   - id: bok-cg-safety-timer
     rule: ADR011
@@ -490,3 +560,24 @@ mutations:
     run: cargo test -p kernel --lib tests::config_groups::the_late_alert_timer_counts_the_agency_and_a_targeted_pack_value
     fails_with: "THE LATE ALERT TIMER SKIPPED A TARGETED PACK VALUE"
     needs: [db]
+
+  # A read for a record takes its targets from the stored row, not the caller's masked one (rev7 #243).
+  - id: bok-cg-record-stored-row
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "        self.s_get(s, ctx, entity, id).await?;\n        let t = self.exposed(entity)?;"
+    replace: "        let seen = self.s_get(s, ctx, entity, id).await?;\n        if !seen.is_empty() {\n            return Ok(seen);\n        }\n        let t = self.exposed(entity)?;"
+    run: cargo test -p kernel --lib tests::config_groups::a_parent_reads_a_childs_setting_from_the_stored_record
+    fails_with: "A MASKED FIELD WAS READ AS ABSENT"
+    needs: [db]
+
+  # The stored-row read keeps the caller's own read first: a record outside their reach is not found (rev7 #252).
+  - id: bok-cg-record-reach
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "        self.s_get(s, ctx, entity, id).await?;\n        let t = self.exposed(entity)?;"
+    replace: "        let t = self.exposed(entity)?;"
+    run: cargo test -p kernel --lib tests::config_groups::a_read_for_a_record_takes_the_records_mode_and_site
+    fails_with: "A RECORD OUTSIDE THE CALLER'S REACH WAS READ"
+    needs: [db]
+
