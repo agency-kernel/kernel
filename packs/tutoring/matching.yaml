@@ -89,6 +89,11 @@ matchers:
         - { name: gender, setting: matching.rule.gender, when: "provider.gender != 'male' || beneficiary.gender == 'male'" }
         # A provider who lists levels takes only those; a beneficiary with no level goes to one who lists none.
         - { name: level, setting: matching.rule.level, when: "provider.level_ids == null || size(provider.level_ids) == 0 || (beneficiary.level_id != null && beneficiary.level_id in provider.level_ids)" }
+        # Subjects: a beneficiary with none fits nobody; a provider with none follows `provider_without_subject`.
+        # When a subject of either side has no kind: the same subject, or one is the parent of the other. Else the
+        # beneficiary's kinds (all its subjects' together) are all among the provider's: both needs both,
+        # scientific takes scientific or both, literary takes literary or both.
+        - { name: subject, setting: matching.rule.subject, when: "size(beneficiary.subjects) > 0 && (size(provider.subjects) == 0 ? params.provider_without_subject == 'compatible' : (beneficiary.subjects.exists(s, s.kinds == null || size(s.kinds) == 0) || provider.subjects.exists(s, s.kinds == null || size(s.kinds) == 0)) ? beneficiary.subjects.exists(b, provider.subjects.exists(p, p.id == b.id || p.parent_id == b.id || b.parent_id == p.id)) : beneficiary.subjects.all(b, b.kinds != null && b.kinds.all(k, provider.subjects.exists(p, k in p.kinds))))" }
     # What a party already holds (the matching page): a pair is live while active or paused. A provider holds up
     # to its ledger's places (never more than its ledger has left), a beneficiary one pair.
     holds:

@@ -18,4 +18,4 @@ quick_actions:
 search:
   sources:
     - { id: my_visits,  label: { t: search.my_visits },  query: q.occurrences.mine_today, label_field: title, route: page.visit }
-    - { id: all_visits, label: { t: search.all_visits }, query: q.occurrences.range,      label_field: title, route: page.visit }
+    - { id: all_visits, label: { t: search.all_visits }, query: q.occurrences.range,      label_field: title, details: [carer, state], route: page.visit }

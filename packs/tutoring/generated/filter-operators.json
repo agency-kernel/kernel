@@ -319,6 +319,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "stage": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "legacy_id": [
       "eq",
       "in",
@@ -402,6 +409,13 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "attendance_state": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "party_label": [
       "contains"
@@ -1334,6 +1348,11 @@
       "is_not_empty"
     ],
     "person_kinds": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "situation_ids": [
       "contains_any",
       "is_empty",
       "is_not_empty"

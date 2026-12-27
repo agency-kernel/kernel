@@ -1,4 +1,4 @@
-# The dashboards' measures (ADR 025): a ratio of two sums.
+# The dashboards' measures (ADR 025): a ratio of two sums, and the goals an agency sets.
 format: mutations/1
 mutations:
   - id: metric-ratio-half
@@ -25,6 +25,22 @@ mutations:
     run: cargo test -p server --all-features --test metrics a_ratio_leaves_out
     fails_with: "A HIDDEN SIDE IS TOLD \\(rated\\)"
     needs: [db]
+  - id: metric-goal-known
+    rule: C99
+    file: crates/kernel/src/metrics.rs
+    search: ".find(|id| !self.pack_metrics().iter().any(|(_, d)| d.id == **id))"
+    replace: ".find(|id| id.is_empty())"
+    run: cargo test -p server --all-features --test metrics an_agency_sets_the_goals
+    fails_with: "A GOAL THAT MAKES NO SENSE"
+    needs: [db]
+  - id: metric-goal-of-agency
+    rule: C99
+    file: crates/kernel/src/metrics.rs
+    search: "goal: goals.get(&d.id).copied().or(d.goal),"
+    replace: "goal: d.goal,"
+    run: cargo test -p server --all-features --test metrics an_agency_sets_the_goals
+    fails_with: "THE GOAL OF A FIGURE"
+    needs: [db]
   - id: metric-ratio-summary
     rule: S66
     file: crates/kernel/src/metrics.rs
@@ -32,6 +48,14 @@ mutations:
     replace: '[self.of, None].into_iter()'
     run: cargo test -p server --all-features --test metrics a_reader_of_summaries
     fails_with: "per_month tells a reader of summaries"
+    needs: [db]
+  - id: metric-goal-of-pack
+    rule: C99
+    file: crates/kernel/src/metrics.rs
+    search: '.copied().or(d.goal),'
+    replace: '.copied(),'
+    run: cargo test -p server --all-features --test metrics an_agency_sets_the_goals
+    fails_with: "GIVEN BY THE PACK"
     needs: [db]
   - id: metric-ratio-whole
     rule: C99

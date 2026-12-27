@@ -1722,7 +1722,11 @@ async fn derive_jobs_follow_the_variant_and_its_declared_instants() {
         planned,
         [
             vec![start, start + TimeDelta::minutes(75)],
-            vec![start - TimeDelta::minutes(10), start + TimeDelta::hours(1)],
+            vec![
+                start - TimeDelta::minutes(10),
+                start,
+                start + TimeDelta::hours(1)
+            ],
         ],
         "derive jobs at the variant's declared instants"
     );

@@ -10,7 +10,7 @@ import { TextInput } from '../../text.tsx';
 import type { DocAction } from '@s4/schema';
 import {  activeFilters, tableFilter, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
+import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, WithIcon, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
 import { selectionScope, useSelection } from '../../../../web/src/blocks/bulk-bar/hooks.ts';
 
@@ -80,20 +80,21 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   const acts: DocAction[] = p.row_actions ?? [];
   const link = (row: Row) => (p.row_action?.kind === 'route' ? { route: p.row_action.route as string, args: evalArgs(p.row_action.args, { ...ctx.scope, row }) } : null);
   const opts = (row: Row, tones?: unknown) => formatOptions(ctx.doc, tones, zoneOf(p, row));
-  const cell = (row: Row, c: any, inLink = false): ReactNode => {
+  const cell = (row: Row, c: any, to: ReturnType<typeof link> = null): ReactNode => {
     const f = fieldOf(c);
     const fmt = typeof c === 'string' ? undefined : c.format;
     // a pill's value -> tone map (`tone_map`, G25) and value -> icon map (`icon_map`, G-PCL-6), as on the web
     const tones = typeof c === 'string' ? undefined : (c.tone_map ?? c.tones);
     const icons = typeof c === 'string' ? undefined : c.icon_map;
     const v = columnValue(row, c);
-    const main = <Formatted v={v} format={fmt} ctx={ctx} tones={tones} icons={icons} zone={zoneOf(p, row)} inLink={inLink} text={display(meta, f, v, fmt, ctx.locale, opts(row, tones))} />;
+    const main = to ? <Link ctx={ctx} to={to}>{display(meta, f, v, fmt, ctx.locale, opts(row))}</Link> : <Formatted v={v} format={fmt} ctx={ctx} tones={tones} icons={icons} zone={zoneOf(p, row)} text={display(meta, f, v, fmt, ctx.locale, opts(row, tones))} />;
     // G-PCL-14: an empty second field draws no second line, never a dash under the value
-    if (typeof c === 'string' || !c.secondary || blankValue(row[c.secondary])) return main;
+    const second = typeof c === 'string' || !c.secondary || blankValue(row[c.secondary]) ? null : display(meta, c.secondary, row[c.secondary], undefined, ctx.locale, opts(row));
+    if (!c.icon && second === null) return main;
     return (
       <View style={{ gap: 2 }}>
-        {main}
-        <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{display(meta, c.secondary, row[c.secondary], undefined, ctx.locale, opts(row))}</Txt>
+        {c.icon ? <WithIcon name={c.icon}>{main}</WithIcon> : main}
+        {second === null ? null : <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{second}</Txt>}
       </View>
     );
   };
@@ -198,7 +199,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
                 const l = i === 0 ? link(row) : null;
                 return (
                   <View role="cell" key={fieldOf(c)} style={pad}>
-                    {l ? <Link ctx={ctx} to={l}>{display(meta, fieldOf(c), columnValue(row, c), typeof c === 'string' ? undefined : c.format, ctx.locale, opts(row))}</Link> : cell(row, c)}
+                    {cell(row, c, l)}
                   </View>
                 );
               })}

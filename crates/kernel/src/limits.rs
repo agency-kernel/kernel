@@ -53,6 +53,7 @@ pub(crate) const PUSH_MAX_DEVICES: ConfigKey = ConfigKey("messaging.push_max_dev
 pub(crate) const PUSH_TOKEN_MAX: ConfigKey = ConfigKey("messaging.push_token_max_bytes");
 /// The longest value of one tenant secret (ADR 034).
 pub(crate) const SECRET_MAX_BYTES: ConfigKey = ConfigKey("secrets.value_max_bytes");
+pub(crate) const FILTERS_PER_BLOCK: ConfigKey = ConfigKey("filters.per_block_max");
 
 /// Fields a tenant adds (ADR 038): most active ones on an entity, most bytes of values on a record.
 pub(crate) const TENANT_FIELDS_MAX: ConfigKey = ConfigKey("tenant_fields.per_entity_max");
@@ -213,6 +214,7 @@ impl Limits {
                 labels: get(OVERLAY_MAX_LABELS) as usize,
                 label_chars: get(LABEL_MAX_LENGTH) as usize,
                 nodes: get(OVERLAY_MAX_NODES) as usize,
+                filters: get(FILTERS_PER_BLOCK) as usize,
             },
             secret_bytes: get(SECRET_MAX_BYTES) as usize,
             prefs_bytes: get(PREFS_MAX_BYTES) as usize,

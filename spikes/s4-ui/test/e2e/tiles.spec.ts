@@ -1,4 +1,4 @@
-// Tiles (Phase 1) on web and native: icon (web), tone accent and caption; an unknown tone or icon draws nothing and
+// Tiles (Phase 1) on web and native: icon, tone accent and caption; an unknown tone or icon draws nothing and
 // the tile still shows its value. The props are set on a compiled page document.
 import { test, expect } from '@playwright/test';
 import { NATIVE, noErrors, open, url, WEB } from './util.ts';
@@ -21,6 +21,7 @@ for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'n
     await withTile(page, { icon: 'chart', tone: 'brand', caption: 'This month' });
     noErrors(await open(page, url(base, FIN, client), kind === 'native'));
     await expect(page.getByText('This month').first()).toBeVisible();
+    if (kind === 'native') await expect(page.getByRole('region').filter({ hasText: 'This month' }).last().locator('svg'), 'THE PHONE DRAWS THE ICON').toHaveCount(1);
     if (kind === 'web') {
       const tile = page.locator('.tile').first();
       await expect(tile).toHaveAttribute('data-tone', 'brand');

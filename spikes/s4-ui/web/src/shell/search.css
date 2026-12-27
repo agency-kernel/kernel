@@ -16,5 +16,7 @@
 .search-group { margin: var(--space-2) 0 var(--space-1); font-size: var(--font-size-caption); font-weight: var(--font-weight-strong); color: var(--color-text-muted); text-transform: var(--font-label-transform); letter-spacing: var(--font-label-tracking); }
 .search-hit { min-height: var(--target-min-pointer); display: flex; align-items: center; padding: 0 var(--space-2); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; }
 .search-hit[aria-selected='true'] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); }
+.search-hit-details { margin-inline-start: var(--space-2); font-size: var(--font-size-small); color: var(--color-text-muted); }
+.search-hit[aria-selected='true'] .search-hit-details { color: inherit; }
 .search-status { margin: var(--space-2) 0 0; font-size: var(--font-size-small); color: var(--color-text-muted); }
 .search-status:empty { display: none; }

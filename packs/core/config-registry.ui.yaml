@@ -174,6 +174,7 @@ keys:
   daily_report.days: { group: reports, order: 85, risk: medium, help: registry.help.daily_report.days, level: advanced }
   daily_report.told: { group: reports, order: 86, risk: medium, help: registry.help.daily_report.told, level: advanced }
   metrics.own: { group: reports, order: 70, risk: low, help: registry.help.metrics.own, level: advanced }
+  metrics.goals: { group: reports, order: 90, risk: low, help: registry.help.metrics.goals, level: advanced }
   matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max, level: advanced }
   matching.proposals_max: { group: matching, order: 20, risk: low, help: registry.help.matching.proposals_max, level: advanced }
   matching.proposal_ttl_hours: { group: matching, order: 30, risk: low, help: registry.help.matching.proposal_ttl_hours, level: simple, sentence: registry.sentence.matching.proposal_ttl_hours, effect: registry.effect.matching.proposal_ttl_hours, words: registry.words.matching.proposal_ttl_hours }
@@ -184,6 +185,7 @@ keys:
   matching.weight.snug_window: { group: matching, order: 80, risk: low, help: registry.help.matching.weight.snug_window, level: advanced }
   matching.rule.gender: { group: matching, order: 90, risk: high, help: registry.help.matching.rule.gender, level: advanced }
   matching.rule.level: { group: matching, order: 100, risk: medium, help: registry.help.matching.rule.level, level: advanced }
+  matching.rule.subject: { group: matching, order: 105, risk: medium, help: registry.help.matching.rule.subject, level: advanced }
   matching.provider_without_subject: { group: matching, order: 106, risk: medium, help: registry.help.matching.provider_without_subject, level: advanced }
   messaging.quiet_hours_start: { group: messaging, order: 10, risk: medium, help: registry.help.messaging.quiet_hours_start, level: simple, sentence: registry.sentence.messaging.quiet_hours_start, effect: registry.effect.messaging.quiet_hours_start, words: registry.words.messaging.quiet_hours_start }
   messaging.quiet_hours_end: { group: messaging, order: 20, risk: medium, help: registry.help.messaging.quiet_hours_end, level: simple, sentence: registry.sentence.messaging.quiet_hours_end, effect: registry.effect.messaging.quiet_hours_end, words: registry.words.messaging.quiet_hours_end }
@@ -310,6 +312,7 @@ keys:
   filters.values_page_max: { group: lists, order: 111, risk: low, help: registry.help.filters.values_page_max, level: platform }
   filters.values_find_min: { group: lists, order: 113, risk: low, help: registry.help.filters.values_find_min, level: platform }
   filters.values_ms: { group: lists, order: 114, risk: low, help: registry.help.filters.values_ms, level: platform }
+  filters.per_block_max: { group: lists, order: 115, risk: low, help: registry.help.filters.per_block_max, level: platform }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max, level: platform }
   onboarding.hand_in_read_max: { group: lists, order: 112, risk: low, help: registry.help.onboarding.hand_in_read_max, level: platform }
   video.chat.read_max: { group: lists, order: 280, risk: low, help: registry.help.video.chat.read_max, level: platform }

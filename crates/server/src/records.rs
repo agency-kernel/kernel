@@ -340,9 +340,10 @@ async fn metrics(
                 }
                 _ => None,
             });
+            let goal = d.goal.map(|g| json!({ "value": g.value, "warn": g.warn, "better": g.better.as_str() }));
             let name = d.own_label(lang).map_or_else(|| label(&d.label), str::to_string);
             json!({ "id": d.id, "label": name, "own": !d.labels.is_empty(), "measure": d.measure.as_str(), "of": d.of,
-                "over": d.over, "unit": unit, "once_per": d.once_per, "time": d.time, "by": d.by })
+                "over": d.over, "unit": unit, "once_per": d.once_per, "time": d.time, "by": d.by, "goal": goal })
         })
         .collect();
     Ok(Json(json!({ "items": items })))

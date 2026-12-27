@@ -1180,3 +1180,41 @@ async fn people_are_taken_off_a_session_whose_report_is_out_of_sight() {
         "one handed in is written again"
     );
 }
+
+/// A session whose report is out of sight is not closed by the one section already validated: the others still count,
+/// though nobody reads them (k-session-states).
+#[tokio::test]
+async fn a_report_out_of_sight_closes_no_session() {
+    let Some(w) = world().await else { return };
+    w.set("report.opens_in", json!(["in_progress", "done"]))
+        .await;
+    let s = w.session(json!({ "delivery_mode": "remote" })).await;
+    for tutor in [w.tutor, Uuid::new_v4()] {
+        w.enrol(s, tutor, "provider").await;
+    }
+    let there = w.enrol(s, w.child, "beneficiary").await;
+    w.db.exec(&format!(
+        "UPDATE participations SET joined_at = '2027-01-04T16:05:00Z' WHERE id = '{there}'"
+    ))
+    .await;
+    w.at(DURING).await;
+    let path = format!("/v1/occurrences/{s}/report");
+    let report = id(&w.ok("GET", &path, None).await["id"]);
+    w.ok("POST", &format!("/v1/reports/{report}/sections"), None)
+        .await;
+    let rows = format!("SELECT count(*) FROM report_sections WHERE report_id = '{report}'");
+    assert_eq!(w.db.scalar(&rows).await, 2, "one section per tutor");
+    w.db.exec(&format!(
+        "UPDATE report_sections SET status = 'validated' WHERE report_id = '{report}' AND author_id = '{}'",
+        w.tutor
+    ))
+    .await;
+    w.at(AFTER).await;
+    let path = format!("/v1/records/occurrence/{s}");
+    let j = w.ok("GET", &path, None).await;
+    assert_eq!(
+        (&j["report_state"], &j["stage"]),
+        (&json!("withheld"), &json!("provider_absent")),
+        "a section out of sight still keeps its session open: {j}"
+    );
+}

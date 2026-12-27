@@ -422,6 +422,17 @@ impl Operand {
             Operand::Related { .. } => SqlType::Bool,
         }
     }
+    /// A list: a json column is filterable only as one.
+    fn is_json(&self) -> bool {
+        matches!(
+            self,
+            Operand::Column {
+                ty: SqlType::Jsonb,
+                ..
+            }
+        )
+    }
+
     fn nullable(&self) -> bool {
         match self {
             Operand::Column { nullable, .. } => *nullable,
@@ -760,11 +771,6 @@ pub(crate) fn typed_value(ty: SqlType, j: &J) -> Option<Value> {
 fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelError> {
     let field = x.field.as_str();
     let refused = |code: &str| KernelError::Invalid(Reason::new(code).with("field", field));
-    if let TermOp::Relative(Period::Earlier(_, back)) = x.op
-        && u32::from(back) > lim.back
-    {
-        return Err(refused("filter.bad_value"));
-    }
     if !operators(t, field).contains(&x.op.name()) {
         return Err(match &x.op {
             TermOp::Contains(_) => refused("filter.not_searchable"),
@@ -793,6 +799,27 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
         test,
         own: None,
     })
+}
+
+/// Checks the values of `x` against the type of `field`, whether or not the list takes it yet.
+pub(crate) fn check_values(
+    t: &Table,
+    field: &str,
+    x: &Term,
+    lim: &FilterLimits,
+) -> Result<(), KernelError> {
+    let o = operand(t, field).ok_or_else(|| bad_value(field))?;
+    check_test(x, o, &kind(t, field, o), lim).map(|_| ())
+}
+
+/// Checks the values of `x` against a field of type `ty` that the tenant added.
+pub(crate) fn check_own_values(ty: &str, x: &Term, lim: &FilterLimits) -> Result<(), KernelError> {
+    let own = Own {
+        values: "",
+        code: String::new(),
+        readers: vec![],
+    };
+    check_own(x, ty, own, lim).map(|_| ())
 }
 
 /// How a field the tenant added filters, by its declared type.
@@ -920,6 +947,9 @@ fn check_test(x: &Term, o: Operand, k: &Kind, lim: &FilterLimits) -> Result<Test
         TermOp::Contains(s) => {
             too_long(s)?;
             Test::Contains(s.clone())
+        }
+        TermOp::Relative(Period::Earlier(_, back)) if u32::from(*back) > lim.back => {
+            return Err(bad_value(field));
         }
         TermOp::Relative(p) => Test::Relative(*p),
         TermOp::ContainsAny(vs) => {
@@ -1597,6 +1627,13 @@ impl Compiled<'_> {
                     parts.push(format!("{col} < {}", b.bind(param(v)?)));
                 }
                 format!("({})", parts.join(" AND "))
+            }
+            // A list is empty with no value or with none in it, as a source's `or_empty` reads it (ADR 035).
+            Test::Empty(true) if l.operand.is_json() => {
+                format!("({col} IS NULL OR {col} = '[]'::jsonb)")
+            }
+            Test::Empty(false) if l.operand.is_json() => {
+                format!("({col} IS NOT NULL AND {col} <> '[]'::jsonb)")
             }
             Test::Empty(true) => format!("({col} IS NULL)"),
             Test::Empty(false) => format!("({col} IS NOT NULL)"),

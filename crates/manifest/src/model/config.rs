@@ -31,6 +31,9 @@ pub enum KeyType {
     /// An agency's own measures (ADR 025), at most `max` of them, written like a pack's `metrics.yaml` entries with
     /// `labels` for `label`. Each must fit its entity when it is set.
     MetricSet,
+    /// `{ measure: { value, warn, better } }`: what an agency wants figures to reach, at most `max` of them. Each
+    /// names a measure of the pack when it is set.
+    MetricGoals,
     /// An agency's own message texts: `{ template: { variant: { channel: { language: text } } } }`. What each entry
     /// names is checked when the value is set (`kernel::messaging::texts`).
     MessageTexts,
@@ -57,6 +60,7 @@ impl KeyType {
             KeyType::SpanSet => "span_set",
             KeyType::DateList => "date_list",
             KeyType::MetricSet => "metric_set",
+            KeyType::MetricGoals => "metric_goals",
             KeyType::MessageTexts => "message_texts",
             KeyType::MessageChannels => "message_channels",
             KeyType::MessageSet => "message_set",
@@ -304,6 +308,10 @@ impl KeyDecl {
                     })
             }),
             KeyType::MetricSet => MetricDecl::own_set(v).is_some_and(|a| {
+                self.max
+                    .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
+            }),
+            KeyType::MetricGoals => crate::Goal::set(v).is_some_and(|a| {
                 self.max
                     .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
             }),

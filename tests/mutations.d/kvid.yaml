@@ -820,11 +820,39 @@ mutations:
   - id: kai-assistant-facts-told
     rule: kai-3
     file: crates/mod-occurrences/src/assistant.rs
-    search: "                lines.push(format!(\"{name}: {v}\"));"
-    replace: "                let _ = v;"
+    search: "            lines.push(format!(\"{name}: {v}\"));"
+    replace: "            let _ = v;"
     run: cargo test -p server --all-features --test session_assistant
     fails_with: "THE SESSION'S FACTS ARE NOT TOLD"
     needs: [db]
+  - id: kai-zone-times-in-the-agency-zone
+    rule: kai-6
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "Some((t.with_timezone(&tz).to_rfc3339(), true))"
+    replace: "Some((t.to_rfc3339(), true))"
+    run: cargo test -p mod-occurrences --lib assistant
+    fails_with: "A TIME IS NOT TOLD IN THE AGENCY'S ZONE"
+  - id: kai-zone-named
+    rule: kai-6
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "        lines.insert(0, format!(\"time_zone: {zone}\"));"
+    replace: "        let _ = zone;"
+    run: cargo test -p mod-occurrences --lib assistant
+    fails_with: "THE TIMES' ZONE IS NOT TOLD"
+  - id: kai-zone-only-with-a-time
+    rule: kai-6
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "    if timed {"
+    replace: "    if timed || !timed {"
+    run: cargo test -p mod-occurrences --lib assistant
+    fails_with: "A ZONE IS TOLD WITHOUT A TIME"
+  - id: kai-zone-read-from-the-setting
+    rule: kai-6
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "        let tz: Tz = zone"
+    replace: "        let tz: Tz = chrono_tz::UTC;\n        let _: Tz = zone"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "NOT TOLD IN THE AGENCY'S ZONE"
   - id: kai-assistant-declared-without-personal-data
     rule: kai-3
     file: packs/core/ai-features.yaml

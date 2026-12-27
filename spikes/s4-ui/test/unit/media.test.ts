@@ -5,9 +5,10 @@
 // pruned with its query like any data block.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, MEDIA_ADDRESS, type ScreenDoc } from '@s4/schema';
-import { allowedUrl, cardsOf } from '../../web/src/blocks/media/logic.ts';
+import { allowedUrl, CARD_MIN, cardsOf, columnsOf } from '../../web/src/blocks/media/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 const HOSTS = ['media.example.org', 'video.example.net'];
@@ -116,4 +117,12 @@ test('schema: variants; the block goes with its query', () => {
   };
   assert.equal(has(bundleFor(t, add).bundle), true);
   assert.equal(has(bundleFor(t, (f) => (add(f), (f.cedar.roles.manager.queries = f.cedar.roles.manager.queries.filter((q: string) => q !== 'q.learners.list')))).bundle), false);
+});
+
+test('columns: as many as fit, one at least, and the widths of the web\'s stylesheet', () => {
+  const css = readFileSync(new URL('../../web/src/blocks/media/styles.css', import.meta.url), 'utf8');
+  for (const [variant, min] of Object.entries(CARD_MIN)) assert.match(css, new RegExp(`\\.media-${variant} ul \\{[^}]*min\\(100%, ${min}px\\)`), `ONE WIDTH FOR WEB AND PHONE: ${variant}`);
+  assert.deepEqual(columnsOf(0, 'cards', 12), { count: 1, width: 0 }, 'not measured yet');
+  assert.deepEqual([571, 572].map((w) => columnsOf(w, 'cards', 12).count), [1, 2]);
+  assert.deepEqual(columnsOf(343, 'gallery', 12), { count: 2, width: 165 });
 });

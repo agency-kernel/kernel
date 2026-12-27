@@ -1790,6 +1790,16 @@ keys:
     min: 100
     max: 10000
     label: config.filters.values_ms
+  # The most filters an agency puts in one block of a page (ADR 039).
+  - key: filters.per_block_max
+    owner: kernel
+    type: int
+    default: 20
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 50
+    label: config.filters.per_block_max
   - key: views.name_max_length
     owner: kernel
     type: int
@@ -2715,6 +2725,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-matching]
     label: config.matching.rule.level
+  # Off by default: until an agency's subjects carry their kinds and its pupils their subjects, a pupil with no
+  # subject would get nobody.
+  - key: matching.rule.subject
+    owner: mod-matching
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.rule.subject
   - key: matching.provider_without_subject
     owner: mod-matching
     type: text
@@ -3238,6 +3257,16 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.metrics.own
+  # What the agency wants a measure of the pack to reach: `{ measure: { value, warn, better: more | less } }`. An own
+  # measure carries its `goal` itself.
+  - key: metrics.goals
+    owner: kernel
+    type: metric_goals
+    default: {}
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.metrics.goals
   # Which roles create which kind of person (blueprint `create.by_role`). Each list only narrows what the access
   # policies let a role create, and where. Empty: nobody.
   - key: people.create_teaching_roles

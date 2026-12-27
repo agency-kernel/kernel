@@ -41,8 +41,9 @@ and version) and `overlay` (the tenant's values, same shape). The page resolves 
 the compiler (`compileTheme`), so this file holds no compiled value.
 | `config-modules.json` | `GET /v1/config/modules` | bo-config-drafts |
 
-`config-modules.json`: the pack's modules (label, description, `needs`, what each provides) and automations (with the
-module each belongs to), and the levels of the three keys the page edits: `modules.enabled` (`pack`, `tenant`: `null`
+`config-modules.json`: the pack's modules (label, `needs`, what each provides; no description yet) and automations (the
+module whose records each follows, `null` for records that are always there, and the pack's `mode`: `shadow` writes
+and sends nothing whatever the settings say), and the levels of the three keys the page edits: `modules.enabled` (`pack`, `tenant`: `null`
 when the tenant has none), `automations.paused` and `automations.shadow` (`platform`, `tenant`). A flow the platform
 paused is locked: a tenant can pause more flows, never resume one the platform paused (the registry's rule).
 | `config-messages.json` | `GET /v1/config/messages` | bo-config-drafts |

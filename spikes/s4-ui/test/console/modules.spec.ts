@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
@@ -41,10 +42,22 @@ test('automations: On / Test mode / Paused, and a flow paused by the platform is
   await expect(nudge.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('product build: modules not connected', async ({ page }) => {
+test('product build: GET /v1/config/modules as the server answers it, an automation of no module and one the pack ships in test mode', async ({ page }) => {
+  const docs = JSON.parse(readFileSync(new URL('../../console/fixtures/config-modules.json', import.meta.url), 'utf8'));
+  // the agency has Scheduling off
+  docs.enabled.tenant = ['roster'];
+  await page.route('**/v1/config/modules**', (r) => r.fulfill({ json: docs }));
   await open(page, LIVE, MODULES, 1280);
-  await expect(page.locator('[data-state="not-connected"]')).toContainText('GET /v1/config/modules');
-  await expect(page.getByRole('switch')).toHaveCount(0);
+  await expect(page.getByRole('switch')).toHaveCount(4);
+  await expect(page.locator('[data-automation="evening_reminder"]')).toContainText('Stopped: Scheduling is off');
+  // an automation of records that are always there never reads as stopped by a module
+  const welcome = page.locator('[data-automation="welcome_note"]');
+  await expect(welcome.getByRole('group', { name: 'Welcome note: state' }), 'NO MODULE READS AS A MODULE OFF').toBeVisible();
+  await expect(welcome).not.toContainText('null');
+  // the pack ships it in test mode: it sends nothing whatever is chosen, so there is nothing to choose
+  const check = page.locator('[data-automation="attendance_check"]');
+  await expect(check, 'THE PACK’S TEST MODE IS NOT SAID').toContainText('In test mode, as the app ships it');
+  await expect(check.getByRole('button')).toHaveCount(0);
 });
 
 for (const width of WIDTHS)

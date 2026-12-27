@@ -9,7 +9,10 @@ register('./native-alias.mjs', import.meta.url);
 const M = Module as unknown as { _resolveFilename(req: string, ...rest: unknown[]): string };
 const resolveFilename = M._resolveFilename;
 M._resolveFilename = function (req: string, ...rest: unknown[]) {
-  return resolveFilename.call(this, req === 'react-native' ? 'react-native-web' : req, ...rest);
+  // the icons' SVG in its browser build (`.web.js`, which the web export's bundler picks by itself)
+  const svg = (rest[0] as { filename?: string } | undefined)?.filename?.includes('react-native-svg') && req === './elements';
+  const at = req === 'react-native-svg' ? 'react-native-svg/lib/commonjs/ReactNativeSVG.web.js' : svg ? './elements.web.js' : req;
+  return resolveFilename.call(this, at === 'react-native' ? 'react-native-web' : at, ...rest);
 };
 const { renderToStaticMarkup } = await import('react-dom/server');
 

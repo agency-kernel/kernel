@@ -612,6 +612,11 @@ reasons:
   - { code: ui.overlay.ambiguous, status: 422, params: [page, node] }
   - { code: ui.overlay.root_hidden, status: 422, params: [page] }
   - { code: ui.overlay.required_hidden, status: 422, params: [page, node, field] }
+  - { code: ui.overlay.filter_field, status: 422, params: [path, field, why] }
+  - { code: ui.overlay.filter_look, status: 422, params: [path, field, look] }
+  - { code: ui.overlay.filter_operator, status: 422, params: [path, field, op] }
+  - { code: ui.overlay.filter_parent, status: 422, params: [path, field] }
+  - { code: ui.overlay.too_many_filters, status: 422, params: [path, max] }
   # Provider connections (ADR 037, c-provider-config): an undeclared kind, a provider that is not one of the kind's,
   # a setting the provider does not declare, of the wrong type, a private or internal host, a required one missing,
   # a failure code an adapter may not report (provider text), and a provider list the deployment refuses at start.

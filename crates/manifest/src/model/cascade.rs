@@ -39,6 +39,10 @@ pub struct CascadeDecl {
     pub in_states: Vec<String>,
     #[serde(default)]
     pub rederive: bool,
+    /// With `rederive`: only the related record's `marks` are written again. Its status stays, even one its rules would
+    /// no longer give (imported, or settled before a rule changed).
+    #[serde(default)]
+    pub marks_only: bool,
     /// Fields whose change asks for the `assign`, or for the `rederive` (none: a create, a change of state or of the
     /// relation's key).
     #[serde(default)]
@@ -204,6 +208,11 @@ impl CascadeDecl {
         }
         if let Some(n) = self.on_set.iter().find(|n| b.field(n).is_none()) {
             return Err(format!("{what}: on_set: no field {n}"));
+        }
+        if self.marks_only && (!self.rederive || target.marks.is_empty()) {
+            return Err(format!(
+                "{what}: marks_only goes with rederive, on an entity with marks"
+            ));
         }
         if self.rederive {
             if rel.many {

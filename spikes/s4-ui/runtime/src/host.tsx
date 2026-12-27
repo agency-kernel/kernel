@@ -15,6 +15,7 @@ import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
 import { narrowArgs, timeframeState, withControls } from './filters.ts';
 import { idleEntries, openerWording, type ValueWording } from './drawers.ts';
 import { useLiveDoc } from './overlay-live.ts';
+import { listParams, splitLists, typedState, withTyped, type AddressLists, type ListAddress } from './list-address.ts';
 
 /** A file the shell reads (tenant data, screen, theme): asked again after a 429, refused unless it answers 2xx. */
 function readJson(url: string): Promise<any> {
@@ -47,6 +48,27 @@ export type Selection = { tenant: string; roles: string[]; client: string; local
 export type DataApi = MockApi | RecordsApi;
 export type Loc = { page: string; args: Record<string, string> };
 
+/** The lists part of an address: read it, and put it in place of the current one (no new history entry). `owner`: whose
+ *  typed text it holds. */
+export type LocationLists = { get(owner: string): AddressLists; replace(l: Loc, lists: AddressLists, owner: string): void };
+
+/** The shown page's lists in the address. Only while the address still names that page: a list of the page being left
+ *  never writes into the next one's. */
+function listAddress(location: { get(): Loc; lists?: LocationLists }, shown: Loc, owner: string): ListAddress | undefined {
+  const { lists } = location;
+  if (!lists) return undefined;
+  const here = () => {
+    const l = location.get();
+    return l.page === shown.page && JSON.stringify(l.args) === JSON.stringify(shown.args);
+  };
+  return {
+    read: (list) => (here() ? (lists.get(owner)[list] ?? null) : null),
+    write: (list, v) => {
+      if (here()) lists.replace(shown, { ...lists.get(owner), [list]: v }, owner);
+    },
+  };
+}
+
 export interface RenderCtx {
   doc: ScreenDoc;
   api: DataApi;
@@ -76,6 +98,9 @@ export interface RenderCtx {
   s(key: string, fallback?: string): string;
   /** f-bo-list-tools: what this page's lists keep for the session (table@2 `remember: session`), per tenant and person. */
   memory?: ListMemory;
+  /** ds-paging-web: this page's lists in the address (page, sort, filters, page size); none where the app has no
+   *  address of its own (native). */
+  address?: ListAddress;
 }
 export type NodeProps<N = any> = { node: N; ctx: RenderCtx };
 export interface Registry {
@@ -107,7 +132,8 @@ export function renderNode(reg: Registry, node: DocNode, ctx: RenderCtx): ReactN
 export function parseHash(hash: string, home: string): Loc {
   const m = /^#\/([^?]+)(?:\?(.*))?$/.exec(hash || '');
   if (!m) return { page: home, args: {} };
-  return { page: decodeURIComponent(m[1]), args: Object.fromEntries(new URLSearchParams(m[2] ?? '')) };
+  // a list's own controls (`<list>.page`) are not the page's parameters (`splitLists`)
+  return { page: decodeURIComponent(m[1]), args: splitLists(new URLSearchParams(m[2] ?? '')).args };
 }
 export function toHash(page: string, args: Record<string, string> = {}): string {
   const q = new URLSearchParams(args).toString();
@@ -188,7 +214,7 @@ export function useScreenHost(opts: {
   width: number;
   registry: Registry;
   home: string;
-  location: { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
+  location: { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void; lists?: LocationLists };
   openLink?: (href: string) => void;
 }): State & { toast: string | null; toastId: number; loc: Loc } {
   const { base, sel, width, registry, location } = opts;
@@ -329,6 +355,7 @@ export function useScreenHost(opts: {
       scope,
       locale: doc.key.locale,
       memory: listMemory(tabStore(), sel.tenant, principalOf(sel.token, sel.roles), shown.page),
+      address: listAddress(location, shown, JSON.stringify([sel.tenant, principalOf(sel.token, sel.roles)])),
       sizeClass,
       theme,
       navigate,
@@ -356,7 +383,7 @@ export function useScreenHost(opts: {
       },
     };
     return ctx;
-  }, [api, doc, times, theme, shown, sizeClass, registry, tick, pageData, pageState]);
+  }, [api, doc, times, theme, shown, sizeClass, registry, tick, pageData, pageState, location]);
 
   // Page data through the records API: fetched, then the context is rebuilt.
   useEffect(() => {
@@ -392,6 +419,19 @@ export function hashLocation(home: string) {
     subscribe: (fn: () => void) => {
       globalThis.addEventListener?.('hashchange', fn);
       return () => globalThis.removeEventListener?.('hashchange', fn);
+    },
+    lists: {
+      get: (owner: string) => withTyped(splitLists(new URLSearchParams(/^#\/[^?]+\?(.*)$/.exec(globalThis.location?.hash ?? '')?.[1] ?? '')).lists, globalThis.history?.state, owner),
+      replace: (l: Loc, lists: AddressLists, owner: string) => {
+        const { location: at, history } = globalThis;
+        const params = [...Object.entries(l.args), ...listParams(lists)];
+        const hash = `#/${l.page}${params.length ? `?${new URLSearchParams(params)}` : ''}`;
+        try {
+          history.replaceState(typedState(history.state, lists, owner), '', `${at.pathname}${at.search}${hash}`);
+        } catch {
+          // the browser limits how often a page may change its address: the next change writes it
+        }
+      },
     },
   };
 }

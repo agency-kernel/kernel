@@ -264,6 +264,9 @@ impl Kernel {
         if d.ty == manifest::KeyType::MetricSet {
             self.check_own_metrics(&value)?;
         }
+        if d.ty == manifest::KeyType::MetricGoals {
+            self.check_metric_goals(&value)?;
+        }
         if d.ty == manifest::KeyType::MessageTexts {
             self.check_message_texts(&value)?;
         }

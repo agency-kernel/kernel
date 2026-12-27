@@ -1,0 +1,103 @@
+# Mutation checks of area `kmod-match-compat-subjects` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Subjects (k-match-compatibility, #75): the kind table, the unknown fallback, the empty cases.
+  - id: match-subjects-covering-direction
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "beneficiary.subjects.all(b, b.kinds != null && b.kinds.all(k, provider.subjects.exists(p, k in p.kinds)))"
+    replace: "provider.subjects.all(b, b.kinds != null && b.kinds.all(k, beneficiary.subjects.exists(p, k in p.kinds)))"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a scientific and literary pupil with the lit provider"
+    needs: [db]
+
+  - id: match-subjects-provider-union
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "b.kinds.all(k, provider.subjects.exists(p, k in p.kinds))"
+    replace: "b.kinds.all(k, provider.subjects.all(p, k in p.kinds))"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a scientific and literary pupil with the both provider"
+    needs: [db]
+
+  - id: match-subjects-parent
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "|| p.parent_id == b.id ||"
+    replace: "|| false ||"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a scientific and literary pupil with the algebra provider: \\[\"both\""
+    needs: [db]
+
+  - id: match-subjects-unknown-needs-a-link
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "? beneficiary.subjects.exists(b, provider.subjects.exists(p, p.id == b.id"
+    replace: "? true || beneficiary.subjects.exists(b, provider.subjects.exists(p, p.id == b.id"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a pupil on sculpture with the algebra provider"
+    needs: [db]
+
+  - id: match-subjects-beneficiary-without
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "\"size(beneficiary.subjects) > 0 && ("
+    replace: "\"true && ("
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a no-subject pupil with the"
+    needs: [db]
+
+  - id: match-subjects-provider-without
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "? params.provider_without_subject == 'compatible'"
+    replace: "? true"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a provider with no subject, excluded"
+    needs: [db]
+
+  - id: match-subjects-items-read
+    rule: kmod-match-compat-subjects-2
+    file: crates/mod-matching/src/compat.rs
+    search: "items.get(&(name, id)).cloned());"
+    replace: "items.get(&(name, id)).cloned()).take(0);"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a pupil on sculpture with the art provider: \\[\\]"
+    needs: [db]
+
+  # Pre-review: one mutation per branch of the unknown case.
+  - id: match-subjects-beneficiary-unknown
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "(beneficiary.subjects.exists(s, s.kinds == null || size(s.kinds) == 0) || provider"
+    replace: "(false || provider"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a pupil on algebra with the both provider"
+    needs: [db]
+
+  - id: match-subjects-no-kind-ticked
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "(beneficiary.subjects.exists(s, s.kinds == null || size(s.kinds) == 0) || provider.subjects.exists(s, s.kinds == null || size(s.kinds) == 0))"
+    replace: "(beneficiary.subjects.exists(s, s.kinds == null) || provider.subjects.exists(s, s.kinds == null))"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a pupil on drawing with the both provider"
+    needs: [db]
+
+  - id: match-subjects-same-subject
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "p.id == b.id || p.parent_id == b.id"
+    replace: "false || p.parent_id == b.id"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a pupil on algebra with the algebra provider: \\[\"both\""
+    needs: [db]
+
+  - id: match-subjects-pupil-under-provider
+    rule: kmod-match-compat-subjects-1
+    file: packs/tutoring/matching.yaml
+    search: "|| b.parent_id == p.id"
+    replace: "|| false"
+    run: cargo test -p server --all-features --test matching subjects_follow_the_kind_table
+    fails_with: "a pupil on sculpture with the art provider: \\[\"none\""
+    needs: [db]

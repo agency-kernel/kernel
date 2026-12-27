@@ -2545,10 +2545,202 @@ async fn pupils_for_a_providers_slot_follow_the_rules() {
     );
 }
 
+/// k-match-compatibility, subjects (#75): a side's kinds are all its subjects' kinds together, and the beneficiary's
+/// must all be among the provider's (both needs both; scientific takes scientific or both; literary, literary or
+/// both). A subject with no kind on either side needs the same subject or a parent of one in the other. A
+/// beneficiary with no subject fits nobody; a provider with none follows `provider_without_subject`. Off, the rule
+/// keeps no one out; the subjects are read as the matching principal.
+#[tokio::test]
+async fn subjects_follow_the_kind_table() {
+    let Some(w) = world().await else { return };
+    let subject = async |code: &str, kinds: J, parent: J| {
+        let body = json!({ "kind": "subject", "code": code, "label": code, "kinds": kinds, "parent_id": parent });
+        w.create("manager", "ref_item", body).await
+    };
+    let maths = subject("maths", json!(["scientific"]), J::Null).await;
+    let french = subject("french", json!(["literary"]), J::Null).await;
+    let general = subject("general", json!(["scientific", "literary"]), J::Null).await;
+    let algebra = subject("algebra", J::Null, json!(maths)).await;
+    let poetry = subject("poetry", J::Null, J::Null).await;
+    // No kind ticked: unknown, as no value.
+    let drawing = subject("drawing", json!([]), J::Null).await;
+    // Both with no kind, one under the other.
+    let art = subject("art", J::Null, J::Null).await;
+    let sculpture = subject("sculpture", J::Null, json!(art)).await;
+    let with_subjects = async |actor: Uuid, kind: &str, subjects: J| {
+        let body = json!({ "site_id": w.site_a, "first_name": "Probe", "last_name": "Person", "kind": kind,
+                           "subject_ids": subjects });
+        let id = w.create("manager", "individual", body).await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{actor}' WHERE tenant_id = '{}' AND id = '{id}'",
+            w.tenant.0
+        ))
+        .await;
+    };
+    let mut p = BTreeMap::new();
+    for (name, subjects) in [
+        ("sci", json!([maths])),
+        ("lit", json!([french])),
+        ("both", json!([maths, french])),
+        ("general", json!([general])),
+        ("algebra", json!([algebra])),
+        ("poetry", json!([poetry])),
+        ("drawing", json!([drawing])),
+        ("art", json!([art])),
+        ("none", J::Null),
+    ] {
+        let id = w.provider(w.site_a, 3, 3, 840, 1080).await;
+        with_subjects(id, "tutor", subjects).await;
+        p.insert(name, id);
+    }
+    let (sci_pupil, both_pupil, no_subject) = (w.id["child"], w.id["child_2"], w.id["child_3"]);
+    with_subjects(sci_pupil, "learner", json!([maths])).await;
+    with_subjects(both_pupil, "learner", json!([maths, french])).await;
+    with_subjects(no_subject, "learner", J::Null).await;
+    let names = |ids: Vec<String>| -> Vec<&str> {
+        let mut v: Vec<&str> = p
+            .iter()
+            .filter(|(_, id)| ids.contains(&id.to_string()))
+            .map(|(n, _)| *n)
+            .collect();
+        v.sort();
+        v
+    };
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+        .await;
+    let set = async |key: &'static str, v: J| {
+        let ctx = RequestCtx::user(w.tenant, ActorId(admin));
+        w.s.kernel.set_tenant_setting(&ctx, key, v).await.unwrap();
+    };
+    set("matching.proposals_max", json!(10)).await;
+    let all = vec![
+        "algebra", "art", "both", "drawing", "general", "lit", "none", "poetry", "sci",
+    ];
+    assert_eq!(
+        names(w.proposed("manager", sci_pupil).await),
+        all,
+        "the rule off by default"
+    );
+    set("matching.rule.subject", json!(true)).await;
+    // The third pupil takes each subject in turn: one with no kind under a scientific one (its parent), one with no
+    // kind and no parent, one with no kind ticked.
+    let retake = async |subjects: J| {
+        w.db.exec(&format!(
+            "UPDATE individuals SET subject_ids = '{subjects}' WHERE tenant_id = '{}' AND actor_id = '{no_subject}'",
+            w.tenant.0
+        ))
+        .await;
+    };
+    for (pupil, subjects, fits) in [
+        ("sculpture", json!([sculpture]), vec!["art", "none"]),
+        (
+            "algebra",
+            json!([algebra]),
+            vec!["algebra", "both", "none", "sci"],
+        ),
+        ("poetry", json!([poetry]), vec!["none", "poetry"]),
+        ("drawing", json!([drawing]), vec!["drawing", "none"]),
+    ] {
+        retake(subjects).await;
+        let got = names(w.proposed("manager", no_subject).await);
+        for name in p.keys() {
+            assert_eq!(
+                got.contains(name),
+                fits.contains(name),
+                "a pupil on {pupil} with the {name} provider: {got:?}"
+            );
+        }
+    }
+    retake(J::Null).await;
+    // Each pupil against each provider, both kinds first: every cell names its own failure.
+    for (pupil, id, fits) in [
+        (
+            "scientific and literary",
+            both_pupil,
+            vec!["algebra", "both", "general", "none"],
+        ),
+        (
+            "scientific",
+            sci_pupil,
+            vec!["algebra", "both", "general", "none", "sci"],
+        ),
+        ("no-subject", no_subject, vec![]),
+    ] {
+        let got = names(w.proposed("manager", id).await);
+        for name in p.keys() {
+            assert_eq!(
+                got.contains(name),
+                fits.contains(name),
+                "a {pupil} pupil with the {name} provider: {got:?}"
+            );
+        }
+    }
+    // The other way: pupils for a provider's slot (`of`), by the same table.
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["manager"]));
+    for actor in [sci_pupil, both_pupil] {
+        let win: Record = [
+            ("site_id", Value::Uuid(w.site_a)),
+            ("party_id", Value::Uuid(actor)),
+            ("weekday", Value::Text("wed".into())),
+            ("start_minute", Value::Int(840)),
+            ("end_minute", Value::Int(1020)),
+            ("valid_from", Value::Date("2026-09-01".parse().unwrap())),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_string(), b))
+        .collect();
+        w.s.kernel
+            .create(&ctx, "availabilities", win)
+            .await
+            .unwrap();
+    }
+    let pupils_of = async |provider: Uuid| {
+        let body = json!({
+            "matcher": MATCHER, "side": "beneficiary", "weekday": "wed",
+            "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07", "of": provider,
+        });
+        let (st, j) = w
+            .call("POST", "/v1/matching/counterparts", "manager", Some(body))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let mut all = parties(&j, "unmatched", "party");
+        all.extend(parties(&j, "matched", "party"));
+        all
+    };
+    let of_both = pupils_of(p["both"]).await;
+    let of_lit = pupils_of(p["lit"]).await;
+    for (pupil, id) in [
+        ("scientific", sci_pupil),
+        ("scientific and literary", both_pupil),
+    ] {
+        assert!(
+            of_both.contains(&id.to_string()),
+            "the other way, a {pupil} pupil for the both provider: {of_both:?}"
+        );
+        assert!(
+            !of_lit.contains(&id.to_string()),
+            "the other way, a {pupil} pupil for the lit provider: {of_lit:?}"
+        );
+    }
+    // A caller with less reach (a remote coordinator) gets the manager's list.
+    assert_eq!(
+        names(w.proposed_in("remote", sci_pupil, "remote").await),
+        names(w.proposed_in("manager", sci_pupil, "remote").await),
+        "a caller with less reach"
+    );
+    set("matching.provider_without_subject", json!("excluded")).await;
+    assert_eq!(
+        names(w.proposed("manager", sci_pupil).await),
+        vec!["algebra", "both", "general", "sci"],
+        "a provider with no subject, excluded"
+    );
+}
+
 /// k-match-compatibility, items (review of #75 round 1): the candidates' subjects are read with them whenever a rule
 /// is on (gender and level are by default), in parts of the filter's value cap (`records.filter_max_values`, 100), so
 /// an agency whose providers name more subjects between them than one filter takes, or than one list returns, still
-/// gets its proposals.
+/// gets its proposals, with the subject rule off and on.
 #[tokio::test]
 async fn many_subjects_are_read_in_parts() {
     let Some(w) = world().await else { return };
@@ -2603,7 +2795,14 @@ async fn many_subjects_are_read_in_parts() {
     assert_eq!(
         (mine(got.clone(), &scientific), mine(got, &literary)),
         (7, 6),
-        "every provider"
+        "the rule off, every provider"
+    );
+    set("matching.rule.subject", json!(true)).await;
+    let got = w.proposed("manager", pupil).await;
+    assert_eq!(
+        (mine(got.clone(), &scientific), mine(got, &literary)),
+        (7, 0),
+        "the rule on, the scientific ones only"
     );
 }
 

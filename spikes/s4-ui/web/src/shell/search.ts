@@ -6,7 +6,9 @@ import type { DocNavItem, DocSearchSource } from '@s4/schema';
 /** Most hits shown per group (the pages, each source). */
 export const SEARCH_HITS = 5;
 
-export type Hit = { key: string; label: string; route: string; args: Record<string, string> };
+export type Hit = { key: string; label: string; details?: string[]; route: string; args: Record<string, string> };
+/** A field's value as the reader reads it (an option's label, a date in their language). */
+export type Say = (field: string, value: unknown) => string;
 
 type Key = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey?: boolean };
 /** Mod+K: Cmd+K on Apple platforms, Ctrl+K elsewhere; never with Alt (a layout's own character). */
@@ -29,14 +31,17 @@ export function navHits(items: DocNavItem[], text: string): Hit[] {
 }
 
 /** A source's rows as hits: named by the source's label field, opening its route with the row id; a row without a
- * string id or label is skipped, never shown as an empty line. */
-export function rowHits(rows: Record<string, unknown>[], s: DocSearchSource, text: string): Hit[] {
+ * string id or label is skipped, never shown as an empty line. Beside the name, the source's details that the row
+ * holds: the server leaves out what this principal may not read. Only the name is matched. */
+export function rowHits(rows: Record<string, unknown>[], s: DocSearchSource, text: string, say: Say = (_, v) => String(v)): Hit[] {
   const out: Hit[] = [];
   for (const r of rows) {
     const id = r.id;
     const label = r[s.label_field];
     if ((typeof id !== 'string' && typeof id !== 'number') || typeof label !== 'string' || !matches(label, text)) continue;
-    out.push({ key: `${s.id}:${id}`, label, route: s.route, args: { [s.arg]: String(id) } });
+    const held = (s.details ?? []).filter((f) => r[f] !== null && r[f] !== undefined && r[f] !== '' && !(Array.isArray(r[f]) && r[f].length === 0));
+    const details = held.map((f) => say(f, r[f])).filter((x) => x && x !== label);
+    out.push({ key: `${s.id}:${id}`, label, ...(details.length ? { details } : {}), route: s.route, args: { [s.arg]: String(id) } });
     if (out.length === SEARCH_HITS) break;
   }
   return out;

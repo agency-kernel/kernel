@@ -1,5 +1,4 @@
-// Table cells (Phase 1) on web and native: a column's second line (another field, muted) and icon (web draws registry
-// icons; an unknown name draws nothing and the value stays). The props are set on a compiled page document.
+// Table cells (Phase 1) on web and native: a column's second line (another field, muted) and icon (an unknown name draws nothing and the value stays). The props are set on a compiled page document.
 import { test, expect } from '@playwright/test';
 import { NATIVE, noErrors, open, url, WEB } from './util.ts';
 
@@ -22,7 +21,7 @@ for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'n
     noErrors(await open(page, url(base, FIN, client), kind === 'native'));
     const row = page.getByRole('row').filter({ hasText: 'Ravi Patel' }).first();
     await expect(row).toContainText('BP-1042');
-    if (kind === 'web') await expect(row.locator('svg[data-icon="receipt"]')).toHaveCount(1);
+    await expect(row.locator(kind === 'web' ? 'svg[data-icon="receipt"]' : 'svg'), 'THE PHONE DRAWS THE ICON').toHaveCount(1);
   });
 
   test(`${kind}: an unknown cell icon draws nothing and keeps the value`, async ({ page }) => {

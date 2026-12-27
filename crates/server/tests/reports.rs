@@ -2930,6 +2930,224 @@ async fn a_co_provider_writes_and_hands_in_their_own_section() {
     w.done().await;
 }
 
+/// A session is shown closed once every section on it is validated, and open again when one is reopened; one whose
+/// report has no section, once it is signed (k-session-states).
+#[tokio::test]
+async fn a_session_is_closed_while_its_whole_report_is_validated() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-06T17:00:00Z")).await;
+    let parts = [
+        ("tutor", "provider"),
+        ("tutor2", "provider"),
+        ("child", "beneficiary"),
+    ];
+    let end = "2026-11-06T16:00:00Z";
+    let (occ, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
+    let stage = async |occ: Uuid| {
+        w.run_timers().await;
+        let j = w
+            .get("occurrence", &json!(occ.to_string()), "coord_a")
+            .await
+            .1;
+        (j["status"].clone(), j["stage"].clone())
+    };
+    let (settled, shown) = stage(occ).await;
+    assert_eq!(settled, shown, "a report still to write closes nothing");
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let mut ids = vec![];
+    for who in ["tutor", "tutor2"] {
+        let (_, j) = w
+            .call("GET", "/v1/records/report_section?limit=100", who, None)
+            .await;
+        let mine = |s: &&J| uuid(&s["author_id"]) == w.id[who];
+        let sec = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(mine)
+            .unwrap()
+            .clone();
+        w.complete(&sec, who).await;
+        let (st, j) = w.command(&sec["id"], "hand_in", who, json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        ids.push(sec["id"].clone());
+    }
+    let act = async |i: usize, command: &str, inputs: J| {
+        let (st, j) = w.command(&ids[i], command, "coord_a", inputs).await;
+        assert_eq!(st, StatusCode::OK, "{command}: {j}");
+    };
+    act(0, "approve", json!({})).await;
+    assert_eq!(
+        stage(occ).await.1,
+        settled,
+        "one of two sections validated closes nothing"
+    );
+    act(1, "approve", json!({})).await;
+    let closed = (settled.clone(), json!("closed"));
+    assert_eq!(
+        stage(occ).await,
+        closed,
+        "its whole report is validated, and its outcome kept"
+    );
+    act(1, "reopen", json!({ "detail": "Name the chapters" })).await;
+    assert_eq!(
+        stage(occ).await.1,
+        settled,
+        "a section reopened opens the session again"
+    );
+
+    // No section: the signature closes it.
+    let (occ, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child2",
+            &[("tutor", "provider")],
+            "2026-11-05T16:00:00Z",
+        )
+        .await;
+    let (settled, shown) = stage(occ).await;
+    assert_eq!(settled, shown, "a report not signed closes nothing");
+    w.ok(
+        "POST",
+        &format!("/v1/reports/{rep}/sign"),
+        "tutor",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(stage(occ).await.1, json!("closed"), "its report is signed");
+
+    // An agency without the reporting module has no section to read: the signature is all there is.
+    let k = &w.s.kernel;
+    let on = json!(["scheduling"]);
+    k.set_tenant_setting(&w.ctx("admin"), "modules.enabled", on)
+        .await
+        .unwrap();
+    let (occ, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child2",
+            &[("tutor", "provider")],
+            "2026-11-04T16:00:00Z",
+        )
+        .await;
+    stage(occ).await;
+    w.ok(
+        "POST",
+        &format!("/v1/reports/{rep}/sign"),
+        "tutor",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        stage(occ).await.1,
+        json!("closed"),
+        "signed, with no reporting module"
+    );
+}
+
+/// A section deleted by staff is no part of the report; what closes a session writes that alone, never its outcome; and a
+/// session put away meanwhile stays so (k-session-states).
+#[tokio::test]
+async fn a_deleted_section_leaves_its_session_to_the_others() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-06T17:00:00Z")).await;
+    let shown = async |occ: Uuid| {
+        let j = w
+            .get("occurrence", &json!(occ.to_string()), "coord_a")
+            .await
+            .1;
+        (j["status"].clone(), j["stage"].clone())
+    };
+    let section = async |rep: Uuid, who: &str| {
+        let all = w.sections(rep, "coord_a").await;
+        let mine = |s: &&J| uuid(&s["author_id"]) == w.id[who];
+        all.values().find(mine).unwrap()["id"].clone()
+    };
+    let act = async |id: &J, command: &str, who: &str| {
+        let (st, j) = w.command(id, command, who, json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{command}: {j}");
+    };
+    let validate = async |rep: Uuid, who: &str| {
+        let id = section(rep, who).await;
+        w.complete(&json!({ "id": id }), who).await;
+        act(&id, "hand_in", who).await;
+        act(&id, "approve", "coord_a").await;
+    };
+    let both = [("tutor", "provider"), ("tutor2", "provider")];
+
+    let (occ, rep) = w
+        .session(w.site_a, "tutor", "child", &both, "2026-11-06T16:00:00Z")
+        .await;
+    w.run_timers().await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    validate(rep, "tutor").await;
+    w.run_timers().await;
+    let (settled, stage) = shown(occ).await;
+    assert_eq!(settled, stage, "the other section is still to validate");
+    // Stored otherwise than its rules would say now, as an imported session is.
+    let other = if settled == json!("missed") {
+        "done"
+    } else {
+        "missed"
+    };
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = '{other}' WHERE id = '{occ}'"
+    ))
+    .await;
+    act(&section(rep, "tutor2").await, "discard", "coord_a").await;
+    w.run_timers().await;
+    assert_eq!(
+        shown(occ).await,
+        (json!(other), json!("closed")),
+        "a deleted section keeps nothing open, and the outcome stays as it was"
+    );
+
+    // Its only section deleted: nothing is validated.
+    let (occ, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child2",
+            &both[..1],
+            "2026-11-05T16:00:00Z",
+        )
+        .await;
+    w.run_timers().await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    act(&section(rep, "tutor").await, "discard", "coord_a").await;
+    w.run_timers().await;
+    let (settled, stage) = shown(occ).await;
+    assert_eq!(settled, stage, "no section left and no signature");
+
+    // Put away between the validation and the job it asks for: the job runs, and the session stays put away.
+    let (occ, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child2",
+            &both[..1],
+            "2026-11-04T16:00:00Z",
+        )
+        .await;
+    w.run_timers().await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    validate(rep, "tutor").await;
+    let path = format!("/v1/records/occurrence/{occ}/archive");
+    w.ok("POST", &path, "admin", Some(json!({}))).await;
+    w.run_timers().await;
+    let j = w
+        .get("occurrence", &json!(occ.to_string()), "admin")
+        .await
+        .1;
+    assert_eq!(
+        (&j["status"], &j["stage"]),
+        (&json!("archived"), &json!("archived")),
+        "{j}"
+    );
+}
+
 /// Review F3: a section follows its report and a score row its section, whoever creates them; a mismatched row
 /// is refused with the rules' code (positive case: the rows the module opened above, and the same create with the
 /// matching value).

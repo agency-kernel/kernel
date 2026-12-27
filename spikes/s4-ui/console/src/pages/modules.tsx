@@ -6,9 +6,11 @@ import { Resourced, SupportName } from './state';
 /** `GET /v1/config/modules` (fixtures/README.md). */
 export type ModulesConfig = {
   version: number;
-  modules: { id: string; label: string; description: string; version: string; needs: string[]; provides: { entities: number; pages: number; automations: number } }[];
+  modules: { id: string; label: string; description?: string; version: string; needs: string[]; provides: { entities: number; pages: number; automations: number } }[];
   enabled: { pack: string[]; tenant: string[] | null };
-  automations: { id: string; label: string; description: string; module: string }[];
+  // `module`: the one whose records it follows, null for records that are always there; `mode: shadow`: the pack ships it
+  // so that it writes and sends nothing, whatever the settings say (GET /v1/config/modules)
+  automations: { id: string; label: string; description?: string; module: string | null; mode?: 'live' | 'shadow' }[];
   paused: { platform: string[]; tenant: string[] };
   shadow: { platform: string[]; tenant: string[] };
 };
@@ -70,7 +72,7 @@ function Modules({ d, t, edit }: { d: ModulesConfig; t: T; edit: Edit }) {
                 </div>
                 <button type="button" role="switch" className="switch" aria-checked={on} aria-label={m.label} disabled={disabled} onClick={() => toggle(m.id)} />
               </div>
-              <p>{m.description}</p>
+              {m.description && <p>{m.description}</p>}
               <span className="range">{t('modules.provides', { entities: m.provides.entities, pages: m.provides.pages, automations: m.provides.automations })}</span>
               {warn && <p className={`warn${on ? ' needs' : ''}`}>{warn}</p>}
             </article>
@@ -81,8 +83,8 @@ function Modules({ d, t, edit }: { d: ModulesConfig; t: T; edit: Edit }) {
         <h2>{t('modules.automations')}</h2>
         <ul>
           {d.automations.map((a) => {
-            const locked = d.paused.platform.includes(a.id) ? 'modules.locked.paused' : d.shadow.platform.includes(a.id) ? 'modules.locked.shadow' : null;
-            const moduleOff = !enabled.includes(a.module);
+            const locked = d.paused.platform.includes(a.id) ? 'modules.locked.paused' : d.shadow.platform.includes(a.id) ? 'modules.locked.shadow' : a.mode === 'shadow' ? 'modules.locked.pack_shadow' : null;
+            const moduleOff = a.module !== null && !enabled.includes(a.module);
             const state: State = paused.includes(a.id) ? 'paused' : shadow.includes(a.id) ? 'shadow' : 'on';
             const drafted = (PAUSED in edit.draft || SHADOW in edit.draft) && state !== (live.paused.includes(a.id) ? 'paused' : live.shadow.includes(a.id) ? 'shadow' : 'on');
             return (
@@ -91,13 +93,13 @@ function Modules({ d, t, edit }: { d: ModulesConfig; t: T; edit: Edit }) {
                   <b>
                     {a.label} {drafted && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
                   </b>
-                  <span className="range">{a.description}</span>
+                  {a.description && <span className="range">{a.description}</span>}
                   <SupportName name={a.id} t={t} />
                 </div>
                 {locked ? (
                   <span className="chip locked">{t(locked as Key)}</span>
                 ) : moduleOff ? (
-                  <span className="chip">{t('modules.stopped', { module: label(a.module) })}</span>
+                  <span className="chip">{t('modules.stopped', { module: label(a.module ?? '') })}</span>
                 ) : (
                   <div className="segmented" role="group" aria-label={t('modules.state_of', { name: a.label })}>
                     {STATES.map((s) => (

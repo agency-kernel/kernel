@@ -60,8 +60,8 @@ mutations:
   - id: kresp-dp-native-records-blank
     rule: kresp-k-list-drawer-polish-1
     file: spikes/s4-ui/native/src/blocks/records/table.tsx
-    search: "    if (typeof c === 'string' || !c.secondary || blankValue(row[c.secondary])) return main;"
-    replace: "    if (typeof c === 'string' || !c.secondary) return main;"
+    search: "!c.secondary || blankValue(row[c.secondary]) ? null"
+    replace: "!c.secondary ? null"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off two-line-cell -g "native records 1440"'
     fails_with: "G-PCL-14 native records: NO DASH FOR AN EMPTY SECOND LINE"

@@ -94,8 +94,8 @@ mutations:
   - id: report-withheld-module
     rule: rpr-12
     file: packs/tutoring/access/policies.cedar
-    search: "resource.status != \"validated\" }\nunless { principal in Role::\"system_flow\" || "
-    replace: "resource.status != \"validated\" }\nunless { "
+    search: "resource.status != \"validated\" }\nunless {\n  principal in Role::\"system_flow\" || "
+    replace: "resource.status != \"validated\" }\nunless {\n  "
     run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
     fails_with: "OPENED AGAIN"
     needs: [db]
@@ -143,8 +143,8 @@ mutations:
   - id: report-withheld-roster-section
     rule: rpr-12
     file: packs/tutoring/access/policies.cedar
-    search: "resource.status != \"validated\" }\nunless { principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\" };"
-    replace: "resource.status != \"validated\" }\nunless { principal in Role::\"system_flow\" };"
+    search: "resource.status != \"validated\" }\nunless {\n  principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\" || "
+    replace: "resource.status != \"validated\" }\nunless {\n  principal in Role::\"system_flow\" || "
     run: cargo test -p server --all-features --test report_rules people_are_taken_off_a_session_whose_report_is_out_of_sight
     fails_with: "TAKEN OFF.*sections"
     needs: [db]

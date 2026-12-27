@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import assert from 'node:assert/strict';
 import { compileScreen } from '@s4/compiler';
-import { Navigation, Search, SEARCH_MAX_SOURCES } from '@s4/schema';
+import { Navigation, Search, SEARCH_MAX_DETAILS, SEARCH_MAX_SOURCES } from '@s4/schema';
 import { fold, isMac, isSearchKey, matches, moveActive, navHits, rowHits, SEARCH_HITS } from '../../web/src/shell/search.ts';
 import { bundleFor, core } from './helpers.ts';
 
@@ -27,6 +27,9 @@ test('props: optional; up to 6 sources; each names a query, a field, a route; no
   assert.equal(Search.safeParse({ sources: [1, 2, 3, 4, 5, 6, 7].map((i) => src(`s${i}`)) }).success, false);
   assert.equal(Search.safeParse({ sources: [src('a', { label_field: 'Title; drop' })] }).success, false);
   assert.equal(Search.safeParse({ sources: [src('a', { fields: ['x'] })] }).success, false);
+  assert.equal(SEARCH_MAX_DETAILS, 3);
+  assert.ok(Search.safeParse({ sources: [src('a', { details: ['role', 'site_label', 'city'] })] }).success);
+  for (const details of [[], ['a', 'b', 'c', 'd'], ['Role; drop'], 'role']) assert.equal(Search.safeParse({ sources: [src('a', { details })] }).success, false, String(details));
   assert.equal(Search.safeParse({ sources: [{ id: 'a', label: { t: 'x' }, label_field: 'title', route: 'page.a' }] }).success, false);
   const nav = { format: 'ui/1', id: 'n', pattern: {}, items: [{ id: 'a', label: { t: 'x' }, icon: 'help', route: 'page.a' }] };
   assert.ok(Navigation.safeParse(nav).success, 'an existing navigation without search is unchanged');
@@ -100,6 +103,27 @@ test('no search declared: none in the document; declared: its texts reach the pa
   assert.equal(fr.nav.search.sources[0].label, 'Toutes les visites');
   assert.equal(fr.strings['shell.search.title'], 'Rechercher des pages et des fiches');
   assert.equal(fr.strings['shell.search.none'], 'Aucun résultat.');
+});
+
+test('beside a name: the details its row holds, worded, never searched; a hidden or empty one leaves no gap', () => {
+  const source = { id: 's', label: 'S', query: 'q', label_field: 'name', details: ['role', 'site_label'], route: 'page.p', arg: 'id' };
+  const say = (f: string, v: unknown) => (v === null || v === '' || String(v) === '' ? '—' : f === 'role' ? 'Coordinator' : String(v)); // a dash, as the app words an empty value
+  const rows = [
+    { id: 'a', name: 'Sam', role: 'coordinator', site_label: 'North' },
+    { id: 'b', name: 'Zoe', role: null, site_label: 'South' },
+    { id: 'c', name: 'Lea', role: '', site_label: [] },
+    { id: 'd', name: 'North', site_label: 'North' },
+  ];
+  assert.deepEqual(rowHits(rows, source, '', say).map((h) => h.details), [['Coordinator', 'North'], ['South'], undefined, undefined]);
+  assert.deepEqual(rowHits(rows, source, 'north', say).map((h) => h.label), ['North'], 'only the name is matched');
+  assert.equal(rowHits(rows, { ...source, details: undefined }, '')[0].details, undefined);
+});
+
+test('a source names its details to the client, and only fields its query reads', () => {
+  assert.deepEqual(navOf(['coordinator']).nav.search.sources[0].details, ['carer', 'state']);
+  assert.ok(!('details' in navOf(['carer']).nav.search.sources[0]));
+  const { errors } = bundleFor('northwind-care', (f: any) => (f.navigation.search.sources[1].details = ['carer', 'salary']));
+  assert.deepEqual(errors, [{ code: 'ui.ref.unknown_field', params: { node: 'nav.search.all_visits', field: 'salary' } }]);
 });
 
 test('every search catalogue case shows what it says', () => {

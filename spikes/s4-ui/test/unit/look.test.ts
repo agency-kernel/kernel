@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildBundle, compileScreen, compileTheme, contrast, FIXTURES, fontFaceCss, fontsOf, layersOf, listTenants, loadTenant, mix, resolveTokens, sizesOf, tokenDefs, validateTheme } from '@s4/compiler';
+import { buildBundle, CLASSIC_BRAND, compileScreen, compileTheme, contrast, FIXTURES, fontFaceCss, fontsOf, layersOf, listTenants, loadTenant, mix, resolveTokens, sizesOf, tokenDefs, validateTheme } from '@s4/compiler';
 import { Look, PackTheme, ThemeOverlay } from '@s4/schema';
 import { readsValues, swatch } from '../../console/src/theme-model.ts';
 import { buildNativeThemes } from '../../native/src/theme/build.ts';
@@ -73,6 +73,34 @@ test('an agency gives its colour, a second one and a font, and sees them', () =>
   // an agency's part of the brand adds to its pack's
   const both = compileTheme(tokens, resolver, { brand: { color: '#0f766e' } }, 'light', 'comfortable', { look: 'modern', brand: { color: '#b4441f', second: '#8b2a86' } });
   assert.deepEqual([both['color.brand.primary'], both['color.brand.secondary']], ['#0f766e', '#8b2a86']);
+});
+
+test('a theme that only says "modern" keeps the brand colours it had', () => {
+  const colours = (overlay: any, pack?: any) => {
+    const t = compileTheme(tokens, resolver, overlay, 'light', 'comfortable', pack);
+    return [t['color.brand.primary'], t['color.brand.secondary']];
+  };
+  const set = { 'color.brand.primary': '#b4441f', 'color.brand.secondary': '#0f766e' };
+  assert.deepEqual(colours({ look: 'modern', set }), ['#b4441f', '#0f766e'], 'ITS OWN COLOURS STAY');
+  assert.deepEqual(colours({ look: 'modern' }, { set }), ['#b4441f', '#0f766e'], 'its pack\'s too');
+  assert.deepEqual(colours({ look: 'modern', set, brand: { color: '#8b2a86' } }), ['#8b2a86', '#8b2a86'], 'A COLOUR IT NAMES STANDS ALONE');
+  assert.deepEqual(colours({ set }, { look: 'modern', brand: { color: '#1f55c9' } }), ['#1f55c9', '#1f55c9'], 'also when its pack names it');
+  // the palette under the brand colours, as most themes set them; each file of the repository keeps its own
+  const palette = { 'ref.color.primary.600': '#b4441f', 'ref.color.secondary.700': '#0f766e' };
+  assert.deepEqual(colours({ look: 'modern', set: palette }), ['#b4441f', '#0f766e'], 'A COLOUR SET ON THE PALETTE STAYS');
+  assert.deepEqual(colours({ look: 'modern', set: { 'color.brand.primary': '{ref.color.accent.600}', 'ref.color.accent.600': '#b41' } }, { set: palette }), ['#bb4411', '#0f766e'], 'by another token\'s name, and short');
+  assert.deepEqual(colours({ look: 'modern', schemes: { light: { 'color.brand.primary': '#8b2a86' } } }, { set: palette }), ['#8b2a86', '#0f766e'], 'and of the light scheme');
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    const [color] = colours({ ...f.theme, look: 'classic' }, f.packTheme);
+    const names = f.theme?.brand?.color ?? f.packTheme?.brand?.color;
+    const sets = JSON.stringify([f.theme?.set, f.packTheme?.set]).match(/color\.brand\.primary|ref\.color\.primary\.600/);
+    // drawn as if it were named, so made readable where it was not
+    if (sets && !names) assert.equal(colours({ ...f.theme, look: 'modern' }, f.packTheme)[0], colours({ look: 'modern', brand: { color } })[0], `ITS OWN COLOURS STAY: ${name}`);
+  }
+  // where the classic look takes them from, as the core tokens say
+  const defs = tokenDefs(tokens);
+  for (const [token, ref] of Object.values(CLASSIC_BRAND)) assert.equal(defs[token].$value, `{${ref}}`, token);
 });
 
 test('the tones are the design\'s mixes, computed as the browser computes color-mix in oklab', () => {

@@ -104,7 +104,13 @@ the Cedar filter), measured in slice work.
     one; `of` the other one is judged as a fixed party (one the caller does not see reads as unknown). Without `of`
     the search pairs nobody and keeps everyone. A matcher whose searched side has not exactly one other side refuses
     `of` (`matching.of_needs_one_other_side`).
-  - Not yet: the subject-kind table: the next branch of the same row.
+  - **Subjects** (26 Dec): a matcher's `person.items` reads lists a person's json field names (`subjects`: the ref
+    items of `subject_ids`) with the person, as the same principal and under the same cap, and `params` passes text
+    settings into the rules. The tutoring rule `matching.rule.subject` (off by default: until an agency's subjects
+    carry their kinds a pupil with none would get nobody): all of the beneficiary's subjects' kinds together are among
+    the provider's (both needs both); a subject with no kind on either side needs the same subject or a parent of one
+    in the other; a beneficiary with no subject fits nobody; a provider with none follows
+    `matching.provider_without_subject` (compatible or excluded). A subject's kinds are its ref item's `kinds`.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation).
 - A pair made by hand (26 Dec, the orchestrator's choice b of two): a matcher's compatibility rules also judge an

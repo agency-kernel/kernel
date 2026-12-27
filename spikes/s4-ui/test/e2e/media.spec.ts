@@ -108,3 +108,32 @@ test('native: the same cards; only the allowed link is a link', async ({ page })
   expect(api.outside.filter((h) => !h.startsWith('https://media.example.org/'))).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+/** How many cards the first row holds. */
+const firstRow = (page: Page) =>
+  page.getByRole('region', { name: 'Resources' }).getByRole('listitem').evaluateAll((all) => {
+    const at = all.map((e) => e.getBoundingClientRect());
+    return at.filter((r) => Math.abs(r.top - at[0].top) < 2).length;
+  });
+for (const variant of ['cards', 'gallery'] as const)
+  test(`${variant}: the phone app lays the cards out in the web's columns, on a phone and on a wide screen`, async ({ browser }) => {
+    for (const width of [375, 1000, 1400]) {
+      const at: number[] = [];
+      for (const base of [WEB, NATIVE]) {
+        const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+        await setUp(page, variant);
+        await open(page, base);
+        await expect(page.getByRole('region', { name: 'Resources' }).getByRole('listitem')).toHaveCount(6);
+        await page.waitForTimeout(150); // onLayout
+        at.push(await firstRow(page));
+        // a gallery's caption is its title alone; a card has its description
+        await expect(page.getByRole('region', { name: 'Resources' }).getByText('Two minutes', { exact: true })).toHaveCount(variant === 'gallery' ? 0 : 1);
+        // the block's icon stands where there is no picture
+        if (base === NATIVE) await expect(page.getByRole('region', { name: 'Resources' }).locator('svg'), 'THE ICON WHERE NO PICTURE IS').toHaveCount(5);
+        if (base === NATIVE) await expect(page.getByTestId('media-ph'), 'THE PLACE OF THE PICTURE').toHaveCount(5);
+        await page.context().close();
+      }
+      if (width === 1400) expect(at[0], 'a wide screen has columns').toBeGreaterThan(1);
+      expect(at[1], `THE SAME COLUMNS at ${width}`).toBe(at[0]);
+    }
+  });

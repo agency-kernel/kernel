@@ -70,3 +70,23 @@ mutations:
     run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each
     fails_with: "SEARCH BY A NAME: coord_a asks cora"
     needs: [db]
+
+  # A hit's details read as the reader's page words them, never as codes.
+  - id: search-details-worded
+    rule: C99
+    file: spikes/s4-ui/web/src/shell/search.tsx
+    search: "metas.current[src.id] = await api.meta(entity).catch(() => null);"
+    replace: "metas.current[src.id] = undefined;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off search-details'
+    fails_with: "Ash archived"
+
+  # Only fields the source's own query reads.
+  - id: search-details-known
+    rule: C99
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "!queries[s.query].fields.includes(field)"
+    replace: "field === ''"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/search.test.ts'
+    fails_with: "a source names its details to the client"

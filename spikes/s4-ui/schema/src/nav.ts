@@ -9,8 +9,11 @@ const NavPattern = z.enum(['bottom-tabs', 'rail', 'sidebar']);
 
 /** Most record sources one search may read (the pruned navigation items are searched too, always). */
 export const SEARCH_MAX_SOURCES = 6;
+/** Most fields shown beside a hit's name. */
+export const SEARCH_MAX_DETAILS = 3;
 /** One record source of the shell's search (Mod+K): a list query, the field each hit is named by, and the route a hit
- * opens with the row's id as `arg`. `query` and `route` are references, so the walk drops the whole source for a role
+ * opens with the row's id as `arg`. `details`: fields of the same row shown beside the name (a colleague's role and
+ * school), as the caller reads them: one the server hides or leaves empty is not shown, and none is searched. `query` and `route` are references, so the walk drops the whole source for a role
  * set that may not read the query or open the route. */
 export const SearchSource = z
   .object({
@@ -18,6 +21,7 @@ export const SearchSource = z
     label: Label,
     query: QueryRef,
     label_field: z.string().regex(/^[a-z_][a-z0-9_]*$/),
+    details: z.array(z.string().regex(/^[a-z_][a-z0-9_]*$/)).min(1).max(SEARCH_MAX_DETAILS).optional(),
     route: RouteRef,
     arg: z.string().regex(/^[a-z_][a-z0-9_]*$/).optional(),
   })

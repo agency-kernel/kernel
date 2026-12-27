@@ -82,6 +82,11 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   return formatValue(v, format, locale, o);
 }
 
+/** A field's value in one line of text, as a card shows it: an option by its label, a date in the reader's language. */
+export function fieldText(ctx: RenderCtx, meta: EntityMeta | null, field: string, v: unknown): string {
+  return display(meta, field, v, cardFieldFormat(field, undefined, meta), ctx.locale, formatOptions(ctx));
+}
+
 /** A file field on a record's detail (ADR 031): its name and size, a download (the bytes fetched with the caller's
  *  headers, then saved as the name), and for a caller who may edit the record an upload (or replace) and a removal.
  *  The server decides every one of them again; a refusal, or a network failure, is said in the field. Keyed by the

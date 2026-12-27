@@ -387,7 +387,7 @@ mod derived {
         let tutorial = w.occ("tutorial", "in_person", start, Uuid::new_v4()).await;
         assert_eq!(
             w.derive_at(meeting).await,
-            [opens, start + TimeDelta::hours(1)]
+            [opens, start, start + TimeDelta::hours(1)]
         );
         assert_eq!(
             w.derive_at(tutorial).await,
@@ -473,7 +473,7 @@ mod derived {
         assert_eq!(w.derive_at(on_site).await, [start, closes]);
         assert_eq!(
             w.derive_at(remote).await,
-            [start - TimeDelta::minutes(WINDOW), end]
+            [start - TimeDelta::minutes(WINDOW), start, end]
         );
         w.attended(on_site, a, start + TimeDelta::minutes(5)).await;
         w.attended(remote, b, start + TimeDelta::minutes(5)).await;

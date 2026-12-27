@@ -22,7 +22,7 @@ test('each card sums up what its page reads and links to it', async ({ page }) =
   // counted from the fixtures: 6 of the 17 settings have a tenant value, 1 of the 64 texts is the tenant's
   await expect(card(page, 'settings')).toHaveText(/6 of 17 settings set for your agency/);
   await expect(card(page, 'modules')).toContainText('4 of 4 modules on');
-  await expect(card(page, 'modules')).toContainText('1 of 6 automations paused');
+  await expect(card(page, 'modules')).toContainText('1 of 8 automations paused');
   await expect(card(page, 'messages')).toContainText('1 of 64 texts changed for your agency');
   await expect(card(page, 'home').getByRole('link')).toHaveCount(0);
   for (const [id, label, href] of [
@@ -84,22 +84,18 @@ test('a tenant the list does not name is shown by id, never with an invented nam
   await expect(card(page, 'home')).toHaveText(/The agency list does not name 00000000-0000-4000-8000-00000000ffff\./);
 });
 
-test('product build: the live settings and messages endpoints are summed up, every other card is not connected', async ({ page }) => {
+test('product build: the live settings, messages and modules endpoints are summed up', async ({ page }) => {
   const explain = fixture('settings-explain');
   await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: explain }));
   await page.route('**/v1/platform/tenants', (r) => r.fulfill({ json: fixture('platform-tenants') }));
   await page.route('**/v1/config/messages**', (r) => r.fulfill({ json: fixture('config-messages') }));
+  await page.route('**/v1/config/modules**', (r) => r.fulfill({ json: fixture('config-modules') }));
   await open(page, LIVE, at(), 1280);
   await expect(card(page, 'settings')).toContainText('6 of 17 settings set for your agency');
   await expect(card(page, 'messages')).toContainText('1 of 64 texts changed for your agency');
   await expect(card(page, 'home')).toContainText('Example Tutoring North');
   await expect(card(page, 'home')).toContainText('Production · Shared database');
-  for (const [id, endpoint] of [
-    ['modules', '/v1/config/modules'],
-  ]) {
-    await expect(card(page, id).locator('[data-state="not-connected"]')).toContainText(endpoint);
-    await expect(card(page, id)).not.toContainText(/\d+ of \d+/);
-  }
+  await expect(card(page, 'modules')).toContainText('4 of 4 modules');
   // no draft endpoint, no version history: no count and no version number
   await expect(card(page, 'publish')).toContainText('GET /v1/settings/draft');
   await expect(card(page, 'publish')).not.toContainText(/version \d/);

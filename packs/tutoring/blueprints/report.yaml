@@ -54,6 +54,9 @@ commands:
     refused: report.already_signed
     set:
       signed_at: now
+# Signing the report of a session whose report has no section closes the session (`marks` of occurrence).
+cascades:
+  - { relation: occurrence, rederive: true, marks_only: true, on_set: [signed_at] }
 # A report is about its occurrence: same beneficiary and site, whoever writes it (cross-record rule, step 3b).
 relations:
   occurrence: { entity: occurrence, on: occurrence_id }

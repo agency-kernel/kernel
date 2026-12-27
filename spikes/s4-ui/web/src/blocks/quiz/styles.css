@@ -1,0 +1,13 @@
+/* quiz@1: tokens only. Answers fill the width; a mark is always a word, the colour only repeats it. */
+.quiz h3 { margin: var(--space-1) 0 var(--space-3); overflow-wrap: anywhere; }
+.quiz h3:focus { outline: none; }
+.quiz h3:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.quiz .quiz-answers { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-2); }
+.quiz .quiz-answer { width: 100%; height: auto; min-height: 44px; padding-block: var(--space-2); display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); text-align: start; white-space: normal; overflow-wrap: anywhere; }
+/* answered, they are there to be read: not faded as an action that cannot be done */
+.quiz .quiz-answer[aria-disabled='true'] { cursor: default; opacity: 1; color: var(--color-text-default); }
+.quiz .quiz-answer[data-mark='right'] { border-color: var(--color-status-success); }
+.quiz .quiz-answer[data-mark='wrong'] { border-color: var(--color-status-danger); }
+.quiz-mark { font-size: var(--font-size-small); font-weight: var(--font-weight-strong); }
+.quiz-verdict { font-weight: var(--font-weight-strong); margin: 0 0 var(--space-1); }
+.quiz [data-explanation] { margin: 0 0 var(--space-3); white-space: pre-line; overflow-wrap: anywhere; }

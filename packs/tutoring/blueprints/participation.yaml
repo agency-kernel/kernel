@@ -57,7 +57,7 @@ indexes:
 list:
   # Searched by who takes part and by the session's title (G-PCL-13), each name as the reader sees it on the row.
   search: [party_label, occurrence_label]
-  filter: [occurrence_id, party_id, role, attendance, site_id, status, occurrence_mode]
+  filter: [occurrence_id, party_id, role, attendance, attendance_state, site_id, status, occurrence_mode]
   sort: [role, attendance, party_label, occurrence_starts_at]
   default_sort: role
 create: { module_only: true }
@@ -102,6 +102,10 @@ update:
 # nothing stored. The name and the title are searched, so `contains` works on both; the list sorts by the name and the
 # start and filters by the mode (and `occurrence_id`, `party_id`).
 read_model:
+  computed:
+    # What a roster shows of someone: expected until something says otherwise, then what was recorded of them or, with
+    # nothing recorded, that they joined the call. Nothing for someone taken off.
+    - { name: attendance_state, expr: "status != 'active' ? null : (attendance == null ? (joined_at != null ? 'present' : 'expected') : (attendance == 'absent_excused' || attendance == 'absent_unexcused' ? 'absent' : attendance))", label: field.participation.attendance_state }
   labels:
     - { name: absence_reason_label, of: absence_reason_id, label: field.participation.absence_reason_label }
     - { name: absence_reason_code, of: absence_reason_id, field: code, type: text, label: field.participation.absence_reason_code }

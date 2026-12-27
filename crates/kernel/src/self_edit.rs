@@ -126,9 +126,15 @@ pub(crate) fn mine(t: &Table, ctx: &RequestCtx, view: Residual) -> Result<Residu
 
 /// Which write asks [`Kernel::update_residual`].
 pub(crate) enum SelfWrite<'a> {
-    /// A plain update, with the fields of the write its form rules cleared (ADR 033): one of `until` is the person's
-    /// to clear as staff's, opened by the agency or not.
-    Plain(&'a [&'a str]),
+    /// A plain update.
+    Plain {
+        /// The fields of the write its form rules cleared (ADR 033): one of `until` is the person's to clear as
+        /// staff's, opened by the agency or not.
+        cleared: &'a [&'a str],
+        /// The choices the caller sends empty because they no longer fit what this write changes
+        /// ([`Kernel::outgrown`]): the person's to empty, whoever sets them otherwise.
+        outgrown: &'a [&'a str],
+    },
     /// A module-only command: its `module_fields` count as the person's own too (ADR 032), on no other path.
     Module,
 }
@@ -196,9 +202,9 @@ impl Kernel {
         how: SelfWrite<'_>,
         edit: Residual,
     ) -> Result<Residual, KernelError> {
-        let (cleared, module) = match how {
-            SelfWrite::Plain(cleared) => (cleared, false),
-            SelfWrite::Module => (&[][..], true),
+        let (cleared, outgrown, module) = match how {
+            SelfWrite::Plain { cleared, outgrown } => (cleared, outgrown, false),
+            SelfWrite::Module => (&[][..], &[][..], true),
         };
         let Some((by, plain)) = &t.self_update else {
             return Ok(edit);
@@ -215,6 +221,7 @@ impl Kernel {
             .chain(extra.iter().copied())
             .collect();
         let ok = |f: &str| allowed.contains(&f) || (closing(f) && cleared.contains(&f));
+        let ok = |f: &str| ok(f) || outgrown.contains(&f);
         if !fields.keys().all(|f| ok(f)) {
             return Ok(edit);
         }

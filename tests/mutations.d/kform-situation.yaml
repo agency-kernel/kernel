@@ -116,3 +116,111 @@ mutations:
     run: cargo test -p server --all-features --test situation_rules
     fails_with: "TYPED SCHOOL HIDDEN"
     needs: [db]
+  # A level of another situation.
+  - id: kform-situation-choices-level
+    rule: ADR-035-3
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "ref_where: { kind: level }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }]"
+    replace: "ref_where: { kind: level }, source: { live: [active]"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE level_id: accepted"
+    needs: [db]
+  # A school of another situation.
+  - id: kform-situation-choices-establishment
+    rule: ADR-035-3
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "ref_where: { kind: establishment }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }]"
+    replace: "ref_where: { kind: establishment }, source: { live: [active]"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE establishment_id: accepted"
+    needs: [db]
+  # An item that says no situation is anyone's.
+  - id: kform-situation-choices-anyone
+    rule: ADR-035-3
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "ref_where: { kind: level }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }]"
+    replace: "ref_where: { kind: level }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, when_empty: any }]"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE refused: pupil of any_level"
+    needs: [db]
+  # Who gave no situation yet may name any.
+  - id: kform-situation-choices-no-situation
+    rule: ADR-035-3
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "ref_where: { kind: level }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }]"
+    replace: "ref_where: { kind: level }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true }]"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE refused: nobody of primary"
+    needs: [db]
+  # Only a situation is named there.
+  - id: kform-situation-choices-kind
+    rule: ADR-035-3
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "label: field.ref_item.situation_ids, ref: ref_item, ref_where: { kind: situation },"
+    replace: "label: field.ref_item.situation_ids, ref: ref_item,"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE of another kind"
+    needs: [db]
+  # A list emptied by hand is empty for the picker's filter too.
+  - id: kform-situation-choices-emptied
+    rule: ADR-035-3
+    file: crates/kernel/src/filter.rs
+    search: "{col} IS NULL OR {col} = '[]'::jsonb"
+    replace: "{col} IS NULL"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE OFFERED .*is_empty.*: emptied list"
+    needs: [db]
+  # And its negation leaves it out.
+  - id: kform-situation-choices-not-empty
+    rule: ADR-035-3
+    file: crates/kernel/src/filter.rs
+    search: "{col} IS NOT NULL AND {col} <> '[]'::jsonb"
+    replace: "{col} IS NOT NULL"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE OFFERED .*is_not_empty.*: emptied list"
+    needs: [db]
+  # An item that is already there can be given its situations.
+  - id: kform-situation-choices-update
+    rule: ADR-035-3
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "update:\n  fields: [label, labels, description, cycle, parent_id, link_id, min_age, max_age, modes, kinds, person_kinds, situation_ids,"
+    replace: "update:\n  fields: [label, labels, description, cycle, parent_id, link_id, min_age, max_age, modes, kinds, person_kinds,"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE changed later"
+    needs: [db]
+  # An archived situation is not named anew.
+  - id: kform-situation-choices-archived
+    rule: ADR-035-3
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "ref_where: { kind: situation }, source: { live: [active] },"
+    replace: "ref_where: { kind: situation },"
+    run: cargo test -p server --all-features --test situation_rules a_level_and
+    fails_with: "CHOICE of an archived situation"
+    needs: [db]
+  # Who changes their own situation can save it: the choice it outdates may go.
+  - id: kform-situation-outgrown-allowed
+    rule: ADR-004
+    file: crates/kernel/src/self_edit.rs
+    search: "ok(f) || outgrown.contains(&f);"
+    replace: "ok(f) || outgrown.len() > 99;"
+    run: cargo test -p server --all-features --test situation_rules a_person_empties
+    fails_with: "OUTGROWN level_id: no way to save"
+    needs: [db]
+  # A choice that still fits is staff's.
+  - id: kform-situation-outgrown-fits
+    rule: ADR-004
+    file: crates/kernel/src/sources.rs
+    search: "if !self.all_fit(s, ctx, src.target, &held, &conds).await? {"
+    replace: "if !held.is_empty() {"
+    run: cargo test -p server --all-features --test situation_rules a_person_empties
+    fails_with: "OUTGROWN: a choice that fits was dropped"
+    needs: [db]
+  # Emptied only: another choice is staff's.
+  - id: kform-situation-outgrown-null
+    rule: ADR-004
+    file: crates/kernel/src/sources.rs
+    search: "if given.get(*f) == Some(&Value::Null) && src.parents().any(moved) {"
+    replace: "if given.contains_key(*f) && src.parents().any(moved) {"
+    run: cargo test -p server --all-features --test situation_rules a_person_empties
+    fails_with: "OUTGROWN level_id: another one chosen"
+    needs: [db]

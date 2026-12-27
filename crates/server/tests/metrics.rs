@@ -919,6 +919,13 @@ async fn an_agencys_own_measure_must_fit() {
             "by",
         ),
         (
+            json!([own(
+                json!({ "goal": { "value": 5, "warn": 9, "better": "more" } })
+            )]),
+            "metric.invalid",
+            "goal",
+        ),
+        (
             json!([own(json!({ "filter": hidden }))]),
             "list.not_filterable",
             "",
@@ -1077,5 +1084,78 @@ async fn a_ratio_leaves_out_half_a_record() {
             let got = json!([j["value"], j["part"], j["whole"]]);
             assert_eq!(&got, want, "{what} ({id}): {j}");
         }
+    }
+}
+
+/// An agency says what a figure should reach: a pack's measure by its id in `metrics.goals`, its own in the measure
+/// itself. It is served beside the definition, to that agency only; a goal of nothing, or one its own warning
+/// contradicts, is refused.
+#[tokio::test]
+async fn an_agency_sets_the_goals_of_its_figures() {
+    let measure = "label: metric.sessions, entity: occurrence, measure: count";
+    let Some(w) = world_on(pack_with(&format!(
+        "  - {{ id: packs_own, {measure}, goal: {{ value: 30, better: more }} }}
+  - {{ id: packs_first, {measure}, goal: {{ value: 40, better: less }} }}
+"
+    )))
+    .await
+    else {
+        return;
+    };
+    let goal = |value: f64, warn: f64, better: &str| json!({ "value": value, "warn": warn, "better": better });
+    let more = goal(0.9, 0.7, "more");
+    for (set, code) in [
+        (json!({ "nope": more }), "metric.unknown"),
+        (
+            json!({ "sessions": goal(0.7, 0.9, "more") }),
+            "config.bad_value",
+        ),
+        (
+            json!({ "sessions": goal(5.0, 3.0, "less") }),
+            "config.bad_value",
+        ),
+        (
+            json!({ "sessions": goal(-1.0, -2.0, "more") }),
+            "config.bad_value",
+        ),
+        (json!({ "sessions": { "value": 5 } }), "config.bad_value"),
+    ] {
+        let (st, j) = w.set(&w.admin, 0, json!({ "metrics.goals": set })).await;
+        assert!(
+            st == StatusCode::UNPROCESSABLE_ENTITY
+                && j.to_string().contains(&format!("\"{code}\"")),
+            "A GOAL THAT MAKES NO SENSE is stored ({code}): {st} {j}"
+        );
+    }
+    let mine = goal(2.0, 5.0, "less");
+    let (st, j) = w
+        .set(
+            &w.admin,
+            0,
+            json!({ "metrics.goals": { "sessions_held_share": more, "packs_first": more }, "metrics.own": [own(json!({ "goal": mine }))] }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let packs =
+        |value: f64, better: &str| json!({ "value": value, "warn": null, "better": better });
+    for (tok, held, first, missed) in [
+        (&w.manager, more.clone(), more, mine),
+        (&w.other_manager, J::Null, packs(40.0, "less"), J::Null),
+    ] {
+        let j = w.figure(tok, "occurrence").await;
+        let of = |id: &str| {
+            let mut all = j["items"].as_array().unwrap().iter();
+            all.find(|d| d["id"] == id)
+                .map_or(J::Null, |d| d["goal"].clone())
+        };
+        assert_eq!(of("sessions_held_share"), held, "THE GOAL OF A FIGURE: {j}");
+        assert_eq!(of("packs_first"), first, "OVER THE PACK'S GOAL: {j}");
+        assert_eq!(
+            of("packs_own"),
+            packs(30.0, "more"),
+            "GIVEN BY THE PACK: {j}"
+        );
+        assert_eq!(of("own_missed"), missed, "{j}");
+        assert_eq!(of("sessions"), J::Null, "{j}");
     }
 }

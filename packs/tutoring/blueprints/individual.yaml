@@ -94,9 +94,9 @@ fields:
   - { name: training_reminded_on, type: date, nullable: true, label: field.individual.training_reminded_on }
   - { name: training_reminders, type: int, nullable: true, label: field.individual.training_reminders }
   - { name: notes, type: text, nullable: true, label: field.individual.notes, rules: { max_len: 2000 } }
-  # A learner's schooling (G88): their school level (a reference item of kind level), profile flags, the kind of
-  # support they get and the programme they follow. Not internal: lists filter on them.
-  - { name: level_id, type: uuid, nullable: true, label: field.individual.level_id, ref: ref_item, ref_where: { kind: level }, source: { live: [active], search: { labels: labels } } }
+  # A learner's schooling (G88): their school level (a reference item of kind level, of those their situation leaves),
+  # profile flags, the kind of support they get and the programme they follow. Not internal: lists filter on them.
+  - { name: level_id, type: uuid, nullable: true, label: field.individual.level_id, ref: ref_item, ref_where: { kind: level }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }], search: { labels: labels } } }
   # Personal data of minors (G88 review): internal, like the birth date; the pupil's staff read and filter it.
   - { name: profile_flags, type: json, nullable: true, label: field.individual.profile_flags, rules: { multiple: true, options: [minor] } }
   - { name: support_kind, type: text, nullable: true, label: field.individual.support_kind, rules: { options: [individual, collective] } }
@@ -110,8 +110,9 @@ fields:
   - { name: employer_id, type: uuid, nullable: true, label: field.individual.employer_id, ref: ref_item, ref_where: { kind: employer }, source: { live: [active], search: { labels: labels } } }
   - { name: employer_other, type: text, nullable: true, label: field.individual.employer_other, rules: { min_len: 1, max_len: 120 } }
   - { name: sector_id, type: uuid, nullable: true, label: field.individual.sector_id, ref: ref_item, ref_where: { kind: sector }, source: { live: [active], search: { labels: labels } } }
-  # Where the person studies or works as a teacher, and the district, county or department it is in.
-  - { name: establishment_id, type: uuid, nullable: true, label: field.individual.establishment_id, ref: ref_item, ref_where: { kind: establishment }, source: { live: [active], search: { labels: labels } } }
+  # Where the person studies or works as a teacher (of the places their situation leaves: an item says which in
+  # `situation_ids`, and one that says none is anyone's), and the district, county or department it is in.
+  - { name: establishment_id, type: uuid, nullable: true, label: field.individual.establishment_id, ref: ref_item, ref_where: { kind: establishment }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }], search: { labels: labels } } }
   - { name: establishment_other, type: text, nullable: true, label: field.individual.establishment_other, rules: { min_len: 1, max_len: 120 } }
   - { name: establishment_department, type: text, nullable: true, label: field.individual.establishment_department, rules: { max_len: 100 } }
   - { name: curriculum_id, type: uuid, nullable: true, label: field.individual.curriculum_id, ref: ref_item, ref_where: { kind: curriculum }, source: { live: [active], search: { labels: labels } } }

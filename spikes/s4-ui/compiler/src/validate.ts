@@ -223,6 +223,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   for (const a of nav.quick_actions ?? []) action('nav.quick_actions', a);
   // the shell's search: every source's query and route must exist, every label a translation in every locale
   if (nav.search) schemaChecks('nav.search', Search, nav.search);
+  // a hit's `details` are fields of its own query's rows
+  for (const s of nav.search?.sources ?? [])
+    for (const field of Array.isArray(s.details) ? s.details : [])
+      if (queries[s.query]?.fields && !queries[s.query].fields.includes(field)) out.push({ code: 'ui.ref.unknown_field', params: { node: `nav.search.${s.id}`, field } });
   // the inbox bell: its query and route must exist, and the query is the inbox read model (kind `inbox`)
   // G105: the end-session URL is a link like any other: https on one of the tenant's link_hosts
   if (typeof nav.sign_out?.end_session === 'string') link('nav.sign_out', nav.sign_out.end_session);
@@ -616,6 +620,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // the row an order block marks (`highlight`) is read from the page the same way: a parameter, the page's
         // record or a literal
         if (blockRef === 'order@1' && props.highlight !== undefined) out.push(...pageBinding(where, 'highlight', props.highlight));
+        // ... and so are the shares a quiz is passed by
+        if (blockRef === 'quiz@1') for (const k of ['pass_from', 'trophy_from']) if (props[k] !== undefined) out.push(...pageBinding(where, k, props[k]));
         // G-PCA-14: an import's fixed list of options goes only to a multi-select field of its entity, each item one
         // of its options (as a records form's, G-PCA-1)
         if (blockRef === 'import@1' && records && typeof props.command === 'string') {
@@ -652,6 +658,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           if (cols) for (const fr of Object.values<string>(tf.params ?? {})) if (!cols.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });
         }
         if (blockRef.startsWith('compare@')) for (const f of [props.heading, props.subheading]) if (f) fieldRefs.push(fieldOf(f));
+        if (blockRef.startsWith('quiz@')) for (const f of [props.fields?.question, ...(props.fields?.answers ?? []), props.fields?.right, props.fields?.explanation]) if (f) fieldRefs.push(f);
         if (props.label_field) fieldRefs.push(props.label_field);
         if (typeof props.zone_field === 'string') fieldRefs.push(props.zone_field);
         if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));

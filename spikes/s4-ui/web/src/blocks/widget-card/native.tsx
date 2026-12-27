@@ -1,6 +1,6 @@
 // `widget-card@1` on native (G-UIK-4): the header (overline, title as a level-2 heading, count, actions) and the
-// list of rows, each a link when `link` is set; `variant: section` draws the header alone. Native icons draw nothing
-// yet (native/src/registry.tsx `Icon`), so an icon-only action shows its label.
+// list of rows, each a link when `link` is set; `variant: section` draws the header alone. An icon-only action
+// shows its label.
 import { View } from 'react-native';
 import type { DocAction } from '@s4/schema';
 import { evalArgs, formatValue, sectionCount } from '@s4/runtime';
@@ -59,10 +59,12 @@ export function NativeWidgetCard({ node, ctx }: NodeProps) {
     <View style={{ gap: th.space(1) }}>
       {p.overline ? <Txt style={{ color: th.c('text.muted'), textTransform: th.t['font.overline.transform'] ?? 'uppercase' }}>{p.overline}</Txt> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: th.space(2) }}>
-        <Icon name={p.icon} />
-        <Txt role="heading" level={2} style={{ fontWeight: '700' }}>
-          {p.title}
-        </Txt>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: th.space(2) }}>
+          <Icon name={p.icon} />
+          <Txt role="heading" level={2} style={{ fontWeight: '700', flexShrink: 1 }}>
+            {p.title}
+          </Txt>
+        </View>
         {p.count ? <Count query={p.count.query} ctx={ctx} /> : null}
       </View>
       {node.actions.length > 0 && (

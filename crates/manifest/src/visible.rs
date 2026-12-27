@@ -44,6 +44,9 @@ pub(crate) fn other_expressions(b: &Blueprint) -> Vec<(String, &str)> {
             out.push((format!("derived {}", r.state), r.when.as_str()));
         }
     }
+    for r in b.marks.iter().flat_map(|k| &k.rules) {
+        out.push((format!("mark {}", r.value), r.when.as_str()));
+    }
     out
 }
 

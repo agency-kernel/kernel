@@ -1,6 +1,7 @@
 // The look of a theme (ds-foundations). `classic` is the look as it was: core defaults, the pack's values, the agency's.
 // `modern` is a complete look of its own (`looks.modern` in tokens.resolver.json): the agency gives its colour, its logo
-// and, if it wants, a second colour and a font (`brand`); every other value a pack or an agency sets stays in its file
+// and, if it wants, a second colour and a font (`brand`; when neither names a colour there, those of the classic values
+// stay); every other value a pack or an agency sets stays in its file
 // for the classic look and is not read. The tones the look mixes from the agency's colour are computed here, once, so
 // web, native and console get the same plain values (React Native has no `color-mix`).
 import { contrast } from './contrast.ts';
@@ -56,6 +57,24 @@ function computed(vals: Record<string, unknown>, all: Record<string, unknown>, b
   return Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, isTone(v) ? tone(v) : v]));
 }
 
+/** Where the classic look takes its two brand colours from: the system token, and the palette's it stands for (tokens.core.tokens.json). */
+export const CLASSIC_BRAND = { color: ['color.brand.primary', 'ref.color.primary.600'], second: ['color.brand.secondary', 'ref.color.secondary.700'] } as const;
+/**
+ * The brand colours a theme's classic values draw in light: what a look starts from when neither pack nor agency names a
+ * colour for it. A colour set on the palette counts, and so does one named by another token; a colour neither the pack
+ * nor the agency sets is none of theirs.
+ */
+function classicBrand(pack: any, overlay: any): LookBrand {
+  const own: Record<string, any> = { ...pack?.set, ...pack?.schemes?.light, ...overlay?.set, ...overlay?.schemes?.light };
+  const drawn = ([token, palette]: readonly [string, string]): string | undefined => {
+    let v = own[token] ?? `{${palette}}`;
+    for (let hops = 0; hops < 64 && typeof v === 'string' && v.startsWith('{'); hops++) v = own[v.slice(1, -1)];
+    const hex = String(v?.hex ?? v).replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+    return HEX.test(hex) ? hex : undefined;
+  };
+  return Object.fromEntries(Object.entries(CLASSIC_BRAND).flatMap(([k, names]) => (drawn(names) ? [[k, drawn(names)]] : [])));
+}
+
 /**
  * The layers a theme is resolved from: as given in the classic look; in another, the look's own values in the pack's
  * place, with the agency's colours mixed in, and nothing else of the pack or the agency. The
@@ -64,7 +83,8 @@ function computed(vals: Record<string, unknown>, all: Record<string, unknown>, b
 export function layersOf(resolver: any, overlay: any, pack?: any): { overlay: any; pack: any } {
   const look = resolver.looks?.[lookOf(overlay, pack)];
   if (!look) return { overlay, pack };
-  const own: LookBrand = { ...pack?.brand, ...overlay?.brand };
+  const given: LookBrand = { ...pack?.brand, ...overlay?.brand };
+  const own: LookBrand = given.color ? given : { ...classicBrand(pack, overlay), ...given };
   const color = own.color && HEX.test(own.color) ? own.color : look.brand.color;
   const brand = { color, second: own.second && HEX.test(own.second) ? own.second : color };
   const min = resolver.constraints.min_contrast.text;

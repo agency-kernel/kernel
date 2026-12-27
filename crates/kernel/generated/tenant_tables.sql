@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0132_zz_volunteer_assessments_hand_over.sql
+-- Newest migration when written: 0134_ref_item_situations.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -935,6 +935,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   justified_at timestamptz,
   rejustify_allowed boolean NOT NULL DEFAULT false,
   has_report boolean,
+  phase text CHECK (phase IN ('to_launch', 'closed')),
   report_state text CHECK (report_state IN ('withheld')),
   theme_label text,
   event_type_label text,
@@ -946,6 +947,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   cancel_reason_needs_detail boolean,
   budget_total int8 GENERATED ALWAYS AS ((CASE WHEN (((budget_other IS NULL) AND (staff_fte IS NULL)) AND (staff_unit_cost IS NULL)) THEN NULL ELSE ((CASE WHEN (budget_other IS NULL) THEN 0 ELSE budget_other END) + (CASE WHEN ((staff_fte IS NULL) OR (staff_unit_cost IS NULL)) THEN 0 ELSE ((staff_fte * staff_unit_cost) / 100) END)) END)) STORED,
   justification text GENERATED ALWAYS AS ((CASE WHEN ((kind <> 'tutorial') OR (delivery_mode <> 'remote')) THEN NULL ELSE (CASE WHEN rejustify_allowed THEN 'to_justify' ELSE (CASE WHEN (justified_at IS NOT NULL) THEN 'justified' ELSE (CASE WHEN (((status = 'beneficiary_absent') OR (status = 'provider_absent')) OR (status = 'missed')) THEN 'to_justify' ELSE NULL END) END) END) END)) STORED,
+  stage text GENERATED ALWAYS AS ((CASE WHEN ((status = 'in_progress') AND (phase = 'to_launch')) THEN 'to_launch' ELSE (CASE WHEN ((((phase = 'closed') AND (status <> 'planned')) AND (status <> 'in_progress')) AND ((status <> 'cancelled') AND (status <> 'archived'))) THEN 'closed' ELSE status END) END)) STORED,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT occurrences_status_values CHECK (status IN ('planned', 'in_progress', 'done', 'beneficiary_absent', 'provider_absent', 'missed', 'cancelled', 'archived')),
@@ -1098,6 +1100,7 @@ CREATE TABLE IF NOT EXISTS participations (
   given_back boolean NOT NULL DEFAULT false,
   absence_reason_label text,
   absence_reason_code text,
+  attendance_state text GENERATED ALWAYS AS ((CASE WHEN (status <> 'active') THEN NULL ELSE (CASE WHEN (attendance IS NULL) THEN (CASE WHEN (joined_at IS NOT NULL) THEN 'present' ELSE 'expected' END) ELSE (CASE WHEN ((attendance = 'absent_excused') OR (attendance = 'absent_unexcused')) THEN 'absent' ELSE attendance END) END) END)) STORED,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT participations_status_values CHECK (status IN ('active', 'removed')),
@@ -1589,6 +1592,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
   kinds jsonb CHECK (jsonb_typeof(kinds) = 'array' AND kinds <@ '["scientific", "literary"]'::jsonb),
   person_kinds jsonb CHECK (jsonb_typeof(person_kinds) = 'array' AND person_kinds <@ '["tutor", "learner", "guardian", "staff"]'::jsonb),
+  situation_ids jsonb,
   main boolean NOT NULL DEFAULT false,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,

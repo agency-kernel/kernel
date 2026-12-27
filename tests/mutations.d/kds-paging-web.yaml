@@ -2,6 +2,36 @@
 # tests/mutations.d/README.md). Rules: docs/lessons.d/kds-paging-web.md.
 format: mutations/1
 mutations:
+  # What is typed goes into the address.
+  - id: kds-pw-typed
+    rule: kds-pw-2
+    file: spikes/s4-ui/runtime/src/list-address.ts
+    search: '[x && typed(k, x) ? `~${k}` : k, x]'
+    replace: '[x && typed(k, x) ? k : k, x]'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/list-address.test.ts'
+    fails_with: "WHAT IS TYPED IS NOT IN THE ADDRESS"
+
+  # A date typed in a text field counts as offered.
+  - id: kds-pw-typed-date
+    rule: kds-pw-2
+    file: spikes/s4-ui/runtime/src/list-address.ts
+    search: 'PICKED[f?.type ?? '''']?.test(v)'
+    replace: 'Object.values(PICKED).some((r) => r.test(v))'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/list-address.test.ts'
+    fails_with: "TYPED TEXT f.last_name=2014-05-04"
+
+  # The next person in the tab gets what the last one typed.
+  - id: kds-pw-owner
+    rule: kds-pw-2
+    file: spikes/s4-ui/runtime/src/list-address.ts
+    search: 'if (kept?.owner !== owner || !typed ||'
+    replace: 'if (!typed ||'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/list-address.test.ts'
+    fails_with: "WHAT ANOTHER PERSON TYPED IS NOT SHOWN"
+
   # A page's own size passes the agency's largest.
   - id: kds-pw-largest
     rule: kds-pw-3
@@ -21,3 +51,13 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-paging -g "the whole pager by keyboard"'
     fails_with: "THE LAST PAGE KEEPS THE FOCUS"
+
+  # A term's key that is not known goes into the address with its text.
+  - id: kds-pw-typed-key
+    rule: kds-pw-2
+    file: spikes/s4-ui/runtime/src/list-address.ts
+    search: 'Object.keys(rest).length === 0 && '
+    replace: 'Object.keys(rest).length >= 0 && '
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/list-address.test.ts'
+    fails_with: "A PLACE NOT KNOWN COUNTS AS TYPED"

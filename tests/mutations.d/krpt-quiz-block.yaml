@@ -1,0 +1,123 @@
+# Mutation checks of the block that asks a quiz (`quiz@1`, k-media-catalogue-fields).
+# Format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/krpt-quiz-block.md.
+format: mutations/1
+mutations:
+  # The fields of a question are read by the validator, as every field a block names.
+  - id: ui-quiz-right-field
+    rule: rpr-26
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "...(props.fields?.answers ?? []), props.fields?.right, props.fields?.explanation]"
+    replace: "...(props.fields?.answers ?? []), props.fields?.explanation]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ: UNKNOWN RIGHT FIELD"
+
+  # A share is read from the page like any binding: one the page does not have is refused.
+  - id: ui-quiz-share-binding
+    rule: rpr-26
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "for (const k of ['pass_from', 'trophy_from']) if"
+    replace: "for (const k of ['pass_from']) if"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ: UNKNOWN trophy_from"
+
+  # A reader who may not read the page's record gets no block.
+  - id: ui-quiz-needs-record
+    rule: rpr-26
+    file: spikes/s4-ui/schema/src/blocks/quiz.ts
+    search: "filter_from: essential(map(BindingRef).optional()),"
+    replace: "filter_from: map(BindingRef).optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ: NOT WITHOUT THE RECORD"
+
+  # An empty answer keeps its number, or the right answer names another one.
+  - id: ui-quiz-answer-number
+    rule: rpr-26
+    file: spikes/s4-ui/web/src/blocks/quiz/logic.ts
+    search: ".map((a, i) => ({ n: i + 1, text: said(r[a]) })).filter((a) => a.text !== '')"
+    replace: ".map((a) => said(r[a])).filter((a) => a !== '').map((text, i) => ({ n: i + 1, text }))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ: ANSWERS KEEP THEIR NUMBER"
+
+  # The quiz's own share comes before the page's.
+  - id: ui-quiz-own-share
+    rule: rpr-26
+    file: spikes/s4-ui/web/src/blocks/quiz/logic.ts
+    search: "own(p.pass_from) ?? p.pass_percent ?? PASS_DEFAULT"
+    replace: "p.pass_percent ?? own(p.pass_from) ?? PASS_DEFAULT"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ: ITS OWN SHARES"
+
+  # A share is reached at its edge.
+  - id: ui-quiz-share-edge
+    rule: rpr-26
+    file: spikes/s4-ui/web/src/blocks/quiz/logic.ts
+    search: "right * 100 >= share * total"
+    replace: "right * 100 > share * total"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ: TROPHY AT ITS SHARE"
+
+  # The first answer counts: choosing again changes nothing.
+  - id: ui-quiz-answered-once
+    rule: rpr-26
+    file: spikes/s4-ui/web/src/blocks/quiz/web.tsx
+    search: "onClick={() => !done && setGiven([...given, a.n])}"
+    replace: "onClick={() => setGiven([...given.slice(0, at), a.n])}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --grep-invert "native app" quiz.spec
+    fails_with: "QUIZ: ANSWERED ONCE"
+
+  # Another quiz never shows the one before while it is asked for.
+  - id: ui-quiz-one-before-gone
+    rule: rpr-26
+    file: spikes/s4-ui/web/src/blocks/quiz/hooks.ts
+    search: "return k && k.place === place && (!asked || asked === k.quiz.asked) ?"
+    replace: "return k ?"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --grep-invert "native app" quiz.spec
+    fails_with: "QUIZ: THE ONE BEFORE, UNDER THE NEW ONE"
+
+  # A page reads its data again after every command: the quiz being played stays.
+  - id: ui-quiz-kept-while-read
+    rule: rpr-27
+    file: spikes/s4-ui/web/src/blocks/quiz/hooks.ts
+    search: "return k && k.place === place && ("
+    replace: "return k && k.place !== place && ("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --grep-invert "native app" quiz.spec
+    fails_with: "QUIZ: A COMMAND DOES NOT START IT AGAIN"
+
+  # A refused record is said, never "no questions".
+  - id: ui-quiz-record-refused
+    rule: rpr-27
+    file: spikes/s4-ui/web/src/blocks/quiz/hooks.ts
+    search: "const error = args ? read.error : refused;"
+    replace: "const error = read.error;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ NATIVE: ITS RECORD REFUSED IS SAID"
+
+  # The entry a share is read from is sent with the page.
+  - id: ui-quiz-share-entry
+    rule: rpr-27
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "for (const v of [n.props.pass_from, n.props.trophy_from]) if"
+    replace: "for (const v of [n.props.pass_from]) if"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ: THE ENTRY OF trophy_from IS READ"
+
+  # Questions past the hundred asked are counted, not dropped in silence.
+  - id: ui-quiz-left-out
+    rule: rpr-27
+    file: spikes/s4-ui/web/src/blocks/quiz/hooks.ts
+    search: "left: Math.max(0, (read.total ?? 0) - read.rows.length)"
+    replace: "left: 0"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/quiz.test.ts
+    fails_with: "QUIZ NATIVE: SAYS WHAT IS LEFT OUT"

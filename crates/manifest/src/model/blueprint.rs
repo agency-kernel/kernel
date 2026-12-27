@@ -671,6 +671,25 @@ pub struct Derived {
     pub on_enter: Vec<OnEnter>,
 }
 
+/// What the clock and the related records say of a record beside its state (where it stands, who is missing): a field no
+/// state, guard, lock, record rule or timer reads and no write sets (checked at load), written by the module whenever it
+/// derives the status. The first rule that holds gives its value; none, and it is empty.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    /// A nullable text field with options.
+    pub field: String,
+    pub rules: Vec<MarkRule>,
+}
+
+/// See [`Mark`]: `when` is CEL over what a derived rule reads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkRule {
+    pub value: String,
+    pub when: String,
+}
+
 /// Who gets the message when the recipient has no usable contact point (GM8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -916,6 +935,8 @@ pub struct Blueprint {
     #[serde(default)]
     pub commands: BTreeMap<String, CommandDecl>,
     pub derived: Option<Derived>,
+    #[serde(default)]
+    pub marks: Vec<Mark>,
     /// Named instants: a timestamp field plus a configured offset, read by derived rules and timers.
     #[serde(default)]
     pub instants: Vec<InstantDecl>,
@@ -1086,6 +1107,10 @@ impl Blueprint {
     pub fn derive_job(&self) -> String {
         format!("{}.derive", self.entity)
     }
+    /// Kind of the durable timer job that writes the `marks` again and leaves the status as it is.
+    pub fn marks_job(&self) -> String {
+        format!("{}.marks", self.entity)
+    }
     /// Kind of the durable timer job of the blueprint timer `id`.
     pub fn timer_job(&self, id: &str) -> String {
         format!("{}.timer.{id}", self.entity)
@@ -1098,6 +1123,7 @@ impl Blueprint {
     pub fn has_job(&self, kind: &str) -> bool {
         let mut opens = self.all_derived().flat_map(|d| &d.on_enter);
         kind == self.derive_job()
+            || (kind == self.marks_job() && !self.marks.is_empty())
             || self.timers.iter().any(|t| self.timer_job(&t.id) == kind)
             || opens.any(|e| e.opens.as_ref().is_some_and(|o| self.open_job(o) == kind))
     }

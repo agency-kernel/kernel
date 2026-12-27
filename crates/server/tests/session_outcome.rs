@@ -20,6 +20,8 @@ struct W {
     s: Shared,
     tenant: TenantId,
     site: Uuid,
+    /// Who `staff` is.
+    office: ActorId,
     staff: String,
     tutor: Uuid,
     child: Uuid,
@@ -54,12 +56,14 @@ async fn world() -> Option<W> {
         edge: Default::default(),
         test_clock,
     });
-    let staff = s.auth.issue(tenant, ActorId(staff), 3600).unwrap();
+    let office = ActorId(staff);
+    let staff = s.auth.issue(tenant, office, 3600).unwrap();
     let mut w = W {
         db,
         s,
         tenant,
         site,
+        office,
         staff,
         tutor: Uuid::nil(),
         child: Uuid::nil(),
@@ -101,6 +105,12 @@ impl W {
         self.ok("POST", "/test/clock", Some(json!({ "set": now })))
             .await;
         self.run().await;
+    }
+
+    async fn setting(&self, key: &str, v: J) {
+        let ctx = kernel_api::RequestCtx::user(self.tenant, self.office);
+        let k = &self.s.kernel;
+        k.set_tenant_setting(&ctx, key, v).await.unwrap();
     }
 
     async fn run(&self) {
@@ -475,5 +485,172 @@ async fn a_remote_session_keeps_the_outcome_of_its_room() {
             "a late attendance settled a remote session: {extra}"
         );
         w.at("2027-01-04T10:00:00Z").await;
+    }
+}
+
+/// The state a screen shows of a remote session: `to_launch` while its call is open and it has not started, in lists and
+/// their filter too. Two agencies, each with its own join window.
+#[tokio::test]
+async fn a_remote_session_is_to_launch_from_its_join_window_to_its_start() {
+    let Some(w) = world().await else { return };
+    let Some(late) = world().await else { return };
+    late.setting("occurrence.join_window_minutes", json!(3))
+        .await;
+    let (a, b) = (
+        json!({ "delivery_mode": "remote" }),
+        json!({ "delivery_mode": "remote" }),
+    );
+    let (s, l) = (w.session(a).await, late.session(b).await);
+    let in_person = w.session_of_new_people(json!({})).await;
+    // A joint session has no call of its own: its pupils' sessions have theirs.
+    let joint = json!({ "kind": "joint", "delivery_mode": "remote" });
+    let group = w.session_of_new_people(joint).await;
+    let part = json!({ "parent_id": group, "delivery_mode": "remote" });
+    let part = w.session_of_new_people(part).await;
+    let stage = async |w: &W, id: Uuid| {
+        let j = w
+            .ok("GET", &format!("/v1/records/occurrence/{id}"), None)
+            .await;
+        let of = async |x: &str| {
+            let path = format!("/v1/records/occurrence?f.stage={x}&limit=100");
+            let l = w.ok("GET", &path, None).await;
+            l["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == j["id"])
+        };
+        let shown = j["stage"].as_str().unwrap().to_string();
+        assert!(
+            of(&shown).await,
+            "a list filters on the state shown, {shown}"
+        );
+        assert_eq!(
+            of("to_launch").await,
+            shown == "to_launch",
+            "only what is to launch: {shown}"
+        );
+        shown
+    };
+    assert_eq!(stage(&w, s).await, "planned");
+    for x in [&w, &late] {
+        x.at("2027-01-04T15:52:00Z").await;
+    }
+    assert_eq!(
+        stage(&w, s).await,
+        "to_launch",
+        "the call is open, the session has not started"
+    );
+    assert_eq!(
+        stage(&late, l).await,
+        "planned",
+        "the other agency opens its calls later"
+    );
+    assert_eq!(
+        stage(&w, in_person).await,
+        "planned",
+        "nothing to launch in person"
+    );
+    assert_eq!(stage(&w, part).await, "to_launch");
+    assert_eq!(
+        stage(&w, group).await,
+        "in_progress",
+        "a joint session is not launched itself"
+    );
+    late.at("2027-01-04T15:58:00Z").await;
+    assert_eq!(stage(&late, l).await, "to_launch");
+    late.at("2027-01-04T16:00:00Z").await;
+    assert_eq!(
+        stage(&late, l).await,
+        "in_progress",
+        "nothing is to launch once it has started"
+    );
+    // Cancelled while its call was open: that is what is said of it.
+    w.ok(
+        "POST",
+        &format!("/v1/records/occurrence/{s}/cancel"),
+        Some(json!({ "inputs": { "reason": "other", "detail": "Ill" } })),
+    )
+    .await;
+    assert_eq!(
+        stage(&w, s).await,
+        "cancelled",
+        "a cancelled session is not to launch"
+    );
+}
+
+/// What a roster shows of a pupil follows their attendance, and the call they joined where nothing is recorded.
+#[tokio::test]
+async fn a_pupils_state_follows_their_attendance() {
+    let Some(w) = world().await else { return };
+    let s = w.session(json!({})).await;
+    let child = w.enrol(s, w.child, "beneficiary").await;
+    let state = async || {
+        let path = format!("/v1/records/participation/{child}");
+        w.ok("GET", &path, None).await["attendance_state"].clone()
+    };
+    assert_eq!(state().await, json!("expected"), "nothing is known yet");
+    for (recorded, shown) in [
+        ("present", "present"),
+        ("absent_unexcused", "absent"),
+        ("late", "late"),
+        ("absent_excused", "absent"),
+    ] {
+        w.attendance(child, recorded).await;
+        assert_eq!(state().await, json!(shown), "recorded {recorded}");
+    }
+    let path = format!("/v1/records/participation?f.occurrence_id={s}&f.attendance_state=absent");
+    let j = w.ok("GET", &path, None).await;
+    assert_eq!(
+        j["items"].as_array().unwrap().len(),
+        1,
+        "a list filters on it: {j}"
+    );
+    let set = async |sql: &str| {
+        w.db.exec(&format!(
+            "UPDATE participations SET {sql} WHERE id = '{child}'"
+        ))
+        .await;
+    };
+    set("attendance = NULL, absence_reason = NULL, joined_at = now()").await;
+    assert_eq!(
+        state().await,
+        json!("present"),
+        "they joined the call and nobody recorded them"
+    );
+    set("status = 'removed'").await;
+    assert_eq!(
+        state().await,
+        J::Null,
+        "nothing is expected of someone taken off"
+    );
+}
+
+/// The state shown is the session's own wherever its mark says nothing of that state.
+#[tokio::test]
+async fn a_mark_shows_only_in_the_states_it_is_about() {
+    let Some(w) = world().await else { return };
+    let s = w.session(json!({})).await;
+    for (status, launch, closed) in [
+        ("planned", "planned", "planned"),
+        ("in_progress", "to_launch", "in_progress"),
+        ("done", "done", "closed"),
+        ("beneficiary_absent", "beneficiary_absent", "closed"),
+        ("provider_absent", "provider_absent", "closed"),
+        ("missed", "missed", "closed"),
+        ("cancelled", "cancelled", "cancelled"),
+        ("archived", "archived", "archived"),
+    ] {
+        for (phase, shown) in [("to_launch", launch), ("closed", closed)] {
+            let set = format!("status = '{status}', phase = '{phase}'");
+            w.db.exec(&format!("UPDATE occurrences SET {set} WHERE id = '{s}'"))
+                .await;
+            // Read in the table: a session put away is in no answer its staff get.
+            w.db.exec(&format!(
+                "DO $$ BEGIN ASSERT (SELECT stage FROM occurrences WHERE id = '{s}') = '{shown}',
+                 '{status} marked {phase}'; END $$"
+            ))
+            .await;
+        }
     }
 }

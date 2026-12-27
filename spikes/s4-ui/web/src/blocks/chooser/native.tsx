@@ -38,9 +38,7 @@ export function NativeChooser({ node, ctx }: NodeProps) {
               >
                 {o.icon ? (
                   <View style={{ paddingTop: th.space(1) }}>
-                    <Text style={{ color: toneValue(toneOf(o.tone), th.t) }}>
-                      <Icon name={o.icon} />
-                    </Text>
+                    <Icon name={o.icon} color={toneValue(toneOf(o.tone), th.t)} />
                   </View>
                 ) : null}
                 <View style={{ flexShrink: 1, gap: th.space(1) }}>
