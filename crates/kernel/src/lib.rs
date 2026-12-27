@@ -17,6 +17,7 @@ mod browse;
 mod bulk;
 mod cascade;
 pub mod catalog;
+mod checks;
 mod coded;
 mod command;
 mod config;
@@ -161,6 +162,9 @@ pub struct Kernel {
     packs: Arc<platform::packs::PackSet>,
     /// The tests of those providers; one without a test cannot be tested, so never turns `on`.
     testers: Vec<Arc<dyn connections::ConnectionTester>>,
+    /// The modules' command checks (ADR 047), installed once by the host (`install_checks`); none installed: a
+    /// command that declares one is refused.
+    checks: std::sync::OnceLock<Arc<dyn checks::DynCheck>>,
     /// The modules' write checks (`with_write_check`); a module that declares one and has none refuses the write.
     write_checks: std::sync::RwLock<Vec<Arc<dyn kernel_api::write_check::WriteCheck>>>,
 }

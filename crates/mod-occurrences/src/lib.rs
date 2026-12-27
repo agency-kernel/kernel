@@ -12,6 +12,7 @@ pub mod board;
 pub mod booking;
 pub mod chat;
 pub mod checks;
+pub mod closed;
 mod commitment;
 pub mod derived;
 pub mod engagement;

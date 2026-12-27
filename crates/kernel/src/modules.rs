@@ -20,6 +20,8 @@ pub const MODULES_ENABLED: ConfigKey = ConfigKey("modules.enabled");
 pub(crate) struct Modules {
     pub declared: Vec<Module>,
     pub of_table: BTreeMap<String, String>,
+    /// Each module command check (ADR 047) and the declared principal it reads as.
+    pub check_principals: BTreeMap<String, String>,
     /// Table → the modules that check its writes (`provides.write_checks`).
     pub checked_by: BTreeMap<String, Vec<String>>,
 }
@@ -43,9 +45,16 @@ impl Modules {
                 }
             }
         }
+        let check_principals = m
+            .modules
+            .iter()
+            .flat_map(|md| &md.provides.checks)
+            .map(|c| (c.name.clone(), c.principal.clone()))
+            .collect();
         Self {
             declared: m.modules.clone(),
             of_table,
+            check_principals,
             checked_by,
         }
     }

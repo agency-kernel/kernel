@@ -137,6 +137,12 @@ impl adapter_channels::wording::Texts for PackTexts {
     }
 }
 
+/// Installs the modules' command checks on `kernel` (ADR 047): once, whoever calls first; every later call changes
+/// nothing. Every way the host runs module code or serves a route calls it, so no path runs a command unchecked.
+pub fn install_checks(kernel: &Kernel) {
+    kernel.install_checks(mod_occurrences::closed::OccurrenceChecks::new(calendar));
+}
+
 /// Who the scheduling module reads the holidays as.
 pub(crate) fn calendar(t: kernel_api::TenantId) -> kernel_api::RequestCtx {
     kernel::automations::principal_ctx(t, mod_occurrences::holidays::PRINCIPAL)
@@ -144,6 +150,7 @@ pub(crate) fn calendar(t: kernel_api::TenantId) -> kernel_api::RequestCtx {
 
 impl AppState {
     pub fn planner(&self) -> Result<AppPlanner, PortError> {
+        install_checks(&self.kernel);
         Planner::new(
             self.kernel.clone(),
             self.kernel.clone(),
@@ -153,6 +160,7 @@ impl AppState {
         )
     }
     pub fn derivation(&self) -> Result<AppDerivation, PortError> {
+        install_checks(&self.kernel);
         Derivation::new(
             self.kernel.clone(),
             self.kernel.clone(),
@@ -165,6 +173,7 @@ impl AppState {
     /// reached.
     pub fn dispatcher(&self) -> Result<Dispatcher, PortError> {
         use adapter_channels::{email, sms};
+        install_checks(&self.kernel);
         let capture: Arc<dyn kernel_api::Channels> = self.channels.clone();
         let texts = || Box::new(PackTexts(self.manifest));
         let sms = sms::Gate::new(
@@ -191,6 +200,7 @@ impl AppState {
     }
     /// Sends what is due in every tenant's outbox. Returns the failures per tenant.
     pub async fn dispatch_due(&self) -> Vec<(kernel_api::TenantId, PortError)> {
+        install_checks(&self.kernel);
         let d = match self.dispatcher() {
             Ok(d) => d,
             Err(e) => return vec![(kernel_api::TenantId(kernel_api::Uuid::nil()), e)],
@@ -206,6 +216,7 @@ impl AppState {
         &self,
         tenant: kernel_api::TenantId,
     ) -> Result<DispatchReport, PortError> {
+        install_checks(&self.kernel);
         self.dispatcher()?.drain(tenant).await
     }
     /// The onboarding module (ADR 032) on the kernel's records.
@@ -213,6 +224,7 @@ impl AppState {
         &self,
         ctx: &RequestCtx,
     ) -> PortResult<Onboarding<Arc<Kernel>, Arc<Kernel>>> {
+        install_checks(&self.kernel);
         let waits = Settings::setting(&*self.kernel, ctx, mod_onboarding::STEPS).await?;
         let waits = waits.as_array().into_iter().flatten();
         let waits = waits.filter_map(|s| s.as_str().map(String::from)).collect();
@@ -225,6 +237,7 @@ impl AppState {
     }
     /// The matching module (ADR 022) on the kernel's records and settings.
     pub fn matching(&self) -> Matching<Arc<Kernel>, Arc<Kernel>> {
+        install_checks(&self.kernel);
         Matching::new(
             self.kernel.clone(),
             self.kernel.clone(),
@@ -252,10 +265,12 @@ impl AppState {
         Ok(())
     }
     pub fn periods(&self) -> Periods<Arc<Kernel>, Arc<Kernel>> {
+        install_checks(&self.kernel);
         Periods::new(self.kernel.clone(), self.kernel.clone())
     }
     /// The reporting module (planning step 13) on the kernel's records and settings.
     pub fn reporting(&self) -> Result<AppReporting, PortError> {
+        install_checks(&self.kernel);
         mod_reports::Reporting::new(
             self.kernel.clone(),
             self.kernel.clone(),
@@ -264,11 +279,13 @@ impl AppState {
         )
     }
     pub fn reports(&self) -> Result<Reports<Arc<Kernel>>, PortError> {
+        install_checks(&self.kernel);
         Reports::new(self.kernel.clone(), self.manifest)
     }
 
     /// The durable job runner: automation jobs and the modules' timer jobs, from the kernel's job table.
     pub fn runner(&self) -> Result<AppRunner, PortError> {
+        install_checks(&self.kernel);
         let timers = OccurrenceTimers::new(self.kernel.clone(), self.clock.clone(), self.manifest)?;
         Ok(kernel::Automations::new(self.kernel.clone()).with_timers(timers))
     }
@@ -276,6 +293,7 @@ impl AppState {
     /// One bounded round of durable jobs (automations and module timers) for every tenant (docs/automations.md).
     /// Returns the failures.
     pub async fn run_jobs(&self) -> Vec<(TenantId, PortError)> {
+        install_checks(&self.kernel);
         let r = match self.runner() {
             Ok(r) => r,
             Err(e) => return vec![(TenantId(kernel_api::Uuid::nil()), e)],
@@ -329,6 +347,7 @@ impl AppState {
     /// Runs one tenant's due jobs until none is left (test API). A timer job of a module that is off for the
     /// tenant is kept (deferred) and runs once the module is on again (gap 4).
     pub async fn drain_jobs(&self, tenant: TenantId) -> Result<kernel::RunReport, PortError> {
+        install_checks(&self.kernel);
         self.runner()?.drain(tenant).await
     }
 }
@@ -399,6 +418,7 @@ impl IntoResponse for Problem {
 /// (`/livez`, `/readyz`) are merged after the layers: probes carry no token and are not rate-limited. No origin
 /// check: in-process callers and tests; the `api` role serves [`served`].
 pub fn app(state: Shared) -> axum::Router {
+    install_checks(&state.kernel);
     register_write_checks(&state.kernel, state.clock.clone(), state.manifest);
     routes(state.clone())
         .merge(health::routes())

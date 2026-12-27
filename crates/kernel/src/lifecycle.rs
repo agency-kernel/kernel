@@ -632,6 +632,9 @@ impl Kernel {
         // The agency's own list of who runs it, on this record.
         let edit = self.edit_by_listed(s, ctx, t, cmd, &asked, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
+        // The module checks the command declares (ADR 047), in this session, on the change as it would be written.
+        self.run_checks(s, ctx, (entity, name, cmd), &cur, &after)
+            .await?;
         let gone = crate::files::cleared(cmd);
         let rec = self
             .apply(s, ctx, t, &cur, &fields, &gone, false, &edit)

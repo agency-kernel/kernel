@@ -1769,3 +1769,156 @@ async fn a_holiday_does_not_tell_a_hidden_school_from_an_unknown_one() {
         }
     }
 }
+
+/// k-move-closed-day (ADR 047): the `move` command refuses a closed day of the session's site, whoever runs it and
+/// however (the command route and a bulk job here; the batch, cascade, flow and timer paths in the kernel's
+/// `command_checks` tests), unless the session or its series allows a closed day. A holiday and the setting's days
+/// alike; the refusal names the day only.
+#[tokio::test]
+async fn the_move_command_refuses_a_closed_day() {
+    let Some(w) = world().await else { return };
+    w.s.test_clock
+        .set(w.tenant, "2027-01-02T10:00:00Z".parse().unwrap());
+    let year = w.year(w.site_a, "2026-2027", "2026-09-01", "2027-06-30");
+    let year = w.create("manager", year).await;
+    let mut h = w.holiday(w.net, "Closed", "A", "2027-01-18", "2027-01-18");
+    h["zone"] = J::Null;
+    h["recurring"] = json!(false);
+    w.create("manager", h).await;
+    w._db
+        .exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'calendar.closed_days', '[\"2027-01-20\"]'), ('{}', '{}', 'tenant.time_zone', '\"Europe/Paris\"')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.tenant.0,
+            Uuid::now_v7()
+        ))
+        .await;
+    let one = async |on: &str, allow: bool| {
+        let b = json!({ "site_id": w.site_a, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"],
+            "title": "Once", "starts_at": format!("{on}T12:00:00Z"), "ends_at": format!("{on}T13:00:00Z"),
+            "delivery_mode": "in_person", "allow_closed_day": allow });
+        let (st, j) = w.call("POST", "/v1/occurrences", "coord_a", Some(b)).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j["id"].as_str().unwrap().to_string()
+    };
+    let to = |on: &str| {
+        json!({ "inputs": { "starts_at": format!("{on}T12:00:00Z"), "ends_at": format!("{on}T13:00:00Z"),
+                "reason": "schedule_change" } })
+    };
+    let mv = async |id: &str, on: &str| {
+        let path = format!("/v1/commands/occurrences/{id}/move");
+        w.call("POST", &path, "coord_a", Some(to(on))).await
+    };
+    let a = one("2027-01-11", false).await;
+    let (st, j) = mv(&a, "2027-01-18").await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, Some("occurrence.closed_day")),
+        "MOVE CLOSED DAY: A SESSION MOVES ONTO A HOLIDAY {j}"
+    );
+    assert_eq!(
+        j["params"],
+        json!({ "day": "2027-01-18" }),
+        "the day alone: {j}"
+    );
+    let (st, j) = mv(&a, "2027-01-20").await;
+    assert_eq!(
+        code(&j),
+        Some("occurrence.closed_day"),
+        "MOVE CLOSED DAY: A SESSION MOVES ONTO A SETTING'S CLOSED DAY {st} {j}"
+    );
+    let (st, j) = mv(&a, "2027-01-19").await;
+    assert!(st.is_success(), "an open day: {j}");
+    // The day is the site's: 23:30 UTC on the 17th is the 18th in its zone.
+    let late = json!({ "inputs": { "starts_at": "2027-01-17T23:30:00Z", "ends_at": "2027-01-18T00:30:00Z",
+        "reason": "schedule_change" } });
+    let (_, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/occurrences/{a}/move"),
+            "coord_a",
+            Some(late),
+        )
+        .await;
+    assert_eq!(
+        j["params"],
+        json!({ "day": "2027-01-18" }),
+        "MOVE CLOSED DAY ZONE: the day in UTC {j}"
+    );
+    // Within its own day a session moves, closed or not since (a holiday entered later cancels nothing planned).
+    let d = one("2027-01-22", false).await;
+    let mut h = w.holiday(w.net, "Later", "A", "2027-01-22", "2027-01-22");
+    h["zone"] = J::Null;
+    h["recurring"] = json!(false);
+    w.create("manager", h).await;
+    let same = json!({ "inputs": { "starts_at": "2027-01-22T15:00:00Z", "ends_at": "2027-01-22T16:00:00Z",
+        "reason": "schedule_change" } });
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/occurrences/{d}/move"),
+            "coord_a",
+            Some(same),
+        )
+        .await;
+    assert!(
+        st.is_success(),
+        "MOVE CLOSED DAY: A MOVE WITHIN ITS DAY IS REFUSED {j}"
+    );
+    // A session that allows a closed day moves onto one.
+    let b = one("2027-01-12", true).await;
+    let (st, j) = mv(&b, "2027-01-18").await;
+    assert!(
+        st.is_success(),
+        "MOVE CLOSED DAY: AN ALLOWED SESSION IS REFUSED {j}"
+    );
+    // A session of a series: the series' policy decides.
+    let series = async |policy: &str, hour: &str| {
+        let b = json!({ "site_id": w.site_a, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"],
+            "period_id": year, "title": "Maths", "starts_at": format!("2027-01-05T{hour}:00:00Z"),
+            "time_zone": "Europe/Paris", "rrule": "FREQ=WEEKLY", "duration_minutes": 60,
+            "until_on": "2027-01-12", "closed_day_policy": policy });
+        let (st, j) = w.call("POST", "/v1/series", "coord_a", Some(b)).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j["occurrences"][0]["id"].as_str().unwrap().to_string()
+    };
+    let skip = series("skip", "16").await;
+    let (_, j) = mv(&skip, "2027-01-18").await;
+    assert_eq!(
+        code(&j),
+        Some("occurrence.closed_day"),
+        "a session of a skipping series: {j}"
+    );
+    let allow = series("allow", "09").await;
+    let (st, j) = mv(&allow, "2027-01-20").await;
+    assert!(
+        st.is_success(),
+        "MOVE CLOSED DAY: A SESSION OF AN ALLOWING SERIES IS REFUSED {j}"
+    );
+    // A bulk job of moves: each item judged as the single move.
+    let c = one("2027-01-13", false).await;
+    let items = json!({ "items": [
+        { "id": c, "inputs": to("2027-01-18")["inputs"] },
+        { "id": a, "inputs": to("2027-01-21")["inputs"] } ] });
+    let (st, job) = w
+        .call("POST", "/v1/bulk/occurrences/move", "coord_a", Some(items))
+        .await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    let (st, j) = w.call("POST", "/test/timers/run", "manager", None).await;
+    assert!(st.is_success(), "{j}");
+    let path = format!("/v1/bulk/occurrences/jobs/{}", job["id"].as_str().unwrap());
+    let (_, j) = w.call("GET", &path, "coord_a", None).await;
+    let outcome = |i: usize| {
+        (
+            j["results"][i]["outcome"].clone(),
+            j["results"][i]["code"].clone(),
+        )
+    };
+    assert_eq!(
+        outcome(0),
+        (json!("refused"), json!("occurrence.closed_day")),
+        "MOVE CLOSED DAY: A BULK MOVE SKIPS THE CHECK {j}"
+    );
+    assert_eq!(outcome(1), (json!("ok"), J::Null), "{j}");
+}

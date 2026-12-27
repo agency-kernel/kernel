@@ -186,10 +186,22 @@ pub struct Provides {
     /// a module that is off for its tenant is kept, not run.
     #[serde(default)]
     pub jobs: Vec<String>,
+    /// Checks the module's code runs on the commands of its entities that name them (ADR 047).
+    #[serde(default)]
+    pub checks: Vec<CheckDecl>,
     /// Entities whose every create and change the module's code judges (`kernel_api::write_check`), on every write
     /// path. While the module is on, a write of one of them with no check registered by the host is refused.
     #[serde(default)]
     pub write_checks: Vec<String>,
+}
+
+/// A module's command check: its name (`<module>.<check>`) and the declared principal (`automations.yaml`
+/// `principals`) it reads as. It reads nothing else, and writes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckDecl {
+    pub name: String,
+    pub principal: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]

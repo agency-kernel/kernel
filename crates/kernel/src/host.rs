@@ -100,6 +100,7 @@ impl Kernel {
             providers: Arc::new(vec![]),
             packs: Default::default(),
             testers: vec![],
+            checks: std::sync::OnceLock::new(),
             write_checks: Default::default(),
         })
     }
@@ -187,6 +188,22 @@ impl Kernel {
         }
         self.testers = testers;
         Ok(self)
+    }
+
+    /// The modules' command checks (ADR 047): the code a blueprint command's `checks` name runs. Installed once:
+    /// a later call changes nothing and answers false, so no caller can swap the checks of a running kernel.
+    pub fn install_checks<C: kernel_api::CommandCheck + 'static>(&self, checks: C) -> bool {
+        self.checks.set(Arc::new(checks)).is_ok()
+    }
+
+    /// Every check the pack's commands declare that no module code runs (empty: the host may start).
+    pub fn unhandled_checks(&self) -> Vec<String> {
+        let declared = self
+            .config
+            .iter()
+            .flat_map(|c| c.modules.check_principals.keys());
+        let handled = |n: &&String| self.checks.get().is_some_and(|c| c.handles(n));
+        declared.filter(|n| !handled(n)).cloned().collect()
     }
 
     /// The deployment's secret keys (ADR 034): tenant secrets are stored and opened only with them.
