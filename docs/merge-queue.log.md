@@ -1099,3 +1099,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 17:58 | `approved/kconn/crm-hubspot/071b4d90a204` | 1 | landed | in a batch of 7; main is now 2b1966955c68; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52144139858 |
 | 2026-12-27 17:58 | `approved/kgap/bulk-asked-picker/890806d1c67d` | 1 | landed | in a batch of 7; main is now 2b1966955c68; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52144139858 |
 | 2026-12-27 17:58 | `approved/kmod/mutation-texts/ee81d8ca5532` | 1 | landed | in a batch of 7; main is now 2b1966955c68; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52144139858 |
+| 2026-12-27 17:58 | `approved/ksrc/metric-ratios/a98b4e39a0e4` | 1 | landed | in a batch of 7; main is now 2b1966955c68; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52144139858 |
