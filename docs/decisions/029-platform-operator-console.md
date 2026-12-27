@@ -92,6 +92,8 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      marked in its own field (`reason_generated`). **Temporary gap:** a change of a `high` risk key is meant to need a
      typed reason too, and is not refused without one yet; that refusal lands with the publish-reason rule, once the
      settings page sends the reason.
+     The same holds for a provider connection and its secrets (ADR 034 and 037): each change has its row, for a secret
+     with the marker only, and takes an optional `reason`.
    - **Scope.** The table has forced RLS on `tenant_id` like every tenant table. A tenant admin reads it only
      through the tenant door, so they see their own tenant's rows and never another tenant's nor the platform's own
      (a NULL `tenant_id` matches no tenant). Operators read it through the platform door's own reader, which names

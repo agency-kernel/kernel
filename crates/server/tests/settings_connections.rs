@@ -894,3 +894,245 @@ async fn a_connection_from_before_the_confirmation_is_off_until_the_yes() {
     let (st, d) = w.put(&t.admin, "sms", put(yes, json!(false))).await;
     assert_eq!((st, &d["state"]), (200, &json!("testing")), "{d}");
 }
+
+/// The agency's activity log tells each change of a connection and of its passwords, with the person's words, and never
+/// a password nor a setting's value.
+#[tokio::test]
+async fn the_activity_log_tells_each_change_and_no_password() {
+    let Some(w) = world().await else { return };
+    let (t, other) = (w.tenant().await, w.tenant().await);
+    let key = format!("/v1/settings/secrets/{PASSWORD}");
+    let with = |mut b: J, reason: J| {
+        b["reason"] = reason;
+        b
+    };
+    let mut told: Vec<J> = vec![];
+    let log = async |tok: &str| {
+        let (st, d) = w.call("GET", "/v1/audit", tok, None).await;
+        assert_eq!(st, 200, "{d}");
+        assert!(!d.to_string().contains("sk-test"), "A PASSWORD in the log");
+        // What a row says, not its id nor its time: `587` turns up in those by chance.
+        for e in d["items"].as_array().unwrap() {
+            let says = format!("{} {}", e["from"], e["to"]);
+            assert!(
+                !["example.test", "587"].iter().any(|v| says.contains(v)),
+                "A SETTING'S VALUE in a log operators read: {e}"
+            );
+        }
+        let mut items = d["items"].as_array().unwrap().clone();
+        items.reverse();
+        let row = |e: &J| {
+            json!([
+                e["action"],
+                e["object"],
+                e["from"],
+                e["to"],
+                e["reason"],
+                e["reason_generated"]
+            ])
+        };
+        items.iter().map(row).collect::<Vec<J>>()
+    };
+    let row = |from: J, to: J, why: &str| {
+        json!(["connections.put", "connections.email", from, to, why, false])
+    };
+    let is = |provider: &str, off: bool| json!({ "provider": provider, "off": off });
+    let now = |provider: &str, off: bool, settings: J| json!({ "provider": provider, "off": off, "settings": settings });
+    let gone = |name: &str, why: &str| json!(["secrets.unset", name, { "secret": true }, null, why, false]);
+
+    let first = with(mail("smtp.example.test"), json!("our own mail server"));
+    assert_eq!(w.put(&t.admin, "email", first.clone()).await.0, 200);
+    let all = json!(["host", "port", "sender"]);
+    told.push(row(
+        J::Null,
+        now("mail-test", false, all),
+        "our own mail server",
+    ));
+    assert_eq!(log(&t.admin).await, told, "A CONNECTION CHOSEN, not told");
+
+    let secret = json!({ "secret": true });
+    for (value, reason, was) in [
+        ("sk-test-1", json!("from the host"), &J::Null),
+        ("sk-test-2", J::Null, &secret),
+    ] {
+        let body = with(json!({ "value": value }), reason.clone());
+        assert_eq!(w.call("PUT", &key, &t.admin, Some(body)).await.0, 200);
+        let (said, by_server) = match &reason {
+            J::Null => (format!("Changed: {PASSWORD}"), true),
+            r => (r.as_str().unwrap().into(), false),
+        };
+        told.push(json!([
+            "secrets.set",
+            PASSWORD,
+            was,
+            secret,
+            said,
+            by_server
+        ]));
+    }
+    assert_eq!(log(&t.admin).await, told, "A PASSWORD SET, not told");
+    let body = json!({ "reason": "it leaked" });
+    assert_eq!(w.call("DELETE", &key, &t.admin, Some(body)).await.0, 204);
+    told.push(gone(PASSWORD, "it leaked"));
+    assert_eq!(log(&t.admin).await, told, "A PASSWORD REMOVED, not told");
+    // Nothing to remove, and the same choice again: nothing changed.
+    assert_eq!(w.call("DELETE", &key, &t.admin, None).await.0, 204);
+    assert_eq!(w.put(&t.admin, "email", first).await.0, 200);
+    assert_eq!(log(&t.admin).await, told, "TOLD, though nothing changed");
+
+    // Another host drops the password kept for the old one: both under the words of the change.
+    let set_again = json!([
+        "secrets.set",
+        PASSWORD,
+        null,
+        secret,
+        format!("Changed: {PASSWORD}"),
+        true
+    ]);
+    assert_eq!(w.secret(&t.admin, PASSWORD).await, 200);
+    told.push(set_again.clone());
+    let mut moved = with(mail("mail.example.test"), json!("we move"));
+    moved["off"] = json!(true);
+    assert_eq!(w.put(&t.admin, "email", moved.clone()).await.0, 200);
+    told.push(gone(PASSWORD, "we move"));
+    told.push(row(
+        is("mail-test", false),
+        now("mail-test", true, json!(["host"])),
+        "we move",
+    ));
+    assert_eq!(
+        log(&t.admin).await,
+        told,
+        "A PASSWORD DROPPED WITH ITS HOST, not told"
+    );
+
+    // One that is off stays off when nothing is said of it, until it is lifted.
+    moved.as_object_mut().unwrap().remove("off");
+    moved["settings"]["port"] = json!(465);
+    assert_eq!(w.put(&t.admin, "email", moved.clone()).await.0, 200);
+    told.push(row(
+        is("mail-test", true),
+        now("mail-test", true, json!(["port"])),
+        "we move",
+    ));
+    moved["off"] = json!(false);
+    assert_eq!(w.put(&t.admin, "email", moved).await.0, 200);
+    told.push(row(
+        is("mail-test", true),
+        now("mail-test", false, json!([])),
+        "we move",
+    ));
+    assert_eq!(log(&t.admin).await, told, "OFF, not as it was");
+
+    // Another provider: the old one's password goes too.
+    assert_eq!(w.secret(&t.admin, PASSWORD).await, 200);
+    told.push(set_again);
+    let to = json!({ "provider": "mail-other", "settings": { "host": "mail.example.test" }, "reason": "cheaper" });
+    assert_eq!(w.put(&t.admin, "email", to).await.0, 200);
+    told.push(gone(PASSWORD, "cheaper"));
+    told.push(row(
+        is("mail-test", false),
+        now("mail-other", false, json!(["port", "sender"])),
+        "cheaper",
+    ));
+    assert_eq!(log(&t.admin).await, told, "A PROVIDER LEFT, not told");
+
+    // Told in the order they were made, also within one change.
+    let moments = "SELECT count(DISTINCT at) FROM audit_log WHERE tenant_id = '{}'";
+    let moments =
+        w.db.scalar(&moments.replace("{}", &t.tenant.0.to_string()))
+            .await;
+    assert_eq!(moments, told.len() as i64, "TWO CHANGES AT ONE MOMENT");
+
+    assert!(
+        log(&other.admin).await.is_empty(),
+        "ANOTHER AGENCY'S changes"
+    );
+}
+
+/// Blank words, and a password given as its own reason, are refused, and only once the caller may change the settings.
+#[tokio::test]
+async fn a_change_refused_for_its_words_leaves_no_row() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let key = format!("/v1/settings/secrets/{PASSWORD}");
+    let with = |mut b: J, reason: J| {
+        b["reason"] = reason;
+        b
+    };
+    for (method, path, body) in [
+        ("PUT", format!("{PATH}/email"), mail("third.example.test")),
+        ("PUT", key.clone(), json!({ "value": "sk-test-3" })),
+        ("DELETE", key.clone(), json!({})),
+    ] {
+        for (reason, code) in [
+            (json!(" "), "field.missing"),
+            (json!(1), "field.wrong_type"),
+        ] {
+            let (st, d) = w
+                .call(method, &path, &t.admin, Some(with(body.clone(), reason)))
+                .await;
+            assert_eq!(
+                (st, &d["code"]),
+                (422, &json!(code)),
+                "BLANK WORDS taken: {method} {path} {d}"
+            );
+        }
+        let (st, _) = w
+            .call(method, &path, &t.tutor, Some(with(body, json!(" "))))
+            .await;
+        assert_eq!(st, 403, "JUDGED before the door: {method} {path}");
+    }
+    for (body, code) in [
+        (json!({ "why": "x" }), "field.unknown"),
+        (json!(["x"]), "field.wrong_type"),
+    ] {
+        let (st, d) = w.call("DELETE", &key, &t.admin, Some(body)).await;
+        assert_eq!((st, &d["code"]), (422, &json!(code)), "{d}");
+    }
+    // Also when it was pasted with a line end and named without it.
+    for (value, what) in [("sk-test-4", "AS IT IS"), ("sk-test-4\n", "PASTED")] {
+        let leak = json!({ "value": value, "reason": "the new one is sk-test-4" });
+        let (st, d) = w.call("PUT", &key, &t.admin, Some(leak)).await;
+        assert_eq!(
+            (st, &d["code"]),
+            (422, &json!("secrets.value_in_reason")),
+            "THE PASSWORD AS ITS REASON, {what}: {d}"
+        );
+        assert!(!d.to_string().contains("sk-test"), "{d}");
+    }
+    let (_, d) = w.call("GET", "/v1/audit", &t.admin, None).await;
+    assert_eq!(d["items"], json!([]), "A REFUSED CHANGE, told");
+}
+
+/// A connection that only reads as off (its provider gained a confirmation) was switched off by nobody: the log says
+/// what the agency chose.
+#[tokio::test]
+async fn the_activity_log_tells_what_was_chosen_and_not_how_it_reads() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    assert_eq!(
+        w.put(
+            &t.admin,
+            "sms",
+            json!({ "provider": "sms-tracked", "settings": { "tracking": true } })
+        )
+        .await
+        .0,
+        200
+    );
+    w.db.exec(&format!(
+        "UPDATE tenant_connections SET settings = '{{}}', state = 'on' WHERE tenant_id = '{}'",
+        t.tenant.0
+    ))
+    .await;
+    let off = json!({ "provider": "sms-tracked", "settings": {}, "off": true, "reason": "we stop using it" });
+    assert_eq!(w.put(&t.admin, "sms", off).await.0, 200);
+    let (_, d) = w.call("GET", "/v1/audit", &t.admin, None).await;
+    let e = &d["items"][0];
+    assert_eq!(
+        (&e["from"]["off"], &e["to"]["off"], &e["reason"]),
+        (&json!(false), &json!(true), &json!("we stop using it")),
+        "SWITCHED OFF, not told: {d}"
+    );
+}

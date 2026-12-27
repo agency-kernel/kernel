@@ -106,7 +106,8 @@ connector row waits on it.
      more are a new setting with its own yes.
    - Its credentials go through `/v1/settings/secrets` (ADR 034).
    - A change writes a change row (who, when, kind, provider, version; settings without a secret). The platform
-     operator sees each connection's state, never its settings.
+     operator sees each connection's state, never its settings. The audit log, which operators read too, has the
+     provider, `off` as it is stored and the names of the changed settings, never a setting's value (ADR 029 item 4).
    - **A credential follows its address.** Naming a provider counts as a change of address. In the same
      transaction, it deletes every secret of the provider concerned for the tenant (ADR 034's `tenant_secrets`
      rows, with their change rows):

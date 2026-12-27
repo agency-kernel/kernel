@@ -61,19 +61,21 @@ fn wrong(field: &str) -> Problem {
     invalid(Reason::new("field.wrong_type").with("field", field))
 }
 
-/// `{ "provider": "<id>", "settings": { "<name>": text | integer | bool }, "off"?: bool }`, nothing else.
-fn put_of(body: J) -> Result<ConnectionPut, Problem> {
+/// `{ "provider": "<id>", "settings": { "<name>": text | integer | bool }, "off"?: bool, "reason"?: "<text>" }`,
+/// nothing else; the reason goes to the audit log.
+fn put_of(body: J) -> Result<(ConnectionPut, Option<String>), Problem> {
     let J::Object(mut m) = body else {
         return Err(wrong("body"));
     };
     if let Some(k) = m
         .keys()
-        .find(|k| !["provider", "settings", "off"].contains(&k.as_str()))
+        .find(|k| !["provider", "settings", "off", "reason"].contains(&k.as_str()))
     {
         return Err(invalid(
             Reason::new("field.unknown").with("field", k.as_str()),
         ));
     }
+    let reason = crate::settings_secrets::take_reason(&mut m)?;
     let provider = match m.remove("provider") {
         Some(J::String(p)) => p,
         None | Some(J::Null) => {
@@ -110,11 +112,12 @@ fn put_of(body: J) -> Result<ConnectionPut, Problem> {
         }
         Some(_) => return Err(wrong("settings")),
     }
-    Ok(ConnectionPut {
+    let put = ConnectionPut {
         provider,
         settings,
         off,
-    })
+    };
+    Ok((put, reason))
 }
 
 async fn set(
@@ -125,8 +128,11 @@ async fn set(
     Json(body): Json<J>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let p = put_of(body)?;
-    let v = s.kernel.put_connection(&c, &kind, p).await?;
+    let (p, reason) = put_of(body)?;
+    let v = s
+        .kernel
+        .change_connection(&c, &kind, p, reason.as_deref())
+        .await?;
     Ok(Json(view_json(&s, &v)))
 }
 

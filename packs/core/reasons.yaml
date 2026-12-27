@@ -118,6 +118,7 @@ reasons:
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }
   - { code: secrets.too_long, status: 422, params: [name, max] }
+  - { code: secrets.value_in_reason, status: 422, params: [name] }
   - { code: settings.secret_key, status: 422, params: [key] }
   - { code: settings.confirm_needed, status: 422, params: [key, values] }
   # Sending people to an outside CRM (ADR 041).

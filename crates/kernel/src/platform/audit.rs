@@ -47,9 +47,10 @@ CREATE POLICY platform_rows ON audit_log USING (tenant_id IS NULL AND current_te
   WITH CHECK (tenant_id IS NULL AND current_tenant() IS NULL);
 "#;
 
+// The time of the row and not of its transaction, which may have begun before the change it waited for.
 const APPEND: &str = "INSERT INTO public.audit_log \
-     (tenant_id, id, by_operator, actor_id, action, object, from_value, to_value, reason, reason_generated) \
-     VALUES ($1, $2, false, $3, $4, $5, $6, $7, $8, $9)";
+     (tenant_id, id, at, by_operator, actor_id, action, object, from_value, to_value, reason, reason_generated) \
+     VALUES ($1, $2, clock_timestamp(), false, $3, $4, $5, $6, $7, $8, $9)";
 const APPEND_OPERATOR: &str = "INSERT INTO public.audit_log \
      (tenant_id, id, by_operator, actor_id, actor_email, action, object, from_value, to_value, reason, reason_generated) \
      VALUES ($1, $2, true, $3, $4, $5, $6, $7, $8, $9, $10)";
@@ -105,6 +106,11 @@ impl Why {
             text: reason.to_string(),
             generated: false,
         })
+    }
+
+    /// The person's words when they gave some, else one that names what changed.
+    pub(crate) fn given(reason: Option<&str>, changed: &str) -> Result<Self, KernelError> {
+        reason.map_or_else(|| Ok(Self::generated(&[changed])), Self::typed)
     }
 
     /// Names the changed keys, for a change sent without a reason.

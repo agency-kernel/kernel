@@ -50,7 +50,10 @@ leak a paying customer's account. This is tier 1 (identity, tenancy, integrity):
    only, so they read through the port `kernel_api::secrets::Secrets` (`secret_for(ctx, name)`, ADR 010), which the
    kernel implements; the tenant is the context's, never an argument, and the port is not a module capability.
 6. **Audited without the value.** Set, replace and delete each write a change row with the name, the new version,
-   who and when, and the secret marker `{"secret": true}` for from and to (ADR 029 item 4). A failed open (wrong
+   who and when, and the secret marker `{"secret": true}` for from and to, and a row of the audit log with the same
+   marker and the person's `reason` (ADR 029 item 4; without one the server writes it). A reason that holds the new
+   value is refused; the stored value is not opened to compare (point 5), so a reason that names the old one, or any
+   other secret, is kept as typed: the page warns beside the field. A failed open (wrong
    key, a row tampered with) is logged with the name and the key id only, and the adapter reads as failing.
 7. **Rotation of the platform key.** A row records the id of the key that sealed it. Adding a new key to the
    variable seals new writes with it at once; re-sealing older rows with it is a kernel command (an operator step

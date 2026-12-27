@@ -366,6 +366,7 @@ reason.secrets.not_configured: "Cette plateforme ne peut pas encore enregistrer 
 reason.secrets.unknown_name: "Aucun secret ne s'appelle {name}"
 reason.secrets.not_secret: "Le réglage {name} n'est pas un secret"
 reason.secrets.too_long: "Le secret {name} dépasse {max} octets"
+reason.secrets.value_in_reason: "Le motif contient le secret {name} lui-même : tous les lecteurs du journal le verraient"
 reason.settings.secret_key: "Le réglage {key} est un secret : changez-le sur la page des secrets"
 reason.config.out_of_range: "Le réglage {key} doit être compris entre {min} et {max}"
 reason.config.no_draft: "Il n'y a pas de brouillon à publier ou à supprimer"

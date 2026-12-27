@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::{Connection, ConnectionState, Outcome, ProviderDecl, SettingType, SettingValue};
 use crate::access::Residual;
 use crate::db::tx::TenantTx;
+use crate::platform::audit::{Change, Why};
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, db, query};
 
@@ -75,7 +76,10 @@ pub struct ConnectionView {
 pub(super) struct Row {
     pub(super) id: Uuid,
     pub(super) provider: String,
+    /// As it is used: off while its provider's confirmation is missing.
     pub(super) state: ConnectionState,
+    /// Somebody switched it off.
+    switched_off: bool,
     settings: BTreeMap<String, SettingValue>,
     pub(super) version: i64,
     proven: bool,
@@ -194,6 +198,7 @@ impl Kernel {
                     Some(Value::Time(at)),
                 ) => Row {
                     id: *id,
+                    switched_off: stored == ConnectionState::Off,
                     state: if unconfirmed {
                         ConnectionState::Off
                     } else {
@@ -359,8 +364,19 @@ impl Kernel {
         kind: &str,
         put: ConnectionPut,
     ) -> PortResult<ConnectionView> {
+        self.change_connection(ctx, kind, put, None).await
+    }
+
+    /// [`Kernel::put_connection`] with the person's words for the audit log (ADR 029 item 4).
+    pub async fn change_connection(
+        &self,
+        ctx: &RequestCtx,
+        kind: &str,
+        put: ConnectionPut,
+        reason: Option<&str>,
+    ) -> PortResult<ConnectionView> {
         Ok(unit!(self, ctx, true, |s| {
-            self.put_connection_in(s, ctx, kind, &put).await
+            self.put_connection_in(s, ctx, kind, &put, reason).await
         })?)
     }
 
@@ -370,6 +386,7 @@ impl Kernel {
         ctx: &RequestCtx,
         kind: &str,
         put: &ConnectionPut,
+        reason: Option<&str>,
     ) -> Result<ConnectionView, KernelError> {
         super::lock(&s.tx, ctx.tenant).await?;
         if !self.settings_allowed(s, ctx, "edit")? {
@@ -381,6 +398,8 @@ impl Kernel {
                 Reason::new("connection.unknown_kind").with("kind", kind),
             ));
         };
+        let object = format!("connections.{kind}");
+        let why = Why::given(reason, &object)?;
         let old = self.connection_row(&s.tx, ctx.tenant, kind).await?;
         let was_off = old
             .as_ref()
@@ -410,12 +429,12 @@ impl Kernel {
             ),
         };
         if moved || routes {
-            self.drop_secrets_in(&s.tx, ctx, p.secrets).await?;
+            self.drop_secrets_in(s, ctx, p.secrets, &why).await?;
         }
         if let Some(o) = old.as_ref().filter(|o| o.provider != p.id)
             && let Some(was) = self.provider(&o.provider)
         {
-            self.drop_secrets_in(&s.tx, ctx, was.secrets).await?;
+            self.drop_secrets_in(s, ctx, was.secrets, &why).await?;
         }
         let lifted = was_off && !off;
         let bump = moved || routes || retest || lifted;
@@ -434,8 +453,8 @@ impl Kernel {
         // settles them in this transaction, under the tenant's connections lock. One that was off already may have
         // some: a connection reads as off without a PUT when its provider gains a confirmation.
         if old.is_some() && (off || was_off || moved) {
-            let why = if moved { "moved" } else { "off" };
-            crate::messaging::held::settle_held(&s.tx, ctx.tenant, kind, why).await?;
+            let settled = if moved { "moved" } else { "off" };
+            crate::messaging::held::settle_held(&s.tx, ctx.tenant, kind, settled).await?;
         }
         let at = self.clock.now(ctx.tenant);
         let mut rec = Record::from([
@@ -507,6 +526,28 @@ impl Kernel {
             Some(&inputs),
         )
         .await?;
+        // The names of the changed settings and not their values: operators read this log too (ADR 037 decision 3).
+        let none = BTreeMap::new();
+        let was = old.as_ref().map_or(&none, |o| &o.settings);
+        let mut changed: Vec<&String> = was.keys().chain(put.settings.keys()).collect();
+        changed.retain(|k| was.get(*k) != put.settings.get(*k));
+        changed.sort_unstable();
+        changed.dedup();
+        let chosen =
+            |provider: &str, off: bool| serde_json::json!({ "provider": provider, "off": off });
+        let before = old.as_ref().map(|o| chosen(&o.provider, o.switched_off));
+        let mut after = chosen(p.id, state == ConnectionState::Off);
+        if before.as_ref() != Some(&after) || !changed.is_empty() {
+            after["settings"] = serde_json::json!(changed);
+            let change = Change {
+                action: PUT,
+                object: &object,
+                from: before,
+                to: Some(after),
+                why: &why,
+            };
+            self.audit(s, ctx, change).await?;
+        }
         let row = self.connection_row(&s.tx, ctx.tenant, kind).await?;
         Ok(self.view(&k, row.as_ref()))
     }

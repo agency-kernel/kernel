@@ -283,13 +283,15 @@ async fn a_replace_is_a_new_version_and_a_delete_leaves_nothing() {
         .await,
         0
     );
-    // Deleting again is no error and changes nothing.
-    assert_eq!(
-        w.call("DELETE", &format!("{PATH}/{NAME}"), &t.admin, None)
-            .await
-            .0,
-        204
-    );
+    // Deleting again is no error and changes nothing; `null` for a body is none.
+    for body in [None, Some(J::Null)] {
+        assert_eq!(
+            w.call("DELETE", &format!("{PATH}/{NAME}"), &t.admin, body)
+                .await
+                .0,
+            204
+        );
+    }
 }
 
 #[tokio::test]
