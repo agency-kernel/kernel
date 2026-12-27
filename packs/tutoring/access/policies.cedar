@@ -365,11 +365,14 @@ when { resource.status == "deleted" && Role::"parent".children.contains(resource
 
 // While nobody can say a session took place, its report is out of sight for everyone but the principals that keep it
 // (`report.withheld_in`): its answers wait, and come back with the session. One already validated stays. Who is taken off the session
-// meanwhile is taken off its report too (`session_roster`).
+// meanwhile is taken off its report too (`session_roster`), and whether the whole report is validated still counts every
+// section (`timer`: the marks of the session).
 @id("withheld-report-sections-hidden")
 forbid (principal, action == Action::"view", resource is ReportSection)
 when { resource has session_report && resource.session_report == "withheld" && resource.status != "validated" }
-unless { principal in Role::"system_flow" || principal in Role::"system_session_roster" };
+unless {
+  principal in Role::"system_flow" || principal in Role::"system_session_roster" || principal in Role::"system_timer"
+};
 
 // Its scores are seen as it is.
 @id("withheld-report-scores-hidden")

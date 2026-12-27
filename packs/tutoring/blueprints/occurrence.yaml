@@ -99,6 +99,9 @@ fields:
   - { name: rejustify_allowed, type: bool, default: false, label: field.occurrence.rejustify_allowed }
   # Set once it is over and has a report (null: neither yet, or none): its tutor is asked for the report then.
   - { name: has_report, type: bool, nullable: true, label: field.occurrence.has_report }
+  # Where it stands within its state, for the screens (`marks` below): the call is open before its start, its report is
+  # validated after. Lists show and filter on `stage`.
+  - { name: phase, type: text, nullable: true, label: field.occurrence.phase, rules: { options: [to_launch, closed] } }
   # `withheld` while nobody can say it took place (`report.withheld_in`): its report is out of sight, its answers kept.
   - { name: report_state, type: text, nullable: true, label: field.occurrence.report_state, rules: { options: [withheld] } }
 read_model:
@@ -117,6 +120,9 @@ read_model:
     # The flag lists filter on: `to_justify` while a remote tutorial settled with someone absent has no answer (or staff
     # asked for a new one), `justified` once it has one, null for any other session. It does not follow the window.
     - { name: justification, expr: "kind != 'tutorial' || delivery_mode != 'remote' ? null : (rejustify_allowed ? 'to_justify' : (justified_at != null ? 'justified' : (status == 'beneficiary_absent' || status == 'provider_absent' || status == 'missed' ? 'to_justify' : null)))", label: field.occurrence.justification }
+    # The state a screen shows: `to_launch` from the moment its call opens until its start, `closed` once its report is
+    # validated, else its state. A session cancelled or put away says that first.
+    - { name: stage, expr: "status == 'in_progress' && phase == 'to_launch' ? 'to_launch' : (phase == 'closed' && status != 'planned' && status != 'in_progress' && status != 'cancelled' && status != 'archived' ? 'closed' : status)", label: field.occurrence.stage }
   counts:
     # Who takes part (its participations): a field event's head count.
     - { name: head_count, entity: participation, by: occurrence_id, where: { status: [active] }, label: field.occurrence.head_count }
@@ -154,7 +160,7 @@ indexes:
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
   search: [title]
-  filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, programme_id, legacy_id, justification, cancel_reason_id]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, programme_id, legacy_id, justification, cancel_reason_id, stage]
   sort: [starts_at, title, status]
   default_sort: starts_at
   measure:
@@ -251,7 +257,7 @@ variants:
         - { from: in_progress, to: missed, by: [timer] }
       derived:
         applies_in: [planned, in_progress]
-        at: [opens_at, ends_at]
+        at: [opens_at, starts_at, ends_at]
         rules:
           - state: done
             when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
@@ -302,7 +308,7 @@ variants:
         - { from: in_progress, to: missed, by: [timer] }
       derived:
         applies_in: [planned, in_progress]
-        at: [opens_at, ends_at]
+        at: [opens_at, starts_at, ends_at]
         rules:
           - state: done
             when: "now >= ends_at && participations.exists(p, p.joined)"
@@ -365,12 +371,22 @@ instants:
   - { name: closes_at, field: ends_at, offset_key: occurrence.overrun_grace_minutes }
   # Until when the provider of a remote tutorial may justify an absence (guards read it as `instants.justify_until`).
   - { name: justify_until, field: ends_at, offset_key: occurrence.justify_window_minutes }
+# Where a session stands within its state (`stage` above, which says in which states it counts), written with every
+# derivation and when its report changes. Its report is validated once every section of it is, the deleted ones left out;
+# one with no section, once it is signed.
+marks:
+  - field: phase
+    rules:
+      - { value: to_launch, when: "(kind == 'tutorial' || kind == 'meeting') && delivery_mode == 'remote' && status == 'in_progress' && now < starts_at" }
+      - { value: closed, when: "related.sections.exists(s, s.status != 'deleted') ? related.sections.all(s, s.status == 'deleted' || s.status == 'validated') : related.reports.exists(r, r.signed_at != null)" }
 # Records derived rules and guards may read as `related.<name>`.
 relations:
   attendance: { entity: participation, on: id, to: occurrence_id, many: true }
   children: { entity: occurrence, on: id, to: parent_id, many: true }
   parent: { entity: occurrence, on: parent_id }
   itself: { entity: occurrence, on: id }
+  reports: { entity: report, on: id, to: occurrence_id, many: true }
+  sections: { entity: report_section, on: id, to: occurrence_id, many: true }
   theme: { entity: ref_item, on: theme_id }
   event_type: { entity: ref_item, on: event_type_id }
   activity: { entity: ref_item, on: activity_id }

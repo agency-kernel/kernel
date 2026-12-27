@@ -4501,7 +4501,7 @@ fn variants_choose_a_lifecycle_per_kind_and_mode() {
     );
     assert_eq!(
         chosen("tutorial", "remote"),
-        ["opens_at", "ends_at"],
+        ["opens_at", "starts_at", "ends_at"],
         "opens with the room"
     );
     assert_eq!(
@@ -4516,7 +4516,7 @@ fn variants_choose_a_lifecycle_per_kind_and_mode() {
     );
     assert_eq!(
         chosen("meeting", "remote"),
-        ["opens_at", "ends_at"],
+        ["opens_at", "starts_at", "ends_at"],
         "opens before the start"
     );
     assert!(
@@ -5903,12 +5903,12 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
     let probe = "  probe:\n    label: command.report_section.observe\n    from: [submitted]\n    to: submitted\n    by: [user]\n  observe:\n";
     let sections =
         "\nrelations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n";
-    let cascade = "\ncascades:\n  - { relation: sections, command: sign, run: probe }\ncommands:\n";
+    let cascade = "\ncascades:\n  - { relation: sections, command: sign, run: probe }\n";
     let own = [(SECTION, list, "  fields: [advice_to_pupil]")];
     let child = [
         (SECTION, "  observe:\n", probe),
         (REPORT, "\nrelations:\n", sections),
-        (REPORT, "\ncommands:\n", cascade),
+        (REPORT, "\ncascades:\n", cascade),
     ];
     const PART: &str = "packs/tutoring/blueprints/participation.yaml";
     let roster = ["take_off", "put_back"].map(|c| {
@@ -6037,6 +6037,77 @@ fn a_rederive_follows_only_visible_fields() {
     assert!(
         e.to_string().contains("derived rule done"),
         "a derived state reads a hidden attendance: {e}"
+    );
+}
+
+/// k-session-states: a mark is a text field with options that only the derivation writes and that decides nothing, given
+/// by rules over what every reader of the record may see.
+#[test]
+fn a_mark_is_checked_at_load() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const CLOSED: &str = "      - { value: closed, when: \"";
+    let mark = |from: &str, to: &str, needle: &str| refused(OCC, from, to, needle);
+    mark(
+        "  - field: phase\n",
+        "  - field: starts_at\n",
+        "mark starts_at: not a nullable text field",
+    );
+    mark(
+        "phase, type: text, nullable: true,",
+        "phase, type: text,",
+        "mark phase: not a nullable text field",
+    );
+    mark(
+        "- { value: closed,",
+        "- { value: shut,",
+        "shut is not one of its options",
+    );
+    mark(
+        CLOSED,
+        "      - { value: closed, when: starts_at }\n      - { value: closed, when: \"",
+        "mark phase: closed:",
+    );
+    mark(
+        "  - { fields: [provider_id, meeting_type], when: \"true\" }",
+        "  - { fields: [provider_id, meeting_type], when: \"true\" }\n  - { fields: [title], when: \"record.phase == 'closed'\" }",
+        "mark phase: lock reads it",
+    );
+    mark(
+        "\nrules:\n",
+        "\nrules:\n  - { require: \"record.phase != 'closed'\", refused: occurrence.ends_before_start }\n",
+        "mark phase: a record rule reads it",
+    );
+    mark(
+        "\nupdate: { module_only: true }\n",
+        "\nupdate: { module_only: true, fields: [phase] }\n",
+        "mark phase: a create, an update or a command sets it",
+    );
+    mark(
+        "      absent_party: \"'beneficiary'\"\n",
+        "      absent_party: \"'beneficiary'\"\n      phase: \"'closed'\"\n",
+        "mark phase: a create, an update or a command sets it",
+    );
+    mark(
+        CLOSED,
+        "      - { value: closed, when: \"related.attendance.exists(p, p.attendance_note != null)\" }\n      - { value: closed, when: \"",
+        "mark closed reads internal field",
+    );
+    mark(
+        "  sections: { entity: report_section, on: id, to: occurrence_id, many: true }",
+        "  sections: { entity: report_section, on: id, to: occurrence_id, many: true, read: visible }",
+        "read by mark closed; record rules only",
+    );
+    refused(
+        "packs/tutoring/blueprints/session_feedback.yaml",
+        "\nfields:\n",
+        "\nmarks:\n  - { field: probe, rules: [{ value: x, when: \"true\" }] }\nfields:\n  - { name: probe, type: text, nullable: true, label: field.common.id }\n",
+        "mark probe: the blueprint derives no status",
+    );
+    refused(
+        SECTION,
+        "relation: occurrence, rederive: true, marks_only: true,",
+        "relation: report, rederive: true, marks_only: true,",
+        "marks_only goes with rederive, on an entity with marks",
     );
 }
 
@@ -6235,11 +6306,16 @@ fn cascades_follow_no_hidden_write() {
             "cascade over report: rederive follows state changes",
         ),
     ] {
-        let mut to = format!("{update}cascades:\n{cascade}");
+        let mut to = update.to_string();
         if hidden_update {
             to = to.replacen("feeling, comment]", "feeling, comment, returned_reason]", 1);
         }
-        let e = tutoring_with(SECTION, update, &to).expect_err(&format!("no refusal: {needle}"));
+        let added = format!("\ncascades:\n{cascade}");
+        let edits = [
+            (SECTION, update, to.as_str()),
+            (SECTION, "\ncascades:\n", &added),
+        ];
+        let e = tutoring_with_all(&edits).expect_err(&format!("no refusal: {needle}"));
         assert!(
             e.to_string().contains(needle),
             "{e} does not refuse a cascade following a hidden write: {needle}"
@@ -6269,7 +6345,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
                         "relations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
                         1,
                     );
-                    t.push_str(&format!("cascades:\n{cascade}"));
+                    t = t.replacen("\ncascades:\n", &format!("\ncascades:\n{cascade}"), 1);
                 }
                 if *p == SECTION {
                     for (from, to) in section {
@@ -6397,7 +6473,7 @@ fn a_cascade_run_checks_no_hidden_field_of_its_target() {
                     "relations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
                     1,
                 );
-                t.push_str("cascades:\n  - { relation: sections, command: sign, run: approve }\n");
+                t = t.replacen("\ncascades:\n", "\ncascades:\n  - { relation: sections, command: sign, run: approve }\n", 1);
             }
             (*p, t)
         })
@@ -6792,7 +6868,7 @@ fn a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused() {
                         "relations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
                         1,
                     );
-                    t.push_str("cascades:\n  - { relation: sections, command: sign, run: probe }\n");
+                    t = t.replacen("\ncascades:\n", "\ncascades:\n  - { relation: sections, command: sign, run: probe }\n", 1);
                 }
                 SECTION => {
                     t = t.replacen(
@@ -6846,8 +6922,8 @@ fn a_cascade_run_asking_by_a_hidden_field_of_its_target_is_refused() {
                 ),
                 (
                     REPORT,
-                    "\ncommands:\n",
-                    "\ncascades:\n  - { relation: sections, command: sign, run: probe }\ncommands:\n",
+                    "\ncascades:\n",
+                    "\ncascades:\n  - { relation: sections, command: sign, run: probe }\n",
                 ),
             ],
             &[],

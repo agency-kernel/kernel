@@ -12,14 +12,160 @@ mutations:
     fails_with: "a session to come outlives its pair"
     needs: [db]
 
+  # A session whose call is open is to launch until it starts (lesson sta-1).
+  - id: stage-to-launch
+    rule: sta-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "delivery_mode == 'remote' && status == 'in_progress' && now < starts_at"
+    replace: "delivery_mode == 'remote' && status == 'in_progress' && now < starts_at && false"
+    run: cargo test -p server --all-features --test session_outcome a_remote_session_is_to_launch_from_its_join_window_to_its_start
+    fails_with: "the call is open, the session has not started"
+    needs: [db]
+
+  # A joint session has no call of its own.
+  - id: stage-joint
+    rule: sta-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "(kind == 'tutorial' || kind == 'meeting') && delivery_mode == 'remote' && status == 'in_progress' && now < starts_at"
+    replace: "delivery_mode == 'remote' && status == 'in_progress' && now < starts_at"
+    run: cargo test -p server --all-features --test session_outcome a_remote_session_is_to_launch_from_its_join_window_to_its_start
+    fails_with: "a joint session is not launched itself"
+    needs: [db]
+
+  # A validated report never changes its session's outcome.
+  - id: stage-marks-only
+    rule: sta-4
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "rederive: true, marks_only: true, on_set: [status]"
+    replace: "rederive: true, on_set: [status]"
+    run: cargo test -p server --all-features --test reports a_deleted_section_leaves_its_session_to_the_others
+    fails_with: "and the outcome stays as it was"
+    needs: [db]
+
+  # A deleted section is no part of the report.
+  - id: stage-deleted-section
+    rule: sta-4
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "s.status == 'deleted' || s.status == 'validated'"
+    replace: "s.status == 'validated'"
+    run: cargo test -p server --all-features --test reports a_deleted_section_leaves_its_session_to_the_others
+    fails_with: "a deleted section keeps nothing open"
+    needs: [db]
+
+  # A mark gives only the values its field lists.
+  - id: mark-options
+    rule: sta-5
+    file: crates/manifest/src/variants.rs
+    search: "if !field.rules.options.contains(&r.value) {"
+    replace: "if !field.rules.options.contains(&r.value) && r.value.is_empty() {"
+    run: cargo test -p manifest --lib a_mark_is_checked_at_load
+    fails_with: "no refusal: shut is not one of its options"
+
+  # Nothing but the derivation writes a mark.
+  - id: mark-set
+    rule: sta-5
+    file: crates/manifest/src/variants.rs
+    search: "b.commands.values().any(|c| c.set.contains_key(&k.field))"
+    replace: "b.commands.values().any(|c| c.set.contains_key(&k.field) && c.set.is_empty())"
+    run: cargo test -p manifest --lib a_mark_is_checked_at_load
+    fails_with: "no refusal: mark phase: a create, an update or a command sets it"
+
+  # A mark decides nothing.
+  - id: mark-read
+    rule: sta-5
+    file: crates/manifest/src/variants.rs
+    search: ".find(|(_, src)| reads(src))"
+    replace: ".find(|(_, src)| reads(src) && src.is_empty())"
+    run: cargo test -p manifest --lib a_mark_is_checked_at_load
+    fails_with: "no refusal: mark phase: lock reads it"
+
+  # A mark tells no reader what a field mask hides from them.
+  - id: mark-internal
+    rule: sta-5
+    file: crates/manifest/src/validate.rs
+    search: "for r in b.marks.iter().flat_map(|k| &k.rules) {\n        if let"
+    replace: "for r in b.marks.iter().take(0).flat_map(|k| &k.rules) {\n        if let"
+    run: cargo test -p manifest --lib a_mark_is_checked_at_load
+    fails_with: "no refusal: mark closed reads internal field"
+
+  # ... nor what only some of them see of a relation.
+  - id: mark-visible
+    rule: sta-5
+    file: crates/manifest/src/visible.rs
+    search: "for r in b.marks.iter().flat_map("
+    replace: "for r in b.marks.iter().take(0).flat_map("
+    run: cargo test -p manifest --lib a_mark_is_checked_at_load
+    fails_with: "no refusal: read by mark closed; record rules only"
+
+  # Its start is an instant it is derived again at: nothing else says it is not to launch any more.
+  - id: stage-start-derives
+    rule: sta-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "        at: [opens_at, starts_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
+    replace: "        at: [opens_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
+    run: cargo test -p server --all-features --test session_outcome a_remote_session_is_to_launch_from_its_join_window_to_its_start
+    fails_with: "nothing is to launch once it has started"
+    needs: [db]
+
+  # Closed says the whole report is validated, not a part (lesson sta-2).
+  - id: stage-every-section
+    rule: sta-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "related.sections.all(s, s.status == 'deleted' ||"
+    replace: "related.sections.exists(s, s.status == 'deleted' ||"
+    run: cargo test -p server --all-features --test reports a_session_is_closed_while_its_whole_report_is_validated
+    fails_with: "one of two sections validated closes nothing"
+    needs: [db]
+
+  # A section out of sight (its session's outcome withholds the report) still counts.
+  - id: stage-withheld-section
+    rule: sta-6
+    file: packs/tutoring/access/policies.cedar
+    search: " || principal in Role::\"system_session_roster\" || principal in Role::\"system_timer\"\n};"
+    replace: " || principal in Role::\"system_session_roster\"\n};"
+    run: cargo test -p server --all-features --test report_rules a_report_out_of_sight_closes_no_session
+    fails_with: "a section out of sight still keeps its session open"
+    needs: [db]
+
+  # A section that changes state has its session derived again.
+  - id: stage-section-derives
+    rule: sta-2
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "  - { relation: occurrence, rederive: true, marks_only: true, on_set: [status] }"
+    replace: "  - { relation: occurrence, rederive: true, marks_only: true, on_set: [report_id] }"
+    run: cargo test -p server --all-features --test reports a_session_is_closed_while_its_whole_report_is_validated
+    fails_with: "its whole report is validated, and its outcome kept"
+    needs: [db]
+
+  # The signature of a report without sections closes its session.
+  - id: stage-signature-derives
+    rule: sta-2
+    file: packs/tutoring/blueprints/report.yaml
+    search: "marks_only: true, on_set: [signed_at]"
+    replace: "marks_only: true, on_set: [author_id]"
+    run: cargo test -p server --all-features --test reports a_session_is_closed_while_its_whole_report_is_validated
+    fails_with: "its report is signed"
+    needs: [db]
+
+  # An agency without the module that provides the sections still has its sessions derived.
+  - id: stage-module-off
+    rule: sta-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "if r.code == MODULE_OFF => vec![],"
+    replace: "if r.code == MODULE_OFF && names.is_empty() => vec![],"
+    run: cargo test -p server --all-features --test reports a_session_is_closed_while_its_whole_report_is_validated
+    fails_with: "job failures"
+    needs: [db]
+
   # The session under way stays, whatever its stored state: the clock decides.
+  # Without it the end is refused with that session, which nobody cancels once started (occurrence.already_started).
   - id: pair-end-keeps-what-started
     rule: pec-1
     file: packs/tutoring/blueprints/engagement.yaml
     search: " && record.starts_at > now"
     replace: " && record.ends_at > now"
     run: cargo test -p server --all-features --test planning ending_a_pair_finishes_the_job_once
-    fails_with: "the end of a pair changed the session under way"
+    fails_with: "occurrence.already_started"
     needs: [db]
 
   # The kernel applies `when`: without it the end also cancels a session already over, and is refused.

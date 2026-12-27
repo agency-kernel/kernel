@@ -3152,6 +3152,12 @@ fn handed_over(b: &Blueprint, relation: &str) -> bool {
         .any(|c| c.relation == relation && c.run_as.is_some())
 }
 
+/// Does a mark read `relation`?
+fn marked(b: &Blueprint, relation: &str) -> bool {
+    (b.marks.iter().flat_map(|k| &k.rules))
+        .any(|r| crate::cel::selected(&r.when, "related").contains(relation))
+}
+
 /// A declaration that reaches a module's entity is gated by that module: it belongs to an entity the same module
 /// provides, or to one of a module that needs it (resolution then keeps the target's module on whenever the
 /// declaring one is). A platform entity is always on, so it may reach no module's entity by a reference or a
@@ -3174,6 +3180,8 @@ fn module_reach(m: &Manifest) -> Result<(), ManifestError> {
                 // A cascade handed to a declared principal is skipped for a tenant with the target's module off
                 // (`Kernel::cascade`), so ending a pair needs no matching module.
                 Some(_) if count && handed_over(b, name) => {}
+                // What a mark reads, the derivation finds empty for a tenant with the target's module off.
+                Some(_) if count && marked(b, name) => {}
                 Some(md) => {
                     return Err(err(
                         &md.id,
@@ -3569,6 +3577,11 @@ fn hidden_derived(m: &Manifest, b: &Blueprint) -> Result<(), String> {
             }
         }
     }
+    for r in b.marks.iter().flat_map(|k| &k.rules) {
+        if let Some(f) = reads(&r.when) {
+            return Err(format!("mark {} reads internal field {f}", r.value));
+        }
+    }
     if let Some(i) = b.instants.iter().find(|i| internal.contains(&i.field)) {
         return Err(format!(
             "instant {} is on internal field {}",
@@ -3947,7 +3960,10 @@ fn hidden_cascade(
     if let Some(n) = c.on_set.iter().find(|n| internal.contains(n)) {
         return Err(format!("{what}: on_set {n} is internal"));
     }
+    // With `on_set` it follows those fields alone, each one visible (above) to whoever may read this record. A reader of
+    // the related record alone learns of the change from what the pack derives there: that is the pack's to declare.
     if c.rederive
+        && c.on_set.is_empty()
         && let Some((name, _)) = b.commands.iter().find(|(_, x)| sets_internal(b, x))
     {
         return Err(format!(

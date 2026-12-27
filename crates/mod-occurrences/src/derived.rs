@@ -223,7 +223,11 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 let q = ListQuery::default()
                     .filter(&rel.to, Op::Eq, key)
                     .limit(max.saturating_add(1));
-                self.records.list(ctx, &target.table, q).await?
+                match self.records.list(ctx, &target.table, q).await {
+                    // The module that provides them is off for the agency: there are none.
+                    Err(PortError::Refused(r)) if r.code == MODULE_OFF => vec![],
+                    rows => rows?,
+                }
             };
             if rows.len() > max as usize {
                 return Err(PortError::Internal(format!(
@@ -311,12 +315,68 @@ impl<R: Records, S: Settings> Derivation<R, S> {
     /// (in-process or the durable job table) calls this.
     pub async fn derive(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Option<String>> {
         let mut attempt = 1;
+        let mut changed = None;
         loop {
-            match self.derive_once(ctx, id).await {
+            let done = match self.derive_once(ctx, id).await {
+                Ok(to) => {
+                    changed = to.or(changed);
+                    self.marks(ctx, id).await
+                }
+                Err(e) => Err(e),
+            };
+            match done {
                 Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,
-                other => return other,
+                Err(e) => return Err(e),
+                Ok(()) => return Ok(changed),
             }
         }
+    }
+
+    /// Writes the marks alone, as often as [`Self::derive`] tries: what they read changed, the outcome is not asked again.
+    async fn remark(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<()> {
+        let mut attempt = 1;
+        loop {
+            match self.marks(ctx, id).await {
+                Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,
+                done => return done,
+            }
+        }
+    }
+
+    /// Writes the fields the blueprint's `marks` give, those that changed.
+    async fn marks(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<()> {
+        let marks = &self.blueprint.marks;
+        if marks.is_empty() {
+            return Ok(());
+        }
+        let r = self.records.get(ctx, ENTITY, id).await?;
+        let srcs: Vec<&str> = marks
+            .iter()
+            .flat_map(|k| k.rules.iter().map(|x| x.when.as_str()))
+            .collect();
+        let vars = self
+            .vars(ctx, &r, self.clock.now(ctx.tenant), &srcs)
+            .await?;
+        let mut set = Record::new();
+        for k in marks {
+            let mut value = Value::Null;
+            for rule in &k.rules {
+                if eval(&rule.when, &vars)? {
+                    value = Value::Text(rule.value.clone());
+                    break;
+                }
+            }
+            if r.get(&k.field).unwrap_or(&Value::Null) != &value {
+                set.insert(k.field.clone(), value);
+            }
+        }
+        if set.is_empty() {
+            return Ok(());
+        }
+        let version = Value::Int(read::int(&r, manifest::VERSION)?);
+        set.insert(manifest::VERSION.to_string(), version);
+        self.records.update(ctx, ENTITY, id, set).await?;
+        Ok(())
     }
 
     async fn derive_once(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Option<String>> {
@@ -510,6 +570,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         if job.kind == self.blueprint.derive_job() {
             return self.derive(&ctx, job.record).await.map(|_| ());
         }
+        if job.kind == self.blueprint.marks_job() {
+            return self.remark(&ctx, job.record).await;
+        }
         if let Some(entity) = job.kind.strip_prefix(&self.blueprint.open_job("")) {
             return self.open_due(&ctx, job.record, entity).await;
         }
@@ -654,6 +717,8 @@ pub struct OccurrenceTimers<S> {
     /// The derive job kind, and the prefix of the timer job kinds (a timer the pack dropped is still taken, and
     /// completes doing nothing).
     derive: String,
+    /// The kind of the jobs that write the marks alone.
+    marks: String,
     timer_prefix: String,
     /// The prefix of the jobs that open a record a state asks for.
     open_prefix: String,
@@ -673,6 +738,7 @@ impl<S: Settings + Clone> OccurrenceTimers<S> {
             clock,
             manifest,
             derive: bp.derive_job(),
+            marks: bp.marks_job(),
             timer_prefix: bp.timer_job(""),
             open_prefix: bp.open_job(""),
         })
@@ -682,7 +748,9 @@ impl<S: Settings + Clone> OccurrenceTimers<S> {
 impl<S: Settings + Clone> TimerHandler for OccurrenceTimers<S> {
     fn handles(&self, kind: &str) -> bool {
         let prefixes = [&self.timer_prefix, &self.open_prefix];
-        kind == self.derive || prefixes.iter().any(|p| kind.starts_with(p.as_str()))
+        kind == self.derive
+            || kind == self.marks
+            || prefixes.iter().any(|p| kind.starts_with(p.as_str()))
     }
 
     async fn run<U: Records>(&self, unit: &U, ctx: &RequestCtx, job: &TimerJob) -> PortResult<()> {

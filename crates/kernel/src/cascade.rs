@@ -399,7 +399,10 @@ impl Kernel {
         let Some(kind) = self
             .automation_decls()
             .and_then(|d| d.timers.get(target.name))
-            .map(|b| b.derive_job())
+            .map(|b| match c.marks_only {
+                true => b.marks_job(),
+                false => b.derive_job(),
+            })
         else {
             return Ok(());
         };

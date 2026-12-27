@@ -119,6 +119,51 @@ pub(crate) fn derived(
                 .map_err(|e| err(f, format!("derived rule {}: {e}", r.state)))?;
         }
     }
+    for k in &b.marks {
+        mark(b, k, &env).map_err(|e| err(f, format!("mark {}: {e}", k.field)))?;
+    }
+    Ok(())
+}
+
+fn mark(b: &Blueprint, k: &Mark, env: &crate::cel::Env) -> Result<(), String> {
+    let field = b
+        .field(&k.field)
+        .filter(|x| x.ty == FieldType::Text && x.nullable)
+        .ok_or("not a nullable text field")?;
+    if b.all_derived().next().is_none() {
+        return Err("the blueprint derives no status".into());
+    }
+    let lists = [&b.create, &b.update];
+    let mut set = lists.iter().filter_map(|l| l.as_ref()?.fields.as_ref());
+    if set.any(|l| l.contains(&k.field))
+        || b.commands.values().any(|c| c.set.contains_key(&k.field))
+    {
+        return Err("a create, an update or a command sets it".into());
+    }
+    let reads = |src: &str| {
+        ["record", "before"]
+            .iter()
+            .any(|r| crate::cel::selected(src, r).contains(&k.field))
+            || crate::cel::idents(src).contains(&k.field)
+    };
+    let rules = b.rules.iter().flat_map(|r| {
+        std::iter::once(&r.require)
+            .chain(&r.when)
+            .map(|s| ("a record rule".to_string(), s.as_str()))
+    });
+    if let Some((place, _)) = (crate::visible::other_expressions(b)
+        .into_iter()
+        .chain(rules))
+    .find(|(_, src)| reads(src))
+    {
+        return Err(format!("{place} reads it"));
+    }
+    for r in &k.rules {
+        if !field.rules.options.contains(&r.value) {
+            return Err(format!("{} is not one of its options", r.value));
+        }
+        crate::cel::check_bool(&r.when, env).map_err(|e| format!("{}: {e}", r.value))?;
+    }
     Ok(())
 }
 
