@@ -287,7 +287,7 @@ async fn each_agency_writes_from_its_own_sender() {
     assert_eq!(r.unwrap_err().reason().code, "email.not_connected");
 }
 
-/// Twilio and SMTP are not on offer yet; what they declare (kinds and secret keys) is what the core pack knows.
+/// Twilio, SendGrid and SMTP are not on offer yet; what they declare (kinds and secret keys) is what the core pack knows.
 #[tokio::test]
 async fn the_core_pack_takes_the_declarations_not_yet_on_offer() {
     let Some(db) = TestDb::new().await else {
@@ -299,6 +299,7 @@ async fn the_core_pack_takes_the_declarations_not_yet_on_offer() {
         .with_providers(vec![
             DECLARED,
             adapter_sms_twilio::DECLARATION,
+            adapter_email_sendgrid::DECLARATION,
             adapter_email_smtp::DECLARATION,
         ]);
     assert!(k.is_ok(), "{:?}", k.err());

@@ -9,9 +9,11 @@ license.workspace = true
 [dependencies]
 kernel-api.workspace = true
 chrono.workspace = true
+# HTTPS as adapter-video: rustls with the system's root certificates, no redirects.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
 
 [lints]
 workspace = true

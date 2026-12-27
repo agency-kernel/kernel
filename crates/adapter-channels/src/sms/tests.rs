@@ -1,6 +1,9 @@
 //! The gate on made-up ports: which messages leave, and what each answer of a provider becomes.
+use std::collections::BTreeMap;
+
 use kernel_api::connections::{ConnectionState, Outcome};
 use kernel_api::messaging::{Environment, RESULT_UNKNOWN};
+use kernel_api::secrets::SecretValue;
 use kernel_api::{Reason, TenantId, Uuid};
 
 use super::*;
@@ -229,4 +232,33 @@ async fn a_send_that_works_ends_a_failing_connection() {
     let (g, _) = gate(&p);
     g.send(&ctx(), &message("+33639980012")).await.unwrap();
     assert_eq!(*p.reports.lock().unwrap(), vec![Outcome::Succeeded]);
+}
+
+/// The contract of `Service::find`: the account asked now is perhaps not the one that sent, and "never saw it" sends
+/// again.
+#[tokio::test]
+async fn another_line_cannot_tell_of_a_message() {
+    let sim = Simulator::default();
+    let (settings, one, two) = (
+        BTreeMap::new(),
+        SecretValue::new("one"),
+        SecretValue::new("two"),
+    );
+    let line = |key| Line {
+        settings: &settings,
+        key,
+    };
+    let sms = Sms {
+        key: "k1".into(),
+        to: Mobile::parse("+33639980012", "33", &["+336".into()]).unwrap(),
+        text: "T".into(),
+    };
+    let sent = sim.send(line(&one), &sms).await.unwrap();
+    assert_eq!(sim.find(line(&one), "k1").await, Ok(Some(sent)));
+    assert_eq!(
+        sim.find(line(&two), "k1").await,
+        Err(Failure::CannotTell),
+        "ANOTHER LINE WOULD SEND IT AGAIN"
+    );
+    assert_eq!(sim.find(line(&two), "k2").await, Ok(None));
 }

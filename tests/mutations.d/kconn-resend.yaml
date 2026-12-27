@@ -90,3 +90,12 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::connection_gate::only_the_provider_that_got_a_message_is_asked
     fails_with: "THE NEW PROVIDER SENT IT AGAIN"
     needs: [db]
+
+  - id: resend-only-the-holder-asks
+    rule: ADR 007
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 \\\n     AND state = 'sending' AND reason->>'code' = $5 RETURNING id"
+    replace: "WHERE tenant_id = $1 AND id = $2 AND $3::uuid IS NOT NULL \\\n     AND state = 'sending' AND reason->>'code' = $5 RETURNING id"
+    run: cargo test -p kernel --all-features --lib tests::messaging::a_late_unknown_leaves_the_row
+    fails_with: "ANOTHER'S ROW WAS TAKEN"
+    needs: [db]

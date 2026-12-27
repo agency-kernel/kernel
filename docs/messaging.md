@@ -43,7 +43,7 @@ command / timer / flow step ──(same transaction)──▶ deliveries row (pe
    the dispatcher skips the row (`LostLease`) and never sends it.
 6. **Send** with `idempotency_key = "<tenant>/<delivery id>"`. The key is stable across retries and dispatchers.
    A send has half the lease at most, then its result is unknown (below): no other dispatcher takes a row whose send
-   is still running. An adapter's own time limit is shorter, so that it can say more.
+   is still running. An adapter's own time limit is shorter than half the default lease, so that it can say more.
 7. **Mark.** Every mark is guarded by `lease_owner = me AND state = <leased>`; a dispatcher whose lease is gone gets
    `LostLease` and changes nothing, but for a receipt: it proves the send, so it marks a row whose result nobody
    knows, whoever holds that row. Outage (`Unavailable`, `Internal`) → `pending` after
@@ -370,7 +370,8 @@ staff gave has no booker and sends nothing. An absence marked after the delay se
    `Message` whose `environment` is not production; map outages before the request to `PortError::Unavailable`
    (retried), a timeout or broken connection after the request to `Unavailable` with
    `kernel_api::messaging::RESULT_UNKNOWN` (reconciled, not retried), and permanent refusals to
-   `PortError::Refused` (dead letter). Implement `lookup` if the provider can tell whether it has a key. Fill
+   `PortError::Refused` (dead letter). An adapter over HTTP sends with `adapter_channels::http`, which holds the time
+   limits and what a missing answer means. Implement `lookup` if the provider can tell whether it has a key. Fill
    template text only with `Channels::render` (the default escapes user values for the format; an override must
    do at least as much).
 2. Add it to `CHECKED` in `crates/adapter-channels/src/tests.rs` and run `adapter_channels::conformance::check` on

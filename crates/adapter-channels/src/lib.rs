@@ -8,6 +8,7 @@
 //! - [`ProviderStub`]: an in-memory stand-in for a provider in sandbox or live mode (no network). It behaves as a
 //!   provider is required to: one effect per idempotency key, live refuses non-production tenants. Tests inject
 //!   outages, refusals, timeouts with an unknown result and slow sends with it.
+//! - [`http`]: one HTTPS request to a provider, for the adapters that speak HTTP.
 //! - [`push::Gate`]: the `push` channel over the tenant's connection (ADR 045); `push-simulator` is one provider.
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -26,6 +27,7 @@ pub mod conformance;
 pub mod email;
 #[cfg(test)]
 mod fakes;
+pub mod http;
 pub mod provider;
 pub mod push;
 pub mod simulated;

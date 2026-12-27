@@ -1,0 +1,58 @@
+# Mutation checks of `adapter_channels::http` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: channel-http-hung-connect
+    rule: ADR 010
+    file: crates/adapter-channels/src/http.rs
+    search: ".connect_timeout(limits.connect)"
+    replace: ".connect_timeout(limits.connect * 1000)"
+    run: cargo test -p adapter-channels http::tests::a_connection_that_hangs
+    fails_with: "A MESSAGE THAT NEVER LEFT IS LOST"
+
+  - id: channel-http-time-limit
+    rule: ADR 010
+    file: crates/adapter-channels/src/http.rs
+    search: ".timeout(limits.whole)"
+    replace: ".timeout(limits.whole * 1000)"
+    run: cargo test -p adapter-channels http::tests::no_server_is_not_reached
+    fails_with: "A SEND NEVER ENDS"
+
+  - id: channel-http-lost-answer
+    rule: ADR 010
+    file: crates/adapter-channels/src/http.rs
+    search: "Err(_) => return Err(Failure::NoAnswer),"
+    replace: "Err(_) => return Err(Failure::NotReached),"
+    run: cargo test -p adapter-channels http::tests::no_server_is_not_reached
+    fails_with: "left: Err.NotReached."
+
+  - id: channel-http-redirect
+    rule: ADR 010
+    file: crates/adapter-channels/src/http.rs
+    search: "reqwest::redirect::Policy::none()"
+    replace: "reqwest::redirect::Policy::limited(1)"
+    run: cargo test -p adapter-channels http::tests::a_redirect_is_an_answer
+    fails_with: "A KEY WENT WHERE A REDIRECT SAID"
+
+  - id: channel-http-body-whole
+    rule: ADR 010
+    file: crates/adapter-channels/src/http.rs
+    search: "                body.clear();\n"
+    replace: "                body.truncate(ANSWER_MAX);\n"
+    run: cargo test -p adapter-channels http::tests::a_body_is_read_whole
+    fails_with: "A PART OF AN ANSWER WAS READ"
+
+  - id: channel-http-server-error
+    rule: ADR 010
+    file: crates/adapter-channels/src/http.rs
+    search: "        _ => Some(Failure::NoAnswer),"
+    replace: "        s if s.is_server_error() => Some(Failure::Busy),\n        _ => Some(Failure::NoAnswer),"
+    run: cargo test -p adapter-channels http::tests::a_status_that_says_enough
+    fails_with: "WRONG MEANING OF THE STATUS 500"
+
+  - id: channel-http-request-timeout
+    rule: ADR 010
+    file: crates/adapter-channels/src/http.rs
+    search: "StatusCode::REQUEST_TIMEOUT => Some(Failure::NoAnswer)"
+    replace: "StatusCode::REQUEST_TIMEOUT => Some(Failure::Busy)"
+    run: cargo test -p adapter-channels http::tests::a_status_that_says_enough
+    fails_with: "WRONG MEANING OF THE STATUS 408"

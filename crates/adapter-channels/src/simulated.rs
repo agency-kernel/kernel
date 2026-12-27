@@ -85,12 +85,12 @@ impl<M: Simulated> Service<M> for Simulator<M> {
     fn find<'a>(&'a self, line: Line<'a>, key: &'a str) -> Reply<'a, Option<String>> {
         let reply = self.with(|s| match s.next.pop() {
             Some(f) => Err(f),
-            None => {
-                let sent = s.lines.get(line.key.expose());
-                Ok(sent
-                    .is_some_and(|m| m.contains_key(key))
-                    .then(|| reference(key)))
-            }
+            None => match s.lines.iter().find(|(_, m)| m.contains_key(key)) {
+                None => Ok(None),
+                Some((of, _)) if of.as_str() == line.key.expose() => Ok(Some(reference(key))),
+                // Sent with another key: this one's account never saw it, which says nothing.
+                Some(_) => Err(Failure::CannotTell),
+            },
         });
         Box::pin(async { reply })
     }

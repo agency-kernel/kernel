@@ -137,3 +137,51 @@ mutations:
     replace: "Some(_) => message,"
     run: cargo test -p adapter-email-smtp one_message_over_tls_on_either_kind_of_port
     fails_with: "NO REPLY ADDRESS"
+
+  - id: email-sendgrid-tracking
+    rule: ADR 010
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: '"open_tracking": { "enable": false },'
+    replace: '"open_tracking": { "enable": true },'
+    run: cargo test -p adapter-email-sendgrid one_request_to_one_person
+    fails_with: "A READER IS FOLLOWED"
+
+  - id: email-sendgrid-region
+    rule: ADR 037
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: 'else { GLOBAL_HOST }'
+    replace: 'else { EU_HOST }'
+    run: cargo test -p adapter-email-sendgrid the_real_addresses
+    fails_with: "THE KEY GOES SOMEWHERE ELSE"
+
+  - id: email-sendgrid-key-follows-region
+    rule: ADR 037
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: 'routes_credential: true,'
+    replace: 'routes_credential: false,'
+    run: cargo test -p adapter-email-sendgrid the_declaration
+    fails_with: "THE DECLARATION CHANGED"
+
+  - id: email-sendgrid-says-not-why
+    rule: ADR 010
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: '_ if said.errors.is_empty() => Failure::Busy'
+    replace: '_ if said.errors.is_empty() => Failure::MessageRefused'
+    run: cargo test -p adapter-email-sendgrid each_answer
+    fails_with: "WRONG MEANING OF 400 x"
+
+  - id: email-sendgrid-reference
+    rule: ADR 010
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: 'filter(|v| is_ref(v))'
+    replace: 'filter(|v| v.len() < 101)'
+    run: cargo test -p adapter-email-sendgrid each_answer
+    fails_with: "WRONG MEANING OF 202"
+
+  - id: email-sendgrid-sender
+    rule: ADR 010
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: 'StatusCode::FORBIDDEN if about("from") => Failure::SenderRefused,'
+    replace: 'StatusCode::FORBIDDEN if about("from") => Failure::AddressRefused,'
+    run: cargo test -p adapter-email-sendgrid each_answer
+    fails_with: "WRONG MEANING OF 403"

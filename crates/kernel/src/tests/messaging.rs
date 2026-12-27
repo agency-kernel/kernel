@@ -2164,6 +2164,34 @@ async fn a_late_receipt_counts() {
     w.done().await;
 }
 
+/// A send that ends unknown after its row went to another dispatcher leaves the row to that one.
+#[tokio::test]
+async fn a_late_unknown_leaves_the_row_to_who_holds_it() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.one().await;
+    let p = mute();
+    p.delay(std::time::Duration::from_millis(1500));
+    p.time_out_next(&[true]);
+    let d = sms_on(&w.k, &p);
+    let (r, ()) = tokio::join!(d.dispatch_once(w.tenant), async {
+        while w.db.deliveries(w.tenant).await[0].reason.is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        w.db.exec("UPDATE deliveries SET lease_owner = gen_random_uuid()")
+            .await;
+    });
+    let r = r.unwrap();
+    assert_eq!(
+        (r.lost, r.unknown),
+        (1, 0),
+        "ANOTHER'S ROW WAS TAKEN: {r:?}"
+    );
+    assert_eq!(w.db.deliveries(w.tenant).await[0].state, "sending");
+    w.done().await;
+}
+
 /// A row that was let go is asked about before any other rule sees it: a stop gives it back as it was, and quiet
 /// hours, which write a reason of their own, never turn it into a new message.
 #[tokio::test]
