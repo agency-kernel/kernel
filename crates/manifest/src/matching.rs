@@ -665,15 +665,34 @@ fn holds(
     Ok(())
 }
 
-/// Variables of compatibility rules: each side's person record.
+/// Variables of compatibility rules: each side's person record, with the items it names (`person.items`), and
+/// `params`, the declared keys the rules read.
 pub fn compat_env(man: &Manifest, m: &MatcherDecl) -> Env {
     let mut e = Env::new();
     if let (Some(h), Some(k)) = (&m.holds, &m.compatibility)
         && let Some(b) = man.blueprint(&k.person.entity)
     {
         for s in &h.sides {
-            e.insert(s.name.clone(), cel::record_ty(&s.name, b));
+            let mut fields = match cel::record_ty(&s.name, b) {
+                Ty::Object(_, f) => f,
+                _ => continue,
+            };
+            for (name, i) in &k.person.items {
+                if let Some(t) = man.blueprint(&i.entity) {
+                    let one = cel::record_ty(&format!("{}.{name}", s.name), t);
+                    fields.insert(name.clone(), Ty::List(Box::new(one)));
+                }
+            }
+            e.insert(s.name.clone(), Ty::Object(s.name.clone(), fields));
         }
+        let params = k.params.iter().filter_map(|(name, key)| {
+            let ty = man.key(key).and_then(|d| cel::setting_ty(d.ty))?;
+            Some((name.clone(), ty))
+        });
+        e.insert(
+            "params".into(),
+            Ty::Object("params".into(), params.collect()),
+        );
     }
     e
 }
@@ -691,6 +710,9 @@ fn compatibility(
     }
     party_field(blueprint(man, &k.person.entity)?, &k.person.party)?;
     for s in &h.sides {
+        if s.name == "params" {
+            return Err("a side named params would hide the rules' params".into());
+        }
         let searched = s.proposal == m.proposal.party;
         match k.request.get(&s.name) {
             None if searched => {}
@@ -714,6 +736,27 @@ fn compatibility(
         .find(|x| !h.sides.iter().any(|s| s.name == **x))
     {
         return Err(format!("{x} is not a side"));
+    }
+    let person = blueprint(man, &k.person.entity)?;
+    for (name, i) in &k.person.items {
+        if cel::record_fields(person).contains_key(name) {
+            return Err(format!("items {name}: the person has a field of that name"));
+        }
+        if person
+            .field(&i.field)
+            .is_none_or(|f| f.ty != FieldType::Json)
+        {
+            return Err(format!(
+                "items {name}: {} is not a json field of the person",
+                i.field
+            ));
+        }
+        blueprint(man, &i.entity).map_err(|e| format!("items {name}: {e}"))?;
+    }
+    for (name, key) in &k.params {
+        if man.key(key).and_then(|d| cel::setting_ty(d.ty)).is_none() {
+            return Err(format!("params {name}: {key} is not a declared key"));
+        }
     }
     if k.rules.is_empty() {
         return Err("no rule is declared".into());

@@ -2545,6 +2545,68 @@ async fn pupils_for_a_providers_slot_follow_the_rules() {
     );
 }
 
+/// k-match-compatibility, items (review of #75 round 1): the candidates' subjects are read with them whenever a rule
+/// is on (gender and level are by default), in parts of the filter's value cap (`records.filter_max_values`, 100), so
+/// an agency whose providers name more subjects between them than one filter takes, or than one list returns, still
+/// gets its proposals.
+#[tokio::test]
+async fn many_subjects_are_read_in_parts() {
+    let Some(w) = world().await else { return };
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+        .await;
+    let set = async |key: &'static str, v: J| {
+        let ctx = RequestCtx::user(w.tenant, ActorId(admin));
+        w.s.kernel.set_tenant_setting(&ctx, key, v).await.unwrap();
+    };
+    set("matching.proposals_max", json!(20)).await;
+    // 13 providers of 20 subjects each, 260 in all: more than one filter takes, and more than half a list.
+    let (mut scientific, mut literary) = (vec![], vec![]);
+    let mut first = None;
+    for n in 0..13 {
+        let kind = if n % 2 == 0 { "scientific" } else { "literary" };
+        let mut subjects = vec![];
+        for m in 0..20 {
+            let code = format!("s{n}-{m}");
+            let body = json!({ "kind": "subject", "code": code, "label": code, "kinds": [kind] });
+            subjects.push(w.create("manager", "ref_item", body).await);
+        }
+        first.get_or_insert(subjects[0].clone());
+        let id = w.provider(w.site_a, 3, 3, 840, 1080).await;
+        let body = json!({ "site_id": w.site_a, "first_name": "Probe", "last_name": "Person", "kind": "tutor",
+                           "subject_ids": subjects });
+        let person = w.create("manager", "individual", body).await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{id}' WHERE tenant_id = '{}' AND id = '{person}'",
+            w.tenant.0
+        ))
+        .await;
+        if n % 2 == 0 {
+            scientific.push(id)
+        } else {
+            literary.push(id)
+        }
+    }
+    let pupil = w.id["child"];
+    let body = json!({ "site_id": w.site_a, "first_name": "Probe", "last_name": "Pupil", "kind": "learner",
+                       "subject_ids": [first.unwrap()] });
+    let person = w.create("manager", "individual", body).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET actor_id = '{pupil}' WHERE tenant_id = '{}' AND id = '{person}'",
+        w.tenant.0
+    ))
+    .await;
+    let mine = |got: Vec<String>, of: &[Uuid]| -> usize {
+        of.iter().filter(|id| got.contains(&id.to_string())).count()
+    };
+    let got = w.proposed("manager", pupil).await;
+    assert_eq!(
+        (mine(got.clone(), &scientific), mine(got, &literary)),
+        (7, 6),
+        "every provider"
+    );
+}
+
 /// k-match-compatibility, a pair made by hand (#172 b): an engagement written on the records edge follows the
 /// same rules as a proposal, with the same refusal that names nobody. A pair already stored is not judged again
 /// until a party changes (here the parties are not updatable; the change rule is a unit test of the module): it

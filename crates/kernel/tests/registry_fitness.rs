@@ -105,6 +105,14 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|mt| mt.compatibility.as_ref())
         .flat_map(|c| c.rules.iter().map(|r| r.setting.as_str()))
         .collect();
+    // Named by a matcher's `compatibility.params`, read by the matching module through `&k.params`.
+    let param_keys: BTreeSet<&str> = m
+        .matching
+        .matchers
+        .iter()
+        .filter_map(|mt| mt.compatibility.as_ref())
+        .flat_map(|c| c.params.values().map(String::as_str))
+        .collect();
     // Named by an input's `choices` (G66), read by the kernel's command path through `choices`.
     let choice_keys: BTreeSet<&str> = m
         .blueprints
@@ -294,6 +302,7 @@ fn config_keys_are_declared_and_consumed() {
             let via_weight = weight_keys.contains(k.key.as_str()) && src.contains("weight_key");
             let via_choices = choice_keys.contains(k.key.as_str()) && src.contains("ch.setting");
             let via_rule = rule_keys.contains(k.key.as_str()) && src.contains("r.setting");
+            let via_params = param_keys.contains(k.key.as_str()) && src.contains("in &k.params");
             let via_stamp =
                 stamp_keys.contains(k.key.as_str()) && src.contains("&t.create_from_settings");
             let via_coded = coded_keys.contains(k.key.as_str()) && src.contains("&c.setting");
@@ -332,6 +341,7 @@ fn config_keys_are_declared_and_consumed() {
                     || via_weight
                     || via_choices
                     || via_rule
+                    || via_params
                     || via_shorten
                     || via_coded
                     || via_stamp

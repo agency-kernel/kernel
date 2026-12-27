@@ -2646,6 +2646,14 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-matching]
     label: config.matching.rule.level
+  - key: matching.provider_without_subject
+    owner: mod-matching
+    type: text
+    default: compatible
+    allowed: [compatible, excluded]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.provider_without_subject
   # Flows (automation ids) whose due runs wait, held, until taken off the list; resuming runs them, late, once
   # (ADR 008, GC3). Additive: a tenant can pause more flows than the platform, never resume one the platform paused.
   - key: automations.paused
