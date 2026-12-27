@@ -167,17 +167,22 @@ impl Env {
     pub(crate) fn may_hold(&self, src: &str) -> bool {
         !matches!(self.eval(src), Ok(Cel::Bool(false)))
     }
-    /// A form condition (ADR 033): an error counts as true. `&&` and `||` are decided here, as the renderer's engine
-    /// decides them: a half that settles the answer wins over a failed one, on either side.
+    /// A form condition (ADR 033): an error counts as true.
     pub(crate) fn form_holds(&self, src: &str) -> bool {
+        self.condition(src).unwrap_or(true)
+    }
+    /// The condition of a followed field (ADR 046): decided the same way, but an error counts as false.
+    pub(crate) fn follow_holds(&self, src: &str) -> bool {
+        self.condition(src).unwrap_or(false)
+    }
+    /// `&&` and `||` are decided here, as the renderer's engine decides them: a half that settles the answer wins over
+    /// a failed one, on either side.
+    fn condition(&self, src: &str) -> Option<bool> {
         let mut c = Context::default();
         for (k, v) in &self.vars {
             c.add_variable_from_value(k.clone(), v.clone());
         }
-        manifest::cel::parse(src)
-            .ok()
-            .and_then(|e| form_value(&e, &c))
-            .unwrap_or(true)
+        form_value(&manifest::cel::parse(src).ok()?, &c)
     }
 }
 

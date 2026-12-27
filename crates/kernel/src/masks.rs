@@ -217,6 +217,10 @@ pub(crate) fn actions_setting_internal(t: &Table) -> BTreeSet<&str> {
             out.insert(name.as_str());
         }
     }
+    // A follower's own entry (ADR 046) tells when an internal copy moved.
+    if (t.follows.iter()).any(|e| !among(t, e.decl.fields.keys().map(String::as_str)).is_empty()) {
+        out.insert(crate::follows::FOLLOW);
+    }
     let update_sets = match &t.update_fields {
         Some(fs) => {
             let sets = fs.iter().map(String::as_str).collect();

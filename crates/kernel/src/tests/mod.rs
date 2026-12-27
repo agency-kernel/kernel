@@ -16,6 +16,7 @@ mod files;
 mod filters;
 pub(crate) mod fixtures;
 mod flags_followups;
+mod follows;
 mod form_rules;
 mod generated;
 pub(crate) mod harness;

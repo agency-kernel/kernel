@@ -2033,6 +2033,15 @@ keys:
     min: 1
     max: 500
     label: config.forms.rules_max
+  - key: forms.followers_max
+    owner: kernel
+    type: int
+    default: 100
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 1000
+    label: config.forms.followers_max
   - key: popups.condition_max_length
     owner: kernel
     type: int

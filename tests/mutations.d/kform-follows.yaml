@@ -1,0 +1,340 @@
+# Mutation checks of followed fields (lane K-FORM, ADR 046; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # An address nobody showed the writer, copied onto a record they can read.
+  - id: kform-follow-start
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "                    if !seen && !was {"
+    replace: "                    if false {"
+    run: cargo test -p kernel --lib tests::follows::only_who_sees
+    fails_with: "FOLLOW START: an address they may not open was copied"
+    needs: [db]
+  # The refusal comes after the source's kind is read: it tells it.
+  - id: kform-follow-start-kind
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "                    if !seen && !was {"
+    replace: "                    if !seen && !was && self.followed(s, ctx, st, id).await?.is_some_and(|r| is_kind(&e.source, &r)) {"
+    run: cargo test -p kernel --lib tests::follows::only_who_sees
+    fails_with: "FOLLOW START: the refusal told the kind of an unseen record"
+    needs: [db]
+  # A masked field of a record they do see.
+  - id: kform-follow-masked
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "        Ok(masked.is_empty()\n"
+    replace: "        Ok(true || masked.is_empty()\n"
+    run: cargo test -p kernel --lib tests::follows::a_masked
+    fails_with: "FOLLOW MASK a masked field: "
+    needs: [db]
+  # Any other write by someone without that sight.
+  - id: kform-follow-unseen
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "                let v = source.as_ref().map_or(stored, |r| value(r, of));"
+    replace: "                let hidden = match *from { Some((on, st)) if source.is_none() => self.followed(s, ctx, self.internal(st)?, link(&row, on).unwrap()).await?, _ => None };\n                let v = source.as_ref().or(hidden.as_ref()).map_or(stored, |r| value(r, of));"
+    run: cargo test -p kernel --lib tests::follows::only_who_sees
+    fails_with: "FOLLOW UNSEEN: a write brought in what its writer may not open"
+    needs: [db]
+  # A guess that agrees with the source answers otherwise than one that does not.
+  - id: kform-follow-guess
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "sent.is_some_and(|x| x != stored && x != v)"
+    replace: "sent.is_some_and(|x| x != stored && x != v) && !(source.is_none() && self.followed(s, ctx, self.internal(from.unwrap().1)?, link(&row, from.unwrap().0).unwrap()).await?.is_some_and(|r| Some(value(&r, of)) == sent))"
+    run: cargo test -p kernel --lib tests::follows::only_who_sees
+    fails_with: "FOLLOW GUESS: the refusal told the source's value"
+    needs: [db]
+  # The form's lock is the server's.
+  - id: kform-follow-locked
+    rule: ADR-046-2
+    file: crates/kernel/src/follows.rs
+    search: "sent.is_some_and(|x| x != stored && x != v)"
+    replace: "sent.is_some_and(|_| false)"
+    run: cargo test -p kernel --lib tests::follows::a_followed_field
+    fails_with: "FOLLOW LOCKED: another value was taken"
+    needs: [db]
+  # A failed condition replaces a person's own value.
+  - id: kform-follow-error
+    rule: ADR-046-6
+    file: crates/kernel/src/command.rs
+    search: "        self.condition(src).unwrap_or(false)"
+    replace: "        self.condition(src).unwrap_or(true)"
+    run: cargo test -p kernel --lib tests::follows::a_condition_that_fails
+    fails_with: "FOLLOW ERROR: replaced"
+    needs: [db]
+  # A copy taken for a condition the same write empties.
+  - id: kform-follow-cleared
+    rule: ADR-046-2
+    file: crates/kernel/src/sources_fill.rs
+    search: "            if !undone.is_empty() {"
+    replace: "            if false && !undone.is_empty() {"
+    run: cargo test -p kernel --lib tests::follows::a_cleared
+    fails_with: "FOLLOW CLEARED: a copy was kept"
+    needs: [db]
+  # The followers of a source, by the kernel, each where its own entry holds.
+  - id: kform-follow-move
+    rule: ADR-046-4
+    file: crates/kernel/src/cascade.rs
+    search: "        self.move_followers(s, ctx, t, w.before, w.rec).await?;\n"
+    replace: "        let _ = Self::move_followers;\n"
+    run: cargo test -p kernel --lib tests::follows::followers_move
+    fails_with: "FOLLOW MOVE: left behind"
+    needs: [db]
+  - id: kform-follow-move-kind
+    rule: ADR-046-5
+    file: crates/kernel/src/follows.rs
+    search: "                || !is_kind(&e.source, rec)\n"
+    replace: "                || false\n"
+    run: cargo test -p kernel --lib tests::follows::followers_move
+    fails_with: "FOLLOW KIND: moved by a tutor"
+    needs: [db]
+  - id: kform-follow-history
+    rule: ADR-046-4
+    file: crates/kernel/src/masks.rs
+    search: "        out.insert(crate::follows::FOLLOW);"
+    replace: "        let _ = crate::follows::FOLLOW;"
+    run: cargo test -p kernel --lib tests::follows::followers_move
+    fails_with: "FOLLOW HISTORY: shown to who may not see the copy"
+    needs: [db]
+  - id: kform-follow-archived
+    rule: ADR-046-4
+    file: crates/kernel/src/follows.rs
+    search: "            && lc.read_only.contains(st)"
+    replace: "            && false"
+    run: cargo test -p kernel --lib tests::follows::an_archived
+    fails_with: "FOLLOW ARCHIVED: a closed record was written"
+    needs: [db]
+  - id: kform-follow-depth
+    rule: ADR-046-4
+    file: crates/kernel/src/follows.rs
+    search: "        s.following.store(true, Ordering::SeqCst);"
+    replace: "        s.following.store(false, Ordering::SeqCst);"
+    run: cargo test -p kernel --lib tests::follows::a_followers
+    fails_with: "FOLLOW DEPTH: a follower's job is no deeper"
+    needs: [db]
+  - id: kform-follow-limit
+    rule: ADR-046-4
+    file: crates/kernel/src/follows.rs
+    search: "        if self.followers(s, ctx, (t, on, e), source, max).await?.len() < max {"
+    replace: "        if true || self.followers(s, ctx, (t, on, e), source, max).await?.len() < max {"
+    run: cargo test -p kernel --lib tests::follows::one_more
+    fails_with: "FOLLOW LIMIT: one too many"
+    needs: [db]
+  - id: kform-follow-rule
+    rule: ADR-046-8
+    file: crates/kernel/src/integrity.rs
+    search: "                if !self.judged_on_source(s, ctx, t, rec, &r.require).await? {"
+    replace: "                if self.judged_on_source(s, ctx, t, rec, &r.require).await.is_ok() {"
+    run: cargo test -p kernel --lib tests::follows::a_rule
+    fails_with: "FOLLOW RULE: asked again"
+    needs: [db]
+  - id: kform-follow-order
+    rule: ADR-046-9
+    file: crates/kernel/src/follows.rs
+    search: "        if from().next().is_none() {"
+    replace: "        if true || from().next().is_none() {"
+    run: cargo test -p kernel --lib tests::follows::the_source_is_locked
+    fails_with: "FOLLOW ORDER: the follower was locked before its source"
+    needs: [db]
+  # The metadata names a copy to a reader who never sees it.
+  - id: kform-follow-meta-masked
+    rule: ADR-046-10
+    file: crates/kernel/src/form_rules.rs
+    search: "                follows.retain(|f, _| !t.internal.contains(&f.as_str()));"
+    replace: "                follows.retain(|_, _| true);"
+    run: cargo test -p kernel --lib tests::follows::a_form_is_told
+    fails_with: "FOLLOW META: a masked field was named"
+    needs: [db]
+  # One per condition whose removal no test noticed before (finding kform-follows-5): who may start, who is moved, and
+  # which rules are skipped.
+  - id: kform-follow-sees-row
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "        if s.tx.query(&seen).await?.is_empty() {"
+    replace: "        if s.tx.query(&seen).await?.is_empty() && false {"
+    run: cargo test -p kernel --lib tests::follows::a_masked_source
+    fails_with: "FOLLOW MASK another site: "
+    needs: [db]
+  - id: kform-follow-sees-own
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "            || self.own_fields_shown(s, ctx, t, id, &masked).await?\n"
+    replace: "\n"
+    run: cargo test -p kernel --lib tests::follows::a_masked_source
+    fails_with: "FOLLOW MASK the person: "
+    needs: [db]
+  - id: kform-follow-sees-module
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "        if !self.module_on(&s.tx, ctx.tenant, t).await? {"
+    replace: "        if false {"
+    run: cargo test -p kernel --lib tests::follows::a_module_that_is_off
+    fails_with: "FOLLOW MODULE: followed"
+    needs: [db]
+  - id: kform-follow-moves-module
+    rule: ADR-046-4
+    file: crates/kernel/src/follows.rs
+    search: "                || !self.module_on(&s.tx, ctx.tenant, ft).await?\n"
+    replace: "\n"
+    run: cargo test -p kernel --lib tests::follows::a_module_that_is_off
+    fails_with: "FOLLOW MODULE: moved"
+    needs: [db]
+  - id: kform-follow-asked-again
+    rule: ADR-046-9
+    file: crates/kernel/src/follows.rs
+    search: "        if link(&cur, on) != Some(source) || !holds(t, e, &cur) {"
+    replace: "        if false && link(&cur, on) != Some(source) {"
+    run: cargo test -p kernel --lib tests::follows::who_stopped_following
+    fails_with: "FOLLOW AGAIN: "
+    needs: [db]
+  - id: kform-follow-next-source
+    rule: ADR-046-9
+    file: crates/kernel/src/follows.rs
+    search: "let ids = [link(&row, on), link(fields, on)];"
+    replace: "let ids = [link(&row, on)];"
+    run: cargo test -p kernel --lib tests::follows::the_source_is_locked
+    fails_with: "FOLLOW ORDER: locked before the next source"
+    needs: [db]
+  - id: kform-follow-page
+    rule: ADR-046-4
+    file: crates/kernel/src/follows.rs
+    search: "q = q.filter(t.id_column, Op::Gt, Value::Uuid(id));"
+    replace: "let _ = id;\n                return Ok(out);"
+    run: cargo test -p kernel --lib tests::follows::followers_past_one_page
+    fails_with: "FOLLOW PAGE: left behind"
+    needs: [db]
+  - id: kform-follow-moves-in
+    rule: ADR-046-4
+    file: crates/kernel/src/follows.rs
+    search: "link(b, on) == Some(id) && holds(t, e, b)"
+    replace: "holds(t, e, b)"
+    run: cargo test -p kernel --lib tests::follows::one_more_follower
+    fails_with: "FOLLOW LIMIT: not asked of who moves to it"
+    needs: [db]
+  - id: kform-follow-flow
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "if ctx.cause == Cause::User && sent"
+    replace: "if sent"
+    run: cargo test -p kernel --lib tests::follows::a_followed_field_is
+    fails_with: "FOLLOW FLOW: refused"
+    needs: [db]
+  - id: kform-follow-flow-kept
+    rule: ADR-046-1
+    file: crates/kernel/src/follows.rs
+    search: "before.is_none() || w.contains_key(copy) || v != stored"
+    replace: "before.is_none() || v != stored"
+    run: cargo test -p kernel --lib tests::follows::a_followed_field_is
+    fails_with: "FOLLOW FLOW: kept"
+    needs: [db]
+  - id: kform-follow-marked
+    rule: ADR-046-8
+    file: crates/kernel/src/follows.rs
+    search: "            *c = self.1.take();"
+    replace: "            let _ = &mut c;"
+    run: cargo test -p kernel --lib tests::follows::a_move_gives_back
+    fails_with: "FOLLOW AFTER: the command is forgotten"
+    needs: [db]
+  - id: kform-follow-judged-start
+    rule: ADR-046-8
+    file: crates/kernel/src/follows.rs
+    search: "t.follows.iter().filter(|e| e.decl.holds.is_some())"
+    replace: "t.follows.iter()"
+    run: cargo test -p kernel --lib tests::follows::a_rule_is_skipped
+    fails_with: "FOLLOW JUDGED a start value: "
+    needs: [db]
+  - id: kform-follow-judged-holds
+    rule: ADR-046-8
+    file: crates/kernel/src/follows.rs
+    search: "            if !holds(t, e, rec) {"
+    replace: "            if false {"
+    run: cargo test -p kernel --lib tests::follows::a_rule_is_skipped
+    fails_with: "FOLLOW JUDGED no more a follower: "
+    needs: [db]
+  - id: kform-follow-judged-kind
+    rule: ADR-046-8
+    file: crates/kernel/src/follows.rs
+    search: "            if source.is_some_and(|r| is_kind(&e.source, &r)) {"
+    replace: "            if source.is_some() {"
+    run: cargo test -p kernel --lib tests::follows::a_rule_is_skipped
+    fails_with: "FOLLOW JUDGED no more a source: "
+    needs: [db]
+  - id: kform-follow-judged-copies
+    rule: ADR-046-8
+    file: crates/kernel/src/follows.rs
+    search: "!read.iter().all(|f| e.fields.get(f) == Some(f))"
+    replace: "false"
+    run: cargo test -p kernel --lib tests::follows::a_rule_is_skipped
+    fails_with: "FOLLOW JUDGED no copy: "
+    needs: [db]
+  - id: kform-follow-judged-none
+    rule: ADR-046-8
+    file: crates/kernel/src/follows.rs
+    search: "read.is_empty() || !read.iter()"
+    replace: "!read.iter()"
+    run: cargo test -p kernel --lib tests::follows::a_rule_is_skipped
+    fails_with: "FOLLOW JUDGED no field: "
+    needs: [db]
+  # A record that follows keeps its copies for who may not open its source, whatever that is by now.
+  - id: kform-follow-unseen-kind
+    rule: ADR-046-7
+    file: crates/kernel/src/follows.rs
+    search: "                    if !seen {\n                        None\n"
+    replace: "                    if !seen && self.followed(s, ctx, st, id).await?.is_some_and(|r| is_kind(&e.source, &r)) {\n                        None\n"
+    run: cargo test -p kernel --lib tests::follows::only_who_sees
+    fails_with: "FOLLOW KIND: the refusal told what the source became"
+    needs: [db]
+  # Nor do the record rules tell them.
+  - id: kform-follow-judged-unseen
+    rule: ADR-046-8
+    file: crates/kernel/src/follows.rs
+    search: "            if !self.sees_source(s, ctx, st, id, e).await? {\n"
+    replace: "            if false {\n"
+    run: cargo test -p kernel --lib tests::follows::a_rule_is_skipped
+    fails_with: "FOLLOW JUDGED unseen: "
+    needs: [db]
+  # A command, too.
+  - id: kform-follow-command-order
+    rule: ADR-046-9
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.hold_sources(s, ctx, t, id.0, &fields).await?;\n"
+    replace: "        let _ = Self::hold_sources;\n"
+    run: cargo test -p kernel --lib tests::follows::a_command_follows
+    fails_with: "FOLLOW COMMAND ORDER: "
+    needs: [db]
+  # The person's own command brings the server's copy along, and may not send it.
+  - id: kform-follow-command-own
+    rule: ADR-046-7
+    file: crates/kernel/src/lifecycle.rs
+    search: "            sent.retain(|k, _| caller.contains_key(k) || !crate::follows::copies(t, k));\n"
+    replace: "            sent.retain(|_, _| true);\n"
+    run: cargo test -p kernel --lib tests::follows::a_command_follows
+    fails_with: "FOLLOW COMMAND OWN: Err"
+    needs: [db]
+  - id: kform-follow-command-sent
+    rule: ADR-046-7
+    file: crates/kernel/src/lifecycle.rs
+    search: "sent.retain(|k, _| caller.contains_key(k) || !crate::follows::copies(t, k));"
+    replace: "sent.retain(|k, _| !crate::follows::copies(t, k));"
+    run: cargo test -p kernel --lib tests::follows::a_command_follows
+    fails_with: "FOLLOW COMMAND OWN: a staff field was sent"
+    needs: [db]
+  # The same for an update.
+  - id: kform-follow-update-own
+    rule: ADR-046-7
+    file: crates/kernel/src/records.rs
+    search: "        sent.retain(|k, _| given.contains_key(k) || !crate::follows::copies(t, k));\n"
+    replace: "\n"
+    run: cargo test -p kernel --lib tests::follows::a_command_follows
+    fails_with: "FOLLOW OWN: Err"
+    needs: [db]
+  - id: kform-follow-update-sent
+    rule: ADR-046-7
+    file: crates/kernel/src/records.rs
+    search: "sent.retain(|k, _| given.contains_key(k) || !crate::follows::copies(t, k));"
+    replace: "sent.retain(|k, _| !crate::follows::copies(t, k));"
+    run: cargo test -p kernel --lib tests::follows::a_command_follows
+    fails_with: "FOLLOW OWN: a staff field was sent"
+    needs: [db]

@@ -694,6 +694,8 @@ impl Kernel {
         if typed {
             keep(&mut bad, integrity::version_required(t, expected))?;
         }
+        // Before the row itself: the record it follows (ADR 046).
+        self.hold_sources(s, ctx, t, id.0, &fields).await?;
         // A tenant's fields are judged on the row as it is stored (ADR 038), and refused with the others.
         let cur = match (&x, bad.is_empty()) {
             (Some(_), false) => self.current(s, ctx, t, id.0, expected).await.ok(),
@@ -757,6 +759,7 @@ impl Kernel {
         // the caller could send does.
         let mut sent = fields_all.clone();
         sent.retain(|k, _| !t.sources.values().any(|x| x.locked.contains(k)));
+        sent.retain(|k, _| given.contains_key(k) || !crate::follows::copies(t, k));
         let mut change = (None, None);
         if let Some(lc) = &t.lifecycle
             && let Some(v) = fields.get(&lc.field)

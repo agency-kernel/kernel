@@ -58,11 +58,20 @@ pub(crate) struct Session {
     /// The command whose cascade is writing (`<entity>.<command>`), while it does: the cascaded writes' record
     /// events carry it (`event.cascade`), so an automation can tell them from writes made one by one.
     pub(crate) cascade_of: std::sync::Mutex<Option<String>>,
+    /// Set while a followed record's write moves its followers (`follows.rs`): their events are one level deeper.
+    pub(crate) following: std::sync::atomic::AtomicBool,
     /// The choices (target table, id) of the record whose command is cascading, while a cascaded command runs: they
     /// were checked there, so a related record takes them whatever its own fields ask (`sources.rs`).
     pub(crate) handed: std::sync::Mutex<Vec<(&'static str, uuid::Uuid)>>,
     /// A platform operator's read under a support grant (ADR 029): every action but reading is `Never`.
     pub(crate) support: bool,
+}
+
+impl Session {
+    /// The chain depth of the jobs a write plans now.
+    pub(crate) fn job_depth(&self) -> i64 {
+        self.depth + i64::from(self.following.load(std::sync::atomic::Ordering::SeqCst))
+    }
 }
 
 impl Kernel {
@@ -124,6 +133,7 @@ impl Kernel {
                 write,
                 cascading: Default::default(),
                 cascade_of: Default::default(),
+                following: Default::default(),
                 handed: Default::default(),
                 support: false,
             }),

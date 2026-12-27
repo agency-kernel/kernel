@@ -11543,7 +11543,10 @@ fn each_refusal_of_a_follow_stands_alone() {
     };
     for of in ["the source", "the copy"] {
         let e = refused(of);
-        assert!(e.contains("both entities need access rules"), "{e}");
+        assert!(
+            e.contains("both entities need access rules"),
+            "FOLLOW REFUSAL access of {of}: another reason: {e}"
+        );
     }
 }
 

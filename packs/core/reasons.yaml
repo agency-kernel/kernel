@@ -561,6 +561,8 @@ reasons:
   - { code: form.field_hidden, status: 422, params: [field] }
   - { code: form.field_required, status: 422, params: [field] }
   - { code: form.field_read_only, status: 409, params: [field] }
+  # One more record would follow the same one than may (ADR 046).
+  - { code: form.too_many_followers, status: 409, params: [field, max] }
   # Tenant screen overlays (ADR 030, lane BO-S).
   - { code: ui.overlay.format, status: 422, params: [path] }
   - { code: ui.overlay.too_large, status: 422, params: [max] }

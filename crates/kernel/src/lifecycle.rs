@@ -516,6 +516,7 @@ impl Kernel {
             keep(&mut bad, integrity::version_required(t, expected))?;
         }
         invalid_all(bad)?;
+        self.hold_sources(s, ctx, t, id.0, &fields).await?;
         let cur = self.current(s, ctx, t, id.0, expected).await?;
         // The command's form rules on its inputs (ADR 033): what a rule hides is gone before anything reads it.
         let mut asked = cur.clone();
@@ -612,6 +613,9 @@ impl Kernel {
         // A module-only command that sets only the row's own person's fields (its `self_update` and `module_fields`,
         // as this call sets them, `set` included) runs under the self edit's grant too (ADR 032); any other, `edit`.
         let edit = if cmd.module_only {
+            let mut sent = fields.clone();
+            sent.retain(|k, _| caller.contains_key(k) || !crate::follows::copies(t, k));
+            let fields = sent;
             self.update_residual(s, ctx, t, &fields, edit, true)?
         } else {
             edit

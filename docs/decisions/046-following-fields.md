@@ -54,7 +54,7 @@ see; and a chain of followers that never ends.
      is off. It is not an error and nobody is told. Its next ordinary write brings it up to date, by decisions 2 and 7.
    - **It is a change like any other for the follower**: its own event goes out, and its automations and messages run,
      one level deeper than the write that caused it, so `automations.max_chain_depth` bounds them. A pack that wants
-     none reads the cause `follow` in the condition.
+     none asks for `!(has(event.cascade) && event.cascade == 'follow')` in the condition.
 5. **A record is a source or a follower, never both.** Two blueprints, or two fields of one record: load refuses a
    source field that follows something itself. Two records of the same blueprint, as here: `when` and `source` are
    required and must give the same options field different values, so no record is on both sides and there is no chain
@@ -68,12 +68,14 @@ see; and a chain of followers that never ends.
 7. **No writer brings in a value they may not read.** The kernel reads the source, so what is stored never depends on
    who saves; but a write by a person never shows them more than they could open.
    - A write that makes a record **start** to follow (it sets the reference, turns `while` on, or changes the kind)
-     needs the writer to see the source, with every followed field of it unmasked. If not, it is refused at the reference with
-     `field.ref_not_found`, the answer for an unknown id. Turning `while` **off** needs no such sight: whoever may edit
-     the child may stop it.
+     needs the writer to see the source, with every followed field of it unmasked. If not, it is refused at the
+     reference with `field.ref_not_found`, the answer for an unknown id. This is asked before the kernel looks at what
+     the record is: the answer does not tell that it is of another kind either. Turning `while` **off** needs no such
+     sight: whoever may edit the child may stop it.
    - Any **other** write by someone without that sight leaves the stored copy as it is. If it differs from the source
-     (an old record, one brought back from the archive), it stays so until the source changes or someone who sees the source
-     saves.
+     (an old record, one brought back from the archive), it stays so until the source changes or someone who sees the
+     source saves. Their answer comes from the record they write alone: it follows, so another value is refused, even
+     where the source has gone or is no longer of the kind that is followed. They could not know, so they are not told.
    - A refusal of another value (decision 2) says that the field follows, which the metadata says already, and never the
      source's value. Where the field itself is hidden from the writer, the mask answers first (`field.hidden`).
    - No source field is internal on its blueprint (ADR 004), unless the copy is internal too.
@@ -89,18 +91,26 @@ see; and a chain of followers that never ends.
      at creation, a field of another `follows`, `fill` or `create.copy`, or one that a lock names;
    - never followed: a field that must be unique, by its blueprint or by `person.unique_contacts` (`email`, `phone`);
    - never followed: a field that a form rule may hide, clear or require;
+   - never followed: a field that the list of another one depends on (`source.depends`), or an overlap rule reads;
+   - both sides are plain values: no list, no document, no file, no id. A connector's `fill` is not in the way: the
+     server takes what the form sends;
+   - an index finds the followers by their link;
    - types and limits fit: the copy takes every value the source may hold, and a required copy needs a required source;
    - a record rule may read a followed field only where both sides are the same blueprint and every field the rule reads
      is followed under its own name (`postal_code` and its number of digits). The rule judged the value on the source;
-     the kernel does not ask it again of the copy.
+     the kernel does not ask it again of the copy. For a writer without sight of the source that holds whatever the
+     source is or holds by now: their write leaves the copy as it was, and a rule that failed would tell them.
+   - an automation runs on a change of a followed field only where no other field of the entry is internal: they are
+     written together, so its run would tell when the hidden one moved.
 9. **Two saves at once.** The source is locked before its followers, always: a write of a record that has an entry
    locks the source `FOR SHARE` first, then its own row; a write of a source has its own row, then takes the followers
    in id order. Whichever comes second reads what the first wrote. A link that changed in between is the ordinary
-   version conflict.
-10. **Served.** `/v1/meta` gives each such field `follows: { from, field, while }`. The form shows the source's value
-    and locks the field while the condition holds, and unlocks it as the person types. **Where the source is hidden
-    from them**, the form shows the stored copy and says that it follows another record, without naming it, and offers
-    no way to turn `while` on.
+   version conflict. The limit of decision 4 is counted, not locked: two records that start at the same moment may
+   end one past it, which costs one more row to write and refuses nobody later.
+10. **Served.** `/v1/meta` gives each such field `follows: { from, field, while, when, source }`, to who sees the field.
+    The form shows the source's value and locks the field while the condition holds, and unlocks it as the person types.
+    **Where the source is hidden from them**, the form shows the stored copy and says that it follows another record,
+    without naming it, and offers no way to turn `while` on.
 
 ## Alternatives considered
 

@@ -83,6 +83,7 @@ impl Kernel {
         t: &Table,
         w: Trigger<'_>,
     ) -> Result<(), KernelError> {
+        self.move_followers(s, ctx, t, w.before, w.rec).await?;
         if t.cascades.is_empty() {
             return Ok(());
         }

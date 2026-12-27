@@ -566,6 +566,7 @@ impl Kernel {
             write: false,
             cascading: Default::default(),
             cascade_of: Default::default(),
+            following: Default::default(),
             handed: Default::default(),
             support: true,
         };

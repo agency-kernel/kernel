@@ -580,7 +580,7 @@ async fn lock_waiters(admin: &Client) -> i64 {
 }
 
 /// Waits until `n` sessions wait on a lock, or `stop()` holds; false on timeout or stop.
-async fn until_waiters(admin: &Client, n: i64, stop: impl Fn() -> bool) -> bool {
+pub(super) async fn until_waiters(admin: &Client, n: i64, stop: impl Fn() -> bool) -> bool {
     for _ in 0..200 {
         if stop() {
             return false;
