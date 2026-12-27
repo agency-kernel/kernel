@@ -27,6 +27,19 @@ export function commandOf(meta: EntityMeta | null, command: string | undefined):
   return (meta.commands[name] as any) ?? null;
 }
 
+/** The name a reference picker shows for field `n`: the one the reader picked (`labels`, set on every pick and
+ *  cleared to '' with the value), else the record's own label column (`values`) while the reader has made no choice of
+ *  their own. A read-only field always shows the stored record's (`stored`; the form draws its stored value, and an
+ *  earlier clear emptied the label column in `values`). A cleared choice never shows the record's old name again,
+ *  even when the record arrives after the clear (pre-review of G-PCW-31). */
+export function pickedName(n: string, labels: Readonly<Record<string, string>>, values: Readonly<Record<string, unknown>>, labelColumn: string | null | undefined, readOnly = false, stored?: Readonly<Record<string, unknown>>): string | undefined {
+  if (!readOnly && labels[n]) return labels[n];
+  if (!readOnly && n in labels) return undefined;
+  const from = readOnly && stored ? stored : values;
+  const v = labelColumn ? from[labelColumn] : undefined;
+  return typeof v === 'string' && v !== '' ? v : undefined;
+}
+
 /** What a form field is: a blueprint field, or one of the command's declared inputs (shown with the same widgets).
  *  An input named as a field of the record that writes the same reference takes that field's `label_column`
  *  (G-PCW-31): it is filled with the field's value, so its picker opens on the record's label, not on a bare id. */

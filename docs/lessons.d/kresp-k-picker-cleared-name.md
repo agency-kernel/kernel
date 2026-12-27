@@ -1,0 +1,7 @@
+# Findings: kresp/k-picker-cleared-name
+
+Same columns as [lessons.md](../lessons.md). Lane K-RESP, a follow-up found by a pre-review of G-PCW-31.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kresp-k-picker-cleared-name-1 | A reference picker fell back to the record's label column whenever the reader's own label was empty, so an optional choice cleared before the record arrived showed the record's old name over a null value (`edited()` empties the label but the late record's merge puts it back). Plain edit fields did so already; G-PCW-31's label column brought it to command inputs. Web and native each held a copy of the expression. | One helper (`pickedName`, runtime) decides the name a picker shows, for both renderers: the reader's pick, else the record's label only while the reader made no choice of their own; a read-only field shows the stored record's, since a clear empties the label column of the edited values. The native form is rendered in the unit test and the web form is driven in the browser (rev7 #332: a field cleared by another field's change before the record arrives), so either renderer that stops calling the helper fails. | `test/unit/picked-name.test.ts`; e2e `picker-clear.spec.ts` ("A FIELD CLEARED BY ANOTHER SHOWS NO STORED NAME"); mutations `kresp-pn-web-picked-name`, `kresp-pn-cleared-no-old-name`, `kresp-pn-read-only-stored` | - | done |

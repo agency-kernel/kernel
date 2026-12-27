@@ -26,7 +26,7 @@ import { ScaledInput } from './inputs/scaled.tsx';
 import { YesNoInput } from './inputs/yes-no.tsx';
 import { yesNoValues } from './inputs/yes-no-logic.ts';
 import { DecimalInput } from './inputs/decimal.tsx';
-import { fileOf, fileText } from '@s4/runtime';
+import { fileOf, fileText, pickedName } from '@s4/runtime';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, keptLayout, layoutKey, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
@@ -1233,7 +1233,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                         meta={meta}
                         other={all.includes(otherOf(m) ?? '')}
                         filling={!rule?.read_only && !otherAsked(meta, shown, drawn, labels, otherOf(m) ?? '') && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))}
-                        label={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined) || (otherOf(m) && values[otherOf(m)!] ? ctx.s('picker.other', 'Other') : undefined)}
+                        label={pickedName(n, labels, values, m?.label_column, !!rule?.read_only, src) || (otherOf(m) && values[otherOf(m)!] ? ctx.s('picker.other', 'Other') : undefined)}
                         err={errors[n]}
                         set={(v, l, filled, auto) => change(n, v, l ?? '', filled, auto)}
                       />
