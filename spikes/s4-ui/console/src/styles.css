@@ -117,6 +117,10 @@ td.num { text-align: right; }
 .list-control li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 6px; background: #f0f1f4; font-size: 12px; }
 .list-control li button { border: 0; background: transparent; min-width: 28px; min-height: 28px; font-size: 14px; }
 .list-control .add { display: flex; gap: 6px; }
+fieldset.list-control { border: 0; margin: 0; padding: 0; min-width: 0; }
+.limits-list { align-items: flex-start; max-width: 280px; }
+.limits-list ul { justify-content: flex-start; }
+.limits-list p { margin: 0; font-size: 12px; white-space: normal; }
 .list-control .add input { width: 150px; }
 @media (max-width: 760px) {
   .toolbar .btn { order: 0; margin-left: 0; width: 100%; justify-content: center; }

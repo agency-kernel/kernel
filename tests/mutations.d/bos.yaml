@@ -852,3 +852,92 @@ mutations:
     replace: "    let got = parse_anew(src).inspect_err(|_| { kept().insert(src.to_owned(), Default::default()); })?;"
     run: cargo test -q -p manifest --lib parse_tests
     fails_with: "parse: a refused source is not kept"
+  # Platform values: the platform page changes a list (texts, automations, modules) and sends it whole (row bo-platform-values).
+  - id: bos-limits-list-counted
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "for (const [k, l] of Object.entries(lists)) {"
+    replace: "for (const [k, l] of Object.entries({} as typeof lists)) {"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "entry by entry"'
+    fails_with: "limits: a list changed counts as a change"
+  - id: bos-limits-list-same
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "setLists(same(x.type, l, from) ? rest :"
+    replace: "setLists(false ? rest :"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "entry by entry"'
+    fails_with: "limits: the same list again is no change"
+  - id: bos-limits-list-most
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "disabled={!now.includes(o) && full}"
+    replace: "disabled={false}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "boxes to tick"'
+    fails_with: "limits: no more choices ticked than the most allowed"
+  - id: bos-limits-unknown-flow
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "  'config.unknown_flow': 'limits.refused.unknown_flow', "
+    replace: "  "
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "switched off"'
+    fails_with: "limits: an automation the packs lack is refused in words"
+  - id: bos-limits-list-moved
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "if (same(x.type, l.from, asList(x.value))) values[k] = l.to;"
+    replace: "if (true) values[k] = l.to;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "someone else changed"'
+    fails_with: "limits: a list changed by someone else is not sent over"
+  - id: bos-limits-list-order
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "const [x, y] = type === 'text_list' ? [a, b] :"
+    replace: "const [x, y] = false ? [a, b] :"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "keeps its order"'
+    fails_with: "limits: a text list in another order is a change"
+  - id: bos-limits-boxes-whole
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "asList(x.value).every((v) => x.options.includes(v))"
+    replace: "true"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "outside the served choices"'
+    fails_with: "limits: a value outside the choices keeps the entry editor"
+  - id: bos-limits-typed-held
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "wrong = wrong || held;"
+    replace: "wrong = wrong;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "typed and not added"'
+    fails_with: "limits: what is typed and not added holds the save"
+  - id: bos-limits-saved-cleared
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "            setLists({});"
+    replace: "            setLists((l) => l);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "entry by entry"'
+    fails_with: "limits: a saved list is no longer a change"
+  - id: bos-limits-pack-wins
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "{t('limits.by_id')}</p>}\n      {kind === 'module_set' &&"
+    replace: "{t('limits.by_id')}</p>}\n      {false &&"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "module the list needs"'
+    fails_with: "limits: the module set says a pack of its own keeps its modules"
+  - id: bos-limits-box-place
+    rule: ADR-029-5
+    file: spikes/s4-ui/console/src/pages/limits.tsx
+    search: "onChange(e.target.checked ? ticked(o) :"
+    replace: "onChange(e.target.checked ? [...now, o] :"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "ticked again"'
+    fails_with: "limits: a box ticked again keeps its place"
