@@ -87,6 +87,9 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "person_label": [
+      "contains"
     ]
   },
   "delegation": {

@@ -127,6 +127,42 @@ impl W {
         (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
     }
 
+    /// The key of the person `id`, or the id itself.
+    fn key(&self, id: &str) -> String {
+        let of = self.id.iter().find(|(_, v)| v.to_string() == id);
+        of.map_or(id, |(k, _)| *k).to_string()
+    }
+
+    /// Whose memberships `who` exports with `query`, sorted, named by their key.
+    async fn exported(&self, who: &str, query: &str) -> Vec<String> {
+        let req = Request::builder()
+            .uri(format!(
+                "/v1/records/membership/export.csv?fields=actor_id{query}"
+            ))
+            .header("authorization", format!("Bearer {}", self.tok[who]))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{who} exports {query}");
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        let ids = text.lines().skip(1).map(|l| self.key(l.trim_matches('"')));
+        let mut out: Vec<String> = ids.collect();
+        out.sort();
+        out
+    }
+
+    /// Whose memberships `who` lists with `query`, sorted, named by their key.
+    async fn found(&self, who: &str, query: &str) -> Vec<String> {
+        let path = format!("/v1/records/membership?limit=100{query}");
+        let (st, j) = self.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let key = |r: &J| self.key(r["actor_id"].as_str().unwrap());
+        let mut out: Vec<String> = j["items"].as_array().unwrap().iter().map(key).collect();
+        out.sort();
+        out
+    }
+
     /// `(actor, role)` of every membership `who` lists, sorted, with people named by their key.
     async fn listed(&self, who: &str) -> Vec<(String, String)> {
         let (st, j) = self
@@ -961,6 +997,56 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
         ),
         "a lookup filters: {j}"
     );
+    // A member is found by their name as each reader reads it, whatever the order of the words; a name the reader may
+    // not see finds nothing, in the list, its count and the filter term alike (k-search-sources).
+    for (who, text, want) in [
+        ("manager", "tom", &["tutor"][..]),
+        ("manager", "elsewhere%20TOM", &["tutor"]),
+        ("manager", "tom%20coord", &[]),
+        ("manager", "zed", &["coord_a"]),
+        ("manager", "%25", &[]),
+        ("coord_a", "cora", &["coord_a"]),
+        ("coord_a", "tom", &[]),
+        ("coord_a", "zed", &[]),
+        ("tutor", "tom", &[]),
+        ("other", "tom", &[]),
+    ] {
+        let term = json!({ "field": "person_label", "op": "contains", "value": text }).to_string();
+        let term = term.replace('"', "%22").replace(' ', "");
+        let rows = w.found(who, &format!("&q={text}")).await;
+        assert_eq!(rows, want, "SEARCH BY A NAME: {who} asks {text}");
+        let path = format!("/v1/records/membership/count?q={text}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(
+            (st, &j["total"]),
+            (StatusCode::OK, &json!(want.len())),
+            "{who} counts {text}: {j}"
+        );
+        let rows = w.exported(who, &format!("&q={text}")).await;
+        assert_eq!(rows, want, "EXPORT BY A NAME: {who} asks {text}");
+        if !text.contains("%20") {
+            let rows = w.found(who, &format!("&filter={term}")).await;
+            assert_eq!(rows, want, "a term on a name: {who} asks {text}");
+        }
+    }
+    // With a filter both hold: neither the search nor the filter is left out, whichever way the filter is written.
+    for (text, role, want) in [
+        ("o", "tutor", &["tutor"][..]),
+        ("o", "coordinator", &["coord_b"]),
+        ("tom", "coordinator", &[]),
+    ] {
+        let term = json!({ "field": "role", "op": "eq", "value": role }).to_string();
+        for on in [
+            format!("f.role={role}"),
+            format!("filter={}", term.replace('"', "%22")),
+        ] {
+            let rows = w.found("manager", &format!("&q={text}&{on}")).await;
+            assert_eq!(rows, want, "SEARCH WITH A FILTER: {text} {on}");
+            let path = format!("/v1/records/membership/count?q={text}&{on}");
+            let (_, j) = w.call("GET", &path, "manager", None).await;
+            assert_eq!(j["total"], json!(want.len()), "{text} {on}: {j}");
+        }
+    }
     // G-PCA-2: the detail read carries the same lookups as the list row, under the same reader's view (a detail
     // drawer names the person and unit). Every reader, every row they list.
     let mut seen = vec![];

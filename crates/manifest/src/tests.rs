@@ -9320,6 +9320,17 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
         "filter: [actor_id, org_unit_id, role, person_label]",
     )
     .expect("G-PCC-PW1: a lookup in list.filter");
+    // A text lookup is searched too; a list of labels is not, nor a lookup of another type.
+    tutoring_with(UNIT, "search: [name]", "search: [name, site_city]")
+        .expect("a text lookup searched");
+    for (path, had, name) in [(UNIT, "name", "site_rooms"), (OCC, "title", "level_labels")] {
+        refused(
+            path,
+            &format!("search: [{had}]"),
+            &format!("search: [{had}, {name}]"),
+            &format!("list.search: {name}"),
+        );
+    }
     refused(
         UNIT,
         "{ name: site_city, entity: site_profile, by: org_unit_id, field: city,",

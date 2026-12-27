@@ -19,11 +19,12 @@ const navOf = (roles: string[], patch?: (f: any) => void, locale = 'en') => {
   return doc;
 };
 
-test('props: optional; up to 4 sources; each names a query, a field, a route; nothing else is taken', () => {
-  assert.equal(SEARCH_MAX_SOURCES, 4);
+test('props: optional; up to 6 sources; each names a query, a field, a route; nothing else is taken', () => {
+  assert.equal(SEARCH_MAX_SOURCES, 6);
   assert.ok(Search.safeParse({}).success, 'navigation items only');
   assert.ok(Search.safeParse({ sources: [src('a'), src('b', { arg: 'visit' })] }).success);
-  assert.equal(Search.safeParse({ sources: [1, 2, 3, 4, 5].map((i) => src(`s${i}`)) }).success, false);
+  assert.ok(Search.safeParse({ sources: [1, 2, 3, 4, 5, 6].map((i) => src(`s${i}`)) }).success);
+  assert.equal(Search.safeParse({ sources: [1, 2, 3, 4, 5, 6, 7].map((i) => src(`s${i}`)) }).success, false);
   assert.equal(Search.safeParse({ sources: [src('a', { label_field: 'Title; drop' })] }).success, false);
   assert.equal(Search.safeParse({ sources: [src('a', { fields: ['x'] })] }).success, false);
   assert.equal(Search.safeParse({ sources: [{ id: 'a', label: { t: 'x' }, label_field: 'title', route: 'page.a' }] }).success, false);

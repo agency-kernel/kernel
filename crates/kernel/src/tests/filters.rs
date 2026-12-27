@@ -854,3 +854,40 @@ fn filters_round_trip_through_their_wire_form() {
     ]});
     assert_eq!(filter::to_json(&filter::parse(&j).unwrap()), j);
 }
+
+/// A list that searches a looked-up name beside its own fields (k-search-sources): each word is looked for in every
+/// field, and pays for one term, so a search takes as many words as a list that searches one field.
+#[test]
+fn a_search_over_a_lookup_pays_one_term_a_word() {
+    let src = manifest::tutoring_sources();
+    let files = src.files.iter().map(|(p, x)| match *p {
+        p if p == "packs/tutoring/blueprints/org_unit.yaml" => {
+            (p, x.replace("search: [name]", "search: [name, site_city]"))
+        }
+        p => (p, x.to_string()),
+    });
+    let files: Vec<_> = files.collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: files.iter().map(|(p, x)| (*p, x.as_str())).collect(),
+    })
+    .expect("patched pack");
+    let cat = Catalog::from_manifest(&m);
+    let t = cat.table("org_units").unwrap();
+    let words = |n: usize| filter::search_terms(&t.list.search, &vec!["north"; n].join("  "));
+    let most = limits().terms as usize;
+    let Ok(Some(filter::Plan::All(plan))) = filter::check_search(t, &words(most), &limits()) else {
+        panic!("SEARCH WORDS: the most words a search takes are refused");
+    };
+    assert_eq!(plan.len(), most, "every word holds");
+    for word in plan {
+        let filter::Plan::Any(fields) = word else {
+            panic!("a word is looked for in any of the fields");
+        };
+        assert_eq!(fields.len(), 2, "its own field and the looked-up one");
+    }
+    assert!(filter::check_search(t, &words(most + 1), &limits()).is_err());
+    let long = "n".repeat(limits().value_len as usize + 1);
+    let long = filter::check_search(t, &filter::search_terms(&t.list.search, &long), &limits());
+    assert!(long.is_ok(), "SEARCH WORDS: a long word is refused");
+    assert_eq!(filter::check_search(t, &words(0), &limits()).unwrap(), None);
+}

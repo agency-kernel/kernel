@@ -167,6 +167,8 @@ impl Kernel {
                 })
             })
             .collect();
+        // The search, where a looked-up name is among its fields: terms, read as the list's own lookup is.
+        let mut searched: Vec<Filter> = vec![];
         parts.extend(b.filter.clone());
         parts.extend(b.measure.as_ref().and_then(|m| m.filter.clone()));
         if let Some(s) = b.search.filter(|s| !s.trim().is_empty()) {
@@ -176,7 +178,14 @@ impl Kernel {
                 ));
             }
             query::search_words(&s, self.limits.filter.terms)?;
-            q.search = Some((l.search.clone(), s));
+            if t.lookups
+                .iter()
+                .any(|c| l.search.iter().any(|f| f == c.name))
+            {
+                searched = filter::search_terms(&l.search, &s);
+            } else {
+                q.search = Some((l.search.clone(), s));
+            }
         }
         let sort = b
             .sort
@@ -226,6 +235,13 @@ impl Kernel {
         }
         // Checked before any read: a refused filter costs no transaction.
         let plan = filter::check_all_own(t, &parts, &self.limits.filter)?;
+        let plan = match (
+            plan,
+            filter::check_search(t, &searched, &self.limits.filter)?,
+        ) {
+            (Some(p), Some(x)) => Some(filter::Plan::All(vec![p, x])),
+            (p, x) => p.or(x),
+        };
         let part: Vec<Filter> = b.measure.iter().filter_map(|m| m.part.clone()).collect();
         let part_plan = filter::check_all(t, &part, &self.limits.filter)?;
         let s = match on {
@@ -261,6 +277,7 @@ impl Kernel {
                         .chain(b.measure.iter().flat_map(|m| m.fields())),
                 )?;
                 crate::masks::summary_terms(t, &part, std::iter::empty())?;
+                crate::masks::summary_terms(t, &searched, std::iter::empty())?;
             }
             let plan = match plan {
                 Some(p) => Some(self.settle_own(&s, ctx, t, p).await?),

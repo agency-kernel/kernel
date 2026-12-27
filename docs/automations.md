@@ -179,6 +179,12 @@ the item names no kind or mode, and the job row is kept. A replayed key compares
 - `flow_set` keys are additive: the effective value is the platform value together with the tenant's, so a tenant
   can pause or shadow more flows, never lift the platform's. Unknown ids are refused (`config.unknown_flow`).
 
+`GET /v1/config/modules` (whoever may view the settings; `locale` for the names) gives the console's Modules page the
+pack's modules and each automation in its newest version, with what the platform and the agency each set in
+`automations.paused` and `automations.shadow`, and the modules on by default (`enabled.pack`) and by the agency's own
+choice (`enabled.tenant`, `null`: none). An automation's `module` is the one whose records it follows, `null` for records
+no module can switch off; its `mode` is the pack's own.
+
 ## Running (`kernel::Automations`)
 
 `run_once(tenant)` is one bounded round: plan schedules, claim up to `automations.batch` due jobs

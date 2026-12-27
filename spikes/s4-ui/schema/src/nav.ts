@@ -8,7 +8,7 @@ import { modeSwitchProps } from './blocks/mode-switch.ts';
 const NavPattern = z.enum(['bottom-tabs', 'rail', 'sidebar']);
 
 /** Most record sources one search may read (the pruned navigation items are searched too, always). */
-export const SEARCH_MAX_SOURCES = 4;
+export const SEARCH_MAX_SOURCES = 6;
 /** One record source of the shell's search (Mod+K): a list query, the field each hit is named by, and the route a hit
  * opens with the row's id as `arg`. `query` and `route` are references, so the walk drops the whole source for a role
  * set that may not read the query or open the route. */
