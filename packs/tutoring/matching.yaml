@@ -80,7 +80,9 @@ matchers:
     # never which rule kept one out. Each rule is a registry key (`matching.rule.*`, on by default).
     compatibility:
       principal: matching
-      person: { entity: individual, party: actor_id }
+      # Each side's subjects, read with the person: `provider.subjects`, a list of ref items (with their `kinds`).
+      person: { entity: individual, party: actor_id, items: { subjects: { field: subject_ids, entity: ref_item } } }
+      params: { provider_without_subject: matching.provider_without_subject }
       request: { beneficiary: beneficiary_id }
       rules:
         # A male provider only for a male beneficiary; no recorded gender counts as not male.

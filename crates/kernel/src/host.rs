@@ -95,6 +95,8 @@ impl Kernel {
             config: None,
             limits: Limits::declared(),
             probes: crate::turns::Turns::new(1, 2),
+            // A page has several filters. With the probes, below the pool of a server (8).
+            value_reads: crate::turns::Turns::new(2, 4),
             tenant_policies: RwLock::new(HashMap::new()),
             secrets: None,
             providers: Arc::new(vec![]),

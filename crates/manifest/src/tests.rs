@@ -3821,11 +3821,37 @@ fn matcher_compatibility_refusals_at_load() {
             "nobody is not a declared principal",
         ),
         (
-            with(
-                "party: actor_id }\n      request",
-                "party: first_name }\n      request",
-            ),
+            with("party: actor_id, items", "party: first_name, items"),
             "individual.first_name",
+        ),
+        (
+            with(
+                "field: subject_ids, entity: ref_item",
+                "field: gender, entity: ref_item",
+            ),
+            "items subjects: gender is not a json field of the person",
+        ),
+        (
+            with("items: { subjects:", "items: { gender:"),
+            "items gender: the person has a field of that name",
+        ),
+        (
+            with("items: { subjects:", "items: { updated_at:"),
+            "items updated_at: the person has a field of that name",
+        ),
+        (
+            with(
+                "field: subject_ids, entity: ref_item",
+                "field: subject_ids, entity: ghost",
+            ),
+            "items subjects: ",
+        ),
+        (
+            with(
+                "provider_without_subject: matching.provider_without_subject",
+                "provider_without_subject: no.such_key",
+            ),
+            "params provider_without_subject: no.such_key is not a declared key",
         ),
         (
             with(
@@ -3892,6 +3918,26 @@ fn matcher_compatibility_refusals_at_load() {
         let e = tutoring_edited(edits, &[]).expect_err(want);
         assert!(e.to_string().contains(want), "{e} does not mention {want}");
     }
+    let shadow = tutoring_edited(
+        &[
+            (
+                M,
+                "        - name: beneficiary\n          outcome:",
+                "        - name: params\n          outcome:",
+            ),
+            (
+                M,
+                "request: { beneficiary: beneficiary_id }",
+                "request: { params: beneficiary_id }",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a side named params");
+    assert!(
+        shadow.to_string().contains("a side named params"),
+        "{shadow}"
+    );
     let none = tutoring_edited(
         &[
             (M, "      rules:\n", "      rules: []\n"),

@@ -17,6 +17,7 @@ import { flattened, nested, withTenantFields } from './own-fields.ts';
 import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
 import type { Shorten } from './shorten.ts';
+import type { Paging } from './pager.ts';
 import { popupAnswerOf, type MarkAnswer, type PopupAnswer, type PopupMark } from './popups.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 
@@ -68,6 +69,9 @@ export type EntityMeta = {
   /** The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), the same in
    *  every entity's meta. */
   times?: AgencyTimes;
+  /** ds-paging-web: the rows on a page of the entity's lists, the sizes a reader may choose and the largest one, as the
+   *  agency set them; absent from an older server. */
+  paging?: Paging;
   /** Read-model columns served with each row and never written (labels, computed values, counts, ratios, ages);
    *  `type` is the column's own, null when the server cannot tell it. */
   read_model?: ReadColumn[];

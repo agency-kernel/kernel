@@ -7,7 +7,7 @@ import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardB
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { isZoneField, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
+import { isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
 import { trendText } from './blocks/timeframe/logic.ts';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
@@ -54,6 +54,15 @@ export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: stri
   }, [ent, ctx.tick]);
   // G-PCL-16: in a drawer, the values of the entity its opening list shows read as that list words them
   return useWordedMeta(m, ent);
+}
+/** Whether the metadata of a query's entity was asked for and answered, given or refused. */
+function useMetaAsked(ctx: RenderCtx, query: string | undefined): boolean {
+  const ent = query ? queryEntity(ctx, query) : undefined;
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (ent && ctx.api.kind === 'records') void (ctx.api as RecordsApi).meta(ent).then(() => setAsked(true));
+  }, [ent]);
+  return asked || !ent || ctx.api.kind !== 'records';
 }
 function queryEntity(ctx: RenderCtx, q: string): string | undefined {
   return ((ctx.api as any).queries ?? {})[q]?.entity;
@@ -306,9 +315,9 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
 }
 
 /** f-bo-list-tools: the controls a remembered list keeps, as flat strings (`f.<field>` for a filter). */
-function keptControls(q: string, filters: Record<string, string>, sort: string, page: number, view: string | null, panel: string): Record<string, string> {
+function keptControls(q: string, filters: Record<string, string>, sort: string, page: number, view: string | null, panel: string, size: string): Record<string, string> {
   // `pf`: the filter a panel, a filter bar or a saved view sets on the list from page state (G-PCW-25)
-  const v: Record<string, string> = { q, sort, page: page ? String(page) : '', view: view ?? '', pf: panel };
+  const v: Record<string, string> = { q, sort, page: page ? String(page) : '', view: view ?? '', pf: panel, size };
   for (const [k, x] of Object.entries(filters)) if (x) v[`f.${k}`] = x;
   return v;
 }
@@ -380,7 +389,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
     if (pendingFilter && ctx.state?.[filterKey] !== undefined) setPendingFilter('');
   }, [ctx.state?.[filterKey]]);
   // what the list keeps: its own controls and the page's filter on it
-  const rememberOf = (q: string, filters: Record<string, string>, sort: string, page: number, view: string | null) => keptControls(q, filters, sort, page, view, keepsFilter ? (pageFilter ?? '') : '');
+  const rememberOf = (q: string, filters: Record<string, string>, sort: string, page: number, view: string | null) => keptControls(q, filters, sort, page, view, keepsFilter ? (pageFilter ?? '') : '', chosenSize);
   // a preset tab's filter (G64) ANDed with the controls'
   const filter = tableFilter(pendingFilter ? { ...ctx.state, [filterKey]: pageFilter ?? '' } : ctx.state, node.id);
   const viewCols = ctx.state?.[stateKey.columns(node.id)];
@@ -407,7 +416,22 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
     setView(v);
     if (prefKey) void api(ctx).setPrefs({ [prefKey]: v });
   };
-  const size = p.page_size ?? 25;
+  // ds-paging-web: the reader's page size, else the page's, else the agency's (the entity's meta). The first read waits
+  // for the meta, which also holds the largest size, so a list is never read at one size and then at another.
+  const [chosenSize, setChosenSize] = useState(kept?.size ?? '');
+  const asked = useMetaAsked(ctx, p.query);
+  const sizing = !asked;
+  const { size, sizes } = pageSizes(p.page_size, entityMeta?.paging, chosenSize);
+  const block = useRef<HTMLDivElement>(null);
+  /** The pager's move: the list's top comes back into view when the reader scrolled past it. */
+  const turnTo = (n: number) => {
+    setPage(n);
+    if ((block.current?.getBoundingClientRect().top ?? 0) < 0) block.current?.scrollIntoView({ block: 'start' });
+  };
+  const resize = (n: number) => {
+    setChosenSize(String(n));
+    setPage(pageAtSize(page, size, n));
+  };
   // G-PCC-PW5: a compact toolbar folds the filters behind one button that shows how many are set
   const compact = p.toolbar === 'compact';
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -446,8 +470,10 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   }, []);
   useEffect(() => {
     if (memKey) ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));
-  }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked, pageFilter]);
-  const { res, loading } = useBinding(p, ctx, extra);
+  }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked, pageFilter, chosenSize]);
+  const read = useBinding(sizing ? { ...p, query: undefined } : p, ctx, extra);
+  const { res } = read;
+  const loading = read.loading || sizing;
   const failed = !loading && !!res.error;
   const total = res.total ?? res.rows.length;
   // a page past the end (a kept page on a list that shrank since) goes to the last page there is (rev8 #51); only
@@ -554,7 +580,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
     <Filter key={f.field} f={f} meta={meta} ctx={ctx} value={filters[f.field] ?? ''} set={(v) => setFilters({ ...filters, [f.field]: v })} />
   ));
   return (
-    <div data-columns={cols.map(fieldOf).join(',')} className={`block table-block records${p.density === 'compact' ? ' dense' : ''}`} data-node={node.id} aria-busy={loading || undefined}>
+    <div data-columns={cols.map(fieldOf).join(',')} className={`block table-block records${p.density === 'compact' ? ' dense' : ''}`} data-node={node.id} aria-busy={loading || undefined} ref={block}>
       {p.title && <h2>{p.title}</h2>}
       <div className="toolbar" role="toolbar" aria-label={p.title ?? node.id} data-compact={compact || undefined}>
         {p.search && (
@@ -610,7 +636,7 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
       )}
       {/* k-ui-refused-read-no-crash: a list whose read was refused shows its load error with a Retry, never "0 of 0" */}
       {failed && <ErrorState ctx={ctx} error={res.error!} meta={meta} />}
-      {p.pager !== 'numbered' && !failed && <p className="meta" role="status" data-total={total}>
+      {p.pager === 'simple' && !failed && <p className="meta" role="status" data-total={total}>
         {interpolate(ctx.s('table.range', '{from}–{to} of {total}'), { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + res.rows.length)), total: String(total) })}
       </p>}
       {/* the page's own empty label (`empty.label`, localised by the compiler) when it has one, else the generic text;
@@ -712,8 +738,8 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
           })}
         </ul>
       )}
-      {p.pager === 'numbered' && total > 0 && <NumberedPager ctx={ctx} page={page} size={size} shown={res.rows.length} total={total} setPage={setPage} />}
-      {p.pager !== 'numbered' && total > size && (
+      {p.pager !== 'simple' && !failed && !(loading && total === 0) && <NumberedPager ctx={ctx} page={page} size={size} sizes={sizes} shown={res.rows.length} total={total} setPage={turnTo} setSize={resize} />}
+      {p.pager === 'simple' && total > size && (
         <nav className="pager" aria-label={ctx.s('table.pages', 'Pages')}>
           <button type="button" className="btn" disabled={page === 0} onClick={() => setPage(page - 1)}>
             {ctx.s('table.prev', 'Previous')}

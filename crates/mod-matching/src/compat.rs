@@ -4,6 +4,7 @@
 //! field, no rule name, no count of the ones left out. The parties tested are always a set the caller already
 //! reached (its ledgers, or one proposal), so the rules narrow what the caller sees and never widen it.
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use cel_interpreter::Value as Cel;
 use kernel_api::{
@@ -18,6 +19,8 @@ use crate::{ID, Matching, cel, internal, table};
 pub(crate) const INCOMPATIBLE: &str = "matching.incompatible";
 /// The kernel clamps every list to this; a read sized at or above it could be cut short without telling.
 const LIST_MAX: ConfigKey = ConfigKey("kernel.list_limit_max");
+/// The most values one filter takes; a read of more ids goes in parts of this many.
+const FILTER_MAX: ConfigKey = ConfigKey("records.filter_max_values");
 
 impl<R: Records, S: Settings> Matching<R, S> {
     /// The rules that are on for the caller's tenant (each one's declared bool key).
@@ -128,21 +131,92 @@ impl<R: Records, S: Settings> Matching<R, S> {
                 "too many person records for the parties of one request",
             ));
         }
-        let empty: HashMap<String, Cel> = pt
-            .fields
-            .iter()
-            .map(|f| (f.name.clone(), Cel::Null))
-            .collect();
+        let items = self.items(&as_principal, k, &rows).await?;
         let mut out: HashMap<Uuid, Vec<Cel>> = HashMap::new();
         for r in &rows {
+            let mut m: HashMap<String, Cel> = r
+                .iter()
+                .map(|(f, v)| (f.clone(), cel::of_value(v)))
+                .collect();
+            for (name, i) in &k.person.items {
+                let named =
+                    ids_of(r.get(&i.field)).filter_map(|id| items.get(&(name, id)).cloned());
+                m.insert(name.clone(), Cel::List(Arc::new(named.collect())));
+            }
             out.entry(read::uuid(r, &k.person.party)?)
                 .or_default()
-                .push(cel::of_record(r));
+                .push(m.into());
         }
         for p in parties {
-            out.entry(*p).or_insert_with(|| vec![empty.clone().into()]);
+            out.entry(*p).or_insert_with(|| vec![no_record(pt, k)]);
         }
         Ok(out)
+    }
+
+    /// The records the persons `rows` name in their item fields (`person.items`), read as the principal, by item
+    /// name and id. The ids go in parts of `records.filter_max_values`, each read with a limit of its own length:
+    /// each id is a key, so a part returns at most one row for it and is never cut.
+    async fn items<'k>(
+        &self,
+        as_principal: &RequestCtx,
+        k: &'k CompatDecl,
+        rows: &[kernel_api::Record],
+    ) -> PortResult<HashMap<(&'k String, Uuid), Cel>> {
+        let mut out = HashMap::new();
+        let part = self
+            .settings
+            .setting(as_principal, FILTER_MAX)
+            .await?
+            .as_i64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(|| internal(&format!("{} is not a positive number", FILTER_MAX.0)))?;
+        for (name, i) in &k.person.items {
+            let ids: HashSet<Uuid> = rows.iter().flat_map(|r| ids_of(r.get(&i.field))).collect();
+            if ids.is_empty() {
+                continue;
+            }
+            let t = table(self.man, &i.entity)?;
+            let ids: Vec<Uuid> = ids.into_iter().collect();
+            for part in ids.chunks(part) {
+                let limit = u32::try_from(part.len()).map_err(|_| internal("too many items"))?;
+                let got = self
+                    .records
+                    .list(
+                        as_principal,
+                        &t.table,
+                        ListQuery::default()
+                            .typed(ListFilter::In(
+                                ID.into(),
+                                part.iter().map(|p| Value::Uuid(*p)).collect(),
+                            ))
+                            .order(ID, kernel_api::Dir::Asc)
+                            .limit(limit),
+                    )
+                    .await?;
+                for r in &got {
+                    out.insert((name, read::uuid(r, ID)?), cel::of_record(r));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The declared keys the rules read as `params` (`compatibility.params`), the tenant's values.
+    async fn params(&self, ctx: &RequestCtx, k: &CompatDecl) -> PortResult<Cel> {
+        let mut m: HashMap<String, Cel> = HashMap::new();
+        for (name, key) in &k.params {
+            let d = self
+                .man
+                .key(key)
+                .ok_or_else(|| internal(&format!("{key} is not declared")))?;
+            let v = self
+                .settings
+                .setting(ctx, ConfigKey(d.key.as_str()))
+                .await?;
+            m.insert(name.clone(), cel::of_json(&v));
+        }
+        Ok(m.into())
     }
 
     /// Of `candidates` (parties of the side a proposal names, the one the matcher searches), the ones that fit the
@@ -195,12 +269,8 @@ impl<R: Records, S: Settings> Matching<R, S> {
         let mut persons = self.persons(ctx, k, &all).await?;
         let seen = self.seen(ctx, k, &fixed_parties).await?;
         let pt = table(self.man, &k.person.entity)?;
-        let unknown: Cel = pt
-            .fields
-            .iter()
-            .map(|f| (f.name.clone(), Cel::Null))
-            .collect::<HashMap<String, Cel>>()
-            .into();
+        let unknown = no_record(pt, k);
+        let params = self.params(ctx, k).await?;
         for p in fixed_parties.iter().filter(|p| !seen.contains(p)) {
             persons.insert(*p, vec![unknown.clone()]);
         }
@@ -223,7 +293,7 @@ impl<R: Records, S: Settings> Matching<R, S> {
         'candidate: for c in candidates {
             for rec in &persons[&c] {
                 for set in &fixed_sets {
-                    let mut vars = vec![(searched, rec.clone())];
+                    let mut vars = vec![(searched, rec.clone()), ("params", params.clone())];
                     vars.extend(set.iter().cloned());
                     for r in &rules {
                         if !cel::holds(&r.when, &vars)? {
@@ -304,4 +374,26 @@ impl<R: Records, S: Settings> Matching<R, S> {
         }
         Ok(())
     }
+}
+
+/// A person with no record: every field null and no items.
+fn no_record(pt: &manifest::Blueprint, k: &CompatDecl) -> Cel {
+    let mut m: HashMap<String, Cel> = pt
+        .fields
+        .iter()
+        .map(|f| (f.name.clone(), Cel::Null))
+        .collect();
+    for name in k.person.items.keys() {
+        m.insert(name.clone(), Cel::List(Arc::new(vec![])));
+    }
+    m.into()
+}
+
+/// The ids of a list field (JSON strings); anything else names none.
+fn ids_of(v: Option<&Value>) -> impl Iterator<Item = Uuid> + '_ {
+    let xs = match v {
+        Some(Value::Json(serde_json::Value::Array(xs))) => xs.as_slice(),
+        _ => &[],
+    };
+    xs.iter().filter_map(crate::uuid_of)
 }

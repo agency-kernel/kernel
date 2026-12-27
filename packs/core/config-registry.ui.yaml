@@ -180,6 +180,7 @@ keys:
   matching.weight.snug_window: { group: matching, order: 80, risk: low, help: registry.help.matching.weight.snug_window, level: advanced }
   matching.rule.gender: { group: matching, order: 90, risk: high, help: registry.help.matching.rule.gender, level: advanced }
   matching.rule.level: { group: matching, order: 100, risk: medium, help: registry.help.matching.rule.level, level: advanced }
+  matching.provider_without_subject: { group: matching, order: 106, risk: medium, help: registry.help.matching.provider_without_subject, level: advanced }
   messaging.quiet_hours_start: { group: messaging, order: 10, risk: medium, help: registry.help.messaging.quiet_hours_start, level: simple, sentence: registry.sentence.messaging.quiet_hours_start, effect: registry.effect.messaging.quiet_hours_start, words: registry.words.messaging.quiet_hours_start }
   messaging.quiet_hours_end: { group: messaging, order: 20, risk: medium, help: registry.help.messaging.quiet_hours_end, level: simple, sentence: registry.sentence.messaging.quiet_hours_end, effect: registry.effect.messaging.quiet_hours_end, words: registry.words.messaging.quiet_hours_end }
   messaging.quiet_hours_channels: { group: messaging, order: 30, risk: medium, help: registry.help.messaging.quiet_hours_channels, level: advanced, words: registry.words.messaging.quiet_hours_channels }
@@ -299,6 +300,9 @@ keys:
   tenant_fields.per_entity_max: { group: lists, order: 107, risk: low, help: registry.help.tenant_fields.per_entity_max, level: platform }
   filters.slow_ms: { group: lists, order: 108, risk: low, help: registry.help.filters.slow_ms, level: platform }
   filters.refused_ms: { group: lists, order: 109, risk: low, help: registry.help.filters.refused_ms, level: platform }
+  filters.values_page_max: { group: lists, order: 111, risk: low, help: registry.help.filters.values_page_max, level: platform }
+  filters.values_find_min: { group: lists, order: 113, risk: low, help: registry.help.filters.values_find_min, level: platform }
+  filters.values_ms: { group: lists, order: 114, risk: low, help: registry.help.filters.values_ms, level: platform }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max, level: platform }
   onboarding.hand_in_read_max: { group: lists, order: 112, risk: low, help: registry.help.onboarding.hand_in_read_max, level: platform }
   video.chat.read_max: { group: lists, order: 280, risk: low, help: registry.help.video.chat.read_max, level: platform }

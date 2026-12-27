@@ -1,0 +1,12 @@
+# Mutation checks of area `kmod-match-items` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Review of #75 round 1: more subjects than one filter takes are read in parts.
+  - id: match-subjects-in-parts
+    rule: kmod-match-items-2
+    file: crates/mod-matching/src/compat.rs
+    search: "            for part in ids.chunks(part) {\n"
+    replace: "            for part in ids.chunks(ids.len().max(part)) {\n"
+    run: cargo test -p server --all-features --test matching many_subjects_are_read_in_parts
+    fails_with: "filter.too_many_values"
+    needs: [db]

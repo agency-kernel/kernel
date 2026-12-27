@@ -49,6 +49,8 @@ pub struct Browse {
     pub audience: Option<Option<String>>,
     /// Compute this measure over the rows, in all and per `group_by` value (`Page.measured`), with `count_only`.
     pub measure: Option<crate::metrics::Measure>,
+    /// The values the matching rows hold in one field, instead of the rows (ADR 039; `offset` and `limit` page them).
+    pub values: Option<crate::filter_values::Asked>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -66,6 +68,8 @@ pub struct Page {
     pub groups: BTreeMap<String, BTreeMap<String, i64>>,
     /// The figures of `Browse.measure` (`None`: not asked, or nothing the caller may read).
     pub measured: Option<crate::metrics::Measured>,
+    /// What `values` asked for.
+    pub values: crate::filter_values::Values,
 }
 
 impl Kernel {
@@ -210,6 +214,9 @@ impl Kernel {
                 ));
             }
         }
+        if let Some(v) = &b.values {
+            v.check(t, self.limits.filter_values.find_min)?;
+        }
         for g in &b.group_by {
             // A text field, or a reference field (G-PCA2-9: a chart counts by school), whose category is its id.
             if !crate::metrics::groupable(t, g) {
@@ -244,6 +251,11 @@ impl Kernel {
         };
         let part: Vec<Filter> = b.measure.iter().filter_map(|m| m.part.clone()).collect();
         let part_plan = filter::check_all(t, &part, &self.limits.filter)?;
+        let lasts = std::time::Duration::from_millis(self.limits.filter_values.ms.into());
+        let turn = match &b.values {
+            Some(_) => Some(self.value_reads.take(ctx.tenant, lasts)?),
+            None => None,
+        };
         let s = match on {
             Some(s) => s,
             None => self.open(ctx, false).await?,
@@ -274,6 +286,7 @@ impl Kernel {
                         .flat_map(|(fs, _)| fs.iter().map(String::as_str))
                         .chain(q.order_by.iter().map(|(f, _)| f.as_str()))
                         .chain(b.group_by.iter().map(String::as_str))
+                        .chain(b.values.iter().map(|v| v.field.as_str()))
                         .chain(b.measure.iter().flat_map(|m| m.fields())),
                 )?;
                 crate::masks::summary_terms(t, &part, std::iter::empty())?;
@@ -347,6 +360,16 @@ impl Kernel {
                 return Ok(Page {
                     can_create,
                     measured: Some(crate::metrics::Measured { total, groups }),
+                    ..Page::default()
+                });
+            }
+            if let Some(v) = &b.values {
+                let page = (b.limit, b.offset);
+                let values = self
+                    .values_in_use(&s, ctx, t, (&q, f, &view), v, page, (&counts, &masks))
+                    .await?;
+                return Ok(Page {
+                    values,
                     ..Page::default()
                 });
             }
@@ -424,7 +447,11 @@ impl Kernel {
             Ok(page)
         }
         .await;
-        self.finish(s, r).await
+        let r = self.finish(s, r).await;
+        if let Some(turn) = turn {
+            turn.over();
+        }
+        r
     }
 }
 

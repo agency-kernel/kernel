@@ -36,6 +36,7 @@ mod error;
 mod files;
 pub mod filter;
 pub mod filter_catalogue;
+pub mod filter_values;
 mod follows;
 pub mod form_rules;
 pub mod guardrails;
@@ -152,6 +153,8 @@ pub struct Kernel {
     limits: Limits,
     /// The filters being timed now (ADR 039 decision 9).
     probes: turns::Turns,
+    /// The values of filters being read now (decision 7).
+    value_reads: turns::Turns,
     tenant_policies: RwLock<HashMap<TenantId, (i64, Arc<AccessEngine>)>>,
     /// The deployment's secret keys (ADR 034); `None`: no tenant secret is stored or opened.
     secrets: Option<Arc<secrets::Keyring>>,

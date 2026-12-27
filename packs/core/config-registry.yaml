@@ -1750,6 +1750,34 @@ keys:
     min: 100
     max: 10000
     label: config.filters.refused_ms
+  # The values a filter offers, read from the records the reader sees (ADR 039).
+  - key: filters.values_page_max
+    owner: kernel
+    type: int
+    default: 50
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 200
+    label: config.filters.values_page_max
+  - key: filters.values_find_min
+    owner: kernel
+    type: int
+    default: 2
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 10
+    label: config.filters.values_find_min
+  - key: filters.values_ms
+    owner: kernel
+    type: int
+    default: 2000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 100
+    max: 10000
+    label: config.filters.values_ms
   - key: views.name_max_length
     owner: kernel
     type: int
@@ -2646,6 +2674,14 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-matching]
     label: config.matching.rule.level
+  - key: matching.provider_without_subject
+    owner: mod-matching
+    type: text
+    default: compatible
+    allowed: [compatible, excluded]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.provider_without_subject
   # Flows (automation ids) whose due runs wait, held, until taken off the list; resuming runs them, late, once
   # (ADR 008, GC3). Additive: a tenant can pause more flows than the platform, never resume one the platform paused.
   - key: automations.paused

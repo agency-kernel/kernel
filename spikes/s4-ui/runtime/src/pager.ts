@@ -40,3 +40,23 @@ export function pageCount(total: number, size: number): number {
 export function activeFilters(values: Record<string, string | undefined>): number {
   return Object.values(values).filter((v) => typeof v === 'string' && v !== '').length;
 }
+
+/** An entity's page sizes (its meta's `paging`): the usual one, those a reader may choose, the largest allowed. */
+export type Paging = { size: number; sizes: number[]; max: number };
+const NO_PAGING: Paging = { size: 25, sizes: [], max: 200 };
+
+/** The page size of a list and the sizes its reader may choose (ds-paging-web): the reader's choice when it is one of
+ *  them, else the page's own (`page_size`), else the agency's; never above the largest one. The list's own size is
+ *  always among the choices; an agency that offers none leaves none. */
+export function pageSizes(own: number | undefined, paging: Paging | undefined, chosen: string): { size: number; sizes: number[] } {
+  const { size, sizes, max } = paging ?? NO_PAGING;
+  const usual = Math.min(own ?? size, max);
+  const offered = sizes.length ? [...new Set([...sizes, usual])].filter((n) => n <= max).sort((a, b) => a - b) : [];
+  const n = Number(chosen);
+  return { size: offered.includes(n) ? n : usual, sizes: offered };
+}
+
+/** The page that holds the first row now shown once a page has `to` rows: the reader keeps their place. */
+export function pageAtSize(page: number, from: number, to: number): number {
+  return Math.floor((page * from) / Math.max(1, to));
+}

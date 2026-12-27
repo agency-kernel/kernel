@@ -1,0 +1,23 @@
+# Mutation checks of a web list's pages and its place in the address (ds-paging-web; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/kds-paging-web.md.
+format: mutations/1
+mutations:
+  # A page's own size passes the agency's largest.
+  - id: kds-pw-largest
+    rule: kds-pw-3
+    file: spikes/s4-ui/runtime/src/pager.ts
+    search: 'const usual = Math.min(own ?? size, max);'
+    replace: 'const usual = own ?? size;'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/page-sizes.test.ts'
+    fails_with: "A PAGE'S OWN SIZE NEVER PASSES THE LARGEST"
+
+  # Next is disabled on the last page and loses the focus.
+  - id: kds-pw-focus
+    rule: kds-pw-4
+    file: spikes/s4-ui/web/src/pager.tsx
+    search: '({ ''aria-disabled'': n < 0 || n >= pages,'
+    replace: '({ disabled: n < 0 || n >= pages,'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-paging -g "the whole pager by keyboard"'
+    fails_with: "THE LAST PAGE KEEPS THE FOCUS"

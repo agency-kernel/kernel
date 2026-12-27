@@ -788,3 +788,75 @@ mutations:
     replace: '            let w = where_clause(far, &mut b, vec![], &Residual::Always)?;'
     run: cargo test -p kernel --lib --all-features a_probe_reads
     fails_with: "A LINKED FIELD IS READ"
+
+  - id: filter-values-internal
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "    let col = cond_col(t, c.name, masks, &mut b)?;\n    let (value, each)"
+    replace: "    let col = c.name.to_string();\n    let (value, each)"
+    run: cargo test -p server --all-features --test tenant_fields a_filter_offers
+    fails_with: "both is offered an internal value"
+    needs: [db]
+
+  - id: filter-values-hidden-target
+    rule: S67
+    file: crates/kernel/src/filter_values.rs
+    search: 'Some((far, self.residual(s, ctx, far, "view")?))'
+    replace: 'Some((far, Residual::Always))'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_offers
+    fails_with: "a hidden person is offered"
+    needs: [db]
+
+  - id: filter-values-rows
+    rule: S66
+    file: crates/kernel/src/filter_values.rs
+    search: '            t, ctx.tenant, filter, q, view, field, far, find, page, counts, masks,'
+    replace: '            t, ctx.tenant, filter, q, &Residual::Always, field, far, find, page, counts, masks,'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_offers
+    fails_with: "a value of a hidden row"
+    needs: [db]
+
+  - id: filter-values-turns
+    rule: H11
+    file: crates/kernel/src/browse.rs
+    search: '            Some(_) => Some(self.value_reads.take(ctx.tenant, lasts)?),'
+    replace: '            Some(_) if lasts.is_zero() => Some(self.value_reads.take(ctx.tenant, lasts)?), Some(_) => None,'
+    run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
+    fails_with: "VALUES READ AT ONCE"
+    needs: [db]
+
+  - id: filter-values-summary
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: '                        .chain(b.values.iter().map(|v| v.field.as_str()))'
+    replace: '                        .chain(b.values.iter().take(0).map(|v| v.field.as_str()))'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_offers
+    fails_with: "OUTSIDE THE SUMMARY"
+    needs: [db]
+
+  - id: filter-values-page
+    rule: H11
+    file: crates/kernel/src/filter_values.rs
+    search: 'limit.unwrap_or(lim.page).min(lim.page)'
+    replace: 'limit.unwrap_or(lim.page)'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_offers
+    fails_with: "THE LARGEST PAGE"
+    needs: [db]
+
+  - id: filter-values-order
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: 'ORDER BY _used._n DESC, _used._v LIMIT'
+    replace: 'ORDER BY _used._n DESC LIMIT'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_offers
+    fails_with: "ONE ORDER"
+    needs: [db]
+
+  - id: filter-values-given-back
+    rule: H11
+    file: crates/kernel/src/browse.rs
+    search: '            turn.over();'
+    replace: '            drop(turn);'
+    run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
+    fails_with: "ONE AFTER ANOTHER"
+    needs: [db]

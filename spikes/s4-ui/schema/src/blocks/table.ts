@@ -88,13 +88,16 @@ export const TableProps = z
      *  compile time (`ui.table.filter_no_control`, G-PCW-24): a filter bar draws its range. */
     search: z.object({ label: Label.optional() }).strict().optional(),
     filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
+    /** Rows on a page; without it the agency's (`api.page_size`). The reader may choose another of the sizes the agency
+     *  offers (`api.page_size_choices`); none is above `api.page_size_max` (ds-paging-web). */
     page_size: z.number().int().min(5).max(100).optional(),
-    /** f-bo-list-tools: `session` keeps this list's search, filters, sort, page and view for the reader's session in
-     *  this tab, per tenant, person, page and list: back on the page they find the list as they left it. Forgotten at
+    /** f-bo-list-tools: `session` keeps this list's search, filters, sort, page, rows per page and view for the reader's
+     *  session in this tab, per tenant, person, page and list: back on the page they find the list as they left it. Forgotten at
      *  sign-out. Only the control values are kept; the rows are read again. Records API lists only. */
     remember: z.enum(['session']).optional(),
-    /** The pager (G-PCC-PW5): `simple` (default) shows Previous and Next; `numbered` a footer with "Showing x–y of n",
-     *  Previous, the page numbers (first, last, around the current one), Next and a "Go to" page entry. */
+    /** The pager (G-PCC-PW5): `numbered` (the default on the web, ds-paging-web) is a footer with "Showing x–y of n", the
+     *  rows per page, Previous, the page numbers (first, last, around the current one), Next and a "Go to" page entry;
+     *  `simple` (still the default of the native apps) shows Previous and Next. */
     pager: z.enum(['simple', 'numbered']).optional(),
     /** The toolbar (G-PCC-PW5): `full` (default) shows every filter, the view switch and export as labelled controls;
      *  `compact` folds the filters behind a Filters icon button that shows how many are set, and draws export and the

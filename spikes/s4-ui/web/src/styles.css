@@ -311,6 +311,10 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pager.numbered .page { min-width: 2.25em; }
 .pager.numbered .page[aria-current='page'] { background: var(--color-brand-primary); border-color: transparent; color: var(--color-brand-onPrimary); }
 .pager.numbered .gap { padding: 0 var(--space-1); color: var(--color-text-muted); }
+/* the parts wrap onto rows of their own on a phone; on one row the pages stay at its end (ds-paging-web) */
+.pager.numbered { column-gap: var(--space-4); }
+.pager.numbered nav { margin-inline-start: auto; }
+.pager.numbered .rows-per-page { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-small); color: var(--color-text-muted); }
 .pager.numbered .go-to { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
 .pager.numbered .go-to input { width: 4.5em; }
 /* G-PCL-19: a form's pinned submit bar, in a drawer only: it sticks to the drawer's foot (over the drawer's own

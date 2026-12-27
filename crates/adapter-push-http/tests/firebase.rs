@@ -246,9 +246,10 @@ async fn a_bad_key_or_project_never_reaches_fcm() {
 
 #[tokio::test]
 async fn nobody_listening_is_not_reached() {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
-    drop(l);
+    // Held, never listening: a freed port can be given to another test's server, which then answers.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = closed.local_addr().unwrap().port();
     let f = Firebase::on_loopback(port).unwrap();
     let got = send(&f, "project-1", Some(&account())).await;
     assert_eq!(got, Err(Failure::NotReached));

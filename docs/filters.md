@@ -133,6 +133,24 @@ A view the caller cannot read answers 404 (`record.not_found`), whether it exist
 Both are declared in the block schema with typed refs (S5 walk and oracle), and the validator checks their fields
 against the pack blueprint list contract (bo-7).
 
+## The values a filter offers (ADR 039)
+
+`GET /v1/records/<entity>/values?field=<field>` answers the values the rows of the list hold in `field`, the most used
+first: `{ "values": [{ "value", "label", "count" }], "more": bool }`. It takes the list's own parameters (`q`, `f.<field>`,
+`filter`), so a linked filter (site, then department) is the parent's filter sent along. Leave out the filter on `field`
+itself, or only the chosen values come back.
+
+- The field is one of `list.filter` that holds a text, an option, a yes or no, a reference or a list of references.
+- `label` is a referenced record's display. An option's words are in `/v1/meta`.
+- `find` searches a text, or a reference's display, from `filters.values_find_min` letters.
+- `offset` and `limit` page them, at most `filters.values_page_max`. A read longer than `filters.values_ms` is stopped
+  (`filter.values_too_slow`, 503). An agency has two such reads at a time, and a process four: another answers
+  `filters.busy` (503) at once, and the client asks again.
+- Only rows the reader sees count. A value held by hidden rows alone, and a reference to a hidden record, are absent. An
+  internal field answers the values of the rows on which the reader reads it, and nothing of the others.
+- Not yet: a field the agency added (`x.<code>`), a field of a linked record, a looked-up text (`site_region`) and an id
+  with no declared reference (`actor_id`).
+
 ## What an agency may add (ADR 039)
 
 `GET /v1/filter-catalogue/<entity>` lists every filter an agency may add to that entity's list, computed from the

@@ -63,7 +63,7 @@ pub fn field_ty(t: FieldType) -> Ty {
 }
 
 /// The record's fields as rules see them: its declared fields plus the kernel's `version` and `updated_at`.
-fn record_fields(b: &Blueprint) -> BTreeMap<String, Ty> {
+pub(crate) fn record_fields(b: &Blueprint) -> BTreeMap<String, Ty> {
     let mut f: BTreeMap<String, Ty> = b
         .fields
         .iter()

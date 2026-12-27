@@ -529,6 +529,7 @@ generic_api:
   - { method: GET, path: "/v1/records/{entity}", action: view, entity: "{entity}" }
   - { method: POST, path: "/v1/records/{entity}", action: create, entity: "{entity}", preview: true }
   - { method: GET, path: "/v1/records/{entity}/count", action: view, entity: "{entity}" }
+  - { method: GET, path: "/v1/records/{entity}/values", action: view, entity: "{entity}" }
   - { method: GET, path: "/v1/records/{entity}/export.csv", action: view, entity: "{entity}" }
   - { method: GET, path: "/v1/records/{entity}/{id}", action: view, entity: "{entity}" }
   - { method: PATCH, path: "/v1/records/{entity}/{id}", action: edit, entity: "{entity}", preview: true }

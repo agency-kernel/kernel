@@ -41,6 +41,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/meta/{entity}", get(meta))
         .route("/v1/records/{entity}", get(list).post(create))
         .route("/v1/records/{entity}/count", get(count))
+        .route("/v1/records/{entity}/values", get(values))
         .route("/v1/records/{entity}/export.csv", get(export))
         .route("/v1/records/{entity}/{id}", get(detail).patch(update))
         .route("/v1/records/{entity}/{id}/{command}", post(command))
@@ -289,6 +290,26 @@ async fn count(
     q.distinct = p.get(COUNT_DISTINCT).filter(|v| !v.is_empty()).cloned();
     let page = s.kernel.browse(&c, &b.table, q).await?;
     Ok(Json(json!({ "total": page.total, "by": page.groups })))
+}
+
+/// `?field=&find=`: the values a filter on `field` offers, those of the rows the caller sees among the list's own
+/// filters, each with its rows: `{ value, label, count }`, a label only for a reference (ADR 039).
+async fn values(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let b = bp(&s, &e)?;
+    let mut q = browse_of(&s, b, &p, u32::MAX, &["field", "find"])?;
+    q.values = Some(kernel::filter_values::Asked {
+        field: p.get("field").cloned().unwrap_or_default(),
+        find: p.get("find").filter(|v| !v.trim().is_empty()).cloned(),
+    });
+    let v = s.kernel.browse(&c, &b.table, q).await?.values;
+    Ok(Json(json!({ "values": v.items, "more": v.more })))
 }
 
 /// The measures of an entity the caller may read (ADR 025), for a tile or a report to choose from; names in

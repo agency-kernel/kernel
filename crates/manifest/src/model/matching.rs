@@ -60,6 +60,9 @@ pub struct CompatDecl {
     /// The request field naming each side's party, for every side but the one searched (the proposal's party).
     pub request: std::collections::BTreeMap<String, String>,
     pub rules: Vec<CompatRule>,
+    /// Declared keys the rules read as `params.<name>` (the tenant's value), for rules a bool cannot say.
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -67,6 +70,18 @@ pub struct CompatDecl {
 pub struct PersonDecl {
     pub entity: String,
     pub party: String,
+    /// Records a person names in a list field, read with it: each side's map then holds `<name>`, the list of
+    /// those records (in the field's order; one the principal cannot read is left out).
+    #[serde(default)]
+    pub items: std::collections::BTreeMap<String, ItemsDecl>,
+}
+
+/// A list field of the person (uuids, as JSON) and the entity its ids name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ItemsDecl {
+    pub field: String,
+    pub entity: String,
 }
 
 /// One rule: applied while its declared bool key (`setting`) is on.
