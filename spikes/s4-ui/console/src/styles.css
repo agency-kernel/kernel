@@ -188,6 +188,8 @@ td.num { text-align: right; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .pills button { min-height: 34px; padding: 0 12px; border-radius: 99px; border: 1px solid #d5dae2; background: #fff; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); }
 .pills button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+/* a popup's title is the agency's own words: a long one without a space breaks rather than widen the page */
+.popups-page .pills button { max-width: 100%; overflow-wrap: anywhere; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; }
 /* a tick beside its name, not above it */
 .popups-page .field.inline { flex-direction: row; align-items: center; }
