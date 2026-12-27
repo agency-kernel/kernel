@@ -40,3 +40,14 @@ test('G-PCL-32: the page-load budget is unchanged (each block reference counts t
   assert.equal(pageQueries(page(table('q.x'), { ...table('q.x'), id: 't2' })).page, 2);
   assert.equal(pageQueries(page(chart('q.sites'), filter('q.sites'))).page, 1);
 });
+
+// orch #171: a folded filter panel's ref field over the list a folded chart reads its category names from
+const panel = (kind: string, query: string) => ({ type: 'block', id: `p-${kind}`, block: 'filter-panel@1', props: { targets: ['c'], fields: [{ field: 'site_id', kind, query }] } });
+
+test('G-PCL-32: a filter panel’s ref field or chips over a reference read the list as a picker does', () => {
+  assert.equal(pageQueries(page(folded(chart('q.sites'), panel('ref', 'q.sites')))).lazy, 1, 'A FILTER PANEL REF FIELD READS THE CHART’S LIST');
+  assert.equal(pageQueries(page(folded(chart('q.sites'), panel('chips', 'q.sites')))).lazy, 1, 'chips over a reference read the same list');
+  assert.equal(pageQueries(page(folded(panel('ref', 'q.sites'), filter('q.sites')))).lazy, 1, 'and a picker over it');
+  assert.equal(pageQueries(page(folded(chart('q.sites'), panel('ref', 'q.groups')))).lazy, 2, 'another list counts');
+  assert.deepEqual(pageQueries(page(panel('ref', 'q.sites'), chart('q.sites'))), { page: 2, lazy: 0 }, 'a panel on the page counts in the page budget, as before');
+});
