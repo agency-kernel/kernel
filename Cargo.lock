@@ -30,6 +30,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "kernel-api",
+ "reqwest",
  "tokio",
 ]
 
@@ -48,6 +49,18 @@ name = "adapter-crm"
 version = "0.1.0"
 dependencies = [
  "kernel-api",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "adapter-email-sendgrid"
+version = "0.1.0"
+dependencies = [
+ "adapter-channels",
+ "axum",
+ "kernel-api",
+ "serde",
  "serde_json",
  "tokio",
 ]
@@ -112,8 +125,6 @@ dependencies = [
  "adapter-channels",
  "axum",
  "kernel-api",
- "reqwest",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -3087,6 +3098,7 @@ dependencies = [
  "adapter-channels",
  "adapter-content",
  "adapter-crm",
+ "adapter-email-sendgrid",
  "adapter-email-smtp",
  "adapter-inbound",
  "adapter-lookup",

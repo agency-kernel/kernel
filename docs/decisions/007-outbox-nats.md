@@ -35,5 +35,7 @@ Schema compatibility check in CI; per-record ordering tests.
 message to a person goes to a provider that is often not: there the outbox is at most once, unless the adapter says
 the provider never got it. A send whose end is not known, after a crash too, is looked up and never repeated blindly
 ([messaging.md](../messaging.md)). The price is a message that ends `dead` when nobody can tell.
+Only the provider that got the message is asked. Another account at the same provider is not told apart here, so an
+adapter whose answer depends on the account says that it cannot tell.
 Rows from before this change carry no "result unknown": the dispatchers are stopped (they finish the row in hand)
 before the first version with it starts. One that crashed just before is sent again, as it always was.

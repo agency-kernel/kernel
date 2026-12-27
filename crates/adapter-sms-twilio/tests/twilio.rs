@@ -109,27 +109,56 @@ async fn an_account_id_that_is_none_is_never_put_in_an_address() {
 #[tokio::test]
 async fn each_answer() {
     let refused = |code: u32| format!(r#"{{"code":{code},"message":"+33639980012 is ..."}}"#);
-    for (status, body, want) in [
-        (400, refused(21211), Failure::AddressRefused),
-        (400, refused(21408), Failure::AddressRefused),
-        (400, refused(21610), Failure::AddressRefused),
-        (400, refused(21614), Failure::AddressRefused),
-        (400, refused(21606), Failure::SenderRefused),
-        (400, refused(21212), Failure::SenderRefused),
+    // Each code by itself, on a status that says nothing more.
+    let codes = [
+        (
+            Failure::AddressRefused,
+            vec![21211, 21214, 21217, 21408, 21610, 21612, 21614],
+        ),
+        (
+            Failure::SenderRefused,
+            vec![21212, 21603, 21606, 21659, 21660, 21701, 21703, 21705],
+        ),
+        (Failure::KeyRefused, vec![20003, 20005]),
+        // The sender's queue is full, or too many requests: the message waits, it is not dropped.
+        (Failure::Busy, vec![20429, 21611]),
+    ];
+    let codes = codes
+        .into_iter()
+        .flat_map(|(want, codes)| codes.into_iter().map(move |c| (400, refused(c), want)));
+    let answers = [
         (400, refused(21617), Failure::MessageRefused),
-        (404, String::new(), Failure::MessageRefused),
-        (401, refused(20003), Failure::KeyRefused),
+        // It does not say what for: cut, too long, a proxy's page.
+        (400, r#"{"code":21617,"#.into(), Failure::Busy),
+        (400, "x".repeat(70_000), Failure::Busy),
+        (413, "<html>".into(), Failure::Busy),
+        // Its other fields do not matter.
+        (
+            400,
+            r#"{"code":21617,"sid":5}"#.into(),
+            Failure::MessageRefused,
+        ),
+        // The account is not there: the connection says so, and no message is dropped for it.
+        (404, String::new(), Failure::KeyRefused),
+        (404, refused(20404), Failure::KeyRefused),
+        (401, String::new(), Failure::KeyRefused),
         (403, String::new(), Failure::KeyRefused),
-        (429, refused(20429), Failure::Busy),
         (429, "<html>".into(), Failure::Busy),
+        (425, String::new(), Failure::Busy),
         // It may have left: never sent again.
         (500, String::new(), Failure::NoAnswer),
         (503, "<html>".into(), Failure::NoAnswer),
+        (408, String::new(), Failure::NoAnswer),
+        // Whatever its code says.
+        (503, refused(20429), Failure::NoAnswer),
+        (408, refused(21611), Failure::NoAnswer),
+        (302, refused(21211), Failure::NoAnswer),
         (201, "{}".into(), Failure::NoAnswer),
         (201, r#"{"sid":"a b"}"#.into(), Failure::NoAnswer),
         // Not followed: the token stays with Twilio.
         (302, String::new(), Failure::NoAnswer),
-    ] {
+    ];
+    for (status, body, want) in codes.chain(answers) {
         let (f, t) = fake(status, &body).await;
         let said = send(&t).await;
         let calls = f.calls.lock().unwrap().len();

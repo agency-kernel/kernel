@@ -58,7 +58,9 @@ pub trait Service<M>: Send + Sync {
     /// Sends the message; the answer is the provider's reference. A provider that takes a key for repeated requests
     /// gets the message's: a message `find` says never arrived comes again with it.
     fn send<'a>(&'a self, line: Line<'a>, message: &'a M) -> Reply<'a, String>;
-    /// The reference of the message with this key; `None` only when the provider certainly never got it.
+    /// The reference of the message with this key; `None` only when the provider certainly never got it. The key asked
+    /// with may be of another account than the one that sent (the agency changed it since), and that account truly
+    /// never saw the message: where the key decides whose messages are seen, the answer is [`Failure::CannotTell`].
     fn find<'a>(&'a self, line: Line<'a>, key: &'a str) -> Reply<'a, Option<String>>;
 }
 

@@ -5,13 +5,10 @@
 //! Twilio takes no key that makes a repeated request one message, and cannot be asked for a message by our key. So a
 //! lost answer stays unknown here ([`Failure::CannotTell`]): the message is not sent again, and only a delivery receipt
 //! can settle it.
-use std::time::Duration;
-
+use adapter_channels::http::{self, Client, StatusCode, Url};
 use adapter_channels::sms::{Failure, KIND, Line, Reply, Service, Sms};
-use kernel_api::ConfigKey;
 use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType};
-use reqwest::{StatusCode, Url};
-use serde::Deserialize;
+use kernel_api::{ConfigKey, Json};
 
 pub const ID: &str = "twilio";
 /// The account's auth token.
@@ -21,7 +18,6 @@ pub const ACCOUNT: &str = "account_sid";
 /// Who the SMS is from: a number, a name of letters and digits, or a messaging service (`MG...`).
 pub const SENDER: &str = "sender";
 const HOST: &str = "api.twilio.com";
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 const fn setting(name: &'static str, routes_credential: bool) -> SettingDecl {
     SettingDecl {
@@ -44,7 +40,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
 
 pub struct Twilio {
     base: Url,
-    http: reqwest::Client,
+    http: Client,
 }
 
 impl Twilio {
@@ -58,11 +54,7 @@ impl Twilio {
     }
 
     fn with_base(base: &str) -> Result<Self, String> {
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(TIMEOUT)
-            .build()
-            .map_err(|e| format!("SMS: HTTP client: {e}"))?;
+        let http = http::client()?;
         let base = Url::parse(base).map_err(|e| format!("SMS: address: {e}"))?;
         Ok(Self { base, http })
     }
@@ -86,30 +78,23 @@ impl Twilio {
             .append_pair("To", sms.to.expose())
             .append_pair(from, sender)
             .append_pair("Body", &sms.text);
-        let sent = self
+        let request = self
             .http
             .post(url)
             .basic_auth(account, Some(line.key.expose()))
             .header("content-type", "application/x-www-form-urlencoded")
-            .body(form.query().unwrap_or_default().to_string())
-            .send()
-            .await;
-        let answer = match sent {
-            Ok(a) => a,
-            Err(e) if e.is_connect() => return Err(Failure::NotReached),
-            Err(_) => return Err(Failure::NoAnswer),
-        };
-        let status = answer.status();
-        // A refusal is a refusal, readable or not; an acceptance without its reference is a lost answer.
-        let body = answer.bytes().await.unwrap_or_default();
-        let said: Said = serde_json::from_slice(&body).unwrap_or_default();
-        if status.is_success() {
-            return match said.sid {
-                Some(sid) if is_sid(&sid, "SM") || is_sid(&sid, "MM") => Ok(sid),
+            .body(form.query().unwrap_or_default().to_string());
+        let answer = http::send(request).await?;
+        // Two fields are read of an answer; its words are never kept.
+        let said: Json = serde_json::from_slice(&answer.body).unwrap_or_default();
+        if answer.status.is_success() {
+            // An acceptance without its reference is a lost answer.
+            return match said["sid"].as_str() {
+                Some(sid) if is_sid(sid, "SM") || is_sid(sid, "MM") => Ok(sid.into()),
                 _ => Err(Failure::NoAnswer),
             };
         }
-        Err(refusal(status, said.code))
+        Err(refusal(answer.status, said["code"].as_i64()))
     }
 }
 
@@ -119,29 +104,28 @@ fn is_sid(v: &str, kind: &str) -> bool {
         .is_some_and(|r| r.len() == 32 && r.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// The two fields read of an answer; its words are never kept.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Said {
-    sid: Option<String>,
-    code: Option<i64>,
-}
-
-/// What a refusal means, by Twilio's error code first.
+/// What a refusal means: whether anything may have left by its status, then Twilio's own error code.
 fn refusal(status: StatusCode, code: Option<i64>) -> Failure {
+    // Whatever the code says with it.
+    if let Some(f) = http::unread(status) {
+        return f;
+    }
     match code {
         // Not a number, no country allowed for it, unsubscribed, no way to it, not a mobile.
         Some(21211 | 21214 | 21217 | 21408 | 21610 | 21612 | 21614) => Failure::AddressRefused,
         // The sender: not a number, not the account's, not one that may send.
         Some(21212 | 21603 | 21606 | 21659 | 21660 | 21701..=21705) => Failure::SenderRefused,
         Some(20003 | 20005) => Failure::KeyRefused,
-        Some(20429) => Failure::Busy,
+        // Too many requests, or the sender's queue is full: it passes.
+        Some(20429 | 21611) => Failure::Busy,
         _ => match status {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Failure::KeyRefused,
-            StatusCode::TOO_MANY_REQUESTS => Failure::Busy,
-            s if s.is_client_error() => Failure::MessageRefused,
-            // A server error, or a redirect: nobody knows how far the message got.
-            _ => Failure::NoAnswer,
+            // The address names nothing but the account, so "not found" is an account that is not there.
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => {
+                Failure::KeyRefused
+            }
+            // It does not say what for: cut, too long, or not Twilio's own words (a proxy). Nothing left, so it waits.
+            _ if code.is_none() => Failure::Busy,
+            _ => Failure::MessageRefused,
         },
     }
 }
@@ -159,3 +143,6 @@ impl Service<Sms> for Twilio {
         Box::pin(async { Err(Failure::CannotTell) })
     }
 }
+
+#[cfg(test)]
+mod tests;
