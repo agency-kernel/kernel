@@ -412,6 +412,56 @@ mutations:
     fails_with: "A RECORD WAS READ WITHOUT ITS SITE"
     needs: [db]
 
+  # The explain answer lists the agency's groups of each key (ADR 011, "What a read shows").
+  - id: bok-cg-explain-groups
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "                groups: report.values_of(&d.key),"
+    replace: "                groups: vec![],"
+    run: cargo test -p kernel --lib tests::config_groups::explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_strictest_level
+    fails_with: "THE KEY'S GROUPS WERE NOT SHOWN"
+    needs: [db]
+
+  # A safety key's explained value is its strictest level, not the precedence winner.
+  - id: bok-cg-explain-strictest
+    rule: ADR011
+    file: crates/kernel/src/settings.rs
+    search: "                    .reduce(|a, b| if safe.stricter(a.0, b.0) == b.0 { b } else { a });"
+    replace: "                        .reduce(|_, b| b);"
+    run: cargo test -p kernel --lib tests::config_groups::explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_strictest_level
+    fails_with: "A SAFETY KEY'S STRICTEST LEVEL WAS NOT SHOWN"
+    needs: [db]
+
+  # A pair a unit move made ambiguous is flagged on the key.
+  - id: bok-cg-explain-ambiguous
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "                ambiguous: report.ambiguous.get(&d.key).cloned().unwrap_or_default(),"
+    replace: "                ambiguous: vec![],"
+    run: cargo test -p kernel --lib tests::config_groups::explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_strictest_level
+    fails_with: "A PAIR A UNIT MOVE MADE AMBIGUOUS WAS NOT FLAGGED"
+    needs: [db]
+
+  # A group whose unit left the tree is flagged.
+  - id: bok-cg-explain-gone
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "                    .filter(|g| report.gone.contains(*g))"
+    replace: "                    .filter(|_| false)"
+    run: cargo test -p kernel --lib tests::config_groups::explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_strictest_level
+    fails_with: "A GROUP OF A GONE UNIT WAS NOT FLAGGED"
+    needs: [db]
+
+  # A secret key's group values never reach the explain answer (rev4 #225).
+  - id: bok-cg-explain-secret-groups
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "    x.groups.clear();"
+    replace: "    let _ = &x.groups;"
+    run: cargo test -p server --all-features --test settings_explain explain_never_answers_a_secret_value
+    fails_with: "SECRET GROUP VALUE ANSWERED by explain"
+    needs: [db]
+
   # A record read keeps only the dimensions the key lists (the first pre-review of 3c found every other key refused).
   - id: bok-cg-record-key-dims
     rule: ADR011

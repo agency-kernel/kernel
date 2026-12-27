@@ -215,6 +215,32 @@ pub(crate) struct GroupDef {
     pub when: BTreeMap<String, Vec<String>>,
 }
 
+/// The groups as the settings answers show them: the groups and their values, per key the pair of groups that can
+/// both apply and give it different values in today's tree (a unit moved since the publish), and the groups that
+/// name a unit the tree no longer has (they hold nowhere).
+pub(crate) struct GroupReport {
+    pub groups: Groups,
+    pub ambiguous: BTreeMap<String, Vec<String>>,
+    pub gone: BTreeSet<String>,
+}
+
+impl GroupReport {
+    /// Each group's value of `key`: `{ group, label, when, value }`, by group name.
+    pub(crate) fn values_of(&self, key: &str) -> Vec<J> {
+        self.groups
+            .values
+            .iter()
+            .filter(|((_, k), _)| k == key)
+            .filter_map(|((g, _), v)| {
+                let d = self.groups.defs.get(g)?;
+                Some(
+                    serde_json::json!({ "group": g, "label": d.label, "when": d.when, "value": v }),
+                )
+            })
+            .collect()
+    }
+}
+
 /// A tenant's groups and their values.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Groups {
@@ -401,6 +427,53 @@ impl Kernel {
             .filter(|v| Uuid::parse_str(v).map_or(true, |u| !found.contains(&u)))
             .cloned()
             .collect())
+    }
+
+    /// What the settings answers show of the groups, in today's tree (ADR 011, 26 Dec, "What a read shows").
+    pub(crate) async fn group_report(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+    ) -> Result<GroupReport, KernelError> {
+        let groups = self.stored_groups(tx, tenant).await?;
+        let nested = self.nested(tx, tenant, &groups).await?;
+        let safety = |k: &str| self.decl(k).is_ok_and(|(_, d)| d.safety.is_some());
+        let mut ambiguous = BTreeMap::new();
+        for r in ambiguities(&groups, &nested, safety) {
+            if let (Some(J::String(key)), Some(pair)) =
+                (r.params.get("key"), r.params.get("groups"))
+            {
+                let pair: Vec<String> = serde_json::from_value(pair.clone()).unwrap_or_default();
+                ambiguous.insert(key.clone(), pair);
+            }
+        }
+        let units: Vec<String> = groups
+            .defs
+            .values()
+            .filter_map(|d| d.when.get(Dimension::OrgUnit.as_str()))
+            .flatten()
+            .cloned()
+            .collect();
+        let missing: BTreeSet<String> = self
+            .units_not_in_tree(tx, tenant, &units)
+            .await?
+            .into_iter()
+            .collect();
+        let gone = groups
+            .defs
+            .iter()
+            .filter(|(_, d)| {
+                d.when
+                    .get(Dimension::OrgUnit.as_str())
+                    .is_some_and(|us| us.iter().any(|u| missing.contains(u)))
+            })
+            .map(|(n, _)| n.clone())
+            .collect();
+        Ok(GroupReport {
+            groups,
+            ambiguous,
+            gone,
+        })
     }
 
     /// The tenant's groups and values as this transaction sees them.

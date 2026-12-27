@@ -56,6 +56,17 @@ pub struct ExplainItem {
     pub options: Vec<String>,
     /// How many org units of the tenant set their own value (0 for a key without the `org_unit` scope).
     pub org_unit_overrides: i64,
+    /// The agency's groups that set the key: `{ group, label, when, value }` (ADR 011, 26 Dec). A read in a
+    /// context takes the value of the group that holds there.
+    pub groups: Vec<J>,
+    /// A safety key's stricter direction (`lower` or `higher`): its `value` is the strictest level, and `source`
+    /// says which; in a context, every group that holds is one more value of which the strictest is read.
+    pub safety: Option<&'static str>,
+    /// Two groups that can both apply and give the key different values in today's tree (a unit moved since the
+    /// publish): a read where both hold fails closed, and the next publish is refused until one changes.
+    pub ambiguous: Vec<String>,
+    /// The key's groups that name a unit the tree no longer has: they hold nowhere.
+    pub units_gone: Vec<String>,
     pub can_edit: bool,
 }
 
@@ -178,6 +189,7 @@ impl Kernel {
             .collect();
         let stored = self.stored_tenant_values(s, ctx, keys.len()).await?;
         let units = self.org_unit_override_counts(s, ctx).await?;
+        let report = self.group_report(&s.tx, ctx.tenant).await?;
         // The same rule as the settings document: the Cedar `edit` decision and a tenant-wide admin.
         let can_edit = self.settings_allowed(s, ctx, "edit")?
             && match self.require_tenant_wide(s, ctx).await {
@@ -221,6 +233,19 @@ impl Kernel {
                     0
                 },
                 can_edit,
+                groups: report.values_of(&d.key),
+                safety: d.safety.map(|x| match x {
+                    manifest::Safety::Lower => "lower",
+                    manifest::Safety::Higher => "higher",
+                }),
+                ambiguous: report.ambiguous.get(&d.key).cloned().unwrap_or_default(),
+                units_gone: report
+                    .values_of(&d.key)
+                    .iter()
+                    .filter_map(|g| g["group"].as_str())
+                    .filter(|g| report.gone.contains(*g))
+                    .map(String::from)
+                    .collect(),
             };
             items.push(if d.secret { hide_values(item) } else { item });
         }
@@ -238,5 +263,6 @@ fn hide_values(mut x: ExplainItem) -> ExplainItem {
     x.tenant = None;
     x.ceiling = None;
     x.targeted.clear();
+    x.groups.clear();
     x
 }
