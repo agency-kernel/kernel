@@ -1082,3 +1082,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 15:31 | `approved/bok/config-groups-3b/95f8d7a55c5c` | 1 | conflict | bok/config-groups-3b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52125485239 |
 | 2026-12-27 15:58 | `approved/ci/closed-port-tests/311dbf8c687f` | 1 | landed | in a batch of 4; main is now 3c99631577ba; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52127519226 |
 | 2026-12-27 15:58 | `approved/kds/paging-pager/7edaf13f0068` | 1 | landed | in a batch of 4; main is now 3c99631577ba; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52127519226 |
+| 2026-12-27 15:58 | `approved/ksrc/filter-values/69273ac34fbf` | 1 | landed | in a batch of 4; main is now 3c99631577ba; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52127519226 |
