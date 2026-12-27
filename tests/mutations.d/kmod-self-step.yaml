@@ -6,7 +6,7 @@ mutations:
   - id: self-step-grant-dropped
     rule: kmod-onboarding-self-step-1
     file: crates/kernel/src/lifecycle.rs
-    search: "            self.update_residual(s, ctx, t, &fields, edit, true)?\n"
+    search: "            self.update_residual(\n                s,\n                ctx,\n                t,\n                &fields,\n                crate::self_edit::SelfWrite::Module,\n                edit,\n            )\n            .await?\n"
     replace: "            edit\n"
     run: cargo test -p server --all-features --test people the_step_command_takes_the_persons_own_acceptance_alone
     fails_with: "the person's own acceptance, through the module's command"
@@ -24,8 +24,8 @@ mutations:
   - id: self-step-grant-on-some-field
     rule: kmod-onboarding-self-step-1
     file: crates/kernel/src/self_edit.rs
-    search: "        let own_fields = !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()));\n"
-    replace: "        let own_fields = !fields.is_empty() && fields.keys().any(|f| allowed.contains(&f.as_str()));\n"
+    search: "        if !fields.keys().all(|f| ok(f)) {\n"
+    replace: "        if !fields.keys().any(|f| ok(f)) {\n"
     run: cargo test -p server --all-features --test people the_step_command_takes_the_persons_own_acceptance_alone
     fails_with: "their acceptance with a staff date through the step command"
     needs: [db]
@@ -50,16 +50,16 @@ mutations:
   - id: self-step-module-field-limits
     rule: kmod-onboarding-self-step-2
     file: crates/manifest/src/validate.rs
-    search: "        for x in su.fields.iter().chain(&su.module_fields) {\n"
-    replace: "        for x in su.fields.iter() {\n"
+    search: "    for x in su.fields.iter().chain(&su.module_fields) {\n"
+    replace: "    for x in su.fields.iter() {\n"
     run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
     fails_with: "actor_id is an access attribute's field loads"
 
   - id: self-step-module-field-on-a-person-view
     rule: kmod-onboarding-self-step-2
     file: crates/manifest/src/validate.rs
-    search: "    if !sv.module_fields.is_empty() {\n"
-    replace: "    if false {\n"
+    search: "    if !sv.module_fields.is_empty() || sv.until.is_some() {\n"
+    replace: "    if sv.until.is_some() {\n"
     run: cargo test -p manifest --lib a_self_update_module_field_is_a_module_only_commands_alone
     fails_with: "a self_view with module_fields"
 

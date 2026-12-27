@@ -20,6 +20,7 @@ provides:
     - { method: GET, path: "/v1/occurrences/{id}/report" }
     - { method: POST, path: "/v1/occurrences/{id}/participants" }
     - { method: POST, path: "/v1/occurrences/{id}/participants/remove" }
+    - { method: GET, path: "/v1/occurrences/{id}/assignment" }
     - { method: GET, path: "/v1/occurrences/{id}/join" }
     - { method: GET, path: "/v1/occurrences/{id}/board" }
     - { method: POST, path: "/v1/occurrences/{id}/board/strokes" }
@@ -66,6 +67,11 @@ provides:
     - series.read_max_occurrences
     - series.closed_day_policy
     - series.group_kinds
+    - assignment.rules
+    - assignment.frequent_sessions
+    - assignment.pupils_max
+    - assignment.held_states
+    - assignment.read_max
     - engagement.pause_quiet
     - engagement.quiet_days
     - occurrence.organiser_required_for
@@ -121,6 +127,9 @@ provides:
     - board.full
     - board.stroke_invalid
     - call.control_off
+    - assignment.not_a_group
+    - assignment.in_person_only
+    - assignment.too_large
     - occurrence.organiser_required
     - occurrence.entered_too_late
     - occurrence.room_too_small

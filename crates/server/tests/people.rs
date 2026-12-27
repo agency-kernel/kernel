@@ -2900,6 +2900,161 @@ async fn a_person_edits_their_own_name_and_phone_only() {
     assert_eq!(st, StatusCode::OK, "staff edit as before: {j}");
 }
 
+/// k-onboarding-own-answers: a person answers what their situation asks (`self_update.until`) themself, as staff
+/// would, until their file is validated; then those answers are staff's again, while their name and phone stay theirs.
+/// The agency says which answers are open (`person.own_answers`): a closed one needs `edit`, and the flag the screens
+/// read follows both. Another person's answers stay out of reach.
+#[tokio::test]
+async fn a_person_answers_for_their_situation_until_their_file_is_validated() {
+    let Some(w) = world().await else { return };
+    let (me, oli) = (Uuid::new_v4(), Uuid::new_v4());
+    for who in [me, oli] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, "tutor", &[])
+            .await;
+    }
+    let mine = w.linked(w.site_a, "Mia", "Self", "tutor", me).await;
+    let other = w.linked(w.site_a, "Oli", "Else", "tutor", oli).await;
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let flags = |list: &J| {
+        let can = &list["items"][0]["_can"];
+        (can["self_update"].clone(), can["self_answers"].clone())
+    };
+    let answers = json!({ "city": "Lyon", "address_line": "1 rue Haute", "employer_other": "A firm", "birth_date": "1990-05-04" });
+    let (st, j) = patch_as(&w, &tok, &mine, answers.clone()).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a person answers for their own situation: {j}"
+    );
+    let (_, stored) = w.get(&w.manager, &mine).await;
+    for (f, v) in answers.as_object().unwrap() {
+        assert_eq!(&stored[f], v, "stored: {f} {stored}");
+    }
+    let (_, _, list) = w.ids(&tok, "?self=true").await;
+    assert_eq!(
+        flags(&list),
+        (json!(true), json!(true)),
+        "both flags on before validation: {list}"
+    );
+    // Another person's answers: like an id nobody holds.
+    let (st, j) = patch_as(&w, &tok, &other, json!({ "city": "Probe" })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "another person's answers: {j}");
+    // The agency opens the city alone: the employer needs `edit`, the city is still theirs.
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "person.own_answers", json!(["city"]))
+        .await
+        .unwrap();
+    for body in [
+        json!({ "employer_other": "Another firm" }),
+        json!({ "city": "Nice", "employer_other": "Another firm" }),
+    ] {
+        let (st, j) = patch_as(&w, &tok, &mine, body.clone()).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "an answer the agency keeps with staff ({body}): {j}"
+        );
+    }
+    let (st, j) = patch_as(&w, &tok, &mine, json!({ "city": "Nice" })).await;
+    assert_eq!(st, StatusCode::OK, "an answer the agency opens: {j}");
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "person.own_answers", json!([]))
+        .await
+        .unwrap();
+    let (st, j) = patch_as(&w, &tok, &mine, json!({ "city": "Pau" })).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "no answer open: {j}");
+    let (_, _, list) = w.ids(&tok, "?self=true").await;
+    assert_eq!(
+        flags(&list),
+        (json!(true), json!(false)),
+        "no answer open, the flag is off: {list}"
+    );
+    // An answer the form rules clear when the person changes an open one (ADR 033) is cleared for them as for staff,
+    // open or not: the agency opens their situation alone, and a studying situation's establishment goes with it.
+    let mut item = std::collections::BTreeMap::new();
+    for code in ["student", "retired"] {
+        let body = json!({ "kind": "situation", "code": code, "label": format!("Item {code}") });
+        let (st, j) = w
+            .call("POST", "/v1/records/ref_item", &w.manager, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{code}: {j}");
+        item.insert(code, j["id"].clone());
+    }
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "person.situations_studying", json!(["student"]))
+        .await
+        .unwrap();
+    let studying = json!({ "situation_id": item["student"], "establishment_other": "A school" });
+    let (st, j) = patch_as(&w, &w.coord_a, &mine, studying).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "person.own_answers", json!(["situation_id"]))
+        .await
+        .unwrap();
+    let (st, j) = patch_as(&w, &tok, &mine, json!({ "situation_id": item["retired"] })).await;
+    assert_eq!(
+        (st, &j["establishment_other"]),
+        (StatusCode::OK, &J::Null),
+        "a form rule clears a closed answer for the person, as for staff: {j}"
+    );
+    w.s.kernel
+        .set_tenant_setting(
+            &w.admin,
+            "person.own_answers",
+            json!(["city", "employer_other"]),
+        )
+        .await
+        .unwrap();
+    // The team validates the file: the answers are staff's again, the name and phone stay the person's.
+    step_on(
+        &w,
+        &w.admin,
+        &mine,
+        &[("record_validated_on", "2026-10-02")],
+    )
+    .await
+    .expect("staff validate the file");
+    for body in [
+        json!({ "city": "Pau" }),
+        json!({ "employer_other": "Late firm" }),
+        json!({ "first_name": "Mira", "city": "Pau" }),
+    ] {
+        let (st, j) = patch_as(&w, &tok, &mine, body.clone()).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "after validation, an answer ({body}) is staff's: {j}"
+        );
+    }
+    let (st, j) = patch_as(
+        &w,
+        &tok,
+        &mine,
+        json!({ "first_name": "Mira", "phone": "+15550199" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "their name and phone stay theirs: {j}");
+    let (_, _, list) = w.ids(&tok, "?self=true").await;
+    assert_eq!(
+        flags(&list),
+        (json!(true), json!(false)),
+        "after validation: {list}"
+    );
+    let (_, stored) = w.get(&w.manager, &mine).await;
+    assert_eq!(
+        (&stored["city"], &stored["employer_other"]),
+        (&json!("Nice"), &json!("A firm")),
+        "{stored}"
+    );
+    // Staff still change them.
+    let (st, j) = patch_as(&w, &w.coord_a, &mine, json!({ "city": "Pau" })).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "staff change a validated person's answers: {j}"
+    );
+}
+
 /// G6 self edit, acting for someone (review of lane KD6): a self edit is the caller's own, acting as themself. A
 /// guardian acting for their child (`X-Acting-For`, a real guardianship, so the acting-for check lets it through) is
 /// judged by their own policies (ADR 004), which grant them `self_update` on their own record: still, while acting for

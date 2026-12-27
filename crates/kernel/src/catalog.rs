@@ -270,6 +270,15 @@ pub struct Shorten {
     pub refused: String,
 }
 
+/// `access.self_update.until` (k-onboarding-own-answers): `fields` are the person's only while `set` holds no
+/// value, and only those the agency lists under the `text_list` key `open` (every one without it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UntilGrant {
+    pub set: &'static str,
+    pub fields: Vec<&'static str>,
+    pub open: Option<String>,
+}
+
 /// `access.person_status` of a blueprint (k-access-end): the person's column, the status column and its closed
 /// values, and the kind column with the roles each kind carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,6 +428,8 @@ pub struct Table {
     /// `access.self_update.module_fields`: fields the row's own person changes themself through a module-only
     /// command alone. Its self-edit check takes them with `self_update`'s; a plain update's does not.
     pub self_update_module: Vec<&'static str>,
+    /// `access.self_update.until`: the person's fields that close once a column is set.
+    pub self_update_until: Option<UntilGrant>,
     /// The statuses that close a person's access (`access.person_status`, k-access-end).
     pub person_status: Option<PersonStatusDecl>,
     /// Label columns of other tables that copy this table's display: rewritten when a record here changes.
@@ -861,6 +872,7 @@ fn internal(
         summary: vec![],
         self_update: None,
         self_update_module: Vec::new(),
+        self_update_until: None,
         label_dependents: vec![],
         counts: vec![],
         lookups: vec![],
@@ -2301,6 +2313,15 @@ impl Catalog {
                     .and_then(|a| a.self_update.as_ref())
                     .map(|su| su.module_fields.iter().map(|f| intern(f)).collect())
                     .unwrap_or_default(),
+                self_update_until: b
+                    .access
+                    .as_ref()
+                    .and_then(|a| a.self_update.as_ref()?.until.as_ref())
+                    .map(|u| UntilGrant {
+                        set: intern(&u.set),
+                        fields: u.fields.iter().map(|f| intern(f)).collect(),
+                        open: u.open.clone(),
+                    }),
                 create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),
                 create_with: b
                     .create

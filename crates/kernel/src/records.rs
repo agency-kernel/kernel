@@ -797,7 +797,23 @@ impl Kernel {
         // A tenant's field is never one of them.
         let edit = match &beside {
             Some(_) => edit,
-            None => self.update_residual(s, ctx, t, &sent, edit, false)?,
+            None => {
+                // An answer the form rules clear (ADR 033), not one the caller sent: cleared for the person as for
+                // staff, whether or not the agency opens it to them (it closes all the same).
+                let cleared: Vec<&str> = (sent.iter())
+                    .filter(|(k, v)| !given.contains_key(*k) && **v == Value::Null)
+                    .map(|(k, _)| k.as_str())
+                    .collect();
+                self.update_residual(
+                    s,
+                    ctx,
+                    t,
+                    &sent,
+                    crate::self_edit::SelfWrite::Plain(&cleared),
+                    edit,
+                )
+                .await?
+            }
         };
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         self.check_set_by(s, ctx, t, Some(&cur), &fields_all)

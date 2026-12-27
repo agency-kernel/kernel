@@ -76,6 +76,7 @@ fn text(c: &Cond) -> String {
             quoted(value),
             if *unset { " or is empty" } else { "" }
         ),
+        Cond::Unset { column } => format!("{column} is not set"),
     }
 }
 

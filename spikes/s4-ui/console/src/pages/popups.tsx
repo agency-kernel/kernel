@@ -98,7 +98,17 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
   // another agency: start again from what it holds. The same agency read again (the console's language changed):
   // what was typed stays, and so does the version it was typed on
   const shown = useRef({ answered, tenant });
-  const changed = !same(w, d.draft);
+  // `off` keeps only the ready-made popups that can still be switched off: the server refuses the whole document for
+  // one the pack now locks (`popup.locked`) or no longer has (`popup.unknown_id`). Those are left out of what is saved,
+  // so an old draft that holds one reads as changed and can be saved.
+  const tidy = (x: Doc): Doc => {
+    const keep = (x.off ?? []).filter((id) => d.pack.some((p) => p.id === id && !p.locked));
+    if (keep.length === (x.off ?? []).length) return x;
+    const { off: _, ...doc } = x;
+    return keep.length ? { ...doc, off: keep } : (doc as Doc);
+  };
+  const stuck = (w.off ?? []).filter((id) => !d.pack.some((p) => p.id === id && !p.locked));
+  const changed = !same(tidy(w), d.draft);
   useEffect(() => {
     if (shown.current.answered === answered) return;
     const other = shown.current.tenant !== tenant;
@@ -185,6 +195,13 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
   const problems = p ? problemsOf(p) : [];
   // Save sends every popup: one elsewhere that is not ready holds it too, and is named
   const elsewhere = popups.filter((x) => x.id !== open && problemsOf(x).length);
+  // a ready-made popup switched off is listed in `off`, by id; an empty list is taken away, so ticking it back is no change
+  const setOff = (id: string, off: boolean) => {
+    const rest = (w.off ?? []).filter((x) => x !== id);
+    const next = off ? [...rest, id].sort() : rest;
+    const { off: _, ...doc } = w;
+    setW(next.length ? { ...doc, off: next } : (doc as Doc));
+  };
   const setBlocking = (on: boolean) => {
     if (!p) return;
     // a blocking popup ends only when it is acknowledged: no close or snooze, never shown at every moment (ADR 036)
@@ -216,6 +233,22 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
         </div>
         {!popups.length && <p className="muted">{t('popups.none')}</p>}
       </section>
+
+      {(d.pack.length > 0 || stuck.length > 0) && (
+        <section className="card" data-section="ready-made">
+          <h2>{t('popups.ready')}</h2>
+          <p>{t('popups.ready_intro')}</p>
+          {d.pack.map((x) => (
+            <label key={x.id} className="field inline" data-ready={x.id}>
+              {/* a locked one stays on: it cannot be switched off (`tidy`) */}
+              <input type="checkbox" checked={x.locked || !(w.off ?? []).includes(x.id)} disabled={x.locked} onChange={(e) => setOff(x.id, !e.target.checked)} />
+              {x.title ?? t('popups.untitled')}
+              {x.locked && <span className="muted"> {t('popups.ready_locked')}</span>}
+            </label>
+          ))}
+          {stuck.length > 0 && <p className="muted" data-ready-stuck>{t('popups.ready_stuck', { n: stuck.length })}</p>}
+        </section>
+      )}
 
       {p && (
         <section className="card" data-section="popup" data-popup={p.id}>
@@ -302,7 +335,7 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
 
       <section className="card" data-section="save">
         {elsewhere.map((x) => <p key={x.id} className="error" data-problem-elsewhere={x.id}>{t('popups.not_ready', { name: name(x) || t('popups.untitled') })}</p>)}
-        <button type="button" className="btn primary" disabled={busy || !changed || problems.length > 0 || elsewhere.length > 0} onClick={() => run({ draft: w }, 'popups.saved')}>
+        <button type="button" className="btn primary" disabled={busy || !changed || problems.length > 0 || elsewhere.length > 0} onClick={() => run({ draft: tidy(w) }, 'popups.saved')}>
           {t('popups.save')}
         </button>
         <label className="field">

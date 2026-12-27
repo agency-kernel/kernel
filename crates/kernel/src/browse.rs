@@ -1150,17 +1150,38 @@ impl Kernel {
             .update_fields
             .as_ref()
             .is_some_and(|fs| !fs.is_empty() && fs.iter().all(|f| unique_off.contains(f.as_str())));
-        // G6 self edit: the rows whose own person (the caller, acting as themself) may set the `self_update` fields.
-        let self_ok: BTreeSet<Uuid> = match &t.self_update {
+        // G6 self edit: the rows whose own person (the caller, acting as themself) may set the `self_update` fields
+        // outside `until`; and `self_answers`, those of `until` the agency opens, until the row's `until.set` is set
+        // (none open: no row).
+        let until = t.self_update_until.as_ref();
+        let (self_ok, answers_ok): (BTreeSet<Uuid>, BTreeSet<Uuid>) = match &t.self_update {
             Some((_, fields)) => {
-                let own: Record = fields
+                let always = fields
                     .iter()
-                    .map(|f| (f.to_string(), Value::Null))
-                    .collect();
-                let own = self.update_residual(s, ctx, t, &own, Residual::Never, false)?;
-                Self::ids_allowed(s, ctx, t, &ids, &own).await?
+                    .filter(|f| until.is_none_or(|u| !u.fields.contains(f)));
+                let answers = self.open_answers(s, ctx, t).await?;
+                let mut out = [BTreeSet::new(), BTreeSet::new()];
+                for (i, set) in [always.copied().collect::<Vec<_>>(), answers]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let own: Record = set.iter().map(|f| (f.to_string(), Value::Null)).collect();
+                    let own = self
+                        .update_residual(
+                            s,
+                            ctx,
+                            t,
+                            &own,
+                            crate::self_edit::SelfWrite::Plain(&[]),
+                            Residual::Never,
+                        )
+                        .await?;
+                    out[i] = Self::ids_allowed(s, ctx, t, &ids, &own).await?;
+                }
+                let [a, b] = out;
+                (a, b)
             }
-            None => BTreeSet::new(),
+            None => (BTreeSet::new(), BTreeSet::new()),
         };
         let cause = crate::cause_name(ctx.cause);
         let kept = self.kept_when_given(s, ctx, t, &editable, &edit).await?;
@@ -1201,6 +1222,12 @@ impl Kernel {
                     && !read_only
                     && self.update_ok(s, ctx, t, row, &mut rel).await?;
                 p.insert("self_update".to_string(), own);
+            }
+            if until.is_some() {
+                let own = answers_ok.contains(id)
+                    && !read_only
+                    && self.update_ok(s, ctx, t, row, &mut rel).await?;
+                p.insert("self_answers".to_string(), own);
             }
             for (name, c) in &t.commands {
                 let none = Record::new();

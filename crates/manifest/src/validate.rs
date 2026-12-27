@@ -219,6 +219,120 @@ fn lifecycle_state(b: &Blueprint, field: &str, state: &str) -> bool {
         .is_some_and(|lc| lc.field == field && lc.has_state(state))
 }
 
+/// A person's update grant (`access.self_update`): a person attribute (type User) and
+/// plain-update fields that are neither an access attribute's field nor internal unless `view` shows them to the same
+/// person. `until` names a field of the record outside the grant, some of its fields, and a `text_list` key that
+/// allows only those.
+fn person_update(
+    m: &Manifest,
+    f: &str,
+    b: &Blueprint,
+    a: &AccessDecl,
+    name: &str,
+    su: Option<&SelfView>,
+    view: Option<&SelfView>,
+) -> Result<(), ManifestError> {
+    let Some(su) = su else { return Ok(()) };
+    let person = matches!(a.attrs.get(&su.by), Some(x) if x.ref_type.as_deref() == Some("User"));
+    if !person {
+        return Err(err(
+            f,
+            format!(
+                "{name}: by {} is not an access attribute of type User",
+                su.by
+            ),
+        ));
+    }
+    if su.fields.is_empty() {
+        return Err(err(f, format!("{name}: names no field")));
+    }
+    let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
+    let plain = |x: &str| {
+        b.field(x).is_some_and(|fd| !fd.kernel_owned())
+            && Some(x) != lifecycle
+            && b.update
+                .as_ref()
+                .and_then(|u| u.edge_list())
+                .is_none_or(|l| l.iter().any(|y| y == x))
+            && !b.update.as_ref().is_some_and(|u| u.module_only)
+    };
+    for x in &su.fields {
+        if !plain(x) {
+            return Err(err(
+                f,
+                format!("{name}: {x} is not a field a plain update sets"),
+            ));
+        }
+    }
+    for x in su.fields.iter().chain(&su.module_fields) {
+        if a.attrs.values().any(|at| &at.field == x) {
+            return Err(err(
+                f,
+                format!("{name}: {x} is an access attribute's field (who sees or owns the record)"),
+            ));
+        }
+        let shown = view.is_some_and(|sv| sv.by == su.by && sv.fields.contains(x));
+        if a.internal.contains(x) && !shown {
+            let v = if name == "self_update" {
+                "self_view"
+            } else {
+                "guardian_view"
+            };
+            return Err(err(
+                f,
+                format!("{name}: {x} is internal and not in {v} for the same person"),
+            ));
+        }
+    }
+    if let Some(u) = &su.until {
+        let ours = su
+            .fields
+            .iter()
+            .chain(&su.module_fields)
+            .any(|x| *x == u.set);
+        if b.field(&u.set).is_none() || ours {
+            return Err(err(
+                f,
+                format!(
+                    "{name}: until.set {} is not a field of the record outside the grant",
+                    u.set
+                ),
+            ));
+        }
+        if u.fields.is_empty() || !u.fields.iter().all(|x| su.fields.contains(x)) {
+            return Err(err(
+                f,
+                format!("{name}: until.fields are some of its fields"),
+            ));
+        }
+        // A field only its person sets (`own_only`) and that closes would be nobody's to change.
+        if let Some(x) = u.fields.iter().find(|x| a.own_only.contains(x)) {
+            return Err(err(
+                f,
+                format!(
+                    "{name}: until field {x} is own_only: after until.set nobody could change it"
+                ),
+            ));
+        }
+        if let Some(key) = &u.open {
+            let fits = m.key(key).is_some_and(|k| {
+                k.ty == KeyType::TextList
+                    && !k.allowed.is_empty()
+                    && k.allowed.iter().all(|v| u.fields.contains(v))
+            });
+            if !fits {
+                return Err(err(
+                    f,
+                    format!(
+                        "{name}: until key {key} is not a text_list key that allows only until.fields"
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A person view (`access.self_view`, `access.guardian_view`): a person attribute of type User and internal fields
 /// that no list filters, sorts or searches (it would answer from rows the reader sees only partly unmasked).
 fn person_view(
@@ -229,10 +343,10 @@ fn person_view(
     sv: Option<&SelfView>,
 ) -> Result<(), ManifestError> {
     let Some(sv) = sv else { return Ok(()) };
-    if !sv.module_fields.is_empty() {
+    if !sv.module_fields.is_empty() || sv.until.is_some() {
         return Err(err(
             f,
-            format!("{name}: module_fields is for self_update only"),
+            format!("{name}: module_fields and until are for self_update only"),
         ));
     }
     let person = a
@@ -1383,65 +1497,10 @@ fn blueprint(
         }
     }
 
-    // `self_update` (G6 self edit): a person attribute (type User) and plain-update fields that are neither an access
-    // attribute's field nor internal unless the same person reads them through `self_view`.
-    if let Some(a) = &b.access
-        && let Some(su) = &a.self_update
-    {
-        let person =
-            matches!(a.attrs.get(&su.by), Some(x) if x.ref_type.as_deref() == Some("User"));
-        if !person {
-            return Err(err(
-                f,
-                format!(
-                    "self_update: by {} is not an access attribute of type User",
-                    su.by
-                ),
-            ));
-        }
-        if su.fields.is_empty() {
-            return Err(err(f, "self_update: names no field".to_string()));
-        }
-        let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
-        let plain = |x: &str| {
-            b.field(x).is_some_and(|fd| !fd.kernel_owned())
-                && Some(x) != lifecycle
-                && b.update
-                    .as_ref()
-                    .and_then(|u| u.edge_list())
-                    .is_none_or(|l| l.iter().any(|y| y == x))
-                && !b.update.as_ref().is_some_and(|u| u.module_only)
-        };
-        for x in &su.fields {
-            if !plain(x) {
-                return Err(err(
-                    f,
-                    format!("self_update: {x} is not a field a plain update sets"),
-                ));
-            }
-        }
-        for x in su.fields.iter().chain(&su.module_fields) {
-            if a.attrs.values().any(|at| &at.field == x) {
-                return Err(err(
-                    f,
-                    format!(
-                        "self_update: {x} is an access attribute's field (who sees or owns the record)"
-                    ),
-                ));
-            }
-            let shown = a
-                .self_view
-                .as_ref()
-                .is_some_and(|sv| sv.by == su.by && sv.fields.contains(x));
-            if a.internal.contains(x) && !shown {
-                return Err(err(
-                    f,
-                    format!(
-                        "self_update: {x} is internal and not in self_view for the same person"
-                    ),
-                ));
-            }
-        }
+    // `self_update` (G6 self edit): the person's own fields, against the view that shows them their internal ones.
+    if let Some(a) = &b.access {
+        let su = a.self_update.as_ref();
+        person_update(m, f, b, a, "self_update", su, a.self_view.as_ref())?;
     }
 
     for (name, r) in &b.relations {

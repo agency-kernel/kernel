@@ -21,7 +21,8 @@ export function bodyOf(inputs: CallInput[], values: Values): Record<string, unkn
   for (const i of inputs) {
     const v = (values[i.name] ?? '').trim();
     if (v === '') continue;
-    out[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int' ? Number(v) : i.type === 'bool' ? yesNo(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : i.type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
+    const at = i.under ? ((out[i.under] ??= {}) as Record<string, unknown>) : out;
+    at[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int' ? Number(v) : i.type === 'bool' ? yesNo(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : i.type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
   }
   return out;
 }
@@ -123,7 +124,7 @@ export function fixedForm(decl: DocCall, layout: string[] | undefined, values: V
   // as a time of day goes through the time widget, and anything else as text the route refuses (rev5 #461)
   const whole = (n: string) => /^\d+$/.test(String(fixed[n] ?? '').trim());
   const sent = decl.input.filter((i) => isFixed(i.name)).map((i) => (i.widget === 'minutes' && whole(i.name) ? { ...i, widget: undefined } : i));
-  return { shown, body: { ...bodyOf(shown, all), ...bodyOf(sent, fixed) }, ready: complete(shown, all) && complete(sent, fixed) };
+  return { shown, body: bodyOf([...shown, ...sent], all), ready: complete(shown, all) && complete(sent, fixed) };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

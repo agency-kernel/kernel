@@ -20,6 +20,7 @@ use crate::{
     participation, seats,
 };
 
+pub(crate) const IN_PERSON: &str = "in_person";
 const PROVIDER_ADDS: ConfigKey = ConfigKey("occurrence.provider_adds_people");
 const PROVIDER_REMOVES: ConfigKey = ConfigKey("occurrence.provider_removes_people");
 /// The states of a participation: on the roster, or taken off it.
@@ -136,7 +137,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         if read::uuid(o, "provider_id")? != ctx.actor.0 {
             return Ok(());
         }
-        let allowed = read::text(o, "delivery_mode")? == "in_person"
+        let allowed = read::text(o, "delivery_mode")? == IN_PERSON
             && seats::seated_roles(&self.blueprint).contains(role)
             && settings::bool_at(&self.settings, ctx, right, read::uuid(o, "site_id")?).await?;
         if allowed {
@@ -148,7 +149,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
 
     /// The session's roster may still change: it is live, and its report is neither signed nor validated in part.
     /// The report is read as the flow principal: a writer who cannot see it is held to it all the same.
-    async fn check_open(&self, ctx: &RequestCtx, o: &Record) -> PortResult<()> {
+    pub(crate) async fn check_open(&self, ctx: &RequestCtx, o: &Record) -> PortResult<()> {
         if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
             let state = read::text(o, &l.field)?;
             if c.ignore_states.contains(&state) {
