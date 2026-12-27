@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::commands::pack_with;
 use crate::config_versions::ConfigDraft;
+use crate::settings::SettingSource;
 use crate::testkit::TestDb;
 use crate::{FixedClock, Kernel};
 
@@ -994,6 +995,94 @@ async fn a_read_for_a_record_takes_the_records_mode_and_site() {
             Err(PortError::NotFound)
         ),
         "A RECORD OUTSIDE THE CALLER'S REACH WAS READ"
+    );
+    w.db.drop_db().await;
+}
+
+/// ADR 011, "What a read shows": the explain answer lists each group's value of a key, flags the pair a unit move
+/// made ambiguous and the groups whose unit is gone, and gives a safety key its strictest level and where it is set.
+#[tokio::test]
+async fn explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_strictest_level() {
+    let Some(w) = world().await else { return };
+    w.publish(
+        &w.admin,
+        &[
+            (
+                "group:site_a",
+                group("A", json!({ "org_unit": [w.a.to_string()] })),
+            ),
+            (&format!("group:site_a:{KEY}"), Some(json!(6))),
+            (
+                "group:site_b",
+                group("B", json!({ "org_unit": [w.b.to_string()] })),
+            ),
+            (&format!("group:site_b:{KEY}"), Some(json!(7))),
+            // Inside A, with A's value: no overlap refused.
+            (
+                "group:school_c",
+                group("C", json!({ "org_unit": [w.c.to_string()] })),
+            ),
+            (&format!("group:school_c:{KEY}"), Some(json!(6))),
+            (LATE, Some(json!(6))),
+        ],
+    )
+    .await;
+    let explain = || async {
+        let d = w.k.settings_explain(&w.admin).await.unwrap();
+        let of = |k: &str| d.items.iter().find(|x| x.key == k).cloned().unwrap();
+        (of(KEY), of(LATE))
+    };
+    let (key, late) = explain().await;
+    let names: Vec<&str> = key
+        .groups
+        .iter()
+        .filter_map(|g| g["group"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["school_c", "site_a", "site_b"],
+        "THE KEY'S GROUPS WERE NOT SHOWN"
+    );
+    assert_eq!(key.groups[2]["value"], json!(7));
+    assert_eq!(
+        key.groups[2]["when"],
+        json!({ "org_unit": [w.b.to_string()] })
+    );
+    assert!(key.ambiguous.is_empty() && key.units_gone.is_empty());
+    // The pack's 5 is stricter than the agency's 6 and the platform's 8: by precedence the agency's would win.
+    assert_eq!(late.safety, Some("lower"));
+    assert_eq!(
+        (late.value, late.source),
+        (json!(5), SettingSource::Pack),
+        "A SAFETY KEY'S STRICTEST LEVEL WAS NOT SHOWN"
+    );
+    // B moves under A; C leaves the tree.
+    w.db.exec(&format!(
+        "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ('{t}', '{a}', '{b}'); \
+         DELETE FROM org_closure WHERE tenant_id = '{t}' AND (descendant = '{c}' OR ancestor = '{c}')",
+        t = w.admin.tenant.0,
+        a = w.a,
+        b = w.b,
+        c = w.c
+    ))
+    .await;
+    let (key, _) = explain().await;
+    assert_eq!(
+        key.ambiguous,
+        ["site_a", "site_b"],
+        "A PAIR A UNIT MOVE MADE AMBIGUOUS WAS NOT FLAGGED"
+    );
+    assert_eq!(
+        key.units_gone,
+        ["school_c"],
+        "A GROUP OF A GONE UNIT WAS NOT FLAGGED"
+    );
+    // Another tenant sees none of these groups.
+    let d = w.k.settings_explain(&w.other).await.unwrap();
+    let theirs = d.items.iter().find(|x| x.key == KEY).unwrap();
+    assert!(
+        theirs.groups.is_empty(),
+        "ANOTHER TENANT'S GROUPS WERE SHOWN"
     );
     w.db.drop_db().await;
 }

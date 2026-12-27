@@ -323,9 +323,26 @@ async fn explain_never_answers_a_secret_value() {
         Uuid::new_v4()
     ))
     .await;
+    // And a group value of it (ADR 011 groups): nothing at load stops a secret key from taking groups, so one can be
+    // stored; explain still never answers it, nor the group.
+    w.db.exec(&format!(
+        "INSERT INTO config_groups (tenant_id, id, name, label, conditions) \
+         VALUES ('{t}', '{}', 'distance', 'Remote', '{{\"mode\": [\"remote\"]}}'); \
+         INSERT INTO config_group_values (tenant_id, id, group_name, key, value) \
+         VALUES ('{t}', '{}', 'distance', '{SECRET_KEY}', '\"{SECRET_VALUE}\"')",
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        t = t.boss.tenant.0,
+    ))
+    .await;
     let (st, d) = w.call("GET", PATH, &t.admin, None).await;
     assert_eq!(st, 200, "{d}");
     let x = item(&d, SECRET_KEY);
+    assert_eq!(
+        x["levels"]["groups"],
+        json!([]),
+        "SECRET GROUP VALUE ANSWERED by explain: {x}"
+    );
     assert_eq!(x["secret"], json!(true));
     assert_eq!(x["source"], json!("tenant"), "the level stays told");
     let values = [
@@ -350,5 +367,46 @@ async fn explain_never_answers_a_secret_value() {
     assert!(
         !rest.contains(SECRET_VALUE) && !rest.contains("monday"),
         "SECRET TEXT IN EXPLAIN ITEM: {rest}"
+    );
+}
+
+/// ADR 011 groups (26 Dec): a group published through the draft routes shows in its tenant's explain answer, under
+/// `levels.groups`, with its label, conditions and value; another tenant's answer shows none of it.
+#[tokio::test]
+async fn explain_shows_the_agencys_groups_and_never_another_tenants() {
+    let Some(w) = world().await else { return };
+    let (t, other) = (w.tenant().await, w.tenant().await);
+    let late = "occurrence.late_alert_minutes";
+    let draft = json!({ "base_version": 0, "changes": {
+        "group:distance": { "label": "Remote", "when": { "mode": ["remote"] } },
+        format!("group:distance:{late}"): 4,
+    } });
+    let (st, d) = w
+        .call("PUT", "/v1/settings/draft", &t.admin, Some(draft))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let reason = json!({ "reason": "remote sessions" });
+    let (st, d) = w
+        .call("POST", "/v1/settings/draft/publish", &t.admin, Some(reason))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let (st, d) = w.call("GET", PATH, &t.admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    let x = item(&d, late);
+    assert_eq!(
+        x["levels"]["groups"],
+        json!([{ "group": "distance", "label": "Remote", "when": { "mode": ["remote"] }, "value": 4 }]),
+        "THE GROUP WAS NOT SHOWN"
+    );
+    assert_eq!(
+        (&x["ambiguous"], &x["units_gone"]),
+        (&json!([]), &json!([]))
+    );
+    assert_eq!(x["safety"], J::Null);
+    let (_, d) = w.call("GET", PATH, &other.admin, None).await;
+    assert_eq!(
+        item(&d, late)["levels"]["groups"],
+        json!([]),
+        "ANOTHER TENANT'S GROUP WAS SHOWN"
     );
 }
