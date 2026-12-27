@@ -1079,3 +1079,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 15:31 | `approved/bo-audit-connections-2/c8284767f0a8` | 1 | landed | in a batch of 3; main is now 73b6f1304456; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52125485239 |
 | 2026-12-27 15:31 | `approved/kmsg/assessment-kinds/d69a093e535a` | 1 | landed | in a batch of 3; main is now 73b6f1304456; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52125485239 |
 | 2026-12-27 15:31 | `approved/ci/test-shards-14/df9a94713f8c` | 1 | landed | in a batch of 3; main is now 73b6f1304456; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52125485239 |
+| 2026-12-27 15:31 | `approved/bok/config-groups-3b/95f8d7a55c5c` | 1 | conflict | bok/config-groups-3b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52125485239 |
