@@ -407,3 +407,49 @@ async fn every_reader_gets_the_agency_zone_and_the_both_times_switch_in_the_meta
         "another tenant's values are its own"
     );
 }
+
+/// Page sizes (ds-paging-web): every reader of an entity's records gets the agency's page size and the sizes offered in
+/// its meta, never above the agency's largest page, though the settings stay closed to them.
+#[tokio::test]
+async fn every_reader_gets_the_page_sizes_in_the_meta_never_above_the_largest_page() {
+    let Some(w) = world().await else { return };
+    let (_, admin, tutor, _) = w.tenant().await;
+    const META: &str = "/v1/meta/occurrence";
+    let (st, d) = w.call("GET", META, &tutor, None).await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        d["paging"],
+        json!({ "size": 25, "sizes": [10, 25, 50, 100], "max": 200 }),
+        "the declared defaults"
+    );
+    let set = json!({ "version": 0, "values": { "api.page_size": 50, "api.page_size_choices": ["100", "20", "50"] } });
+    let (st, d) = w.call("PATCH", PATH, &admin, Some(set)).await;
+    assert_eq!(st, 200, "{d}");
+    let (_, d) = w.call("GET", META, &tutor, None).await;
+    assert_eq!(
+        d["paging"],
+        json!({ "size": 50, "sizes": [20, 50, 100], "max": 200 }),
+        "the agency's own sizes, in order"
+    );
+    let more = json!({ "version": 1, "values": { "api.page_size_max": 1000 } });
+    let (st, d) = w.call("PATCH", PATH, &admin, Some(more)).await;
+    assert_eq!(st, 200, "{d}");
+    let (_, d) = w.call("GET", META, &tutor, None).await;
+    assert_eq!(
+        d["paging"]["max"],
+        json!(500),
+        "THE LARGEST PAGE IS THE PLATFORM'S WHEN THAT IS SMALLER"
+    );
+    let cap = json!({ "version": 2, "values": { "api.page_size_max": 30 } });
+    let (st, d) = w.call("PATCH", PATH, &admin, Some(cap)).await;
+    assert_eq!(st, 200, "{d}");
+    let (_, d) = w.call("GET", META, &tutor, None).await;
+    assert_eq!(
+        d["paging"],
+        json!({ "size": 30, "sizes": [20], "max": 30 }),
+        "NO PAGE SIZE ABOVE THE LARGEST PAGE"
+    );
+    let bad = json!({ "version": 3, "values": { "api.page_size_choices": ["7"] } });
+    let (st, d) = w.call("PATCH", PATH, &admin, Some(bad)).await;
+    assert_eq!(st, 422, "a size that is not offered to choose from: {d}");
+}

@@ -25,6 +25,10 @@ type Res = Result<Json<J>, Problem>;
 
 /// The tenant's largest page (config); the kernel's declared list limits (H11) bound it again.
 pub(crate) const PAGE_SIZE_MAX: ConfigKey = ConfigKey("api.page_size_max");
+/// The rows on a page of a list and the sizes its reader may choose, given in every entity's meta (ds-paging-web): each
+/// reader of an entity's records reads its lists page by page, so needs no Settings view for them.
+const PAGE_SIZE: ConfigKey = ConfigKey("api.page_size");
+const PAGE_SIZE_CHOICES: ConfigKey = ConfigKey("api.page_size_choices");
 /// The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), given in every
 /// entity's meta: each reader of an entity's records reads its times, so needs no Settings view for these two.
 const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
@@ -767,6 +771,25 @@ fn label_in(
         .unwrap_or_else(pack)
 }
 
+/// How a list is paged: `{ size, sizes, max }`, the sizes in ascending order. No size is above the largest page a list
+/// gives, the tenant's or the platform's if that is smaller (`browse_of`): a list asking for more would get fewer rows
+/// than it counts on, and skip the rest between two pages.
+async fn paging_of(s: &Shared, c: &kernel_api::RequestCtx) -> Result<J, Problem> {
+    let k = s.kernel.as_ref();
+    let platform = i64::from(k.list_limits().1);
+    let max = settings::int(k, c, PAGE_SIZE_MAX).await?.min(platform);
+    let size = settings::int(k, c, PAGE_SIZE).await?.min(max);
+    let choices = k.setting(c, PAGE_SIZE_CHOICES).await?;
+    let sizes: std::collections::BTreeSet<i64> = choices
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str()?.parse().ok())
+        .filter(|n| *n <= max)
+        .collect();
+    Ok(json!({ "size": size, "sizes": sizes, "max": max }))
+}
+
 /// Field types, rules, options and labels, the list contract and the commands: what a client needs to lay out a
 /// form. Clients validate by previewing the write (`?dry_run=true`), never by re-implementing these rules. Labels and
 /// refusal texts are in `?locale=` (the pack's `i18n/<lang>.yaml`); a key that language lacks, or an unknown locale,
@@ -945,6 +968,8 @@ async fn meta(
         "display": b.display,
         // The agency's zone, and whether a reader whose clock differs sees their own time too (k-timezone-badge).
         "times": times,
+        // The rows on a page of its lists and the sizes offered (ds-paging-web).
+        "paging": paging_of(&s, &c).await?,
         // Read-model columns (H8): returned with each row, never accepted in a write.
         "read_model": b.read_model.labels.iter().map(|l| json!({ "name": l.name, "kind": "label", "type": format!("{:?}", l.column_type()).to_lowercase(), "of": l.of, "label": label(&l.label) }))
             .chain(b.read_model.computed.iter().map(|c| json!({ "name": c.name, "kind": "computed",
