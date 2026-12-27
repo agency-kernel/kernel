@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, BULK_MAX_ITEMS, selectionKey, type ScreenDoc } from '@s4/schema';
-import { actionItems, bulkTargeted, fixedValues, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from '../../web/src/blocks/bulk-bar/logic.ts';
+import { actionItems, bulkTargeted, callJob, fixedValues, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from '../../web/src/blocks/bulk-bar/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 test('the selection is page state: a list of ids, anything else none', () => {
@@ -129,6 +129,38 @@ test('an action asks a command input or a field its update takes, and is a comma
   assert.ok(!props({ update: true }), 'an update action has a label');
   assert.ok(!props({ ...update, values: { level: 'x' } }), 'a field is asked or fixed, not both');
   assert.ok(props({ command: 'learner.archive', values: { on: { today: true } } }));
+});
+
+// G-PCW-53 (k-bulk-onboarding-step): an action posts a module route over the picked rows (`ids`), its path filled from
+// `args`; the route judges each row as its single form, and the bar reads its answer as a finished job.
+test('a call action posts the picked rows to a route that takes them, and goes with the route', () => {
+  const t = 'oakridge-tutoring';
+  const validate = { call: 'onboarding.step_many', args: { step: "'validation'" }, label: 'Validate the record' };
+  const at = (action: any, calls = ['onboarding.step_many', 'onboarding.step', 'pairs.extend_many']) => (f: any) => {
+    // the list reads the kernel's person entity, whose module route the call is
+    f.tenant.queries['q.learners.list'] = { entity: 'individual', kind: 'list', fields: ['id', 'first_name', 'last_name'] };
+    f.tenant.calls = [...(f.tenant.calls ?? []), ...calls];
+    f.cedar.roles.manager.calls = [...f.cedar.roles.manager.calls, ...calls];
+    f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'bulk', block: 'bulk-bar@1', props: { targets: ['list'], actions: [action, { command: 'individual.archive' }] } });
+  };
+  const bulk = (r: { errors: any[] }) => r.errors.filter((e) => e.code.startsWith('ui.bulk.')).map((e) => `${e.code}:${e.params.call ?? e.params.field ?? ''}`);
+  const ok = bundleFor(t, at(validate));
+  assert.deepEqual(bulk(ok), []);
+  assert.deepEqual(bar(ok.bundle, ['manager']).props.actions[0], validate, 'BULK CALL: THE ACTION DOES NOT REACH THE CLIENT');
+  assert.ok((bar(ok.bundle, ['coordinator'])?.props.actions ?? []).every((a: any) => !a.call), 'BULK CALL: A READER WHO MAY NOT POST THE ROUTE IS OFFERED IT');
+  assert.ok(bulk(bundleFor(t, at({ ...validate, call: 'onboarding.step' }))).includes('ui.bulk.call_without_ids:onboarding.step'), 'BULK CALL: A ROUTE THAT TAKES NO ROWS');
+  assert.ok(bulk(bundleFor(t, at({ ...validate, call: 'pairs.extend_many', args: undefined }))).includes('ui.bulk.call_entity_mismatch:pairs.extend_many'), 'BULK CALL: A ROUTE OF ANOTHER ENTITY');
+  const props = (a: any) => BLOCK_PROPS['bulk-bar@1'].safeParse({ targets: ['list'], actions: [a] }).success;
+  assert.ok(!props({ ...validate, label: undefined }), 'a call action has a label');
+  assert.ok(!props({ ...validate, command: 'individual.archive' }), 'an action is one of a command, an update or a call');
+  assert.ok(!props({ command: 'individual.archive', args: { step: 'x' } }), 'only a call takes args');
+});
+
+test('a call answer reads as a finished job, each row as the route answered it', () => {
+  const body = { results: [{ item: 0, id: 'a', outcome: 'ok', status: 'active' }, { item: 1, id: 'b', outcome: 'refused', code: 'onboarding.step_done', params: {} }, { item: 2, id: 'c', outcome: 'weird' }] };
+  const s = summary(callJob(['a', 'b', 'c'], 'onboarding.step_many', body));
+  assert.deepEqual(s, { ok: 1, refused: [{ id: 'b', code: 'onboarding.step_done', params: {} }], pending: 1 }, 'BULK CALL: A ROW THE ROUTE DID NOT JUDGE READS AS DONE');
+  assert.deepEqual(summary(callJob(['a'], 'x', null)), { ok: 0, refused: [], pending: 1 });
 });
 
 // G-PCW-50 (k-bulk-picker): a reference is asked with the form's ref-picker of its target, never a text box; an ask

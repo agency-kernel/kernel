@@ -1,0 +1,120 @@
+# Mutation checks of an onboarding step for several people (k-bulk-onboarding-step, G-PCW-53; rules:
+# docs/lessons.d/kgap-onboarding-step-many.md).
+format: mutations/1
+mutations:
+  # A request of no person is taken: it answers an empty success instead of the item count's refusal.
+  - id: kgap-step-many-none
+    rule: kgap-onboarding-step-many-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if people.is_empty() || i64::try_from(people.len()).unwrap_or(i64::MAX) > max {"
+    replace: "        if i64::try_from(people.len()).unwrap_or(i64::MAX) > max {"
+    run: cargo test -p server --all-features --test onboarding a_step_for_several_people_judges_each_as_the_single_one
+    fails_with: "STEP MANY: A REQUEST OF 0 PEOPLE IS TAKEN"
+    needs: [db]
+  # More people than the agency allows run in one request, while the caller waits.
+  - id: kgap-step-many-max
+    rule: kgap-onboarding-step-many-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if people.is_empty() || i64::try_from(people.len()).unwrap_or(i64::MAX) > max {"
+    replace: "        if people.is_empty() {"
+    run: cargo test -p server --all-features --test onboarding a_step_for_several_people_judges_each_as_the_single_one
+    fails_with: "STEP MANY: A REQUEST OF 51 PEOPLE IS TAKEN"
+    needs: [db]
+  # The agency's own lower most is never read: the platform default holds whatever the tenant set.
+  - id: kgap-step-many-setting
+    rule: kgap-onboarding-step-many-1
+    file: crates/server/src/onboarding.rs
+    search: "    let max = settings::int(&*s.kernel, &c, mod_onboarding::MAX_PEOPLE).await?;"
+    replace: "    let max = 50i64;"
+    run: cargo test -p server --all-features --test onboarding a_step_for_several_people_judges_each_as_the_single_one
+    fails_with: "STEP MANY: THE TENANT'S LOWER MOST IS NOT READ"
+    needs: [db]
+  # One short of the most: a request of exactly the most is refused.
+  - id: kgap-step-many-boundary
+    rule: kgap-onboarding-step-many-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "        if people.is_empty() || i64::try_from(people.len()).unwrap_or(i64::MAX) > max {"
+    replace: "        if people.is_empty() || i64::try_from(people.len()).unwrap_or(i64::MAX) >= max {"
+    run: cargo test -p server --all-features --test onboarding a_step_for_several_people_judges_each_as_the_single_one
+    fails_with: "STEP MANY: A REQUEST OF EXACTLY THE TENANT'S MOST IS REFUSED"
+    needs: [db]
+  # A refused person reads as done in the answer: the page counts a refused validation as made.
+  - id: kgap-step-many-outcome
+    rule: kgap-onboarding-step-many-1
+    file: crates/server/src/onboarding.rs
+    search: '"outcome": "refused", "code": why.code'
+    replace: '"outcome": "ok", "code": why.code'
+    run: cargo test -p server --all-features --test onboarding a_step_for_several_people_judges_each_as_the_single_one
+    fails_with: "STEP MANY: AN ITEM IS NOT JUDGED AS THE SINGLE STEP"
+    needs: [db]
+  # The bar posts a call that takes no rows: the route would get the picked people nowhere.
+  - id: kgap-bulk-call-ids
+    rule: kgap-onboarding-step-many-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (call && !call.input.some((i) => i.name === 'ids' && i.type === 'list'))"
+    replace: "          if (false && !call.input.some((i) => i.name === 'ids' && i.type === 'list'))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK CALL: A ROUTE THAT TAKES NO ROWS"
+  # The bar posts the picked rows of one entity to a route about another.
+  - id: kgap-bulk-call-entity
+    rule: kgap-onboarding-step-many-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (call && call.entity !== entity)"
+    replace: "          if (false && call.entity !== entity)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK CALL: A ROUTE OF ANOTHER ENTITY"
+  # A row the route answered nothing known for reads as judged: the summary undercounts what is still open.
+  - id: kgap-bulk-call-pending
+    rule: kgap-onboarding-step-many-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "    .filter((r) => r?.outcome === 'ok' || r?.outcome === 'refused')\n"
+    replace: "    .filter((r) => !!r)\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK CALL: A ROW THE ROUTE DID NOT JUDGE READS AS DONE"
+  # The web bar sends a call action as a bulk job of an unnamed command.
+  - id: kgap-bulk-call-web
+    rule: kgap-onboarding-step-many-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "    if (a.call) return runCall(a, values);\n"
+    replace: "    if (false) return runCall(a, values);\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-onboarding-step -g "web: staff validate"'
+    fails_with: "BULK CALL WEB: THE PICKED PEOPLE ARE NOT SENT TO THE STEP ROUTE"
+  # The module no longer lists the route: the module gate cannot find it, so an agency with onboarding off would reach it.
+  - id: kgap-step-many-manifest
+    rule: kgap-onboarding-step-many-1
+    file: packs/tutoring/modules/onboarding.yaml
+    search: '    - { method: POST, path: "/v1/onboarding/steps/{step}" }'
+    replace: '    # (the step for several people, unlisted)'
+    run: cargo test -p fitness --test modules module_routes_match_the_route_registry
+    fails_with: 'POST /v1/onboarding/steps/\{step\}: on an entity of module Some\("onboarding"\), listed by None'
+  # An outage reads as each person refused: an agency being moved answers 200 with every row refused for the pause.
+  - id: kgap-step-many-outage
+    rule: kgap-onboarding-step-many-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "                Err(e @ (PortError::Internal(_) | PortError::Unavailable(_))) => return Err(e),"
+    replace: "                Err(e @ (PortError::Internal(_) | PortError::Unavailable(_))) => out.push((*p, Err(e))),"
+    run: cargo test -p server --all-features --test onboarding a_step_for_several_people_judges_each_as_the_single_one
+    fails_with: "STEP MANY: AN OUTAGE IS ANSWERED AS REFUSED PEOPLE"
+    needs: [db]
+  # The bar's call is a plain string: the bundle no longer prunes it for a reader whose policy refuses the route.
+  - id: kgap-bulk-call-prune
+    rule: kgap-onboarding-step-many-1
+    file: spikes/s4-ui/schema/src/blocks/bulk-bar.ts
+    search: "              call: t.CallRef.optional(),"
+    replace: "              call: z.string().optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK CALL: A READER WHO MAY NOT POST THE ROUTE IS OFFERED IT"
+  # A refused item lists none of its reasons: the page cannot show what the single step shows.
+  - id: kgap-step-many-errors
+    rule: kgap-onboarding-step-many-1
+    file: crates/server/src/onboarding.rs
+    search: '"params": why.params, "errors": errors })'
+    replace: '"params": why.params, "errors": Vec::<J>::new() })'
+    run: cargo test -p server --all-features --test onboarding a_step_for_several_people_judges_each_as_the_single_one
+    fails_with: "STEP MANY: A REFUSED ITEM DOES NOT LIST THE SINGLE STEP'S REASONS"
+    needs: [db]

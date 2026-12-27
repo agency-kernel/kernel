@@ -1,11 +1,11 @@
 // `bulk-bar@1` state shared by both renderers: the target's entity (from its query), the selection, running an
 // action as a bulk job and its summary. After a job the selection is cleared and the page re-reads.
 import { useEffect, useRef, useState } from 'react';
-import { commandOf, formFieldMeta, interpolate, localDay, type BulkJob, type EntityMeta, type FieldMeta, type RecordsApi } from '@s4/runtime';
+import { commandOf, evalArgs, formFieldMeta, interpolate, localDay, type BulkJob, type EntityMeta, type FieldMeta, type RecordsApi } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { selectionKey, versionsKey } from '@s4/schema';
 import { runJob } from './client.ts';
-import { actionItems, bulkTargeted, fixedValues, itemsOf, pageState, readPicked, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
+import { actionItems, bulkTargeted, callJob, fixedValues, itemsOf, pageState, readPicked, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
 
 /** One value an action asks for, as its form draws it: a command's input or a field of the entity (G-PCW-40). */
 /** G-PCW-50: `picker` chooses a reference as a form's ref-picker does (`m`, the field as the form describes it);
@@ -46,7 +46,7 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
   const ids = selectionOf(ctx.state, table);
   const reason = (code: string, params: Record<string, string> = {}) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), params);
   const labelOf = (a: any) => a.label ?? meta?.commands?.[String(a.command).split('.')[1]]?.label ?? a.command;
-  const keyOf = (a: any): string => (a.update ? 'update' : String(a.command));
+  const keyOf = (a: any): string => (a.update ? 'update' : String(a.call ?? a.command));
   /** What `a` asks, typed from the meta: a command's declared input, or a field for an update. */
   const asks = (a: any): Asked[] =>
     (a.ask ?? []).map((x: any) => {
@@ -60,6 +60,7 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
   const run = async (a: any, answers: Record<string, unknown> = {}) => {
     if (!entity) return;
     const values = { ...fixed(a), ...answers };
+    if (a.call) return runCall(a, values);
     const items = actionItems(ids, a, values, versionsOf(ctx.state, table));
     if (!items || ('missing' in items)) return items && setResult({ command: keyOf(a), error: ctx.s('bulk.no_version', 'Some picked rows are no longer on the list: pick them again.') });
     if (!items.length) return;
@@ -70,9 +71,24 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
     setBusy(null);
     if (!r.ok) return setResult({ command: keyOf(a), error: reason(r.error.code, r.error.params) });
     setResult({ command: keyOf(a), job: r.job });
+    done();
+  };
+  const done = () => {
     ctx.setState?.(selectionKey(table), null);
     ctx.setState?.(versionsKey(table), null);
     ctx.refresh?.();
+  };
+  /** G-PCW-53: the picked rows as the route's `ids`, each judged by the route as its single form. */
+  const runCall = async (a: any, values: Record<string, unknown>) => {
+    const decl = ctx.doc.calls?.[a.call];
+    if (!decl || !ids.length || itemsOf(ids) === null) return;
+    setBusy(keyOf(a));
+    setResult(null);
+    const r = await api.call(a.call, decl, evalArgs(a.args, ctx.scope), { ...values, ids });
+    setBusy(null);
+    if (!r.ok) return setResult({ command: keyOf(a), error: reason(r.errors[0]?.code ?? 'internal.error', r.errors[0]?.params) });
+    setResult({ command: keyOf(a), job: callJob(ids, a.call, r.body) });
+    done();
   };
   return { entity, ids, busy, result, run, labelOf, keyOf, asks, fixed, readRows, meta, reason, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
 }

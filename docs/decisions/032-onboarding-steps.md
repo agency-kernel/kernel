@@ -66,6 +66,12 @@ of the pack.
   command route, bulk command, import or replayed command takes it, from the person either. Refused: putting the
   date on the generic update with an edge list (any self edit could then set it out of order), and a module write
   as the system (the caller's Cedar would no longer decide).
+- **Several people at once (G-PCW-53).** `POST /v1/onboarding/steps/{step}` with `ids` does the step for each
+  person through the single step's own path, each on its own and in the order sent, with its outcome: an already
+  done step, a locked one, one's own review or that of whom one acts for, and a hidden person (as an unknown one)
+  are refused as the single step refuses them, and keep none of the others back. Refused as a whole with no person
+  or more than `onboarding.step_max_people` (declared, at most 200). Refused: running `onboarding_step` as a kernel
+  bulk job, whose items would run the command without the module's order and `by`.
 - **Profile checks at hand-in (#120).** A pack may declare `hand_in:` in onboarding.yaml: the journeys whose
   acceptance (the person's hand-in) and review (the staff's approval) check rows across records before the step
   is written, the subject's fields (pupils wanted, chosen programmes, teaching modes with their remote and

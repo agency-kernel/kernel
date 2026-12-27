@@ -24,6 +24,8 @@ pub const MODULE: &str = "onboarding";
 /// The agency's steps that wait for the training (ADR 044), as `journey/step`.
 pub const STEPS: ConfigKey = ConfigKey("training.steps");
 
+/// Most people one request may do a step for ([`Onboarding::step_many`]; declared, bounded, a tenant only lowers it).
+pub const MAX_PEOPLE: ConfigKey = ConfigKey("onboarding.step_max_people");
 /// No certificate on the record, or none the caller may see.
 pub const NO_CERTIFICATE: &str = "training.no_certificate";
 /// The training is recorded already: its day stays.
@@ -191,6 +193,33 @@ impl<R: Records, S: Settings> Onboarding<R, S> {
             .command(ctx, &b.table, RecordId(person), cmd, Record::new(), fields)
             .await?;
         self.dossier(ctx, person).await
+    }
+
+    /// Step `step` done on `on` for each of `people`, each on its own and judged as the single step ([`Self::step`]:
+    /// the same refusals, an already done step and one's own review, or that of whom the caller acts for, among
+    /// them), in the order sent; one refused keeps none of the others back. Refused as a whole with none or more than
+    /// `max` (`bulk.item_count`); an outage ends the request, and sending it again does only what is still open.
+    pub async fn step_many(
+        &self,
+        ctx: &RequestCtx,
+        people: &[Uuid],
+        step: &str,
+        on: NaiveDate,
+        max: i64,
+    ) -> PortResult<Vec<(Uuid, PortResult<Dossier>)>> {
+        if people.is_empty() || i64::try_from(people.len()).unwrap_or(i64::MAX) > max {
+            return Err(PortError::Invalid(
+                Reason::new("bulk.item_count").with("max", max),
+            ));
+        }
+        let mut out = Vec::with_capacity(people.len());
+        for p in people {
+            match self.step(ctx, *p, step, on).await {
+                Err(e @ (PortError::Internal(_) | PortError::Unavailable(_))) => return Err(e),
+                done => out.push((*p, done)),
+            }
+        }
+        Ok(out)
     }
 
     /// Records on `on` that `person` completed the training elsewhere, as the caller (ADR 044): staff who may edit the

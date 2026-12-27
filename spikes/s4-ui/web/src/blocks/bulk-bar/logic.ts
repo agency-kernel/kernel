@@ -99,6 +99,16 @@ export function summary(job: BulkJob): { ok: number; refused: { id: string; code
   return { ok, refused, pending: Math.max(0, job.total - job.results.length) };
 }
 
+/** A call action's answer (`{ results: [{ item, id, outcome, code, params }] }`, G-PCW-53) as a finished job over
+ *  `ids`: what the route did not answer for stays pending, never reads as done. */
+export function callJob(ids: string[], call: string, body: unknown): BulkJob {
+  const raw: any[] = Array.isArray((body as any)?.results) ? (body as any).results : [];
+  const results = raw
+    .filter((r) => r?.outcome === 'ok' || r?.outcome === 'refused')
+    .map((r) => ({ item: Number(r.item), id: String(r.id), outcome: r.outcome, ...(r.code ? { code: String(r.code), params: r.params ?? {} } : {}) }));
+  return { id: '', entity: '', command: call, state: 'done', total: ids.length, processed: results.length, results };
+}
+
 /** G-PCW-57: the picked rows a list by row depends on, read through the table's own query (the reader's view) by id,
  *  `size` ids a read, each read paged by offset (the server may give fewer a page than asked). Every picked id must come
  *  back, or nothing is offered: a row out of the reader's sight, or gone, would leave its list unread. */

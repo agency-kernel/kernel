@@ -121,6 +121,7 @@ config.occurrence.room_seats_policy: "A room too small for its session: warn or 
 config.occurrence.provider_adds_people: "A tutor may add people to their in-person sessions"
 config.occurrence.provider_plans: "A tutor may plan a session for their remote pairs"
 config.occurrence.provider_removes_people: "A tutor may take people off their in-person sessions"
+config.onboarding.step_max_people: "Most people one request may do an onboarding step for"
 config.assignment.rules: "Rules that share out the pupils of a group session"
 config.assignment.frequent_sessions: "Sessions together that make a frequent pair"
 config.assignment.pupils_max: "Pupils per tutor in a group session"
