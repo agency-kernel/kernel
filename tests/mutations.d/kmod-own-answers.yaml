@@ -1,0 +1,103 @@
+# Mutation checks of area `kmod-own-answers` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # k-onboarding-own-answers, part 1: a person's own answers until their file is validated (`self_update.until`,
+  # ADR 004, lessons kmod-onboarding-own-answers-*).
+  - id: own-answers-until-dropped
+    rule: kmod-onboarding-own-answers-1
+    file: crates/kernel/src/self_edit.rs
+    search: "            grant = crate::access::both(grant, crate::access::unset(u.set));\n"
+    replace: "            let _ = u;\n"
+    run: cargo test -p server --all-features --test people a_person_answers_for_their_situation_until_their_file_is_validated
+    fails_with: "after validation, an answer .\\{\"city\":\"Pau\"\\}. is staff's"
+    needs: [db]
+  - id: own-answers-mixed-write
+    rule: kmod-onboarding-own-answers-1
+    file: crates/kernel/src/self_edit.rs
+    search: "            && fields.keys().any(|f| closing(f))\n"
+    replace: "            && fields.keys().all(|f| closing(f))\n"
+    run: cargo test -p server --all-features --test people a_person_answers_for_their_situation_until_their_file_is_validated
+    fails_with: "after validation, an answer .\\{\"(city\":\"Pau\",\"first_name\":\"Mira|first_name\":\"Mira\",\"city\":\"Pau)\"\\}. is staff's"
+    needs: [db]
+  - id: own-answers-open-ignored
+    rule: kmod-onboarding-own-answers-1
+    file: crates/kernel/src/self_edit.rs
+    search: "            .filter(|f| listed.contains(f))\n            .collect())\n    }\n"
+    replace: "            .filter(|f| listed.is_empty() || listed.contains(f))\n            .collect())\n    }\n"
+    run: cargo test -p server --all-features --test people a_person_answers_for_their_situation_until_their_file_is_validated
+    fails_with: "no answer open: "
+    needs: [db]
+  - id: own-answers-closed-through-plain
+    rule: kmod-onboarding-own-answers-1
+    file: crates/kernel/src/self_edit.rs
+    search: "        let allowed: Vec<&str> = (plain.iter().copied().filter(|f| !closing(f)))\n"
+    replace: "        let allowed: Vec<&str> = (plain.iter().copied())\n"
+    run: cargo test -p server --all-features --test people a_person_answers_for_their_situation_until_their_file_is_validated
+    fails_with: "an answer the agency keeps with staff .\\{\"employer_other\":\"Another firm\"\\}."
+    needs: [db]
+  - id: own-answers-unset-render
+    rule: kmod-onboarding-own-answers-2
+    file: crates/kernel/src/access/render.rs
+    search: "            (format!(\"({column} IS NULL)\"), None)\n"
+    replace: "            (format!(\"({column} IS NOT NULL)\"), None)\n"
+    run: cargo test -p server --all-features --test people a_person_answers_for_their_situation_until_their_file_is_validated
+    fails_with: "a person answers for their own situation"
+    needs: [db]
+  - id: own-answers-flag-open
+    rule: kmod-onboarding-own-answers-2
+    file: crates/kernel/src/browse.rs
+    search: "                let own = answers_ok.contains(id)\n"
+    replace: "                let own = self_ok.contains(id)\n"
+    run: cargo test -p server --all-features --test people a_person_answers_for_their_situation_until_their_file_is_validated
+    fails_with: "no answer open, the flag is off"
+    needs: [db]
+  - id: own-answers-set-outside
+    rule: kmod-onboarding-own-answers-1
+    file: crates/manifest/src/validate.rs
+    search: "        if b.field(&u.set).is_none() || ours {\n"
+    replace: "        if b.field(&u.set).is_none() {\n"
+    run: cargo test -p manifest a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "until: \\{ set: postal_code, fields: \\[city\\] \\} \\}(: .* does not mention| loads)"
+  - id: own-answers-fields-inside
+    rule: kmod-onboarding-own-answers-1
+    file: crates/manifest/src/validate.rs
+    search: "        if u.fields.is_empty() || !u.fields.iter().all(|x| su.fields.contains(x)) {\n"
+    replace: "        if u.fields.is_empty() {\n"
+    run: cargo test -p manifest a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "fields: \\[city, postal_code\\] \\} \\}(: .* does not mention| loads)"
+  - id: own-answers-open-key-fits
+    rule: kmod-onboarding-own-answers-1
+    file: crates/manifest/src/validate.rs
+    search: "                    && k.allowed.iter().all(|v| u.fields.contains(v))\n"
+    replace: "                    && true\n"
+    run: cargo test -p manifest a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "open: person.own_answers \\} \\}(: .* does not mention| loads)"
+  - id: own-answers-not-on-a-view
+    rule: kmod-onboarding-own-answers-1
+    file: crates/manifest/src/validate.rs
+    search: "    if !sv.module_fields.is_empty() || sv.until.is_some() {\n"
+    replace: "    if !sv.module_fields.is_empty() {\n"
+    run: cargo test -p manifest a_self_update_module_field_is_a_module_only_commands_alone
+    fails_with: "a self_view with until"
+  - id: own-answers-cleared-by-rules
+    rule: kmod-onboarding-own-answers-4
+    file: crates/kernel/src/self_edit.rs
+    search: "        let ok = |f: &str| allowed.contains(&f) || (closing(f) && cleared.contains(&f));\n"
+    replace: "        let ok = |f: &str| allowed.contains(&f) || (closing(f) && cleared.contains(&f) && false);\n"
+    run: cargo test -p server --all-features --test people a_person_answers_for_their_situation_until_their_file_is_validated
+    fails_with: "a form rule clears a closed answer for the person, as for staff"
+    needs: [db]
+  - id: own-answers-not-own-only
+    rule: kmod-onboarding-own-answers-4
+    file: crates/manifest/src/validate.rs
+    search: "        if let Some(x) = u.fields.iter().find(|x| a.own_only.contains(x)) {\n"
+    replace: "        if let Some(x) = u.fields.iter().find(|x| a.own_only.contains(x) && false) {\n"
+    run: cargo test -p manifest a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "own_only: \\[share_phone, share_email\\](: .* does not mention| loads)"
+  - id: own-answers-open-field-clears-closing
+    rule: kmod-onboarding-own-answers-4
+    file: crates/manifest/src/form_rules.rs
+    search: "        if let Some(x) = (hit.iter()).find(|x| !closing(f) && closing(x) && clears(x)) {\n"
+    replace: "        if let Some(x) = (hit.iter()).find(|x| !closing(f) && closing(x) && clears(x) && false) {\n"
+    run: cargo test -p manifest a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "until: \\{ set: record_validated_on, fields: \\[curriculum_id, employer_id(.*does not mention| loads)"

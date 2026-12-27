@@ -3140,6 +3140,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.import_duplicates
+  # The answers a person gives themself before their file is validated (individual.yaml `self_update.until`).
+  - key: person.own_answers
+    owner: kernel
+    type: text_list
+    default: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]
+    allowed: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.own_answers
   - key: person.department_roles
     owner: kernel
     type: text_list

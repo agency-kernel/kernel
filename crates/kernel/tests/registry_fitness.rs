@@ -265,6 +265,21 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|b| b.access.as_ref())
         .flat_map(|a| a.values_from.values().map(String::as_str))
         .collect();
+    // Named by `access.self_update.until.open`: the answers a person gives themself.
+    let answer_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| {
+            b.access
+                .as_ref()?
+                .self_update
+                .as_ref()?
+                .until
+                .as_ref()?
+                .open
+                .as_deref()
+        })
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -304,8 +319,10 @@ fn config_keys_are_declared_and_consumed() {
                 option_keys.contains(k.key.as_str()) && src.contains("&t.values_from");
             let via_delay = delay_keys.contains(k.key.as_str()) && src.contains("offset.key()");
             let via_command = command_keys.contains(k.key.as_str()) && src.contains("fields_key");
+            let via_answers = answer_keys.contains(k.key.as_str()) && src.contains("&u.open");
             assert!(
-                via_delay
+                via_answers
+                    || via_delay
                     || via_creators
                     || via_hand_in
                     || via_person

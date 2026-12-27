@@ -834,6 +834,25 @@ pub struct SelfView {
     /// otherwise (checked at load). The row flags and forms offer `fields` only.
     #[serde(default)]
     pub module_fields: Vec<String>,
+    /// `self_update` only: some of `fields` are the person's only until a field of the record is set (their answers
+    /// before their file is validated). See [`UntilDecl`].
+    #[serde(default)]
+    pub until: Option<UntilDecl>,
+}
+
+/// See [`SelfView::until`] (k-onboarding-own-answers).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UntilDecl {
+    /// A field of the record outside the grant. Once it holds a value (a file validated), `fields` are staff's alone
+    /// again: the person's grant no longer reaches them on that row.
+    pub set: String,
+    /// Some of `self_update.fields`.
+    pub fields: Vec<String>,
+    /// A `text_list` key whose `allowed` are among `fields`: the person changes those the agency lists there, the
+    /// others only with `edit`. Its default decides what an agency that sets nothing opens. None: every one.
+    #[serde(default)]
+    pub open: Option<String>,
 }
 
 /// A record's video call (ADR 027): the participant roles whose holders may share their screen in its room; every

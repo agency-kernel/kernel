@@ -63,6 +63,10 @@ pub enum Cond {
         value: String,
         unset: bool,
     },
+    /// The row's `column` holds no value (`access.self_update.until_set`): read in the kernel's own queries only.
+    Unset {
+        column: &'static str,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

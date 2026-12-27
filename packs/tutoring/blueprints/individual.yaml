@@ -369,7 +369,14 @@ access:
   # `actor`, acting as themself. Anything else, and anyone else's record, stays with staff. Their onboarding
   # acceptance (ADR 032) is theirs too, through the module-only `onboarding_step` command alone (`module_fields`), so
   # the module's route checks the journey's order.
-  self_update: { by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [rules_accepted_on] }
+  # What their situation asks of them (k-onboarding-own-answers) is theirs to answer too, under the same form rules,
+  # until the team validates their file (`until.set`); the agency says which of these answers are open to them
+  # (`person.own_answers`). Then they stay with staff.
+  self_update:
+    by: actor
+    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]
+    module_fields: [rules_accepted_on]
+    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }
   # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.
   own_only: [share_phone, share_email]
   # A person whose records of one kind are all suspended or archived loses that kind's roles (k-access-end); with no

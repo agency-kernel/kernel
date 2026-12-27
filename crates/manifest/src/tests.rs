@@ -7817,10 +7817,11 @@ fn rule_settings_are_checked() {
 
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain
 /// update sets, not an access attribute's field, and internal only if the same person reads it through `self_view`.
+/// Its `until` is a field outside it, closing some of its fields, opened by a key that lists only those.
 #[test]
 fn a_self_update_names_a_person_and_their_own_plain_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [rules_accepted_on] }\n  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.\n  own_only: [share_phone, share_email]";
+    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }\n  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.\n  own_only: [share_phone, share_email]";
     tutoring_with(IND, SU, SU).expect("the pack's self update loads");
     let cases = [
         (
@@ -7848,6 +7849,46 @@ fn a_self_update_names_a_person_and_their_own_plain_fields() {
         (
             "self_update: { by: actor, fields: [notes] }",
             "self_update: notes is internal and not in self_view for the same person",
+        ),
+        // `until` (k-onboarding-own-answers): a field outside the grant closes some of its fields, and the agency's key
+        // lists only those.
+        (
+            "self_update: { by: actor, fields: [city], until: { set: nope, fields: [city] } }",
+            "self_update: until.set nope is not a field of the record outside the grant",
+        ),
+        (
+            "self_update: { by: actor, fields: [city, postal_code], until: { set: postal_code, fields: [city] } }",
+            "self_update: until.set postal_code is not a field of the record outside the grant",
+        ),
+        (
+            "self_update: { by: actor, fields: [city], until: { set: record_validated_on, fields: [] } }",
+            "self_update: until.fields are some of its fields",
+        ),
+        (
+            "self_update: { by: actor, fields: [city], until: { set: record_validated_on, fields: [city, postal_code] } }",
+            "self_update: until.fields are some of its fields",
+        ),
+        (
+            "self_update: { by: actor, fields: [city, postal_code], until: { set: record_validated_on, fields: [city, postal_code], open: person.department_roles } }",
+            "self_update: until key person.department_roles is not a text_list key that allows only until.fields",
+        ),
+        (
+            "self_update: { by: actor, fields: [city], until: { set: record_validated_on, fields: [city], open: person.own_answers } }",
+            "self_update: until key person.own_answers is not a text_list key that allows only until.fields",
+        ),
+        (
+            "self_update: { by: actor, fields: [city], until: { set: record_validated_on, fields: [city], open: person.nosuch } }",
+            "self_update: until key person.nosuch is not a text_list key",
+        ),
+        // A closing field only its person sets would be nobody's once closed.
+        (
+            "self_update: { by: actor, fields: [share_phone, share_email, city], until: { set: record_validated_on, fields: [share_phone] } }\n  own_only: [share_phone, share_email]",
+            "self_update: until field share_phone is own_only",
+        ),
+        // A field that stays open must not clear one that closes (ADR 033 form rules): it could never be saved then.
+        (
+            "self_update: { by: actor, fields: [situation_id, curriculum_id, employer_id, employer_other, establishment_department, establishment_id, establishment_other, sector_id], until: { set: record_validated_on, fields: [curriculum_id, employer_id, employer_other, establishment_department, establishment_id, establishment_other, sector_id] } }",
+            "a self edit of situation_id would clear curriculum_id, which self_update.until lists",
         ),
     ];
     for (to, needle) in cases {
@@ -8204,8 +8245,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a choice its person may not make",
         PERSON,
-        "fields: [first_name, last_name, phone, time_zone, share_phone, share_email]",
-        "fields: [first_name, last_name, phone, share_email]",
+        "fields: [first_name, last_name, phone, time_zone, share_phone, share_email,",
+        "fields: [first_name, last_name, phone, share_email,",
         "access.own_only share_phone: a self_update field no create and no command sets",
     );
     // `shown_to`: the display only, to people the record itself names by a uuid that no reader has masked.
@@ -10896,7 +10937,7 @@ fn every_role_on_a_session_has_its_words() {
 #[test]
 fn a_self_update_module_field_is_a_module_only_commands_alone() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [rules_accepted_on] }";
+    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }";
     const CMD: &str = "    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]";
     const CREATE: &str = "  fields: [site_id, first_name, last_name, kind, actor_id, status,";
     const UPDATE: &str = "  fields: [site_id, first_name, last_name, kind, status, actor_id,";
@@ -10911,8 +10952,8 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
     let in_create = CREATE.replace("[site_id,", "[rules_accepted_on, site_id,");
     let in_update = UPDATE.replace("[site_id,", "[rules_accepted_on, site_id,");
     let plain_too = SU.replace(
-        "share_email], module",
-        "share_email, rules_accepted_on], module",
+        "birth_date]\n    module",
+        "birth_date, rules_accepted_on]\n    module",
     );
     let also = "self_update: module field rules_accepted_on is also set through the edge";
     type Edits<'a> = Vec<(&'a str, &'a str, &'a str)>;
@@ -11024,8 +11065,19 @@ fn a_self_update_module_field_is_a_module_only_commands_alone() {
     let e = tutoring_with_all(&[(IND, sv, &with)]).expect_err("a self_view with module_fields");
     assert!(
         e.to_string()
-            .contains("self_view: module_fields is for self_update only"),
+            .contains("self_view: module_fields and until are for self_update only"),
         "{e}"
+    );
+    // `until` (k-onboarding-own-answers) closes a grant: a view has none.
+    let with = sv.replace(
+        "] }",
+        "], until: { set: record_validated_on, fields: [email] } }",
+    );
+    let e = tutoring_with_all(&[(IND, sv, &with)]).expect_err("a self_view with until");
+    assert!(
+        e.to_string()
+            .contains("self_view: module_fields and until are for self_update only"),
+        "a self_view with until: {e}"
     );
     tutoring_with_all(&[]).expect("the pack, with its module field, loads");
 }

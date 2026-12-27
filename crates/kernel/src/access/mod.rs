@@ -784,6 +784,11 @@ pub(crate) fn both(a: Residual, b: Residual) -> Residual {
     }
 }
 
+/// The rows whose `column` holds no value.
+pub(crate) fn unset(column: &'static str) -> Residual {
+    Residual::Conditional(Cond::Unset { column })
+}
+
 /// The rows whose multiple choice `column` holds `value`, or nothing at all when `unset`.
 pub(crate) fn has_option(column: &'static str, value: &str, unset: bool) -> Residual {
     Residual::Conditional(Cond::Option {

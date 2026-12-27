@@ -308,6 +308,10 @@ fn ev(c: &Cond, b: &mut dyn Sink) -> Result<(String, Option<String>), KernelErro
                 None,
             )
         }
+        Cond::Unset { column } => {
+            b.beside()?;
+            (format!("({column} IS NULL)"), None)
+        }
     })
 }
 

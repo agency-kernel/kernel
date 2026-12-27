@@ -162,6 +162,7 @@ config.person.postal_code_digits: "Nombre de chiffres du code postal d'une perso
 config.person.unique_contacts: "Coordonnées propres à une seule personne"
 config.person.import_columns: "Colonnes d'un fichier de personnes"
 config.person.import_duplicates: "Ce qui fait un doublon à l'import"
+config.person.own_answers: "Réponses qu'une personne donne elle-même avant la validation"
 config.site.department_table: "D'où vient le département d'un site"
 config.person.department_roles: "Rôles dont les personnes doivent avoir un département"
 config.people.read_scopes: "Quelles personnes chaque rôle peut lire"

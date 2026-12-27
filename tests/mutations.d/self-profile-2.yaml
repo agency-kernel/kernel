@@ -6,8 +6,8 @@ mutations:
   - id: self-edit-fields-only
     rule: kd6-self-1
     file: crates/kernel/src/self_edit.rs
-    search: "        let own_fields = !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()));\n"
-    replace: "        let own_fields = !fields.is_empty() && !allowed.is_empty();\n"
+    search: "        if !fields.keys().all(|f| ok(f)) {\n"
+    replace: "        if allowed.is_empty() {\n"
     run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
     fails_with: "a self edit beyond first name, last name and phone"
     needs: [db]
@@ -48,8 +48,8 @@ mutations:
   - id: self-edit-not-acting-for
     rule: kd6-self-1
     file: crates/kernel/src/self_edit.rs
-    search: "        if !own_fields || ctx.cause != Cause::User || ctx.subject != ctx.actor {\n"
-    replace: "        if !own_fields || ctx.cause != Cause::User {\n"
+    search: "        if fields.is_empty() || ctx.cause != Cause::User || ctx.subject != ctx.actor {\n"
+    replace: "        if fields.is_empty() || ctx.cause != Cause::User {\n"
     run: cargo test -p server --all-features --test people a_guardian_acting_for_their_child_never_self_edits
     fails_with: "a guardian acting for their child never self-edits, not even their own record"
     needs: [db]
@@ -107,31 +107,31 @@ mutations:
   - id: self-update-fields-required
     rule: kd6-self-1
     file: crates/manifest/src/validate.rs
-    search: "        if su.fields.is_empty() {\n"
-    replace: "        if su.fields.is_empty() && false {\n"
+    search: "    if su.fields.is_empty() {\n"
+    replace: "    if su.fields.is_empty() && false {\n"
     run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
-    fails_with: "self update case self_update: \\{ by: actor, fields: \\[\\] \\} loads"
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[\\] \\}(: .* does not mention| loads)"
 
   - id: self-update-plain-fields
     rule: kd6-self-1
     file: crates/manifest/src/validate.rs
-    search: "            if !plain(x) {\n"
-    replace: "            if !plain(x) && false {\n"
+    search: "        if !plain(x) {\n"
+    replace: "        if !plain(x) && false {\n"
     run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
-    fails_with: "self update case self_update: \\{ by: actor, fields: \\[first_name, nope\\] \\} loads"
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[first_name, nope\\] \\}(: .* does not mention| loads)"
 
   - id: self-update-no-access-attr
     rule: kd6-self-1
     file: crates/manifest/src/validate.rs
-    search: "            if a.attrs.values().any(|at| &at.field == x) {\n"
-    replace: "            if a.attrs.values().any(|at| &at.field == x) && false {\n"
+    search: "        if a.attrs.values().any(|at| &at.field == x) {\n"
+    replace: "        if a.attrs.values().any(|at| &at.field == x) && false {\n"
     run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
-    fails_with: "self update case self_update: \\{ by: actor, fields: \\[kind\\] \\} loads"
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[kind\\] \\}(: .* does not mention| loads)"
 
   - id: self-update-internal-self-viewed
     rule: kd6-self-1
     file: crates/manifest/src/validate.rs
-    search: "            if a.internal.contains(x) && !shown {\n"
-    replace: "            if a.internal.contains(x) && !shown && false {\n"
+    search: "        if a.internal.contains(x) && !shown {\n"
+    replace: "        if a.internal.contains(x) && !shown && false {\n"
     run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
-    fails_with: "self update case self_update: \\{ by: actor, fields: \\[notes\\] \\} loads"
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[notes\\] \\}(: .* does not mention| loads)"

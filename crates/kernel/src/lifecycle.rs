@@ -617,7 +617,15 @@ impl Kernel {
             let mut sent = fields.clone();
             sent.retain(|k, _| caller.contains_key(k) || !crate::follows::copies(t, k));
             let fields = sent;
-            self.update_residual(s, ctx, t, &fields, edit, true)?
+            self.update_residual(
+                s,
+                ctx,
+                t,
+                &fields,
+                crate::self_edit::SelfWrite::Module,
+                edit,
+            )
+            .await?
         } else {
             edit
         };

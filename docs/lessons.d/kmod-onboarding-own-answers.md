@@ -1,0 +1,10 @@
+# Findings: kmod/onboarding-own-answers
+
+Same columns as [lessons.md](../lessons.md). k-onboarding-own-answers, part 1: the person's own answers (ADR 004).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kmod-onboarding-own-answers-1 | A limit on the whole self grant ("until validated") would also have closed a validated person's own phone and name, which stay theirs | A self grant that closes does so for the fields it names (`self_update.until.fields`), each write judged on the fields it sends; the always-open fields keep their own flag (`self_update`), the closing ones get `self_answers` | `a_person_answers_for_their_situation_until_their_file_is_validated` | 004 | done |
+| kmod-onboarding-own-answers-2 | The `_can` flags and the write must agree on which rows a person may still answer for | The closing condition is a residual (`Cond::Unset`), not a check on the row read for the write: the flags and the write read the same rows | the same test (flags before, after the agency narrows, after validation) | 004 | done |
+| kmod-onboarding-own-answers-3 | A guardian holds only `view_summary` on a child's row: a guardian's answers need the update's own row lookup widened, the answer masked to what they read, and a flag; too much for one branch | Part 2 (`guardian_update`) is its own tier-1 branch on this one | none yet | 004 | open |
+| kmod-onboarding-own-answers-4 | Pre-review: with only some answers open, a form rule clearing a closed answer turned the person's open write into a 403 that staff never got; an `until` field also own_only, or cleared by a field that stays open, could never be saved once closed | A field the form rules clear (not sent) counts as the person's to clear like staff's; the load refuses `until` fields in `own_only`, and a field outside `until` whose rules clear one inside | `a_person_answers_for_their_situation_until_their_file_is_validated`, `a_self_update_names_a_person_and_their_own_plain_fields` | 004 | done |

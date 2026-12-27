@@ -81,6 +81,15 @@ pub(crate) fn mine(t: &Table, ctx: &RequestCtx, view: Residual) -> Result<Residu
     crate::access::own_rows(t, by, ctx.actor, view)
 }
 
+/// Which write asks [`Kernel::update_residual`].
+pub(crate) enum SelfWrite<'a> {
+    /// A plain update, with the fields of the write its form rules cleared (ADR 033): one of `until` is the person's
+    /// to clear as staff's, opened by the agency or not.
+    Plain(&'a [&'a str]),
+    /// A module-only command: its `module_fields` count as the person's own too (ADR 032), on no other path.
+    Module,
+}
+
 impl Kernel {
     /// A person's records of one kind (`access.person_status`) close their access together: a new one would reopen
     /// what staff closed. So a create that gives a person another record of a kind they hold is kept only where the
@@ -131,29 +140,74 @@ impl Kernel {
         Ok(())
     }
 
-    /// The residual an update of `fields` runs under: `edit`, or, when every field is a `self_update` field and the
-    /// caller acts as themself, `edit` OR (`self_update` AND the row's person is the caller). `module` is a
-    /// module-only command's write: its `module_fields` count as the person's own too (ADR 032), on no other path.
-    pub(crate) fn update_residual(
+    /// The residual an update of `fields` runs under: `edit`, or, when every field is one the person may set and the
+    /// caller acts as themself, `edit` OR (`self_update` AND the row's person is the caller). The person sets the
+    /// `self_update` fields outside `until`, and those of `until` the agency opens, then only on a row whose
+    /// `until.set` column holds no value. See [`SelfWrite`] for `how`.
+    pub(crate) async fn update_residual(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
         fields: &Record,
+        how: SelfWrite<'_>,
         edit: Residual,
-        module: bool,
     ) -> Result<Residual, KernelError> {
+        let (cleared, module) = match how {
+            SelfWrite::Plain(cleared) => (cleared, false),
+            SelfWrite::Module => (&[][..], true),
+        };
         let Some((by, plain)) = &t.self_update else {
             return Ok(edit);
         };
-        let extra: &[&str] = if module { &t.self_update_module } else { &[] };
-        let allowed: Vec<&str> = plain.iter().chain(extra).copied().collect();
-        let own_fields = !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()));
-        if !own_fields || ctx.cause != Cause::User || ctx.subject != ctx.actor {
+        if fields.is_empty() || ctx.cause != Cause::User || ctx.subject != ctx.actor {
             return Ok(edit);
         }
-        let grant = self.residual(s, ctx, t, "self_update")?;
+        let until = t.self_update_until.as_ref();
+        let closing = |f: &str| until.is_some_and(|u| u.fields.contains(&f));
+        let extra: &[&str] = if module { &t.self_update_module } else { &[] };
+        let answers = self.open_answers(s, ctx, t).await?;
+        let allowed: Vec<&str> = (plain.iter().copied().filter(|f| !closing(f)))
+            .chain(answers.iter().copied())
+            .chain(extra.iter().copied())
+            .collect();
+        let ok = |f: &str| allowed.contains(&f) || (closing(f) && cleared.contains(&f));
+        if !fields.keys().all(|f| ok(f)) {
+            return Ok(edit);
+        }
+        let mut grant = self.residual(s, ctx, t, "self_update")?;
+        // A file once validated (`until.set`) is staff's again for these answers: the person's grant no longer
+        // reaches the row.
+        if let Some(u) = until
+            && fields.keys().any(|f| closing(f))
+        {
+            grant = crate::access::both(grant, crate::access::unset(u.set));
+        }
         crate::access::self_or_internal(t, by, ctx.actor, edit, grant)
+    }
+
+    /// The `self_update.until` fields the agency opens to the person (`open`, a `text_list` key read in the write's
+    /// transaction); every one without the key, none without `until`.
+    pub(crate) async fn open_answers(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<Vec<&'static str>, KernelError> {
+        let Some(u) = &t.self_update_until else {
+            return Ok(vec![]);
+        };
+        let Some(key) = &u.open else {
+            return Ok(u.fields.clone());
+        };
+        let listed = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
+        let listed = listed.as_array().cloned().unwrap_or_default();
+        let listed: Vec<&str> = listed.iter().filter_map(|v| v.as_str()).collect();
+        Ok(u.fields
+            .iter()
+            .copied()
+            .filter(|f| listed.contains(f))
+            .collect())
     }
 
     /// Where the caller reads `t`'s `self_view` fields (`view_internal`, or `view_self` as the row's person); None

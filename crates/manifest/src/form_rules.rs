@@ -700,19 +700,31 @@ fn masks(m: &Manifest, b: &Blueprint) -> Result<(), String> {
 }
 
 /// A self edit (`access.self_update`) may only set its own fields: one that would clear another could never be saved.
+/// Nor may a field outside `until` clear one of `until`'s (k-onboarding-own-answers): once those close, the edit could
+/// never be saved either.
 fn self_edit(b: &Blueprint) -> Result<(), String> {
     let Some(su) = b.access.as_ref().and_then(|a| a.self_update.as_ref()) else {
         return Ok(());
     };
+    let closing = |x: &str| {
+        su.until
+            .as_ref()
+            .is_some_and(|u| u.fields.iter().any(|y| y == x))
+    };
     for f in &su.fields {
         let hit = touched(&b.form_rules, &b.relations, &BTreeSet::from([f.as_str()]));
-        if let Some(x) = hit.iter().find(|x| {
-            !su.fields.contains(x)
-                && hidden_policy(&b.form_rules, x) == WhenHidden::Clear
+        let clears = |x: &&String| {
+            hidden_policy(&b.form_rules, x) == WhenHidden::Clear
                 && !slot(&b.form_rules, x, PROPERTIES[0].1).is_empty()
-        }) {
+        };
+        if let Some(x) = hit.iter().find(|x| !su.fields.contains(x) && clears(x)) {
             return Err(format!(
                 "a self edit of {f} would clear {x}, which is no self_update field"
+            ));
+        }
+        if let Some(x) = (hit.iter()).find(|x| !closing(f) && closing(x) && clears(x)) {
+            return Err(format!(
+                "a self edit of {f} would clear {x}, which self_update.until lists while {f} is outside it"
             ));
         }
     }

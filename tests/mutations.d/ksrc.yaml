@@ -400,8 +400,8 @@ mutations:
   - id: tenant-value-self-edit
     rule: S66
     file: crates/kernel/src/records.rs
-    search: "            Some(_) => edit,\n            None => self.update_residual"
-    replace: "            Some(_) => self.update_residual(s, ctx, t, &sent, edit, false)?,\n            None => self.update_residual"
+    search: "            Some(_) => edit,\n            None => {\n"
+    replace: "            Some(_) => self.update_residual(s, ctx, t, &sent, crate::self_edit::SelfWrite::Plain(&[]), edit).await?,\n            None => {\n"
     run: cargo test -p server --all-features --test tenant_fields a_field_is_read
     fails_with: "a self edit"
     needs: [db]
