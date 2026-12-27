@@ -109,7 +109,8 @@ td.num { text-align: right; }
 .control input[aria-invalid='true'] { border-color: #a3201a; }
 .control .yes-no { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; font-size: 13px; }
 .control .yes-no input { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
-.range { font-size: 12px; color: var(--muted); }
+.range, .limits-list p { font-size: 12px; }
+.range { color: var(--muted); }
 .link { border: 0; background: transparent; color: #2f4ac0; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 0; min-height: 32px; }
 .empty { text-align: center; color: var(--muted); font-size: 13px; }
 .list-control { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
@@ -120,7 +121,7 @@ td.num { text-align: right; }
 fieldset.list-control { border: 0; margin: 0; padding: 0; min-width: 0; }
 .limits-list { align-items: flex-start; max-width: 280px; }
 .limits-list ul { justify-content: flex-start; }
-.limits-list p { margin: 0; font-size: 12px; white-space: normal; }
+.limits-list p { margin: 0; white-space: normal; }
 .list-control .add input { width: 150px; }
 @media (max-width: 760px) {
   .toolbar .btn { order: 0; margin-left: 0; width: 100%; justify-content: center; }
