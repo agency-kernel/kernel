@@ -664,6 +664,24 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.rating.hours
+  # f-ai-assistant: who in a session's call may ask the session assistant (the ways a person joins: a participant
+  # role, `organiser`, `guardian`, `staff`; none by default), and which of the session's fields it is told. Only a
+  # field with a closed list of values or a time is ever told; any other listed field is left out. The assistant
+  # itself is off until `ai.features` lists `session_assistant`.
+  - key: video.assistant.ways
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.assistant.ways
+  - key: video.assistant.context
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.assistant.context
   - key: video.chat.enabled
     owner: mod-occurrences
     type: bool
@@ -1738,7 +1756,7 @@ keys:
     owner: kernel
     type: text_list
     default: []
-    allowed: [help_chat]
+    allowed: [help_chat, session_assistant]
     scopes: [platform, tenant]
     consumers: [kernel, server]
     label: config.ai.features

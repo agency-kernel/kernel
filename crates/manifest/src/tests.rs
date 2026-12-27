@@ -9673,10 +9673,14 @@ fn connection_kinds_are_a_checked_closed_list() {
 #[test]
 fn ai_features_are_a_checked_closed_list() {
     let shipped = &tutoring().ai_features;
-    assert_eq!(shipped.len(), 1);
+    let declared: Vec<(&str, bool)> = shipped
+        .iter()
+        .map(|f| (f.id.as_str(), f.personal_data))
+        .collect();
+    // f-ai-assistant: the session assistant is told no person, so it is declared without personal data too
     assert_eq!(
-        (shipped[0].id.as_str(), shipped[0].personal_data),
-        ("help_chat", false)
+        declared,
+        [("help_chat", false), ("session_assistant", false)]
     );
     let key = tutoring().registry.iter().find(|k| k.key == "ai.features");
     let ids: Vec<&str> = shipped.iter().map(|f| f.id.as_str()).collect();

@@ -50,7 +50,7 @@ pub fn routes() -> Router<Shared> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Body {
+pub struct Body {
     messages: Vec<Said>,
 }
 
@@ -73,11 +73,9 @@ fn speaker(from: &str) -> Result<Speaker, Problem> {
     }
 }
 
-/// The question the gate is asked: [`INSTRUCTIONS`] and the body's messages as they came, nothing else. It takes the
-/// body only, so nothing of the caller or of a record can reach the prompt.
-fn request(b: Body) -> Result<AiRequest, Problem> {
-    let messages = b
-        .messages
+/// The body's messages as they came, oldest first (the session assistant reads them the same way).
+pub(crate) fn conversation(b: Body) -> Result<Vec<AiMessage>, Problem> {
+    b.messages
         .into_iter()
         .map(|m| {
             Ok(AiMessage {
@@ -85,11 +83,25 @@ fn request(b: Body) -> Result<AiRequest, Problem> {
                 text: m.text,
             })
         })
-        .collect::<Result<Vec<_>, Problem>>()?;
+        .collect()
+}
+
+/// A body that is not a conversation: only its kind is answered, since the rejection could quote it.
+pub(crate) fn not_a_conversation(_: JsonRejection) -> Problem {
+    Problem(PortError::Invalid(
+        Reason::new("field.wrong_type")
+            .with("field", "messages")
+            .with("expected", "list"),
+    ))
+}
+
+/// The question the gate is asked: [`INSTRUCTIONS`] and the body's messages as they came, nothing else. It takes the
+/// body only, so nothing of the caller or of a record can reach the prompt.
+fn request(b: Body) -> Result<AiRequest, Problem> {
     Ok(AiRequest {
         feature: FEATURE.into(),
         instructions: INSTRUCTIONS.into(),
-        messages,
+        messages: conversation(b)?,
     })
 }
 
@@ -104,13 +116,7 @@ async fn ask(
     s.kernel.may_ask_help(&c).await?;
     // The body is judged only once the caller may ask: no sign-in learns anything of it. The rejection could quote
     // the body: only its kind is answered.
-    let Json(b) = body.map_err(|_| {
-        Problem(PortError::Invalid(
-            Reason::new("field.wrong_type")
-                .with("field", "messages")
-                .with("expected", "list"),
-        ))
-    })?;
+    let Json(b) = body.map_err(not_a_conversation)?;
     let request = request(b)?;
     let gate = Gate::new(s.kernel.clone(), vec![Box::new(Simulator)]);
     let a = gate.ask(&c, &request).await?;

@@ -91,6 +91,8 @@ keys:
   video.board.max_points: { group: sessions, order: 43, risk: low, help: registry.help.video.board.max_points, level: advanced }
   video.rating.ways: { group: sessions, order: 54, risk: low, help: registry.help.video.rating.ways, level: advanced }
   video.rating.hours: { group: sessions, order: 55, risk: low, help: registry.help.video.rating.hours, level: advanced }
+  video.assistant.ways: { group: sessions, order: 101, risk: medium, help: registry.help.video.assistant.ways, level: advanced }
+  video.assistant.context: { group: sessions, order: 102, risk: high, help: registry.help.video.assistant.context, level: advanced }
   video.chat.enabled: { group: sessions, order: 56, risk: medium, help: registry.help.video.chat.enabled, level: advanced }
   video.chat.max_chars: { group: sessions, order: 57, risk: low, help: registry.help.video.chat.max_chars, level: advanced }
   video.chat.keep_days: { group: sessions, order: 58, risk: medium, help: registry.help.video.chat.keep_days, level: advanced }

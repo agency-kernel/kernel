@@ -113,6 +113,16 @@ routes:
     probe_body: { stars: 4 }
     input:
       - { name: stars, type: int }
+  # f-ai-assistant part 1: a tutor asks the AI about one session (crates/server/src/session_assistant.rs). Who may ask
+  # (`video.assistant.ways`) and what it is told (`video.assistant.context`, closed choices and times only) are the
+  # module's; anyone else gets not found. The body is the conversation, nothing is kept; off until `ai.features`
+  # lists session_assistant, the simulator only. `crates/server/tests/session_assistant.rs`.
+  - method: POST
+    path: "/v1/occurrences/{id}/assistant"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { messages: [{ from: person, text: "Key points?" }] }
   # Row k-call-chat-files (part 1, text only): the chat of a session's call (crates/server/src/chat.rs). The people in
   # the call read and write inside the window; staff in scope (`video.watch.roles`) read at any time; anyone else gets
   # not found. `video.chat.enabled`, `video.chat.max_chars` and `video.chat.keep_days` are the module's settings.
