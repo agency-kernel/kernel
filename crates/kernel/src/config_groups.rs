@@ -6,8 +6,8 @@
 //! remove it with its values) and `group:<name>:<key>` (its value of a key, or `null`). Publish and restore check
 //! them all at once ([`Kernel::group_refusals`]) and write them in the same version ([`Kernel::apply_groups`]); the
 //! version's snapshot holds them under the same names, so history and restore need nothing more.
-//! A read takes the value of the groups that hold in its context ([`Kernel::group_value`]); two groups that hold and
-//! disagree fail closed (`config.ambiguous_group`). Publish does not refuse them yet.
+//! A read takes the value of the groups that hold in its context ([`Kernel::group_value`]); two groups that can
+//! both apply and disagree are refused at publish and fail closed at read (`config.ambiguous_group`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,10 +52,13 @@ const VALUES_OF_KEY: &str = "SELECT v.group_name, v.value, g.conditions \
 /// A unit and every unit above it.
 const UNITS_ABOVE: &str =
     "SELECT ancestor FROM org_closure WHERE tenant_id = $1 AND descendant = $2";
+/// Of the ids, each pair where the first is the second or contains it.
+const NESTED: &str = "SELECT ancestor, descendant FROM org_closure \
+     WHERE tenant_id = $1 AND ancestor = ANY($2) AND descendant = ANY($2)";
 
 /// Fixed statements of this module (lint test).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![UNITS_IN_TREE, VALUES_OF_KEY, UNITS_ABOVE]
+    vec![UNITS_IN_TREE, VALUES_OF_KEY, UNITS_ABOVE, NESTED]
 }
 
 type Conditions = BTreeMap<String, Vec<String>>;
@@ -76,11 +79,52 @@ fn holds(when: &Conditions, t: &Targets, units: &BTreeSet<Uuid>) -> bool {
         })
 }
 
+/// Whether one context can match both groups: on each dimension both condition on, a value in both lists, one unit
+/// inside the other (`nested`), or always for `audience` (one person can hold every role of both). A dimension only
+/// one of them conditions on does not separate them.
+fn overlap(a: &Conditions, b: &Conditions, nested: &BTreeSet<(Uuid, Uuid)>) -> bool {
+    let inside = |x: &str, y: &str| match (Uuid::parse_str(x), Uuid::parse_str(y)) {
+        (Ok(x), Ok(y)) => nested.contains(&(x, y)) || nested.contains(&(y, x)),
+        _ => false,
+    };
+    a.iter().all(|(dim, av)| {
+        let Some(bv) = b.get(dim) else {
+            return true;
+        };
+        match Dimension::parse(dim) {
+            Some(Dimension::Audience) => true,
+            Some(Dimension::OrgUnit) => av.iter().any(|x| bv.iter().any(|y| inside(x, y))),
+            _ => av.iter().any(|x| bv.contains(x)),
+        }
+    })
+}
+
 fn ambiguous<'a>(key: &str, groups: impl IntoIterator<Item = &'a str>) -> Reason {
     let groups: Vec<&str> = groups.into_iter().collect();
     Reason::new("config.ambiguous_group")
         .with("key", key)
         .with("groups", groups)
+}
+
+/// Every pair of groups that can both apply and give one key different values, whichever is more specific.
+fn ambiguities(g: &Groups, nested: &BTreeSet<(Uuid, Uuid)>) -> Vec<Reason> {
+    let mut by_key: BTreeMap<&str, Vec<(&str, &Conditions, &J)>> = BTreeMap::new();
+    for ((group, key), v) in &g.values {
+        if let Some(d) = g.defs.get(group) {
+            by_key.entry(key).or_default().push((group, &d.when, v));
+        }
+    }
+    let mut out = vec![];
+    for (key, set) in by_key {
+        for (i, (ga, wa, va)) in set.iter().enumerate() {
+            for (gb, wb, vb) in &set[i + 1..] {
+                if va != vb && overlap(wa, wb, nested) {
+                    out.push(ambiguous(key, [*ga, *gb]));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// What one name of a draft's changes is.
@@ -380,23 +424,54 @@ impl Kernel {
         Ok(Some(first.clone()))
     }
 
+    /// Of the units the groups name, each pair where the first is the second or contains it, in today's tree.
+    async fn nested(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        g: &Groups,
+    ) -> Result<BTreeSet<(Uuid, Uuid)>, KernelError> {
+        let ids: BTreeSet<Uuid> = g
+            .defs
+            .values()
+            .filter_map(|d| d.when.get(Dimension::OrgUnit.as_str()))
+            .flatten()
+            .filter_map(|v| Uuid::parse_str(v).ok())
+            .collect();
+        if ids.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let rows = tx
+            .query(&fixed(
+                tenant,
+                NESTED,
+                vec![Param::UuidArray(ids.into_iter().collect())],
+            ))
+            .await?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
     /// Every refusal of the groups `changes` leaves, at once: a definition that does not parse or names an unknown
     /// dimension, value or unit, a name that spells a target value, a value for no group, out of its key's bounds or
-    /// for a key that does not take the group's dimensions, and more groups or values than the limits.
+    /// for a key that does not take the group's dimensions, more groups or values than the limits, and two groups
+    /// that can both apply and disagree. That last one is checked at every publish, against the tree as it is then.
     pub(crate) async fn group_refusals(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         changes: &BTreeMap<String, Option<J>>,
     ) -> Result<(), KernelError> {
-        if changes.keys().all(|k| matches!(entry(k), Entry::Key(_))) {
+        let groups_changed = changes.keys().any(|k| !matches!(entry(k), Entry::Key(_)));
+        let Some(cfg) = self.config.as_ref() else {
+            return match groups_changed {
+                true => Err(KernelError::Config("no manifest: settings are off".into())),
+                false => Ok(()),
+            };
+        };
+        let after = self.stored_groups(tx, tenant).await?.after(changes);
+        if !groups_changed && after.defs.len() < 2 {
             return Ok(());
         }
-        let cfg = self
-            .config
-            .as_ref()
-            .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
-        let after = self.stored_groups(tx, tenant).await?.after(changes);
         let name_max = self.setting_in_str(tx, tenant, NAME_MAX.0).await?;
         let name_max = name_max.as_u64().unwrap_or(0) as usize;
         let units_max = self.setting_in_str(tx, tenant, UNITS_MAX.0).await?;
@@ -475,11 +550,11 @@ impl Kernel {
             Ok::<usize, KernelError>(v.as_u64().unwrap_or(0) as usize)
         };
         let groups_max = max(GROUPS_MAX).await?;
-        if after.defs.len() > groups_max {
+        if groups_changed && after.defs.len() > groups_max {
             refusals.push(Reason::new("config.too_many_groups").with("max", groups_max as i64));
         }
         let values_max = max(GROUP_VALUES_MAX).await?;
-        for g in after.defs.keys() {
+        for g in after.defs.keys().filter(|_| groups_changed) {
             if after.values.keys().filter(|(vg, _)| vg == g).count() > values_max {
                 refusals.push(
                     Reason::new("config.too_many_group_values")
@@ -488,6 +563,7 @@ impl Kernel {
                 );
             }
         }
+        refusals.extend(ambiguities(&after, &self.nested(tx, tenant, &after).await?));
         match Reason::gather(refusals) {
             Some(r) => Err(KernelError::Invalid(r)),
             None => Ok(()),

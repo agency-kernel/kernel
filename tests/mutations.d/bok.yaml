@@ -113,7 +113,7 @@ mutations:
   - id: bok-cg-groups-max
     rule: ADR011
     file: crates/kernel/src/config_groups.rs
-    search: "        if after.defs.len() > groups_max {"
+    search: "        if groups_changed && after.defs.len() > groups_max {"
     replace: "        if false && after.defs.len() > groups_max {"
     run: cargo test -p kernel --lib tests::config_groups::a_group_value_is_held_to_its_keys_bounds_and_the_tenant_to_its_limits
     fails_with: "THE GROUP LIMIT DID NOT HOLD"
@@ -163,7 +163,7 @@ mutations:
     file: crates/kernel/src/config_groups.rs
     search: "        if held.iter().any(|(_, v)| v != first) {"
     replace: "        if false {"
-    run: cargo test -p kernel --lib tests::config_groups::a_read_that_finds_two_groups_that_disagree_fails_closed
+    run: cargo test -p kernel --lib tests::config_groups::groups_a_unit_move_makes_overlap_fail_closed_at_read_and_publish
     fails_with: "A READ CHOSE BETWEEN TWO GROUPS THAT DISAGREE"
     needs: [db]
 
@@ -255,6 +255,56 @@ mutations:
     run: cargo test -p kernel --lib tests::config_groups::a_read_without_a_target_the_key_lists_is_refused
     fails_with: "A READ WITHOUT ITS PROGRAMME WAS ANSWERED"
     needs: [db]
+
+  # Config groups part 2b: overlapping groups refused at every publish (ADR 011, 26 Dec).
+  # Any two role groups can both apply: one person can hold every role of both.
+  - id: bok-cg-audience-overlaps
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            Some(Dimension::Audience) => true,"
+    replace: "            Some(Dimension::Audience) => false,"
+    run: cargo test -p kernel --lib tests::config_groups::two_groups_that_can_both_apply_and_disagree_are_refused
+    fails_with: "TAKEN: TWO ROLE GROUPS"
+    needs: [db]
+
+  # A dimension only one of the two groups conditions on does not separate them.
+  - id: bok-cg-one-sided-dimension
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "            return true;"
+    replace: "            return false;"
+    run: cargo test -p kernel --lib tests::config_groups::two_groups_that_can_both_apply_and_disagree_are_refused
+    fails_with: "TAKEN: A DIMENSION ONLY ONE CONDITIONS ON"
+    needs: [db]
+
+  # Two unit lists overlap when one unit is inside the other, not only when they share one.
+  - id: bok-cg-unit-nesting
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        (Ok(x), Ok(y)) => nested.contains(&(x, y)) || nested.contains(&(y, x)),"
+    replace: "        (Ok(x), Ok(y)) => x == y,"
+    run: cargo test -p kernel --lib tests::config_groups::two_groups_that_can_both_apply_and_disagree_are_refused
+    fails_with: "TAKEN: A SCHOOL INSIDE THE SITE"
+    needs: [db]
+
+  # Publish refuses two groups that can both apply and disagree.
+  - id: bok-cg-publish-checks-overlap
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "refusals.extend(ambiguities(&after, &self.nested(tx, tenant, &after).await?));"
+    replace: "let _ = (ambiguities, Self::nested);"
+    run: cargo test -p kernel --lib tests::config_groups::two_groups_that_can_both_apply_and_disagree_are_refused
+    fails_with: "TAKEN: A MODE IN BOTH LISTS"
+    needs: [db]
+
+  # The overlap is checked at every publish, against today's tree.
+  - id: bok-cg-overlap-at-every-publish
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        if !groups_changed && after.defs.len() < 2 {"
+    replace: "        if !groups_changed {"
+    run: cargo test -p kernel --lib tests::config_groups::groups_a_unit_move_makes_overlap_fail_closed_at_read_and_publish
+    fails_with: "A PUBLISH KEPT TWO GROUPS THAT NOW OVERLAP"
 
   # A key without the tenant scope keeps its unit in the pack's vocabulary check (rev6 #205).
   - id: bok-cg-pack-key-unit-in-vocabulary

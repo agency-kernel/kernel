@@ -2,7 +2,7 @@
 //! through drafts, publish, history and restore with its other values; every refusal is answered at once and
 //! nothing is written; a unit of another tenant is never a group's unit; a key takes only the groups its
 //! registry `targets:` allow; the limits hold. Part 2: a read takes the value of the groups that hold in its context,
-//! names each target the key lists, and fails closed on two groups that disagree.
+//! names each target the key lists, and fails closed on two groups that disagree; publish refuses those.
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -563,36 +563,120 @@ async fn a_read_without_a_target_the_key_lists_is_refused() {
     w.db.drop_db().await;
 }
 
-/// Two groups that hold in one context and give the key different values fail closed, whichever is more specific:
-/// neither order nor specificity decides.
+/// Two groups that can both apply and give a key different values are refused, whichever is more specific: a value
+/// in both lists, one unit inside the other, any two role groups (one person can hold both), or a dimension only one
+/// of them conditions on. Disjoint lists, sibling sites, or the same value pass.
 #[tokio::test]
-async fn a_read_that_finds_two_groups_that_disagree_fails_closed() {
+async fn two_groups_that_can_both_apply_and_disagree_are_refused() {
+    let Some(w) = world().await else { return };
+    let (a, b, c) = (w.a.to_string(), w.b.to_string(), w.c.to_string());
+    let v = format!("group:two:{KEY}");
+    let w_ = &w;
+    let pair = |one: J, two: J, same: bool| {
+        let v = v.clone();
+        async move {
+            w_.try_refused(
+                &w_.admin,
+                &[
+                    ("group:one", group("One", one)),
+                    (&format!("group:one:{KEY}"), Some(json!(6))),
+                    ("group:two", group("Two", two)),
+                    (&v, Some(json!(if same { 6 } else { 7 }))),
+                ],
+            )
+            .await
+        }
+    };
+    let ambiguous = Some(vec!["config.ambiguous_group".to_string()]);
+    let cases = [
+        (
+            json!({ "mode": ["remote"] }),
+            json!({ "mode": ["remote", "in_person"] }),
+            "A MODE IN BOTH LISTS",
+        ),
+        (
+            json!({ "org_unit": [a] }),
+            json!({ "org_unit": [c] }),
+            "A SCHOOL INSIDE THE SITE",
+        ),
+        (
+            json!({ "audience": ["tutor"] }),
+            json!({ "audience": ["coordinator"] }),
+            "TWO ROLE GROUPS",
+        ),
+        (
+            json!({ "mode": ["remote"] }),
+            json!({ "org_unit": [b] }),
+            "A DIMENSION ONLY ONE CONDITIONS ON",
+        ),
+    ];
+    for (one, two, what) in cases {
+        assert_eq!(pair(one, two, false).await, ambiguous, "TAKEN: {what}");
+    }
+    let apart = [
+        (
+            json!({ "mode": ["remote"] }),
+            json!({ "mode": ["in_person"] }),
+        ),
+        (json!({ "org_unit": [a] }), json!({ "org_unit": [b] })),
+    ];
+    for (one, two) in apart {
+        assert_eq!(
+            pair(one, two, false).await,
+            None,
+            "groups that cannot both apply"
+        );
+    }
+    assert_eq!(
+        pair(
+            json!({ "mode": ["remote"] }),
+            json!({ "org_unit": [b] }),
+            true
+        )
+        .await,
+        None
+    );
+    w.db.drop_db().await;
+}
+
+/// Sibling sites' groups pass; once one site moves under the other, a read there fails closed and the next publish,
+/// of anything, is refused: neither order nor specificity decides.
+#[tokio::test]
+async fn groups_a_unit_move_makes_overlap_fail_closed_at_read_and_publish() {
     let Some(w) = world().await else { return };
     w.publish(
         &w.admin,
         &[
             (
-                "group:distance",
-                group("Remote", json!({ "mode": ["remote"] })),
+                "group:site_a",
+                group("A", json!({ "org_unit": [w.a.to_string()] })),
             ),
-            (&format!("group:distance:{KEY}"), Some(json!(6))),
+            (&format!("group:site_a:{KEY}"), Some(json!(6))),
             (
-                "group:distance_a",
-                group(
-                    "Remote at A",
-                    json!({ "mode": ["remote"], "org_unit": [w.a.to_string()] }),
-                ),
+                "group:site_b",
+                group("B", json!({ "org_unit": [w.b.to_string()] })),
             ),
-            (&format!("group:distance_a:{KEY}"), Some(json!(7))),
+            (&format!("group:site_b:{KEY}"), Some(json!(7))),
         ],
     )
     .await;
+    assert_eq!(w.read(&w.admin, "remote", w.b).await, Ok(json!(7)));
+    w.db.exec(&format!(
+        "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ('{}', '{}', '{}')",
+        w.admin.tenant.0, w.a, w.b
+    ))
+    .await;
     assert_eq!(
-        w.read(&w.admin, "remote", w.a).await,
+        w.read(&w.admin, "remote", w.b).await,
         Err("config.ambiguous_group".into()),
         "A READ CHOSE BETWEEN TWO GROUPS THAT DISAGREE"
     );
-    assert_eq!(w.read(&w.admin, "remote", w.b).await, Ok(json!(6)));
+    assert_eq!(w.read(&w.admin, "remote", w.a).await, Ok(json!(6)));
+    assert_eq!(
+        w.try_refused(&w.admin, &[(KEY, Some(json!(4)))]).await,
+        Some(vec!["config.ambiguous_group".to_string()]),
+        "A PUBLISH KEPT TWO GROUPS THAT NOW OVERLAP"
+    );
     w.db.drop_db().await;
 }
 
