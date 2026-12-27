@@ -1035,3 +1035,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 08:21 | `approved/kmsg/assessments-auto/dd60f1f45e94` | 1 | landed | in a batch of 7; main is now 48b1d6a1e082; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52075424657 |
 | 2026-12-27 08:21 | `approved/kform/route-form-yes-no/2a5174fc8904` | 1 | landed | in a batch of 7; main is now 48b1d6a1e082; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52075424657 |
 | 2026-12-27 08:23 | `approved/kds/foundations/eee9d1b6a978` | 1 | conflict | kds/foundations does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52075424657 |
+| 2026-12-27 08:57 | `approved/bo-config-modules-2/27c3f43be105` | 1 | landed | in a batch of 2; main is now 2962ac2df7b1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52079249554 |
