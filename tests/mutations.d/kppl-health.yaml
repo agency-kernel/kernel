@@ -15,8 +15,8 @@ mutations:
   - id: kppl-health-own-reach
     rule: ADR-004
     file: crates/kernel/src/readers.rs
-    search: "let mut who = self.residual_as(s, ctx, map, Some(&listed), \"view\")?;"
-    replace: "let mut who = if s.principal.roles.iter().any(|r| listed.contains(r)) { self.residual_as(s, ctx, map, None, \"view\")? } else { Residual::Never };"
+    search: "let mut who = self.residual_as(s, ctx, p, Some(&listed), \"view\")?;"
+    replace: "let mut who = if s.principal.roles.iter().any(|r| listed.contains(r)) { self.residual_as(s, ctx, p, None, \"view\")? } else { Residual::Never };"
     run: cargo test -p server --all-features --test special_needs an_answer_is_read_by_who_is_listed_for_the_persons_mode
     fails_with: "REACH LENT"
     needs: [db]

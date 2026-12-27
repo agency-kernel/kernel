@@ -38,6 +38,8 @@ pub(crate) const POPUP_BANNER_MAX: ConfigKey = ConfigKey("popups.banner_max");
 pub(crate) const POPUPS_LIVE_MAX: ConfigKey = ConfigKey("popups.live_max");
 pub(crate) const POPUPS_TEXT_MAX: ConfigKey = ConfigKey("popups.text_max");
 pub(crate) const POPUPS_DOCUMENT_MAX_BYTES: ConfigKey = ConfigKey("popups.document_max_bytes");
+/// Most records that follow one (ADR 046).
+pub(crate) const FOLLOWERS_MAX: ConfigKey = ConfigKey("forms.followers_max");
 /// A tenant's screen overlay document (ADR 030 decision 6): most bytes, most label overrides, longest label.
 pub(crate) const OVERLAY_MAX_BYTES: ConfigKey = ConfigKey("screens.overlay_max_bytes");
 pub(crate) const OVERLAY_MAX_LABELS: ConfigKey = ConfigKey("screens.overlay_max_labels");
@@ -86,6 +88,8 @@ pub(crate) struct Limits {
     pub popup_banners: u32,
     /// Limits of a tenant's own popups.
     pub popup_docs: crate::popups_tenant::PopupLimits,
+    /// Most records that follow one, asked of a record that starts to.
+    pub followers: u32,
     /// Size limits of a tenant's screen overlay document.
     pub overlay: crate::ui_overlays::OverlayLimits,
     /// The longest value of one tenant secret, in bytes.
@@ -163,6 +167,7 @@ impl Limits {
                 text_chars: get(POPUPS_TEXT_MAX) as usize,
                 bytes: get(POPUPS_DOCUMENT_MAX_BYTES) as usize,
             },
+            followers: get(FOLLOWERS_MAX),
             overlay: crate::ui_overlays::OverlayLimits {
                 bytes: get(OVERLAY_MAX_BYTES) as usize,
                 labels: get(OVERLAY_MAX_LABELS) as usize,

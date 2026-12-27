@@ -132,8 +132,8 @@ mutations:
   - id: kform-error-counts-true
     rule: ADR-033-11
     file: crates/kernel/src/command.rs
-    search: "            .unwrap_or(true)\n    }\n}\n\n/// `None`"
-    replace: "            .unwrap_or(false)\n    }\n}\n\n/// `None`"
+    search: "        self.condition(src).unwrap_or(true)"
+    replace: "        self.condition(src).unwrap_or(false)"
     run: cargo test -p kernel --lib --all-features form_rules::required_and_read_only
     fails_with: "FORM ERROR:"
     needs: [db]

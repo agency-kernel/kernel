@@ -124,6 +124,7 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         "kernel",
         "inbound",
         "signed_links",
+        "guest",
         "platform",
         "ui",
     ] {
@@ -160,6 +161,17 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
                     s("kind") == "link"
                         && key.0 == "GET"
                         && key.1.starts_with("/test/")
+                        && r["action"].is_null()
+                        && r["command"].is_null()
+                        && r["guard"].is_null()
+                        && r["entity"].is_null()
+                }
+                // A guest's join with a guest link: no action, only `kind: guest`, only POST under /v1/guest-.
+                _ if section == "guest" => {
+                    s("kind") == "guest"
+                        && key.0 == "POST"
+                        && key.1.starts_with("/v1/guest-")
+                        && !key.1.contains('{')
                         && r["action"].is_null()
                         && r["command"].is_null()
                         && r["guard"].is_null()

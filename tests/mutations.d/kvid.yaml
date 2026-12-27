@@ -777,6 +777,122 @@ mutations:
     run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
     fails_with: "A PERSON READS THE TRACES"
     needs: [db]
+  # kcg-2 (row k-call-guests part 2, owner decision FF): guest links to a session's call. Off until the agency turns
+  # guests on; made, listed and revoked by an organiser of the session only; valid within the join window; only the
+  # secret's hash kept; a guest's join checks the secret, revocation, expiry and that the session is live, leaves its
+  # trace first, gets camera and microphone only, is counted per link, per address and per tenant, and every refusal
+  # is one answer.
+  - id: kcg-guests-off-by-default
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        if self.settings.setting(ctx, ENABLED).await?.as_bool() == Some(true) {"
+    replace: "        if true || self.settings.setting(ctx, ENABLED).await?.as_bool() == Some(true) {"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A GUEST LINK MADE WITH GUESTS OFF"
+    needs: [db]
+  - id: kcg-guests-revoke-no-uuid-not-found
+    rule: kcg-2
+    file: crates/server/src/guests.rs
+    search: "    let link = Uuid::parse_str(&l).map_err(|_| Problem(PortError::NotFound))?;"
+    replace: "    let link = uuid_of(&l, \"link\")?;"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A LINK ID THAT IS NO UUID IS NOT A NOT FOUND"
+    needs: [db]
+  - id: kcg-guests-organisers-only
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        if !seat.organiser || !self.live(&seat.o)? {"
+    replace: "        if !self.live(&seat.o)? {"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A GUEST LINK MADE BY SOMEONE WHO DOES NOT ORGANISE THE SESSION"
+    needs: [db]
+  - id: kcg-guests-within-the-window
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        let expires_at = closes.min(now + TimeDelta::hours(hours));"
+    replace: "        let expires_at = now + TimeDelta::hours(hours);"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A GUEST LINK OUTLIVES THE SESSION'S WINDOW"
+    needs: [db]
+  - id: kcg-guests-only-the-hash-kept
+    rule: kcg-2
+    file: crates/server/src/guests.rs
+    search: "        .make_guest_link(&c, o, &who, hash_hex(&secret))"
+    replace: "        .make_guest_link(&c, o, &who, secret.clone())"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A GUEST LINK KEEPS SOMETHING ELSE THAN ITS SECRET'S HASH"
+    needs: [db]
+  - id: kcg-guests-secret-checked
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        if !matches(&read::text(&l, \"secret_hash\")?) {"
+    replace: "        if false && !matches(&read::text(&l, \"secret_hash\")?) {"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A GUEST IN WITH ANOTHER SECRET"
+    needs: [db]
+  - id: kcg-guests-revoked-stop
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        if read::opt_time(&l, \"revoked_at\")?.is_some() || now >= expires_at {"
+    replace: "        if now >= expires_at {"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A REVOKED LINK STILL JOINS"
+    needs: [db]
+  - id: kcg-guests-expired-stop
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        if read::opt_time(&l, \"revoked_at\")?.is_some() || now >= expires_at {"
+    replace: "        if read::opt_time(&l, \"revoked_at\")?.is_some() {"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "AN EXPIRED LINK LEFT A TRACE"
+    needs: [db]
+  - id: kcg-guests-live-sessions-only
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        if !self.live(&o)? {"
+    replace: "        if false && !self.live(&o)? {"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A LINK JOINS A CANCELLED SESSION"
+    needs: [db]
+  - id: kcg-guests-trace-first
+    rule: kcg-2
+    file: crates/mod-occurrences/src/guests.rs
+    search: "        self.records.create(&flow(ctx), JOINS, f).await?;"
+    replace: "        let _ = f;"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A GUEST JOIN LEFT NO TRACE"
+    needs: [db]
+  - id: kcg-guest-token-camera-and-microphone
+    rule: kcg-2
+    file: crates/adapter-video/src/livekit.rs
+    search: "        video.can_publish_sources = Some(AV_SOURCES);"
+    replace: "        video.can_publish_sources = Some(AV_AND_SCREEN_SOURCES);"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "A GUEST MAY DO MORE THAN CAMERA AND MICROPHONE"
+    needs: [db]
+  - id: kcg-guests-one-answer
+    rule: kcg-2
+    file: crates/server/src/guests.rs
+    search: "        Err(_) => {"
+    replace: "        Err(e) if !matches!(e, PortError::NotFound) => Err(Problem(e)),\n        Err(_) => {"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "AN UNKNOWN TENANT ANSWERED OTHERWISE"
+    needs: [db]
+  - id: kcg-guests-counted
+    rule: kcg-2
+    file: crates/server/src/guests.rs
+    search: "    if let Err((over, wait)) = s.edge.take_guest(tenant, link, address, &limits, now_i) {"
+    replace: "    if let Err((over, wait)) = Ok::<(), (Over, Duration)>(()) {\n        let _ = (&limits, address);"
+    run: cargo test -p server --all-features --test guest_links guest_joins_are_counted_per_link_before_any_check
+    fails_with: "A GUEST LINK'S JOINS ARE NOT COUNTED"
+    needs: [db]
+  - id: kcg-guests-counted-per-address
+    rule: kcg-2
+    file: crates/server/src/edge.rs
+    search: "            held.push((Over::Address, (Holder::Address(h), class), rg));"
+    replace: "            let _ = h;"
+    run: cargo test -p server --lib edge::tests::a_guests_join_is_counted_per_link_per_address_and_per_tenant
+    fails_with: "ANOTHER LINK FROM THE SAME ADDRESS IS NOT HELD"
   # f-ai-help-chat (rule kai-1): the help chat asks Cedar, holds the person's words and the platform's text only.
   - id: kai-help-asks-cedar
     rule: kai-1

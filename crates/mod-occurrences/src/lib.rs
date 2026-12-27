@@ -14,6 +14,7 @@ mod commitment;
 pub mod derived;
 pub mod engagement;
 pub mod groups;
+pub mod guests;
 pub mod holidays;
 pub mod idle;
 pub mod join;

@@ -807,6 +807,8 @@ async fn meta(
         .chain(forms.inputs.values().flat_map(|c| c.values()))
         .flat_map(|f| f.exprs())
         .flat_map(|e| manifest::cel::selected(e, "related"))
+        // The record a field follows (ADR 046) is read the same way.
+        .chain(forms.follows.values().filter_map(|f| f.from.clone()))
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .filter_map(|name| {
@@ -822,6 +824,7 @@ async fn meta(
         .map(|f| {
             json!({
                 "form": forms.fields.get(&f.name),
+                "follows": forms.follows.get(&f.name),
                 "name": f.name, "type": format!("{:?}", f.ty).to_lowercase(), "nullable": f.nullable,
                 "required": !f.nullable && f.default.is_none() && f.name != "id"
                     && b.lifecycle.as_ref().is_none_or(|l| l.field != f.name),

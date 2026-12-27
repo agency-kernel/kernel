@@ -2,6 +2,7 @@
 //! optional `X-Acting-For` subject, calls a module through ports, and maps every error to a problem document
 //! `{code, params, status}` whose code is declared in the reason registry (ADR 024).
 pub mod api;
+pub mod assisted;
 pub mod auth;
 pub mod board;
 mod booking;
@@ -17,6 +18,7 @@ pub mod edge;
 pub mod failed_messages;
 pub mod family_codes;
 pub mod files;
+pub mod guests;
 pub mod health;
 pub mod help_chat;
 pub mod history;
@@ -407,9 +409,11 @@ pub fn served(
 
 fn routes(state: Shared) -> axum::Router<Shared> {
     let r = api::routes()
+        .merge(assisted::routes())
         .merge(records::routes())
         .merge(board::routes())
         .merge(watch::routes())
+        .merge(guests::routes())
         .merge(rating::routes())
         .merge(chat::routes())
         .merge(bulk::routes())

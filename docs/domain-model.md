@@ -182,7 +182,7 @@ From `docs/feature-gaps.md` (about 140 behaviours of an existing product of the 
 | **Proposal** | A suggested assignment (provider ↔ beneficiary, group members) with score, reasons, accept/refuse and expiry. Capacity is a ledger. | Matching and group drafts (ADR 022). |
 | **Actor and subject** | Every command records who acted and for whom. Some commands are `subject_only` (signature, sworn statement, consent). | Assisted flows may fill steps, never sign (ADR 004). |
 | **Profile session** | Inside one login, a scoped session for a related Party (a child on a shared device), opened with a server-checked PIN with attempt limits. | Child space; Cedar sees account and acting-for Party (ADR 004, 006). |
-| **Guest principal** | Short-lived, signed, scoped to one record (a video room). | Guest links without accounts (ADR 004). |
+| **Guest principal** | Short-lived, signed, scoped to one record (a video room). Built for one case: a guest's join to a session's call by a guest link; it reads and writes no record (ADR 018, 26 Dec). | Guest links without accounts (ADR 004). |
 | **Occurrence parent/child** | An Occurrence may have child occurrences (one per provider segment) with cascade rules on cancel and edit; the Report has a section per provider. | Whole-class or parent sessions with several providers. |
 | **Anonymous participation** | A Participation without a Party: free-text name or head-count. | Open events, field visits. |
 | **Capacity unit** | Capacity counted per Party, per household (Relationship group) or per Agreement; a conflict says who holds the seat. | One seat per family. |

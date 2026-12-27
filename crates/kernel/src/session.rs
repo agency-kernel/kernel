@@ -58,11 +58,23 @@ pub(crate) struct Session {
     /// The command whose cascade is writing (`<entity>.<command>`), while it does: the cascaded writes' record
     /// events carry it (`event.cascade`), so an automation can tell them from writes made one by one.
     pub(crate) cascade_of: std::sync::Mutex<Option<String>>,
+    /// Set while a followed record's write moves its followers (`follows.rs`): their events are one level deeper.
+    pub(crate) following: std::sync::atomic::AtomicBool,
     /// The choices (target table, id) of the record whose command is cascading, while a cascaded command runs: they
     /// were checked there, so a related record takes them whatever its own fields ask (`sources.rs`).
     pub(crate) handed: std::sync::Mutex<Vec<(&'static str, uuid::Uuid)>>,
     /// A platform operator's read under a support grant (ADR 029): every action but reading is `Never`.
     pub(crate) support: bool,
+    /// A look at what another member sees (kernel `assisted`): the tables it shows. Every other table and every action but
+    /// reading is `Never`.
+    pub(crate) look: Option<std::collections::BTreeSet<String>>,
+}
+
+impl Session {
+    /// The chain depth of the jobs a write plans now.
+    pub(crate) fn job_depth(&self) -> i64 {
+        self.depth + i64::from(self.following.load(std::sync::atomic::Ordering::SeqCst))
+    }
 }
 
 impl Kernel {
@@ -124,8 +136,10 @@ impl Kernel {
                 write,
                 cascading: Default::default(),
                 cascade_of: Default::default(),
+                following: Default::default(),
                 handed: Default::default(),
                 support: false,
+                look: None,
             }),
             Err(e) => {
                 let _ = tx.rollback().await;
@@ -159,8 +173,7 @@ impl Kernel {
         t: &Table,
         action: &str,
     ) -> Result<Residual, KernelError> {
-        let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
-        let own = self.residual_as(s, ctx, map, None, action)?;
+        let own = self.residual_as(s, ctx, t, None, action)?;
         self.as_reader(s, ctx, t, own)
     }
 
@@ -172,11 +185,12 @@ impl Kernel {
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        map: &crate::catalog::AccessMap,
+        t: &Table,
         listed: Option<&[String]>,
         action: &str,
     ) -> Result<Residual, KernelError> {
-        if !s.within_support(action) {
+        let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+        if !s.within_support(action) || !s.within_look(t.name, action) {
             return Ok(Residual::Never);
         }
         // A cascade that runs as a declared principal writes in the caller's session under that principal's context

@@ -58,8 +58,8 @@ mutations:
   - id: chain-depth
     rule: C39
     file: crates/kernel/src/automations/mod.rs
-    search: "            let dead = (s.depth >= max)"
-    replace: "            let dead = (s.depth >= max && max < 0)"
+    search: "            let dead = (s.job_depth() >= max)"
+    replace: "            let dead = (s.job_depth() >= max && max < 0)"
     run: cargo test -p kernel --all-features --lib tests::automations::chain_depth_is_bounded_by_config
     fails_with: "chain_too_deep"
     needs: [db]

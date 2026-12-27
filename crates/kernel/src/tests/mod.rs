@@ -3,6 +3,7 @@
 mod access_lists;
 mod access_shapes;
 mod app_role;
+mod assisted;
 mod automations;
 mod catalogue;
 mod cedar_property;
@@ -16,6 +17,7 @@ mod files;
 mod filters;
 pub(crate) mod fixtures;
 mod flags_followups;
+mod follows;
 mod form_rules;
 mod generated;
 pub(crate) mod harness;

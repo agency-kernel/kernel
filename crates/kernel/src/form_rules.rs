@@ -41,6 +41,8 @@ pub struct EntityForms {
     pub time_zone: Option<String>,
     /// The tenant's value of each setting those conditions read, by the name they read it under.
     pub settings: BTreeMap<String, serde_json::Value>,
+    /// The fields that follow another record (ADR 046), by the field that holds the copy.
+    pub follows: BTreeMap<String, crate::follows::Shown>,
 }
 
 impl Form {
@@ -50,7 +52,7 @@ impl Form {
             rules: FormRules::of(b),
             ..Default::default()
         };
-        if out.rules.is_empty() {
+        if out.rules.is_empty() && b.follows.is_empty() {
             return out;
         }
         for f in &b.fields {
@@ -68,6 +70,13 @@ impl Form {
             out.defaults.insert(f.name.clone(), (f.ty, v));
         }
         out
+    }
+
+    /// The record before its create: every field at its default.
+    pub(crate) fn blank(&self, t: &Table, now: chrono::DateTime<chrono::Utc>) -> Record {
+        let cols = t.columns.iter();
+        cols.map(|c| (c.name.to_string(), self.empty(c.name, now)))
+            .collect()
     }
 
     /// What `field` holds when nobody gave it a value.
@@ -200,25 +209,31 @@ impl Kernel {
         let t = self.exposed(table)?;
         let asks = |c: &CommandDecl| !c.form_rules.is_empty();
         let asks_inputs = t.commands.values().any(asks);
-        if t.form.rules.is_empty() && !asks_inputs {
+        if t.form.rules.is_empty() && !asks_inputs && t.follows.is_empty() {
             return Ok(EntityForms::default());
         }
         let s = self.open(ctx, false).await?;
         let r = async {
             let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
             let mut fields = t.form.rules.resolve(&roles).map_err(KernelError::Config)?;
+            let mut follows = crate::follows::shown(t);
             if !t.internal.is_empty()
                 && self.residual(&s, ctx, t, "view_internal")? == Residual::Never
             {
                 fields.retain(|f, _| !t.internal.contains(&f.as_str()));
+                follows.retain(|f, _| !t.internal.contains(&f.as_str()));
             }
-            let read: BTreeSet<String> = fields
+            let mut read: BTreeSet<String> = fields
                 .iter()
                 .flat_map(|(f, form)| {
                     std::iter::once(f.clone())
                         .chain(form.exprs().flat_map(|e| t.form.rules.reads(e)))
                 })
                 .collect();
+            if !follows.is_empty() {
+                read.extend(follows.keys().cloned());
+                read.extend(crate::follows::decided_by(t));
+            }
             let mut inputs = BTreeMap::new();
             for (name, c) in t.commands.iter().filter(|(_, c)| asks(c)) {
                 let forms = resolve_inputs(c, &roles).map_err(KernelError::Config)?;
@@ -256,6 +271,7 @@ impl Kernel {
                 fields,
                 inputs,
                 settings,
+                follows,
             })
         }
         .await;
@@ -300,11 +316,7 @@ impl Kernel {
         // The record before the write (a create's: every field at its default), then as the write leaves it.
         let base: Record = match cur {
             Some(c) => c.clone(),
-            None => t
-                .columns
-                .iter()
-                .map(|c| (c.name.to_string(), empty(c.name)))
-                .collect(),
+            None => t.form.blank(t, cal.now),
         };
         let mut row = base.clone();
         row.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));

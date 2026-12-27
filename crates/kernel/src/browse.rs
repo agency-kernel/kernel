@@ -523,6 +523,11 @@ impl Kernel {
         shown_to: &[ShownCol],
     ) -> Result<Vec<query::Named>, KernelError> {
         let mut out = vec![];
+        // What is shown to one reader by name is theirs, not for a member who looks with their yes (kernel `assisted`); and
+        // a look's "may not create" says nothing about the person.
+        if s.look.is_some() {
+            return Ok(out);
+        }
         if shown_to.is_empty() || !matches!(self.residual(s, ctx, t, "create")?, Residual::Never) {
             return Ok(out);
         }
@@ -778,6 +783,8 @@ impl Kernel {
             let target = self.exposed(k.table)?;
             let module_on = self.module_on(&s.tx, ctx.tenant, target).await?;
             let view = match module_on {
+                // A look names nothing of a table it does not show, not even through a `read: kernel` lookup.
+                true if !s.within_look(target.name, "view") => Residual::Never,
                 // G-PCB-15: a `read: kernel` lookup shows the target's display to whoever reads this row (the
                 // display is the target's summary, checked at load).
                 true if k.kernel => Residual::Always,

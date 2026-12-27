@@ -327,6 +327,10 @@ pub struct Table {
     pub locks: Vec<LockDecl>,
     /// Form rules (blueprint `form_rules`, ADR 033), applied by [`crate::form_rules`] on every write.
     pub form: crate::form_rules::Form,
+    /// Fields that follow a related record (blueprint `follows`, ADR 046), applied by [`crate::follows`].
+    pub follows: Vec<crate::follows::Follow>,
+    /// Entries of other tables, or of this one, that follow records of this table.
+    pub followed: Vec<crate::follows::Followed>,
     /// Value rules per field (blueprint), checked on every write.
     pub rules: BTreeMap<&'static str, manifest::FieldRules>,
     /// Record rules (blueprint `rules`), checked on the written row of every create, update and command.
@@ -812,6 +816,8 @@ fn internal(
         unique_contacts: None,
         import: None,
         form: Default::default(),
+        follows: vec![],
+        followed: vec![],
         record_rules: vec![],
         rule_dependents: vec![],
         conflicts: None,
@@ -2079,6 +2085,16 @@ impl Catalog {
                     refused: u.refused.clone(),
                 }),
                 form: crate::form_rules::Form::of(b),
+                follows: (b.follows.iter())
+                    .map(|e| crate::follows::Follow {
+                        from: e.from.as_ref().and_then(|r| {
+                            let r = b.relations.get(r)?;
+                            Some((intern(&r.on), table_of(&r.entity)?))
+                        }),
+                        decl: e.clone(),
+                    })
+                    .collect(),
+                followed: vec![],
                 record_rules: b
                     .rules
                     .iter()
@@ -2555,6 +2571,22 @@ impl Catalog {
         for (target, d) in rule_deps {
             if let Some(t) = tables.iter_mut().find(|t| t.name == target) {
                 t.rule_dependents.push(d);
+            }
+        }
+        // Who moves with a row of each table (ADR 046); a start value never moves.
+        let followed: Vec<(&'static str, crate::follows::Followed)> = tables
+            .iter()
+            .flat_map(|t| t.follows.iter().map(move |e| (t.name, e)))
+            .filter(|(_, e)| e.decl.holds.is_some())
+            .filter_map(|(by, e)| {
+                let (on, target) = e.from?;
+                let decl = e.decl.clone();
+                Some((target, crate::follows::Followed { by, on, decl }))
+            })
+            .collect();
+        for (target, d) in followed {
+            if let Some(t) = tables.iter_mut().find(|t| t.name == target) {
+                t.followed.push(d);
             }
         }
         // A related set carries its child table, so a filter checks and renders its conditions with the table alone

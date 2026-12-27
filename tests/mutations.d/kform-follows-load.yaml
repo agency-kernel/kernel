@@ -74,7 +74,7 @@ mutations:
     search: "sb.access.is_none() || b.access.is_none()"
     replace: "sb.access.is_none()"
     run: cargo test -p manifest --lib each_refusal_of_a_follow
-    fails_with: "FOLLOW REFUSAL access of the copy: accepted"
+    fails_with: "FOLLOW REFUSAL access of the copy: another reason"
   # Decision 8: who may set a field, and what a rule was asked of.
   - id: kform-follow-load-set-by
     rule: ADR-046-8

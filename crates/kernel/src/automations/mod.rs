@@ -687,7 +687,7 @@ impl Kernel {
                     m
                 }
             };
-            let dead = (s.depth >= max)
+            let dead = (s.job_depth() >= max)
                 .then(|| Reason::new("automation.chain_too_deep").with("depth", max));
             let planned_at = if next_at == asap() {
                 self.clock.now(ctx.tenant)
@@ -704,7 +704,7 @@ impl Kernel {
                     table: t.name,
                     record: Some(id),
                     event,
-                    depth: s.depth,
+                    depth: s.job_depth(),
                     next_at,
                     planned_at,
                     dead,
@@ -750,7 +750,7 @@ impl Kernel {
                     base + chrono::TimeDelta::minutes(if p.before { -minutes } else { minutes })
                 }
             };
-            self.insert_timer_job(&s.tx, ctx.tenant, &p.kind, t.name, id, at, s.depth)
+            self.insert_timer_job(&s.tx, ctx.tenant, &p.kind, t.name, id, at, s.job_depth())
                 .await?;
         }
         Ok(())

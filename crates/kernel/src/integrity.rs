@@ -293,6 +293,8 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         let rec = db::decode(t, &rows[0])?;
+        // Who changes a birth date is noted (kernel `assisted`).
+        self.note_birth_date(s, ctx, t, id, cur, &rec).await?;
         // A changed kind is one the caller may create (kernel `creators`).
         self.check_new_kind(s, ctx, t, id, cur, &rec).await?;
         self.check_still_unread(s, ctx, t, id, &unread).await?;
@@ -324,6 +326,59 @@ impl Kernel {
         Ok(rec)
     }
 
+    /// Reads and locks a record that follows another (ADR 046), as the kernel.
+    pub(crate) async fn follower(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+    ) -> Result<Option<Current>, KernelError> {
+        let q = query::select_by_id_for_update(t, ctx.tenant, id, &Residual::Always)?;
+        let rows = s.tx.query(&q).await?;
+        let row = rows.first().map(|r| db::decode(t, r)).transpose()?;
+        Ok(row.map(Current))
+    }
+
+    /// The kernel's own write of the values a record follows (ADR 046), on the row [`Kernel::follower`] locked: no
+    /// caller's right is asked, and no rule, since load lets a field follow only where none can refuse it.
+    pub(crate) async fn write_follower(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: &Current,
+        fields: &Record,
+    ) -> Result<Record, KernelError> {
+        let Some(Value::Uuid(id)) = cur.get(t.id_column).cloned() else {
+            return Err(KernelError::Config(format!(
+                "{}: row without an id",
+                t.name
+            )));
+        };
+        let at = Value::Time(self.clock.now(ctx.tenant));
+        let stamp = t.column("updated_at").filter(|c| c.stamped_now());
+        let derived: Record = stamp
+            .map(|c| (c.name.to_string(), at))
+            .into_iter()
+            .collect();
+        let built = query::update_with(
+            t,
+            ctx.tenant,
+            id,
+            fields,
+            &derived,
+            &Residual::Always,
+            &[],
+            &RecordWrite(()),
+        )?;
+        let rows = s.tx.write(&built, t).await?;
+        let row = (rows.first()).ok_or(KernelError::Db("a followed record is gone".into()))?;
+        let after = db::decode(t, row)?;
+        self.cascade_labels(s, ctx, t, id, &after, fields).await?;
+        Ok(after)
+    }
+
     /// The blueprint's record rules on the row as written (`rec`), in the write's transaction, and the rules of the
     /// records that read this row through a relation (`dependent_failures`). Every rule that does not hold, own and
     /// dependents', refuses the write in one answer, each with its declared code (409 or 422), and the unit of work
@@ -353,6 +408,12 @@ impl Kernel {
                 .with("before", command::record_cel(t, before.unwrap_or(rec)))
                 .with("settings", self.rule_settings(s, ctx, &own).await?);
             failed.extend(own.iter().filter(|r| !env.holds(&r.require)));
+            // One judged on the record this one follows is not asked again of the copy (ADR 046).
+            for r in std::mem::take(&mut failed) {
+                if !self.judged_on_source(s, ctx, t, rec, &r.require).await? {
+                    failed.push(r);
+                }
+            }
         }
         failed.extend(self.dependent_failures(s, ctx, t, before, rec).await?);
         refusal(&failed)

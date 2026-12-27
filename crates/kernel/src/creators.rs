@@ -111,12 +111,11 @@ impl Kernel {
         t: &Table,
         kind: &str,
     ) -> Result<Residual, KernelError> {
-        let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
         let Some(key) = t.create_by_role.as_ref().and_then(|b| b.roles.get(kind)) else {
             return Ok(Residual::Never);
         };
         let listed = self.creator_roles(s, ctx, key).await?;
-        self.residual_as(s, ctx, map, Some(&listed), "create")
+        self.residual_as(s, ctx, t, Some(&listed), "create")
     }
 
     /// The caller's create condition for the record `fields`: the policies', for the roles listed for its kind.
@@ -150,7 +149,6 @@ impl Kernel {
         else {
             return Ok(None);
         };
-        let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
         let mut kinds = vec![];
         // Agencies list the same roles for several kinds: the policies are asked once per list.
         let mut asked: BTreeMap<Vec<String>, bool> = BTreeMap::new();
@@ -158,7 +156,7 @@ impl Kernel {
             let listed = self.creator_roles(s, ctx, key).await?;
             let some = match asked.get(&listed) {
                 Some(v) => *v,
-                None => self.residual_as(s, ctx, map, Some(&listed), "create")? != Residual::Never,
+                None => self.residual_as(s, ctx, t, Some(&listed), "create")? != Residual::Never,
             };
             asked.insert(listed, some);
             if some {

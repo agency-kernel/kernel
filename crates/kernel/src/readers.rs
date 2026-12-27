@@ -163,18 +163,17 @@ impl Kernel {
     ) -> Result<Residual, KernelError> {
         let r = t.readers.as_ref().ok_or(KernelError::Forbidden)?;
         let p = self.internal(r.table)?;
-        let map = p.access.as_ref().ok_or(KernelError::Forbidden)?;
         let mut out = Residual::Never;
         for mode in &r.options {
             let listed = r.listed(&s.reader_lists, mode);
-            let mut who = self.residual_as(s, ctx, map, Some(&listed), "view")?;
+            let mut who = self.residual_as(s, ctx, p, Some(&listed), "view")?;
             if let Some((by, _)) = &p.guardian_view {
                 who = crate::access::guardian_or_internal(
                     p,
                     by,
                     &s.principal.all_children(),
                     who,
-                    self.residual_as(s, ctx, map, Some(&listed), "view_guardian")?,
+                    self.residual_as(s, ctx, p, Some(&listed), "view_guardian")?,
                 )?;
             }
             let has = r.has(mode);

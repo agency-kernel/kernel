@@ -42,6 +42,21 @@ fn values(tt: &Table, d: &FillDecl, target: Option<&Record>) -> Vec<Value> {
     texts.map(|v| v.map_or(Value::Null, Value::Text)).collect()
 }
 
+/// The form's refusal with those of values sent for a followed field (ADR 046): every 422 at once, otherwise every 409.
+fn also_refused(form: Option<KernelError>, more: Vec<Reason>) -> Option<KernelError> {
+    let mut all = match form {
+        None => vec![],
+        Some(KernelError::Refused(r)) => r.each(),
+        other => return other,
+    };
+    for r in more {
+        if !all.contains(&r) {
+            all.push(r);
+        }
+    }
+    Reason::gather(all).map(KernelError::Refused)
+}
+
 impl Kernel {
     /// What each choice brings is part of the write (ADR 035): the form rules (ADR 033, `form_rules` for the other
     /// arguments and the refusal handed back) judge the write with its copies. A choice they clear counts as cleared
@@ -61,7 +76,21 @@ impl Kernel {
             let filled = self.fill(s, ctx, t, before, &w).await?;
             let bad = query::field_refusals(t, &filled, false);
             w.extend(filled);
+            let taken = self.follow(s, ctx, t, before, given, &w).await?;
+            w.extend(taken.fields);
+            let asked = w.clone();
             let form = self.form_rules(s, ctx, t, before, given, &mut w).await?;
+            // A rule that empties what decides who follows: the copies are taken again without it.
+            let mut undone = crate::follows::decided_by(t);
+            undone.retain(|f| w.get(f) != asked.get(f));
+            if !undone.is_empty() {
+                fields.extend(
+                    undone
+                        .iter()
+                        .filter_map(|f| Some((f.clone(), w.get(f)?.clone()))),
+                );
+                continue;
+            }
             let null = |r: &Record, f: &str| r.get(f) == Some(&Value::Null);
             let sources = t.sources.iter().filter(|(_, src)| !src.fill.is_empty());
             let hidden: Vec<&str> = (sources.map(|(f, _)| *f))
@@ -70,7 +99,7 @@ impl Kernel {
             if hidden.is_empty() {
                 invalid_all(bad)?;
                 *fields = w;
-                return Ok(form);
+                return Ok(also_refused(form, taken.refused));
             }
             fields.extend(hidden.iter().map(|f| (f.to_string(), Value::Null)));
         }
