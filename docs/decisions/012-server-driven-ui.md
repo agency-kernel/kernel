@@ -133,3 +133,11 @@ itself: the web to CSS (`compileTheme`, unchanged output), native to React Nativ
 NativeWind v5 variables and react-native-paper theme are both generated from one native token set
 (`spikes/s4-ui/native/src/theme`); a token the native theme cannot place or convert fails the generator. Pack and
 tenant overlays may still give hex, `16px`, `rgb()` or box-shadow strings, which the native side reads too.
+
+**Added 26 Dec 2026 (looks, lane K-DS):** a theme names its look: `classic` (the layers above, the default) or `modern`,
+a complete set of values of its own (`looks.modern` in the token resolver) that takes the pack's place and reads only
+the agency's `brand` (colour, second colour, font), its files and its default scheme and density. The reason: a pack
+sets a hundred values of the look it was made for, so a new look laid under it would not show. The tones a look mixes
+from the agency's colour are computed when the theme is built, so every renderer gets plain values, and are moved until
+they pass the contrast check. The look is part of the theme file, so changing it is a theme publish. One page for all of
+it: `docs/design-system.md`.

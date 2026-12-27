@@ -5,6 +5,7 @@ import { FIXTURES, type Loaded } from '../source';
 import type { OperatorList } from './support';
 import type { TenantList } from './tenants';
 import { refused, Resourced } from './state';
+import { DiagnosticsPanel } from './support-diagnostics';
 
 /** One grant of `GET /v1/platform/support` (crates/server/src/platform/support.rs, ADR 029 item 3). */
 export type Grant = {
@@ -35,6 +36,7 @@ export function AccessTab({ v, t, locale, token, agencies, team, changed }: { v:
   const [reason, setReason] = useState('');
   const [error, setError] = useState<{ at: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState<string | null>(null); // the grant whose agency's diagnostics are open
   const [local, setLocal] = useState<Grant[] | null>(null); // the fixtures build changes the shown rows only
   const sending = useRef(false);
   const at = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
@@ -137,6 +139,9 @@ export function AccessTab({ v, t, locale, token, agencies, team, changed }: { v:
                               </p>
                             ))}
                             {alert(g.id)}
+                            {g.state === 'live' && mine && (
+                              <p><button type="button" aria-pressed={reading === g.id} onClick={() => setReading(reading === g.id ? null : g.id)}>{t('diagnostics.open')}</button></p>
+                            )}
                           </td>
                         </tr>
                       );
@@ -145,6 +150,11 @@ export function AccessTab({ v, t, locale, token, agencies, team, changed }: { v:
                 </table>
               </div>
             )}
+            {(() => {
+              // only the operator's own live grant opens an agency's reports (the server says the same)
+              const g = items.find((x) => x.id === reading && x.state === 'live' && x.requested_by === me?.id);
+              return g && <DiagnosticsPanel key={g.id} tenant={g.tenant} grant={g.id} agency={name(g.tenant)} t={t} locale={locale} token={token} close={() => setReading(null)} ended={changed} />;
+            })()}
           </section>
         );
       }}

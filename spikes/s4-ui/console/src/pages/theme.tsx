@@ -3,7 +3,7 @@ import type { T } from '../i18n';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
-import { compile, failingSchemes, SCHEMES, swatch, SWATCHES, type Layer, type ThemeConfig } from '../theme-model';
+import { compile, failingSchemes, readsValues, SCHEMES, swatch, SWATCHES, type Layer, type ThemeConfig } from '../theme-model';
 import { Preview } from './preview';
 import { Resourced, SupportName } from './state';
 
@@ -38,7 +38,9 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
   const failing = useMemo(() => failingSchemes(d.pack, overlay), [d.pack, overlay]);
   const label = (s: string) => schemeLabel(t, s);
   const themeEdits = Object.keys(edit.draft).filter((k) => k.startsWith(THEME_DRAFT)).length;
-  const disabled = !edit.connected;
+  // a look that reads only the agency's `brand` would not draw a colour set here
+  const fixed = !readsValues(d.pack, overlay);
+  const disabled = !edit.connected || fixed;
   const setRef = (ref: string, hex: string) => {
     const live = d.overlay.set?.[ref];
     const packValue = d.pack.set?.[ref];
@@ -76,6 +78,11 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
       {!edit.connected && (
         <p className="card note" role="note" data-state="read-only">
           {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
+        </p>
+      )}
+      {fixed && (
+        <p className="card note" role="note" data-state="look">
+          {t('theme.look_brand')}
         </p>
       )}
       <div className="theme-body">

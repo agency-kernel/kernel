@@ -387,6 +387,71 @@ async fn a_support_read_is_masked_whatever_the_tenant_publishes() {
 /// 26 Dec): no other tenant's, newest hour first, a week back by the kernel's clock unless asked, from the start of the
 /// `since` hour (a report keeps only its hour), at most the limit with `more` past it, logged before they are read.
 #[tokio::test]
+/// Paging inside one hour (pre-review of kmob/client-diagnostics-4): more reports than the list max in one hour, read
+/// one page at a time from `next`, come each once, newest id first, whatever the page size.
+async fn diagnostics_of_one_hour_page_past_the_list_max() {
+    let Some(mut w) = world().await else { return };
+    w.k.limits.list.max = 2;
+    let ids: Vec<Uuid> = (0..5).map(|_| Uuid::new_v4()).collect();
+    for id in &ids {
+        w.db.exec(&format!(
+            "INSERT INTO client_diagnostics (tenant_id, id, kind, client, app_version, platform, message, hour)
+             VALUES ('{}', '{id}', 'crash', 'web', '1', 'web', '{id}', '1970-01-01 00:00Z')",
+            w.t().0
+        ))
+        .await;
+    }
+    let mut want: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+    want.sort_by(|a, b| b.cmp(a));
+    let g = w.ask(&w.ann, 30).await;
+    let first = crate::DiagnosticsFilter {
+        limit: Some(2),
+        ..Default::default()
+    };
+    let p =
+        w.k.support_diagnostics(&w.ann, w.t(), g.id, ROUTE, first)
+            .await
+            .expect("a page");
+    let shown: Vec<&str> = p
+        .items
+        .iter()
+        .map(|r| r["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        shown,
+        want[..2],
+        "DIAGNOSTICS: NEWEST ID FIRST WITHIN AN HOUR"
+    );
+    for limit in [1, 2] {
+        let (mut seen, mut after) = (Vec::new(), None);
+        for _ in 0..10 {
+            let f = crate::DiagnosticsFilter {
+                limit: Some(limit),
+                after,
+                ..Default::default()
+            };
+            let p =
+                w.k.support_diagnostics(&w.ann, w.t(), g.id, ROUTE, f)
+                    .await
+                    .expect("a page");
+            seen.extend(
+                p.items
+                    .iter()
+                    .map(|r| r["message"].as_str().unwrap().to_string()),
+            );
+            after = p.next;
+            if after.is_none() {
+                break;
+            }
+        }
+        assert_eq!(
+            seen, want,
+            "DIAGNOSTICS: ONE HOUR PAGES REPORT BY REPORT (limit {limit})"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_operator_reads_diagnostics_only_under_their_own_live_grant() {
     let Some(mut w) = world().await else { return };
     // A list max of 2 here: a read never returns more, whatever limit it asks.
@@ -431,6 +496,7 @@ async fn an_operator_reads_diagnostics_only_under_their_own_live_grant() {
         kind: kind.map(str::to_string),
         since: since.and_then(at),
         limit,
+        after: None,
     };
     let page =
         |l: &[&str], more: bool| Ok((l.iter().map(|m| m.to_string()).collect::<Vec<_>>(), more));
@@ -482,6 +548,46 @@ async fn an_operator_reads_diagnostics_only_under_their_own_live_grant() {
         .expect("read");
     assert_eq!(one, ["render failed"], "DIAGNOSTICS: THE LIMIT HOLDS");
     assert!(more, "DIAGNOSTICS: MORE PAST THE LIMIT IS SAID");
+    // Paged one at a time from `next`: every report comes, newest first, each once (rev8 #359: past the list max
+    // the older ones could not be reached).
+    let (mut seen, mut after) = (Vec::new(), None);
+    for _ in 0..5 {
+        let mut q = f(None, Some(ten_days), Some(1));
+        q.after = after;
+        let p =
+            w.k.support_diagnostics(&w.ann, w.t(), g.id, ROUTE, q)
+                .await
+                .expect("a page");
+        seen.extend(
+            p.items
+                .iter()
+                .map(|r| r["message"].as_str().unwrap().to_string()),
+        );
+        assert_eq!(
+            p.next.is_some(),
+            p.more,
+            "DIAGNOSTICS: NEXT IS GIVEN WHEN THERE ARE MORE"
+        );
+        after = p.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(
+        seen,
+        ["render failed", "the provider said no", "eight days old"],
+        "DIAGNOSTICS: EVERY REPORT IS REACHED PAGE BY PAGE"
+    );
+    let mut gone = f(None, Some(ten_days), None);
+    gone.after = Some(Uuid::new_v4());
+    let p =
+        w.k.support_diagnostics(&w.ann, w.t(), g.id, ROUTE, gone)
+            .await
+            .expect("read");
+    assert!(
+        p.items.is_empty() && !p.more,
+        "a report no longer there ends the list"
+    );
     assert_eq!(
         read(&w.ann, g.id, f(None, None, Some(0))).await,
         page(&["render failed"], true),
@@ -509,7 +615,7 @@ async fn an_operator_reads_diagnostics_only_under_their_own_live_grant() {
     );
     let reads = w.db.scalar(&count).await;
     assert_eq!(
-        reads, 8,
+        reads, 12,
         "DIAGNOSTICS: EACH SUPPORT READ HAS ITS AUDIT ROW, A REFUSED ONE NONE"
     );
     w.db.exec(&format!(

@@ -16,4 +16,12 @@ for (const width of [390, 1280])
     await open(page, LIVE, `#/agency/${T1}/popups`, width);
     await expect(page.getByRole('group', { name: 'Your popups' }).getByRole('button', { name: 'W'.repeat(200) })).toBeVisible();
     expect(await noSidewaysScroll(page), 'A LONG TITLE WIDENS THE PAGE').toBe(true);
+    // every corner of the text's box lies inside the button's rounded shape, so no letter is cut by a round end
+    const cut = await page.getByRole('group', { name: 'Your popups' }).getByRole('button', { name: 'W'.repeat(200) }).evaluate((b) => {
+      const s = getComputedStyle(b);
+      const r = parseFloat(s.borderTopLeftRadius), px = parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), py = parseFloat(s.paddingTop) + parseFloat(s.borderTopWidth);
+      // the content box's corner sits at (px, py) from the button's corner; the round edge's centre is at (r, r)
+      return px < r && py < r && Math.hypot(r - px, r - py) > r;
+    });
+    expect(cut, 'A ROUND END CUTS THE TITLE').toBe(false);
   });

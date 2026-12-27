@@ -1167,14 +1167,14 @@ mutations:
   - id: kmob-diag-support-order
     rule: kmob-26
     file: crates/kernel/src/diagnostics.rs
-    search: "ORDER BY hour DESC, id LIMIT $4"
-    replace: "ORDER BY hour, id LIMIT $4"
+    search: "ORDER BY hour DESC, id DESC LIMIT $4"
+    replace: "ORDER BY hour, id DESC LIMIT $4"
     run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
     fails_with: "DIAGNOSTICS: NEWEST FIRST"
   - id: kmob-diag-support-unknown
     rule: kmob-26
     file: crates/server/src/platform/support.rs
-    search: ".find(|k| ![\"kind\", \"since\", \"limit\"].contains(&k.as_str()))"
+    search: ".find(|k| ![\"kind\", \"since\", \"limit\", \"after\"].contains(&k.as_str()))"
     replace: ".find(|_| false)"
     run: cargo test -p server --all-features --test platform -- an_operator_reads_a_tenants_diagnostics_only_under_a_grant
     fails_with: "DIAGNOSTICS: A MISTYPED PARAMETER IS REFUSED"
@@ -1185,3 +1185,134 @@ mutations:
     replace: "        let n = f.limit.unwrap_or(l.default).max(1);"
     run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
     fails_with: "DIAGNOSTICS: NEVER ABOVE THE LIST MAX"
+  - id: kmob-diag-support-after
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "AND ($5::uuid IS NULL OR (hour, id) < \\\n"
+    replace: "AND ($5::uuid IS NULL OR (hour, id) <= \\\n"
+    run: cargo test -p kernel --all-features --lib -- platform_support::an_operator_reads_diagnostics_only_under_their_own_live_grant
+    fails_with: "DIAGNOSTICS: EVERY REPORT IS REACHED PAGE BY PAGE"
+  - id: kmob-diag-support-hour-cursor
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "(SELECT p.hour, p.id FROM client_diagnostics p WHERE p.tenant_id = $1 AND p.id = $5)) \\\n"
+    replace: "(SELECT p.hour, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid FROM client_diagnostics p WHERE p.tenant_id = $1 AND p.id = $5)) \\\n"
+    run: cargo test -p kernel --all-features --lib -- platform_support::diagnostics_of_one_hour_page_past_the_list_max
+    fails_with: "DIAGNOSTICS: ONE HOUR PAGES REPORT BY REPORT"
+  - id: kmob-diag-support-id-order
+    rule: kmob-26
+    file: crates/kernel/src/diagnostics.rs
+    search: "ORDER BY hour DESC, id DESC LIMIT $4"
+    replace: "ORDER BY hour DESC, id LIMIT $4"
+    run: cargo test -p kernel --all-features --lib -- platform_support::diagnostics_of_one_hour_page_past_the_list_max
+    fails_with: "DIAGNOSTICS: NEWEST ID FIRST WITHIN AN HOUR"
+  - id: kmob-diag-support-after-http
+    rule: kmob-26
+    file: crates/server/src/platform/support.rs
+    search: "        after,\n    };"
+    replace: "        after: None,\n    };"
+    run: cargo test -p server --all-features --test platform -- an_operator_reads_a_tenants_diagnostics_only_under_a_grant
+    fails_with: "DIAGNOSTICS: AFTER READS ON PAST THE PAGE"
+  - id: kmob-diag-support-next-http
+    rule: kmob-26
+    file: crates/server/src/platform/support.rs
+    search: "\"more\": page.more, \"next\": page.next }"
+    replace: "\"more\": page.more }"
+    run: cargo test -p server --all-features --test platform -- an_operator_reads_a_tenants_diagnostics_only_under_a_grant
+    fails_with: "DIAGNOSTICS: THE ANSWER SAYS NEXT"
+  - id: kmob-diag-console-mine
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/access.tsx
+    search: "{g.state === 'live' && mine && ("
+    replace: "{g.state === 'live' && ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "own live grant"'
+    fails_with: "ANOTHER OPERATOR'S GRANT OPENS DIAGNOSTICS"
+  - id: kmob-diag-console-live
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/access.tsx
+    search: "{g.state === 'live' && mine && ("
+    replace: "{mine && ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "own live grant"'
+    fails_with: "A GRANT THAT IS OVER OPENS DIAGNOSTICS"
+  - id: kmob-diag-console-after
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/support-diagnostics.tsx
+    search: "  if (after) q.set('after', after);\n"
+    replace: "  // mutated: no after\n"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "page by page"'
+    fails_with: "DIAGNOSTICS: OLDER REPORTS ARE READ AFTER THE LAST SHOWN"
+  - id: kmob-diag-console-append
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/support-diagnostics.tsx
+    search: "setRows((cur) => (after ? [...(cur ?? []), ...p.items] : p.items));"
+    replace: "setRows(p.items);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "page by page"'
+    fails_with: "DIAGNOSTICS: OLDER REPORTS COME BELOW THE SHOWN ONES"
+  - id: kmob-diag-console-kind
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/support-diagnostics.tsx
+    search: "  if (kind) q.set('kind', kind);\n"
+    replace: "  // mutated: no kind\n"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "a kind reads again"'
+    fails_with: "DIAGNOSTICS: A KIND SHOWS ONLY ITS OWN"
+  - id: kmob-diag-console-ended
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/support-diagnostics.tsx
+    search: "      if (w.code === 'platform.no_grant') ended();"
+    replace: "      void ended;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "a kind reads again"'
+    fails_with: "DIAGNOSTICS: A CLOSED GRANT READS THE GRANTS AGAIN"
+  - id: kmob-diag-console-panel
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/access.tsx
+    search: "items.find((x) => x.id === reading && x.state === 'live' && x.requested_by === me?.id)"
+    replace: "items.find((x) => x.id === reading)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "ending the grant"'
+    fails_with: "DIAGNOSTICS: A GRANT NO LONGER LIVE KEEPS ITS PANEL OPEN"
+  - id: kmob-diag-console-stale
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/support-diagnostics.tsx
+    search: "      if (n !== asked.current) return; // a newer read (another kind) answers instead\n"
+    replace: "      // mutated: no stale check\n"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "dropped"'
+    fails_with: "DIAGNOSTICS: A LATE PAGE OF ANOTHER KIND IS SHOWN"
+  - id: kmob-diag-console-once
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/support-diagnostics.tsx
+    search: "    if (after && older.current) return;\n"
+    replace: "    // mutated: no once\n"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "dropped"'
+    fails_with: "DIAGNOSTICS: OLDER REPORTS ASKS ONCE AT A TIME"
+  - id: kmob-diag-console-tenant
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/pages/support-diagnostics.tsx
+    search: "diagnostics?${q}`, token, '')"
+    replace: "diagnostics?${q}`, token, tenant)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "page by page"'
+    fails_with: "DIAGNOSTICS: ONLY THE GRANT'S PATH, NO X-TENANT"
+  - id: kmob-diag-console-wrap
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/styles.css
+    search: "[data-section=\"support-diagnostics\"] td.what { white-space: normal;"
+    replace: "[data-section=\"support-diagnostics\"] td.what { white-space: nowrap;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "narrow screen"'
+    fails_with: "DIAGNOSTICS: A LONG MESSAGE STAYS ON ONE LINE"
+  - id: kmob-diag-console-wrap-stack
+    rule: kmob-27
+    file: spikes/s4-ui/console/src/styles.css
+    search: "[data-section=\"support-diagnostics\"] pre { white-space: pre-wrap;"
+    replace: "[data-section=\"support-diagnostics\"] pre { white-space: pre;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "narrow screen"'
+    fails_with: "DIAGNOSTICS: A LONG STACK STAYS ON ONE LINE"

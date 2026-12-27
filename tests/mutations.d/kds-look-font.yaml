@@ -1,0 +1,32 @@
+# Lane K-DS, kds/foundations: the look's font and what the console says of a look (docs/lessons.d/kds-foundations.md).
+format: mutations/1
+mutations:
+  # The build ships the font without its licence.
+  - id: kds-look-font-licence
+    rule: kds-fd-1
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "...lookFonts.map((f) => ({ ...f, src: f.licence }))"
+    replace: "...[]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "THE FONT AND ITS LICENCE TRAVEL TOGETHER"
+
+  # The console offers colours the look would not draw.
+  - id: kds-look-console-offers
+    rule: kds-fd-1
+    file: spikes/s4-ui/console/src/theme-model.ts
+    search: "lookOf(overlay, pack) === CLASSIC;"
+    replace: "lookOf(overlay, pack) !== '';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/look.test.ts
+    fails_with: "A COLOUR THE LOOK DOES NOT READ I"
+
+  # The console's theme page does not say where the colours come from.
+  - id: kds-look-console-note
+    rule: kds-fd-1
+    file: spikes/s4-ui/console/src/pages/theme.tsx
+    search: "      {fixed && ("
+    replace: "      {!d && ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console/theme.spec -g "Modern look"'
+    fails_with: "THE PAGE SAYS WHERE THE COLOURS COME FROM"

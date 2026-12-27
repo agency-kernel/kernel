@@ -39,10 +39,27 @@ export const BrandAssets = z
   })
   .strict();
 
+/**
+ * The look (ds-foundations): `classic` draws the values of the pack and the agency; `modern` is a look of its own
+ * (`looks.modern` in the token resolver), which reads `brand` and none of them. The agency's word wins over the pack's.
+ */
+export const Look = z.enum(['classic', 'modern']);
+/** What an agency gives a look that is not the classic one, beside its logo: its colour, a second one, its font. */
+const LookBrand = z
+  .object({
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    second: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    font: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 -]{0,59}$/),
+  })
+  .partial()
+  .strict();
+
 export const ThemeOverlay = z
   .object({
     format: z.literal('ui/1'),
     extends: z.string().optional(),
+    look: Look.optional(),
+    brand: LookBrand.optional(),
     set: z.record(z.string(), z.unknown()),
     /**
      * Values for one scheme only, over `set` (a brand colour lighter in dark, a field fill per scheme). Same names as
@@ -70,6 +87,8 @@ export type ThemeOverlay = z.infer<typeof ThemeOverlay>;
 export const PackTheme = z
   .object({
     format: z.literal('theme/1'),
+    look: Look.optional(),
+    brand: LookBrand.optional(),
     set: z.record(z.string(), z.unknown()),
     schemes: z.partialRecord(z.enum(['light', 'dark', 'high-contrast']), z.record(z.string(), z.unknown())).default({}),
     /** Values for one size class only, over the pack's `set` and `schemes` (G-THEME-28). */

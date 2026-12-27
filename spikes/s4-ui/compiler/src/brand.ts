@@ -10,7 +10,8 @@ type SchemeAsset = string | Partial<Record<'light' | 'dark' | 'high-contrast', s
 export type BrandAssets = {
   logo?: { full?: SchemeAsset; mark?: SchemeAsset; icon?: SchemeAsset };
   favicon?: string;
-  fonts?: { family: string; src: string; weight?: number; style?: 'normal' | 'italic' }[];
+  /** `weight`: one weight, or the range of a variable font (`400 900`; the platform's own fonts only). */
+  fonts?: { family: string; src: string; weight?: number | string; style?: 'normal' | 'italic' }[];
   /** Row k-call-controls: the pictures a person may put behind them in a call, by name. */
   backgrounds?: Record<string, string>;
 };
@@ -18,7 +19,7 @@ export type BrandAssets = {
 export type Brand = {
   logo: { full?: string; mark?: string; icon?: string };
   favicon?: string;
-  fonts: { family: string; src: string; weight?: number; style?: string }[];
+  fonts: { family: string; src: string; weight?: number | string; style?: string }[];
   /** The stylesheet of the fonts' @font-face rules (G-THEME-32): a linked file, which the CSP allows, not inline CSS. */
   fontsCss?: string;
   /** The call's background pictures by name (row k-call-controls), only when the brand has some. */

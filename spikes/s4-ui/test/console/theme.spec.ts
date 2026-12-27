@@ -84,3 +84,17 @@ for (const width of WIDTHS)
     await expect(page.frameLocator('[data-testid="theme-preview"]').getByRole('heading', { name: 'This week' })).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('for an agency with the Modern look its colours are shown, not offered', async ({ page }) => {
+  await open(page, FIXTURES, THEME, 1280);
+  await expect(page.locator('[data-state="look"]')).toHaveCount(0);
+  await page.route('**/assets/config-theme-*.js', async (route) => {
+    const r = await route.fetch();
+    const body = (await r.text()).replace(/("?)overlay\1:\s*\{/, (at) => `${at}"look":"modern","brand":{"color":"#0f766e"},`);
+    await route.fulfill({ response: r, body });
+  });
+  await page.reload();
+  await expect(page.locator('[data-state="look"]'), 'THE PAGE SAYS WHERE THE COLOURS COME FROM').toBeVisible();
+  await expect(page.locator('[data-token="color.brand.primary"]')).toContainText('#0f766e');
+  await expect(page.getByLabel('Primary', { exact: true })).toBeDisabled();
+});

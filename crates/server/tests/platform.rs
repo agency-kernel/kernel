@@ -821,7 +821,43 @@ async fn an_operator_reads_a_tenants_diagnostics_only_under_a_grant() {
         .collect();
     kept.sort();
     assert_eq!(kept, ["first", "second"], "{b}");
+    assert_eq!(
+        b.get("next"),
+        Some(&J::Null),
+        "DIAGNOSTICS: THE ANSWER SAYS NEXT, {b}"
+    );
     assert_eq!(b["more"], json!(false), "{b}");
+    // Page by page: `next` comes in the answer and `after` reaches the kernel.
+    let (st, b) = w
+        .call(&s, "GET", &format!("{read}?limit=1"), Some(&op))
+        .await;
+    assert_eq!((st, &b["more"]), (200, &json!(true)), "{b}");
+    let next = b["next"]
+        .as_str()
+        .expect("DIAGNOSTICS: NEXT PAST THE LIMIT")
+        .to_string();
+    let first = b["items"][0]["message"].clone();
+    let (st, b) = w
+        .call(
+            &s,
+            "GET",
+            &format!("{read}?limit=1&after={next}"),
+            Some(&op),
+        )
+        .await;
+    assert_eq!(st, 200, "{b}");
+    let rest: Vec<&J> = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["message"])
+        .collect();
+    assert_eq!(rest.len(), 1, "{b}");
+    assert_ne!(
+        rest[0], &first,
+        "DIAGNOSTICS: AFTER READS ON PAST THE PAGE, {b}"
+    );
+    assert_eq!((&b["more"], &b["next"]), (&json!(false), &J::Null), "{b}");
     let (st, b) = w.call(&s, "GET", &read, Some(&second)).await;
     assert_eq!(
         (st, &b["code"]),
@@ -836,6 +872,7 @@ async fn an_operator_reads_a_tenants_diagnostics_only_under_a_grant() {
         ("type=call", "field.unknown", "type"),
         ("limit=abc", "field.wrong_type", "limit"),
         ("limit=-1", "field.wrong_type", "limit"),
+        ("after=nope", "field.wrong_type", "after"),
     ] {
         let (st, b) = w.call(&s, "GET", &format!("{read}?{q}"), Some(&op)).await;
         assert_eq!(

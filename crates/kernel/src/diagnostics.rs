@@ -12,7 +12,10 @@
 //!   `diagnostics.reports_per_day` a tenant in 24 hours (past it, `kept: false`); purged after the tenant's
 //!   `diagnostics.retention_days`. A tenant can only lower the platform's numbers.
 //! - Read by a platform operator only under a live support grant of theirs for that tenant (ADR 029 item 3,
-//!   `Kernel::support_diagnostics`): logged before it is read, read-only, never through the records API.
+//!   `Kernel::support_diagnostics`): logged before it is read, read-only, never through the records API. Newest first,
+//!   a week back unless `since` says (read from the start of its hour), at most the list max; past it `more` and
+//!   `next`, the report to read on from (`after`), so every report can be reached, also many in one hour. The route
+//!   refuses a query key it does not know (`field.unknown`) and a `limit` or `after` of the wrong type.
 use std::sync::LazyLock;
 
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
@@ -53,25 +56,32 @@ const PURGE: &str =
 const KINDS: [&str; 2] = ["crash", "call"];
 /// How far back a support read goes when it names no time: a week.
 const SINCE_DAYS: i64 = 7;
+/// `$5`, when given, is the last report of the page before: the read goes on past it, in the same order (one hour
+/// can hold more reports than the list max, so a time alone cannot page). A report no longer there ends the list.
 const LIST: &str = "SELECT id, kind, client, app_version, platform, route, call_code, call_step, message, stack, hour \
      FROM client_diagnostics WHERE tenant_id = $1 AND ($2::text IS NULL OR kind = $2) AND hour >= $3 \
-     ORDER BY hour DESC, id LIMIT $4";
+     AND ($5::uuid IS NULL OR (hour, id) < \
+       (SELECT p.hour, p.id FROM client_diagnostics p WHERE p.tenant_id = $1 AND p.id = $5)) \
+     ORDER BY hour DESC, id DESC LIMIT $4";
 /// Which reports a support read lists: of one kind (`crash`, `call`), since a time (from the start of its hour: a
-/// report keeps only its hour), at most so many (between 1 and the list limits' max); each absent means any kind, a
-/// week back by the kernel's clock, the list limits' default.
+/// report keeps only its hour), after a report of the page before (`after`, the page's `next`), at most so many
+/// (between 1 and the list limits' max); each absent means any kind, a week back by the kernel's clock, from the
+/// newest, the list limits' default.
 #[derive(Debug, Clone, Default)]
 pub struct DiagnosticsFilter {
     pub kind: Option<String>,
     pub since: Option<DateTime<Utc>>,
     pub limit: Option<u32>,
+    pub after: Option<Uuid>,
 }
 
-/// A support read's reports, newest hour first, and whether older ones are past the limit (read them with an
-/// earlier `since` and a larger limit, or narrow the kind).
+/// A support read's reports, newest first, and whether older ones are past the limit: `next`, the last report shown,
+/// read on with it as `after`.
 #[derive(Debug, Clone)]
 pub struct DiagnosticsPage {
     pub items: Vec<J>,
     pub more: bool,
+    pub next: Option<Uuid>,
 }
 
 /// A report as the kernel keeps it.
@@ -337,7 +347,8 @@ impl Kernel {
     /// `tenant`'s newest reports under the caller's live support grant `grant` (ADR 029 item 3; the owner's decision O,
     /// 26 Dec: no standing operator read). `route` is what the audit row names. Since `since` (a week back by the
     /// kernel's clock when absent), of `kind` when given, at most `limit` (the list limits' default, never above their
-    /// max). The grant is checked, the read logged and the session made read-only by `support_session`.
+    /// max), past the report `after` (the page before's `next`). The grant is checked, the read logged and the session
+    /// made read-only by `support_session`.
     async fn k_support_diagnostics(
         &self,
         by: &Operator,
@@ -365,6 +376,7 @@ impl Kernel {
                 Param::Time(since),
                 // one past the page: whether there are more
                 Param::Int8(i64::from(n) + 1),
+                f.after.map_or(Param::Null, Param::Uuid),
             ],
         };
         let r = s.tx.query(&list).await.map(|rows| {
@@ -386,7 +398,8 @@ impl Kernel {
                     })
                 })
                 .collect();
-            DiagnosticsPage { items, more }
+            let next = more.then(|| rows[n as usize - 1].get::<_, Uuid>(0));
+            DiagnosticsPage { items, more, next }
         });
         self.finish(s, r).await
     }
