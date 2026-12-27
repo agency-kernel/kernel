@@ -67,3 +67,12 @@ metrics:
     of: rating_overall
     time: validated_at
     by: [occurrence_kind, occurrence_mode]
+  # Of all the places tutors offer, those taken: a tutor with ten places weighs ten times one with a single place.
+  - id: capacity_used
+    label: metric.capacity_used
+    entity: capacity
+    measure: ratio
+    of: places_taken
+    over: slots
+    filter: { field: status, op: eq, value: active }
+    by: [site_id]

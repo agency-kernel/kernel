@@ -2481,9 +2481,19 @@ fn measures_are_checked_at_load() {
             "{ name: duration_hours, from: starts_at, to: ends_at, unit: minutes,",
             "duration_hours cannot be measured",
         ),
+        (
+            "{ name: duration_minutes, from: starts_at, to: ends_at, unit: number,",
+            "duration_minutes cannot be measured",
+        ),
     ] {
         refused(OCCURRENCE, span, to, needle);
     }
+    refused(
+        "packs/tutoring/blueprints/capacity.yaml",
+        "to: slots, unit: number,",
+        "to: slots, unit: hours,",
+        "places_taken cannot be measured",
+    );
     refused(
         "packs/tutoring/blueprints/report_section.yaml",
         "measure: [rating_overall]",
@@ -2526,6 +2536,11 @@ fn measures_are_checked_at_load() {
             "    part: { field: status, op: eq, value: done }\n",
             "",
             "sessions_held_share: part does not go with its kind",
+        ),
+        (
+            "    over: slots\n",
+            "",
+            "capacity_used: over does not go with its kind",
         ),
     ] {
         refused(METRICS, from, to, needle);

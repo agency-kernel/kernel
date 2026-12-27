@@ -2,6 +2,7 @@
 
 - **Status:** accepted (confirmed by spike S8)
 - **Date:** 2026-11-26
+- **Amended:** 2026-12-27, section 6: ratios of sums
 - **Amended:** 2026-12-22, section 6: what the app builds first, and what it replaces in section 1
 - **Amends:** 013 (where analytics runs first; the semantic layer is this catalogue)
 
@@ -153,7 +154,7 @@ list query instead of by a second compiler, so section 1 changes as follows for 
 | A CEL filter over fields, refs and relations | `filter` and `part` are typed list filters (docs/filters.md) over the entity's `list.filter` | One compiler, contract and set of limits for lists and figures; an unknown field or value is refused, never guessed |
 | `access` names the roles that may see a metric | No roles. The reader's own list access decides: the same view rule, module switch and field masks | A figure adds nothing to what its reader can list and count already. A role list beside the view rule could only disagree with it. Who may see none of the records gets no figure |
 | Measures, time basis and dimensions are non-null | Nullable fields are allowed; a null, or a value masked from the reader, adds nothing to a sum, an average, a median or a distinct count | No arithmetic is written in a definition, so there is no expression whose null could be read two ways. An average over optional ratings is the average of the ratings given |
-| `count`, `distinct`, `sum`, `ratio` | Also `average` and `median`; `share` is the ratio, both counts kept; `once_per` counts a series once | Asked for by the reports. None of them can be rolled up, like distinct counts: each is computed from the records |
+| `count`, `distinct`, `sum`, `ratio` | Also `average` and `median`; `share` is the ratio of two counts and `ratio` that of two sums of whole numbers (`of` over `over`), both parts kept; `once_per` counts a series once | Asked for by the reports. None of them can be rolled up, like distinct counts: each is computed from the records |
 | `sum {expr, unit}` | A field or a span the blueprint offers in `list.measure` | What may be measured is the entity's own declaration |
 
 Not built yet: versions and the lock, day, week and month grains, the synthetic flag, and the analytics views. Sections
@@ -170,6 +171,9 @@ An agency adds its own in the setting `metrics.own` (type `metric_set`, tenant s
 pack measure's id, an entity the lists do not serve and a field its list does not offer are refused (`metric.invalid`, or
 the filter's own refusal). It is checked again when read, so one that a pack update broke is left out of the catalogue
 and never computed. The entity's metadata lists what may be measured (`list.measure`).
+
+A ratio divides the sums, never averages the records' own ratios: a tutor with ten places weighs ten times one with a
+single place. A record where either number is missing, or masked from the reader, adds to neither sum.
 
 A joint session is one parent occurrence with a child per tutor. A figure of delivered work leaves the parent out; a
 figure of meetings leaves the children out. The pack says which one each figure takes.

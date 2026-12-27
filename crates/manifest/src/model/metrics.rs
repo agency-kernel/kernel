@@ -23,6 +23,9 @@ pub enum MeasureKind {
     Median,
     /// The counted records that also match `part`, over all of them.
     Share,
+    /// The sum of `of` over the sum of `over`, both whole numbers (places taken over places offered). A record missing
+    /// either adds to neither.
+    Ratio,
 }
 
 impl MeasureKind {
@@ -34,6 +37,7 @@ impl MeasureKind {
             MeasureKind::Average => "average",
             MeasureKind::Median => "median",
             MeasureKind::Share => "share",
+            MeasureKind::Ratio => "ratio",
         }
     }
 }
@@ -52,9 +56,12 @@ pub struct MetricDecl {
     /// The blueprint it counts, one the generic list serves.
     pub entity: String,
     pub measure: MeasureKind,
-    /// The measured field: a `list.measure` name (sum, average, median) or a filterable field (distinct).
+    /// The measured field: a `list.measure` name (sum, average, median, ratio) or a filterable field (distinct).
     #[serde(default)]
     pub of: Option<String>,
+    /// Ratio only: the `list.measure` name it is divided by.
+    #[serde(default)]
+    pub over: Option<String>,
     /// Count and share only: records with the same value of this filterable field count once, a record without one
     /// counts for itself.
     #[serde(default)]
@@ -80,6 +87,8 @@ impl MetricDecl {
         let counts = matches!(self.measure, Count | Share);
         if self.of.is_some() == counts {
             Some("of")
+        } else if self.over.is_some() != (self.measure == Ratio) {
+            Some("over")
         } else if self.once_per.is_some() && !counts {
             Some("once_per")
         } else if self.part.is_some() != (self.measure == Share) {
@@ -130,7 +139,8 @@ pub enum MeasureField {
     Span(SpanDecl),
 }
 
-/// The time from one field to another of the same type, in `unit` (days only between two dates). A record missing
+/// From one field to another of the same type: a time in `unit` (days only between two dates), or `number` between two
+/// whole numbers. A record missing
 /// either adds nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,6 +158,8 @@ pub enum SpanUnit {
     Minutes,
     Hours,
     Days,
+    /// The difference of two whole numbers (`from` the smaller): places offered less places left.
+    Number,
 }
 
 impl SpanUnit {
@@ -156,14 +168,17 @@ impl SpanUnit {
             SpanUnit::Minutes => "minutes",
             SpanUnit::Hours => "hours",
             SpanUnit::Days => "days",
+            SpanUnit::Number => "number",
         }
     }
 
-    pub fn seconds(self) -> i64 {
+    /// Seconds in one unit of time.
+    pub fn seconds(self) -> Option<i64> {
         match self {
-            SpanUnit::Minutes => 60,
-            SpanUnit::Hours => 3_600,
-            SpanUnit::Days => 86_400,
+            SpanUnit::Minutes => Some(60),
+            SpanUnit::Hours => Some(3_600),
+            SpanUnit::Days => Some(86_400),
+            SpanUnit::Number => None,
         }
     }
 }
