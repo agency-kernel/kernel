@@ -25,6 +25,8 @@ import { deviceStore, installApp, SELECTION_KEY, selectionSearch } from './insta
 import { loadSettings, signInFirst } from './signin.ts';
 import { CallDock, showDockFrame } from './blocks/video-call/dock.tsx';
 import { SignedOut } from './shell/signed-out.tsx';
+import { GuestPage } from './blocks/video-call/guest-page.tsx';
+import { isGuestAddress } from './blocks/video-call/guest.ts';
 import './styles.css';
 
 // Read at start (below), after the browser sign-in (signin.ts), which may hand the token over and restore the address
@@ -402,6 +404,20 @@ function App({ manifest }: { manifest: ClientManifest }) {
 // the server signs people in (a refused or failed sign-in).
 let signedOut = false;
 let provider = false;
+// Row k-call-guests part 4: a guest's address (the mark `guest`) opens the guest's join page alone, before anything
+// else: no sign-in, no settings, no clients file, no app, no crash reports. The page calls only the guest's join.
+const guest = isGuestAddress(window.location.search);
+if (guest) {
+  const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <GuestPage search={window.location.search} hash={window.location.hash} scheme={dark ? 'dark' : 'light'} />
+    </StrictMode>,
+  );
+  // another link pasted in the same tab changes only the part after #, which loads nothing: read it afresh
+  window.addEventListener('hashchange', () => window.location.reload());
+}
+if (!guest)
 loadSettings(window)
   .then(async (settings) => {
     const marked = isSignedOut(window.location.search);

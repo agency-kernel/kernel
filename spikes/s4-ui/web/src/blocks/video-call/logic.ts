@@ -228,13 +228,19 @@ export function guestLinks(body: unknown): GuestLink[] {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LINK = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{64}$/;
 
-/** The guest's address for a link just made: this app's address with the mark `?guest` and, after `#`, the agency's
- *  id and the link. The fragment never reaches a server (no log or referrer carries it); the guest's page sends it
- *  only in the body of its join. Null for an answer that is not a link: nothing to hand out. */
+/** An agency's name as the app's address carries it (`?tenant=`): the name of its look's files, never a secret. */
+export const AGENCY_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+/** The guest's address for a link just made: this app's address with the mark `?guest` (naming the agency, as this
+ *  page's own address does, so the guest's page shows its look) and, after `#`, the agency's id and the link. The
+ *  fragment never reaches a server (no log or referrer carries it); the guest's page sends it only in the body of its
+ *  join. Null for an answer that is not a link: nothing to hand out. */
 export function guestAddress(href: string, body: unknown): { id: string; address: string; expiresAt: number } | null {
   const o = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const at = typeof o.expires_at === 'string' ? Date.parse(o.expires_at) : NaN;
   if (typeof o.id !== 'string' || typeof o.tenant !== 'string' || !UUID.test(o.tenant) || typeof o.link !== 'string' || !LINK.test(o.link) || !Number.isFinite(at)) return null;
   const u = new URL(href);
-  return { id: o.id, address: `${u.origin}${u.pathname}?guest#${o.tenant}.${o.link}`, expiresAt: at };
+  const name = u.searchParams.get('tenant') ?? '';
+  const mark = AGENCY_NAME.test(name) ? `guest=${name}` : 'guest';
+  return { id: o.id, address: `${u.origin}${u.pathname}?${mark}#${o.tenant}.${o.link}`, expiresAt: at };
 }

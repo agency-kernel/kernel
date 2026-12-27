@@ -32,6 +32,15 @@ and writes no record itself: the scheduling module checks the link and writes th
 (`occurrence_guest_join`) as its flow principal, and the guest gets only a video token, camera and microphone, until
 the link's end or the window's close, whichever comes first. Any other use of a guest principal is a change here.
 
+**Added 26 Dec 2026 (row k-call-guests parts 3 and 4):** an organiser hands a link out as the guest's address: the
+app's own address with the mark `?guest=<agency name>` (the name of its look's files, as every app address carries
+it) and, after `#`, the agency's id and the link, so the secret never reaches a server in a URL, a log or a referrer.
+That address opens the guest's join page in the same client, outside the signed-in shell: it loads no signed-in
+state (no sign-in, settings, screen document, rows or crash reports), reads only the agency's look and call words
+(static files the build writes beside the look), and calls only the guest's join, the link in its body. Every
+refusal is the one same line. The guest's call is camera and microphone only, without the call's chat, board, hands,
+background or screen share, whatever the answer says. Guests stay off by default (`video.guests.enabled`).
+
 ## Alternatives considered
 
 - Model the first industry directly: fastest start, rewrite at the second industry.
