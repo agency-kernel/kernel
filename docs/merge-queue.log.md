@@ -1090,3 +1090,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 16:31 | `approved/kgap/move-closed-day/3953dcc37f42` | 1 | landed | in a batch of 4; main is now 2b66fd1a896b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52134234060 |
 | 2026-12-27 16:31 | `approved/krpt/participation-search/5a5a66b1ed12` | 1 | landed | in a batch of 4; main is now 2b66fd1a896b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52134234060 |
 | 2026-12-27 16:33 | `approved/kmod/match-compat-subjects-2/cf8dd52825b9` | 1 | conflict | kmod/match-compat-subjects-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52134234060 |
+| 2026-12-27 17:19 | `approved/kppl/school-lookups/be4ace0baf9c` | 1 | landed | in a batch of 2; main is now e3bce10c1a15; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52137357441 |
