@@ -329,6 +329,42 @@ async fn a_field_a_command_requires_stays_in_its_form() {
     assert_eq!(st, 200, "an optional field can still be hidden: {d}");
 }
 
+/// Each field of the element list says where its choices come from, as the pack declares it (ADR 035), and a field
+/// typed freely says none: the console's Forms tab reads it from here.
+#[tokio::test]
+async fn each_field_of_the_elements_says_where_its_choices_come_from() {
+    let Some(w) = world().await else { return };
+    let (_, admin, _, _) = w.tenant().await;
+    let (st, d) = w
+        .call(
+            "GET",
+            &format!("{ADMIN}/route.learners?platform=web&locale=en"),
+            &admin,
+            None,
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let list = find(&d["elements"], "list").unwrap();
+    let source = |name: &str| {
+        list["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name)
+            .unwrap()["source"]
+            .clone()
+    };
+    assert_eq!(
+        (
+            &source("group_id")["kind"],
+            &source("group_id")["of"],
+            &source("last_name")
+        ),
+        (&json!("records"), &json!(["cohort"]), &J::Null),
+        "elements: a field's source is served beside it: {list}"
+    );
+}
+
 /// A hide of a kept field stored before the pack made it kept (written here straight into the row, as publish refuses
 /// it) is ignored wherever a form is built: the reader's built screen, `/live` the apps apply, and the admin preview.
 #[tokio::test]

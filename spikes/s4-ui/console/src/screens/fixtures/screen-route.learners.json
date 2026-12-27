@@ -14,24 +14,24 @@
     { "key": "field.learner.group_id", "pack": { "en": "Group", "fr": "Groupe" }, "draft": {}, "live": {} }
   ],
   "elements": {
-    "id": "root", "block": "split", "fields": [], "draft": null,
+    "id": "root", "block": "split", "fields": [], "draft": null, "targeted": [],
     "children": [
-      { "id": "filters", "block": "filters", "draft": null, "children": [],
-        "fields": [{ "name": "level", "key": "field.learner.level", "required": false, "internal": false }, { "name": "status", "key": "field.learner.status", "required": false, "internal": false }] },
-      { "id": "list", "block": "table", "draft": { "page": "page.learners", "node": "list", "hide_fields": ["group_id"] }, "children": [],
+      { "id": "filters", "block": "filters", "draft": null, "targeted": [], "children": [],
+        "fields": [{ "name": "level", "key": "field.learner.level", "required": false, "internal": false, "source": { "kind": "options", "of": ["primary", "middle", "high", "adult"], "saves": "value", "fills": [], "follows": [], "live_only": false, "other": null, "keys": {}, "matches": [] } }, { "name": "status", "key": "field.learner.status", "required": false, "internal": false, "source": null }] },
+      { "id": "list", "block": "table", "draft": { "page": "page.learners", "node": "list", "hide_fields": ["group_id"] }, "targeted": [], "children": [],
         "fields": [
-          { "name": "last_name", "key": "field.learner.last_name", "required": false, "internal": false },
-          { "name": "first_name", "key": "field.learner.first_name", "required": false, "internal": false },
-          { "name": "level", "key": "field.learner.level", "required": false, "internal": false },
-          { "name": "mode", "key": "field.learner.mode", "required": false, "internal": false },
-          { "name": "status", "key": "field.learner.status", "required": false, "internal": false },
-          { "name": "group_id", "key": "field.learner.group_id", "required": false, "internal": false }
+          { "name": "last_name", "key": "field.learner.last_name", "required": false, "internal": false, "source": null },
+          { "name": "first_name", "key": "field.learner.first_name", "required": false, "internal": false, "source": null },
+          { "name": "level", "key": "field.learner.level", "required": false, "internal": false, "source": { "kind": "options", "of": ["primary", "middle", "high", "adult"], "saves": "value", "fills": [], "follows": [], "live_only": false, "other": null, "keys": {}, "matches": [] } },
+          { "name": "mode", "key": "field.learner.mode", "required": false, "internal": false, "source": { "kind": "options", "of": ["in_person", "remote"], "saves": "value", "fills": [], "follows": [], "live_only": false, "other": null, "keys": {}, "matches": [] } },
+          { "name": "status", "key": "field.learner.status", "required": false, "internal": false, "source": null },
+          { "name": "group_id", "key": "field.learner.group_id", "required": false, "internal": false, "source": { "kind": "records", "of": ["cohort"], "saves": "id", "fills": [], "follows": [], "live_only": false, "other": null, "keys": {}, "matches": [] } }
         ] },
-      { "id": "enrol", "block": "form", "draft": null, "children": [],
+      { "id": "enrol", "block": "form", "draft": null, "targeted": [], "children": [],
         "fields": [
-          { "name": "first_name", "key": "field.learner.first_name", "required": true, "internal": false },
-          { "name": "last_name", "key": "field.learner.last_name", "required": true, "internal": false },
-          { "name": "email", "key": "field.learner.email", "required": false, "internal": true }
+          { "name": "first_name", "key": "field.learner.first_name", "required": true, "internal": false, "source": null },
+          { "name": "last_name", "key": "field.learner.last_name", "required": true, "internal": false, "source": null },
+          { "name": "email", "key": "field.learner.email", "required": false, "internal": true, "source": null }
         ] }
     ]
   },

@@ -32,8 +32,11 @@ type Shape = 'dialog' | 'sheet' | 'banner' | 'screen';
 type Show = 'once' | 'every_time' | 'daily' | 'until_done';
 type Answer = { state: 'ok'; data: Docs } | { state: 'error'; message: string; status?: number; code?: string };
 
+const SHAPES: Shape[] = ['dialog', 'sheet', 'banner', 'screen'];
+const SHOWS: Show[] = ['once', 'daily', 'until_done', 'every_time'];
 // the pack's languages; an agency may write in one only (the reader's, then English, then any)
 const LANGS = ['en', 'fr'];
+const SIGN_IN = 'sign_in';
 const draftKey = (tenant: string) => `console.popups.draft.${tenant}`;
 
 /** Saves the draft at `version`, or publishes it; the fixtures build keeps the draft in the tab. */
@@ -78,6 +81,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  *  edit yet. */
 const byRolesOnly = (p: Popup) => !p.when && !p.units && !p.people && p.for.every((f) => Object.keys(f).every((k) => k === 'audience'));
 const rolesOf = (p: Popup) => [...new Set(p.for.flatMap((f) => (Array.isArray(f.audience) ? f.audience : f.audience ? [f.audience] : [])))];
+/** A popup's id is never used again: who closed or answered a popup is kept by its id (ADR 036), so a new popup under
+ *  a removed one's id would stay hidden from them. */
+const freeId = () => `popup_${[...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+/** The text keys a popup names: its title, its text and its buttons' words. */
+const keysOf = (x: Popup) => [x.title, x.text, ...(x.actions ?? []).map((a) => a.label)].filter((k): k is string => !!k);
 
 export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: { docs: Docs; roles: { names: string[]; labels: Named }; t: T; locale: string; token?: string; tenant: string }) {
   const [d, setD] = useState(() => withSaved(answered, tenant));
@@ -143,18 +151,51 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
     setSaid({ ok: false, text: refused(r, t) });
   };
 
+  const add = () => {
+    const id = freeId();
+    // no text yet: the text is optional, and a key without one is refused at publish
+    const fresh: Popup = { id, as: 'dialog', on: [SIGN_IN], for: [{ audience: roles.names.slice(0, 1) }], show: 'once', title: `${id}.title`, actions: [{ close: true }] };
+    setW({ ...w, popups: [...popups, fresh] }), setOpen(id);
+  };
+  // a removed popup takes its words with it, unless another popup uses the same
+  const remove = (x: Popup) => {
+    const rest = popups.filter((y) => y.id !== x.id);
+    const used = new Set(rest.flatMap(keysOf));
+    const gone = keysOf(x).filter((k) => !used.has(k));
+    const texts = Object.fromEntries(Object.entries(w.texts ?? {}).map(([l, m]) => [l, Object.fromEntries(Object.entries(m).filter(([k]) => !gone.includes(k)))]));
+    setW({ ...w, popups: rest, texts }), setOpen(null);
+  };
+
   const problemsOf = (x: Popup): Key[] => {
     const a = x.actions?.find((y) => y.acknowledge);
     return [
       ...(LANGS.some((l) => text(x.title, l).trim()) ? [] : ['popups.need_title' as Key]),
       ...(!byRolesOnly(x) || rolesOf(x).length ? [] : ['popups.need_role' as Key]),
+      ...(x.on.length ? [] : ['popups.need_moment' as Key]),
+      ...(x.from && x.until && x.from > x.until ? ['popups.need_dates' as Key] : []),
+      // the server's rules: "until they say they have read it" needs the button to say so
+      // (or with a condition that stops holding, `when`, as the server takes it)
+      ...(x.show === 'until_done' && !a && !x.when ? ['popups.need_ack_until' as Key] : []),
       ...(a && !LANGS.some((l) => text(a.label, l).trim()) ? ['popups.need_ack_text' as Key] : []),
     ];
   };
   const ack = p?.actions?.find((a) => a.acknowledge);
+  const others = p ? p.on.filter((m) => m !== SIGN_IN).length : 0;
   const problems = p ? problemsOf(p) : [];
   // Save sends every popup: one elsewhere that is not ready holds it too, and is named
   const elsewhere = popups.filter((x) => x.id !== open && problemsOf(x).length);
+  const setBlocking = (on: boolean) => {
+    if (!p) return;
+    // a blocking popup ends only when it is acknowledged: no close or snooze, never shown at every moment (ADR 036)
+    const actions = on ? [...(p.actions ?? []).filter((a) => !a.close && !a.acknowledge), { acknowledge: true, label: ack?.label ?? `${p.id}.ok` }] : p.actions;
+    // a snooze is the popup's own (`snooze: { hours, max }`): a blocking one cannot be put off
+    edit({ blocking: on, actions, show: on && p.show === 'every_time' ? 'until_done' : p.show, ...(on ? { snooze: undefined } : {}) });
+  };
+  const setButton = (kind: 'acknowledge' | 'close', on: boolean) => {
+    if (!p) return;
+    const rest = (p.actions ?? []).filter((a) => !a[kind]);
+    edit({ actions: on ? [...rest, kind === 'close' ? { close: true } : { acknowledge: true, label: `${p.id}.ok` }] : rest });
+  };
 
   return (
     <div className="popups-page">
@@ -168,6 +209,9 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
               {name(x) || t('popups.untitled')}
             </button>
           ))}
+          <button type="button" className="btn quiet" onClick={add} disabled={!roles.names.length}>
+            {t('popups.add')}
+          </button>
         </div>
         {!popups.length && <p className="muted">{t('popups.none')}</p>}
       </section>
@@ -193,6 +237,12 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
               )}
             </fieldset>
           ))}
+          <label className="field">
+            {t('popups.shape')}
+            <select value={p.as} onChange={(e) => edit({ as: e.target.value as Shape })}>
+              {SHAPES.map((s) => <option key={s} value={s} disabled={!!p.blocking && s === 'banner'}>{t(`popups.shape.${s}` as Key)}</option>)}
+            </select>
+          </label>
           <fieldset>
             <legend>{t('popups.who')}</legend>
             {!byRolesOnly(p) && <p className="muted" data-narrower>{t('popups.narrower')}</p>}
@@ -203,6 +253,47 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
               </label>
             ))}
           </fieldset>
+          <fieldset>
+            <legend>{t('popups.when')}</legend>
+            <label className="field inline">
+              <input type="checkbox" checked={p.on.includes(SIGN_IN)} onChange={(e) => edit({ on: e.target.checked ? [SIGN_IN, ...p.on] : p.on.filter((m) => m !== SIGN_IN) })} />
+              {t('popups.at_sign_in')}
+            </label>
+            {others > 0 && <p className="muted" data-other-moments>{t('popups.other_moments', { n: others })}</p>}
+            <label className="field inline">
+              {t('popups.from')}
+              <input type="date" value={p.from ?? ''} onChange={(e) => edit({ from: e.target.value || undefined })} />
+            </label>
+            <label className="field inline">
+              {t('popups.until')}
+              <input type="date" value={p.until ?? ''} onChange={(e) => edit({ until: e.target.value || undefined })} />
+            </label>
+            <label className="field">
+              {t('popups.how_often')}
+              <select value={p.show} onChange={(e) => edit({ show: e.target.value as Show })}>
+                {SHOWS.map((s) => <option key={s} value={s} disabled={!!p.blocking && s === 'every_time'}>{t(`popups.show.${s}` as Key)}</option>)}
+              </select>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>{t('popups.buttons')}</legend>
+            <label className="field inline">
+              {/* a strip at the top cannot hold people back (ADR 036) */}
+              <input type="checkbox" checked={!!p.blocking} disabled={!p.blocking && p.as === 'banner'} onChange={(e) => setBlocking(e.target.checked)} />
+              {t('popups.blocking')}
+            </label>
+            <label className="field inline">
+              <input type="checkbox" checked={!!ack} disabled={!!p.blocking} onChange={(e) => setButton('acknowledge', e.target.checked)} />
+              {t('popups.ack')}
+            </label>
+            <label className="field inline">
+              <input type="checkbox" checked={!!p.actions?.some((a) => a.close)} disabled={!!p.blocking} onChange={(e) => setButton('close', e.target.checked)} />
+              {t('popups.close')}
+            </label>
+          </fieldset>
+          <button type="button" className="btn quiet" onClick={() => remove(p)}>
+            {t('popups.remove')}
+          </button>
           {problems.map((k) => <p key={k} className="error" data-problem={k}>{t(k)}</p>)}
         </section>
       )}

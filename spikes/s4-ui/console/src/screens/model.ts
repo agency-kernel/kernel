@@ -54,7 +54,25 @@ export type Overlays = {
   /** The public pages' texts (ADR 030 decision 13); absent while the server lists none (bos/public-pages). */
   public?: PublicDecl[];
 };
-export type ElementField = { name: string; key: string | null; required: boolean; internal: boolean };
+/**
+ * Where a field's choices come from (ADR 035), as the server declares it (crates/server/src/screens.rs source_json):
+ * the pack's fixed list, records of an entity (one of the agency's lists when they are its shared-list values,
+ * matched by code), or an outside lookup.
+ */
+export type FieldSource = {
+  kind: 'options' | 'records' | 'connector';
+  of: string[];
+  saves: 'value' | 'id' | 'text';
+  fills: string[];
+  follows: string[];
+  live_only: boolean;
+  other: string | null;
+  /** The label key of each field of the record it names (follows, fills, other); the page's texts hold their words. */
+  keys: Record<string, string>;
+  /** The values a record must match (its ref_where, else those a followed answer picks): a shared list's codes. */
+  matches: string[];
+};
+export type ElementField = { name: string; key: string | null; required: boolean; internal: boolean; source?: FieldSource | null };
 export type Element = { id: string; block: string; fields: ElementField[]; draft: NodeEntry | null; children: Element[] };
 export type PreviewNode = {
   id: string;

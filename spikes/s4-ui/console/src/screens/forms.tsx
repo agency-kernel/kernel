@@ -3,7 +3,8 @@ import { agencyHash } from '../routes';
 import { loadOverlays, loadScreen, OVERLAYS, type Got } from './api';
 import { useDraftSave } from './draft';
 import { screenStrings, type ST } from './i18n';
-import { changeCount, entryOf, move, partialOrder, setEntry, setHidden, setLabel, type Doc, type Element, type ElementField, type Overlays, type Screen } from './model';
+import { VALUE_ENTITY } from './lists-api';
+import { changeCount, entryOf, move, partialOrder, setEntry, setHidden, setLabel, type Doc, type Element, type ElementField, type FieldSource, type Overlays, type Screen } from './model';
 import { screenName, SupportDetails } from './support';
 import './screens.css';
 
@@ -121,6 +122,7 @@ function Form({ form, s, o, locale, t, save }: { form: Element; s: Screen; o: Ov
           f={cur}
           o={o}
           pack={pack}
+          named={(n, lang) => word({ name: n, key: cur.source?.keys[n] ?? null, required: false, internal: false }, lang)}
           off={off(cur)}
           lastAsked={!off(cur) && fields.filter((f) => !off(f)).length === 1}
           first={fields[0]?.name === cur.name}
@@ -136,9 +138,9 @@ function Form({ form, s, o, locale, t, save }: { form: Element; s: Screen; o: Ov
   );
 }
 
-type QuestionProps = { f: ElementField; o: Overlays; pack: (f: ElementField, lang: string) => string; off: boolean; lastAsked: boolean; first: boolean; last: boolean; locale: string; t: ST };
+type QuestionProps = { f: ElementField; o: Overlays; pack: (f: ElementField, lang: string) => string; named: (name: string, lang: string) => string; off: boolean; lastAsked: boolean; first: boolean; last: boolean; locale: string; t: ST };
 type QuestionActs = { rename: (lang: string, text: string | undefined) => Promise<boolean>; shift: (by: -1 | 1) => void; ask: (yes: boolean) => void };
-function Question({ f, o, pack, off, lastAsked, first, last, locale, t, rename, shift, ask }: QuestionProps & QuestionActs) {
+function Question({ f, o, pack, named, off, lastAsked, first, last, locale, t, rename, shift, ask }: QuestionProps & QuestionActs) {
   const [lang, setLang] = useState(o.languages.includes(locale) ? locale : o.languages[0]);
   const own = f.key ? o.draft.labels[lang]?.[f.key] : undefined;
   // only what was typed, per language: the field shows it, else the saved words, which follow every answer
@@ -201,7 +203,30 @@ function Question({ f, o, pack, off, lastAsked, first, last, locale, t, rename, 
         )}
         <p className="muted small">{t('forms.answers_kept')}</p>
       </div>
-      <SupportDetails names={[f.name, ...(f.key ? [f.key] : [])]} />
+      {f.source && <Choices s={f.source} named={(n) => named(n, lang)} t={t} />}
+      <SupportDetails names={[f.name, ...(f.key ? [f.key] : []), ...(f.source?.of ?? []), ...(f.source?.matches ?? [])]} />
     </section>
   );
 }
+
+/**
+ * Where a question's choices come from, read-only (row bo-source-picker): the source is the pack's, declared on the
+ * field (ADR 035), and an agency chooses its own only for its own fields (k-tenant-fields). Field names read by the
+ * agency's words, else the pack's, from the label key the server sends beside them; the ids are under Details.
+ */
+function Choices({ s, named, t }: { s: FieldSource; named: (name: string) => string; t: ST }) {
+  const list = (names: string[]) => names.map((n) => (n === '$roles' ? t('forms.source.roles') : named(n))).join(', ');
+  const kind = s.kind === 'records' && s.of[0] === VALUE_ENTITY ? 'list' : s.kind;
+  return (
+    <div className="sec" data-testid="choices">
+      <h3>{t('forms.source')}</h3>
+      <p>{t(kind !== 'connector' ? `forms.source.${kind}` : s.of[0] === 'town' ? 'forms.source.connector.town' : 'forms.source.connector.address', { count: String(s.of.length) })}</p>
+      {s.follows.length > 0 && <p>{t('forms.source.follows', { fields: list(s.follows) })}</p>}
+      {s.fills.length > 0 && <p>{t('forms.source.fills', { fields: list(s.fills) })}</p>}
+      {s.live_only && <p>{t('forms.source.live_only')}</p>}
+      {s.other && <p>{t('forms.source.other', { field: named(s.other) })}</p>}
+      <p className="muted small">{t('forms.source.later')}</p>
+    </div>
+  );
+}
+
