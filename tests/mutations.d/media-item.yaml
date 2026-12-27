@@ -76,8 +76,8 @@ mutations:
   - id: media-item-kind-fixed
     rule: media-1
     file: packs/tutoring/blueprints/media_item.yaml
-    search: "update:\n  fields: [name, url, mode, roles, sort_order]"
-    replace: "update:\n  fields: [kind, name, url, mode, roles, sort_order]"
+    search: "update:\n  fields: [name, url, mode, roles, subject_id, level_id, sort_order]"
+    replace: "update:\n  fields: [kind, name, url, mode, roles, subject_id, level_id, sort_order]"
     run: cargo test -p server --all-features --test media_items who_keeps_media_items
     fails_with: "media item: the kind is fixed after create"
     needs: [db]

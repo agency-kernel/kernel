@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0121_assisted_requests.sql
+-- Newest migration when written: 0122_media_item_subject_level.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1737,6 +1737,8 @@ CREATE TABLE IF NOT EXISTS media_items (
   url text NOT NULL,
   mode text CHECK (mode IN ('in_person', 'remote')),
   roles jsonb CHECK (jsonb_typeof(roles) = 'array' AND roles <@ '["learner", "parent", "tutor", "referent", "remote_coordinator", "coordinator", "manager"]'::jsonb),
+  subject_id uuid,
+  level_id uuid,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
   version int8 NOT NULL DEFAULT 1,

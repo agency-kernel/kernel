@@ -8227,8 +8227,15 @@ fn list_labels_name_a_visible_ref_list() {
     }
     // A target whose display shows a timestamp (a field added for the case): rendered in SQL, its text would differ.
     const ITEM: &str = "packs/tutoring/blueprints/ref_item.yaml";
-    // The person's level lookup, also on ref_item, is taken out: its own check would refuse first.
+    const MEDIA: &str = "packs/tutoring/blueprints/media_item.yaml";
+    // The lookups also on ref_item (a person's level, a media item's subject and level) are taken out: their own check
+    // would refuse first.
     match tutoring_with_all(&[
+        (
+            MEDIA,
+            "    - { name: subject_label, entity: ref_item, by: id, on: subject_id, label: field.media_item.subject_label }\n    - { name: level_label, entity: ref_item, by: id, on: level_id, label: field.media_item.level_label }\n",
+            "    []\n",
+        ),
         (
             IND,
             "    - { name: level_label, entity: ref_item, by: id, on: level_id, label: field.individual.level_label }\n",
@@ -9371,8 +9378,8 @@ fn a_list_audience_names_filterable_closed_lists() {
     // A field the list does not filter on.
     refused(
         MEDIA,
-        "filter: [kind, status, mode, roles]",
-        "filter: [kind, status, roles]",
+        "filter: [kind, status, mode, roles,",
+        "filter: [kind, status, roles,",
         why,
     );
     tutoring_with(MEDIA, DECL, "  audience: { roles: roles }").expect("roles alone");

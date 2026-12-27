@@ -50,3 +50,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [045](045-push-devices.md) | Push notifications: a device registers itself for its signed-in person, one token one person, the most recently seen device gets the message, Firebase and a simulator as providers | proposed |
 | [046](046-following-fields.md) | A field that starts from, or follows, a related record while a condition holds: the server writes the copy, its readers alone learn of it | proposed |
 | [043](043-learning-content.md) | Learning content of an outside platform: a short-lived link to the page of the class, for the roles an agency chose; the platform learns the page alone | proposed |
+| [048](048-erase-a-person.md) | Erasing a person: rows stay and are emptied in place, every blueprint says what goes and the loader refuses silence, a request with a wait, one queue, periods an agency sets | proposed |

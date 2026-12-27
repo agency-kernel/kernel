@@ -24,7 +24,7 @@ capability port (ADR 010), **Plugin** WASM (ADR 009), **UI** server-driven block
 | 7 | Email-verified flag synced from identity provider | COVERED | ContactPoint verified flag + IdP events |
 | 8 | Phone normalisation, prefix-only refused, phone uniqueness | COVERED | ContactPoint + CEL validation |
 | 9 | Minimum age, conditional date of birth per programme | COVERED | CEL validation, overlays per programme (see 1.10 for programme) |
-| 10 | Self-deletion, deactivation keeps history, reactivation does not restore future items | COVERED | Membership end-dating, retention rules (DM §5), Flow on reactivation |
+| 10 | Self-deletion, deactivation keeps history, reactivation does not restore future items | PLANNED | Membership end-dating; self-deletion is ADR 048, not built yet; Flow on reactivation |
 | 11 | Secrets removed from URLs and telemetry | AWKWARD | Not stated; belongs in fitness functions (ADR 014) |
 | 12 | Logout revokes tokens and caches | COVERED | "Revocation that sticks" (gaps list) |
 
@@ -148,7 +148,7 @@ capability port (ADR 010), **Plugin** WASM (ADR 009), **UI** server-driven block
 | # | Feature / edge case | Status | How, or what is missing |
 |---|---|---|---|
 | 97 | Nothing deleted for meetings (cancel = purge); soft delete for events | COVERED | Retention per entity (foundations) |
-| 98 | Retention, erasure, legal hold per entity | AWKWARD | Principles exist (DM §5, foundations), no ADR or retention schema |
+| 98 | Retention, erasure, legal hold per entity | PLANNED | Erasure is ADR 048; retention uses the same queue (row k-record-retention); no legal hold yet |
 | 99 | **Control of time in tests (reminders, H+5, end-of-session) and of channels** | GAP | No clock injection or timer fast-forward per tenant in non-prod; the source suite leaves these journeys untested |
 | 100 | Scenario seeding (ready tutor, family with child, pair with report) fast and isolated | GAP | Golden tenants exist (ADR 014), but no seed/fixture API or scenario recipes |
 
