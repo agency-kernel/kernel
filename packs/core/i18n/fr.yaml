@@ -642,6 +642,7 @@ config.messaging.push_max_devices: "Nombre maximal d'appareils recevant les noti
 config.messaging.push_token_max_bytes: "Longueur maximale du jeton push d'un appareil (octets)"
 config.messaging.inbox_refresh_seconds: "Délai avant qu'une boîte de réception ouverte cherche de nouveaux messages"
 config.messaging.inbox_scan_max: "Nombre maximal de messages qu'une lecture de boîte de réception parcourt pour remplir cette liste"
+config.metrics.goals: "Ce que l'organisation veut atteindre pour ses chiffres"
 config.metrics.own: "Mesures que l'organisation ajoute pour ses propres rapports"
 config.messaging.failed_max: "Nombre maximal de messages non envoyés qu'une lecture montre, les plus récents d'abord"
 config.messaging.quiet_hours_start: "Début des heures calmes, HH:MM dans le fuseau horaire de l'organisation"

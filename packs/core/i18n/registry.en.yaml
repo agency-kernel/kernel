@@ -200,6 +200,7 @@ registry.help.messaging.retry_base_seconds: "Delay before the first retry of a f
 registry.help.messaging.retry_max_seconds: "The longest delay between two send attempts."
 registry.help.messaging.sender_name: "Shown as the sender of your messages, 60 characters at most. Empty: the channel's own sender."
 registry.help.messaging.test_recipients: "The only addresses or people a staging organisation may reach through a sandbox adapter. Anything else is refused."
+registry.help.metrics.goals: "For each figure of the platform: the goal, from where a figure short of it is a warning, and whether more or less is better. A share is written as a part of one: 0.8 is 80 %."
 registry.help.metrics.own: "Figures the organisation adds to those of the platform: what is counted, over which records, and its name, no longer than a screen label may be. Each person sees a figure over the records they may see."
 registry.help.modules.enabled: "Switching a module off hides its pages and refuses its actions; its data stays and comes back when it is switched on again."
 registry.help.occurrence.join_window_minutes: "How early people can join a session before it starts."

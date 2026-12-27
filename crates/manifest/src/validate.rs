@@ -692,7 +692,11 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
         let counted = matches!(
             k.ty,
-            KeyType::DateList | KeyType::MetricSet | KeyType::SpanSet | KeyType::MessageSet
+            KeyType::DateList
+                | KeyType::MetricSet
+                | KeyType::MetricGoals
+                | KeyType::SpanSet
+                | KeyType::MessageSet
         ) || k.pairs;
         if counted && (k.min.is_some() || k.max.is_none_or(|m| m < 1)) {
             return Err(err(

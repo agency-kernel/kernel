@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use kernel_api::{ConfigKey, PortResult, Reason, RequestCtx, Value};
-use manifest::{MeasureField, MeasureKind, MetricDecl};
+use manifest::{Goal, MeasureField, MeasureKind, MetricDecl};
 
 use crate::access::Residual;
 use crate::browse::Browse;
@@ -19,6 +19,8 @@ const PLACES: u8 = 2;
 const SHARE_PLACES: u8 = 4;
 /// The agency's own measures.
 const OWN_METRICS: ConfigKey = ConfigKey("metrics.own");
+/// What the agency wants the pack's measures to reach.
+const GOALS: ConfigKey = ConfigKey("metrics.goals");
 
 /// A checked measure: what [`Browse::measure`] computes over the listed rows.
 #[derive(Debug, Clone)]
@@ -358,6 +360,22 @@ impl Kernel {
         Ok(())
     }
 
+    /// An agency's goals (`metrics.goals`) each name a measure of the pack: a goal for its own one goes in that one.
+    pub(crate) fn check_metric_goals(&self, value: &serde_json::Value) -> Result<(), KernelError> {
+        let set = Goal::set(value).ok_or_else(|| {
+            KernelError::Invalid(Reason::new("config.bad_value").with("key", GOALS.0))
+        })?;
+        match set
+            .keys()
+            .find(|id| !self.pack_metrics().iter().any(|(_, d)| d.id == **id))
+        {
+            Some(id) => Err(KernelError::Invalid(
+                Reason::new("metric.unknown").with("metric", id.as_str()),
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// The table an agency's own measure counts, once it is checked against it.
     fn own_metric(&self, d: &MetricDecl) -> Result<&str, KernelError> {
         if self.pack_metrics().iter().any(|(_, p)| p.id == d.id) {
@@ -394,11 +412,16 @@ impl Kernel {
             }
             let own = self.setting_in(&s.tx, ctx.tenant, OWN_METRICS).await?;
             let own = MetricDecl::own_set(&own).unwrap_or_default();
+            let goals = self.setting_in(&s.tx, ctx.tenant, GOALS).await?;
+            let goals = Goal::set(&goals).unwrap_or_default();
             Ok(self
                 .pack_metrics()
                 .iter()
                 .filter(|(of, _)| of == table)
-                .map(|(_, d)| d.clone())
+                .map(|(_, d)| MetricDecl {
+                    goal: goals.get(&d.id).copied().or(d.goal),
+                    ..d.clone()
+                })
                 .chain(
                     own.into_iter()
                         .filter(|d| self.own_metric(d).is_ok_and(|of| of == table)),
@@ -508,6 +531,10 @@ mod tests {
             (
                 serde_json::json!({ "entity": "capacity", "measure": "ratio", "of": "slots", "over": "status" }),
                 "over",
+            ),
+            (
+                serde_json::json!({ "goal": { "value": 5, "warn": 9, "better": "more" } }),
+                "goal",
             ),
         ] {
             let table = match over["entity"].as_str() {

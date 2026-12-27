@@ -642,6 +642,7 @@ config.messaging.push_max_devices: "Most devices one person receives push notifi
 config.messaging.push_token_max_bytes: "Longest push token a device registers (bytes)"
 config.messaging.inbox_refresh_seconds: "Time before an open inbox looks for new messages"
 config.messaging.inbox_scan_max: "Most messages one inbox read scans to fill that list"
+config.metrics.goals: "What the organisation wants its figures to reach"
 config.metrics.own: "Measures the organisation adds for its own reports"
 config.messaging.failed_max: "Most messages one read of the unsent messages shows, newest first"
 config.messaging.quiet_hours_start: "Start of quiet hours, HH:MM in the tenant's time zone"

@@ -170,6 +170,7 @@ keys:
   volunteer_assessment.school_board_by: { group: reports, order: 81, risk: medium, help: registry.help.volunteer_assessment.school_board_by, level: advanced }
   volunteer_assessment.other_by: { group: reports, order: 82, risk: medium, help: registry.help.volunteer_assessment.other_by, level: advanced }
   metrics.own: { group: reports, order: 70, risk: low, help: registry.help.metrics.own, level: advanced }
+  metrics.goals: { group: reports, order: 90, risk: low, help: registry.help.metrics.goals, level: advanced }
   matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max, level: advanced }
   matching.proposals_max: { group: matching, order: 20, risk: low, help: registry.help.matching.proposals_max, level: advanced }
   matching.proposal_ttl_hours: { group: matching, order: 30, risk: low, help: registry.help.matching.proposal_ttl_hours, level: simple, sentence: registry.sentence.matching.proposal_ttl_hours, effect: registry.effect.matching.proposal_ttl_hours, words: registry.words.matching.proposal_ttl_hours }

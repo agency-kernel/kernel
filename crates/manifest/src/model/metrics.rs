@@ -78,6 +78,64 @@ pub struct MetricDecl {
     /// The fields it may be cut by.
     #[serde(default)]
     pub by: Vec<String>,
+    /// What it should reach. An agency sets its own for a pack's measure in `metrics.goals`.
+    #[serde(default)]
+    pub goal: Option<Goal>,
+}
+
+/// What a figure should reach, in the figure's own unit (a share or a ratio: 0.8 is 80 %).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Goal {
+    pub value: f64,
+    /// Short of the goal but still acceptable up to here; beyond it is a warning.
+    #[serde(default)]
+    pub warn: Option<f64>,
+    pub better: Better,
+}
+
+/// Which side of its goal a figure should be on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Better {
+    More,
+    Less,
+}
+
+impl Better {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Better::More => "more",
+            Better::Less => "less",
+        }
+    }
+}
+
+impl Goal {
+    /// Above any figure of an agency, and small enough to stay exact.
+    const MOST: f64 = 1e12;
+
+    /// Its numbers make sense: none negative or out of bounds, the warning on the worse side of the goal.
+    pub fn fits(&self) -> bool {
+        let ok = |n: f64| (0.0..=Goal::MOST).contains(&n);
+        ok(self.value)
+            && self.warn.is_none_or(|w| {
+                ok(w)
+                    && match self.better {
+                        Better::More => w <= self.value,
+                        Better::Less => w >= self.value,
+                    }
+            })
+    }
+
+    /// The goals of a `metric_goals` value by measure id, or nothing when its shape is wrong. Whether each measure
+    /// exists is the kernel's check.
+    pub fn set(v: &Json) -> Option<BTreeMap<String, Goal>> {
+        let set: BTreeMap<String, Goal> = BTreeMap::deserialize(v).ok()?;
+        set.iter()
+            .all(|(id, g)| crate::validate::ident(id) && g.fits())
+            .then_some(set)
+    }
 }
 
 impl MetricDecl {
@@ -93,6 +151,8 @@ impl MetricDecl {
             Some("once_per")
         } else if self.part.is_some() != (self.measure == Share) {
             Some("part")
+        } else if self.goal.is_some_and(|g| !g.fits()) {
+            Some("goal")
         } else {
             None
         }

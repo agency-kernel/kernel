@@ -2,7 +2,7 @@
 
 - **Status:** accepted (confirmed by spike S8)
 - **Date:** 2026-11-26
-- **Amended:** 2026-12-27, section 6: ratios of sums
+- **Amended:** 2026-12-27, section 6: ratios of sums and goals
 - **Amended:** 2026-12-22, section 6: what the app builds first, and what it replaces in section 1
 - **Amends:** 013 (where analytics runs first; the semantic layer is this catalogue)
 
@@ -174,6 +174,11 @@ and never computed. The entity's metadata lists what may be measured (`list.meas
 
 A ratio divides the sums, never averages the records' own ratios: a tutor with ten places weighs ten times one with a
 single place. A record where either number is missing, or masked from the reader, adds to neither sum.
+
+A measure may carry a `goal`: the `value` to reach, from where a figure short of it is a warning (`warn`), and whether
+`more` or `less` is better. The pack may give one for every agency; an agency sets its own for a pack's measure in
+`metrics.goals` (type `metric_goals`), and in the measure itself for one of `metrics.own`. A goal is served with the
+measure's definition, to whoever may read the measure; it changes no figure.
 
 A joint session is one parent occurrence with a child per tutor. A figure of delivered work leaves the parent out; a
 figure of meetings leaves the children out. The pack says which one each figure takes.

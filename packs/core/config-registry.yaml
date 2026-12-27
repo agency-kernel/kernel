@@ -3194,6 +3194,16 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.metrics.own
+  # What the agency wants a measure of the pack to reach: `{ measure: { value, warn, better: more | less } }`. An own
+  # measure carries its `goal` itself.
+  - key: metrics.goals
+    owner: kernel
+    type: metric_goals
+    default: {}
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.metrics.goals
   # Which roles create which kind of person (blueprint `create.by_role`). Each list only narrows what the access
   # policies let a role create, and where. Empty: nobody.
   - key: people.create_teaching_roles

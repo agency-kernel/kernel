@@ -2542,6 +2542,11 @@ fn measures_are_checked_at_load() {
             "",
             "capacity_used: over does not go with its kind",
         ),
+        (
+            "    over: slots\n",
+            "    over: slots\n    goal: { value: 0.8, warn: 0.9, better: more }\n",
+            "capacity_used: goal does not go with its kind",
+        ),
     ] {
         refused(METRICS, from, to, needle);
     }
