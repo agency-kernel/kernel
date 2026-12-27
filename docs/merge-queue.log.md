@@ -1067,3 +1067,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 13:27 | `approved/kresp/k-app-texts-once/b25673ea3312` | 1 | conflict | kresp/k-app-texts-once does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52114806410 |
 | 2026-12-27 13:56 | `approved/kid/tutor-pupil/5137dacf23c4` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52114806410 |
 | 2026-12-27 14:25 | `approved/kmod/onboarding-own-answers/e8462cc7ea34` | 1 | landed | in a batch of 4; main is now d00fc8ee2e6b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52118839265 |
+| 2026-12-27 14:25 | `approved/boui/bundle-14/9e03de5797f8` | 1 | landed | in a batch of 4; main is now d00fc8ee2e6b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52118839265 |
