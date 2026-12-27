@@ -1,0 +1,160 @@
+format: mutations/1
+# A session's report is out of sight while nobody can say it took place (`report.withheld_in`).
+mutations:
+  # Nobody reads the section, staff included.
+  - id: report-withheld-section
+    rule: rpr-12
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource has session_report && resource.session_report == \"withheld\" && resource.status != \"validated\" }"
+    replace: "when { false }"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "WITHHELD: report_section"
+    needs: [db]
+
+  # Nor its scores.
+  - id: report-withheld-scores
+    rule: rpr-12
+    file: packs/tutoring/access/policies.cedar
+    search: "  resource has session_report && resource.session_report == \"withheld\" &&\n"
+    replace: "  false &&\n"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "WITHHELD: report_score"
+    needs: [db]
+
+  # A validated one never goes.
+  - id: report-withheld-not-validated
+    rule: rpr-12
+    file: packs/tutoring/access/policies.cedar
+    search: "resource.session_report == \"withheld\" && resource.status != \"validated\" }"
+    replace: "resource.session_report == \"withheld\" }"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "VALIDATED stays"
+    needs: [db]
+
+  # A state that opens a report hides none.
+  - id: report-withheld-not-where-it-opens
+    rule: rpr-12
+    file: crates/mod-occurrences/src/derived.rs
+    search: "let withheld = withholds && !opens;"
+    replace: "let withheld = withholds && (opens || !opens);"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "THE AGENCY'S LIST"
+    needs: [db]
+
+  # The clearing of the mark is what brings it back.
+  - id: report-withheld-comes-back
+    rule: rpr-12
+    file: crates/mod-occurrences/src/reports.rs
+    search: "    if occurrence.get(REPORT_STATE).unwrap_or(&Value::Null) != &state {"
+    replace: "    if withheld && occurrence.get(REPORT_STATE).unwrap_or(&Value::Null) != &state {"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "BACK: report_section"
+    needs: [db]
+
+  # The author of a deleted section reads its scores no more than the section.
+  - id: report-deleted-scores
+    rule: rpr-12
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource has section_status && resource.section_status == \"deleted\" };"
+    replace: "when { false };"
+    run: cargo test -p server --all-features --test reports staff_delete_a_report_before_it_is_validated
+    fails_with: "DELETED, its scores"
+    needs: [db]
+
+  # A policy reads a stored copy of a text, never a display.
+  - id: access-attr-copied-text
+    rule: rpr-12
+    file: crates/manifest/src/validate.rs
+    search: "l.name == at.field && l.field.is_some() && l.column_type() == FieldType::Text"
+    replace: "l.name == at.field && l.column_type() == FieldType::Text"
+    run: cargo test -p manifest --lib an_access_attribute_reads_a_copied_text_only
+    fails_with: "no refusal: access attr session_report: unknown field occurrence_title"
+
+  # Nobody is asked to write one they cannot see.
+  - id: report-withheld-not-asked
+    rule: rpr-12
+    file: crates/mod-occurrences/src/reports.rs
+    search: "    if !withheld\n        && read::time"
+    replace: "    if (withheld || !withheld)\n        && read::time"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "NOT ASKED FOR while withheld"
+    needs: [db]
+
+  # Nor may its author sign it, which would freeze it.
+  - id: report-withheld-not-signed
+    rule: rpr-12
+    file: packs/tutoring/blueprints/report.yaml
+    search: "related.occurrence.report_state == 'withheld'"
+    replace: "related.occurrence.report_state == 'withheld' && false"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "NOT SIGNED while withheld"
+    needs: [db]
+
+  # The module still sees it, and opens no second one.
+  - id: report-withheld-module
+    rule: rpr-12
+    file: packs/tutoring/access/policies.cedar
+    search: "resource.status != \"validated\" }\nunless { principal in Role::\"system_flow\" || "
+    replace: "resource.status != \"validated\" }\nunless { "
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "OPENED AGAIN"
+    needs: [db]
+
+  # Every kind of session has the effect: a tutorial on site,
+  - id: report-withheld-on-site
+    rule: rpr-12
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "          - { states: [provider_absent, missed], states_key: report.withheld_in, effect: report.withhold }\n    # Remote tutorial:"
+    replace: "          - { states: [missed], states_key: report.withheld_in, effect: report.withhold }\n    # Remote tutorial:"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_for_every_kind_of_session
+    fails_with: "WITHHELD: in_person tutorial, provider_absent"
+    needs: [db]
+
+  # a meeting, in person,
+  - id: report-withheld-meeting-in-person
+    rule: rpr-12
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "value: in_person_meeting }, effect: report.draft }\n          - { states: [missed], states_key: report.withheld_in, effect: report.withhold }"
+    replace: "value: in_person_meeting }, effect: report.draft }"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_for_every_kind_of_session
+    fails_with: "WITHHELD: in_person meeting"
+    needs: [db]
+
+  # a meeting, remote,
+  - id: report-withheld-meeting-remote
+    rule: rpr-12
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "value: remote_meeting }, effect: report.draft }\n          - { states: [missed], states_key: report.withheld_in, effect: report.withhold }"
+    replace: "value: remote_meeting }, effect: report.draft }"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_for_every_kind_of_session
+    fails_with: "WITHHELD: remote meeting"
+    needs: [db]
+
+  # and the fallback, which no kind uses today.
+  - id: report-withheld-fallback
+    rule: rpr-12
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  on_enter:\n    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }\n    - { states: [provider_absent, missed]"
+    replace: "  on_enter:\n    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }\n    - { states: [missed]"
+    run: cargo test -p manifest --lib every_status_that_opens_a_report_may_withhold_it
+    fails_with: "WITHHOLDS where it opens"
+
+  # Who is taken off the session is taken off its report all the same: the section,
+  - id: report-withheld-roster-section
+    rule: rpr-12
+    file: packs/tutoring/access/policies.cedar
+    search: "resource.status != \"validated\" }\nunless { principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\" };"
+    replace: "resource.status != \"validated\" }\nunless { principal in Role::\"system_flow\" };"
+    run: cargo test -p server --all-features --test report_rules people_are_taken_off_a_session_whose_report_is_out_of_sight
+    fails_with: "TAKEN OFF.*sections"
+    needs: [db]
+
+  # and its scores.
+  - id: report-withheld-roster-scores
+    rule: rpr-12
+    file: packs/tutoring/access/policies.cedar
+    search: "\"validated\")\n}\nunless { principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\" };"
+    replace: "\"validated\")\n}\nunless { principal in Role::\"system_flow\" };"
+    run: cargo test -p server --all-features --test report_rules people_are_taken_off_a_session_whose_report_is_out_of_sight
+    fails_with: "TAKEN OFF.*scores"
+    needs: [db]

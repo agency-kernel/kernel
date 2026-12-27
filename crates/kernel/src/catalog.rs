@@ -1933,7 +1933,9 @@ impl Catalog {
                     let through = d.through.as_ref();
                     let ref_type = through.map(|_| PEOPLE).or(d.ref_type.as_deref());
                     let ent_type = ref_type.map(intern);
-                    let nullable = b.fields.iter().any(|f| f.name == d.field && f.nullable);
+                    // A copied label holds nothing until its reference does.
+                    let nullable = b.fields.iter().any(|f| f.name == d.field && f.nullable)
+                        || b.read_model.labels.iter().any(|l| l.name == d.field);
                     let kind = match (ref_type, d.kind) {
                         (Some(r), _) => {
                             ref_types.insert(intern(name), intern(r));

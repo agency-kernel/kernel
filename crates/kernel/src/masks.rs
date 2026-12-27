@@ -198,6 +198,7 @@ pub(crate) fn command_touches(
         c.guards
             .iter()
             .map(|g| g.require.as_str())
+            .chain(crate::command::only_ifs(c))
             .chain(c.set.values().map(String::as_str)),
     ));
     out
@@ -277,6 +278,7 @@ pub(crate) fn update_srcs(t: &Table) -> Vec<&str> {
 pub(crate) fn command_srcs<'a>(t: &'a Table, c: &'a CommandDecl) -> Vec<&'a str> {
     let mut out = update_srcs(t);
     out.extend(c.guards.iter().map(|g| g.require.as_str()));
+    out.extend(crate::command::only_ifs(c));
     out.extend(c.set.values().map(String::as_str));
     out
 }
@@ -828,6 +830,25 @@ mod tests {
         assert!(
             command_touches(t, &c, &Record::new()).contains("exit_reason_id"),
             "HIDDEN CHOICE BY COMMAND: a parent a command sets asks it again"
+        );
+    }
+
+    /// The condition of what a command asks (`only_if`) is a check like a guard: an internal field it reads counts.
+    #[test]
+    fn a_command_asking_by_an_internal_field_reads_it() {
+        let cat = Catalog::builtin();
+        let t = cat.table("report_sections").unwrap();
+        let touched = |only_if: &str| {
+            let c: CommandDecl = serde_yaml_ng::from_str(&format!(
+                "label: x\nfrom: [submitted]\nto: submitted\nby: [user]\nrequires_when:\n  - {{ when: {{ status: [submitted] }}, fields: [advice_to_pupil]{only_if} }}\n"
+            ))
+            .unwrap();
+            command_touches(t, &c, &Record::new()).contains("homework")
+        };
+        assert!(!touched(""));
+        assert!(
+            touched(", only_if: \"record.homework != 'x'\""),
+            "ONLY IF reads an internal field"
         );
     }
 

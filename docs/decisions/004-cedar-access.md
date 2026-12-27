@@ -371,6 +371,11 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   decision refuses the person themselves, whatever other role they hold. The record keeps the result (which document,
   its date, who decided and when), never a number, a copy or free text.
 
+- An access attribute may read a label that copies another record's text (`read_model.labels` with a `field`), a column
+  of its own kept in step in the same transaction (24 Dec 2026, k-report-v2): a report's sections and scores follow the
+  state of their session. Never a display label, nor a copy of another type. It is optional: a row that holds none yet
+  has no such attribute, so a policy tests it with `has`.
+
 ## How it is enforced or revisited
 
 Policy tests and analyzer in CI; cross-tenant tests generated per endpoint; decision logs for allow and deny.

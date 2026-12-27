@@ -177,6 +177,7 @@ entity Proposal {
 entity ReportSection {
   author: User,
   beneficiary: User,
+  session_report?: String,
   site: OrgUnit,
   status: String,
   tenant: Tenant,
@@ -184,6 +185,8 @@ entity ReportSection {
 entity ReportScore {
   author: User,
   beneficiary: User,
+  section_status?: String,
+  session_report?: String,
   site: OrgUnit,
   tenant: Tenant,
 };

@@ -320,7 +320,11 @@ async fn a_report_may_open_while_its_session_is_under_way() {
         assert_eq!(w.state(*s).await, state);
         assert_eq!(w.reports(*s).await, 1, "the end opens no second report");
     }
-    assert_eq!(asked().await, 2, "each tutor is asked once, at the end");
+    assert_eq!(
+        asked().await,
+        1,
+        "the tutor who came is asked once, at the end; the other's report is out of sight"
+    );
 }
 
 /// The kinds of session that have a report: today's by default (a remote meeting has none), the agency's own list
@@ -395,6 +399,8 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         "a report cannot be asked for on a cancelled session: {refused:?}"
     );
     w.set("report.opens_in", json!(EVERY)).await;
+    // Nobody is seen in these rooms; what a cancellation takes away is told apart from a report out of sight.
+    w.set("report.withheld_in", json!([])).await;
     let cancel = async |s: Uuid| {
         let path = format!("/v1/commands/occurrences/{s}/cancel");
         let why = json!({ "inputs": { "reason": "site_closed" } });
@@ -891,4 +897,286 @@ async fn a_feedback_waiting_to_open_looks_at_its_lesson_and_the_settings_again()
             "LOOKS AGAIN: {change}: {ran}"
         );
     }
+}
+
+/// While nobody can say a session took place, its report is out of sight for its tutor and for staff, its scores with
+/// it: nothing is read, written or reminded. An answer that it took place brings it back with what it held; one already
+/// validated never goes. The states are the agency's, and one that opens a report hides none.
+#[tokio::test]
+async fn a_report_is_out_of_sight_until_someone_says_the_session_took_place() {
+    let Some(w) = world().await else { return };
+    w.set("report.opens_in", json!(["in_progress", "done"]))
+        .await;
+    let tutor = w.s.auth.issue(w.tenant, ActorId(w.tutor), 3600).unwrap();
+    let pupil = async |s: Uuid, day: &str| {
+        let p = w.enrol(s, w.child, "beneficiary").await;
+        w.db.exec(&format!(
+            "UPDATE participations SET joined_at = '{day}T16:05:00Z' WHERE id = '{p}'"
+        ))
+        .await;
+    };
+    let answer = async |s: Uuid, command: &str, now: &str| {
+        w.at(now).await;
+        let inputs = match command {
+            "confirm_held" => json!({ "inputs": {} }),
+            _ => json!({ "inputs": { "reason": "technical" } }),
+        };
+        let path = format!("/v1/commands/occurrences/{s}/{command}");
+        w.ok("POST", &path, Some(inputs)).await;
+        w.run().await;
+    };
+    // One remote session a day; its tutor writes the report while it is open and is never seen in the room.
+    let open = async |day: &str| {
+        let s = w
+            .session(
+                json!({ "delivery_mode": "remote", "starts_at": format!("{day}T16:00:00Z"),
+                "ends_at": format!("{day}T17:00:00Z") }),
+            )
+            .await;
+        w.enrol(s, w.tutor, "provider").await;
+        pupil(s, day).await;
+        w.at(&format!("{day}T15:55:00Z")).await;
+        let path = format!("/v1/occurrences/{s}/report");
+        let report = id(&w.ok("GET", &path, None).await["id"]);
+        w.ok("POST", &format!("/v1/reports/{report}/sections"), None)
+            .await;
+        let of = async |entity: &str| {
+            let path = format!("/v1/records/{entity}?limit=100");
+            let j = w.ok("GET", &path, None).await;
+            let rows = j["items"].as_array().unwrap();
+            let row = rows.iter().find(|r| r["report_id"] == json!(report));
+            id(&row.unwrap()["id"])
+        };
+        (s, of("report_section").await, of("report_score").await)
+    };
+    let get = async |tok: &str, entity: &str, id: Uuid| {
+        w.call(tok, "GET", &format!("/v1/records/{entity}/{id}"), None)
+            .await
+    };
+    let patch = async |entity: &str, id: Uuid, version: &J, mut b: J| {
+        b["version"] = version.clone();
+        w.call(
+            &tutor,
+            "PATCH",
+            &format!("/v1/records/{entity}/{id}"),
+            Some(b),
+        )
+        .await
+    };
+    let listed = async |tok: &str, entity: &str, id: Uuid| {
+        let path = format!("/v1/records/{entity}?limit=100");
+        let (_, j) = w.call(tok, "GET", &path, None).await;
+        let rows = j["items"].as_array().unwrap();
+        rows.iter().any(|r| r["id"] == json!(id))
+    };
+    let seen = async |section: Uuid, score: Uuid, want: bool, what: &str| {
+        for tok in [&tutor, &w.staff] {
+            for (entity, id) in [("report_section", section), ("report_score", score)] {
+                let (st, j) = get(tok, entity, id).await;
+                assert_eq!(st == StatusCode::OK, want, "{what}: {entity}: {st} {j}");
+                assert_eq!(
+                    listed(tok, entity, id).await,
+                    want,
+                    "{what}: {entity} listed"
+                );
+            }
+        }
+    };
+
+    let (s, section, score) = open("2027-01-04").await;
+    let v = get(&tutor, "report_section", section).await.1["version"].clone();
+    let (st, j) = patch(
+        "report_section",
+        section,
+        &v,
+        json!({ "summary": "Halves" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let v = j["version"].clone();
+    seen(section, score, true, "OPEN").await;
+    w.at(AFTER).await;
+    assert_eq!(w.state(s).await, "provider_absent");
+    seen(section, score, false, "WITHHELD").await;
+    let (st, _) = patch("report_section", section, &v, json!({ "summary": "x" })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "WITHHELD: nothing is written");
+    // It is not signed either, which would freeze it for good; asking for its sections opens no second one.
+    let path = format!("/v1/occurrences/{s}/report");
+    let report = id(&w.ok("GET", &path, None).await["id"]);
+    let (st, j) = w
+        .call(&tutor, "POST", &format!("/v1/reports/{report}/sign"), None)
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("report.withheld")),
+        "NOT SIGNED while withheld: {j}"
+    );
+    let path = format!("/v1/reports/{report}/sections");
+    let (st, j) = w.call(&tutor, "POST", &path, None).await;
+    assert_eq!(
+        (st, &j["items"]),
+        (StatusCode::OK, &json!([])),
+        "OPENED AGAIN while withheld: {j}"
+    );
+    let rows = format!("SELECT count(*) FROM report_sections WHERE report_id = '{report}'");
+    assert_eq!(w.db.scalar(&rows).await, 1);
+    let asked = async || {
+        let j = w.ok("GET", "/test/messages", None).await;
+        let of = |m: &&J| m["template"] == json!("message.report.write_now");
+        j["items"].as_array().unwrap().iter().filter(of).count()
+    };
+    assert_eq!(asked().await, 0, "NOT ASKED FOR while withheld");
+    // Nobody is reminded of it, long after it was due: a message reaches only who may see its record.
+    w.at("2027-01-10T10:00:00Z").await;
+    let reminded = async || {
+        let j = w.ok("GET", "/test/messages", None).await;
+        let of = |m: &&J| m["template"] == json!("message.report.section_overdue");
+        j["items"].as_array().unwrap().iter().filter(of).count()
+    };
+    assert_eq!(reminded().await, 0, "NO REMINDER of a withheld report");
+    // Nobody at all was there: the same. It took place after all: back, with what it held, and only one of it.
+    answer(s, "absent_both", "2027-01-10T10:01:00Z").await;
+    seen(section, score, false, "NOBODY THERE").await;
+    answer(s, "confirm_held", "2027-01-10T10:02:00Z").await;
+    seen(section, score, true, "BACK").await;
+    assert_eq!(asked().await, 1, "asked for once it is back");
+    let j = get(&tutor, "report_section", section).await.1;
+    assert_eq!(j["summary"], json!("Halves"), "its answers are kept: {j}");
+    assert_eq!(w.reports(s).await, 1);
+    // Validated: it stays, whatever is said of the session later.
+    w.db.exec(&format!(
+        "UPDATE report_sections SET status = 'validated' WHERE id = '{section}'; \
+         UPDATE report_scores SET section_status = 'validated' WHERE id = '{score}'"
+    ))
+    .await;
+    answer(s, "absent_provider", "2027-01-10T10:03:00Z").await;
+    seen(section, score, true, "VALIDATED stays").await;
+
+    // The agency's own states: none hides, and one that opens a report hides none.
+    for (day, opens, hides) in [
+        ("2027-01-11", json!(["in_progress"]), json!([])),
+        (
+            "2027-01-12",
+            json!(["in_progress", "provider_absent"]),
+            json!(["provider_absent"]),
+        ),
+    ] {
+        w.set("report.opens_in", opens).await;
+        w.set("report.withheld_in", hides).await;
+        let (s, section, score) = open(day).await;
+        w.at(&format!("{day}T20:00:00Z")).await;
+        assert_eq!(w.state(s).await, "provider_absent");
+        seen(section, score, true, "THE AGENCY'S LIST").await;
+    }
+    // Those two are waited for, so their tutor is reminded of them.
+    w.at("2027-01-20T10:00:00Z").await;
+    assert_eq!(reminded().await, 2, "a report in sight is reminded of");
+}
+
+/// The same whatever the kind of session: each has its own way to end with nobody there.
+#[tokio::test]
+async fn a_report_is_out_of_sight_for_every_kind_of_session() {
+    let Some(w) = world().await else { return };
+    w.set("report.opens_in", json!(["in_progress", "done"]))
+        .await;
+    let every = json!(["tutorial", "in_person_meeting", "remote_meeting"]);
+    w.set("report.opens_for", every).await;
+    let tutor = w.s.auth.issue(w.tenant, ActorId(w.tutor), 3600).unwrap();
+    for (day, kind, mode, state) in [
+        ("2027-01-04", "tutorial", "in_person", "provider_absent"),
+        ("2027-01-05", "tutorial", "in_person", "missed"),
+        ("2027-01-06", "meeting", "in_person", "missed"),
+        ("2027-01-07", "meeting", "remote", "missed"),
+    ] {
+        let mut b = json!({ "kind": kind, "delivery_mode": mode,
+            "starts_at": format!("{day}T16:00:00Z"), "ends_at": format!("{day}T17:00:00Z") });
+        if kind == "meeting" {
+            b["meeting_type"] = json!("information");
+        }
+        let s = w.session(b).await;
+        for (who, role) in [(w.tutor, "provider"), (w.child, "beneficiary")] {
+            let p = w.enrol(s, who, role).await;
+            if state == "provider_absent" {
+                let came = role == "beneficiary";
+                w.attendance(p, if came { "present" } else { "absent_excused" })
+                    .await;
+            }
+        }
+        w.at(&format!("{day}T16:30:00Z")).await;
+        let report = id(&w
+            .ok("GET", &format!("/v1/occurrences/{s}/report"), None)
+            .await["id"]);
+        let path = format!("/v1/reports/{report}/sections");
+        let j = w.ok("POST", &path, None).await;
+        let path = format!("/v1/records/report_section/{}", id(&j["items"][0]["id"]));
+        let seen = async || {
+            let mut out = vec![];
+            for tok in [&tutor, &w.staff] {
+                out.push(w.call(tok, "GET", &path, None).await.0);
+            }
+            out
+        };
+        assert_eq!(seen().await, [StatusCode::OK; 2], "{kind} {mode}");
+        w.at(&format!("{day}T20:00:00Z")).await;
+        assert_eq!(w.state(s).await, state);
+        assert_eq!(
+            seen().await,
+            [StatusCode::NOT_FOUND; 2],
+            "WITHHELD: {mode} {kind}, {state}"
+        );
+    }
+}
+
+/// People are still taken off a session whose report is out of sight, and off its report: a score nobody waits for, a
+/// report handed in written again, both there when it comes back.
+#[tokio::test]
+async fn people_are_taken_off_a_session_whose_report_is_out_of_sight() {
+    let Some(w) = world().await else { return };
+    w.set("report.opens_in", json!(["in_progress", "done"]))
+        .await;
+    let s = w.session(json!({ "delivery_mode": "remote" })).await;
+    w.enrol(s, w.tutor, "provider").await;
+    let there = w.enrol(s, w.child, "beneficiary").await;
+    let others = [Uuid::new_v4(), Uuid::new_v4()];
+    for o in others {
+        w.enrol(s, o, "beneficiary").await;
+    }
+    w.db.exec(&format!(
+        "UPDATE participations SET joined_at = '2027-01-04T16:05:00Z' WHERE id = '{there}'"
+    ))
+    .await;
+    w.at(DURING).await;
+    let path = format!("/v1/occurrences/{s}/report");
+    let report = id(&w.ok("GET", &path, None).await["id"]);
+    w.ok("POST", &format!("/v1/reports/{report}/sections"), None)
+        .await;
+    w.at(AFTER).await;
+    assert_eq!(w.state(s).await, "provider_absent");
+    for (o, status) in others.into_iter().zip(["draft", "submitted"]) {
+        w.db.exec(&format!(
+            "UPDATE report_sections SET status = '{status}' WHERE report_id = '{report}'"
+        ))
+        .await;
+        let path = format!("/v1/occurrences/{s}/participants/remove");
+        let (st, j) = w
+            .call(&w.staff, "POST", &path, Some(json!({ "party_id": o })))
+            .await;
+        assert_eq!(st, StatusCode::OK, "TAKEN OFF, report {status}: {j}");
+    }
+    let off = format!(
+        "SELECT count(*) FROM report_scores WHERE report_id = '{report}' AND removed_at IS NOT NULL"
+    );
+    assert_eq!(
+        w.db.scalar(&off).await,
+        2,
+        "their scores are not waited for"
+    );
+    let drafts = format!(
+        "SELECT count(*) FROM report_sections WHERE report_id = '{report}' AND status = 'draft'"
+    );
+    assert_eq!(
+        w.db.scalar(&drafts).await,
+        1,
+        "one handed in is written again"
+    );
 }

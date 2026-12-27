@@ -363,6 +363,27 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
 forbid (principal in Role::"parent", action == Action::"view", resource is ReportSection)
 when { resource.status == "deleted" && Role::"parent".children.contains(resource.beneficiary) };
 
+// While nobody can say a session took place, its report is out of sight for everyone but the principals that keep it
+// (`report.withheld_in`): its answers wait, and come back with the session. One already validated stays. Who is taken off the session
+// meanwhile is taken off its report too (`session_roster`).
+@id("withheld-report-sections-hidden")
+forbid (principal, action == Action::"view", resource is ReportSection)
+when { resource has session_report && resource.session_report == "withheld" && resource.status != "validated" }
+unless { principal in Role::"system_flow" || principal in Role::"system_session_roster" };
+
+// Its scores are seen as it is.
+@id("withheld-report-scores-hidden")
+forbid (principal, action == Action::"view", resource is ReportScore)
+when {
+  resource has session_report && resource.session_report == "withheld" &&
+  !(resource has section_status && resource.section_status == "validated")
+}
+unless { principal in Role::"system_flow" || principal in Role::"system_session_roster" };
+
+@id("deleted-report-scores-hidden")
+forbid (principal in Role::"tutor", action == Action::"view", resource is ReportScore)
+when { resource has section_status && resource.section_status == "deleted" };
+
 @id("manager-report-sections")
 permit (principal in Role::"manager", action in [Action::"view", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant };

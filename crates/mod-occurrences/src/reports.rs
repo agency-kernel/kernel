@@ -14,6 +14,9 @@ use kernel_api::{
 pub const ENTITY: &str = "reports";
 /// The occurrence's field that says it is over and has a report: whoever writes it is asked for it then.
 const OPENED: &str = "has_report";
+/// The occurrence's field that says its report is out of sight ([`WITHHELD`]), copied by the report's own records.
+const REPORT_STATE: &str = "report_state";
+const WITHHELD: &str = "withheld";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
@@ -89,17 +92,31 @@ pub async fn draft<R: Records>(
     }
 }
 
-/// Marks an occurrence that is over and has a report ([`OPENED`]), once, in the unit of work that settled it. A report
-/// that opened when its session started is asked for only then, and one still to open is not asked for at all.
-pub async fn due<R: Records>(
+/// Marks an occurrence that has a report, in the unit of work that settled it: once it is over, that its report is asked
+/// for ([`OPENED`], once: a report that opened when the session started is asked for only then, one still to open is not
+/// asked for at all, and one out of sight is asked for when it comes back), and whether the report is out of sight in the state it is in ([`REPORT_STATE`]).
+pub async fn mark<R: Records>(
     records: &R,
     ctx: &RequestCtx,
     occurrence: &Record,
     now: DateTime<Utc>,
+    withheld: bool,
 ) -> PortResult<()> {
-    if read::time(occurrence, "ends_at")? > now
-        || occurrence.get(OPENED) == Some(&Value::Bool(true))
+    let mut set = Record::new();
+    if !withheld
+        && read::time(occurrence, "ends_at")? <= now
+        && occurrence.get(OPENED) != Some(&Value::Bool(true))
     {
+        set.insert(OPENED.to_string(), Value::Bool(true));
+    }
+    let state = match withheld {
+        true => Value::Text(WITHHELD.to_string()),
+        false => Value::Null,
+    };
+    if occurrence.get(REPORT_STATE).unwrap_or(&Value::Null) != &state {
+        set.insert(REPORT_STATE.to_string(), state);
+    }
+    if set.is_empty() {
         return Ok(());
     }
     let session = RecordId(read::uuid(occurrence, "id")?);
@@ -110,10 +127,7 @@ pub async fn due<R: Records>(
         return Ok(());
     }
     let version = Value::Int(read::int(occurrence, manifest::VERSION)?);
-    let set = Record::from([
-        (OPENED.to_string(), Value::Bool(true)),
-        (manifest::VERSION.to_string(), version),
-    ]);
+    set.insert(manifest::VERSION.to_string(), version);
     records.update(ctx, crate::ENTITY, session, set).await?;
     Ok(())
 }

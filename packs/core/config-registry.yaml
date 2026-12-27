@@ -2585,6 +2585,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.report.opens_in
+  # The states a session's report is out of sight in, until its session is settled otherwise (a state that opens a
+  # report never hides one; a validated report stays).
+  - key: report.withheld_in
+    owner: mod-occurrences
+    type: text_list
+    default: [provider_absent, missed]
+    allowed: [provider_absent, missed]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.report.withheld_in
   # The kinds of session that have a report.
   - key: report.opens_for
     owner: mod-occurrences
@@ -2619,6 +2629,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.required_for_meetings
+  # The report of a session the pupil did not come to: nothing is asked unless the agency lists it.
+  - key: report.required_when_absent
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [summary, comment, homework, next_steps, subject, subject_1_id]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.required_when_absent
   # Who validates, observes or returns a report handed in, and who reopens one validated (blueprint `roles_key`).
   # Among the people the agency's access rules let edit the report, and never its author.
   - key: report.validated_by

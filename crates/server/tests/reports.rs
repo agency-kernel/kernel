@@ -239,7 +239,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         tenant.0
     ))
     .await;
-    Some(W {
+    let w = W {
         s,
         db,
         tenant,
@@ -248,7 +248,13 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         tok,
         id,
         subject,
-    })
+    };
+    // Nobody is ever seen in this world's sessions; a report out of sight for that is report_rules.rs's.
+    let k = &w.s.kernel;
+    k.set_tenant_setting(&w.ctx("admin"), "report.withheld_in", json!([]))
+        .await
+        .unwrap();
+    Some(w)
 }
 
 impl W {
@@ -1480,6 +1486,110 @@ async fn an_agency_chooses_what_each_form_requires() {
     assert_eq!(st, StatusCode::OK, "{j}");
 }
 
+/// A pupil who did not come (G-PCW-13): nothing of the lesson is asked and nobody is scored, on site or by video, unless
+/// the agency lists an answer for this case. The row's flag says what the write does, for each tutor of the session (the
+/// second does not see the report, and their section holds no kind, as those opened before the copy). Settled as done
+/// after all, the lesson's form is asked of a draft; a report already handed in stays so until staff send it back.
+#[tokio::test]
+async fn an_absent_pupils_report_asks_only_what_the_agency_lists() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-03T17:00:00Z")).await;
+    let parts = [
+        ("tutor", "provider"),
+        ("tutor2", "provider"),
+        ("child", "beneficiary"),
+    ];
+    let both = ["tutor", "tutor2"];
+    let state = async |occ: Uuid, to: &str| {
+        w.db.exec(&format!(
+            "UPDATE occurrences SET status = '{to}' WHERE id = '{occ}'"
+        ))
+        .await;
+    };
+    let list = async |v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), "report.required_when_absent", v)
+            .await
+            .unwrap();
+    };
+    for (mode, end, lesson) in [
+        ("in_person", "2026-11-03T12:00:00Z", 3),
+        ("remote", "2026-11-03T16:00:00Z", 11),
+    ] {
+        let (occ, rep) = w
+            .session_in(mode, w.site_a, "tutor", "child", &parts, end)
+            .await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let all = w.sections(rep, "coord_a").await;
+        let second = w.id["tutor2"];
+        w.db.exec(&format!(
+            "UPDATE report_sections SET occurrence_kind = NULL WHERE author_id = '{second}'"
+        ))
+        .await;
+        let row = async |who: &'static str| {
+            let (st, j) = w.get("report_section", &all[who]["id"], who).await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            j
+        };
+        assert_eq!(w.scores(&row("tutor").await, "tutor").await.len(), 1);
+        // What the hand-in is refused for; the flag is off with it.
+        let missing = async |who: &'static str| {
+            let sec = row(who).await;
+            let (_, j) = w.command(&sec["id"], "hand_in", who, json!({})).await;
+            let asked = required_fields(&j);
+            assert!(!asked.is_empty(), "{mode} {who}: {j}");
+            assert_eq!(
+                sec["_can"]["hand_in"],
+                json!(false),
+                "FLAG: {mode} {who} is asked {asked:?}"
+            );
+            asked
+        };
+
+        state(occ, "done").await;
+        for who in both {
+            assert_eq!(missing(who).await.len(), lesson, "{mode} {who}: the form");
+        }
+
+        state(occ, "beneficiary_absent").await;
+        list(json!(["comment"])).await;
+        for who in both {
+            assert_eq!(
+                missing(who).await,
+                ["comment"],
+                "{mode} {who}: the agency's list"
+            );
+        }
+
+        list(json!([])).await;
+        for who in both {
+            assert_eq!(
+                row(who).await["_can"]["hand_in"],
+                json!(true),
+                "FLAG: nothing is asked of {who}"
+            );
+        }
+        let id = row("tutor").await["id"].clone();
+        let (st, j) = w.command(&id, "hand_in", "tutor", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "NOTHING ASKED, {mode}: {j}");
+
+        // It took place after all.
+        state(occ, "done").await;
+        assert_eq!(missing("tutor2").await.len(), lesson, "{mode}: again");
+        assert_eq!(row("tutor").await["status"], "submitted");
+        let (st, j) = w
+            .command(
+                &id,
+                "send_back",
+                "coord_a",
+                json!({ "reason": "incomplete" }),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(missing("tutor").await.len(), lesson, "{mode}: sent back");
+    }
+}
+
 /// G67: handing a section in requires the form of its session's delivery mode, copied onto the section when it is
 /// opened. In person: a first subject, how it felt and a comment (none of the remote form). Remote: today's
 /// ratings, the subject, the summary and the activities (none of the in-person form). A section that holds no mode
@@ -1904,6 +2014,11 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
             let seen = w.sections(secs[i].0, who).await;
             assert!(seen.is_empty(), "DELETED, LISTED for {who}: {seen:?}");
         }
+        // One by one: a list of them by section is empty for whoever cannot see the section.
+        let scores = w.scores(&secs[i].1, "coord_a").await;
+        assert_eq!(scores.len(), 1);
+        let (st, j) = w.get("report_score", &scores[0]["id"], "tutor").await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "DELETED, its scores: {j}");
         let text = json!({ "summary": "Again" });
         let (st, j) = w.patch("report_section", &id(i), "coord_a", text).await;
         assert_eq!(st, StatusCode::CONFLICT, "{j}");
@@ -4131,8 +4246,15 @@ async fn flags_and_writes_agree_where_checks_read_a_hidden_field() {
 /// manager, and the section's `reopen` guarded by `require` over its related scores; a section handed in and
 /// approved, ready to reopen. `None` without a database.
 async fn related_hidden_probe(require: &str) -> Option<(W, J)> {
+    let guard =
+        format!("      - {{ require: \"{require}\", refused: report_section.incomplete }}\n");
+    related_hidden_checks("", &guard).await
+}
+
+/// The same with `reopen` checking `asks` (its `requires_when`) and `guard` (a line of its guards).
+async fn related_hidden_checks(asks: &str, guard: &str) -> Option<(W, J)> {
     let guards = format!(
-        "      - {{ name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }}\n    guards:\n      - {{ require: \"{require}\", refused: report_section.incomplete }}\n"
+        "      - {{ name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }}\n{asks}    guards:\n{guard}"
     );
     let man = without_conflicts(&[
         (PARTICIPATION, TO_SCORES, ""),
@@ -4279,6 +4401,47 @@ async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
         (StatusCode::FORBIDDEN, "field.hidden", &json!("comment")),
         "manager creates a row setting a hidden field: {j}"
     );
+    w.done().await;
+}
+
+/// The same for what a command asks (`only_if`), of a relation no guard or lock reads: a caller who may not see the
+/// field it reads has the flag off and is refused; one who may is asked while it holds, and only then.
+#[tokio::test]
+async fn a_command_asking_by_a_related_hidden_field_is_refused_and_off() {
+    let asks = "    requires_when:\n      - { when: { occurrence_kind: [tutorial] }, fields: [next_steps], only_if: \"related.scores.exists(s, s.comment == 'ask')\" }\n";
+    let Some((w, s)) = related_hidden_checks(asks, "").await else {
+        return;
+    };
+    w.db.exec("UPDATE report_sections SET next_steps = NULL")
+        .await;
+    let reopen = async |who: &'static str| {
+        let (st, j) = w.get("report_section", &s["id"], who).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let why = json!({ "detail": "Fix the dates" });
+        let (st, answer) = w.command(&s["id"], "reopen", who, why).await;
+        (j["_can"]["reopen"].clone(), st, answer)
+    };
+    let (flag, st, j) = reopen("manager").await;
+    assert_eq!(
+        (flag, st, code(&j), &j["params"]["field"]),
+        (
+            json!(false),
+            StatusCode::FORBIDDEN,
+            "field.hidden",
+            &json!("scores.comment")
+        ),
+        "HIDDEN: what is asked follows a field the manager may not see: {j}"
+    );
+    w.db.exec("UPDATE report_scores SET comment = 'ask'").await;
+    let (flag, _, j) = reopen("coord_a").await;
+    assert_eq!(
+        (flag, required_fields(&j)),
+        (json!(false), vec!["next_steps".to_string()]),
+        "ASKED: {j}"
+    );
+    w.db.exec("UPDATE report_scores SET comment = NULL").await;
+    let (flag, st, j) = reopen("coord_a").await;
+    assert_eq!((flag, st), (json!(true), StatusCode::OK), "NOT ASKED: {j}");
     w.done().await;
 }
 

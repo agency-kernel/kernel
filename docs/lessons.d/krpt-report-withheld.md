@@ -1,0 +1,7 @@
+# Findings: krpt/report-withheld (a report out of sight until its session is said to have taken place)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| rpr-12 | The report of a session its tutor missed stayed open to them, and hiding it by the session's state alone would have hidden it too in an agency that opens reports in that state | What hides a record is one mark the owning module writes from the agency's lists, copied by the records it hides in the same transaction; a policy may read a copied text (`access.attrs` on a label with a `field`), never a display. What refers to a hidden record (its scores) follows the same mark. A reminder about the record needs none, a message reaches only who may see its record; one about another record does (its tutor was asked, on the session they do see, to write the report just hidden), and so does what freezes it for good (signing). The principals that keep it whole still reach it A test that a record is hidden asks for it by id: a list filtered by a hidden parent is empty whatever the policy says | `a_report_is_out_of_sight_until_someone_says_the_session_took_place`, `a_report_is_out_of_sight_for_every_kind_of_session`, `people_are_taken_off_a_session_whose_report_is_out_of_sight`, `every_status_that_opens_a_report_may_withhold_it`, `an_access_attribute_reads_a_copied_text_only`; mutations `report-withheld-*`, `report-deleted-scores`, `access-attr-copied-text` | 004 | enforced |

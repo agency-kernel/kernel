@@ -72,6 +72,8 @@ locks:
   # so a session with a draft report could not be cancelled (the cascade dropping that draft is step 8).
   - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
   - { when: "related.occurrence.status == 'archived'", refused: occurrence.archived }
+  # Nor signed while it is out of sight: a signed report freezes its sections, which could then never be finished.
+  - { when: "related.occurrence.report_state == 'withheld'", refused: report.withheld }
   - { fields: [engagement_id], when: "true" }
 access:
   entity_type: Report
