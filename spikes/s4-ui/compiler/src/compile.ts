@@ -136,6 +136,15 @@ export class Compiler {
     if (isLabel(v)) return this.strings[v.t] ?? v.t;
     return '';
   }
+  /** The reader's roles in plain words (G-PCC #380): the labels `roles` declares for the roles this document is
+   *  compiled for (already localised by the walk: they are labels; none is empty, validate.ts), in the order
+   *  declared, joined; '' without `roles`. */
+  roleText(roles: Record<string, unknown> | undefined): string {
+    return Object.entries(roles ?? {})
+      .filter(([r]) => this.sel.roles.includes(r))
+      .map(([, l]) => String(l))
+      .join(', ');
+  }
   /**
    * The one walk (schema/src/walk.ts) with this principal's answers: every reference the schema declares is checked
    * (Cedar, modules, reachability), every label is localised. Returns the pruned value, or DENY.
@@ -718,6 +727,8 @@ export class Compiler {
         ? {
             user_menu: {
               ...(nav.user_menu.name_from ? { name_from: { query: nav.user_menu.name_from.query, field: nav.user_menu.name_from.field } } : {}),
+              // G-PCC #380: the reader's roles in plain words, in the order the menu declares them
+              ...(this.roleText(nav.user_menu.roles?.labels) ? { role: this.roleText(nav.user_menu.roles?.labels) } : {}),
               items: (nav.user_menu.items ?? []).map((i: any) => ({ label: i.label, route: i.route, ...(i.args ? { args: i.args } : {}), ...(i.icon ? { icon: i.icon } : {}) })),
             },
           }

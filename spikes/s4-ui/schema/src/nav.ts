@@ -1,6 +1,6 @@
 // Navigation and screens.
 import { z } from 'zod';
-import { Args, Cel, IconName, Label, NodeId, PageId, SIZE_CLASSES } from './common.ts';
+import { Args, Cel, IconName, Label, map, NodeId, PageId, SIZE_CLASSES } from './common.ts';
 import { QueryRef, RouteRef } from './refs.ts';
 import { CommandAction } from './actions.ts';
 import { modeSwitchProps } from './blocks/mode-switch.ts';
@@ -34,11 +34,15 @@ export const NavBadge = z.object({ query: QueryRef, count: z.enum(['total', 'unr
 /** G-PCC-PW10: the shell's user menu at every size. Its trigger names the signed-in person: `name_from`, a field of the
  * first row of a list query (one reading the person's own record, `self: "true"`); its `items` are pages of their own
  * (a profile), each a route reference, so the walk drops an item a role set may not open, and the name for a role set
- * that may not read the query. The header's light/dark switch and sign out sit in it, after the items. */
+ * that may not read the query. The header's light/dark switch and sign out sit in it, after the items.
+ * `roles` (G-PCC #380): a label per role, in plain words ("Coordinator"); the menu names the reader's own roles beside
+ * their name, in the order declared, from the role set the document is compiled for. */
 export const UserMenu = z
   .object({
     name_from: z.object({ query: QueryRef, field: z.string().regex(/^[a-z][a-z0-9_]*$/) }).strict().optional(),
     items: z.array(z.object({ label: Label, route: RouteRef, args: Args.optional(), icon: IconName.optional() }).strict()).max(5).optional(),
+    // the labels sit under `labels` (a free key, REF_FREE_KEYS): their keys are the tenant's roles, never references
+    roles: z.object({ labels: map(Label) }).strict().optional(),
   })
   .strict();
 export const Navigation = z

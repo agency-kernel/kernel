@@ -29,6 +29,12 @@ function zodIssues(file: string, schema: z.ZodTypeAny, value: unknown, out: Reas
   }
 }
 
+/** A role's label in the user menu, in characters (G-PCC #380): a few plain words ("Remote coordinator" is 18).
+ *  Measured: a short name with two roles of this length fits the header at 600 and 768 px with no sideways scroll
+ *  (test/e2e/user-menu-role.spec.ts); a long name or three such roles do not, and the button may take two rows: that
+ *  needs an ellipsis on the name, which is the theme's (K-DS). */
+export const USER_MENU_ROLE_MAX = 20;
+
 export function validateBundle(b: Bundle): ReasonCode[] {
   const out: ReasonCode[] = [];
   const f = b.files;
@@ -229,6 +235,20 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     const q = typeof nf?.query === 'string' ? queries[nf.query] : undefined;
     if (q && (q.kind ?? 'list') !== 'list') out.push({ code: 'ui.query.wrong_kind', params: { node: 'nav.user_menu', query: nf.query, kind: 'list' } });
     else if (q && !(q.fields ?? []).includes(nf.field)) out.push({ code: 'ui.query.unknown_field', params: { query: nf.query, field: String(nf.field) } });
+    // G-PCC #380: a label for a role the tenant does not declare would never show; once roles are named, every role
+    // is (a reader with two roles reads both), each in a few plain words in every language (a short name and two roles fit the header)
+    const labelled = nav.user_menu.roles?.labels;
+    if (labelled) {
+      for (const r of Object.keys(labelled))
+        if (!(f.tenant.roles ?? []).includes(r)) out.push({ code: 'ui.user_menu.unknown_role', params: { role: r } });
+      for (const r of f.tenant.roles ?? []) if (!(r in labelled)) out.push({ code: 'ui.user_menu.role_unlabelled', params: { role: r } });
+      for (const [r, l] of Object.entries<any>(labelled))
+        for (const [locale, strings] of Object.entries<any>(b.strings ?? {})) {
+          const text = typeof l === 'string' ? l : typeof l?.t === 'string' ? strings?.[l.t] : undefined;
+          if (typeof text === 'string' && (text.trim() === '' || text.length > USER_MENU_ROLE_MAX))
+            out.push({ code: 'ui.user_menu.role_label_length', params: { role: r, locale, max: String(USER_MENU_ROLE_MAX) } });
+        }
+    }
   }
   if (nav.bell) {
     schemaChecks('nav.bell', Bell, nav.bell);

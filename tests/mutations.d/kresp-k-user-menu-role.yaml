@@ -1,0 +1,85 @@
+# Mutation checks of K-RESP's k-user-menu-role (G-PCC #380: the user menu names the reader's role), lane K-RESP;
+# spikes/s4-ui; format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/kresp-k-user-menu-role.md.
+format: mutations/1
+mutations:
+  # Every declared role's label is sent, not the reader's own: a coordinator reads "Coordinator, Carer".
+  - id: kresp-um-reader-roles
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      .filter(([r]) => this.sel.roles.includes(r))"
+    replace: "      .filter(([r]) => r !== '')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/user-menu-role.test.ts
+    fails_with: "THE MENU NAMES THE READER ROLE"
+  # The role labels are not labels to the walk: a label key is never localised and the reader's role is lost.
+  - id: kresp-um-localised
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/schema/src/nav.ts
+    search: "    roles: z.object({ labels: map(Label) }).strict().optional(),"
+    replace: "    roles: z.object({ labels: map(z.union([z.string(), z.object({ t: z.string() }).strict()])) }).strict().optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/user-menu-role.test.ts
+    fails_with: "A LABEL KEY IS LOCALISED"
+  # A label for a role the tenant does not declare compiles, and never shows.
+  - id: kresp-um-unknown-role
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      if (!(f.tenant.roles ?? []).includes(r)) out.push({ code: 'ui.user_menu.unknown_role', params: { role: r } });"
+    replace: "      if (!(f.tenant.roles ?? []).includes(r)) void r;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/user-menu-role.test.ts
+    fails_with: "AN UNKNOWN ROLE IS REFUSED"
+  # The button's name leaves the role out: a screen reader never hears it.
+  - id: kresp-um-web-aria
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/web/src/shell/user-menu.tsx
+    search: "        aria-label={[name, role, label].filter(Boolean).join(', ')}"
+    replace: "        aria-label={[name, label].filter(Boolean).join(', ')}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu-role -g "web 1440: the user menu"'
+    fails_with: "USER MENU ROLE: THE BUTTON NAMES THE ROLE"
+  # The role is not drawn after the name.
+  - id: kresp-um-web-shown
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/web/src/shell/user-menu.tsx
+    search: "              {role && <span className=\"user-menu-role\">{`, ${role}`}</span>}"
+    replace: "              {role && null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu-role -g "web 1440: the user menu"'
+    fails_with: "USER MENU ROLE: THE ROLE FOLLOWS THE NAME"
+  # A menu that names some roles compiles: a carer who is also a coordinator reads "Carer" alone.
+  - id: kresp-um-unlabelled
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      for (const r of f.tenant.roles ?? []) if (!(r in labelled)) out.push({ code: 'ui.user_menu.role_unlabelled', params: { role: r } });"
+    replace: "      for (const r of f.tenant.roles ?? []) if (!(r in labelled)) void r;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/user-menu-role.test.ts
+    fails_with: "EVERY ROLE IS NAMED"
+  # Any length goes: two long roles push the header into a sideways scroll.
+  - id: kresp-um-label-length
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (typeof text === 'string' && (text.trim() === '' || text.length > USER_MENU_ROLE_MAX))"
+    replace: "          if (typeof text === 'string' && text.trim() === '')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/user-menu-role.test.ts
+    fails_with: "A LONG ROLE LABEL IS REFUSED"
+  # At the compact size the open menu does not name the role: a sighted reader never sees it.
+  - id: kresp-um-compact-menu
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/web/src/shell/user-menu.tsx
+    search: "          {(compact || !name) && role && ("
+    replace: "          {!name && role && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu-role -g "web 375"'
+    fails_with: "USER MENU ROLE: COMPACT MENU NAMES THE ROLE"
+  # With no name drawn the button is an icon: the role reaches only a screen reader (rev8 NIT).
+  - id: kresp-um-no-name-menu
+    rule: kresp-k-user-menu-role-1
+    file: spikes/s4-ui/web/src/shell/user-menu.tsx
+    search: "          {(compact || !name) && role && ("
+    replace: "          {(compact || !role) && role && ("
+    dir: spikes/s4-ui
+    run: npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu-role -g "with no name"
+    fails_with: "USER MENU ROLE: NO NAME, THE ROLE IN THE MENU"

@@ -368,7 +368,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
               </button>
             )
           )}
-          {folded && <UserMenu label={doc.strings['shell.user_menu'] ?? 'shell.user_menu'} items={menu} nameFrom={um?.name_from} api={ctx.api as any} tick={`${ctx.tick}:${doc.page}`} />}
+          {folded && <UserMenu label={doc.strings['shell.user_menu'] ?? 'shell.user_menu'} items={menu} nameFrom={um?.name_from} role={um?.role} compact={doc.key.size_class === 'compact'} api={ctx.api as any} tick={`${ctx.tick}:${doc.page}`} />}
           {pattern !== 'bottom-tabs' && qa.length > 0 && (
             <div className="row-actions">
               {qa.map((a, i) => (
