@@ -2163,7 +2163,8 @@ fn blueprint(
             // search is over text. Read-model labels sort only (a label is masked per reader, S66); a count sorts and
             // filters (rendered as the list's own count under the reader's view); a computed column filters and
             // searches like a field of its type. A lookup sorts and filters (G-PCC-PW1): the kernel renders the list's
-            // own lookup under the reader's view of its target, so a hidden target reads null and matches nothing.
+            // own lookup under the reader's view of its target, so a hidden target reads null and matches nothing. A text
+            // one is searched the same way (G-PCC-SEARCH-SOURCES).
             let base = b.field(x).is_some() || b.read_model.computed.iter().any(|c| &c.name == x);
             let multi = b.field(x).is_some_and(|fd| {
                 fd.rules.multiple && (!fd.rules.options.is_empty() || fd.ref_to.is_some())
@@ -2172,9 +2173,16 @@ fn blueprint(
             let count = b.is_count_like(x);
             // List labels (G-PCA-6) are only read: a JSON list of names, nothing to order by.
             let names = b.read_model.list_labels.iter().any(|c| &c.name == x);
-            let lookup = b.read_model.lookups.iter().any(|c| &c.name == x);
+            let lookup = b.read_model.lookups.iter().find(|c| &c.name == x);
+            // What a lookup shows of its target: its name, or the field it says.
+            let text = lookup.is_some_and(|c| {
+                let of = |n: &String| m.blueprint(&c.entity).and_then(|t| Some(t.field(n)?.ty));
+                let shown = c.field.as_ref();
+                shown.is_none_or(|n| of(n) == Some(FieldType::Text))
+            });
+            let lookup = lookup.is_some();
             let ok = match column_type(b, x) {
-                Some(t) if what == "search" => base && t == FieldType::Text,
+                Some(t) if what == "search" => (base || text) && t == FieldType::Text,
                 Some(t) if what == "filter" => {
                     (base && (t != FieldType::Json || multi)) || count || lookup
                 }

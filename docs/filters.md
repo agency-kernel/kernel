@@ -31,7 +31,7 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 |---|---|
 | closed list (`rules.options`) or the lifecycle field (values must be declared options or states) | `eq`, `in`, `not_in` |
 | reference (`ref:`), uuid | `eq`, `in`, `not_in` |
-| other text | `eq`, `in`, `not_in`; `contains` when the field is in `list.search` |
+| other text | `eq`, `in`, `not_in`; `contains` when the field is in `list.search` (a text lookup may be: it matches the name the reader sees) |
 | int | `eq`, `range` |
 | decimal | `eq`, `range` (values as decimal text or an integer, compared as numbers) |
 | date, timestamp | `range`, `relative` |

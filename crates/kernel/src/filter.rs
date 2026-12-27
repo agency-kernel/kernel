@@ -1003,6 +1003,38 @@ fn together(
     })
 }
 
+/// A list search as terms: each word is contained in one of `fields`, in any order (G-PCW-22). For a list that searches
+/// a looked-up name (k-search-sources): the term reads the list's own lookup under the reader's view of its target, so
+/// a record they may not see matches nothing.
+pub(crate) fn search_terms(fields: &[String], text: &str) -> Vec<Filter> {
+    let word = |w: &str| {
+        let term = |f: &String| {
+            Filter::Term(Term {
+                field: f.clone(),
+                op: TermOp::Contains(w.to_string()),
+            })
+        };
+        Filter::Any(fields.iter().map(term).collect())
+    };
+    text.split_whitespace().map(word).collect()
+}
+
+/// Checks the terms of [`search_terms`]. The caller bounds the words (`query::search_words`), as for any search; each
+/// is here one term for every field it is looked for in, which the caller did not write and does not pay for. Nor is
+/// a word too long: it finds nothing, as in a list that searches its own fields.
+pub(crate) fn check_search(
+    t: &Table,
+    words: &[Filter],
+    lim: &FilterLimits,
+) -> Result<Option<Plan>, KernelError> {
+    let lim = FilterLimits {
+        terms: lim.terms.saturating_mul(t.list.search.len() as u32),
+        value_len: u32::MAX,
+        ..*lim
+    };
+    check_all(t, words, &lim)
+}
+
 fn walk(
     t: &Table,
     f: &Filter,

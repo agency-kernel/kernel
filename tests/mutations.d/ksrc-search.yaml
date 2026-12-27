@@ -1,0 +1,72 @@
+# k-search-sources: a list searches a looked-up name, as each reader sees it.
+format: mutations/1
+mutations:
+  - id: search-lookup-words
+    rule: C99
+    file: crates/kernel/src/browse.rs
+    search: "searched = filter::search_terms(&l.search, &s);"
+    replace: "searched = filter::search_terms(&l.search, s.split_whitespace().next().unwrap_or_default());"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each
+    fails_with: "SEARCH BY A NAME: manager asks tom%20coord"
+    needs: [db]
+
+  - id: search-lookup-terms
+    rule: C99
+    file: crates/kernel/src/filter.rs
+    search: "terms: lim.terms.saturating_mul(t.list.search.len() as u32),"
+    replace: "terms: lim.terms,"
+    run: cargo test -p kernel --all-features --lib a_search_over_a_lookup
+    fails_with: "SEARCH WORDS"
+
+  - id: search-lookup-text-only
+    rule: C99
+    file: crates/manifest/src/validate.rs
+    search: "shown.is_none_or(|n| of(n) == Some(FieldType::Text))"
+    replace: "shown.is_none_or(|n| of(n).is_some())"
+    run: cargo test -p manifest --all-features --lib a_lookup_filters_and
+    fails_with: "site_rooms"
+
+  - id: search-lookup-summary
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "crate::masks::summary_terms(t, &searched, std::iter::empty())?;"
+    replace: "crate::masks::summary_terms(t, &[], std::iter::empty())?;"
+    run: cargo test -p server --all-features --test people a_guardian_searches_no_looked_up
+    fails_with: "SEARCH OUTSIDE THE SUMMARY"
+    needs: [db]
+
+  - id: search-lookup-keeps-search
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "(Some(p), Some(x)) => Some(filter::Plan::All(vec![p, x])),\n            (p, x) => p.or(x),\n        };\n        let part"
+    replace: "(Some(p), Some(x)) => Some([p, x].into_iter().next().unwrap()),\n            (p, x) => p.or(x),\n        };\n        let part"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each
+    fails_with: "SEARCH WITH A FILTER: o f.role=coordinator"
+    needs: [db]
+
+  - id: search-lookup-keeps-filter
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "(Some(p), Some(x)) => Some(filter::Plan::All(vec![p, x])),\n            (p, x) => p.or(x),\n        };\n        let part"
+    replace: "(Some(p), Some(x)) => Some([p, x].into_iter().last().unwrap()),\n            (p, x) => p.or(x),\n        };\n        let part"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each
+    fails_with: "SEARCH WITH A FILTER: o f.role=tutor"
+    needs: [db]
+
+  - id: search-lookup-export
+    rule: S66
+    file: crates/server/src/records.rs
+    search: "(q.offset, q.export) = (0, true);"
+    replace: "(q.offset, q.export, q.search) = (0, true, None);"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each
+    fails_with: "EXPORT BY A NAME: manager asks tom"
+    needs: [db]
+
+  - id: search-lookup-masked
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "        let lookups = if plan.reads_lookups() {\n            self.read_lookups(s, ctx, t).await?\n"
+    replace: "        let lookups = if plan.reads_lookups() {\n            self.read_lookups(s, ctx, t).await?.into_iter().map(|k| query::Lookup { view: Residual::Always, ..k }).collect()\n"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each
+    fails_with: "SEARCH BY A NAME: coord_a asks cora"
+    needs: [db]

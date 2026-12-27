@@ -106,10 +106,13 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
     // These tests are about the directory, not the edge: its rate keys at their declared maximum.
-    let kernel = Arc::new(server::edge::widest_rates(man).into_iter().fold(
-        db.kernel(clock.clone()).with_manifest(man),
-        |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
-    ));
+    let kernel = Arc::new(
+        server::edge::widest_rates(man)
+            .into_iter()
+            .fold(db.kernel_on(clock.clone(), man), |k, (key, v)| {
+                k.with_platform_setting(key, v).unwrap()
+            }),
+    );
     // The pack's own policies (the people directory block at the end of `policies.cedar`): nothing published.
     let s = Arc::new(AppState {
         kernel,
@@ -3070,6 +3073,42 @@ async fn a_guardian_reads_their_family_s_site_by_name() {
     assert!(
         st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
         "a guardian renames no unit: {st} {j}"
+    );
+}
+
+/// A list that searches a looked-up name (k-search-sources) refuses the search of a guardian, who reads their child as a
+/// summary without it: an answer would tell what the name is. Staff search it beside the child's own name.
+#[tokio::test]
+async fn a_guardian_searches_no_looked_up_name_outside_the_summary() {
+    let mut src = manifest::tutoring_sources();
+    let f = src.files.iter_mut();
+    let f = f
+        .filter(|(p, _)| p.ends_with("/individual.yaml"))
+        .find(|(_, x)| x.contains("search: [first_name, last_name]"));
+    let f = f.expect("the people list searches their names");
+    let wide = "search: [first_name, last_name, programme_label]";
+    f.1 = Box::leak(
+        f.1.replacen("search: [first_name, last_name]", wide, 1)
+            .into_boxed_str(),
+    );
+    let man = Box::leak(Box::new(manifest::Manifest::from_sources(&src).unwrap()));
+    let Some(w) = world_on(man).await else { return };
+    let (kid, parent) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, ActorId(kid), w.site_a, "learner", &[])
+        .await;
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid])
+        .await;
+    let id = w.person(w.site_a, "Lea", "Home", "learner").await;
+    let (st, j) = patch_as(&w, &w.coord_a, &id, json!({ "actor_id": kid })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, ids, j) = w.ids(&w.manager, "?q=home%20lea").await;
+    assert_eq!((st, ids), (StatusCode::OK, vec![id]), "staff: {j}");
+    let tok = w.s.auth.issue(w.tenant, ActorId(parent), 3600).unwrap();
+    let (st, _, j) = w.ids(&tok, "?q=lea").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("list.summary_only")),
+        "SEARCH OUTSIDE THE SUMMARY: {j}"
     );
 }
 
