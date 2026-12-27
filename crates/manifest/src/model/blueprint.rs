@@ -748,6 +748,11 @@ pub struct AccessDecl {
     /// what they read. Never a filter, a sort or a search field.
     #[serde(default)]
     pub guardian_view: Option<SelfView>,
+    /// Internal fields that say how to reach the record's person: shown where `view_internal` is permitted, or where
+    /// `view_contact` is (k-read-scopes: staff who read someone beyond their site). Reading only: a write still needs
+    /// `view_internal`. Never a filter, a sort or a search field.
+    #[serde(default)]
+    pub contact_view: Vec<String>,
     /// Fields the record's own person may change themself (G6 self edit): where they may `view` the row, may
     /// `self_update` it (a pack's self policies only) and its `by` attribute (a `User`) is the caller, acting as
     /// themself; an update that sets any other field needs `edit`. Plain-update fields only, never an access

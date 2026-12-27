@@ -89,7 +89,8 @@ impl Kernel {
                 .iter()
                 .map(|r| r.get(0))
                 .collect();
-        match self.sees_one(s, ctx, t, &held).await? {
+        let compared: Vec<&str> = fields.iter().map(String::as_str).collect();
+        match self.sees_one(s, ctx, t, &held, &compared).await? {
             true => Err(KernelError::Refused(Reason::new(&i.refused))),
             false => Ok(()),
         }

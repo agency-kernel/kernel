@@ -1210,8 +1210,15 @@ async fn the_people_profile_masks_contacts_and_holds_its_rules() {
     }
     let (st, j) = w.get(&w.remote, &id).await;
     assert_eq!(st, StatusCode::OK, "{j}");
-    for f in MASKED {
-        assert_eq!(j[f], J::Null, "remote coordinator reads {f}: {j}");
+    // Beyond their site they read how to reach the person, and nothing else of it (owner, 26 Dec, k-read-scopes).
+    let reach = (&j["email"], &j["phone"]);
+    assert_eq!(
+        reach,
+        (&json!("nora@example.org"), &json!("+15550101")),
+        "{j}"
+    );
+    for f in &MASKED[2..] {
+        assert_eq!(j[*f], J::Null, "remote coordinator reads {f}: {j}");
     }
     assert_eq!(
         (&j["department"], &j["modes"], &j["onboarding_steps"]),
@@ -1230,8 +1237,14 @@ async fn the_people_profile_masks_contacts_and_holds_its_rules() {
         .find(|r| r["id"] == json!(id))
         .cloned()
         .unwrap_or_else(|| panic!("the remote coordinator lists the person: {list}"));
-    for f in MASKED {
-        assert_eq!(row[f], J::Null, "remote coordinator lists {f}: {row}");
+    let reach = (&row["email"], &row["phone"]);
+    assert_eq!(
+        reach,
+        (&json!("nora@example.org"), &json!("+15550101")),
+        "{row}"
+    );
+    for f in &MASKED[2..] {
+        assert_eq!(row[*f], J::Null, "remote coordinator lists {f}: {row}");
     }
     let (st, _, csv) = w
         .raw(
@@ -1258,17 +1271,13 @@ async fn the_people_profile_masks_contacts_and_holds_its_rules() {
         );
     }
     assert!(
-        csv.lines().any(|l| l == r#""Nora","","","","","","""#),
-        "the remote coordinator exports the person with the masked columns empty: {csv}"
+        csv.lines()
+            .any(|l| l.starts_with(r#""Nora","nora@example.org","#)
+                && l.contains("+15550101")
+                && l.ends_with(r#","","","","""#)),
+        "the remote coordinator exports the contacts, the other masked columns empty: {csv}"
     );
-    for secret in [
-        "nora@example.org",
-        "+15550101",
-        "2014-05-01",
-        "female",
-        "Moved away",
-        "Prefers mornings",
-    ] {
+    for secret in ["2014-05-01", "female", "Moved away", "Prefers mornings"] {
         assert!(
             !csv.contains(secret),
             "remote coordinator exports {secret}: {csv}"
@@ -2416,6 +2425,12 @@ async fn a_person_reads_their_own_profile_only() {
 #[tokio::test]
 async fn every_self_policy_matches_its_kind_and_unit() {
     let Some(w) = world().await else { return };
+    // The self policies alone: the directory shows a remote coordinator no contact.
+    let directory = json!(["coordinator:site", "remote_coordinator:agency"]);
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "people.read_scopes", directory)
+        .await
+        .unwrap();
     let net = w.net;
     // Link `id` to `user` (by the site coordinator, or the manager, who see different memberships) with an email.
     let link = |id: String, user: Uuid, email: String| {

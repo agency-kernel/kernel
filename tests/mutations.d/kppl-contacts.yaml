@@ -5,7 +5,7 @@ mutations:
   - id: kppl-contact-hidden
     rule: ADR-004
     file: crates/kernel/src/contacts.rs
-    search: "if self.sees_one(s, ctx, t, &held).await? {"
+    search: "if self.sees_one(s, ctx, t, &held, &[field]).await? {"
     replace: "if !held.is_empty() {"
     run: cargo test -p server --all-features --test contacts a_contact_of_someone_hidden
     fails_with: "HIDDEN HOLDER"
@@ -15,8 +15,8 @@ mutations:
   - id: kppl-contact-masked
     rule: ADR-004
     file: crates/kernel/src/contacts.rs
-    search: ".internal_shown_of(s, ctx, t, ids)\n            .await?\n            .into_iter()\n            .collect();"
-    replace: ".internal_shown_of(s, ctx, t, ids)\n            .await?\n            .into_iter()\n            .chain(ids.iter().copied())\n            .collect();"
+    search: "            let view = views.as_staff(t, f);"
+    replace: "            let view = views.as_staff(t, t.id_column); let _ = f;"
     run: cargo test -p server --all-features --test contacts a_person_changing_their_own_phone
     fails_with: "OWN PHONE"
     needs: [db]

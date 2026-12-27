@@ -362,7 +362,18 @@ fn person_view(
             ),
         ));
     }
-    for x in &sv.fields {
+    unlisted_internal(f, b, a, name, &sv.fields)
+}
+
+/// The fields a view opens to more readers are internal, and no list filters, sorts or searches them.
+fn unlisted_internal(
+    f: &str,
+    b: &Blueprint,
+    a: &AccessDecl,
+    name: &str,
+    fields: &[String],
+) -> Result<(), ManifestError> {
+    for x in fields {
         let listed =
             b.list.filter.contains(x) || b.list.sort.contains(x) || b.list.search.contains(x);
         if !a.internal.contains(x) || listed {
@@ -1428,6 +1439,7 @@ fn blueprint(
         }
         person_view(f, b, a, "self_view", a.self_view.as_ref())?;
         person_view(f, b, a, "guardian_view", a.guardian_view.as_ref())?;
+        unlisted_internal(f, b, a, "contact_view", &a.contact_view)?;
     }
 
     if let Some(a) = &b.access

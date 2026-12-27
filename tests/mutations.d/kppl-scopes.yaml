@@ -370,3 +370,209 @@ mutations:
     run: cargo test -p server --all-features --test video_livekit a_session_read_through_its_programme_is_a_record_and_never_a_call
     fails_with: "A CALL BEYOND THE SITE"
     needs: [db]
+
+  - id: kppl-scopes-contacts-coordinator-given
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "Role::\"coordinator\".reads.contains(\"contacts\") && ("
+    replace: "("
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT NOBODY GAVE: coordinator:"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-remote-coordinator-given
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "Role::\"remote_coordinator\".reads.contains(\"contacts\") && ("
+    replace: "("
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "THE OTHER ROLE: coordinator:site"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-referent-given
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "Role::\"referent\".reads.contains(\"contacts\") && ("
+    replace: "("
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "THE OTHER ROLE: remote_coordinator:site"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-reach
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"coordinator\".reads.contains(\"managed\") && resource has manager && resource.manager in principal) ||"
+    replace: "Role::\"coordinator\".reads.contains(\"managed\") ||"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: coordinator:managed"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-only
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "contact_view: [email, phone]"
+    replace: "contact_view: [email, phone, notes]"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "MORE THAN A CONTACT: notes"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-internal
+    rule: ADR-004
+    file: crates/manifest/src/validate.rs
+    search: "unlisted_internal(f, b, a, \"contact_view\", &a.contact_view)?;"
+    replace: "let _ = &a.contact_view;"
+    run: cargo test -p manifest --all-features --lib a_contact_view_names_unlisted_internal_fields
+    fails_with: "no refusal: contact_view"
+
+  - id: kppl-scopes-contacts-coordinator-programmes
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"coordinator\".reads.contains(\"programmes\") && resource has programme && Role::\"coordinator\".groups.contains(resource.programme))"
+    replace: "Role::\"coordinator\".reads.contains(\"programmes\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: coordinator:programmes"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-coordinator-departments
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"coordinator\".reads.contains(\"departments\") && resource has department && Role::\"coordinator\".areas.contains(resource.department))"
+    replace: "Role::\"coordinator\".reads.contains(\"departments\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: coordinator:departments"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-remote-coordinator-site
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"remote_coordinator\".reads.contains(\"site\") && resource.site in Role::\"remote_coordinator\".scope)"
+    replace: "Role::\"remote_coordinator\".reads.contains(\"site\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: remote_coordinator:site"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-remote-coordinator-managed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"remote_coordinator\".reads.contains(\"managed\") && resource has manager && resource.manager in principal)"
+    replace: "Role::\"remote_coordinator\".reads.contains(\"managed\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: remote_coordinator:managed"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-remote-coordinator-programmes
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"remote_coordinator\".reads.contains(\"programmes\") && resource has programme && Role::\"remote_coordinator\".groups.contains(resource.programme))"
+    replace: "Role::\"remote_coordinator\".reads.contains(\"programmes\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: remote_coordinator:programmes"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-remote-coordinator-departments
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"remote_coordinator\".reads.contains(\"departments\") && resource has department && Role::\"remote_coordinator\".areas.contains(resource.department))"
+    replace: "Role::\"remote_coordinator\".reads.contains(\"departments\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: remote_coordinator:departments"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-referent-site
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"referent\".reads.contains(\"site\") && resource.site in Role::\"referent\".scope)"
+    replace: "Role::\"referent\".reads.contains(\"site\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: referent:site"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-referent-managed
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"referent\".reads.contains(\"managed\") && resource has manager && resource.manager in principal)"
+    replace: "Role::\"referent\".reads.contains(\"managed\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: referent:managed"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-referent-programmes
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"referent\".reads.contains(\"programmes\") && resource has programme && Role::\"referent\".groups.contains(resource.programme))"
+    replace: "Role::\"referent\".reads.contains(\"programmes\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: referent:programmes"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-referent-departments
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/read_contacts.cedar
+    search: "(Role::\"referent\".reads.contains(\"departments\") && resource has department && Role::\"referent\".areas.contains(resource.department))"
+    replace: "Role::\"referent\".reads.contains(\"departments\")"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A CONTACT THROUGH THE OTHER ROLE: referent:departments"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-shipped
+    rule: ADR-004
+    file: packs/tutoring/config.yaml
+    search: ", \"referent:contacts\""
+    replace: ", \"referent:site\""
+    run: cargo test -p manifest --all-features --lib a_contact_view_names_unlisted_internal_fields
+    fails_with: "NOT AS SHIPPED: referent"
+
+  # A write judges who sees a contact as the reads do, and gives no right to change one.
+  - id: kppl-scopes-contacts-mask-listed
+    rule: ADR-004
+    file: crates/kernel/src/self_edit.rs
+    search: "Some(c) if t.contact_view.contains(&col) =>"
+    replace: "Some(c) if col != t.id_column =>"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "MORE THAN A CONTACT: city"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-mask-shown
+    rule: ADR-004
+    file: crates/kernel/src/self_edit.rs
+    search: "Some(c) if t.contact_view.contains(&col) =>"
+    replace: "Some(c) if col == t.id_column =>"
+    run: cargo test -p server --all-features --test read_scopes contacts_follow_who_a_role_reads
+    fails_with: "A REMOTE COORDINATOR'S CONTACTS"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-seen
+    rule: ADR-004
+    file: crates/kernel/src/contacts.rs
+    search: "            let view = views.as_staff(t, f);"
+    replace: "            let view = self.residual(s, ctx, t, \"view_internal\")?; let _ = (&views, f);"
+    run: cargo test -p server --all-features --test contacts a_person_changing_their_own_phone
+    fails_with: "CONTACT TAKEN: a contact they read on somebody else"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-own
+    rule: ADR-004
+    file: crates/kernel/src/contacts.rs
+    search: "            let view = views.as_staff(t, f);"
+    replace: "            let view = views.of(t, f);"
+    run: cargo test -p server --all-features --test contacts a_person_changing_their_own_phone
+    fails_with: "CONTACT KEPT: their own other record"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-answer
+    rule: ADR-004
+    file: crates/kernel/src/masks.rs
+    search: "            let view = views.of(t, f);"
+    replace: "            let view = self.residual(s, ctx, t, \"view_internal\")?; let _ = (&views, f);"
+    run: cargo test -p kernel --all-features --lib a_contact_is_read_and_not_written
+    fails_with: "THE WRITE'S ANSWER"
+    needs: [db]
+
+  - id: kppl-scopes-contacts-write
+    rule: ADR-004
+    file: crates/kernel/src/records.rs
+    search: "crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;"
+    replace: "let _ = touched;"
+    run: cargo test -p kernel --all-features --lib a_contact_is_read_and_not_written
+    fails_with: "A CONTACT THEY ONLY READ"
+    needs: [db]

@@ -1841,3 +1841,90 @@ async fn an_older_site_takes_its_department_when_its_address_is_sent() {
         "THE SAME CODE: {j}"
     );
 }
+
+/// A picker of schools asks the units' list for a name, a department and, for those that take people, the last stage;
+/// each reader finds only the units they see, and nothing of a profile hidden from them.
+#[tokio::test]
+async fn schools_are_picked_by_name_department_and_stage() {
+    let Some(w) = world().await else { return };
+    for (unit, postal_code) in [(w.north, "75011"), (w.south, "69001")] {
+        let body = json!({ "org_unit_id": unit.to_string(), "postal_code": postal_code });
+        w.create("manager", "site_profile", body).await;
+    }
+    w.db.exec(&format!(
+        "UPDATE site_profiles SET prospection_status = 'partner' WHERE org_unit_id = '{}'",
+        w.north
+    ))
+    .await;
+    let found = async |who: &str, filter: &str| {
+        let path = format!("/v1/records/org_unit?sort=name&{filter}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{filter}: {j}");
+        let rows = j["items"].as_array().unwrap().iter();
+        rows.map(|r| r["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let (north, south) = (w.north.to_string(), w.south.to_string());
+    for (who, filter, want, wall) in [
+        (
+            "manager",
+            "f.site_department=75",
+            vec![&north],
+            "BY DEPARTMENT",
+        ),
+        (
+            "manager",
+            "f.site_department=69",
+            vec![&south],
+            "BY DEPARTMENT",
+        ),
+        (
+            "manager",
+            "f.site_prospection=partner",
+            vec![&north],
+            "THOSE THAT TAKE PEOPLE",
+        ),
+        (
+            "manager",
+            "f.site_department=69&f.site_prospection=partner",
+            vec![],
+            "BOTH",
+        ),
+        (
+            "manager",
+            "q=no&f.site_department=75",
+            vec![&north],
+            "WITH A NAME",
+        ),
+        (
+            "manager",
+            "q=no&f.site_department=69",
+            vec![],
+            "WITH A NAME",
+        ),
+        (
+            "coord",
+            "f.site_department=69",
+            vec![],
+            "OUTSIDE THE READER'S SITES",
+        ),
+        (
+            "parent",
+            "f.site_department=75",
+            vec![],
+            "A PROFILE HIDDEN FROM THE READER",
+        ),
+        (
+            "coord",
+            "f.site_department=75",
+            vec![&north],
+            "A READER'S OWN SITE",
+        ),
+    ] {
+        assert_eq!(
+            found(who, filter).await.iter().collect::<Vec<_>>(),
+            want,
+            "{wall}: {who} {filter}"
+        );
+    }
+}

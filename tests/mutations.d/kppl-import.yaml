@@ -15,8 +15,8 @@ mutations:
   - id: kppl-import-hidden
     rule: import-sheet-2
     file: crates/kernel/src/bulk/duplicates.rs
-    search: "match self.sees_one(s, ctx, t, &held).await? {"
-    replace: "match !held.is_empty() {"
+    search: "match self.sees_one(s, ctx, t, &held, &compared).await? {"
+    replace: "let _ = &compared; match !held.is_empty() {"
     run: cargo test -p server --all-features --test import a_duplicate_is
     fails_with: "TOLD OF SOMEONE HIDDEN"
     needs: [db]

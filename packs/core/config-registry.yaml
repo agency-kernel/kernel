@@ -3362,12 +3362,13 @@ keys:
     consumers: [kernel]
     label: config.health.list_badge
   # How far each role reads people (kernel `readers`, k-read-scopes), as `role:scope` entries the access policies know. A
-  # role reads what any of its scopes reaches; one with none reads no further than its policies say without asking.
+  # role reads what any of its scopes reaches; one with none reads no further than its policies say without asking. `contacts`
+  # reaches nobody by itself: it adds the email and phone of the people the role's other entries reach.
   - key: people.read_scopes
     owner: kernel
     type: text_list
     default: []
-    allowed: ["coordinator:site", "coordinator:managed", "coordinator:programmes", "coordinator:departments", "remote_coordinator:agency", "remote_coordinator:site", "remote_coordinator:managed", "remote_coordinator:programmes", "remote_coordinator:departments", "referent:site", "referent:managed", "referent:programmes", "referent:departments"]
+    allowed: ["coordinator:site", "coordinator:managed", "coordinator:programmes", "coordinator:departments", "coordinator:contacts", "remote_coordinator:agency", "remote_coordinator:site", "remote_coordinator:managed", "remote_coordinator:programmes", "remote_coordinator:departments", "remote_coordinator:contacts", "referent:site", "referent:managed", "referent:programmes", "referent:departments", "referent:contacts"]
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.people.read_scopes

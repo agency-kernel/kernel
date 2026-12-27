@@ -50,10 +50,13 @@ read_model:
     - { name: site_priority_area, entity: site_profile, by: org_unit_id, field: priority_area, label: field.org_unit.site_priority_area }
     - { name: site_region, entity: site_profile, by: org_unit_id, field: region, label: field.org_unit.site_region }
     - { name: site_rooms, entity: site_profile, by: org_unit_id, field: rooms_count, label: field.org_unit.site_rooms }
+    # The schools list shows both; a picker of schools asks for a department and, for those that take people, the stage `partner`.
+    - { name: site_department, entity: site_profile, by: org_unit_id, field: department, label: field.org_unit.site_department }
+    - { name: site_prospection, entity: site_profile, by: org_unit_id, field: prospection_status, label: field.org_unit.site_prospection }
 list:
   search: [name]
-  filter: [kind, parent_id, sessions_done, site_city, site_zone, site_category, site_priority_area, site_region, site_rooms, legacy_id]
-  sort: [name, sessions_done, site_city, site_zone, site_category, site_priority_area, site_region, site_rooms]
+  filter: [kind, parent_id, sessions_done, site_city, site_zone, site_category, site_priority_area, site_region, site_rooms, site_department, site_prospection, legacy_id]
+  sort: [name, sessions_done, site_city, site_zone, site_category, site_priority_area, site_region, site_rooms, site_department]
   default_sort: name
 access:
   entity_type: OrgUnitRecord

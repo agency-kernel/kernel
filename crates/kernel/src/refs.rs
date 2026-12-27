@@ -112,30 +112,16 @@ impl Kernel {
         }
         // Internal fields: their own row under the reader's `view_internal` (one answer for all of them), and for the
         // `self_view` fields also where the reader may `view_self` the row and is its person (G6), and for the
-        // `guardian_view` fields where they may `view_guardian` it and its person is one of their children.
+        // `guardian_view` fields where they may `view_guardian` it and its person is one of their children. The
+        // `contact_view` fields show also where they may `view_contact` the row (k-read-scopes).
         if !t.internal.is_empty() {
-            let view = self.residual(s, ctx, t, "view_internal")?;
-            let own = self.self_mask(s, ctx, t)?;
-            let guardian = self.guardian_mask(s, ctx, t)?;
-            let has = |v: &Option<(&str, Vec<&str>)>, col: &str| {
-                v.as_ref().is_some_and(|(_, f)| f.contains(&col))
-            };
+            let views = self.internal_views(s, ctx, t)?;
             for col in &t.internal {
                 out.push(query::LabelMask {
                     column: col,
                     of: t.id_column,
                     target: t,
-                    // A field in both shows under either.
-                    view: match (&own, &guardian) {
-                        (Some(o), Some(g))
-                            if has(&t.self_view, col) && has(&t.guardian_view, col) =>
-                        {
-                            crate::access::either(o.clone(), g.clone())
-                        }
-                        (Some(o), _) if has(&t.self_view, col) => o.clone(),
-                        (_, Some(g)) if has(&t.guardian_view, col) => g.clone(),
-                        _ => view.clone(),
-                    },
+                    view: views.of(t, col),
                     internal: true,
                     row: None,
                     full: None,

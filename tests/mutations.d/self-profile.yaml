@@ -55,9 +55,9 @@ mutations:
   # The self mask covers the declared fields only: the notes and exit reason stay with staff.
   - id: self-view-declared-fields
     rule: sp-1
-    file: crates/kernel/src/refs.rs
-    search: "(Some(o), _) if has(&t.self_view, col) => o.clone(),"
-    replace: "(Some(o), _) if t.self_view.is_some() => o.clone(),"
+    file: crates/kernel/src/self_edit.rs
+    search: "self.own.clone().filter(|_| has(&t.self_view));"
+    replace: "self.own.clone();"
     run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
     fails_with: "the person reads staff fields"
     needs: [db]

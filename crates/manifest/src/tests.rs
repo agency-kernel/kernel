@@ -7413,6 +7413,29 @@ fn a_guardian_view_names_a_person_and_unlisted_internal_fields() {
     }
 }
 
+/// `access.contact_view` (k-read-scopes): internal fields no list reads.
+#[test]
+fn a_contact_view_names_unlisted_internal_fields() {
+    refused(
+        "packs/tutoring/blueprints/individual.yaml",
+        "contact_view: [email, phone]",
+        "contact_view: [email, last_name]",
+        "contact_view: last_name is not an internal field",
+    );
+    // Every role the pack lets read people beyond its site has their contacts, until the agency says otherwise.
+    let pack = include_str!("../../../packs/tutoring/config.yaml");
+    let list = pack
+        .lines()
+        .find(|l| l.contains("people.read_scopes:"))
+        .unwrap();
+    for role in ["coordinator", "remote_coordinator", "referent"] {
+        assert!(
+            list.contains(&format!("\"{role}:contacts\"")),
+            "NOT AS SHIPPED: {role}"
+        );
+    }
+}
+
 /// The tutoring pack with `from` read as `to` in the first file that declares it for its shortened surnames, and `also`.
 fn with_shorten(
     from: &str,

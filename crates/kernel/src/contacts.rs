@@ -94,7 +94,7 @@ impl Kernel {
             let held = self
                 .contact_holders(s, ctx, t, u, (field, kind, value), rec, id, false)
                 .await?;
-            if self.sees_one(s, ctx, t, &held).await? {
+            if self.sees_one(s, ctx, t, &held, &[field]).await? {
                 taken.push(Reason::new(&u.refused).with("field", field));
             }
         }
@@ -165,25 +165,32 @@ impl Kernel {
             .collect())
     }
 
-    /// Whether the caller sees one of `ids`, its hidden fields included. It asks the same of the database when there
-    /// are none, so the time an answer takes does not tell a hidden holder from a free contact.
+    /// Whether the caller sees one of `ids` with all of `fields` of it, as the reads show them to staff: their own other
+    /// record, or their child's, is nobody else's. It asks the same of the database when there are none, so the time an
+    /// answer takes does not tell a hidden holder from a free contact.
     pub(crate) async fn sees_one(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
         ids: &[Uuid],
+        fields: &[&str],
     ) -> Result<bool, KernelError> {
-        let shown: Vec<Uuid> = self
-            .internal_shown_of(s, ctx, t, ids)
-            .await?
-            .into_iter()
-            .collect();
-        let view = self.residual(s, ctx, t, "view")?;
-        Ok(!s
-            .tx
-            .query(&query::ids_matching(t, ctx.tenant, &shown, &view)?)
-            .await?
-            .is_empty())
+        let views = self.internal_views(s, ctx, t)?;
+        let mut asked = vec![self.residual(s, ctx, t, "view")?];
+        for f in fields {
+            let view = views.as_staff(t, f);
+            if !asked.contains(&view) {
+                asked.push(view);
+            }
+        }
+        let mut seen = ids.to_vec();
+        for view in asked {
+            let rows = (s.tx)
+                .query(&query::ids_matching(t, ctx.tenant, &seen, &view)?)
+                .await?;
+            seen = rows.iter().map(|r| r.get(0)).collect();
+        }
+        Ok(!seen.is_empty())
     }
 }
