@@ -162,7 +162,8 @@ pub(super) async fn record(
     Ok(Json(record_json(&r)))
 }
 
-/// `kind=crash|call`, `since=` (RFC 3339; a week back when absent), `limit=` (the kernel's list limits); any other key
+/// `kind=crash|call`, `since=` (RFC 3339; a week back when absent), `limit=` (the kernel's list limits), `after=` (the
+/// page before's `next`: the read goes on past it); any other key
 /// is refused, as on `/v1/records/{entity}`: a mistyped filter never widens the read.
 pub(super) async fn diagnostics(
     State(s): State<Shared>,
@@ -174,7 +175,7 @@ pub(super) async fn diagnostics(
     let t = tenant(&id, "platform.no_grant")?;
     if let Some(k) = q
         .keys()
-        .find(|k| !["kind", "since", "limit"].contains(&k.as_str()))
+        .find(|k| !["kind", "since", "limit", "after"].contains(&k.as_str()))
     {
         return Err(no("field.unknown", k));
     }
@@ -193,16 +194,26 @@ pub(super) async fn diagnostics(
                 .map_err(|_| no("field.wrong_type", "limit"))?,
         ),
     };
+    let after = match q.get("after") {
+        None => None,
+        Some(v) => Some(
+            v.parse::<Uuid>()
+                .map_err(|_| no("field.wrong_type", "after"))?,
+        ),
+    };
     let f = kernel::DiagnosticsFilter {
         kind: q.get("kind").cloned(),
         since,
         limit,
+        after,
     };
     let page = s
         .kernel
         .support_diagnostics(&o, t, grant(&g)?, uri.path(), f)
         .await?;
-    Ok(Json(json!({ "items": page.items, "more": page.more })))
+    Ok(Json(
+        json!({ "items": page.items, "more": page.more, "next": page.next }),
+    ))
 }
 
 pub(super) async fn of_tenant(

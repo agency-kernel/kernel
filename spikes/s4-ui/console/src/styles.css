@@ -276,3 +276,6 @@ tr[aria-current='true'] th { font-weight: 700; }
 .access-roles > .card { flex: 1 1 380px; min-width: 0; }
 .check-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .check-row label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+/* k-client-diagnostics: a report's message and stack wrap, so a narrow screen reads them without scrolling sideways */
+[data-section="support-diagnostics"] td.what { white-space: normal; min-width: 220px; max-width: 520px; overflow-wrap: anywhere; }
+[data-section="support-diagnostics"] pre { white-space: pre-wrap; overflow-wrap: anywhere; }

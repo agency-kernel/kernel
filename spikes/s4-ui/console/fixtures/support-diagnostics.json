@@ -1,0 +1,4 @@
+{ "items": [
+  {"id": "00000000-0000-4000-8000-0000000007d2", "kind": "crash", "client": "web", "app_version": "1.4.0", "platform": "web", "route": "route.reports", "call_code": null, "call_step": null, "message": "Cannot read properties of undefined (reading 'rows')", "stack": "at ReportList (reports.tsx:41)\nat renderNode (host.tsx:212)", "hour": "2026-12-24T09:00:00Z"},
+  {"id": "00000000-0000-4000-8000-0000000007d1", "kind": "call", "client": "native", "app_version": "1.3.2", "platform": "android", "route": "route.call", "call_code": "media.permission_denied", "call_step": "join", "message": "The camera was refused", "stack": null, "hour": "2026-12-24T08:00:00Z"}
+], "more": false, "next": null }
