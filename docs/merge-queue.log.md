@@ -1048,3 +1048,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 10:27 | `approved/kmob/client-diagnostics-5/7ee13eec5f66` | 1 | landed | in a batch of 3; main is now 9e0b2799add8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52091141854 |
 | 2026-12-27 10:27 | `approved/kds/foundations/9d7dfe75ac48` | 1 | landed | in a batch of 3; main is now 9e0b2799add8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52091141854 |
 | 2026-12-27 10:54 | `approved/kid/family-code-2/18a42edbf0be` | 1 | landed | in a batch of 2; main is now 33a4ebdea218; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52094078429 |
+| 2026-12-27 10:54 | `approved/krpt/report-withheld/425323b0289c` | 1 | landed | in a batch of 2; main is now 33a4ebdea218; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52094078429 |
