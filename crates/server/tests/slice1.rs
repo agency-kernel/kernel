@@ -698,6 +698,10 @@ async fn same_tenant_scope_probes() {
             "no sign-up request in this world (filed with the identity provider's token): covered by kernel tests::signup (another agency's coordinator, a site coordinator and a tutor get not found) and signin.rs",
         ),
         (
+            "/v1/sign-in/invitations/{id}",
+            "read signed out, with no token of anyone: covered by signin.rs the_page_of_a_link_shows_who_invites_and_nothing_of_a_dead_one (another tenant's invitation, unknown, used, expired, withdrawn, replaced)",
+        ),
+        (
             "/v1/sign-in/invitations/{id}/redeem",
             "signs in with the identity provider's token, not a dev token: covered by signin.rs (another tenant's invitation, reuse, expiry)",
         ),

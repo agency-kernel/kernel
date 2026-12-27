@@ -35,12 +35,14 @@ pub(crate) use ends::ends_at_unchanged;
 mod children;
 mod family;
 mod invite;
+mod shown;
 mod signup;
 
 pub(crate) use codes::CODE_TEMPLATE;
 pub use codes::IssuedCode;
 pub use invite::PersonInvite;
 use manifest::SYSTEM_ROLE_PREFIX;
+pub use shown::InvitationShown;
 pub use signup::SignupStatus;
 
 /// The invitation blueprint's table (core contract) and the columns the kernel reads.
@@ -484,6 +486,20 @@ impl Kernel {
         if issuer.trim().is_empty() || subject.trim().is_empty() {
             return Err(refusal("identity.unknown_account"));
         }
+        let by = Some((issuer, subject, verified_email));
+        let (actor, _) = self.redeemed((tenant, invitation, round), by).await?;
+        Ok(actor)
+    }
+
+    /// The redeem in one unit of work, `by` a subject (issuer, subject, verified email). With nobody, someone signed out
+    /// only looks (`shown`): no address is asked, nothing is linked and the whole unit is rolled back.
+    async fn redeemed(
+        &self,
+        (tenant, invitation, round): (TenantId, Uuid, i64),
+        by: Option<(&str, &str, Option<&str>)>,
+    ) -> Result<(ActorId, Option<InvitationShown>), KernelError> {
+        let looking = by.is_none();
+        let (issuer, subject, verified_email) = by.unwrap_or_default();
         let sys = RequestCtx::system(tenant, Cause::Webhook);
         let t = self.exposed(INVITATIONS)?;
         let redeem = self.redeem_command(t)?;
@@ -492,11 +508,14 @@ impl Kernel {
             .then(|| (ROUND.to_string(), Value::Int(round)))
             .into_iter()
             .collect();
-        let existing = self.account_of(issuer, subject).await?;
+        let existing = match looking {
+            true => None,
+            false => self.account_of(issuer, subject).await?,
+        };
         let shared_db = self.shared_db(tenant).await?;
         // A block of its own: `unit!` returns early on a failed open (an unknown tenant), which maps below.
         let r = async {
-            unit!(self, &sys, true, |s| {
+            unit!(self, &sys, !looking, |s| {
                 async {
                     let rows =
                         s.tx.query(&query::select_by_id(
@@ -513,6 +532,7 @@ impl Kernel {
                     if !verified_email
                         .zip(text_of(&rec, "email"))
                         .is_some_and(|(given, invited)| same_email(&invited, given))
+                        && !looking
                     {
                         return Err(refusal("identity.invitation_email_mismatch"));
                     }
@@ -546,9 +566,13 @@ impl Kernel {
                         Record::new(),
                     )
                     .await?;
+                    if looking {
+                        let shown = self.shown(s, tenant, invitation, (actor, unit)).await?;
+                        return Ok((ActorId(actor), Some(shown)));
+                    }
                     self.link_account(s, tenant, issuer, subject, actor, existing, shared_db)
                         .await?;
-                    Ok(ActorId(actor))
+                    Ok((ActorId(actor), None))
                 }
                 .await
             })

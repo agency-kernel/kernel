@@ -301,6 +301,8 @@ routes:
   # First sign-in of an invited person (ADR 006, crates/server/src/signin.rs): the identity provider's token and
   # `X-Tenant`; the kernel runs the invitation's module-only `redeem` as the sign-in callback.
   - { method: POST, path: "/v1/sign-in/invitations/{id}/redeem", command: redeem, entity: invitation, kind: command }
+  # What the link's page shows before the sign-in (k-page-invitation): no token, `X-Tenant` only.
+  - { method: GET, path: "/v1/sign-in/invitations/{id}", action: view, entity: invitation, kind: detail }
   # Self sign-up (f-self-signup, crates/server/src/signup.rs): a person with the identity provider's token and
   # `X-Tenant` files a request (the requester's own fields of the sign-up table); a coordinator approves it for a
   # person of their reach with the module-only `approve`, which links the requester's sign-in to that person.

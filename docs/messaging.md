@@ -152,7 +152,8 @@ its page asks for whatever right it needs.
 Invitations use all three: the tutoring pack writes to the invitation's `email` when staff run `invite` or `resend`, with
 one welcome per `kind` (empty reads the staff one). `resend` raises the invitation's `round`, which the link carries, and
 `POST /v1/sign-in/invitations/{id}/redeem` with `{ "round": 2 }` refuses an older one (`identity.invitation_replaced`).
-Without a body it means round 1. Sent during quiet hours, an invitation waits for the morning like any
+Without a body it means round 1. `GET /v1/sign-in/invitations/{id}?round=2` tells the page, before any sign-in, who
+invites and as what. Sent during quiet hours, an invitation waits for the morning like any
 other email. A message that fails leaves the invitation open, and staff see it among the failed
 messages.
 

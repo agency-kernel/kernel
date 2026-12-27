@@ -1,0 +1,93 @@
+# Lane K-MSG, row k-page-invitation: what an invitation's link shows before the sign-in.
+format: mutations/1
+mutations:
+
+  - id: kmsg-page-kept
+    rule: kmsg-page-1
+    file: crates/kernel/src/identity.rs
+    search: "unit!(self, &sys, !looking,"
+    replace: "unit!(self, &sys, true,"
+    run: cargo test -p server --all-features --test signin the_page_of_a_link
+    fails_with: "a link looked at before is dead"
+    needs: [db]
+
+  - id: kmsg-page-linked
+    rule: kmsg-page-1
+    file: crates/kernel/src/identity/shown.rs
+    search: "if !linked.is_empty() {"
+    replace: "if !linked.is_empty() && false {"
+    run: cargo test -p server --all-features --test signin the_page_of_a_link
+    fails_with: "someone who signs in"
+    needs: [db]
+
+  - id: kmsg-page-one-answer
+    rule: kmsg-page-2
+    file: crates/kernel/src/identity/shown.rs
+    search: "            _ => refusal(\"identity.invitation_unusable\"),"
+    replace: "            e => e,"
+    run: cargo test -p server --all-features --test signin the_page_of_a_link
+    fails_with: "an unknown link has an answer of its own"
+    needs: [db]
+
+  - id: kmsg-page-roles
+    rule: kmsg-page-2
+    file: crates/kernel/src/identity/shown.rs
+    search: ".filter(|m| m.get(\"org_unit_id\") == Some(&Value::Uuid(unit)))"
+    replace: ".filter(|m| m.contains_key(\"org_unit_id\") || Some(&Value::Uuid(unit)).is_none())"
+    run: cargo test -p server --all-features --test signin the_page_of_a_link
+    fails_with: "a role at another unit, or an ended one, is said"
+    needs: [db]
+
+  - id: kmsg-page-limit
+    rule: kmsg-page-3
+    file: crates/server/src/auth.rs
+    search: "            self.take_address(h)?;\n            let tenant = tenant_of(h)?;\n            let link"
+    replace: "            let tenant = tenant_of(h)?;\n            let link"
+    run: cargo test -p server --all-features --test signin looking_at_links
+    fails_with: "links are looked at without a limit"
+    needs: [db]
+
+  - id: kmsg-page-round
+    rule: kmsg-page-4
+    file: crates/kernel/src/identity/shown.rs
+    search: "            | KernelError::AccessShape(_) => e,"
+    replace: "            | KernelError::Invalid(_)\n            | KernelError::AccessShape(_) => e,"
+    run: cargo test -p server --all-features --test signin the_page_of_a_link
+    fails_with: "a round never sent"
+    needs: [db]
+
+  - id: kmsg-page-closed
+    rule: kmsg-page-5
+    file: crates/kernel/src/identity/shown.rs
+    search: "if Self::none_left(&closed, &held) {"
+    replace: "if Self::none_left(&closed, &held) && false {"
+    run: cargo test -p server --all-features --test signin the_page_of_a_link
+    fails_with: "someone whose access is closed"
+    needs: [db]
+
+  - id: kmsg-page-lost-role
+    rule: kmsg-page-5
+    file: crates/kernel/src/identity/shown.rs
+    search: ".filter(|role| !closed.contains(role))"
+    replace: ".filter(|role| !closed.contains(role) || !role.is_empty())"
+    run: cargo test -p server --all-features --test signin the_page_of_a_link
+    fails_with: "a lost role is said"
+    needs: [db]
+
+  - id: kmsg-page-cached
+    rule: kmsg-page-1
+    file: crates/server/src/signin.rs
+    search: "    answer.headers_mut().insert(CACHE_CONTROL, no_store);\n"
+    replace: "    if answer.status().is_success() {\n        answer.headers_mut().insert(CACHE_CONTROL, no_store);\n    }\n"
+    run: cargo test -p server --all-features --test signin no_cache_keeps
+    fails_with: "a cache keeps it"
+    needs: [db]
+
+  - id: kmsg-page-moving
+    rule: kmsg-page-6
+    file: crates/kernel/src/identity/shown.rs
+    search: "            KernelError::Unavailable(_)\n            | KernelError::Config(_)"
+    replace: "            KernelError::Config(_)"
+    run: cargo test -p server --all-features --test signin while_an_agency_moves
+    fails_with: "a move is told as a dead link"
+    needs: [db]

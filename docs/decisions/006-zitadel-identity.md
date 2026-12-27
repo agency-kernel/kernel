@@ -199,6 +199,19 @@ The review of each branch and the deployment configuration remain the controls f
   have invited them is told; anyone else gets the same answer whatever that person's state, and the answer for an
   unknown id when they may not see them.
 
+## Amendment: what an invitation's link shows before the sign-in (26 Dec 2026, k-page-invitation)
+
+- `GET /v1/sign-in/invitations/{id}?round=` answers a signed-out person (no token, `X-Tenant`) the name of the unit that
+  invites, the invitee's role codes there and the end; never an address, nor the name of the invitee or of staff.
+- It runs the redeem and undoes it (`Kernel::shown_invitation`), so a link is shown exactly when it would sign its
+  invitee in. Any other link gets one answer, `identity.invitation_unusable`: unknown, used, expired, withdrawn,
+  replaced, another agency's, no longer vouched for, or for someone whose access is closed. The invitee learns which only
+  by signing in.
+- The answer is the same, its time is not: a link that existed takes longer to refuse than one that never did. Accepted:
+  it tells only someone who already holds a random id.
+- Whoever holds the link reads this. Its id is random, and attempts are limited per client address, in the redeem's own
+  window (`identity.redeem_per_minute_address`).
+
 ## How it is enforced or revisited
 
 Login flows covered by E2E on golden tenants. API-only use: licence gate check 5 (amendment of 27 Nov 2026).
