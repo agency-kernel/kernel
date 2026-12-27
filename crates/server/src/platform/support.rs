@@ -45,7 +45,7 @@ fn grant(id: &str) -> Result<Uuid, Problem> {
 }
 
 /// The body's fields, `known` ones only.
-pub(super) fn fields<'a>(
+pub(crate) fn fields<'a>(
     body: &'a J,
     known: &[&str],
 ) -> Result<&'a serde_json::Map<String, J>, Problem> {
@@ -58,7 +58,7 @@ pub(super) fn fields<'a>(
     }
 }
 
-pub(super) fn reason(m: &serde_json::Map<String, J>) -> Result<&str, Problem> {
+pub(crate) fn reason(m: &serde_json::Map<String, J>) -> Result<&str, Problem> {
     m.get("reason")
         .ok_or_else(|| no("field.missing", "reason"))?
         .as_str()
