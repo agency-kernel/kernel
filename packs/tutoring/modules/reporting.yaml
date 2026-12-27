@@ -18,6 +18,7 @@ provides:
     - report.required_by_video
     - report.required_on_site
     - report.required_for_meetings
+    - report.required_when_absent
     - report.validated_by
     - report.corrected_by
     - report.deleted_by

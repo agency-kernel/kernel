@@ -26,8 +26,8 @@ mutations:
   - id: report-handin-flag
     rule: report-handin-1
     file: crates/kernel/src/browse.rs
-    search: "        if !crate::command::required(c, asked, row)\n            .into_iter()\n            .all(|f| crate::command::present(row.get(f)))"
-    replace: "        if !c\n            .requires\n            .iter()\n            .all(|f| crate::command::present(row.get(f.as_str())))"
+    search: "            crate::command::required(c, asked, row, env)\n                .into_iter()\n                .all(|f| crate::command::present(row.get(f)))"
+    replace: "            env.is_some()\n                || c.requires\n                    .iter()\n                    .all(|f| crate::command::present(row.get(f.as_str())))"
     run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
     fails_with: "FLAG: a blank comment keeps the flag off"
     needs: [db]
@@ -46,7 +46,7 @@ mutations:
   - id: report-handin-pack-in-person
     rule: report-handin-1
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], fields_key: report.required_on_site }\n"
+    search: "      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], only_if: \"related.occurrence.status != 'beneficiary_absent'\", fields_key: report.required_on_site }\n"
     replace: "      # in-person form dropped\n"
     run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
     fails_with: "IN PERSON FORM: an in-person hand-in requires its own form"
@@ -112,8 +112,8 @@ mutations:
   - id: report-handin-kernel-all-match
     rule: report-handin-1
     file: crates/kernel/src/command.rs
-    search: "        if w.when_in.iter().all(|(f, l)| holds_one_of(rec, f, l)) {"
-    replace: "        if w.when_in.iter().any(|(f, l)| holds_one_of(rec, f, l)) {"
+    search: "        if only && w.when_in.iter().all(|(f, l)| holds_one_of(rec, f, l)) {"
+    replace: "        if only && w.when_in.iter().any(|(f, l)| holds_one_of(rec, f, l)) {"
     run: cargo test -p kernel --lib required_follows_the_declared_values
     fails_with: "REQUIRES WHEN ALL: every `when` field must match"
 

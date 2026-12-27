@@ -249,6 +249,7 @@ registry.help.report.period_batch_max: "Le nombre maximal de personnes pour lesq
 registry.help.feedback.form: "Le formulaire des nouveaux avis d'élève : complet, dont toutes les évaluations sont demandées, ou court, sur les séances à distance seulement : le ressenti, ce que la séance a changé et ce qui a le plus aidé, d'après vos propres listes, et un message, sans rien d'obligatoire. Un avis déjà commencé garde le sien."
 registry.help.report.required_by_video: "Les réponses à donner avant de remettre le compte rendu d'une séance en visio."
 registry.help.report.required_for_meetings: "Les réponses à donner avant de remettre le compte rendu d'une réunion, sur place ou en visio."
+registry.help.report.required_when_absent: "Les réponses à donner avant de remettre le compte rendu quand l'élève n'est pas venu. Aucune par défaut, et aucune note n'est demandée."
 registry.help.report.required_on_site: "Les réponses à donner avant de remettre le compte rendu d'une séance sur place."
 registry.help.report.validated_by: "Qui valide un compte rendu remis, y note une observation ou le renvoie, parmi le personnel qui peut le modifier, chacun dans les sites où il a ce rôle. Jamais son auteur. Avec une liste vide, personne ne le fait."
 registry.help.report.corrected_by: "Qui rouvre un compte rendu validé pour le corriger, parmi le personnel qui peut le modifier, chacun dans les sites où il a ce rôle. Jamais son auteur. Avec une liste vide, personne ne le fait."

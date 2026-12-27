@@ -126,6 +126,7 @@ keys:
   report.required_by_video: { group: reports, order: 36, risk: medium, help: registry.help.report.required_by_video, level: advanced }
   report.required_on_site: { group: reports, order: 37, risk: medium, help: registry.help.report.required_on_site, level: advanced }
   report.required_for_meetings: { group: reports, order: 38, risk: medium, help: registry.help.report.required_for_meetings, level: advanced }
+  report.required_when_absent: { group: reports, order: 41, risk: medium, help: registry.help.report.required_when_absent, level: advanced }
   report.validated_by: { group: reports, order: 39, risk: high, help: registry.help.report.validated_by, level: advanced }
   report.corrected_by: { group: reports, order: 45, risk: high, help: registry.help.report.corrected_by, level: advanced }
   report.deleted_by: { group: reports, order: 46, risk: high, help: registry.help.report.deleted_by, level: advanced }

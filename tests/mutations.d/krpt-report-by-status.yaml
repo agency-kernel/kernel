@@ -1,0 +1,88 @@
+format: mutations/1
+# What a hand-in asks follows the state of the session (`only_if` of a command's `requires_when`).
+mutations:
+  # An entry whose condition does not hold asks nothing.
+  - id: requires-only-if
+    rule: rpr-11
+    file: crates/kernel/src/command.rs
+    search: "Some(src) => env.is_some_and(|e| e.may_hold(src)),"
+    replace: "Some(_) => env.is_some(),"
+    run: cargo test -p kernel --all-features --lib command::tests::an_entry_asks_in_its_state_or_when_it_cannot_be_told
+    fails_with: "ONLY IF"
+
+  # One that cannot be told asks: a session that reads as nothing never lets an empty report through.
+  - id: requires-only-if-fails-closed
+    rule: rpr-11
+    file: crates/kernel/src/command.rs
+    search: "Some(src) => env.is_some_and(|e| e.may_hold(src)),"
+    replace: "Some(src) => env.is_some_and(|e| e.holds(src)),"
+    run: cargo test -p kernel --all-features --lib command::tests::an_entry_asks_in_its_state_or_when_it_cannot_be_told
+    fails_with: "CANNOT TELL"
+
+  # The row's flag asks what the write asks.
+  - id: requires-only-if-flag
+    rule: rpr-11
+    file: crates/kernel/src/browse.rs
+    search: "        if !filled(Some(&env)) {"
+    replace: "        if false && !filled(Some(&env)) {"
+    run: cargo test -p server --all-features --test reports an_absent_pupils_report_asks_only_what_the_agency_lists
+    fails_with: "FLAG: in_person tutor2 is asked"
+    needs: [db]
+
+  # A pupil who did not come is not scored.
+  - id: report-absent-not-scored
+    rule: rpr-11
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "related.occurrence.status == 'beneficiary_absent' || related.scores.all("
+    replace: "related.scores.all("
+    run: cargo test -p server --all-features --test reports an_absent_pupils_report_asks_only_what_the_agency_lists
+    fails_with: "FLAG: nothing is asked of tutor"
+    needs: [db]
+
+  # ... also for one who does not see a record that a lock reads.
+  - id: requires-only-if-flag-apart
+    rule: rpr-11
+    file: crates/kernel/src/browse.rs
+    search: "            let srcs = crate::command::only_ifs(c);"
+    replace: "            let srcs = crate::command::only_ifs(c).chain(t.locks.iter().map(|l| l.when.as_str()));"
+    run: cargo test -p server --all-features --test reports an_absent_pupils_report_asks_only_what_the_agency_lists
+    fails_with: "FLAG: nothing is asked of tutor2"
+    needs: [db]
+
+  # The write reads the relation a condition names, also when no guard or lock does.
+  - id: requires-only-if-read
+    rule: rpr-11
+    file: crates/kernel/src/lifecycle.rs
+    search: "            .chain(command::only_ifs(cmd))"
+    replace: "            .chain(command::only_ifs(cmd).take(0))"
+    run: cargo test -p server --all-features --test reports a_command_asking_by_a_related_hidden_field_is_refused_and_off
+    fails_with: "NOT ASKED"
+    needs: [db]
+
+  # What is asked never tells a field its reader may not see: of a related record,
+  - id: requires-only-if-masked
+    rule: rpr-11
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(crate::command::only_ifs(c));"
+    replace: "    out.extend(crate::command::only_ifs(c).take(0));"
+    run: cargo test -p server --all-features --test reports a_command_asking_by_a_related_hidden_field_is_refused_and_off
+    fails_with: "HIDDEN: what is asked"
+    needs: [db]
+
+  # ... of the record itself,
+  - id: requires-only-if-masked-own
+    rule: rpr-11
+    file: crates/kernel/src/masks.rs
+    search: "            .chain(crate::command::only_ifs(c))"
+    replace: "            .chain(crate::command::only_ifs(c).take(0))"
+    run: cargo test -p kernel --all-features --lib masks::tests::a_command_asking_by_an_internal_field_reads_it
+    fails_with: "ONLY IF reads an internal field"
+
+  # ... nor through a cascade, by its trail.
+  - id: requires-only-if-cascade
+    rule: rpr-11
+    file: crates/manifest/src/validate.rs
+    search: "        .chain(c.requires_when.iter().filter_map(|w| w.only_if.as_deref()))"
+    replace: "        .chain(c.requires_when.iter().filter_map(|w| w.only_if.as_deref()).take(0))"
+    run: cargo test -p manifest --lib a_cascade_run_asking_by_a_hidden_field_of_its_target_is_refused
+    fails_with: "ONLY IF record.summary"

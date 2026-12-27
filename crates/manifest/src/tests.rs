@@ -6469,7 +6469,17 @@ fn a_command_requires_fields_by_declared_values() {
     const MEETING: &str = "      - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }";
     let b = tutoring().blueprint("report_section").cloned().unwrap();
     let rw = &b.commands["hand_in"].requires_when;
-    assert_eq!(rw.len(), 3);
+    assert_eq!(rw.len(), 4);
+    // Nothing is asked of a session the pupil did not come to, unless the agency lists it.
+    let absent = Some("related.occurrence.status == 'beneficiary_absent'");
+    assert_eq!(rw[3].only_if.as_deref(), absent);
+    assert_eq!(
+        tutoring()
+            .key("report.required_when_absent")
+            .unwrap()
+            .default,
+        serde_json::json!([])
+    );
     assert_eq!(
         rw[0].when_in["occurrence_mode"],
         vec![Some("remote".to_string()), None]
@@ -6545,6 +6555,22 @@ fn a_command_requires_fields_by_declared_values() {
         (
             "      - { when: { occurrence_kind: [meeting] }, fields: [comment], fields_key: report.required_for_meetings }",
             "report.required_for_meetings does not allow exactly",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"related.occurence.status == 'done'\" }",
+            "only_if: ",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"related.occurrence.status\" }",
+            "only_if: ",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"inputs == null\" }",
+            "only_if reads inputs or instants",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"instants == null\" }",
+            "only_if reads inputs or instants",
         ),
     ] {
         refused(SECTION, MEETING, to, &needle(e));
@@ -6624,6 +6650,49 @@ fn a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused() {
             .contains("cascade over sections: probe sets or checks internal field summary"),
         "{e} does not refuse a cascade run requiring a hidden field"
     );
+}
+
+/// The same where only the condition of what the run asks (`only_if`) reads the hidden field.
+#[test]
+fn a_cascade_run_asking_by_a_hidden_field_of_its_target_is_refused() {
+    const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let probe = |only_if: &str| {
+        format!(
+            "  probe:\n    label: command.report_section.observe\n    from: [submitted]\n    to: submitted\n    by: [user]\n    requires_when:\n      - {{ when: {{ occurrence_mode: [remote] }}, fields: [advice_to_pupil], only_if: \"{only_if}\" }}\n  observe:\n"
+        )
+    };
+    for (only_if, hidden) in [
+        ("record.summary != null", true),
+        ("record.advice_to_pupil != null", false),
+    ] {
+        let probe = probe(only_if);
+        let e = tutoring_edited(
+            &[
+                (SECTION, "  observe:\n", &probe),
+                (SECTION, "comment, occurrence_kind, occurrence_mode]", "comment, occurrence_kind]"),
+                (
+                    REPORT,
+                    "\nrelations:\n",
+                    "\nrelations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
+                ),
+                (
+                    REPORT,
+                    "\ncommands:\n",
+                    "\ncascades:\n  - { relation: sections, command: sign, run: probe }\ncommands:\n",
+                ),
+            ],
+            &[],
+        )
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+        assert_eq!(
+            e.contains("probe sets or checks internal field summary"),
+            hidden,
+            "ONLY IF {only_if}: {e}"
+        );
+    }
 }
 
 /// A family reads a validated report's messages and nothing it cannot see (ADR 004 field masks): the parent screen
@@ -6917,6 +6986,23 @@ fn a_visible_relation_is_only_asked_whether_a_seen_row_matches() {
     assert!(
         e.to_string()
             .contains("relation seen (read: visible): read by command assign_group set notes"),
+        "{e}"
+    );
+    let e = tutoring_edited(
+        &[
+            seen,
+            (
+                LEARNER,
+                "    from: [active]\n    to: archived\n    by: [user]\n",
+                "    from: [active]\n    to: archived\n    by: [user]\n    requires_when:\n      - { when: { mode: [remote] }, fields: [group_id], only_if: \"related.seen.exists(m, true)\" }\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a requirement reading a visible relation");
+    assert!(
+        e.to_string()
+            .contains("relation seen (read: visible): read by command archive requires_when"),
         "{e}"
     );
     // Fail closed in every expression of the blueprint: a message literal in a guard.

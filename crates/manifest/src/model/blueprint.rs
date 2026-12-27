@@ -375,6 +375,9 @@ pub struct CommandDecl {
 pub struct RequiresWhen {
     #[serde(rename = "when")]
     pub when_in: BTreeMap<String, Vec<Option<String>>>,
+    /// A condition the entry also needs, read like a guard (`record`, `related`): what is asked may follow the state
+    /// of a related record. One that cannot be decided asks (fail closed).
+    pub only_if: Option<String>,
     /// The fields the entry may require, whatever the settings say.
     pub fields: Vec<String>,
     /// A `text_list` key: only those of `fields` it lists are required (what an agency asks for on one form).

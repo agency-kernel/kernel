@@ -99,13 +99,16 @@ commands:
     requires_when:
       # Which of them are required is the agency's choice per form (`fields_key`; the defaults are the ones above). A
       # meeting has a form of its own, whatever its mode.
-      - { when: { occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps, comment], fields_key: report.required_by_video }
-      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], fields_key: report.required_on_site }
+      - { when: { occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps, comment], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_by_video }
+      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_on_site }
       - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }
+      # The pupil did not come: what a report of the lesson asks is not, only what the agency lists for this case.
+      - { when: { occurrence_kind: [tutorial, null] }, fields: [summary, comment, homework, next_steps, subject, subject_1_id], only_if: "related.occurrence.status == 'beneficiary_absent'", fields_key: report.required_when_absent }
     # What was done and how it felt: from the choices here or from the agency's own list, either one is the answer.
     given_by: { activities: activity_ids, feeling: feeling_id }
     guards:
-      - { require: "related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
+      # A pupil who did not come is not scored.
+      - { require: "related.occurrence.status == 'beneficiary_absent' || related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
     set:
       submitted_at: now
   approve:

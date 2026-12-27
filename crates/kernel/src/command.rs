@@ -612,12 +612,27 @@ impl crate::Kernel {
     }
 }
 
+/// The conditions of a command's `requires_when` entries (`only_if`).
+pub(crate) fn only_ifs(c: &CommandDecl) -> impl Iterator<Item = &str> {
+    c.requires_when.iter().filter_map(|w| w.only_if.as_deref())
+}
+
 /// The fields command `c` requires of `rec`: its `requires`, then the fields of each `requires_when` entry whose
-/// `when` fields all hold one of their listed values, narrowed to what the entry's setting asks for (`asked`).
-pub(crate) fn required<'a>(c: &'a CommandDecl, asked: &Asked, rec: &Record) -> Vec<&'a str> {
+/// `when` fields all hold one of their listed values and whose `only_if` may hold in `env`, narrowed to what the
+/// entry's setting asks for (`asked`). Without an `env`, the entries that need none.
+pub(crate) fn required<'a>(
+    c: &'a CommandDecl,
+    asked: &Asked,
+    rec: &Record,
+    env: Option<&Env>,
+) -> Vec<&'a str> {
     let mut out: Vec<&str> = c.requires.iter().map(String::as_str).collect();
     for w in &c.requires_when {
-        if w.when_in.iter().all(|(f, l)| holds_one_of(rec, f, l)) {
+        let only = match &w.only_if {
+            Some(src) => env.is_some_and(|e| e.may_hold(src)),
+            None => true,
+        };
+        if only && w.when_in.iter().all(|(f, l)| holds_one_of(rec, f, l)) {
             out.extend(
                 w.fields
                     .iter()
@@ -642,8 +657,9 @@ pub(crate) fn check_requires(
     c: &CommandDecl,
     asked: &Asked,
     rec: &Record,
+    env: &Env,
 ) -> Result<(), KernelError> {
-    let missing = required(c, asked, rec)
+    let missing = required(c, asked, rec, Some(env))
         .into_iter()
         .filter(|f| !present(rec.get(*f)))
         .map(|f| {
@@ -774,31 +790,36 @@ mod tests {
         };
         let text = |s: &str| Some(Value::Text(s.into()));
         assert_eq!(
-            required(&c, &Asked::new(), &rec(text("remote"), "meeting")),
+            required(&c, &Asked::new(), &rec(text("remote"), "meeting"), None),
             ["a"],
             "REQUIRES WHEN ALL: every `when` field must match"
         );
         assert_eq!(
-            required(&c, &Asked::new(), &rec(text("in_person"), "tutorial")),
+            required(&c, &Asked::new(), &rec(text("in_person"), "tutorial"), None),
             ["a", "b", "c"],
             "REQUIRES WHEN: a matching entry adds its fields"
         );
         assert_eq!(
-            required(&c, &Asked::new(), &rec(text("remote"), "tutorial")),
+            required(&c, &Asked::new(), &rec(text("remote"), "tutorial"), None),
             ["a", "d"]
         );
         assert_eq!(
-            required(&c, &Asked::new(), &rec(Some(Value::Null), "tutorial")),
+            required(&c, &Asked::new(), &rec(Some(Value::Null), "tutorial"), None),
             ["a", "d"],
             "REQUIRES WHEN NULL: a null value matches a listed null"
         );
         assert_eq!(
-            required(&c, &Asked::new(), &rec(None, "tutorial")),
+            required(&c, &Asked::new(), &rec(None, "tutorial"), None),
             ["a", "d"],
             "an absent field is no value"
         );
         assert_eq!(
-            required(&c, &Asked::new(), &rec(Some(Value::Int(1)), "tutorial")),
+            required(
+                &c,
+                &Asked::new(),
+                &rec(Some(Value::Int(1)), "tutorial"),
+                None
+            ),
             ["a"]
         );
     }
@@ -811,10 +832,33 @@ mod tests {
         )
         .unwrap();
         let with = |v: serde_json::Value| Record::from([("a_ids".to_string(), Value::Json(v))]);
-        let left = |r: &Record| required(&c, &Asked::new(), r).join(" ");
+        let left = |r: &Record| required(&c, &Asked::new(), r, None).join(" ");
         assert_eq!(left(&with(serde_json::json!(["x"]))), "b", "GIVEN BY");
         assert_eq!(left(&with(serde_json::json!([]))), "a b", "an empty list");
         assert_eq!(left(&Record::new()), "a b");
+    }
+
+    /// An entry's `only_if`: it asks while its condition holds, and also when that cannot be told.
+    #[test]
+    fn an_entry_asks_in_its_state_or_when_it_cannot_be_told() {
+        let c: CommandDecl = serde_yaml_ng::from_str(
+            "label: x\nfrom: [draft]\nto: done\nby: [user]\nrequires_when:\n  - { when: { kind: [k] }, fields: [a] }\n  - { when: { kind: [k] }, fields: [b], only_if: \"related.o.status != 'absent'\" }\n",
+        )
+        .unwrap();
+        let rec = Record::from([("kind".to_string(), Value::Text("k".into()))]);
+        let env = |o: serde_json::Value| {
+            Env::default().with(
+                "related",
+                cel_of(&Value::Json(serde_json::json!({ "o": o }))),
+            )
+        };
+        let asked = |env: Option<&Env>| required(&c, &Asked::new(), &rec, env);
+        let state = |s: &str| env(serde_json::json!({ "status": s }));
+        assert_eq!(asked(Some(&state("done"))), ["a", "b"]);
+        assert_eq!(asked(Some(&state("absent"))), ["a"], "ONLY IF");
+        let none = env(serde_json::Value::Null);
+        assert_eq!(asked(Some(&none)), ["a", "b"], "CANNOT TELL: it asks");
+        assert_eq!(asked(None), ["a"], "what needs no condition");
     }
 
     fn cancel() -> CommandDecl {

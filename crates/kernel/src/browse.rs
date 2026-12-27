@@ -1367,10 +1367,12 @@ impl Kernel {
         rel: &mut RowRelations,
     ) -> Result<bool, KernelError> {
         // A required field left empty refuses the command whatever its guards say (`requires`).
-        if !crate::command::required(c, asked, row)
-            .into_iter()
-            .all(|f| crate::command::present(row.get(f)))
-        {
+        let filled = |env: Option<&crate::command::Env>| {
+            crate::command::required(c, asked, row, env)
+                .into_iter()
+                .all(|f| crate::command::present(row.get(f)))
+        };
+        if !filled(None) {
             return Ok(false);
         }
         let guards: Vec<&str> = c
@@ -1379,6 +1381,20 @@ impl Kernel {
             .map(|g| g.require.as_str())
             .filter(|g| !reads_inputs(g))
             .collect();
+        // ... and what is asked in the state a related record is in (`only_if`), told apart from the locks and guards: one
+        // of those that reads a record the caller does not see leaves the rest to the write, but not this.
+        if crate::command::only_ifs(c).next().is_some() {
+            let srcs = crate::command::only_ifs(c);
+            let env = match self.flag_env(s, ctx, t, row, srcs, rel).await? {
+                FlagEnv::Env(env) => env,
+                // Cannot be told: it asks.
+                FlagEnv::Unknown => crate::command::Env::default(),
+                FlagEnv::Off => return Ok(false),
+            };
+            if !filled(Some(&env)) {
+                return Ok(false);
+            }
+        }
         if t.locks.is_empty() && guards.is_empty() {
             return Ok(true);
         }

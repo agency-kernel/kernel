@@ -3473,6 +3473,18 @@ fn requires_when(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Result<(), Str
                 return Err(format!("{key} does not allow exactly the entry's fields"));
             }
         }
+        if let Some(src) = &w.only_if {
+            crate::cel::check_bool(src, &crate::cel::guard_env(m, b, c))
+                .map_err(|e| format!("only_if: {e}"))?;
+            // The row's flag tells it before anything is sent, and an instant is a guard's to read.
+            let word = |v: &str| {
+                src.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|x| x == v)
+            };
+            if word("inputs") || word("instants") {
+                return Err("only_if reads inputs or instants".into());
+            }
+        }
         if w.when_in.is_empty() || w.fields.is_empty() {
             return Err("an entry needs a `when` and `fields`".into());
         }
@@ -3556,6 +3568,7 @@ fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<Strin
         .guards
         .iter()
         .map(|g| g.require.as_str())
+        .chain(c.requires_when.iter().filter_map(|w| w.only_if.as_deref()))
         .chain(c.set.values().map(String::as_str))
         .chain(t.locks.iter().map(|l| l.when.as_str()))
         .chain(
