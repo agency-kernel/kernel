@@ -180,7 +180,7 @@ export function CallBoard({
           </div>
           <div role="group" aria-label={s('video.board.width', 'Line')}>
             {WIDTHS.map((w, i) => (
-              <button key={w} type="button" aria-pressed={width === i} onClick={() => setWidth(i)}>
+              <button className="btn" key={w} type="button" aria-pressed={width === i} onClick={() => setWidth(i)}>
                 {`${s('video.board.width', 'Line')} ${i + 1}`}
               </button>
             ))}
@@ -189,16 +189,16 @@ export function CallBoard({
       )}
       {board.animator && !board.afterCall && (
         <div className="vc-board-run">
-          <button type="button" data-board-clear onClick={() => send(api.clear())}>
+          <button className="btn" type="button" data-board-clear onClick={() => send(api.clear())}>
             {s('video.board.clear', 'Clear the board')}
           </button>
           {board.drawers === 'animator_and_one' && (
             <div role="group" aria-label={s('video.board.who_draws', 'Who may draw')}>
-              <button type="button" aria-pressed={board.drawer === null} onClick={() => send(api.drawer(null))}>
+              <button className="btn" type="button" aria-pressed={board.drawer === null} onClick={() => send(api.drawer(null))}>
                 {s('video.board.only_me', 'Only me')}
               </button>
               {people.map((p) => (
-                <button key={p.id} type="button" data-board-let={p.id} aria-pressed={board.drawer === p.id} onClick={() => send(api.drawer(p.id))}>
+                <button className="btn" key={p.id} type="button" data-board-let={p.id} aria-pressed={board.drawer === p.id} onClick={() => send(api.drawer(p.id))}>
                   {s('video.board.let', 'Let {who} draw').replace('{who}', p.label)}
                 </button>
               ))}

@@ -456,30 +456,30 @@ export function LiveCall({
       <div className="vc-actions">
         {link === 'joined' && !room.watcher && (
           <>
-            <button type="button" aria-pressed={!mic} onClick={toggleMic}>
+            <button className="btn" type="button" aria-pressed={!mic} onClick={toggleMic}>
               {mic ? s('video.mute', 'Mute') : s('video.unmute', 'Unmute')}
             </button>
-            <button type="button" aria-pressed={!cam} onClick={toggleCam}>
+            <button className="btn" type="button" aria-pressed={!cam} onClick={toggleCam}>
               {cam ? s('video.camera_off', 'Turn the camera off') : s('video.camera_on', 'Turn the camera on')}
             </button>
             {room.screenShare && (
-              <button type="button" aria-pressed={sharing} data-call-share onClick={toggleShare}>
+              <button className="btn" type="button" aria-pressed={sharing} data-call-share onClick={toggleShare}>
                 {sharing ? s('video.share_stop', 'Stop sharing') : s('video.share_screen', 'Share screen')}
               </button>
             )}
           </>
         )}
         {(link === 'failed' || link === 'dropped') && (
-          <button type="button" onClick={() => line.current?.join()}>
+          <button className="btn" type="button" onClick={() => line.current?.join()}>
             {s('video.try_again', 'Try again')}
           </button>
         )}
         {link === 'taken_over' && (
-          <button type="button" data-call-take-back onClick={() => line.current?.join()}>
+          <button className="btn" type="button" data-call-take-back onClick={() => line.current?.join()}>
             {s('video.join_here', 'Join here instead')}
           </button>
         )}
-        <button type="button" className="primary" data-call-leave onClick={leave}>
+        <button type="button" className="btn primary" data-call-leave onClick={leave}>
           {room.watcher ? s('video.watch.stop', 'Stop watching') : s('video.leave', 'Leave the call')}
         </button>
       </div>

@@ -175,7 +175,7 @@ export function CallControls({
     <section className="vc-controls" aria-label={s('video.controls', 'Call controls')} data-call-controls={shown.join(' ')}>
       {(refused ?? notice) && <p role="alert">{refused ?? notice}</p>}
       {has('raise_hand') && hand && (
-        <button type="button" aria-pressed={mine} data-call-hand onClick={() => send(!mine)}>
+        <button className="btn" type="button" aria-pressed={mine} data-call-hand onClick={() => send(!mine)}>
           {mine ? s('video.hand.lower', 'Lower hand') : s('video.hand.raise', 'Raise hand')}
         </button>
       )}
@@ -259,7 +259,7 @@ export function CallControls({
                 {hands.includes(p.id) && <span data-panel-hand>{` · ${s('video.panel.hand', 'hand raised')}`}</span>}
                 {p.muted && <span data-panel-muted>{` · ${s('video.panel.muted', 'microphone off')}`}</span>}
                 {animator && hand && hands.includes(p.id) && (
-                  <button type="button" data-panel-lower={p.id} onClick={() => send(false, p.id)}>
+                  <button className="btn" type="button" data-panel-lower={p.id} onClick={() => send(false, p.id)}>
                     {s('video.hand.lower_of', 'Lower the hand of {who}').replace('{who}', p.label)}
                   </button>
                 )}

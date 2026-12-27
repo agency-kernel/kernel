@@ -142,7 +142,7 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 .btn.primary:active { background: var(--color-brand-primaryActive); }
 .btn.secondary { background: var(--color-brand-secondary); color: var(--color-brand-onSecondary); border-color: transparent; font-weight: var(--button-secondary-weight); border-radius: var(--button-secondary-radius); }
 .btn.danger { color: var(--color-status-danger); }
-.btn[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
+.btn[aria-disabled='true'], .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* an icon-only action: square at iconButton.size, iconButton.* colours (an action's tone is set inline on icon and border) */
 .btn.icon-btn { padding: 0; width: var(--iconButton-size); min-width: var(--iconButton-size); height: var(--iconButton-size); justify-content: center;
   background: var(--iconButton-background); border-color: var(--iconButton-border); color: var(--iconButton-icon); }
