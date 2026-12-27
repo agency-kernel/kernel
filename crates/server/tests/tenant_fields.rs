@@ -1266,6 +1266,17 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
             from.elapsed().as_secs() < 7,
             "the probe waited for the table"
         );
+        let path = "/v1/records/learner/values?field=level";
+        // Four at once: two are read, and stopped in time; the others take no connection from anyone.
+        let one = || w.call("GET", path, "coord", None);
+        let four = tokio::join!(one(), one(), one(), one());
+        let mut codes = [four.0, four.1, four.2, four.3].map(|(st, j)| {
+            assert_eq!(st.as_u16(), 503, "{j}");
+            j["code"].as_str().unwrap_or_default().to_string()
+        });
+        codes.sort();
+        let (slow, busy) = ("filter.values_too_slow", "filters.busy");
+        assert_eq!(codes, [slow, slow, busy, busy], "VALUES READ AT ONCE");
         answer
     };
     // Meanwhile one with an index needs no reading, and a second probe is refused at once instead of taking one more of
@@ -1305,13 +1316,189 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
             let r = tokio::time::timeout(left, learners("notes")).await;
             codes.push(r.map_or(J::Null, |(_, _, code)| code));
         }
-        codes
+        let mut values = vec![];
+        for _ in 0..5 {
+            let left = std::time::Duration::from_millis(500);
+            let path = "/v1/records/learner/values?field=level";
+            let r = tokio::time::timeout(left, w.call("GET", path, "coord", None)).await;
+            values.push(r.map_or(J::Null, |(_, j)| j["code"].clone()));
+        }
+        (codes, values)
     };
-    let (_, codes) = tokio::join!(held, given_up);
+    let (_, (codes, values)) = tokio::join!(held, given_up);
     let busy = json!("filters.busy");
     assert_eq!(
         codes,
         [&J::Null, &busy, &busy, &busy, &busy].map(J::clone),
         "GIVEN UP, STILL READING"
     );
+    assert_eq!(values[..2], [J::Null, J::Null]);
+    assert_eq!(
+        values[2..],
+        vec!["filters.busy"; 3],
+        "VALUES GIVEN UP, STILL READ"
+    );
+    // A read that has answered gives its turn back at once.
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    for _ in 0..4 {
+        let path = "/v1/records/learner/values?field=level";
+        let (st, j) = w.call("GET", path, "coord", None).await;
+        assert_eq!(st, StatusCode::OK, "ONE AFTER ANOTHER: {j}");
+    }
+}
+
+/// ADR 039 decision 7: the values a filter offers are those of the rows the reader sees, narrowed by the other filters.
+#[tokio::test]
+async fn a_filter_offers_the_values_of_the_rows_the_reader_sees() {
+    let Some(w) = world().await else { return };
+    let item = async |kind: &str, code: &str, label: &str| {
+        let v = json!({ "kind": kind, "code": code, "label": label });
+        w.create("manager", "ref_item", v).await
+    };
+    let maths = item("subject", "maths", "Maths").await;
+    let music = item("subject", "music", "Music").await;
+    let boss = w.person("staff", "nobody", json!({}));
+    let boss = w.create("manager", "individual", boss).await;
+    for (kind, who, more) in [
+        (
+            "tutor",
+            "tutor",
+            json!({ "department": "Nord", "subject_ids": [maths, music], "profile_flags": ["minor"], "managed_by": boss }),
+        ),
+        (
+            "tutor",
+            "nobody",
+            json!({ "department": "Nord", "subject_ids": [maths] }),
+        ),
+        (
+            "learner",
+            "nobody",
+            json!({ "department": "100% Sud", "locale": "fr" }),
+        ),
+    ] {
+        let mut p = w.person(kind, who, json!({}));
+        p.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        w.create("manager", "individual", p).await;
+    }
+    let ask = async |who: &str, q: &str| {
+        let path = format!("/v1/records/individual/values?{q}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        let code = j["code"].as_str().unwrap_or_default();
+        assert!(st == StatusCode::OK || !code.is_empty(), "{st} {j}");
+        if st != StatusCode::OK {
+            return (vec![(code.to_string(), String::new(), 0)], false);
+        }
+        let text = |v: &J| v.as_str().unwrap_or_default().to_string();
+        let all = j["values"].as_array().unwrap().iter();
+        let all = all.map(|v| {
+            (
+                text(&v["value"]),
+                text(&v["label"]),
+                v["count"].as_i64().unwrap(),
+            )
+        });
+        (all.collect(), j["more"].as_bool().unwrap())
+    };
+    let one = |v: &str, l: &str, n: i64| (v.to_string(), l.to_string(), n);
+
+    let all = vec![one("Nord", "", 2), one("100% Sud", "", 1)];
+    assert_eq!(ask("manager", "field=department").await, (all, false));
+    // Pages, a search whose signs are plain letters, and the list's other filters.
+    let first = ask("manager", "field=department&limit=1").await;
+    assert_eq!(first, (vec![one("Nord", "", 2)], true), "a first page");
+    let next = ask("manager", "field=department&limit=1&offset=1").await;
+    assert_eq!(next, (vec![one("100% Sud", "", 1)], false), "the last page");
+    let sud = vec![one("100% Sud", "", 1)];
+    assert_eq!(
+        ask("manager", "field=department&find=0%25%20s").await.0,
+        sud
+    );
+    assert_eq!(
+        ask("manager", "field=department&f.kind=learner").await.0,
+        sud
+    );
+    let one_code = |c: &str| vec![one(c, "", 0)];
+    let short = ask("manager", "field=department&find=s").await.0;
+    assert_eq!(short, one_code("filter.find_too_short"));
+
+    // Lists of references, by the name of each: one row counts once for each it holds.
+    let subjects = vec![one(&maths, "Maths", 2), one(&music, "Music", 1)];
+    assert_eq!(ask("manager", "field=subject_ids").await.0, subjects);
+    let music = vec![one(&music, "Music", 1)];
+    assert_eq!(ask("manager", "field=subject_ids&find=usi").await.0, music);
+
+    // A person who sees only themself: nothing held by the others, neither a value nor a count.
+    let own = ask("tutor", "field=department").await.0;
+    assert_eq!(own, [one("Nord", "", 1)], "a value of a hidden row");
+    // Their row names a person they cannot see.
+    let named = ask("manager", "field=managed_by").await.0;
+    assert_eq!(named, [one(&boss, "Ada Byrd", 1)]);
+    let hidden = ask("tutor", "field=managed_by").await.0;
+    assert_eq!(hidden, [], "a hidden person is offered");
+    // Internal: the coordinator reads it at their site, which this row is of; `both` sees the row, and not the field.
+    for who in ["manager", "coord"] {
+        let r = ask(who, "field=profile_flags").await.0;
+        assert_eq!(r, [one("minor", "", 1)], "{who}");
+    }
+    for who in ["both", "tutor"] {
+        assert_eq!(
+            ask(who, "field=profile_flags").await.0,
+            [],
+            "{who} is offered an internal value"
+        );
+    }
+    for f in ["city", "nothing", "created_at", "actor_id", ""] {
+        let r = ask("manager", &format!("field={f}")).await.0;
+        assert_eq!(r, one_code("list.not_filterable"), "{f}");
+    }
+    for q in ["field=kind&find=tut", "field=status&find=act"] {
+        let r = ask("manager", q).await.0;
+        let no = one_code("filter.not_searchable");
+        assert_eq!(r, no, "A CODE IS NOT WHAT IS READ: {q}");
+    }
+    let path = "/v1/records/engagement/values?field=auto_paused&find=tr";
+    let (_, j) = w.call("GET", path, "manager", None).await;
+    assert_eq!(j["code"], "filter.not_searchable", "YES OR NO: {j}");
+    // Who reads a summary of their child is refused the other fields, as by the list.
+    w._db
+        .exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id, department)
+             VALUES ('{}', gen_random_uuid(), '{}', 'Lea', 'Byrd', 'learner', 'active', '{}', 'Est')",
+            w.tenant.0, w.site, w.id["child"]
+        ))
+        .await;
+    let kind = ask("parent", "field=kind").await.0;
+    assert_eq!(
+        kind,
+        [one("learner", "", 1)],
+        "the parent reads their child"
+    );
+    let out = ask("parent", "field=department").await.0;
+    assert_eq!(out, one_code("list.summary_only"), "OUTSIDE THE SUMMARY");
+
+    // Sixty values used once each, on rows whose list is no list: a page holds the declared most, and the pages follow
+    // one order.
+    w._db
+        .exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, department, subject_ids)
+             SELECT '{}', gen_random_uuid(), '{}', 'A', 'B', 'staff', 'active', 'D' || lpad((n * 37 % 60)::text, 2, '0'),
+               'null'::jsonb FROM generate_series(0, 59) n",
+            w.tenant.0, w.site
+        ))
+        .await;
+    let page = async |q: &str| {
+        let (v, more) = ask("manager", &format!("field=department&f.kind=staff&{q}")).await;
+        (v.into_iter().map(|x| x.0).collect::<Vec<_>>(), more)
+    };
+    let named: Vec<String> = (0..60).map(|n| format!("D{n:02}")).collect();
+    let (most, more) = page("limit=500").await;
+    assert_eq!((most.len(), more), (50, true), "THE LARGEST PAGE");
+    for n in [0, 20, 40] {
+        let got = page(&format!("limit=20&offset={n}")).await.0;
+        assert_eq!(got, named[n..n + 20], "ONE ORDER from {n}");
+    }
+    let r = ask("manager", "field=subject_ids&f.kind=staff").await.0;
+    assert_eq!(r, [], "rows whose list is no list");
 }

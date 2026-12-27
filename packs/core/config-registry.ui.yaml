@@ -294,6 +294,9 @@ keys:
   tenant_fields.per_entity_max: { group: lists, order: 107, risk: low, help: registry.help.tenant_fields.per_entity_max, level: platform }
   filters.slow_ms: { group: lists, order: 108, risk: low, help: registry.help.filters.slow_ms, level: platform }
   filters.refused_ms: { group: lists, order: 109, risk: low, help: registry.help.filters.refused_ms, level: platform }
+  filters.values_page_max: { group: lists, order: 111, risk: low, help: registry.help.filters.values_page_max, level: platform }
+  filters.values_find_min: { group: lists, order: 113, risk: low, help: registry.help.filters.values_find_min, level: platform }
+  filters.values_ms: { group: lists, order: 114, risk: low, help: registry.help.filters.values_ms, level: platform }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max, level: platform }
   onboarding.hand_in_read_max: { group: lists, order: 112, risk: low, help: registry.help.onboarding.hand_in_read_max, level: platform }
   video.chat.read_max: { group: lists, order: 280, risk: low, help: registry.help.video.chat.read_max, level: platform }

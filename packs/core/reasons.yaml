@@ -441,6 +441,8 @@ reasons:
   - { code: filter.bad_value, status: 422, params: [field] }
   - { code: filter.not_an_option, status: 422, params: [field, value] }
   - { code: filter.not_searchable, status: 422, params: [field] }
+  - { code: filter.find_too_short, status: 422, params: [field, min] }
+  - { code: filter.values_too_slow, status: 503, params: [field] }
   - { code: filter.too_deep, status: 422, params: [max] }
   - { code: filter.nested_exists, status: 422, params: [field] }
   - { code: filter.too_many_terms, status: 422, params: [max] }

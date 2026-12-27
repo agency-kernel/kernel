@@ -427,3 +427,6 @@ registry.help.tenant_fields.per_entity_max: "The most active fields an agency ad
 registry.help.tenant_fields.values_max_bytes: "The most bytes the values of the added fields take on one record."
 registry.help.filters.slow_ms: "A filter an agency adds that takes longer than this on its own data is published with a warning."
 registry.help.filters.refused_ms: "A filter an agency adds that takes longer than this on its own data cannot be published."
+registry.help.filters.values_page_max: "The most values a filter shows at once. The reader asks for the next ones."
+registry.help.filters.values_find_min: "How many letters a reader types before a filter's values are searched."
+registry.help.filters.values_ms: "When reading the values of a filter takes longer than this, it is stopped and the reader is asked to narrow the list."

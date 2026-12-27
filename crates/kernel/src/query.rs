@@ -1122,6 +1122,79 @@ pub(crate) fn measured(
     Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w}{group}", t.name)))
 }
 
+/// The values the visible rows hold in `field`, each with its rows and, for a reference, its target's display: the most
+/// used first. `target` is the referenced table under the reader's view of it: a value whose record they cannot see is
+/// absent. One more than `limit` is read, to tell that there are more.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn values_in_use(
+    t: &Table,
+    tenant: TenantId,
+    filter: Option<&Compiled>,
+    q: &ListQuery,
+    access: &Residual,
+    field: &str,
+    target: Option<(&Table, &Residual)>,
+    find: Option<&str>,
+    (limit, offset): (u32, u32),
+    counts: &[Count],
+    masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    let c = t
+        .column(field)
+        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", field)))?;
+    let mut b = Binder::new(tenant);
+    let col = cond_col(t, c.name, masks, &mut b)?;
+    let (value, each) = if c.ty == crate::catalog::SqlType::Jsonb {
+        let list =
+            format!("CASE WHEN jsonb_typeof({col}) = 'array' THEN {col} ELSE '[]'::jsonb END");
+        (
+            "_each._v".to_string(),
+            format!(" CROSS JOIN LATERAL jsonb_array_elements_text({list}) AS _each(_v)"),
+        )
+    } else {
+        (format!("({col})::text"), String::new())
+    };
+    let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    let w = where_clause(t, &mut b, extra, access)?;
+    let used = format!(
+        "SELECT {value} AS _v, count(*) AS _n FROM {}{each} {w} GROUP BY 1",
+        t.name
+    );
+    let (label, join) = match target {
+        None => ("NULL::text".to_string(), String::new()),
+        Some((far, view)) => {
+            let seen = visible_ids(far, &mut b, view)?;
+            let label = match far.display {
+                Some(_) => display_sql(far, "_far", &mut b)?,
+                None => "NULL::text".into(),
+            };
+            let id = far.id_column;
+            (
+                label,
+                format!(
+                    " JOIN {} _far ON _far.{} = {} AND _far.{id}::text = _used._v AND _far.{id} IN ({seen})",
+                    far.name,
+                    far.tenant_column,
+                    Binder::TENANT
+                ),
+            )
+        }
+    };
+    let mut conds = vec!["_used._v <> ''".to_string()];
+    if let Some(x) = find {
+        let ph = b.bind(Param::Text(like_pattern(x)));
+        let on = if target.is_some() { &label } else { "_used._v" };
+        conds.push(format!("{on} ILIKE {ph}"));
+    }
+    let limit = b.bind(Param::Int8(i64::from(limit) + 1));
+    let offset = b.bind(Param::Int8(offset.into()));
+    Ok(b.finish(format!(
+        "SELECT _used._v, {label}, _used._n FROM ({used}) _used{join} WHERE {} \
+         ORDER BY _used._n DESC, _used._v LIMIT {limit} OFFSET {offset}",
+        conds.join(" AND ")
+    )))
+}
+
 /// How long the next statements of this transaction of `tenant` may run.
 pub(crate) fn time_limit(tenant: TenantId, ms: u32) -> Built {
     let mut b = Binder::new(tenant);

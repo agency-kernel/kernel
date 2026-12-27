@@ -61,6 +61,17 @@ pub(crate) const TENANT_FIELDS_BYTES: ConfigKey = ConfigKey("tenant_fields.value
 /// A filter an agency chooses, timed on its own data (ADR 039): from when it is slow, and when it is refused.
 pub(crate) const FILTER_SLOW_MS: ConfigKey = ConfigKey("filters.slow_ms");
 pub(crate) const FILTER_REFUSED_MS: ConfigKey = ConfigKey("filters.refused_ms");
+/// The values a filter offers: most in one page, fewest letters of a search, longest read.
+pub(crate) const VALUES_PAGE_MAX: ConfigKey = ConfigKey("filters.values_page_max");
+pub(crate) const VALUES_FIND_MIN: ConfigKey = ConfigKey("filters.values_find_min");
+pub(crate) const VALUES_MS: ConfigKey = ConfigKey("filters.values_ms");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FilterValues {
+    pub page: u32,
+    pub find_min: u32,
+    pub ms: u32,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FilterCost {
@@ -129,6 +140,7 @@ pub(crate) struct Limits {
     /// The longest push token, in bytes.
     pub push_token: usize,
     pub filter_cost: FilterCost,
+    pub filter_values: FilterValues,
 }
 
 impl Limits {
@@ -204,6 +216,11 @@ impl Limits {
             },
             secret_bytes: get(SECRET_MAX_BYTES) as usize,
             prefs_bytes: get(PREFS_MAX_BYTES) as usize,
+            filter_values: FilterValues {
+                page: get(VALUES_PAGE_MAX),
+                find_min: get(VALUES_FIND_MIN),
+                ms: get(VALUES_MS),
+            },
             filter_cost: FilterCost::of(get(FILTER_SLOW_MS), get(FILTER_REFUSED_MS))
                 .unwrap_or_else(|e| panic!("{e}")),
             tenant_fields: TenantFieldLimits {
