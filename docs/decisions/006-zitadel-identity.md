@@ -159,6 +159,10 @@ The review of each branch and the deployment configuration remain the controls f
   guardian membership's `children` (`records.membership_children_max` holds), and trails both writes with the
   caller's context. Then the child's record is created as the caller, under the pack's policies and rules, with the
   `actor_id` the kernel sets. Any refusal leaves no actor, membership or link.
+- A caller who names no membership (a page that offers no choice, 26 Dec 2026) gets their own live guardian
+  membership: the one at the org unit the child's record names, else the first they hold. A record that names no unit
+  (left out, or null) gets that membership's; one it names is never changed. It is locked and checked like one they
+  name, and only that one is tried: when it is full or ends at that moment the caller is refused, and may name another.
 - The child gets no account and no login email: they are reached only through the guardian (Decision, child
   accounts), and nobody signs in as them until an account is linked by the usual means.
 - Off unless the pack names `identity.child_role` (empty answers `identity.not_member`, as an agency that takes no
@@ -198,6 +202,19 @@ The review of each branch and the deployment configuration remain the controls f
   `identity.invitation_open` (it is sent again, or withdrawn first when the address was wrong). Only a caller who could
   have invited them is told; anyone else gets the same answer whatever that person's state, and the answer for an
   unknown id when they may not see them.
+
+## Amendment: what an invitation's link shows before the sign-in (26 Dec 2026, k-page-invitation)
+
+- `GET /v1/sign-in/invitations/{id}?round=` answers a signed-out person (no token, `X-Tenant`) the name of the unit that
+  invites, the invitee's role codes there and the end; never an address, nor the name of the invitee or of staff.
+- It runs the redeem and undoes it (`Kernel::shown_invitation`), so a link is shown exactly when it would sign its
+  invitee in. Any other link gets one answer, `identity.invitation_unusable`: unknown, used, expired, withdrawn,
+  replaced, another agency's, no longer vouched for, or for someone whose access is closed. The invitee learns which only
+  by signing in.
+- The answer is the same, its time is not: a link that existed takes longer to refuse than one that never did. Accepted:
+  it tells only someone who already holds a random id.
+- Whoever holds the link reads this. Its id is random, and attempts are limited per client address, in the redeem's own
+  window (`identity.redeem_per_minute_address`).
 
 ## How it is enforced or revisited
 

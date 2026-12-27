@@ -103,6 +103,7 @@ pub use diagnostics::{DiagnosticsFilter, DiagnosticsPage};
 pub use error::KernelError;
 pub use history::{History, HistoryEntry};
 pub use host::{Directory, FixedClock, KernelConfig, StaticDirectory, SystemClock};
+pub use identity::InvitationShown;
 pub use identity::IssuedCode;
 pub use identity::PersonInvite;
 pub use identity::SignupStatus;

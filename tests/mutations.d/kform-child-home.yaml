@@ -1,0 +1,59 @@
+# k-page-calls-family: a child added from a page that names no membership goes on the parent's own.
+format: mutations/1
+mutations:
+  - id: kform-child-home-role
+    rule: ADR-006
+    file: crates/kernel/src/identity/children.rs
+    search: "        own.retain(|m| text_of(m, \"role\").is_some_and(|r| roles.contains(&r)));\n"
+    replace: "        let _ = (&roles, &mut own);\n"
+    run: cargo test -p server --all-features --test children a_child_added_without_a_membership_goes_on_the_parents_own
+    fails_with: "CHILD HOME ROLE: "
+    needs: [db]
+  - id: kform-child-home-live
+    rule: ADR-006
+    file: crates/kernel/src/principal.rs
+    search: "            },\n            (ENDS_AT, self.clock.now(tenant)),"
+    replace: "            },\n            (ENDS_AT, self.clock.now(tenant) - chrono::Duration::days(1)),"
+    run: cargo test -p server --all-features --test children a_child_added_without_a_membership_goes_on_the_parents_own
+    fails_with: "CHILD HOME LIVE: "
+    needs: [db]
+  - id: kform-child-home-site
+    rule: ADR-006
+    file: crates/kernel/src/identity/children.rs
+    search: "own.iter().position(|m| m.get(\"org_unit_id\") == Some(u))"
+    replace: "own.iter().position(|m| m.get(\"org_unit_id\") != Some(u))"
+    run: cargo test -p server --all-features --test children a_child_added_without_a_membership_goes_on_the_parents_own
+    fails_with: "CHILD HOME SITE: "
+    needs: [db]
+  - id: kform-child-home-fills
+    rule: ADR-006
+    file: crates/kernel/src/identity/children.rs
+    search: "        if let (Some(c), Some(u), None) = (unit, home.get(\"org_unit_id\"), asked) {\n"
+    replace: "        if let (Some(c), Some(u), None) = (unit, home.get(\"org_unit_id\"), Some(&home)) {\n"
+    run: cargo test -p server --all-features --test children a_child_added_without_a_membership_goes_on_the_parents_own
+    fails_with: "CHILD HOME FILL: "
+    needs: [db]
+  - id: kform-child-home-kept
+    rule: ADR-006
+    file: crates/kernel/src/identity/children.rs
+    search: "        if let (Some(c), Some(u), None) = (unit, home.get(\"org_unit_id\"), asked) {\n"
+    replace: "        if let (Some(c), Some(u), _) = (unit, home.get(\"org_unit_id\"), asked) {\n"
+    run: cargo test -p server --all-features --test children a_child_added_without_a_membership_goes_on_the_parents_own
+    fails_with: 'CHILD HOME ELSEWHERE: .*"child"'
+    needs: [db]
+  - id: kform-child-home-first
+    rule: ADR-006
+    file: crates/kernel/src/identity/children.rs
+    search: ".nth(at.unwrap_or(0));"
+    replace: ".nth(at.unwrap_or(if asked.is_some() { usize::MAX } else { 0 }));"
+    run: cargo test -p server --all-features --test children a_child_added_without_a_membership_goes_on_the_parents_own
+    fails_with: "CHILD HOME ELSEWHERE: .*not_guardian"
+    needs: [db]
+  - id: kform-child-home-null
+    rule: ADR-006
+    file: crates/kernel/src/identity/children.rs
+    search: "            .filter(|v| **v != Value::Null)\n"
+    replace: "            .filter(|_| true)\n"
+    run: cargo test -p server --all-features --test children a_child_added_without_a_membership_goes_on_the_parents_own
+    fails_with: "CHILD HOME NULL: "
+    needs: [db]

@@ -477,6 +477,30 @@ impl SignIn {
         r
     }
 
+    /// The invitation behind a link, for someone signed out (kernel `identity::shown`): one attempt of the client's
+    /// address, in the redeem's own window. An id or a round that is no such thing answers like any link that does
+    /// not work.
+    pub async fn shown_invitation(
+        &self,
+        kernel: &Kernel,
+        h: &HeaderMap,
+        invitation: &str,
+        round: Option<&str>,
+    ) -> Result<kernel::InvitationShown, PortError> {
+        async {
+            self.take_address(h)?;
+            let tenant = tenant_of(h)?;
+            let link = kernel_api::Uuid::parse_str(invitation)
+                .ok()
+                .zip(round.unwrap_or("1").parse().ok());
+            let (invitation, round) = link
+                .ok_or_else(|| PortError::Refused(Reason::new("identity.invitation_unusable")))?;
+            Ok(kernel.shown_invitation(tenant, invitation, round).await?)
+        }
+        .await
+        .inspect_err(|e| (self.log)(&refusal_log(e)))
+    }
+
     /// The redeem itself. The invitation id from the path is parsed first (`field.wrong_type`, logged like every other
     /// refusal). Cheap checks next:
     /// the client address's and the subject's attempts, the tenant, the token, then that the invitation exists in that

@@ -344,6 +344,14 @@ impl W {
         self.req("POST", &path, tok, Some(agency), Some(body)).await
     }
 
+    /// What the link's page asks before any sign-in: no token.
+    async fn shown(&self, inv: &str, round: Option<&str>, tenant: Option<TenantId>) -> (u16, J) {
+        let round = round.map(|r| format!("?round={r}")).unwrap_or_default();
+        let path = format!("/v1/sign-in/invitations/{inv}{round}");
+        let (st, j) = self.req_as("GET", &path, None, tenant, None).await;
+        (st.as_u16(), j)
+    }
+
     async fn list(&self, tok: &str, tenant: Option<TenantId>) -> (StatusCode, String) {
         let (st, j) = self.req("GET", "/v1/occurrences", tok, tenant, None).await;
         (st, j["code"].as_str().unwrap_or("").to_string())
@@ -507,6 +515,228 @@ async fn an_invitation_sent_again_leaves_only_its_newest_link_working() {
     );
     let (st, j) = w.follow(newest, &tok).await;
     assert_eq!(st, StatusCode::OK, "the newest link: {j}");
+}
+
+/// Before any sign-in, a link shows who invites, as what and until when, and nothing else; looking uses nothing up. Every
+/// link that would sign nobody in gets one answer, to the letter.
+#[tokio::test]
+async fn the_page_of_a_link_shows_who_invites_and_nothing_of_a_dead_one() {
+    let Some(w) = world().await else { return };
+    let dead = w
+        .shown(&Uuid::new_v4().to_string(), Some("1"), Some(w.a))
+        .await;
+    assert_eq!(
+        (dead.0, dead.1["code"].as_str()),
+        (404, Some("identity.invitation_unusable")),
+        "an unknown link has an answer of its own"
+    );
+    w.db.exec(&format!(
+        "UPDATE org_units SET name = 'North school' WHERE id = '{}'",
+        w.net
+    ))
+    .await;
+    // A role at another unit is not said.
+    let away = Uuid::new_v4();
+    w.db.add_org(w.a, &[(away, Some(w.net))]).await;
+    w.db.exec(&format!(
+        "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ('{}', '{}', '{away}')",
+        w.a.0, w.net
+    ))
+    .await;
+    w.db.bootstrap_member(w.a, ActorId(w.tutor), away, "learner", &[])
+        .await;
+    // Nor one that has ended.
+    w.db.bootstrap_member(w.a, ActorId(w.tutor), w.net, "referent", &[])
+        .await;
+    w.db.exec(
+        "UPDATE memberships SET ends_at = now() - interval '1 minute' WHERE role = 'referent'",
+    )
+    .await;
+    let inv = w.invite(w.tutor, "tutor@example.test").await;
+    let link = inv.to_string();
+    let rows = "SELECT count(*) FROM audit_log";
+    let trail = w.db.scalar(rows).await;
+    for round in [Some("1"), None, Some("1")] {
+        let (st, j) = w.shown(&link, round, Some(w.a)).await;
+        assert_eq!(st, 200, "a link looked at before is dead: {j}");
+        let keys: Vec<&String> = j.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["from", "roles", "expires_at"], "a page shows more");
+        assert_eq!(j["from"], "North school");
+        assert_eq!(
+            j["roles"],
+            json!(["tutor"]),
+            "a role at another unit, or an ended one, is said"
+        );
+        let until =
+            chrono::DateTime::parse_from_rfc3339(j["expires_at"].as_str().unwrap()).unwrap();
+        let left = (until.to_utc() - chrono::Utc::now()).num_minutes();
+        assert!(
+            (23 * 60..=24 * 60).contains(&left),
+            "another end is said: {j}"
+        );
+    }
+    assert_eq!(
+        w.db.scalar(rows).await,
+        trail,
+        "looking at a link is written down"
+    );
+
+    let refused = async |what: &str, link: &str, round: Option<&str>, tenant: TenantId| {
+        assert_eq!(w.shown(link, round, Some(tenant)).await, dead, "{what}");
+    };
+    refused("another agency's", &link, None, w.b).await;
+    refused("an unknown agency", &link, None, TenantId(Uuid::new_v4())).await;
+    refused("no id at all", "not-a-uuid", None, w.a).await;
+    refused("no round at all", &link, Some("x"), w.a).await;
+    for round in ["2", "0", "-1", "9223372036854775807"] {
+        refused("a round never sent", &link, Some(round), w.a).await;
+    }
+    // Expired, then sent again: the newest link alone.
+    let past = format!(
+        "UPDATE invitations SET expires_at = now() - interval '1 minute' WHERE id = '{inv}'"
+    );
+    w.db.exec(&past).await;
+    refused("expired", &link, None, w.a).await;
+    let run = async |inv: Uuid, command: &str, inputs: J| {
+        let path = format!("/v1/commands/invitations/{inv}/{command}");
+        let (st, j) = w
+            .req("POST", &path, &w.staff, Some(w.a), Some(inputs))
+            .await;
+        assert!(st.is_success(), "{command}: {st} {j}");
+    };
+    run(inv, "resend", json!({ "inputs": { "valid_hours": 24 } })).await;
+    refused("replaced", &link, None, w.a).await;
+    assert_eq!(
+        w.shown(&link, Some("2"), Some(w.a)).await.0,
+        200,
+        "the newest link"
+    );
+    // A person who is a parent too, and lost the tutor's role; then everything.
+    w.db.bootstrap_member(w.a, ActorId(w.tutor), w.net, "parent", &[])
+        .await;
+    let roles = async || w.shown(&link, Some("2"), Some(w.a)).await.1["roles"].clone();
+    assert_eq!(roles().await, json!(["parent", "tutor"]), "both, in order");
+    let record = w.person_record(w.tutor, "tutor", "suspended").await;
+    assert_eq!(roles().await, json!(["parent"]), "a lost role is said");
+    let only = "UPDATE memberships SET ends_at = now() - interval '1 minute' WHERE role IN ('parent', 'learner') AND actor_id = ";
+    w.db.exec(&format!("{only}'{}'", w.tutor)).await;
+    refused("someone whose access is closed", &link, Some("2"), w.a).await;
+    w.set_status(record, "active").await;
+    // Another open invitation of someone who signs in by now.
+    let twin = w.invite(w.tutor, "tutor@example.test").await;
+    let tok = TRUSTED.token("tutor-1");
+    w.user("tutor-1", "tutor@example.test", true);
+    let path = format!("/v1/sign-in/invitations/{inv}/redeem");
+    let body = Some(json!({ "round": 2 }));
+    let (st, j) = w.req("POST", &path, &tok, Some(w.a), body).await;
+    assert_eq!(st, StatusCode::OK, "looking used the link up: {j}");
+    refused("used", &link, Some("2"), w.a).await;
+    refused("used, in no round", &link, Some("0"), w.a).await;
+    refused("someone who signs in", &twin.to_string(), None, w.a).await;
+    let back = w.invite(w.parent, "parent@example.test").await;
+    run(back, "withdraw", json!({})).await;
+    refused("withdrawn", &back.to_string(), None, w.a).await;
+    // The staff member who invited has left: nobody vouches for the invitation any more.
+    let last = w.invite(w.parent, "parent@example.test").await.to_string();
+    assert_eq!(w.shown(&last, None, Some(w.a)).await.0, 200);
+    let left =
+        "UPDATE memberships SET ends_at = now() - interval '1 minute' WHERE role = 'coordinator'";
+    w.db.exec(left).await;
+    refused("nobody vouches", &last, None, w.a).await;
+}
+
+/// What a link answers to someone signed out: the status, every header and the body.
+async fn whole_answer(w: &W, link: &str) -> (u16, Vec<(String, String)>, String) {
+    let mut req = Request::builder()
+        .uri(format!("/v1/sign-in/invitations/{link}"))
+        .header("x-tenant", w.a.0.to_string());
+    for line in w.address.lock().unwrap().iter() {
+        req = req.header(ADDRESS_HEADER, line.as_str());
+    }
+    let req = req.body(Body::empty()).unwrap();
+    let resp = app(w.s.clone()).oneshot(req).await.unwrap();
+    let status = resp.status().as_u16();
+    let said = |(k, v): (&axum::http::HeaderName, &axum::http::HeaderValue)| {
+        (k.to_string(), v.to_str().unwrap().to_string())
+    };
+    let headers = resp.headers().iter().map(said).collect();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8(body.to_vec()).unwrap())
+}
+
+/// A link's answer is true for a moment only: no cache keeps it, a refusal no more than what a link shows.
+#[tokio::test]
+async fn no_cache_keeps_what_a_link_shows() {
+    let Some(w) = world().await else { return };
+    let inv = w.invite(w.tutor, "tutor@example.test").await;
+    let no_store = ("cache-control".to_string(), "no-store".to_string());
+    for (link, status) in [(inv, 200), (Uuid::new_v4(), 404)] {
+        let (st, headers, body) = whole_answer(&w, &link.to_string()).await;
+        assert_eq!(st, status, "{body}");
+        assert!(headers.contains(&no_store), "a cache keeps it: {status}");
+    }
+}
+
+/// While an agency is moved its links say so, the working one and one nobody sent alike: the wait gives none away.
+#[tokio::test]
+async fn while_an_agency_moves_every_link_gets_the_same_answer() {
+    let Some(w) = world().await else { return };
+    let live = w.invite(w.tutor, "tutor@example.test").await.to_string();
+    let unknown = Uuid::new_v4().to_string();
+    assert_eq!(whole_answer(&w, &live).await.0, 200, "the link works");
+    let place = async |p: &str| {
+        let sql = format!(
+            "UPDATE tenants SET placement = '{p}' WHERE id = '{}'",
+            w.a.0
+        );
+        w.db.exec(&sql).await;
+    };
+    place("moving").await;
+    let answer = whole_answer(&w, &live).await;
+    assert_eq!(
+        answer,
+        whole_answer(&w, &unknown).await,
+        "a move gives a link away"
+    );
+    let body: J = serde_json::from_str(&answer.2).unwrap();
+    assert_eq!(
+        (answer.0, body["code"].as_str()),
+        (503, Some("tenant.moving")),
+        "a move is told as a dead link"
+    );
+    place("shared").await;
+    assert_eq!(whole_answer(&w, &live).await.0, 200, "it works again");
+}
+
+/// Looking at links takes the attempts of the client address that redeeming takes, and a refusal is logged by its code.
+#[tokio::test]
+async fn looking_at_links_is_limited_per_client_address() {
+    let limits = RedeemLimits {
+        per_subject: 100,
+        per_address: 2,
+        keys_max: 10_000,
+    };
+    let Some(w) = world_with(limits).await else {
+        return;
+    };
+    let any = Uuid::new_v4().to_string();
+    // What is no link at all counts too.
+    assert_eq!(w.shown("not-a-uuid", None, Some(w.a)).await.0, 404);
+    let (st, _) = w.redeem(Uuid::new_v4(), &TRUSTED.token("s1"), w.a).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, j) = w.shown(&any, None, Some(w.a)).await;
+    assert_eq!(
+        (st, &j["params"]["scope"]),
+        (429, &json!("address")),
+        "links are looked at without a limit"
+    );
+    let logs = w.logs.lock().unwrap().clone();
+    assert_eq!(logs.len(), 3, "{logs:?}");
+    assert!(logs[0].contains("identity.invitation_unusable"), "{logs:?}");
+    assert!(
+        logs.iter().all(|l| !l.contains(&any)),
+        "the log names a link"
+    );
 }
 
 /// An invitation taken back, or over, while its message waits writes to nobody.
