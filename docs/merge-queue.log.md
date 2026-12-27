@@ -998,3 +998,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 01:56 | `approved/f-assisted-look-29/b0a6fa88cd17` | 1 | landed | in a batch of 3; main is now 6b18c454f77e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52037476583 |
 | 2026-12-27 01:56 | `approved/kform/follows/3efeee2ff168` | 1 | landed | in a batch of 3; main is now 6b18c454f77e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52037476583 |
 | 2026-12-27 01:57 | `approved/f-assisted-access-28/4e1a69a0585a` | 1 | conflict | f-assisted-access-28 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52037476583 |
+| 2026-12-27 01:58 | `approved/ksrc/filter-catalogue/7853152fac6a` | 1 | conflict | ksrc/filter-catalogue does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52037476583 |
