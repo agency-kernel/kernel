@@ -625,6 +625,109 @@ async fn pages_list_the_items_of_their_role() {
     assert_eq!(st, StatusCode::OK, "{j}");
 }
 
+/// G-PCL-20: an item may say what it teaches and at which school level. Every member lists the items of one subject or
+/// of one level, with their names; each takes only an item of its own kind, still offered when it is chosen.
+#[tokio::test]
+async fn items_are_listed_by_subject_and_level() {
+    let Some(w) = world().await else { return };
+    let mut list = BTreeMap::new();
+    for (kind, code) in [
+        ("subject", "maths"),
+        ("subject", "english"),
+        ("level", "year-7"),
+        ("level", "year-8"),
+    ] {
+        let b = json!({ "kind": kind, "code": code, "label": code });
+        list.insert(code, w.create("manager", "ref_item", b).await);
+    }
+    let item = |name: &str, more: J| {
+        let mut b = json!({ "kind": "video", "name": name, "url": "https://example.org/v.mp4" });
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let mut ids = BTreeMap::new();
+    for (name, more) in [
+        (
+            "Fractions",
+            json!({ "subject_id": list["maths"], "level_id": list["year-7"] }),
+        ),
+        ("Equations", json!({ "subject_id": list["maths"] })),
+        ("Year 7 welcome", json!({ "level_id": list["year-7"] })),
+        ("Any", json!({})),
+    ] {
+        ids.insert(
+            name,
+            w.create("manager", "media_item", item(name, more)).await,
+        );
+    }
+    let names = async |who: &str, q: String| {
+        let path = format!("/v1/records/media_item?limit=100&{q}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who} {q}: {j}");
+        let rows = j["items"].as_array().unwrap().iter();
+        let mut got: Vec<String> = rows
+            .map(|x| x["name"].as_str().unwrap().to_string())
+            .collect();
+        got.sort();
+        got
+    };
+    let (maths, year) = (&list["maths"], &list["year-7"]);
+    for who in READERS.into_iter().chain(["manager"]) {
+        for (q, want) in [
+            (
+                format!("f.subject_id={maths}"),
+                vec!["Equations", "Fractions"],
+            ),
+            (
+                format!("f.level_id={year}"),
+                vec!["Fractions", "Year 7 welcome"],
+            ),
+            (
+                format!("f.subject_id={maths}&f.level_id={year}"),
+                vec!["Fractions"],
+            ),
+            (format!("f.subject_id={}", list["english"]), vec![]),
+            (
+                String::new(),
+                vec!["Any", "Equations", "Fractions", "Year 7 welcome"],
+            ),
+        ] {
+            assert_eq!(names(who, q.clone()).await, want, "{who} lists {q}");
+        }
+        let path = format!("/v1/records/media_item/{}", ids["Fractions"]);
+        let (_, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(
+            (&j["subject_label"], &j["level_label"]),
+            (&json!("maths"), &json!("year-7")),
+            "their names for {who}: {j}"
+        );
+    }
+    // Each takes its own kind only, at create and later; an item may change its level or lose it.
+    for (field, code) in [("subject_id", "year-7"), ("level_id", "maths")] {
+        let more = json!({ field: list[code] });
+        let b = Some(item("Wrong", more.clone()));
+        let (st, j) = w.call("POST", "/v1/records/media_item", "manager", b).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "WRONG KIND: {code} as {field}: {j}"
+        );
+        let (st, j) = w.patch("manager", "media_item", &ids["Any"], more).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "WRONG KIND, later: {code} as {field}: {j}"
+        );
+    }
+    for level in [json!(list["year-8"]), J::Null] {
+        let b = json!({ "level_id": level });
+        let (st, j) = w.patch("manager", "media_item", &ids["Fractions"], b).await;
+        assert_eq!((st, &j["level_id"]), (StatusCode::OK, &level), "{j}");
+    }
+}
+
 /// G108: `audience=me` lists the items meant for the reader, from the reader's own roles (never a role the client
 /// names): `roles` empty or holding one of theirs, and with `audience_mode`, `mode` empty or that mode. Presentation
 /// only: every item stays readable. An entity without `list.audience` refuses it, and so does a wrong value.

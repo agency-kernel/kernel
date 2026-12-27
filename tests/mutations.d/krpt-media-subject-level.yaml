@@ -1,0 +1,22 @@
+format: mutations/1
+# What a media item teaches and at which school level: a reference item of its own kind each.
+mutations:
+  # A level is never taken as a subject.
+  - id: media-subject-kind
+    rule: G79
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "label: field.media_item.subject_id, ref: ref_item, ref_where: { kind: subject }, source"
+    replace: "label: field.media_item.subject_id, ref: ref_item, source"
+    run: cargo test -p server --all-features --test media_items items_are_listed_by_subject_and_level
+    fails_with: "WRONG KIND: year-7 as subject_id"
+    needs: [db]
+
+  # Nor a subject as a level.
+  - id: media-level-kind
+    rule: G79
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "label: field.media_item.level_id, ref: ref_item, ref_where: { kind: level }, source"
+    replace: "label: field.media_item.level_id, ref: ref_item, source"
+    run: cargo test -p server --all-features --test media_items items_are_listed_by_subject_and_level
+    fails_with: "WRONG KIND: maths as level_id"
+    needs: [db]

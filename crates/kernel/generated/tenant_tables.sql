@@ -1668,6 +1668,8 @@ CREATE TABLE IF NOT EXISTS media_items (
   url text NOT NULL,
   mode text CHECK (mode IN ('in_person', 'remote')),
   roles jsonb CHECK (jsonb_typeof(roles) = 'array' AND roles <@ '["learner", "parent", "tutor", "referent", "remote_coordinator", "coordinator", "manager"]'::jsonb),
+  subject_id uuid,
+  level_id uuid,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
   version int8 NOT NULL DEFAULT 1,

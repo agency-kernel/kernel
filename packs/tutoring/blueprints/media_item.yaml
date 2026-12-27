@@ -20,6 +20,10 @@ fields:
   - { name: url, type: text, label: field.media_item.url, rules: { min_len: 8, max_len: 2000, format: https_or_asset } }
   - { name: mode, type: text, nullable: true, label: field.media_item.mode, rules: { options: [in_person, remote] } }
   - { name: roles, type: json, nullable: true, label: field.media_item.roles, rules: { multiple: true, options: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }
+  # What it teaches and at which school level (G-PCL-20), a reference item each (none: any), so a page of resources
+  # offers those of one subject or level.
+  - { name: subject_id, type: uuid, nullable: true, label: field.media_item.subject_id, ref: ref_item, ref_where: { kind: subject }, source: { live: [active], search: { labels: labels } } }
+  - { name: level_id, type: uuid, nullable: true, label: field.media_item.level_id, ref: ref_item, ref_where: { kind: level }, source: { live: [active], search: { labels: labels } } }
   - { name: sort_order, type: int, default: 0, label: field.media_item.sort_order, rules: { min: 0, max: 100000 } }
   - { name: status, type: text, label: field.common.status }
 indexes:
@@ -40,17 +44,22 @@ rules:
   # (no dot) and a trailing dot, so only a `*.localhost` name is left, ending the address or before its path.
   - { require: "!(record.url.endsWith('.localhost') || record.url.contains('.localhost/'))", refused: media_item.url, on_set: [url] }
 create:
-  fields: [kind, name, url, mode, roles, sort_order]
+  fields: [kind, name, url, mode, roles, subject_id, level_id, sort_order]
 update:
-  fields: [name, url, mode, roles, sort_order]
+  fields: [name, url, mode, roles, subject_id, level_id, sort_order]
 list:
   search: [name]
-  filter: [kind, status, mode, roles]
+  filter: [kind, status, mode, roles, subject_id, level_id]
   sort: [sort_order, name, kind]
   default_sort: sort_order
   # A page lists the items meant for its reader with `audience=me` (G108): `roles` empty or holding one of theirs,
   # and with `audience_mode`, `mode` empty or that mode.
   audience: { roles: roles, mode: mode }
+# Their names, read under the reader's own view of the reference items: a list shows them instead of bare ids.
+read_model:
+  lookups:
+    - { name: subject_label, entity: ref_item, by: id, on: subject_id, label: field.media_item.subject_label }
+    - { name: level_label, entity: ref_item, by: id, on: level_id, label: field.media_item.level_label }
 access:
   entity_type: MediaItem
   attrs:

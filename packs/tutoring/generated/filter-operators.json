@@ -1541,6 +1541,20 @@
       "is_empty",
       "is_not_empty"
     ],
+    "subject_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "level_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "status": [
       "eq",
       "in",
