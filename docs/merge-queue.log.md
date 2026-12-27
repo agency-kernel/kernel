@@ -1064,3 +1064,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 12:56 | `approved/kgap/move-closed-day/a157559ebc18` | 1 | conflict | kgap/move-closed-day does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52107242754 |
 | 2026-12-27 13:26 | `approved/kvid/k-call-guest-join-page/1f99c0bb2dae` | 1 | landed | main is now 30bddd08a7b1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52108723688 |
 | 2026-12-27 13:26 | `approved/kform/assign-auto/ced336df5de8` | 1 | conflict | kform/assign-auto does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52108723688 |
+| 2026-12-27 13:27 | `approved/kresp/k-app-texts-once/b25673ea3312` | 1 | conflict | kresp/k-app-texts-once does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52114806410 |
