@@ -325,6 +325,16 @@
       "in"
     ]
   },
+  "occurrence_guest_link": {
+    "id": [
+      "in"
+    ]
+  },
+  "occurrence_guest_join": {
+    "id": [
+      "in"
+    ]
+  },
   "call_rating": {
     "id": [
       "in"

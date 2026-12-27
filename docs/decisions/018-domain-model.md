@@ -23,6 +23,15 @@ per household or agreement, regeneration key, inbox item. See `docs/domain-model
   creation (type, format, delivery mode), with shared state ids so lists and metrics span variants.
 - **Synthetic flag** on Party and Account (ADR 023).
 
+**Added 26 Dec 2026 (row k-call-guests part 2, owner decision FF):** the **guest principal** of §8 is built for one
+case, a guest's join to an online session's call. A guest is nobody in the tenant: no account, no party, no actor,
+no role, and nothing in a record names them. Their right is a guest link (`occurrence_guest_link`: made by an
+organiser of the session while the agency has `video.guests.enabled` on, valid `video.guests.valid_hours`, 24 at
+most, never past the join window, revocable), whose secret is kept only as its SHA-256. The guest principal reads
+and writes no record itself: the scheduling module checks the link and writes the join's trace
+(`occurrence_guest_join`) as its flow principal, and the guest gets only a video token, camera and microphone, until
+the link's end or the window's close, whichever comes first. Any other use of a guest principal is a change here.
+
 ## Alternatives considered
 
 - Model the first industry directly: fastest start, rewrite at the second industry.

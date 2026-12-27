@@ -1,0 +1,9 @@
+# Findings: kvid/k-call-guest-links
+
+Rows to fold into [lessons.md](../lessons.md) and [guards.md](../guards.md) at merge. Same columns as the tables
+there. Mutations are entries of `tests/mutations.d/kvid.yaml` (`scripts/mutate.sh --only <id>`); each was run on this
+branch: its test passed unmutated and failed with the protection removed, with the assertion named in `fails_with`.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kcg-2 | Guest links (owner decision FF, 26 Dec) open the only route that takes a caller without an account into sessions with minors. Two first drafts leaked: an unknown tenant answered 403 (the kernel's unknown-tenant refusal) where an unknown link answered 404, telling an outsider which tenants exist; and an expired link was refused only by the token's own expiry, after its join trace was written | A guest's join answers every refusal with one not found (an unknown or suspended tenant included), counted per link, per client address and per tenant before any database work, and checks guests on, the secret's hash (constant time), revocation, expiry and a live session in the window before it writes the join's trace and gives a camera-and-microphone token. Links are made, listed and revoked by an organiser of the session only (a revoke whose link id is no uuid is the same not found: the queue's scope probe found it answered 422), never outlive the window, and only the secret's SHA-256 is kept | `crates/server/tests/guest_links.rs` (two tests), `edge.rs` unit test `a_guests_join_is_counted_per_link_per_address_and_per_tenant`, `guests.rs` unit test of the link's shape; fitness `routes` (section `guest`); mutations `kcg-guests-*` (`kcg-guests-revoke-no-uuid-not-found` among them), `kcg-guest-token-camera-and-microphone`; `slice1.rs` `same_tenant_scope_probes` | 026, 018 | enforced |

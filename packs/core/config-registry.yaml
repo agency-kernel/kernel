@@ -476,6 +476,27 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.watch.shown
+  # Row k-call-guests part 2: guest links to a session's call for someone without an account (G-TRI-LK-4). Off by
+  # default (the pupils are minors: an agency turns it on); a session's organisers make them; each is valid this many
+  # hours, never past the session's join window (a ceiling: a tenant may only shorten it); camera and microphone only.
+  - key: video.guests.enabled
+    owner: mod-occurrences
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.guests.enabled
+  - key: video.guests.valid_hours
+    owner: mod-occurrences
+    type: int
+    unit: hours
+    default: 24
+    min: 1
+    max: 24
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.guests.valid_hours
   # Row k-call-whiteboard: the shared whiteboard of an online session (the scheduling module's board route). On or
   # off; who draws (the animator only, the animator and the one pupil they allow at a time, or everyone in the call);
   # whether the board is kept with the session after the call (else it is emptied when the join window closes); and
@@ -725,6 +746,38 @@ keys:
     scopes: [platform, tenant]
     consumers: [server]
     label: config.edge.tenant_lookup_per_minute
+  # Row k-call-guests part 2 (ADR 026): joins by guests, callers without an account, counted by the guest-join route per
+  # guest link and per client address (the rate and burst) and for the whole tenant.
+  - key: edge.guest_per_minute
+    owner: server
+    type: int
+    default: 10
+    min: 1
+    max: 600
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.guest_per_minute
+  - key: edge.guest_burst
+    owner: server
+    type: int
+    default: 5
+    min: 1
+    max: 100
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.guest_burst
+  - key: edge.tenant_guest_per_minute
+    owner: server
+    type: int
+    default: 120
+    min: 1
+    max: 10000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.tenant_guest_per_minute
   - key: lookup.min_length
     owner: server
     type: int
@@ -1688,6 +1741,17 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.inbound.refused_per_minute_address
+  # Row k-call-guests part 2 (ADR 026): refused guest joins (an unknown link or tenant, another secret, a body that is no
+  # link) one client address may send in a minute before it is refused at once, before any database work.
+  - key: edge.guest_refused_per_minute_address
+    owner: server
+    type: int
+    default: 20
+    min: 1
+    max: 1000
+    scopes: [platform]
+    consumers: [server]
+    label: config.edge.guest_refused_per_minute_address
   # People sent to an outside CRM (ADR 041). The choices of the lists are the pack's (`crm.yaml`).
   - key: crm.sync
     owner: adapter-crm

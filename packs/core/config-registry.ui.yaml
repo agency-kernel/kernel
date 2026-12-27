@@ -79,6 +79,8 @@ keys:
   video.backgrounds: { group: sessions, order: 51, risk: low, help: registry.help.video.backgrounds, level: advanced }
   video.watch.roles: { group: sessions, order: 52, risk: high, help: registry.help.video.watch.roles, level: advanced }
   video.watch.shown: { group: sessions, order: 53, risk: high, help: registry.help.video.watch.shown, level: advanced }
+  video.guests.enabled: { group: sessions, order: 59, risk: high, help: registry.help.video.guests.enabled, level: advanced }
+  video.guests.valid_hours: { group: sessions, order: 61, risk: high, help: registry.help.video.guests.valid_hours, level: advanced }
   video.board.enabled: { group: sessions, order: 37, risk: low, help: registry.help.video.board.enabled, level: advanced }
   video.board.drawers: { group: sessions, order: 38, risk: medium, help: registry.help.video.board.drawers, level: advanced }
   video.board.keep: { group: sessions, order: 39, risk: medium, help: registry.help.video.board.keep, level: advanced }
@@ -288,6 +290,7 @@ keys:
   inbound.window_seconds: { group: edge, order: 140, risk: high, help: registry.help.inbound.window_seconds, level: advanced }
   inbound.body_max_bytes: { group: edge, order: 150, risk: medium, help: registry.help.inbound.body_max_bytes, level: advanced }
   inbound.refused_per_minute_address: { group: edge, order: 160, risk: medium, help: registry.help.inbound.refused_per_minute_address, level: platform }
+  edge.guest_refused_per_minute_address: { group: edge, order: 165, risk: medium, help: registry.help.edge.guest_refused_per_minute_address, level: platform }
   identity.token_leeway_seconds: { group: identity, order: 10, risk: high, help: registry.help.identity.token_leeway_seconds, level: platform }
   identity.jwks_cache_seconds: { group: identity, order: 20, risk: high, help: registry.help.identity.jwks_cache_seconds, level: platform }
   identity.jwks_refetch_seconds: { group: identity, order: 30, risk: medium, help: registry.help.identity.jwks_refetch_seconds, level: platform }
@@ -318,6 +321,9 @@ keys:
   edge.lookup_per_minute: { group: edge, order: 230, risk: medium, help: registry.help.edge.lookup_per_minute, level: advanced }
   edge.lookup_burst: { group: edge, order: 240, risk: medium, help: registry.help.edge.lookup_burst, level: advanced }
   edge.tenant_lookup_per_minute: { group: edge, order: 250, risk: high, help: registry.help.edge.tenant_lookup_per_minute, level: advanced }
+  edge.guest_per_minute: { group: edge, order: 263, risk: medium, help: registry.help.edge.guest_per_minute, level: advanced }
+  edge.guest_burst: { group: edge, order: 266, risk: medium, help: registry.help.edge.guest_burst, level: advanced }
+  edge.tenant_guest_per_minute: { group: edge, order: 269, risk: high, help: registry.help.edge.tenant_guest_per_minute, level: advanced }
   lookup.min_length: { group: edge, order: 260, risk: low, help: registry.help.lookup.min_length, level: advanced }
   lookup.text_max_length: { group: edge, order: 270, risk: low, help: registry.help.lookup.text_max_length, level: advanced }
   lookup.results_max: { group: edge, order: 280, risk: low, help: registry.help.lookup.results_max, level: advanced }

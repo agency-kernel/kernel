@@ -32,6 +32,17 @@ bypassed by an IP list or a static header, an IP ban that hit a whole office, te
 6. **Before authentication.** A request without a valid token is not counted (its handler refuses it, 401, before
    any database work) and its body is held to the platform value.
 
+7. **Guests (amendment, row k-call-guests part 2).** One route takes a caller without an account: a guest's join to
+   a session's call with a guest link (`POST /v1/guest-join`, section `guest` of the route registry). It has no
+   token and no actor, so its handler counts it, in the edge's sixth class, *guest*, before any database work: one
+   token each from the link's bucket (per tenant and link), the client address's bucket (where the deployment reads
+   one: the trusted proxy's header, hashed with a key drawn per process, kept nowhere) and the tenant's
+   (`edge.guest_per_minute` and `edge.guest_burst` for the link and the address, `edge.tenant_guest_per_minute`;
+   `scope` `link`, `address` or `tenant`). Every refusal of a join (an unknown link, tenant or secret, a body that is
+   no link) is one not-found answer and counts for the address: one that had `edge.guest_refused_per_minute_address`
+   (platform) refused in a minute is refused at once, before the body is read. A wrong secret costs the same as the
+   right one, so guessing is held by the link's bucket as well as the address's.
+
 ## Alternatives considered
 
 - Per-route limits in `routes.yaml`: every new route would need one, and the preview of a route would be another
@@ -45,6 +56,8 @@ bypassed by an IP list or a static header, an IP ban that hit a whole office, te
   instance; a shared bucket store replaces the in-process map when a second instance is deployed.
 - Address-keyed limits for unauthenticated traffic (GA14: "by IP only before") need a trusted client-address source
   (the proxy's header), which this deployment does not declare yet.
+  The guest class uses that source where the deployment declares it; without it, a guest's join is still counted
+  per link and per tenant.
 - Edge buckets use the process's monotonic clock, not the tenant clock of the test API: tests set small limits.
 
 ## How it is enforced or revisited

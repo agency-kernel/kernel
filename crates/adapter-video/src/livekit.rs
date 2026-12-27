@@ -85,6 +85,8 @@ struct VideoGrant<'a> {
 /// The attribute a watcher's token carries, and its value (the page says the call is watched when it reads it).
 pub const WATCHER_ATTRIBUTE: &str = "role";
 pub const WATCHER: &str = "watcher";
+/// The same attribute's value on a guest's token (row k-call-guests part 2): the page names them a guest.
+pub const GUEST: &str = "guest";
 
 /// What a participant may publish: camera and microphone; a screen only with `screen_share` (LiveKit's source names).
 const AV_SOURCES: &[&str] = &["camera", "microphone"];
@@ -300,6 +302,45 @@ impl LiveKitRooms {
             nbf: now.timestamp(),
             exp: exp.timestamp(),
             attributes: Some(BTreeMap::from([(WATCHER_ATTRIBUTE, WATCHER)])),
+            video,
+        })?;
+        Ok(JoinGrant {
+            url: self.client_url(),
+            token,
+            expires_at: DateTime::from_timestamp(exp.timestamp(), 0).unwrap_or(exp),
+        })
+    }
+
+    /// The token a guest (someone without an account, with a guest link, row k-call-guests part 2) joins the room of
+    /// `link` with: camera and microphone only (no screen, no data), under `identity` (one the edge draws for this
+    /// join: a guest is nobody in the tenant). The others read the attribute `role: guest`, so the page names them a
+    /// guest. The same checks as [`Self::participant_token`]: a link of another tenant or provider, an empty identity
+    /// or a window already closed is `NotFound`.
+    pub fn guest_token(
+        &self,
+        ctx: &RequestCtx,
+        link: &str,
+        identity: &str,
+        now: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> PortResult<JoinGrant> {
+        let (room, exp) = Self::person_room(ctx, link, identity, now, until)?;
+        let mut video = VideoGrant {
+            room: Some(room),
+            room_join: true,
+            ..Default::default()
+        };
+        video.can_subscribe = Some(true);
+        video.can_publish = Some(true);
+        // only the server tells the room anything, as for everyone in the call
+        video.can_publish_data = Some(false);
+        video.can_publish_sources = Some(AV_SOURCES);
+        let token = self.sign(&Claims {
+            iss: &self.cfg.api_key,
+            sub: Some(identity),
+            nbf: now.timestamp(),
+            exp: exp.timestamp(),
+            attributes: Some(BTreeMap::from([(WATCHER_ATTRIBUTE, GUEST)])),
             video,
         })?;
         Ok(JoinGrant {
