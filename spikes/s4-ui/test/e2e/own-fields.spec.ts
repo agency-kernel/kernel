@@ -44,7 +44,7 @@ async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: 
   });
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const record = { id: 'l5', version: 3, status: 'active', first_name: 'Ola', last_name: 'Learner', x: more.x ?? X };
-  const sent: any[] = [];
+  const sent: any[] & { previews?: number } = [];
   await page.route('**/v1/**', (route) => {
     const req = route.request();
     const u = new URL(req.url());
@@ -54,7 +54,8 @@ async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: 
     if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
     if (kind === 'records' && entity === 'learner' && ['POST', 'PATCH'].includes(req.method())) {
       const body = req.postDataJSON();
-      if (!dry) sent.push(body);
+      if (dry) sent.previews = (sent.previews ?? 0) + 1;
+      else sent.push(body);
       if (!id && !body.x?.badge) return json(route, 422, { code: 'field.missing', params: { field: 'x.badge' } });
       const rec = { ...record, ...body, x: { ...record.x, ...body.x } };
       return json(route, 200, dry ? { record: rec } : rec);
@@ -100,6 +101,41 @@ test('ADR 038: a create asks for a required field at that field, and leaves out 
   await form.getByRole('button', { name: /save|create|add/i }).last().click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1].x).toEqual({ badge: 'B7' });
+});
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 038 ${name}: one edit is previewed once, not for as long as the form stays open`, async ({ page }) => {
+    const sent = await setUp(page);
+    await go(page, base, 'edit=l5');
+    const badge = page.getByRole('textbox', { name: 'Badge number' });
+    await expect(badge).toHaveValue('B1');
+    await badge.fill('B2');
+    await expect.poll(() => sent.previews).toBe(1);
+    // several times the wait before a preview: one more would have gone by then
+    await page.waitForTimeout(3000);
+    expect(sent.previews, 'PREVIEWED AGAIN').toBe(1);
+    await badge.fill('B3');
+    await expect.poll(() => sent.previews, 'the next edit is').toBe(2);
+  });
+}
+
+test('ADR 038: the form, still open with its edit, follows a change of size, and a save that stays previews nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const sent = await setUp(page, { stays: true });
+  await go(page, WEB, 'edit=l5');
+  const badge = page.locator('[id="edit_form-x.badge"]');
+  const columns = () => badge.evaluate((e) => getComputedStyle(e.closest('.form-grid')!).gridTemplateColumns.split(' ').length);
+  await expect(badge).toHaveValue('B1');
+  expect(await columns()).toBe(2);
+  await badge.fill('B2');
+  await expect.poll(() => sent.previews).toBe(1);
+  await page.setViewportSize({ width: 400, height: 900 });
+  await expect.poll(columns, 'THE GROUP OF THE OTHER SIZE').toBe(1);
+  await expect(badge).toHaveValue('B2');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page.waitForTimeout(1500);
+  expect(sent.previews, 'PREVIEWED WITHOUT AN EDIT').toBe(1);
 });
 
 test('ADR 038: a form and a page show only the fields the reader reads on that record', async ({ page }) => {

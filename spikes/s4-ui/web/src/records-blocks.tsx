@@ -1021,7 +1021,9 @@ export const RecordsForm = (props: NodeProps) => {
 const RecordForm = ({ node, ctx }: NodeProps) => {
   const rec = useBinding({ query: node.props.record?.query, args: node.props.record?.args }, ctx);
   const src = rec.res.rows[0];
-  const { p, meta } = tenantForm(node.props as any, useMeta(ctx, undefined, node.props.entity), src);
+  // Kept from one draw to the next; the preview below follows `served`, which a record read again does not change.
+  const served = useMeta(ctx, undefined, node.props.entity);
+  const { p, meta } = useMemo(() => tenantForm(node.props as any, served, src), [node.props, served, src]);
   // Values from the route or the record (`values`, G26): a field the form lays out starts with its value; any other is
   // fixed, sent with every preview and write (a room created under its school, a contact under its organisation).
   // `row.<field>` reads the form's record (the compiler sends the form only to whom may read it).
@@ -1125,7 +1127,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Changes made before the record, its flags or the metadata arrived are previewed once they have.
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
-  }, [enabled, meta, loadedFor, rules.known]);
+  }, [enabled, served, loadedFor, rules.known]);
   const change = (n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => {
     const cur = latest.current;
     // With what the choice fills, and without the choices that depended on it (ADR 035).
