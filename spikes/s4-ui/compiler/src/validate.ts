@@ -583,6 +583,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           const cols = tf.query ? queries[tf.query]?.fields : tf.source ? queries[page.data?.[tf.source]?.query]?.fields : undefined;
           if (cols) for (const fr of Object.values<string>(tf.params ?? {})) if (!cols.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });
         }
+        if (blockRef.startsWith('compare@')) for (const f of [props.heading, props.subheading]) if (f) fieldRefs.push(fieldOf(f));
         if (props.label_field) fieldRefs.push(props.label_field);
         if (typeof props.zone_field === 'string') fieldRefs.push(props.zone_field);
         if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));

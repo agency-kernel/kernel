@@ -160,12 +160,14 @@ function FileField({ ctx, meta, row, field }: { ctx: RenderCtx; meta: EntityMeta
   );
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
-function Cell({ ctx, meta, row, field, col, format, tones, icons, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
+export function Cell({ ctx, meta, row, field, col, format, tones, icons, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
   const v = col === undefined ? getPath(row, field) : columnValue(row, col);
   return <Formatted v={v} format={format} ctx={ctx} tones={tones} icons={icons} steps={steps} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone, steps))} />;
 }
 /** The zone a block's `zone_field` names on a row, if any. */
 const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);
+/** A field's label: the block's own, else the entity's. */
+export { label as recordFieldLabel };
 const label = (ctx: RenderCtx, meta: EntityMeta | null, c: any) =>
   typeof c === 'object' && c.label ? c.label : (meta?.fields.find((f) => f.name === fieldOf(c))?.label ?? fieldLabel(ctx.doc.strings, fieldOf(c)));
 

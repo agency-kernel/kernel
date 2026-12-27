@@ -460,6 +460,10 @@ reason.import.too_many_rows: 'Le fichier a {count} lignes ; au plus {max} à la 
 reason.import.unknown_column: 'La colonne « {column} » n''est pas dans le modèle ; elle est ignorée.'
 reason.import.unreadable: 'Ce fichier ne peut pas être lu. Enregistrez-le en .xlsx ou CSV et réessayez.'
 reason.import.value_not_option: 'Ligne {row} : « {value} » n''est pas un choix de {field} ; la ligne est laissée de côté.'
+compare.field: Champ
+compare.left_out: '{n} autres ne sont pas affichés'
+compare.left_out.one: '{n} autre n’est pas affiché'
+compare.title: Côte à côte
 media.blocked: 'Non affiché : cette adresse n''est pas autorisée ici.'
 media.empty: Rien à afficher pour l’instant.
 media.play: Lire

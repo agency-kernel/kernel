@@ -4,6 +4,7 @@ import { Args, Label, map, NodeId } from '../common.ts';
 import { BindingRef, CallRef, CommandRef, PluginRef, QueryRef, REF_KINDS, RouteRef, SourceRef } from '../refs.ts';
 import { Action } from '../actions.ts';
 import { TableProps } from './table.ts';
+import { CompareProps } from './compare.ts';
 import { DetailProps } from './detail.ts';
 import { FormProps } from './form.ts';
 import { TileProps } from './tile.ts';
@@ -63,6 +64,7 @@ export * from './chart.ts';
 export * from './order.ts';
 export * from './minutes.ts';
 export * from './scaled.ts';
+export * from './compare.ts';
 export * from './media-card.ts';
 export * from './video-call.ts';
 export * from './media.ts';
@@ -88,6 +90,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'table@2': TableProps,
   'table@1': TableProps,
   'detail@1': DetailProps,
+  'compare@1': CompareProps,
   'form@2': FormProps,
   'form@1': FormProps,
   'tile@1': TileProps,

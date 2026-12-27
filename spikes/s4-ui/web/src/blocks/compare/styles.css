@@ -1,0 +1,15 @@
+/* compare@1: tokens only. One column per record; the field names stay while the columns scroll sideways. */
+.compare-frame { overflow-x: auto; border: var(--border-width-thin) solid var(--table-frame-border); border-radius: var(--table-frame-radius); }
+.compare-frame:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.compare table { width: 100%; border-collapse: collapse; }
+.compare th, .compare td { text-align: start; vertical-align: top; padding: var(--table-cell-paddingY) var(--table-cell-paddingX); border-bottom: var(--border-width-thin) solid var(--table-row-divider); min-width: 16ch; }
+.compare td { overflow-wrap: anywhere; white-space: pre-line; }
+.compare th[scope='row'], .compare thead th:first-child { position: sticky; inset-inline-start: 0; background: var(--color-surface-raised); min-width: 12ch; font-weight: normal; color: var(--color-text-muted); }
+.compare-heading { display: block; font-weight: var(--font-weight-strong); }
+.compare-sub { display: block; font-size: var(--font-size-small); font-weight: normal; color: var(--color-text-muted); }
+.compare-section th { font-weight: var(--font-weight-strong); background: var(--color-surface-base); }
+.compare-list dl { margin: 0 0 var(--space-3); display: grid; gap: var(--space-2); }
+.compare-list dt { font-size: var(--font-size-small); color: var(--color-text-muted); }
+.compare-list dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.compare-list [data-field] > :is(h3, h4) { margin: 0 0 var(--space-1); font-size: var(--font-size-body); font-weight: var(--font-weight-strong); }
+.compare tbody:last-child tr:last-child > * { border-bottom: 0; }
