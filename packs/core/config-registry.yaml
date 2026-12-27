@@ -712,6 +712,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [server]
     label: config.api.page_size_max
+  # The rows a list shows on one page, and the sizes a reader may choose from. Every entity's meta gives both
+  # (`paging`), never above api.page_size_max. A page that sets its own `page_size` keeps it.
+  - key: api.page_size
+    owner: server
+    type: int
+    default: 25
+    min: 5
+    max: 200
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.api.page_size
+  - key: api.page_size_choices
+    owner: server
+    type: text_list
+    default: ["10", "25", "50", "100"]
+    allowed: ["5", "10", "15", "20", "25", "50", "75", "100", "150", "200"]
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.api.page_size_choices
   # Edge limits (ADR 026): token buckets per actor (rate and burst) and per tenant (rate, one minute at once) for
   # each request class: reads, writes (records and commands), previews (`?dry_run=true`). A tenant value can lower
   # the platform value, never raise it (`ceiling`). Refusals are `edge.rate_limited` (429) with Retry-After.

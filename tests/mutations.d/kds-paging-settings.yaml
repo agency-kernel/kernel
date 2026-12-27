@@ -1,0 +1,32 @@
+# Lane K-DS, the page sizes sent with an entity's metadata (docs/lessons.d/kds-paging-settings.md).
+format: mutations/1
+mutations:
+  # The largest page announced is the agency's alone, above what the platform gives.
+  - id: kds-ps-platform
+    rule: kds-ps-1
+    file: crates/server/src/records.rs
+    search: "PAGE_SIZE_MAX).await?.min(platform);"
+    replace: "PAGE_SIZE_MAX).await?.min(platform * 2);"
+    run: cargo test -p server --all-features --test settings every_reader_gets_the_page_sizes
+    fails_with: "THE LARGEST PAGE IS THE PLATFORM'S WHEN THAT IS SMALLER"
+    needs: [db]
+
+  # The usual page size passes the largest page.
+  - id: kds-ps-size
+    rule: kds-ps-1
+    file: crates/server/src/records.rs
+    search: "PAGE_SIZE).await?.min(max);"
+    replace: "PAGE_SIZE).await?.min(max * 9);"
+    run: cargo test -p server --all-features --test settings every_reader_gets_the_page_sizes
+    fails_with: "left: .*\"size\": Number.50., .*\"max\": Number.30."
+    needs: [db]
+
+  # The sizes offered pass the largest page.
+  - id: kds-ps-sizes
+    rule: kds-ps-1
+    file: crates/server/src/records.rs
+    search: ".filter(|n| *n <= max)"
+    replace: ".filter(|n| *n <= max * 9)"
+    run: cargo test -p server --all-features --test settings every_reader_gets_the_page_sizes
+    fails_with: "left: .*\"sizes\": Array .Number.20., Number.50., .*\"max\": Number.30."
+    needs: [db]

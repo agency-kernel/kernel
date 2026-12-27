@@ -49,6 +49,8 @@ registry.help.assisted.adult_age: "The account of anyone younger, or whose age i
 registry.help.assisted.birth_dates: "The birth dates the age is read from."
 registry.help.assisted.tables: "The lists shown while someone's account is seen with their agreement. Everything else stays closed."
 registry.help.admin.roles: "Roles that may change settings and access rules. Removing a role here takes those rights away from everyone who holds it."
+registry.help.api.page_size: "How many rows a list shows on one page, until the reader chooses another size. Never more than the largest page allowed."
+registry.help.api.page_size_choices: "The sizes offered under “Rows per page”. A size above the largest page allowed is not offered. Leave it empty to offer no choice."
 registry.help.api.page_size_max: "The largest page a list returns to one request."
 registry.help.video.staff_pass_minutes: "Staff who join a meeting call they take no part in get a pass this many minutes long, never past the end of the join window. The call page renews it by itself while they stay."
 registry.help.video.controls.raise_hand: "Roles that get “Raise hand”; the others in the call see the hand."

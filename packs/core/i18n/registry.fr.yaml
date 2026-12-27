@@ -49,6 +49,8 @@ registry.help.assisted.adult_age: "Le compte d'une personne plus jeune, ou dont 
 registry.help.assisted.birth_dates: "Les dates de naissance qui donnent l'âge."
 registry.help.assisted.tables: "Les listes visibles pendant la consultation d'un compte avec l'accord de la personne. Tout le reste est fermé."
 registry.help.admin.roles: "Rôles qui peuvent changer les réglages et les règles d'accès. Retirer un rôle ici enlève ces droits à tous ceux qui l'ont."
+registry.help.api.page_size: "Le nombre de lignes qu'une liste montre par page, tant que la personne n'en choisit pas un autre. Jamais plus que la plus grande page permise."
+registry.help.api.page_size_choices: "Les tailles proposées sous « Lignes par page ». Une taille au-dessus de la plus grande page permise n'est pas proposée. Laissez vide pour ne proposer aucun choix."
 registry.help.api.page_size_max: "La plus grande page qu'une liste renvoie à une requête."
 registry.help.video.staff_pass_minutes: "Un membre du personnel qui rejoint une réunion en visio sans y participer reçoit un passe valable ce nombre de minutes, jamais au-delà de la fin de la fenêtre. La page de l'appel le renouvelle d'elle-même tant qu'il reste."
 registry.help.video.controls.raise_hand: "Rôles qui ont « Lever la main » ; les autres participants voient la main."
