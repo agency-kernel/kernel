@@ -19,6 +19,7 @@ members = [
   "crates/adapter-email-sendgrid",
   "crates/adapter-email-hubspot",
   "crates/adapter-email-smtp",
+  "crates/adapter-crm-hubspot",
   "crates/adapter-video",
   "crates/adapter-channels",
   "crates/adapter-inbound",
@@ -51,6 +52,7 @@ adapter-sms-twilio = { path = "crates/adapter-sms-twilio" }
 adapter-email-sendgrid = { path = "crates/adapter-email-sendgrid" }
 adapter-email-hubspot = { path = "crates/adapter-email-hubspot" }
 adapter-email-smtp = { path = "crates/adapter-email-smtp" }
+adapter-crm-hubspot = { path = "crates/adapter-crm-hubspot" }
 adapter-video = { path = "crates/adapter-video" }
 adapter-channels = { path = "crates/adapter-channels" }
 adapter-inbound = { path = "crates/adapter-inbound" }

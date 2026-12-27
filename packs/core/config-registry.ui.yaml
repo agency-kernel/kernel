@@ -266,6 +266,7 @@ keys:
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
   ai.openai_key: { group: ai, order: 80, risk: high, help: registry.help.ai.openai_key, level: advanced }
   ai.gemini_key: { group: ai, order: 90, risk: high, help: registry.help.ai.gemini_key, level: advanced }
+  crm.hubspot_token: { group: crm, order: 60, risk: high, help: registry.help.crm.hubspot_token, level: advanced }
   content.roles: { group: content, order: 10, risk: high, help: registry.help.content.roles, level: advanced }
   content.pages: { group: content, order: 20, risk: medium, help: registry.help.content.pages, level: advanced }
   content.link_seconds: { group: content, order: 30, risk: medium, help: registry.help.content.link_seconds, level: advanced }

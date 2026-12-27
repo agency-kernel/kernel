@@ -54,6 +54,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-crm-hubspot"
+version = "0.1.0"
+dependencies = [
+ "adapter-crm",
+ "axum",
+ "kernel-api",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-email-hubspot"
 version = "0.1.0"
 dependencies = [
@@ -3110,6 +3123,7 @@ dependencies = [
  "adapter-channels",
  "adapter-content",
  "adapter-crm",
+ "adapter-crm-hubspot",
  "adapter-email-hubspot",
  "adapter-email-sendgrid",
  "adapter-email-smtp",

@@ -1,0 +1,116 @@
+# Mutation checks of area `adapter-crm-hubspot` (format and rules: tests/mutations.d/README.md): HubSpot behind the CRM
+# gate (ADR 041, c-crm-hubspot), against a fake HubSpot on this machine.
+format: mutations/1
+mutations:
+
+  - id: crm-hubspot-whole-key
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: "        let ours = found.properties.get(KEY_PROPERTY) == Some(&Some(key));"
+    replace: "        let ours = found.properties.len() < key.len();"
+    run: cargo test -p adapter-crm-hubspot --test hubspot a_contact_is_removed_only_when_it_holds_our_key
+    fails_with: "A CONTACT THAT IS NOT OURS WAS REMOVED"
+
+  - id: crm-hubspot-gone
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: "said.is_ok_and(|s| s.category == NOT_FOUND)"
+    replace: "said.is_ok_and(|s| s.category != \"?\")"
+    run: cargo test -p adapter-crm-hubspot --test hubspot only_hubspot_can_say_that_a_person_is_gone
+    fails_with: "TAKEN AS REMOVED"
+
+  - id: crm-hubspot-partial
+    rule: c-crm-hubspot
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: "_ if !said.errors.is_empty() => Err(Failure::PersonRefused),"
+    replace: "_ if !said.errors.is_empty() => Ok(()),"
+    run: cargo test -p adapter-crm-hubspot --test hubspot each_refusal
+    fails_with: "WRONG MEANING OF 207"
+
+  - id: crm-hubspot-redirect
+    rule: ADR 037
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: "reqwest::redirect::Policy::none()"
+    replace: "reqwest::redirect::Policy::limited(2)"
+    run: cargo test -p adapter-crm-hubspot --test hubspot each_refusal
+    fails_with: "WRONG MEANING OF 302"
+
+  - id: crm-hubspot-case
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: "            if let Some(v) = value {\n                *held = v;\n            }"
+    replace: "            *held = value.as_deref().unwrap_or(\"\");"
+    run: cargo test -p adapter-crm-hubspot --test hubspot a_person_is_sent_under_our_key_and_with_nothing_else
+    fails_with: "HUBSPOT WAS SENT SOMETHING ELSE"
+
+  - id: crm-hubspot-empties
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: "        for (name, value) in fields {"
+    replace: "        for (name, value) in fields.iter().filter(|f| f.1.is_some()) {"
+    run: cargo test -p adapter-crm-hubspot --test hubspot it_passes_the_same_suite_as_the_simulator
+    fails_with: "HUBSPOT BREAKS A RULE"
+
+  - id: crm-hubspot-says-not-why
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: "400..=499 if serde_json::from_slice::<Said>(body).is_err() => Failure::Busy,"
+    replace: "400..=499 if serde_json::from_slice::<Said>(body).is_err() => Failure::PersonRefused,"
+    run: cargo test -p adapter-crm-hubspot each_refusal
+    fails_with: 'WRONG MEANING OF 400 ..status":"error","m$'
+
+  - id: crm-hubspot-removed-says-who
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: 'if status == StatusCode::NO_CONTENT {'
+    replace: 'if status.is_success() {'
+    run: cargo test -p adapter-crm-hubspot only_hubspot_can_say
+    fails_with: 'TAKEN AS REMOVED: a page'
+
+  - id: crm-hubspot-old-name
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: 'if known.len() == properties.len() {'
+    replace: 'if known.len() <= properties.len() {'
+    run: cargo test -p adapter-crm-hubspot a_misspelt_name
+    fails_with: 'AN OLD NAME BLOCKS A PERSON FOR EVER'
+
+  - id: crm-hubspot-old-name-kept
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: 'answer.is_ok_and(|(status, body)| is_gone(status, &body))'
+    replace: 'answer.is_ok_and(|(status, _)| status == StatusCode::NOT_FOUND)'
+    run: cargo test -p adapter-crm-hubspot a_misspelt_name
+    fails_with: 'A NAME WAS LEFT FULL'
+
+  - id: crm-hubspot-host
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: '&format!("https://{HOST}")'
+    replace: '&format!("http://{HOST}")'
+    run: cargo test -p adapter-crm-hubspot the_token_goes_to
+    fails_with: 'A TOKEN GOES SOMEWHERE ELSE'
+
+  - id: crm-hubspot-slow-connect
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: '            .connect_timeout(CONNECT_TIMEOUT)'
+    replace: '            // none'
+    run: cargo test -p adapter-crm-hubspot a_crm_that_is_silent
+    fails_with: 'A CRM THAT IS NOT THERE IS KNOWN LATE'
+
+  - id: crm-hubspot-busy
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: '423 | 425 | 429 | 477 => Failure::Busy,'
+    replace: '423 | 425 | 477 => Failure::Busy,'
+    run: cargo test -p adapter-crm-hubspot each_refusal
+    fails_with: 'WRONG MEANING OF 429'
+
+  - id: crm-suite-twice
+    rule: ADR 041
+    file: crates/adapter-crm/src/conformance.rs
+    search: '        if let Err(f) = r {'
+    replace: '        if let Some(f) = r.err().filter(|_| false) {'
+    run: cargo test -p adapter-crm --test conformance each_fault
+    fails_with: 'A BROKEN CRM PASSES'

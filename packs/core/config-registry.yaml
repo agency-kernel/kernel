@@ -2287,6 +2287,14 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-email-smtp]
     label: config.email.smtp_password
+  - key: crm.hubspot_token
+    owner: adapter-crm-hubspot
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-crm-hubspot]
+    label: config.crm.hubspot_token
   - key: secrets.value_max_bytes
     owner: kernel
     type: int

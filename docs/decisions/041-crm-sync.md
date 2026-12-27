@@ -60,7 +60,14 @@ point 7 sends the removal.
   the field in the settings. This is on purpose: a restore must not send health data again unnoticed.
 - After `email` is renamed to `Email`, an update holds both: the new name with the value, the old one to empty. A
   `Service` whose CRM ignores case drops the old one, or it would empty the value just set.
-- A real CRM is one more `Service` and its declaration. It says "tested on a simulator" until a real run.
+- A real CRM is one more `Service` and its declaration. It says "tested on a simulator" until a real run, and passes
+  the suite the simulator passes (`adapter_crm::conformance`).
+- HubSpot (c-crm-hubspot) finds a contact by our key alone, in a property the agency makes under a fixed name: were
+  the name a setting, a change of it would hide everyone already sent, and their removals would look done. Before the
+  first real run, find out what HubSpot answers when that property is deleted: it must not read as "no such contact".
+- HubSpot refuses a person whole for one name it does not know. A misspelt name stays among the names to empty, so an
+  old name HubSpot says it does not have is left out, and the person is sent. A contact the agency
+  already has with the same email is not taken over: that person is refused until the agency decides by hand.
 
 ## Rejected
 

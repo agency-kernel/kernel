@@ -27,6 +27,7 @@ production_rust: &production_rust
     - crates/adapter-email-sendgrid/src
     - crates/adapter-email-hubspot/src
     - crates/adapter-email-smtp/src
+    - crates/adapter-crm-hubspot/src
     - crates/adapter-video/src
     - crates/server/src
   exclude:
