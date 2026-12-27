@@ -11,6 +11,7 @@ provides:
     - { method: GET, path: "/v1/onboarding/{id}" }
     - { method: POST, path: "/v1/onboarding/{id}/steps/{step}" }
     - { method: POST, path: "/v1/onboarding/{id}/training" }
+    - { method: POST, path: "/v1/onboarding/steps/{step}" }
   reasons:
     - onboarding.no_journey
     - onboarding.unknown_step
@@ -27,6 +28,7 @@ provides:
     - onboarding.slots_over_read_max
   config_keys:
     - onboarding.hand_in_read_max
+    - onboarding.step_max_people
     - person.slot_hours_start
     - person.slot_hours_end
 needs:

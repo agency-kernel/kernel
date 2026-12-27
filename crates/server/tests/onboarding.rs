@@ -25,6 +25,10 @@ struct W {
     tok: BTreeMap<&'static str, String>,
     /// The manager on the kernel port, as the onboarding module calls it.
     manager: kernel_api::RequestCtx,
+    /// A test admin on the kernel port, who sets the agency's own values.
+    settings: kernel_api::RequestCtx,
+    /// The agency, for set-up no command can do (a tenant being moved).
+    tenant: TenantId,
     /// Users by name: two guardians with a sign-in at site A (`gina`, `gus`), a tutor there (`tess`) and the staff.
     id: BTreeMap<&'static str, Uuid>,
 }
@@ -178,6 +182,11 @@ async fn world_with(platform: &[(&str, J)]) -> Option<W> {
         .await;
     db.add_guardian(tenant, ActorId(id["gina"]), site_a, &[id["kid"]])
         .await;
+    let admin = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+        .await;
+    db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
+        .await;
     db.bootstrap_member(tenant, ActorId(id["manager"]), net, "manager", &[])
         .await;
     db.bootstrap_member(tenant, ActorId(id["tess"]), site_a, "tutor", &[])
@@ -250,7 +259,9 @@ async fn world_with(platform: &[(&str, J)]) -> Option<W> {
         site_b,
         tok,
         manager: kernel_api::RequestCtx::user(tenant, ActorId(id["manager"])),
+        settings: kernel_api::RequestCtx::user(tenant, ActorId(admin)),
         id,
+        tenant,
     })
 }
 
@@ -578,6 +589,200 @@ async fn a_hidden_person_takes_no_step() {
     }
     let (st, j) = w.step("manager", &south, "validation").await;
     assert_eq!((st, j["status"].clone()), (StatusCode::OK, json!("active")));
+}
+
+/// G-PCW-53: a step done for several people at once, each judged as the single step and in the order sent: an
+/// already validated record, one's own (also through a colleague), a hidden person and a locked step are refused
+/// with the single step's answer, and keep none of the others back.
+#[tokio::test]
+async fn a_step_for_several_people_judges_each_as_the_single_one() {
+    let Some(w) = world().await else { return };
+    let ready = async |site: Uuid, actor: J| {
+        let id = w
+            .person(site, "guardian", json!({ "actor_id": actor }))
+            .await;
+        let done = [
+            ("info_meeting_on", "2026-10-01"),
+            ("rules_accepted_on", "2026-10-02"),
+        ];
+        w.set(&id, &done).await;
+        id
+    };
+    let open = ready(w.site_a, json!(w.id["gina"])).await;
+    let validated = ready(w.site_a, json!(w.id["gus"])).await;
+    w.set(&validated, &[("record_validated_on", "2026-10-03")])
+        .await;
+    let own = ready(w.site_a, json!(w.id["coord_a"])).await;
+    let hidden = ready(w.site_b, J::Null).await;
+    let locked = w.person(w.site_a, "guardian", json!({})).await;
+    let unknown = Uuid::new_v4().to_string();
+    let many = async |who: &str, subject: Option<&str>, ids: &[&String]| {
+        let body = json!({ "ids": ids });
+        w.call_for(
+            "POST",
+            "/v1/onboarding/steps/validation",
+            who,
+            subject,
+            Some(body),
+        )
+        .await
+    };
+    let (st, j) = many(
+        "coord_a",
+        None,
+        &[&open, &validated, &own, &hidden, &locked, &unknown],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // A hidden person reads exactly like an id that names no one: the same refusal, the same params.
+    let rest = |i: usize| {
+        (
+            j["results"][i]["code"].clone(),
+            j["results"][i]["params"].clone(),
+        )
+    };
+    assert_eq!(
+        rest(3),
+        rest(5),
+        "STEP MANY: A HIDDEN PERSON READS UNLIKE AN UNKNOWN ID {j}"
+    );
+    let outcomes: Vec<(J, J, J)> = j["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["id"].clone(), r["outcome"].clone(), r["code"].clone()))
+        .collect();
+    let refused = |id: &String, c: &str| (json!(id), json!("refused"), json!(c));
+    assert_eq!(
+        outcomes,
+        vec![
+            (json!(open), json!("ok"), J::Null),
+            refused(&validated, "onboarding.step_done"),
+            refused(&own, "onboarding.staff_only"),
+            refused(&hidden, "record.not_found"),
+            refused(&locked, "onboarding.step_locked"),
+            refused(&unknown, "record.not_found"),
+        ],
+        "STEP MANY: AN ITEM IS NOT JUDGED AS THE SINGLE STEP {j}"
+    );
+    // A refused item lists every reason the single step's problem lists, not only its first.
+    for (i, id) in [(1, &validated), (2, &own), (4, &locked)] {
+        let one = w.step("coord_a", id, "validation").await.1;
+        // Each reason's code and params; the single answer's HTTP status per reason has no place in a 200 item.
+        let reasons = |e: &J| -> Vec<(J, J)> {
+            e.as_array()
+                .into_iter()
+                .flatten()
+                .map(|x| (x["code"].clone(), x["params"].clone()))
+                .collect()
+        };
+        assert_eq!(
+            reasons(&j["results"][i]["errors"]),
+            reasons(&one["errors"]),
+            "STEP MANY: A REFUSED ITEM DOES NOT LIST THE SINGLE STEP'S REASONS {j} {one}"
+        );
+    }
+    let today = w.s.clock.now(w.manager.tenant).date_naive().to_string();
+    let d = w.dossier("manager", &open).await.1;
+    assert_eq!(
+        (d["status"].clone(), d["steps"][2]["done_on"].clone()),
+        (json!("active"), json!(today)),
+        "the open record is validated today"
+    );
+    assert_eq!(
+        w.dossier("manager", &validated).await.1["steps"][2]["done_on"],
+        json!("2026-10-03"),
+        "STEP MANY: A VALIDATED RECORD'S DATE IS WRITTEN AGAIN"
+    );
+    assert_eq!(
+        states(&w.dossier("manager", &own).await.1)[2],
+        "validation:available",
+        "STEP MANY: ONE'S OWN RECORD IS VALIDATED"
+    );
+
+    // Another agency's member: our people read as ids that name no one, and nothing is done.
+    let (st, j) = many("other", None, &[&own]).await;
+    assert_eq!(
+        (st, j["results"][0]["code"].clone()),
+        (StatusCode::OK, json!("record.not_found")),
+        "STEP MANY: ANOTHER AGENCY TAKES A STEP FOR OUR PERSON {j}"
+    );
+    assert_eq!(
+        states(&w.dossier("manager", &own).await.1)[2],
+        "validation:available",
+        "another agency's request changed our person"
+    );
+
+    // Acting for a colleague: neither one's own record nor the colleague's, anyone else's yes.
+    let theirs = ready(w.site_a, json!(w.id["coord_b"])).await;
+    let other = ready(w.site_a, J::Null).await;
+    let (_, j) = many("coord_a", Some("coord_b"), &[&own, &theirs, &other]).await;
+    let got: Vec<J> = j["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["code"].clone())
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            json!("onboarding.staff_only"),
+            json!("onboarding.staff_only"),
+            J::Null
+        ],
+        "STEP MANY: A RECORD IS VALIDATED THROUGH A COLLEAGUE {j}"
+    );
+
+    // None, or more than one request takes, is refused as a whole.
+    let lots: Vec<String> = (0..51).map(|_| open.clone()).collect();
+    for ids in [vec![], lots.iter().collect::<Vec<_>>()] {
+        let (st, j) = many("coord_a", None, &ids).await;
+        assert_eq!(
+            (st, j["code"].clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, json!("bulk.item_count")),
+            "STEP MANY: A REQUEST OF {} PEOPLE IS TAKEN {j}",
+            ids.len()
+        );
+    }
+    // A tenant that lowered the most people per request: exactly that many are taken, one more is refused.
+    w.s.kernel
+        .set_tenant_setting(&w.settings, "onboarding.step_max_people", json!(2))
+        .await
+        .unwrap();
+    let (st, j) = many("coord_a", None, &[&open, &validated]).await;
+    assert_eq!(
+        (st, j["results"].as_array().map(Vec::len)),
+        (StatusCode::OK, Some(2)),
+        "STEP MANY: A REQUEST OF EXACTLY THE TENANT'S MOST IS REFUSED {j}"
+    );
+    let (st, j) = many("coord_a", None, &[&open, &validated, &other]).await;
+    assert_eq!(
+        (st, j["code"].clone(), j["params"]["max"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("bulk.item_count"),
+            json!(2)
+        ),
+        "STEP MANY: THE TENANT'S LOWER MOST IS NOT READ {j}"
+    );
+    // An outage ends the request: an agency being moved pauses its writes, and the answer is that pause, not each
+    // person refused for it (the page would show a refusal the people never had).
+    let (fresh, fresh2) = (
+        ready(w.site_a, J::Null).await,
+        ready(w.site_a, J::Null).await,
+    );
+    w.db.exec(&format!(
+        "UPDATE tenants SET placement = 'moving' WHERE id = '{}'",
+        w.tenant.0
+    ))
+    .await;
+    w.s.kernel.refresh_placements().await.unwrap();
+    let (st, j) = many("coord_a", None, &[&fresh, &fresh2]).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::SERVICE_UNAVAILABLE, json!("tenant.moving")),
+        "STEP MANY: AN OUTAGE IS ANSWERED AS REFUSED PEOPLE {j}"
+    );
 }
 
 /// #120: a tutor hands in their charter with at least as many distinct weekly slots as pupils wanted, counted as of

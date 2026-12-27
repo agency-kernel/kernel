@@ -99,7 +99,7 @@ test('every core call is a route the kernel mounts, with the action and entity C
 test('a call sends the inputs its route takes, a list as an array (G-PCW-33, G50)', () => {
   // the routes manifest's own input lists: same names, and the same ones required
   const routes = parse(readFileSync(ROUTES, 'utf8')).routes as any[];
-  for (const id of ['pairs.extend', 'pairs.extend_many', 'matching.propose']) {
+  for (const id of ['pairs.extend', 'pairs.extend_many', 'matching.propose', 'onboarding.step_many']) {
     const c = core.calls[id];
     const r = routes.find((x) => x.method === c.method && x.path === c.path);
     const of = (l: any[]) => l.map((i) => [i.name, i.type, i.required === true, i.options ?? null]);
@@ -107,6 +107,10 @@ test('a call sends the inputs its route takes, a list as an array (G-PCW-33, G50
   }
   assert.deepEqual([core.calls['matching.accept'].action, core.calls['pairs.extend_many'].preview], ['agree', true]);
   assert.deepEqual(bodyOf(core.calls['pairs.extend_many'].input, { ids: 'p1, p2,', until_on: '2027-06-30' }), { ids: ['p1', 'p2'], until_on: '2027-06-30' });
+  // G-PCW-53: a person's onboarding step names the person and the step in its path, and sends no body of its own
+  const one = core.calls['onboarding.step'];
+  assert.equal(callPath(one.path, { id: 'p1', step: 'validation' }), '/v1/onboarding/p1/steps/validation');
+  assert.deepEqual([one.input, callPath(one.path, { id: 'p1' })], [[], null], 'a step is never posted without its name');
 });
 
 test('a time of day is typed as a time and sent as its minutes (G-PCW-36)', () => {

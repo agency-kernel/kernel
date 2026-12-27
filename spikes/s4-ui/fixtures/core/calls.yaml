@@ -139,6 +139,20 @@ pairs.extend_many:
   affects: results
   at:
     bulk.item_count: ids
+# G-PCW-53: an onboarding step done today (ADR 032), for one person (`args`: `id` and `step`) or for several (`step`
+# in `args`, the people in `ids`), each judged as the single step.
+onboarding.step:
+  method: POST
+  path: /v1/onboarding/{id}/steps/{step}
+  input: []
+onboarding.step_many:
+  method: POST
+  path: /v1/onboarding/steps/{step}
+  input:
+    - { name: ids, type: list, required: true }
+  affects: results
+  at:
+    bulk.item_count: ids
 # k-page-calls-family: the tutor of a remote pair plans one session of it (`occurrence.provider_plans`). The people, the
 # school and the mode are the pair's.
 pairs.plan_session:

@@ -2210,6 +2210,18 @@ keys:
     scopes: [tenant]
     consumers: [mod-onboarding]
     label: config.training.steps
+  # People one request may do an onboarding step for (`POST /v1/onboarding/steps/{step}`): each is its own unit of
+  # work, run while the caller waits.
+  - key: onboarding.step_max_people
+    owner: mod-onboarding
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-onboarding]
+    label: config.onboarding.step_max_people
   - key: training.simulator_key
     owner: adapter-training
     type: text

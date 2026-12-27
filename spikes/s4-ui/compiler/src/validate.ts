@@ -379,9 +379,13 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           const command = typeof a.command === 'string' ? a.command.split('.') : [];
           if (command.length && command[0] !== entity) out.push({ code: 'ui.bulk.command_entity_mismatch', params: { node: where, command: a.command, entity } });
           if (a.update && !c.update) out.push({ code: 'ui.bulk.no_update', params: { node: where, entity } });
-          const takes: string[] = a.update ? (c.update ?? []) : (c.commands[command[1]]?.inputs ?? []);
+          // G-PCW-53: a call takes the picked rows as its `ids`, and is about the table's own entity
+          const call = a.call ? core.calls?.[a.call] : undefined;
+          if (call && !call.input.some((i) => i.name === 'ids' && i.type === 'list')) out.push({ code: 'ui.bulk.call_without_ids', params: { node: where, call: String(a.call) } });
+          if (call && call.entity !== entity) out.push({ code: 'ui.bulk.call_entity_mismatch', params: { node: where, call: String(a.call), entity } });
+          const takes: string[] = a.update ? (c.update ?? []) : call ? call.input.filter((i) => i.name !== 'ids').map((i) => i.name) : (c.commands[command[1]]?.inputs ?? []);
           for (const field of [...(a.ask ?? []).map((x: any) => String(x.field)), ...Object.keys(a.values ?? {})])
-            if (!takes.includes(field)) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input', params: { node: where, field, action: a.update ? 'update' : String(a.command) } });
+            if (!takes.includes(field)) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input', params: { node: where, field, action: a.update ? 'update' : String(a.call ?? a.command) } });
           // G-PCW-50: a reference is asked with a picker of its target, never as a text box; a picker asks only one
           for (const x of a.ask ?? []) {
             const cc = a.update ? undefined : c.commands[command[1]];

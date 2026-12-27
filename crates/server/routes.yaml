@@ -376,6 +376,16 @@ routes:
   # One step of the dossier done today, as the caller (ADR 032 part 2): an acceptance by the person, a review by staff,
   # in the journey's order. The generic edge never writes a step date (individual.yaml `edge_fields`).
   - { method: POST, path: "/v1/onboarding/{id}/steps/{step}", action: edit, entity: individual, kind: write, module: onboarding }
+  # The same step for several people (G-PCW-53, `ids`), each judged as the single step, one outcome each.
+  - method: POST
+    path: "/v1/onboarding/steps/{step}"
+    action: edit
+    entity: individual
+    kind: write
+    module: onboarding
+    probe_body: { ids: ["00000000-0000-7000-8000-000000000001"] }
+    input:
+      - { name: ids, type: list, items: ref, required: true }
   # Staff checked the certificate of a training done elsewhere (ADR 044): done today.
   - { method: POST, path: "/v1/onboarding/{id}/training", action: edit, entity: individual, kind: write, module: onboarding }
   # Row c-learning-content (ADR 043): a short-lived link to the page of the person's class, for the roles the agency
