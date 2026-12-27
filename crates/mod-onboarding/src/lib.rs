@@ -149,7 +149,8 @@ impl<R: Records, S: Settings> Onboarding<R, S> {
             return Err(PortError::refused(SUBJECT_ONLY));
         }
         // The hand-in (the person's acceptance) and the approval (a review) check the rows across records the pack
-        // declares (#120), as the caller reads them: rows may have changed between the two.
+        // declares (#120), read as the flow principal once the caller may take the step: rows may have changed
+        // between the two.
         hand_in::check(&self.records, &self.settings, self.man, ctx, j, raw, on).await?;
         let mut fields = Record::new();
         fields.insert(decl.done.clone(), Value::Date(on));

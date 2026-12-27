@@ -214,6 +214,14 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.roles.values())
         .map(String::as_str)
         .collect();
+    // Named by the onboarding profile checks' `in_person_hours`, read by the onboarding module's `hand_in`.
+    let hand_in_keys: BTreeSet<&str> = m
+        .onboarding
+        .hand_in
+        .iter()
+        .flat_map(|h| h.in_person_hours.iter())
+        .flat_map(|x| [x.start.as_str(), x.end.as_str()])
+        .collect();
     // Named by a blueprint's `unique_contacts` or `import`, read by the kernel's `contacts` and `bulk`.
     let person_keys: BTreeSet<&str> = m
         .blueprints
@@ -279,6 +287,8 @@ fn config_keys_are_declared_and_consumed() {
                 record_rule_keys.contains(k.key.as_str()) && src.contains("&r.settings");
             let via_readers =
                 reader_keys.contains(k.key.as_str()) && src.contains("[&r.roles, &r.lists]");
+            let via_hand_in =
+                hand_in_keys.contains(k.key.as_str()) && src.contains("&h.in_person_hours");
             let via_person = person_keys.contains(k.key.as_str())
                 && src.contains("&u.setting")
                 && src.contains("&i.duplicates");
@@ -289,6 +299,7 @@ fn config_keys_are_declared_and_consumed() {
             assert!(
                 via_delay
                     || via_creators
+                    || via_hand_in
                     || via_person
                     || via_record_rule
                     || literal

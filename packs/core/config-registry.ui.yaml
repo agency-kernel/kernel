@@ -60,6 +60,8 @@ keys:
   person.unique_contacts: { group: organisation, order: 135, risk: medium, help: registry.help.person.unique_contacts, level: advanced }
   person.import_columns: { group: organisation, order: 136, risk: low, help: registry.help.person.import_columns, level: advanced }
   person.import_duplicates: { group: organisation, order: 137, risk: medium, help: registry.help.person.import_duplicates, level: advanced }
+  person.slot_hours_start: { group: organisation, order: 138, risk: medium, help: registry.help.person.slot_hours_start, level: advanced }
+  person.slot_hours_end: { group: organisation, order: 139, risk: medium, help: registry.help.person.slot_hours_end, level: advanced }
   health.readers: { group: organisation, order: 250, risk: high, help: registry.help.health.readers, level: advanced }
   health.list_badge: { group: organisation, order: 260, risk: high, help: registry.help.health.list_badge, level: advanced }
   background_check.documents: { group: organisation, order: 262, risk: high, level: advanced, help: registry.help.background_check.documents }

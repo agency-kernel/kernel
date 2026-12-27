@@ -702,3 +702,223 @@ async fn more_slots_than_the_read_cap_are_refused() {
         "more slots than the cap are refused, not cut: {j}"
     );
 }
+
+/// #120: a remote tutor's slots each lie inside one window of a programme they chose, as of the step; a chosen
+/// programme with no window sets no limit, and a window with no weekday covers every day.
+#[tokio::test]
+async fn a_remote_tutors_slots_lie_inside_their_programmes_windows() {
+    let Some(w) = world().await else { return };
+    let (st, p) = w
+        .call(
+            "POST",
+            "/v1/records/programme",
+            "manager",
+            Some(json!({ "label": "Homework" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{p}");
+    let programme = p["id"].as_str().unwrap().to_string();
+    let tess = w
+        .person(
+            w.site_a,
+            "tutor",
+            json!({ "actor_id": w.id["tess"], "modes": ["remote"], "programme_ids": [programme] }),
+        )
+        .await;
+    w.set(&tess, &[("info_meeting_on", "2026-10-01")]).await;
+    let mine = json!({ "party_id": w.id["tess"] });
+    w.window(mine.clone(), Some("mon"), 960, 1020).await;
+    let tuesday = w.window(mine, Some("tue"), 960, 1020).await;
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a programme with no window sets no limit: {j}"
+    );
+    let theirs = json!({ "programme_id": programme });
+    w.window(theirs.clone(), Some("mon"), 960, 1140).await;
+    let (st, j) = w.step("coord_a", &tess, "validation").await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("onboarding.slot_outside_programme"),
+            &json!({ "availability_id": tuesday })
+        ),
+        "a slot on a day no window of the programme covers: {j}"
+    );
+    w.window(theirs, None, 900, 1080).await;
+    let (st, j) = w.step("coord_a", &tess, "validation").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a window of every day covers tuesday: {j}"
+    );
+}
+
+/// #120: an in-person tutor's slots lie within the in-person hours (07:00 to 17:30 by default); no pupils wanted is
+/// no count to reach.
+#[tokio::test]
+async fn an_in_person_tutors_slots_lie_within_the_in_person_hours() {
+    let Some(w) = world().await else { return };
+    let tess = w
+        .person(
+            w.site_a,
+            "tutor",
+            json!({ "actor_id": w.id["tess"], "modes": ["in_person"] }),
+        )
+        .await;
+    w.set(&tess, &[("info_meeting_on", "2026-10-01")]).await;
+    let early = w
+        .window(json!({ "party_id": w.id["tess"] }), Some("wed"), 400, 480)
+        .await;
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["availability_id"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("onboarding.slot_outside_programme"),
+            &json!(early)
+        ),
+        "a slot starting at 06:40: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/availability/{early}/archive"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.window(json!({ "party_id": w.id["tess"] }), Some("wed"), 420, 1050)
+        .await;
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(st, StatusCode::OK, "07:00 to 17:30 is inside: {j}");
+    // A slot at the other site, out of the coordinator's sight: still checked, never named to them.
+    let hidden = w
+        .window(
+            json!({ "party_id": w.id["tess"], "site_id": w.site_b }),
+            Some("thu"),
+            1050,
+            1110,
+        )
+        .await;
+    let (st, j) = w.step("coord_a", &tess, "validation").await;
+    assert_eq!(
+        (st, &j["code"], j["params"].get("availability_id")),
+        (
+            StatusCode::CONFLICT,
+            &json!("onboarding.slot_outside_programme"),
+            None
+        ),
+        "a slot the coordinator cannot read is not named: {j}"
+    );
+    let (st, j) = w.step("manager", &tess, "validation").await;
+    assert_eq!(
+        (st, &j["params"]["availability_id"]),
+        (StatusCode::CONFLICT, &json!(hidden)),
+        "the manager reads it: {j}"
+    );
+}
+
+/// #120, review: every slot is checked, not one per weekly hours (a slot in another zone with the same hours as an
+/// allowed one is outside), and a programme's windows are its own (another person's slot tagged with the programme
+/// never widens it).
+#[tokio::test]
+async fn every_slot_is_checked_against_the_programmes_own_windows() {
+    let Some(w) = world().await else { return };
+    let (st, p) = w
+        .call(
+            "POST",
+            "/v1/records/programme",
+            "manager",
+            Some(json!({ "label": "Homework" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{p}");
+    let programme = p["id"].as_str().unwrap().to_string();
+    let tess = w
+        .person(
+            w.site_a,
+            "tutor",
+            json!({ "actor_id": w.id["tess"], "modes": ["remote"], "programme_ids": [programme] }),
+        )
+        .await;
+    w.set(&tess, &[("info_meeting_on", "2026-10-01")]).await;
+    w.window(json!({ "programme_id": programme }), Some("mon"), 960, 1140)
+        .await;
+    let mine = json!({ "party_id": w.id["tess"] });
+    w.window(mine.clone(), Some("mon"), 960, 1020).await;
+    let mut far = mine.clone();
+    far["time_zone"] = json!("America/New_York");
+    let far = w.window(far, Some("mon"), 960, 1020).await;
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["availability_id"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("onboarding.slot_outside_programme"),
+            &json!(far)
+        ),
+        "a slot with an allowed slot's hours in another zone: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/availability/{far}/archive"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let tuesday = w.window(mine, Some("tue"), 960, 1020).await;
+    let widen = json!({ "party_id": w.id["gus"], "programme_id": programme });
+    w.window(widen, Some("tue"), 900, 1100).await;
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["availability_id"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("onboarding.slot_outside_programme"),
+            &json!(tuesday)
+        ),
+        "another person's slot tagged with the programme widened it: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/availability/{tuesday}/archive"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(st, StatusCode::OK, "the slot inside the window alone: {j}");
+}
+
+/// #120, review: in-person hours that start after they end are the platform's mistake, not the person's: the step
+/// fails loudly (500) instead of refusing every in-person slot as outside.
+#[tokio::test]
+async fn in_person_hours_that_end_before_they_start_are_not_the_persons_fault() {
+    let Some(w) = world_with(&[("person.slot_hours_start", json!(1100))]).await else {
+        return;
+    };
+    let tess = w
+        .person(
+            w.site_a,
+            "tutor",
+            json!({ "actor_id": w.id["tess"], "modes": ["in_person"] }),
+        )
+        .await;
+    w.set(&tess, &[("info_meeting_on", "2026-10-01")]).await;
+    w.window(json!({ "party_id": w.id["tess"] }), Some("wed"), 480, 540)
+        .await;
+    let (st, j) = w.step("tess", &tess, "charter").await;
+    assert_eq!(
+        st,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "hours from 18:20 to 17:30 refused the person: {j}"
+    );
+}

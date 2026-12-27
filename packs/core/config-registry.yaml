@@ -66,6 +66,25 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-onboarding]
     label: config.onboarding.hand_in_read_max
+  # #120: the hours an in-person tutor's weekly slot must lie within, in minutes after local midnight (07:00-17:30).
+  - key: person.slot_hours_start
+    owner: mod-onboarding
+    type: int
+    default: 420
+    min: 0
+    max: 1440
+    scopes: [platform, pack, tenant]
+    consumers: [mod-onboarding]
+    label: config.person.slot_hours_start
+  - key: person.slot_hours_end
+    owner: mod-onboarding
+    type: int
+    default: 1050
+    min: 0
+    max: 1440
+    scopes: [platform, pack, tenant]
+    consumers: [mod-onboarding]
+    label: config.person.slot_hours_end
   - key: series.max_occurrences
     owner: mod-occurrences
     type: int

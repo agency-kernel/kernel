@@ -53,8 +53,8 @@ mutations:
   - id: profile-checks-count-distinct
     rule: kmod-profile-checks-1
     file: crates/mod-onboarding/src/hand_in.rs
-    search: "Some(Value::Uuid(a)) => distinct(rows.windows(&w.owner, *a).await?),"
-    replace: "Some(Value::Uuid(a)) => rows.windows(&w.owner, *a).await?,"
+    search: "let offered = i64::try_from(distinct(&slots)).unwrap_or(i64::MAX);"
+    replace: "let offered = i64::try_from(slots.len()).unwrap_or(i64::MAX);"
     run: cargo test -p server --all-features --test onboarding a_tutor_hands_in_as_many_slots_as_pupils_wanted
     fails_with: "the same slot twice counts once"
     needs: [db]
@@ -121,4 +121,101 @@ mutations:
     replace: "if false {"
     run: cargo test -p server --all-features --test onboarding more_slots_than_the_read_cap_are_refused
     fails_with: "more slots than the cap are refused, not cut"
+    needs: [db]
+
+  # Each slot inside a chosen programme's window (remote) or the in-person hours (in person).
+  - id: profile-checks-same-weekday
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "(self.weekday.is_none() || self.weekday == slot.weekday)"
+    replace: "true"
+    run: cargo test -p server --all-features --test onboarding a_remote_tutors_slots_lie_inside_their_programmes_windows
+    fails_with: "a slot on a day no window of the programme covers"
+    needs: [db]
+
+  - id: profile-checks-no-window-no-limit
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "ws.is_empty() || ws.iter().any(|w| w.holds(slot))"
+    replace: "ws.iter().any(|w| w.holds(slot))"
+    run: cargo test -p server --all-features --test onboarding a_remote_tutors_slots_lie_inside_their_programmes_windows
+    fails_with: "a programme with no window sets no limit"
+    needs: [db]
+
+  - id: profile-checks-in-person-hours
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "in_person.is_some_and(|(s, e)| s <= slot.start && slot.end <= e)"
+    replace: "in_person.is_some_and(|(_, e)| slot.end <= e)"
+    run: cargo test -p server --all-features --test onboarding an_in_person_tutors_slots_lie_within_the_in_person_hours
+    fails_with: "a slot starting at 06:40"
+    needs: [db]
+
+  - id: profile-checks-names-only-visible
+    rule: kmod-profile-checks-4
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "Err(PortError::NotFound) => {}"
+    replace: "Err(PortError::NotFound) => r = r.with(\"availability_id\", s.id.to_string()),"
+    run: cargo test -p server --all-features --test onboarding an_in_person_tutors_slots_lie_within_the_in_person_hours
+    fails_with: "a slot the coordinator cannot read is not named"
+    needs: [db]
+
+  # Review of #120 part 3 (#176): every slot is checked, a programme's windows are its own, each part of the rule.
+  - id: profile-checks-every-slot
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "        Some(Value::Uuid(a)) => rows.windows(&w.owner, *a, None).await?,\n"
+    replace: "        Some(Value::Uuid(a)) => {\n            let mut v = rows.windows(&w.owner, *a, None).await?;\n            let mut k = BTreeSet::new();\n            v.retain(|w| k.insert((w.weekday.clone(), w.start, w.end)));\n            v\n        }\n"
+    run: cargo test -p server --all-features --test onboarding every_slot_is_checked_against_the_programmes_own_windows
+    fails_with: "a slot with an allowed slot's hours in another zone"
+    needs: [db]
+
+  - id: profile-checks-programme-own-windows
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "rows.windows(&w.programme, p, Some(&w.owner))"
+    replace: "rows.windows(&w.programme, p, None)"
+    run: cargo test -p server --all-features --test onboarding every_slot_is_checked_against_the_programmes_own_windows
+    fails_with: "another person's slot tagged with the programme widened it"
+    needs: [db]
+
+  - id: profile-checks-window-zone
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "            && self.zone == slot.zone\n"
+    replace: "            && true\n"
+    run: cargo test -p mod-onboarding a_window_holds_only_a_slot_inside_it
+    fails_with: "another zone"
+
+  - id: profile-checks-window-start
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "            && self.start <= slot.start\n"
+    replace: "            && true\n"
+    run: cargo test -p mod-onboarding a_window_holds_only_a_slot_inside_it
+    fails_with: "a slot starting before the window"
+
+  - id: profile-checks-window-end
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "            && slot.end <= self.end\n"
+    replace: "            && true\n"
+    run: cargo test -p mod-onboarding a_window_holds_only_a_slot_inside_it
+    fails_with: "a slot ending after the window"
+
+  - id: profile-checks-either-way
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "    by_remote || by_hours\n"
+    replace: "    if remote.is_some() && in_person.is_some() {\n        by_remote && by_hours\n    } else {\n        by_remote || by_hours\n    }\n"
+    run: cargo test -p mod-onboarding a_slot_is_allowed_by_either_way_of_teaching
+    fails_with: "both ways: "
+
+  - id: profile-checks-hours-order
+    rule: kmod-profile-checks-3
+    file: crates/mod-onboarding/src/hand_in.rs
+    search: "            if start > end {"
+    replace: "            if start > end && false {"
+    run: cargo test -p server --all-features --test onboarding in_person_hours_that_end_before_they_start_are_not_the_persons_fault
+    fails_with: "hours from 18:20 to 17:30 refused the person"
     needs: [db]

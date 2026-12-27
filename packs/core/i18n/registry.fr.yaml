@@ -219,6 +219,8 @@ registry.help.person.situations_studying: "Les codes de vos situations où la pe
 registry.help.person.situation_required_kinds: "Une nouvelle personne d'un type listé est refusée sans situation, de même qu'une personne dont le type ou la situation change. Les personnes déjà enregistrées ne sont pas sollicitées de nouveau."
 registry.help.people.create_roles: "Seuls les rôles listés ici ajoutent ce type de personne, et seulement là où leur rôle le permet déjà. Vide : personne."
 registry.help.person.teaching_min_age: "Un tuteur plus jeune est refusé quand la date de naissance ou le type de personne est enregistré. 0 : pas de minimum. Les personnes déjà enregistrées ne changent pas."
+registry.help.person.slot_hours_start: "Un créneau hebdomadaire d'un tuteur en présentiel ne peut pas commencer avant, en minutes après minuit, heure locale (420 vaut 07:00)."
+registry.help.person.slot_hours_end: "Un créneau hebdomadaire d'un tuteur en présentiel ne peut pas finir après, en minutes après minuit, heure locale (1050 vaut 17:30)."
 registry.help.onboarding.hand_in_read_max: "Le nombre maximal de créneaux hebdomadaires lus quand un dossier est remis ou validé ; au-delà, la demande est refusée."
 registry.help.person.engagement_past_start: "Si désactivé, une date de début avant aujourd'hui est refusée à l'enregistrement, à l'import aussi."
 registry.help.person.engagement_min_months: "Une fin convenue plus proche du début que ce nombre de mois est refusée à l'enregistrement. 0 : toute date après le début."

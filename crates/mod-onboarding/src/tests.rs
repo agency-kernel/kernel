@@ -93,3 +93,88 @@ fn a_field_out_of_the_callers_view_reads_as_unset() {
         Err(PortError::NotFound)
     ));
 }
+
+/// A weekly window for the hand-in rule: `day` none is every day.
+fn win(day: Option<&str>, start: i64, end: i64, zone: &str) -> hand_in::Window {
+    hand_in::Window {
+        id: Uuid::nil(),
+        weekday: day.map(str::to_string),
+        start,
+        end,
+        zone: zone.to_string(),
+    }
+}
+
+/// A window holds a slot of its day (or any day), of its zone, inside its minutes; each condition alone refuses.
+#[test]
+fn a_window_holds_only_a_slot_inside_it() {
+    let w = win(Some("mon"), 960, 1140, "Europe/Paris");
+    assert!(
+        w.holds(&win(Some("mon"), 960, 1140, "Europe/Paris")),
+        "the window itself"
+    );
+    assert!(
+        !w.holds(&win(Some("tue"), 960, 1020, "Europe/Paris")),
+        "another day"
+    );
+    assert!(
+        !w.holds(&win(Some("mon"), 960, 1020, "America/New_York")),
+        "another zone"
+    );
+    assert!(
+        !w.holds(&win(Some("mon"), 950, 1020, "Europe/Paris")),
+        "a slot starting before the window"
+    );
+    assert!(
+        !w.holds(&win(Some("mon"), 1080, 1150, "Europe/Paris")),
+        "a slot ending after the window"
+    );
+    assert!(
+        win(None, 960, 1140, "Europe/Paris").holds(&win(Some("sat"), 960, 1020, "Europe/Paris")),
+        "a window of every day"
+    );
+}
+
+/// A slot is allowed by a programme's window (remote) or by the in-person hours: either is enough for a person who
+/// teaches both ways, and each alone allows only its own.
+#[test]
+fn a_slot_is_allowed_by_either_way_of_teaching() {
+    let remote = [win(Some("mon"), 960, 1140, "Europe/Paris")];
+    let in_window = win(Some("mon"), 1060, 1120, "Europe/Paris");
+    let in_hours = win(Some("tue"), 480, 540, "Europe/Paris");
+    let hours = Some((420, 1050));
+    for (slot, by_remote, by_hours, both) in [
+        (&in_window, true, false, true),
+        (&in_hours, false, true, true),
+        (
+            &win(Some("tue"), 1060, 1120, "Europe/Paris"),
+            false,
+            false,
+            false,
+        ),
+    ] {
+        assert_eq!(
+            hand_in::allowed(slot, Some(&remote), None),
+            by_remote,
+            "remote only: {slot:?}"
+        );
+        assert_eq!(
+            hand_in::allowed(slot, None, hours),
+            by_hours,
+            "in person only: {slot:?}"
+        );
+        assert_eq!(
+            hand_in::allowed(slot, Some(&remote), hours),
+            both,
+            "both ways: {slot:?}"
+        );
+    }
+    assert!(
+        hand_in::allowed(&in_hours, None, None),
+        "a person who teaches neither way"
+    );
+    assert!(
+        hand_in::allowed(&in_hours, Some(&[]), None),
+        "no window among the programmes chosen"
+    );
+}
