@@ -3993,7 +3993,7 @@ fn onboarding_hand_in_checks_load() {
     const O: &str = "packs/tutoring/onboarding.yaml";
     const H: &str = "hand_in:\n  journeys: [remote_tutor, in_person_tutor]\n  wanted: pupils_wanted\n  programmes: programme_ids\n  modes: { field: modes, remote: remote, in_person: in_person }\n  slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }\n  in_person_hours: { start: occurrence.related_read_max, end: series.max_occurrences }\njourneys:\n";
     // The pack's own block, replaced by `H` (which names stand-in settings for the hours).
-    const PACK: &str = "hand_in:\n  journeys: [remote_tutor, in_person_tutor]\n  wanted: pupils_wanted\n  programmes: programme_ids\n  modes: { field: modes, remote: remote, in_person: in_person }\n  slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }\njourneys:\n";
+    const PACK: &str = "hand_in:\n  journeys: [remote_tutor, in_person_tutor]\n  wanted: pupils_wanted\n  programmes: programme_ids\n  modes: { field: modes, remote: remote, in_person: in_person }\n  slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }\n  in_person_hours: { start: person.slot_hours_start, end: person.slot_hours_end }\njourneys:\n";
     let with = |from: &str, to: &str| {
         assert!(H.contains(from), "{from} is not in the block");
         tutoring_edited(&[(O, PACK, H.replace(from, to).as_str())], &[])

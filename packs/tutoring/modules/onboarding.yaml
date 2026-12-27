@@ -23,9 +23,12 @@ provides:
     - onboarding.subject_only
     - onboarding.staff_only
     - onboarding.availabilities_short
+    - onboarding.slot_outside_programme
     - onboarding.slots_over_read_max
   config_keys:
     - onboarding.hand_in_read_max
+    - person.slot_hours_start
+    - person.slot_hours_end
 needs:
   capabilities:
     records: "^1.0"

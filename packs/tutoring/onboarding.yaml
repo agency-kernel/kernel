@@ -4,13 +4,15 @@
 # rule that holds, over `steps` (step id to done) and `record`: the order is the precedence.
 format: onboarding/1
 # The profile checks when a tutor hands in their profile (the charter) and when the team validates it (#120): at
-# least as many distinct weekly slots as the pupils wanted.
+# least as many distinct weekly slots as the pupils wanted, each inside one window of a chosen programme (remote) or
+# inside the in-person hours (in person); either is enough for a tutor who teaches both ways.
 hand_in:
   journeys: [remote_tutor, in_person_tutor]
   wanted: pupils_wanted
   programmes: programme_ids
   modes: { field: modes, remote: remote, in_person: in_person }
   slots: { entity: availability, owner: party_id, programme: programme_id, offered: available, current: active }
+  in_person_hours: { start: person.slot_hours_start, end: person.slot_hours_end }
 journeys:
   - id: guardian
     label: onboarding.guardian
