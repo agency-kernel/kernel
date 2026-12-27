@@ -176,10 +176,26 @@ The review of each branch and the deployment configuration remain the controls f
 - Staff hand a family a 6-digit code that links a guardian to a person the agency already knows
   (`POST /v1/records/{entity}/{id}/family-code`, `Kernel::issue_family_code`): only someone who may `edit` that
   record, only for a table guardians read (`access.guardian_view`), and only once the record names its person (who
-  may be linked is the pack's rule, so the kernel mints no person here). The code is answered once. Only its hash is
+  may be linked is the pack's rule, so the kernel mints no person here), and only for a person the issuer reaches
+  wholly, as listing them as a child directly needs (`membership.beyond_reach`); at use the issuer must still reach
+  them, or the code is void. The code is answered once. Only its hash is
   kept, with its expiry (`identity.family_code_ttl_seconds`); it is never trailed or sent through the outbox. A new
   code for the same person closes the open one.
-- A guardian will use the code with one of their own guardian memberships (part 2 of f-family-code).
+- A guardian uses it (`POST /v1/family-codes/use`, `Kernel::use_family_code`) with one of their own guardian
+  memberships, under the same checks as adding a child (their own, a role that carries guardian authority, live now,
+  acting for themself). A code unknown, expired, used, held twice, naming the guardian themself or issued by them
+  (no self-grant: staff who are also a parent there) is `identity.code_invalid`. So is a code whose link no longer
+  holds: the code keeps the record it was issued for, which must still name the person, and the person must still
+  hold a live membership. A right one is used up and the person is listed in that membership's `children`
+  (`records.membership_children_max` holds), trailed as the guardian's write.
+- Six digits are guessable at scale, so every try counts, the refused ones too: at most
+  `identity.family_code_tries_per_hour` per caller, over all their guardian memberships (`identity.code_limit`),
+  counted under an advisory lock on the caller. One person holds at most one open code (an advisory lock on the
+  person orders the issues, and a unique index on open codes holds the rule in the database).
+  - How guessable this is: a try matches any open code of the agency. With 6 digits, 5 tries an hour per caller (840
+    a week) and 100 open codes, one caller has about an 8% chance a week of linking an unknown child (17% at 10 tries
+    an hour). Any such link is trailed and seen by staff, who can undo it. The digit count is the owner's choice
+    (asked 26 Dec); 8 digits make it about 0.08%.
 - Codes are found by their kept form, so it is the same for every row of an agency. It is an HMAC-SHA256 under the
   deployment's key (`AP_FAMILY_CODE_KEY`, 32 bytes, never in the database): a plain hash of six digits reverses in
   moments from a dump or a backup, a keyed one needs the key too. Without the key family codes are off

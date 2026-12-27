@@ -1119,6 +1119,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.family_code_ttl_seconds
+  - key: identity.family_code_tries_per_hour
+    owner: kernel
+    type: int
+    default: 5
+    min: 1
+    max: 10
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.family_code_tries_per_hour
   - key: identity.terms_url
     owner: kernel
     type: https_url

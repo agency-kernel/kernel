@@ -77,7 +77,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
     vec![OUTSIDE_SCOPE, CHILDREN_OUTSIDE, UNITS_OUTSIDE]
 }
 
-fn beyond() -> KernelError {
+pub(crate) fn beyond() -> KernelError {
     KernelError::Refused(Reason::new("membership.beyond_reach"))
 }
 
@@ -500,7 +500,7 @@ impl Kernel {
     /// The memberships of `person` when one single membership of the writer reaches all of them and every record
     /// naming `person`; `None` otherwise, a person with no membership, or with more than one read takes, too (fail
     /// closed).
-    async fn reached_wholly(
+    pub(crate) async fn reached_wholly(
         &self,
         s: &Session,
         ctx: &RequestCtx,
