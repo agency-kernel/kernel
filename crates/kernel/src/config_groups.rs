@@ -6,10 +6,10 @@
 //! remove it with its values) and `group:<name>:<key>` (its value of a key, or `null`). Publish and restore check
 //! them all at once ([`Kernel::group_refusals`]) and write them in the same version ([`Kernel::apply_groups`]); the
 //! version's snapshot holds them under the same names, so history and restore need nothing more.
-//! A read takes the value of the groups that hold in its context ([`Kernel::group_value`]); two groups that can
+//! A read takes the value of the groups that hold in its context ([`Kernel::group_values`]); two groups that can
 //! both apply and disagree are refused at publish and fail closed at read (`config.ambiguous_group`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{ConfigKey, Dir, ListQuery, Op, Reason, Record, RequestCtx, TenantId, Value};
@@ -79,24 +79,71 @@ fn holds(when: &Conditions, t: &Targets, units: &BTreeSet<Uuid>) -> bool {
         })
 }
 
-/// Whether one context can match both groups: on each dimension both condition on, a value in both lists, one unit
-/// inside the other (`nested`), or always for `audience` (one person can hold every role of both). A dimension only
-/// one of them conditions on does not separate them.
-fn overlap(a: &Conditions, b: &Conditions, nested: &BTreeSet<(Uuid, Uuid)>) -> bool {
-    let inside = |x: &str, y: &str| match (Uuid::parse_str(x), Uuid::parse_str(y)) {
-        (Ok(x), Ok(y)) => nested.contains(&(x, y)) || nested.contains(&(y, x)),
-        _ => false,
-    };
+/// Whether one context can match both groups: on each dimension both condition on, a value in both lists, their
+/// sites meeting (`sites_meet`: one unit is, or is inside, the other), or always for `audience` (one person can hold
+/// every role of both). A dimension only one of them conditions on does not separate them.
+fn overlap(a: &Conditions, b: &Conditions, sites_meet: bool) -> bool {
     a.iter().all(|(dim, av)| {
         let Some(bv) = b.get(dim) else {
             return true;
         };
         match Dimension::parse(dim) {
             Some(Dimension::Audience) => true,
-            Some(Dimension::OrgUnit) => av.iter().any(|x| bv.iter().any(|y| inside(x, y))),
+            Some(Dimension::OrgUnit) => sites_meet,
             _ => av.iter().any(|x| bv.contains(x)),
         }
     })
+}
+
+/// A pair of group names, the smaller first.
+fn pair<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
+    if a < b { (a, b) } else { (b, a) }
+}
+
+/// The pairs of groups whose sites meet: a unit of one is, or is inside, a unit of the other (`nested`, which holds
+/// each unit with itself too). Built once for every key, so a publish compares no list of units per pair of groups
+/// (rev8 #212: 200 groups of 200 units took two minutes). The work is bounded by pairs of groups, not by pairs of
+/// nested units times the groups at each (rev5 #219: 200 groups naming the same 200 sites in a chain took 97 s):
+/// each group's reach (its units and every unit nested with one of them) is built once, shared by groups that name
+/// the same units, and a pair stops at its first unit in reach.
+fn sites_meet<'a>(g: &'a Groups, nested: &BTreeSet<(Uuid, Uuid)>) -> BTreeSet<(&'a str, &'a str)> {
+    let mut near: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    for (x, y) in nested {
+        near.entry(*x).or_default().insert(*y);
+        near.entry(*y).or_default().insert(*x);
+    }
+    let named: Vec<(&str, BTreeSet<Uuid>)> = g
+        .defs
+        .iter()
+        .map(|(name, d)| {
+            let units = d
+                .when
+                .get(Dimension::OrgUnit.as_str())
+                .into_iter()
+                .flatten();
+            (
+                name.as_str(),
+                units.filter_map(|u| Uuid::parse_str(u).ok()).collect(),
+            )
+        })
+        .filter(|(_, units): &(&str, BTreeSet<Uuid>)| !units.is_empty())
+        .collect();
+    let mut reaches: HashMap<&BTreeSet<Uuid>, HashSet<Uuid>> = HashMap::new();
+    let mut out = BTreeSet::new();
+    for (i, (a, ua)) in named.iter().enumerate() {
+        let reach = reaches.entry(ua).or_insert_with(|| {
+            ua.iter()
+                .flat_map(|u| near.get(u).into_iter().flatten())
+                .copied()
+                .collect()
+        });
+        for (b, ub) in &named[i + 1..] {
+            if ub.iter().any(|u| reach.contains(u)) {
+                out.insert(pair(a, b));
+            }
+        }
+    }
+    out
 }
 
 fn ambiguous<'a>(key: &str, groups: impl IntoIterator<Item = &'a str>) -> Reason {
@@ -106,20 +153,31 @@ fn ambiguous<'a>(key: &str, groups: impl IntoIterator<Item = &'a str>) -> Reason
         .with("groups", groups)
 }
 
-/// Every pair of groups that can both apply and give one key different values, whichever is more specific.
-fn ambiguities(g: &Groups, nested: &BTreeSet<(Uuid, Uuid)>) -> Vec<Reason> {
+/// For each key, a pair of groups that can both apply and give it different values, whichever is more specific: one
+/// pair per key, so a tenant with many such groups gets an answer it can read, and the next save shows the next. A
+/// safety key (`safety`) has none: its read takes the strictest value, whatever the order.
+fn ambiguities(
+    g: &Groups,
+    nested: &BTreeSet<(Uuid, Uuid)>,
+    safety: impl Fn(&str) -> bool,
+) -> Vec<Reason> {
     let mut by_key: BTreeMap<&str, Vec<(&str, &Conditions, &J)>> = BTreeMap::new();
     for ((group, key), v) in &g.values {
+        if safety(key) {
+            continue;
+        }
         if let Some(d) = g.defs.get(group) {
             by_key.entry(key).or_default().push((group, &d.when, v));
         }
     }
+    let meet = sites_meet(g, nested);
     let mut out = vec![];
-    for (key, set) in by_key {
+    'keys: for (key, set) in by_key {
         for (i, (ga, wa, va)) in set.iter().enumerate() {
             for (gb, wb, vb) in &set[i + 1..] {
-                if va != vb && overlap(wa, wb, nested) {
+                if va != vb && overlap(wa, wb, meet.contains(&pair(ga, gb))) {
                     out.push(ambiguous(key, [*ga, *gb]));
+                    continue 'keys;
                 }
             }
         }
@@ -379,14 +437,29 @@ impl Kernel {
 
     /// The group level of `key` for `t`: the value of the groups that hold, if any. A unit the tenant's tree does
     /// not have is refused; groups that hold and disagree (a unit moved since the publish that checked them) fail
-    /// closed with `config.ambiguous_group`, never decided by order or specificity.
-    pub(crate) async fn group_value(
+    /// closed with `config.ambiguous_group`, never decided by order or specificity. A `safety` key gets every value
+    /// that holds: its read takes the strictest.
+    /// A key's value in every group of the tenant, whatever its conditions (a safety read without a record).
+    pub(crate) async fn every_group_value(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        key: &str,
+    ) -> Result<Vec<J>, KernelError> {
+        let rows = tx
+            .query(&fixed(tenant, VALUES_OF_KEY, vec![Param::Text(key.into())]))
+            .await?;
+        Ok(rows.iter().map(|row| row.get(1)).collect())
+    }
+
+    pub(crate) async fn group_values(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         key: &str,
         t: &Targets,
-    ) -> Result<Option<J>, KernelError> {
+        safety: bool,
+    ) -> Result<Vec<J>, KernelError> {
         let mut units = BTreeSet::new();
         if let Some(u) = &t.org_unit {
             let unknown = || {
@@ -415,13 +488,13 @@ impl Kernel {
             }
         }
         let Some((_, first)) = held.first() else {
-            return Ok(None);
+            return Ok(vec![]);
         };
-        if held.iter().any(|(_, v)| v != first) {
+        if !safety && held.iter().any(|(_, v)| v != first) {
             let names = held.iter().map(|(g, _)| g.as_str());
             return Err(KernelError::Invalid(ambiguous(key, names)));
         }
-        Ok(Some(first.clone()))
+        Ok(held.into_iter().map(|(_, v)| v).collect())
     }
 
     /// Of the units the groups name, each pair where the first is the second or contains it, in today's tree.
@@ -563,7 +636,9 @@ impl Kernel {
                 );
             }
         }
-        refusals.extend(ambiguities(&after, &self.nested(tx, tenant, &after).await?));
+        let nested = self.nested(tx, tenant, &after).await?;
+        let safety = |k: &str| self.decl(k).is_ok_and(|(_, d)| d.safety.is_some());
+        refusals.extend(ambiguities(&after, &nested, safety));
         match Reason::gather(refusals) {
             Some(r) => Err(KernelError::Invalid(r)),
             None => Ok(()),
@@ -737,7 +812,116 @@ impl Kernel {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, entry, good_name};
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::time::{Duration, Instant};
+
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{Entry, GroupDef, Groups, ambiguities, entry, good_name};
+
+    /// `n` groups on one mode, each with `units` sites of its own, and a value of each of `keys` keys; group 0 and
+    /// group 1 disagree on every key. Self links only: no site is inside another.
+    fn groups(n: usize, units: usize, keys: usize) -> (Groups, BTreeSet<(Uuid, Uuid)>) {
+        let mut g = Groups {
+            defs: BTreeMap::new(),
+            values: BTreeMap::new(),
+        };
+        let mut nested = BTreeSet::new();
+        for i in 0..n {
+            let sites: Vec<Uuid> = (0..units).map(|_| Uuid::new_v4()).collect();
+            nested.extend(sites.iter().map(|u| (*u, *u)));
+            let name = format!("g{i:03}");
+            let when = BTreeMap::from([
+                ("mode".to_string(), vec!["remote".to_string()]),
+                (
+                    "org_unit".to_string(),
+                    sites.iter().map(Uuid::to_string).collect(),
+                ),
+            ]);
+            for k in 0..keys {
+                g.values
+                    .insert((name.clone(), format!("k{k}")), json!(i.min(1)));
+            }
+            g.defs.insert(
+                name,
+                GroupDef {
+                    label: String::new(),
+                    when,
+                },
+            );
+        }
+        (g, nested)
+    }
+
+    /// rev8 #212: the overlap check at publish stays fast at the shipped maximums (200 groups of 200 sites; it took
+    /// two minutes for one key), and names one pair per key, not every pair.
+    #[test]
+    fn the_overlap_check_is_fast_at_the_maximums_and_names_one_pair_per_key() {
+        let (g, nested) = groups(200, 200, 1);
+        let start = Instant::now();
+        assert!(
+            ambiguities(&g, &nested, |_| false).is_empty(),
+            "sites apart do not overlap"
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "THE OVERLAP CHECK IS SLOW AT THE MAXIMUMS: {:?}",
+            start.elapsed()
+        );
+        // Every group meets every other through one shared site: one refusal per key, not one per pair.
+        let (mut g, mut nested) = groups(50, 1, 10);
+        let shared = Uuid::new_v4();
+        nested.insert((shared, shared));
+        for d in g.defs.values_mut() {
+            d.when.get_mut("org_unit").unwrap().push(shared.to_string());
+        }
+        let r = ambiguities(&g, &nested, |_| false);
+        assert_eq!(r.len(), 10, "NOT ONE PAIR PER KEY: {} refusals", r.len());
+    }
+
+    /// rev5 #219: the shape that made the check slow, 200 groups naming the same 200 sites nested in a chain, stays
+    /// fast, and groups naming a unit and a unit inside it still meet.
+    #[test]
+    fn the_overlap_check_is_fast_for_shared_nested_sites() {
+        let chain: Vec<Uuid> = (0..200).map(|_| Uuid::new_v4()).collect();
+        let mut nested = BTreeSet::new();
+        for (i, a) in chain.iter().enumerate() {
+            nested.extend(chain[i..].iter().map(|d| (*a, *d)));
+        }
+        let (mut g, _) = groups(200, 0, 1);
+        for d in g.defs.values_mut() {
+            d.when.insert(
+                "org_unit".into(),
+                chain.iter().map(Uuid::to_string).collect(),
+            );
+        }
+        // Every group agrees: the check reads every pair.
+        for v in g.values.values_mut() {
+            *v = json!(1);
+        }
+        let start = Instant::now();
+        assert!(ambiguities(&g, &nested, |_| false).is_empty());
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "THE OVERLAP CHECK IS SLOW FOR SHARED NESTED SITES: {:?}",
+            start.elapsed()
+        );
+        // A group at the bottom of the chain and one at its top meet (the first named is the one inside); a site
+        // apart meets neither.
+        let (mut g, _) = groups(3, 0, 1);
+        let apart = Uuid::new_v4();
+        nested.insert((apart, apart));
+        for (d, u) in g.defs.values_mut().zip([chain[199], chain[0], apart]) {
+            d.when.insert("org_unit".into(), vec![u.to_string()]);
+        }
+        let met = super::sites_meet(&g, &nested);
+        assert_eq!(
+            met.into_iter().collect::<Vec<_>>(),
+            [("g000", "g001")],
+            "A UNIT AND A UNIT INSIDE IT DID NOT MEET"
+        );
+    }
 
     #[test]
     fn a_change_name_is_a_key_a_group_or_a_groups_value() {

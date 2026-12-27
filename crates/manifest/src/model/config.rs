@@ -205,8 +205,8 @@ pub struct KeyDecl {
     /// `_seconds`, `_minutes`, `_hours` or `_days` declares that unit.
     #[serde(default)]
     pub unit: Option<DurationUnit>,
-    /// A safety key (`int` only), ADR 011 groups: from part 2 the read takes the strictest value that applies, never
-    /// weaker than the platform's. Nothing reads it yet.
+    /// A safety key (`int` only), ADR 011 groups: every read takes the strictest value that applies, never weaker
+    /// than the platform's, and no stored value may be weaker than the platform's.
     #[serde(default)]
     pub safety: Option<Safety>,
 }

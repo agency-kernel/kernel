@@ -2,8 +2,8 @@
 //! precedence and the publish check live in `manifest::targets`; this module resolves one key for one request.
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{ConfigKey, Reason, RequestCtx, TenantId};
-use manifest::Scope;
 use manifest::targets::{self, AppliesWhen, Entry};
+use manifest::{Safety, Scope};
 
 use crate::db::tx::TenantTx;
 use crate::{Kernel, KernelError, messaging};
@@ -69,6 +69,7 @@ impl Kernel {
         let lists = |x: Dimension| d.targets.iter().any(|t| t == x.as_str());
         let mut t = targets.clone();
         let tenant_scope = d.scopes.contains(&Scope::Tenant);
+        let safety = d.safety.is_some();
         // A tenant key's unit is one of the tenant's, checked against its tree by the group level; any other key's
         // unit is held to the pack's vocabulary like every other target (rev6 #205).
         let unit = if lists(Dimension::OrgUnit) && tenant_scope {
@@ -109,27 +110,82 @@ impl Kernel {
             let s = self.open(ctx, false).await?;
             t.audience = s.principal.roles.iter().cloned().collect();
             let r = if tenant_scope {
-                self.tenant_level(&s.tx, ctx.tenant, key.0, &t, groups)
+                self.tenant_level(&s.tx, ctx.tenant, key.0, &t, groups, safety)
                     .await
             } else {
-                Ok(None)
+                Ok(vec![])
             };
             self.finish(s, r).await?
         } else if tenant_scope {
             let tx = self.begin(ctx.tenant, false).await?;
-            let found = self.tenant_level(&tx, ctx.tenant, key.0, &t, groups).await;
+            let found = self
+                .tenant_level(&tx, ctx.tenant, key.0, &t, groups, safety)
+                .await;
             let _ = tx.commit().await;
             found?
         } else {
-            None
+            vec![]
         };
-        match tenant_value {
-            Some(tv) => Ok(d.capped(tv, &self.ceiling_of(key.0)?)),
-            None => self.base_setting_for(key.0, &t),
+        let platform = self.ceiling_of(key.0)?;
+        match (d.safety, tenant_value.first()) {
+            // A safety key: the strictest of every value that applies, whatever the precedence. The platform value
+            // is one of them, so a stored value weaker than a platform value made stricter later is held to it.
+            (Some(s), _) => {
+                let base = self.base_setting_for(key.0, &t)?;
+                self.strictest(key.0, s, &tenant_value, base)
+            }
+            (None, Some(tv)) => Ok(d.capped(tv.clone(), &platform)),
+            (None, None) => self.base_setting_for(key.0, &t),
         }
     }
 
-    /// The group level, then the tenant (the agency) level.
+    /// The one rule of every safety key read (ADR 011, "Safety keys"): the strictest of the values that apply and
+    /// `base` (the pack level), the platform value among them, so a stored value weaker than a platform value made
+    /// stricter later is held to it. Every reader of a safety key goes through here (rev5 #219).
+    pub(crate) fn strictest(
+        &self,
+        key: &str,
+        s: Safety,
+        applied: &[serde_json::Value],
+        base: serde_json::Value,
+    ) -> Result<serde_json::Value, KernelError> {
+        let (_, d) = self.decl(key)?;
+        let platform = self.ceiling_of(key)?;
+        let v = applied
+            .iter()
+            .chain([&base, &platform])
+            .filter_map(serde_json::Value::as_i64)
+            .reduce(|a, b| s.stricter(a, b));
+        Ok(d.capped(v.map_or(base, Into::into), &platform))
+    }
+
+    /// A safety key read where the record is not known (a timer's offset, a derived instant, any kernel reader
+    /// without targets): every value that could apply counts, each group's and each targeted pack value
+    /// included, so the read is never weaker than the one any record of the tenant would get (fail closed).
+    pub(crate) async fn safety_in(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        key: &str,
+        s: Safety,
+    ) -> Result<serde_json::Value, KernelError> {
+        let (cfg, d) = self.decl(key)?;
+        let mut applied: Vec<serde_json::Value> = cfg
+            .targeted
+            .iter()
+            .filter(|x| x.key == key)
+            .map(|x| x.value.clone())
+            .collect();
+        if d.scopes.contains(&Scope::Tenant) {
+            applied.extend(self.every_group_value(tx, tenant, key).await?);
+            applied.extend(self.tenant_value(tx, tenant, key).await?.map(|(_, v)| v));
+        }
+        let base = self.base_setting(key)?;
+        self.strictest(key, s, &applied, base)
+    }
+
+    /// The group level, then the tenant (the agency) level: the first that has a value. A safety key gets both
+    /// levels' values, every group that holds included.
     async fn tenant_level(
         &self,
         tx: &TenantTx,
@@ -137,10 +193,16 @@ impl Kernel {
         key: &str,
         t: &Targets,
         groups: bool,
-    ) -> Result<Option<serde_json::Value>, KernelError> {
-        if groups && let Some(v) = self.group_value(tx, tenant, key, t).await? {
-            return Ok(Some(v));
+        safety: bool,
+    ) -> Result<Vec<serde_json::Value>, KernelError> {
+        let mut out = vec![];
+        if groups {
+            out = self.group_values(tx, tenant, key, t, safety).await?;
+            if !safety && !out.is_empty() {
+                return Ok(out);
+            }
         }
-        Ok(self.tenant_value(tx, tenant, key).await?.map(|(_, v)| v))
+        out.extend(self.tenant_value(tx, tenant, key).await?.map(|(_, v)| v));
+        Ok(out)
     }
 }

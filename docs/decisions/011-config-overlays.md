@@ -110,7 +110,9 @@ every per-target pack value of its key, and only the keys with the `org_unit` sc
   - for `audience`, always. One principal can hold every role of both, because the kernel declares no roles that
     exclude each other. So `audience: [coordinator]` and `audience: [tutor]` overlap: one person can be both.
   A dimension only one of them conditions on does not separate them. Publish refuses two such groups that give one key different values
-  (`config.ambiguous_group {key, groups}`), whichever is more specific. A read that still finds two disagreeing
+  (`config.ambiguous_group {key, groups}`), whichever is more specific; it names one such pair per key, and the
+  next save shows the next. "Publish" here is a save, publish or restore of a draft: `PATCH /v1/settings` writes
+  only agency values, which cannot make two groups overlap, and the read still fails closed. A read that still finds two disagreeing
   groups (a unit moved under another since the publish) fails closed with the same reason. Neither order nor
   specificity decides: two people at one screen must not have to work out which group is the more specific one.
   This is the rule for equally specific pack entries above. The unit level keeps its nearest-unit-wins reading;

@@ -105,6 +105,11 @@ impl Kernel {
         let found = self.branch_values(&tx, ctx.tenant, key.0, unit).await;
         let _ = tx.commit().await;
         let found = found?;
+        // A safety key: the strictest of the unit's, every unit above it's and the level below (itself the strictest
+        // of the tenant's values, the pack's and the platform's), whatever the nearest (rev5 #219).
+        if let Some(s) = d.safety {
+            return self.strictest(key.0, s, &found, below);
+        }
         Ok(match d.inherit {
             Inherit::Nearest => match found.into_iter().next() {
                 Some(v) => d.capped(v, &self.ceiling_of(key.0)?),
@@ -146,6 +151,9 @@ impl Kernel {
             return Err(KernelError::Invalid(
                 Reason::new("config.bad_value").with("key", key),
             ));
+        }
+        if let Some(r) = self.weaker_than_platform(d, &value)? {
+            return Err(KernelError::Invalid(r));
         }
         let s = self.open(ctx, true).await?;
         let r = async {
