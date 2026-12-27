@@ -128,3 +128,22 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
       .toEqual([{ command: 'update', items: LEARNERS.map((l) => ({ id: l.id, fields: { site_id: 's7', version: l.version } })) }]);
     expect(errors).toEqual([]);
   });
+
+// k-bulk-picker-r2: Enter in the picker's search box searches; it never sends the action with the pick before it
+test('web: Enter in a bulk picker search sends nothing', async ({ page }) => {
+  const sent = await setUp(page, 'page.learners', SITE);
+  const errors = await open(page, WEB, 'page.learners');
+  await page.getByRole('checkbox', { name: 'Select the rows on this page' }).click();
+  const bar = page.getByRole('region', { name: 'Selected rows' });
+  await bar.getByRole('button', { name: 'Move to a site' }).click();
+  const site = bar.getByRole('combobox', { name: /Site/ });
+  await site.click();
+  await page.getByRole('option', { name: 'North campus' }).click();
+  await site.click();
+  await site.press('n');
+  await site.press('Enter');
+  await page.waitForTimeout(300);
+  expect(sent, 'BULK PICKER ENTER: ENTER IN THE SEARCH SENT THE ACTION').toEqual([]);
+  await expect(bar.getByRole('button', { name: 'Move to a site' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
