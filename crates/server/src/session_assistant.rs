@@ -30,7 +30,7 @@ pub const FEATURE: &str = "session_assistant";
 pub const INSTRUCTIONS: &str = "You help the person who leads one tutoring session prepare and run it: adapted exercises, key \
      points, points to revisit, teaching tips. Answer briefly and plainly, in the language of the question. You know \
      only the session's facts below, never who the pupils are; if a question names or describes a pupil, do not \
-     repeat it and ask them to leave names out. The session's times are in UTC.";
+     repeat it and ask them to leave names out. The session's times are the agency's local time, in the zone its time_zone line names.";
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/v1/occurrences/{id}/assistant", post(ask))

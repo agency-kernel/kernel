@@ -7,10 +7,13 @@
 //! - **What is told.** Only the fields `video.assistant.context` lists, and of those only a closed choice (a text field
 //!   with options: the kind, the delivery mode) or a time. Any other listed field (a title, a person, a free text, a
 //!   reference) is left out: its value could name a pupil. So is a field the blueprint marks internal, of any type.
-//!   Each is sent as `field: value`, the option's value or the time in RFC 3339 in UTC (the AI is told so: the
-//!   session's own zone is a free text, never told).
+//!   Each is sent as `field: value`, the option's value or the time in RFC 3339 in the agency's zone
+//!   (`tenant.time_zone`, with its offset from UTC), and when a time is told, a first line `time_zone: <zone>` names
+//!   that zone (the owner's choice, 27 Dec: the AI reads the agency's clock). The zone is the agency's setting, not
+//!   the session's: the session's own zone is a free text, never told.
+use chrono_tz::Tz;
 use kernel_api::{
-    ConfigKey, PortError, PortResult, RecordId, Records, RequestCtx, Settings, Value,
+    ConfigKey, PortError, PortResult, RecordId, Records, RequestCtx, Settings, Value, settings,
 };
 use manifest::FieldType;
 
@@ -19,6 +22,7 @@ use crate::join::Joiner;
 
 const WAYS: ConfigKey = ConfigKey("video.assistant.ways");
 const CONTEXT: ConfigKey = ConfigKey("video.assistant.context");
+const ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 
 impl<R: Records, S: Settings> Derivation<R, S> {
     /// The session's facts the person signed in behind `ctx` may give the assistant about `occurrence`, as
@@ -34,24 +38,48 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             return Err(PortError::NotFound);
         }
         let listed = self.settings.setting(ctx, CONTEXT).await?;
-        let mut lines = Vec::new();
-        for name in listed
+        let zone = settings::text(&self.settings, ctx, ZONE).await?;
+        // a stored zone is checked when written (config.unknown_time_zone): one that does not parse is the platform's
+        // fault, and its value is not echoed to the tutor
+        let tz: Tz = zone
+            .parse()
+            .map_err(|_| PortError::Internal("config tenant.time_zone: not a time zone".into()))?;
+        let names = listed
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|v| v.as_str())
-        {
-            if let Some(v) = told(&self.blueprint, name, seat.o.get(name)) {
-                lines.push(format!("{name}: {v}"));
-            }
-        }
-        Ok(lines)
+            .filter_map(|v| v.as_str());
+        Ok(facts(&self.blueprint, names, |n| seat.o.get(n), &zone, tz))
     }
 }
 
-/// The value of field `name` as the assistant may read it: a closed choice or a time, else nothing. A field the
-/// blueprint marks internal is never told: an organiser's seat reads the session as the flow principal, unmasked.
-fn told(b: &manifest::Blueprint, name: &str, v: Option<&Value>) -> Option<String> {
+/// The `field: value` lines of the fields `names` lists, as [`told`] reads them, and first, when a time is among them,
+/// `time_zone: <zone>`: the zone the times are in.
+fn facts<'a>(
+    b: &manifest::Blueprint,
+    names: impl Iterator<Item = &'a str>,
+    get: impl Fn(&str) -> Option<&'a Value>,
+    zone: &str,
+    tz: Tz,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut timed = false;
+    for name in names {
+        if let Some((v, time)) = told(b, name, get(name), tz) {
+            timed |= time;
+            lines.push(format!("{name}: {v}"));
+        }
+    }
+    if timed {
+        lines.insert(0, format!("time_zone: {zone}"));
+    }
+    lines
+}
+
+/// The value of field `name` as the assistant may read it, and whether it is a time: a closed choice, or a time in
+/// `tz`, else nothing. A field the blueprint marks internal is never told: an organiser's seat reads the session as
+/// the flow principal, unmasked.
+fn told(b: &manifest::Blueprint, name: &str, v: Option<&Value>, tz: Tz) -> Option<(String, bool)> {
     if b.access
         .as_ref()
         .is_some_and(|a| a.internal.iter().any(|n| n == name))
@@ -61,9 +89,9 @@ fn told(b: &manifest::Blueprint, name: &str, v: Option<&Value>) -> Option<String
     let f = b.field(name)?;
     match (f.ty, v?) {
         (FieldType::Text, Value::Text(t)) if f.ref_to.is_none() && f.rules.options.contains(t) => {
-            Some(t.clone())
+            Some((t.clone(), false))
         }
-        (FieldType::Timestamp, Value::Time(t)) => Some(t.to_rfc3339()),
+        (FieldType::Timestamp, Value::Time(t)) => Some((t.with_timezone(&tz).to_rfc3339(), true)),
         _ => None,
     }
 }
@@ -92,18 +120,57 @@ mod tests {
     }
 
     #[test]
+    fn the_zone_is_told_with_a_time_only() {
+        let b = blueprint();
+        let paris: Tz = "Europe/Paris".parse().unwrap();
+        let kind = Value::Text("tutorial".into());
+        let at = Value::Time(
+            chrono::DateTime::parse_from_rfc3339("2027-07-01T16:00:00Z")
+                .unwrap()
+                .to_utc(),
+        );
+        let get = |n: &str| match n {
+            "kind" => Some(&kind),
+            "starts_at" => Some(&at),
+            _ => None,
+        };
+        assert_eq!(
+            facts(
+                &b,
+                ["kind", "starts_at"].into_iter(),
+                get,
+                "Europe/Paris",
+                paris
+            ),
+            [
+                "time_zone: Europe/Paris",
+                "kind: tutorial",
+                "starts_at: 2027-07-01T18:00:00+02:00"
+            ],
+            "THE TIMES' ZONE IS NOT TOLD"
+        );
+        assert_eq!(
+            facts(&b, ["kind"].into_iter(), get, "Europe/Paris", paris),
+            ["kind: tutorial"],
+            "A ZONE IS TOLD WITHOUT A TIME"
+        );
+    }
+
+    #[test]
     fn only_a_closed_choice_or_a_time_is_told() {
         let b = blueprint();
         let at = chrono::DateTime::parse_from_rfc3339("2027-02-01T16:00:00Z")
             .unwrap()
             .to_utc();
+        let paris: Tz = "Europe/Paris".parse().unwrap();
         assert_eq!(
-            told(&b, "kind", Some(&Value::Text("tutorial".into()))).as_deref(),
-            Some("tutorial")
+            told(&b, "kind", Some(&Value::Text("tutorial".into())), paris),
+            Some(("tutorial".into(), false))
         );
         assert_eq!(
-            told(&b, "starts_at", Some(&Value::Time(at))).as_deref(),
-            Some("2027-02-01T16:00:00+00:00")
+            told(&b, "starts_at", Some(&Value::Time(at)), paris),
+            Some(("2027-02-01T17:00:00+01:00".into(), true)),
+            "A TIME IS NOT TOLD IN THE AGENCY'S ZONE"
         );
         for (name, v) in [
             ("title", Value::Text("Maths with Lea Martin".into())),
@@ -114,7 +181,7 @@ mod tests {
             ("level", Value::Text("a".into())),
         ] {
             assert_eq!(
-                told(&b, name, Some(&v)),
+                told(&b, name, Some(&v), paris),
                 None,
                 "A FIELD THAT COULD NAME A PUPIL IS TOLD: {name}"
             );
@@ -125,7 +192,7 @@ mod tests {
             ("reviewed_at", Value::Time(at)),
         ] {
             assert_eq!(
-                told(&b, name, Some(&v)),
+                told(&b, name, Some(&v), paris),
                 None,
                 "AN INTERNAL FIELD IS TOLD: {name}"
             );

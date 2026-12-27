@@ -271,7 +271,8 @@ async fn a_tutor_of_the_session_asks_the_assistant_and_nobody_else_may() {
     assert_eq!(w.calls().await, 0, "a refused question holds nothing");
 
     // On, with the session's title and pupil listed for the context too: they are left out (below).
-    w.set(json!({ "ai.features": ["session_assistant"],
+    // The agency's clock is Paris's: the session's time reaches the AI in it (owner, 27 Dec).
+    w.set(json!({ "ai.features": ["session_assistant"], "tenant.time_zone": "Europe/Paris",
                   "video.assistant.context": ["title", "kind", "beneficiary_id", "starts_at", "data"] }))
         .await;
     let (st, j) = ask(tutor, question("Key points?")).await;
@@ -342,7 +343,7 @@ async fn a_tutor_of_the_session_asks_the_assistant_and_nobody_else_may() {
             "A PUPIL REACHES THE PROVIDER ({name}): {sent}"
         );
     }
-    assert!(sent.ends_with("kind: tutorial\nstarts_at: 2027-02-01T16:00:00+00:00\n[AiMessage { speaker: Person, text: \"Key points?\" }]"), "THE SESSION'S FACTS ARE NOT TOLD: {sent}");
+    assert!(sent.ends_with("The session:\ntime_zone: Europe/Paris\nkind: tutorial\nstarts_at: 2027-02-01T17:00:00+01:00\n[AiMessage { speaker: Person, text: \"Key points?\" }]"), "THE SESSION'S FACTS ARE NOT TOLD IN THE AGENCY'S ZONE: {sent}");
 
     // A cancelled session: the answer an unknown session gets, for its tutor too.
     w.ok(
