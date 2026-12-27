@@ -1,0 +1,170 @@
+# The daily report of each school (k-daily-school-report): one per school with a session, at the agency's hour; who is
+# told, who reads and writes it.
+format: mutations/1
+mutations:
+  # It opens for an agency that did not ask for it.
+  - id: kmsg-daily-off
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "!= serde_json::Value::Bool(true)"
+    replace: "== serde_json::Value::Null"
+    run: cargo test -p server --all-features --test daily_reports one_for_each_school_with_a_session
+    fails_with: "OPENED WHILE OFF"
+    needs: [db]
+
+  # An hour set just before midnight is missed.
+  - id: kmsg-daily-late
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: ".filter(|d| now - d.and_time(at) < DUE_FOR)?"
+    replace: ".filter(|d| now - d.and_time(at) < DUE_FOR / 100)?"
+    run: cargo test -p mod-reports --lib due_from_its_local_hour
+    fails_with: "LATE HOUR"
+
+  # It opens before its hour.
+  - id: kmsg-daily-hour
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "if now.time() >= at {"
+    replace: "if now.time() >= at || days.len() < 99 {"
+    run: cargo test -p server --all-features --test daily_reports one_for_each_school_with_a_session
+    fails_with: "BEFORE ITS HOUR"
+    needs: [db]
+
+  # A session of the evening before counts.
+  - id: kmsg-daily-day
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "Op::Ge, Value::Time(from))"
+    replace: "Op::Ge, Value::Time(from - chrono::Duration::hours(2)))"
+    run: cargo test -p server --all-features --test daily_reports a_day_with_no_session_makes_none
+    fails_with: "COUNTS THE EVENING BEFORE"
+    needs: [db]
+
+  # A session of the morning after counts.
+  - id: kmsg-daily-next-day
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "Op::Lt, Value::Time(to))"
+    replace: "Op::Le, Value::Time(to))"
+    run: cargo test -p server --all-features --test daily_reports a_day_with_no_session_makes_none
+    fails_with: "COUNTS THE MORNING AFTER"
+    needs: [db]
+
+  # A session called off counts.
+  - id: kmsg-daily-called-off
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "if read::text(&s, status)? != off {"
+    replace: "if read::text(&s, status)? != off || !off.is_empty() {"
+    run: cargo test -p server --all-features --test daily_reports a_day_with_no_session_makes_none
+    fails_with: "ALL CALLED OFF"
+    needs: [db]
+
+  # It opens on a day the agency does not list.
+  - id: kmsg-daily-weekday
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "days.contains(day_name(day.weekday()))"
+    replace: "(!days.is_empty() || !day_name(day.weekday()).is_empty())"
+    run: cargo test -p server --all-features --test daily_reports a_day_with_no_session_makes_none
+    fails_with: "A DAY NOT LISTED"
+    needs: [db]
+
+  # What another run opened is a failure.
+  - id: kmsg-daily-race
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "if r.code == \"record.duplicate\" => {}"
+    replace: "if r.code == \"none\" => {}"
+    run: cargo test -p server --all-features --test daily_reports two_runs_at_once_open_one
+    fails_with: "TWO RUNS AT ONCE"
+    needs: [db]
+
+  # An agency that turned the module off gets an error.
+  - id: kmsg-daily-module
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "if r.code == MODULE_OFF =>"
+    replace: "if r.code != MODULE_OFF =>"
+    run: cargo test -p server --all-features --test daily_reports at_the_hour_the_agency_sets
+    fails_with: "THE RUN FAILED"
+    needs: [db]
+
+  # A school whose report fails stops the others.
+  - id: kmsg-daily-stops
+    rule: kmsg-daily-1
+    file: crates/mod-reports/src/daily.rs
+    search: "Err(e) => out.failed.push((site, e.reason().to_string())),"
+    replace: "Err(e) => {\n                    out.failed.push((site, e.reason().to_string()));\n                    return Ok(out);\n                }"
+    run: cargo test -p server --all-features --test daily_reports the_worker_opens_them_and_says_what_failed
+    fails_with: "A SCHOOL THAT FAILED STOPPED THE OTHERS"
+    needs: [db]
+
+  # The worker looks at every round.
+  - id: kmsg-daily-worker
+    rule: kmsg-daily-1
+    file: crates/server/src/worker.rs
+    search: "< DAILY_EVERY) {"
+    replace: "< DAILY_EVERY.min(Duration::ZERO)) {"
+    run: cargo test -p server --all-features --test daily_reports the_worker_opens_them_and_says_what_failed
+    fails_with: "THE WORKER LOOKS AT EVERY ROUND"
+    needs: [db]
+
+  # Roles the agency does not list are told.
+  - id: kmsg-daily-told
+    rule: kmsg-daily-2
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "Some(k) => self.listed_roles(tx, tenant, k).await?,"
+    replace: "Some(k) => {\n                            self.listed_roles(tx, tenant, k).await?;\n                            vec![\"coordinator\".into(), \"manager\".into()]\n                        }"
+    run: cargo test -p server --all-features --test daily_reports the_staff_the_agency_lists_are_told_once
+    fails_with: "ROLES THE AGENCY DOES NOT LIST"
+    needs: [db]
+
+  # A step gives its roles twice.
+  - id: kmsg-daily-key-both
+    rule: kmsg-daily-2
+    file: crates/manifest/src/recipients.rs
+    search: "Some(_) if !s.roles.is_empty() => {"
+    replace: "Some(_) if s.roles.len() > 99 => {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: staff takes roles or roles_key, not both"
+
+  # A step reads its roles from a setting that is no list.
+  - id: kmsg-daily-key-list
+    rule: kmsg-daily-2
+    file: crates/manifest/src/recipients.rs
+    search: "Some(d) if d.ty == KeyType::TextList => d.allowed.clone(),"
+    replace: "Some(d) if d.ty != KeyType::TextList => vec![\"manager\".into()],\n                    Some(d) => d.allowed.clone(),"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: roles_key daily_report.on is no text_list setting"
+
+  # A coordinator reads the report of another school.
+  - id: kmsg-daily-scope
+    rule: kmsg-daily-3
+    file: packs/tutoring/access/policies.d/daily_report.cedar
+    search: " && resource.site in Role::\"coordinator\".scope"
+    replace: " && true"
+    run: cargo test -p server --all-features --test daily_reports staff_of_the_school_complete_it
+    fails_with: "coord_b LISTS ONE"
+    needs: [db]
+
+  # A correction takes the place of who completed it.
+  - id: kmsg-daily-first-writer
+    rule: kmsg-daily-3
+    file: packs/tutoring/blueprints/daily_report.yaml
+    search: "    set:\n      remarks: inputs.remarks\n# The remarks"
+    replace: "    set:\n      completed_by: actor\n      remarks: inputs.remarks\n# The remarks"
+    run: cargo test -p server --all-features --test daily_reports staff_of_the_school_complete_it
+    fails_with: "WHO COMPLETED IT IS LOST"
+    needs: [db]
+
+  # A manager opens one by hand.
+  - id: kmsg-daily-by-hand
+    rule: kmsg-daily-3
+    file: packs/tutoring/access/policies.d/daily_report.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"]"
+    replace: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"]"
+    run: cargo test -p server --all-features --test daily_reports staff_of_the_school_complete_it
+    fails_with: "manager CREATES ONE"
+    needs: [db]

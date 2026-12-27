@@ -299,6 +299,24 @@ impl W {
         j["id"].as_str().unwrap().to_string()
     }
 
+    /// Hands a text over: the status and the reason.
+    async fn give(&self, by: &str, id: &str, to: Uuid) -> (u16, String) {
+        let path = format!("/v1/commands/volunteer_assessments/{id}/hand_over");
+        let body = json!({ "inputs": { "written_by": to } });
+        let (st, j) = self.call("POST", &path, by, Some(body)).await;
+        let code = j["code"].as_str().unwrap_or_default();
+        (st.as_u16(), code.to_string())
+    }
+
+    /// `who` holds no role in the agency any more.
+    async fn leaves(&self, who: &str) {
+        let sql = format!(
+            "DELETE FROM memberships WHERE actor_id = '{}'",
+            self.id[who]
+        );
+        self.db.exec(&sql).await;
+    }
+
     async fn wrote(&self, who: &str, id: &str, fields: J) {
         let (st, j) = self.write(who, id, "write_up", fields).await;
         assert_eq!(st, StatusCode::OK, "{who} WRITES IT: {j}");
@@ -1297,6 +1315,248 @@ async fn only_its_writer_writes_one() {
     write("coord_a", &own, "write_up", 409, "STAFF WROTE A MOMENT").await;
     let (st, j) = w.cmd("coord_a", &own, "turn_in").await;
     assert!(st.is_client_error(), "STAFF SUBMITTED A MOMENT: {j}");
+    w.done().await;
+}
+
+/// The writer has left: a manager hands their unfinished text, with what it says, to another who may write that kind for
+/// that person, as when one is started. Nobody else does, its writer included, and one submitted keeps its writer.
+#[tokio::test]
+async fn a_manager_hands_an_unfinished_text_over() {
+    let Some(w) = world().await else { return };
+    let give = async |by: &str, id: &str, to: &str| w.give(by, id, w.id[to]).await;
+    let no = |st: u16, code: &str| (st, code.to_string());
+    let read = async |id: &str| {
+        let (st, j) = w
+            .call("GET", &format!("{PATH}/{id}"), "manager", None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j
+    };
+    let id = w
+        .started("coord_a", w.staff_body("coord_a", "named", true))
+        .await;
+    let half = json!({ "birth_date": "2001-05-04", "remarks": "half" });
+    w.wrote("coord_a", &id, half).await;
+    // Its writer, a colleague at the site, who it is about, another site, another agency.
+    let own = no(409, "volunteer_assessment.own");
+    assert_eq!(
+        give("coord_a", &id, "coord_self").await,
+        own,
+        "ITS WRITER GAVE IT"
+    );
+    let colleague = give("coord_self", &id, "coord_self").await;
+    assert_eq!(colleague.0, 403, "A COLLEAGUE TOOK IT: {}", colleague.1);
+    for who in ["vol", "coord_b", "parent", "other"] {
+        assert_eq!(give(who, &id, "coord_self").await.0, 404, "{who} GAVE IT");
+    }
+    // The new writer: a role that writes that kind, and not who it is about.
+    let writer = no(422, "volunteer_assessment.writer");
+    assert_eq!(
+        give("manager", &id, "vol2").await,
+        writer,
+        "GIVEN TO A TUTOR"
+    );
+    for (who, id_of) in [
+        ("NOBODY", Uuid::now_v7()),
+        ("ANOTHER AGENCY", w.id["other"]),
+    ] {
+        assert_eq!(
+            w.give("manager", &id, id_of).await,
+            writer,
+            "GIVEN TO {who}"
+        );
+    }
+    let same = no(409, "volunteer_assessment.same_writer");
+    assert_eq!(
+        give("manager", &id, "coord_a").await,
+        same,
+        "GIVEN TO THE SAME WRITER"
+    );
+    let path = format!("/v1/commands/volunteer_assessments/{id}/hand_over");
+    let (st, j) = w
+        .call("POST", &path, "manager", Some(json!({ "inputs": {} })))
+        .await;
+    assert_eq!(
+        (st.as_u16(), &j["code"]),
+        (422, &json!("command.input_required")),
+        "GIVEN TO NO ONE: {j}"
+    );
+    w.setting("volunteer_assessment.named_by", json!(["manager"]))
+        .await;
+    let refused = give("manager", &id, "coord_self").await;
+    assert_eq!(
+        refused, writer,
+        "GIVEN TO A ROLE THAT DOES NOT WRITE THAT KIND"
+    );
+    w.setting(
+        "volunteer_assessment.named_by",
+        json!(["coordinator", "manager"]),
+    )
+    .await;
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(w.id["vol"]),
+        w.site_a,
+        "coordinator",
+        &[w.site_a],
+    )
+    .await;
+    let (st, code) = give("manager", &id, "vol").await;
+    assert_eq!(
+        (st, code.as_str()),
+        (409, "volunteer_assessment.own"),
+        "GIVEN TO WHO IT IS ABOUT"
+    );
+    assert_eq!(read(&id).await["written_by"], json!(w.id["coord_a"]));
+    // Given: what it says stays, the new writer goes on, the one before no longer writes it.
+    assert_eq!(give("manager", &id, "coord_self").await.0, 200);
+    let j = read(&id).await;
+    assert_eq!(
+        (&j["written_by"], &j["remarks"]),
+        (&json!(w.id["coord_self"]), &json!("half")),
+        "{j}"
+    );
+    let (st, j) = w
+        .write("coord_a", &id, "write_up", json!({ "remarks": "x" }))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CONFLICT,
+        "THE ONE BEFORE STILL WRITES IT: {j}"
+    );
+    w.wrote("coord_self", &id, json!({ "overall": "Good" }))
+        .await;
+    // The audit log keeps who wrote before and to whom it went; the history shows the step, and names nobody (GA17).
+    let trail = w.db.trail(w.tenant, id.parse().unwrap()).await;
+    let steps: Vec<(&str, Uuid)> = trail.iter().map(|e| (e.0.as_str(), e.1)).collect();
+    let (first, second, by) = (w.id["coord_a"], w.id["coord_self"], w.id["manager"]);
+    let want = [
+        ("create", first),
+        ("write_up", first),
+        ("hand_over", by),
+        ("write_up", second),
+    ];
+    assert_eq!(steps, want, "WHO WROTE BEFORE IS LOST");
+    let to = format!(
+        "SELECT count(*) FROM trail WHERE record_id = '{id}' AND action = 'hand_over' AND inputs->>'written_by' = '{second}'"
+    );
+    assert_eq!(w.db.scalar(&to).await, 1, "TO WHOM IS LOST");
+    let (_, h) = w
+        .call(
+            "GET",
+            &format!("/v1/history/volunteer_assessment/{id}"),
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(h["items"][1]["action"], "hand_over", "{h}");
+    assert!(!h.to_string().contains(&second.to_string()), "{h}");
+    // Submitted, validated or deleted, it never changes writer.
+    for (who, step) in [("coord_self", "turn_in"), ("manager", "approve")] {
+        w.ran(who, &id, step, 200).await;
+        assert_eq!(
+            give("manager", &id, "coord_a").await.0,
+            409,
+            "GIVEN AFTER {step}"
+        );
+    }
+    let board = w
+        .started("coord_a", w.staff_body("coord_a", "school_board", false))
+        .await;
+    w.ran("manager", &board, "discard", 200).await;
+    assert_eq!(
+        give("manager", &board, "manager").await.0,
+        409,
+        "A DELETED ONE GIVEN"
+    );
+    // Taken back, a manager may take it on.
+    w.ran("manager", &board, "reinstate", 200).await;
+    assert_eq!(give("manager", &board, "manager").await.0, 200);
+    // A moment is the volunteer's: it has no writer to change.
+    let moment = w.by_hand("vol2", "start").await;
+    let not_writer = no(409, "volunteer_assessment.not_writer");
+    assert_eq!(
+        give("manager", &moment, "coord_a").await,
+        not_writer,
+        "A MOMENT GIVEN"
+    );
+    w.done().await;
+}
+
+/// Nobody who wrote a text decides on it once another holds the pen, however often it changes hands: else a manager
+/// validates their own words. The record keeps them all, one named who wrote nothing included.
+#[tokio::test]
+async fn who_wrote_before_decides_nothing() {
+    let Some(w) = world().await else { return };
+    // A second manager, who coordinates another site too.
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["coord_b"]), w.site_b, "manager", &[])
+        .await;
+    let id = w
+        .started("manager", w.staff_body("manager", "general", true))
+        .await;
+    w.wrote("manager", &id, json!({ "remarks": "MANAGER WORDS" }))
+        .await;
+    let given = async |to: &str| {
+        let r = w.give("coord_b", &id, w.id[to]).await;
+        assert_eq!(r.0, 200, "given to {to}: {}", r.1);
+    };
+    let refused = async |who: &str, command: &str, why: &str| {
+        let (st, j) = w.cmd(who, &id, command).await;
+        let want = (StatusCode::CONFLICT, &json!("volunteer_assessment.own"));
+        assert_eq!((st, &j["code"]), want, "{why} {command}: {j}");
+    };
+    given("coord_a").await;
+    w.ran("coord_a", &id, "turn_in", 200).await;
+    for command in ["approve", "send_back", "discard"] {
+        refused("manager", command, "WHO WROTE BEFORE RAN").await;
+    }
+    w.ran("coord_b", &id, "send_back", 200).await;
+    // Twice handed over, the first one is still known.
+    given("coord_self").await;
+    w.ran("coord_self", &id, "turn_in", 200).await;
+    refused("manager", "approve", "THE FIRST OF TWO RAN").await;
+    let (_, j) = w
+        .call("GET", &format!("{PATH}/{id}"), "coord_b", None)
+        .await;
+    let wrote = json!([w.id["manager"], w.id["coord_a"]]);
+    assert_eq!(j["former_writers"], wrote, "{j}");
+    w.ran("coord_b", &id, "discard", 200).await;
+    refused("manager", "reinstate", "WHO WROTE BEFORE RAN").await;
+    w.ran("coord_b", &id, "reinstate", 200).await;
+    // Back to one of them, then on: named once.
+    given("manager").await;
+    given("coord_self").await;
+    w.ran("coord_self", &id, "turn_in", 200).await;
+    let j = w.ran("coord_b", &id, "approve", 200).await;
+    let mut all: Vec<&str> = (j["former_writers"].as_array().unwrap().iter())
+        .map(|x| x.as_str().unwrap())
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(
+        all.len(),
+        j["former_writers"].as_array().unwrap().len(),
+        "NAMED TWICE: {j}"
+    );
+    // Named, they left without a word: kept too. A kind turned off since, or a volunteer who left, stops nothing.
+    let id = w
+        .started("manager", w.staff_body("coord_a", "named", true))
+        .await;
+    w.leaves("coord_a").await;
+    w.leaves("vol").await;
+    w.setting("volunteer_assessment.kinds", json!(["general"]))
+        .await;
+    let writer = (422, "volunteer_assessment.writer".to_string());
+    assert_eq!(w.give("manager", &id, w.id["manager"]).await.0, 200);
+    assert_eq!(
+        w.give("coord_b", &id, w.id["coord_a"]).await,
+        writer,
+        "GIVEN TO ONE WHO LEFT"
+    );
+    let (_, j) = w
+        .call("GET", &format!("{PATH}/{id}"), "manager", None)
+        .await;
+    assert_eq!(j["former_writers"], json!([w.id["coord_a"]]), "{j}");
     w.done().await;
 }
 

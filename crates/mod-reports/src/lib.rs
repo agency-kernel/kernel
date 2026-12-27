@@ -6,6 +6,7 @@
 //! locks are the pack's blueprints, held by the kernel for every writer. The module only decides which rows exist:
 //! it opens one section per party in a section role and one score row per (section, party in a scored role).
 //! Reminders and the daily notice are automations (`automations.yaml`), never timers of this module.
+pub mod daily;
 pub mod digest;
 pub mod moments;
 pub mod periodic;
@@ -14,7 +15,7 @@ pub mod time;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::{
-    Cause, ConfigKey, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
+    Cause, ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
     RequestCtx, Settings, Uuid, Value, Write, read, settings,
 };
 use manifest::{Blueprint, Manifest};
@@ -68,6 +69,7 @@ pub(crate) mod f {
     pub const MODE: &str = "delivery_mode";
     pub const BENEFICIARY: &str = "beneficiary_id";
     pub const PARTY: &str = "party_id";
+    pub const STARTS: &str = "starts_at";
     pub const ENDS: &str = "ends_at";
     pub const ZONE: &str = "time_zone";
 }
@@ -176,6 +178,30 @@ async fn roles<S: Settings>(
     v.as_array()
         .and_then(|a| a.iter().map(|x| x.as_str().map(String::from)).collect())
         .ok_or_else(|| PortError::Internal(format!("config {}: not a text list", key.0)))
+}
+
+/// What a record of a module the agency turned off answers.
+pub(crate) const MODULE_OFF: &str = "route.not_found";
+
+/// Every record of `q`, page after page until one is empty (the platform may cut a page shorter than asked).
+pub(crate) async fn every<R: Records, S: Settings>(
+    records: &R,
+    settings: &S,
+    ctx: &RequestCtx,
+    table: &str,
+    q: ListQuery,
+) -> PortResult<Vec<Record>> {
+    let page = limit(settings, ctx, periodic::BATCH_MAX).await?;
+    let mut q = q.order("id", Dir::Asc).limit(page);
+    let mut out = vec![];
+    loop {
+        let rows = records.list(ctx, table, q.clone()).await?;
+        if rows.is_empty() {
+            return Ok(out);
+        }
+        out.extend(rows);
+        q.offset = Some(u32::try_from(out.len()).unwrap_or(u32::MAX));
+    }
 }
 
 /// A limit as a list size: the declared bounds keep it positive and small.

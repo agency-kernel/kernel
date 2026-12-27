@@ -3049,6 +3049,38 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.volunteer_assessment.other_by
+  # The daily report of each school (`mod_reports::daily`): whether it opens, from which local hour, on which days, and
+  # which staff of the school are told (a message step's `roles_key`).
+  - key: daily_report.on
+    owner: mod-reports
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.daily_report.on
+  - key: daily_report.at
+    owner: mod-reports
+    type: time_of_day
+    default: "18:00"
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.daily_report.at
+  - key: daily_report.days
+    owner: mod-reports
+    type: text_list
+    default: [monday, tuesday, wednesday, thursday, friday]
+    allowed: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.daily_report.days
+  - key: daily_report.told
+    owner: kernel
+    type: text_list
+    default: [coordinator, manager]
+    allowed: [coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.daily_report.told
   # The name of the software the agency used before, kept with each old id entered (blueprint `create.from_settings`).
   # bo-help-content: where people get help, shown in the apps' help panel (`GET /v1/help`). Empty: not shown. The
   # help texts per audience are pack labels (`help.text.<audience>`) a tenant rewords like any text (ADR 030).

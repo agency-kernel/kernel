@@ -344,6 +344,23 @@ impl AppState {
         }
     }
 
+    /// Opens today's daily report of each school of `tenant` that had a session, where the agency asks for it (`worker`).
+    pub async fn open_daily_reports(
+        &self,
+        tenant: TenantId,
+    ) -> Result<mod_reports::daily::Opened, PortError> {
+        self.daily().open(&daily_ctx(tenant)).await
+    }
+
+    pub(crate) fn daily(&self) -> mod_reports::daily::Daily<Arc<Kernel>, Arc<Kernel>> {
+        mod_reports::daily::Daily {
+            records: self.kernel.clone(),
+            settings: self.kernel.clone(),
+            clock: self.clock.clone(),
+            manifest: self.manifest,
+        }
+    }
+
     /// Runs one tenant's due jobs until none is left (test API). A timer job of a module that is off for the
     /// tenant is kept (deferred) and runs once the module is on again (gap 4).
     pub async fn drain_jobs(&self, tenant: TenantId) -> Result<kernel::RunReport, PortError> {
@@ -360,6 +377,11 @@ pub(crate) fn quiet_ctx(tenant: TenantId) -> kernel_api::RequestCtx {
 /// The principal that opens the assessments of who serves a commitment, in `tenant`.
 pub(crate) fn moments_ctx(tenant: TenantId) -> kernel_api::RequestCtx {
     kernel::automations::principal_ctx(tenant, mod_reports::moments::PRINCIPAL)
+}
+
+/// The principal that opens the daily reports, in `tenant`.
+pub(crate) fn daily_ctx(tenant: TenantId) -> kernel_api::RequestCtx {
+    kernel::automations::principal_ctx(tenant, mod_reports::daily::PRINCIPAL)
 }
 
 /// A port error as an HTTP problem. The status comes from the reason registry.

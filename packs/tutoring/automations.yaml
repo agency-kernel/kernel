@@ -30,6 +30,8 @@ principals:
   - { id: document_cleaner, label: principal.document_cleaner }
   # Opens the assessments of the people who serve a commitment (crates/mod-reports/src/moments.rs).
   - { id: commitment_moments, label: principal.commitment_moments }
+  # Opens the daily report of each school (crates/mod-reports/src/daily.rs).
+  - { id: school_days, label: principal.school_days }
 automations:
   # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
   - id: session_reminder
@@ -994,6 +996,20 @@ automations:
           template: message.training.reminder
           purpose: session_updates
           payload: {}
+  # The daily report of a school has just opened: the staff the agency lists there are told, once.
+  - id: daily_report_ready
+    version: 1
+    label: automation.daily_report_ready
+    run_as: reminders
+    trigger: { record_created: { entity: daily_report } }
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ staff: { roles_key: daily_report.told, at: site_id } }]
+          channel: in_app
+          template: message.report.daily_available
+          purpose: session_updates
+          payload: { day: day }
   # k-background-check: a tutor's document is kept 7 days at most, decision or not. A new upload counts from its own time.
   # No setting stops it (`always_runs`).
   - id: background_check_file_expires

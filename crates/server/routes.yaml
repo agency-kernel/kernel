@@ -507,11 +507,14 @@ routes:
       volunteer_assessment.fill_in: {}
       volunteer_assessment.hand_in: {}
       volunteer_assessment.write_up: {}
+      volunteer_assessment.hand_over: { inputs: { written_by: 00000000-0000-4000-8000-000000000001 } }
       volunteer_assessment.turn_in: {}
       volunteer_assessment.approve: {}
       volunteer_assessment.send_back: {}
       volunteer_assessment.discard: {}
       volunteer_assessment.reinstate: {}
+      daily_report.complete: {}
+      daily_report.correct: {}
       vsc_report.hand_in: {}
       vsc_report.approve: {}
       vsc_report.send_back: { inputs: { reason: incomplete } }

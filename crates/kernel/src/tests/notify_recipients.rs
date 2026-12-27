@@ -690,6 +690,13 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, s.id, a.here, s.beneficiary, s.provider
     ))
     .await;
+    let report = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO daily_reports (tenant_id, id, site_id, day, status) \
+         VALUES ('{}', '{report}', '{}', '2026-12-08', 'to_complete')",
+        a.id.0, a.here
+    ))
+    .await;
     let m = manifest::tutoring();
     for auto in m.live_automations() {
         for act in &auto.actions {
@@ -717,6 +724,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("engagement", "provider_id") => (pair, vec![s.provider]),
                 ("report_section", "author_id") => (section, vec![s.provider]),
                 ("membership", "actor_id") => (seat, vec![manager]),
+                ("daily_report", "") => (report, vec![manager]),
                 ("individual", "actor_id") => (person, vec![s.provider]),
                 other => panic!("{}: list who {other:?} is", auto.id),
             };

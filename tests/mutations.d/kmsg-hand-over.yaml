@@ -1,0 +1,132 @@
+# A manager hands an unfinished staff text to another writer (k-assessment-kinds, second part).
+format: mutations/1
+mutations:
+  # One submitted changes writer.
+  - id: kmsg-hand-state
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "hand_over\n    from: [to_enter]\n    to: to_enter"
+    replace: "hand_over\n    from: [to_enter, submitted]\n    to: to_enter"
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "GIVEN AFTER turn_in"
+    needs: [db]
+
+  # Its writer gives it away.
+  - id: kmsg-hand-own
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.written_by != actor\", refused: volunteer_assessment.own }  # its writer: hand_over"
+    replace: "record.written_by != null\", refused: volunteer_assessment.own }  # its writer: hand_over"
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "ITS WRITER GAVE IT"
+    needs: [db]
+
+  # A moment gets a writer.
+  - id: kmsg-hand-moment
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by != null\", refused: volunteer_assessment.not_writer }  # staff's: hand_over"
+    replace: "\"record.kind != null\", refused: volunteer_assessment.not_writer }  # staff's: hand_over"
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "A MOMENT GIVEN"
+    needs: [db]
+
+  # The new writer needs no role that writes that kind.
+  - id: kmsg-hand-role
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "    refused: volunteer_assessment.writer\n    on_set: [kind, written_by]\n"
+    replace: "    refused: volunteer_assessment.writer\n    on_set: [kind]\n"
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "GIVEN TO A TUTOR"
+    needs: [db]
+
+  # It goes to who it is about.
+  - id: kmsg-hand-person
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "on_set: [written_by, person_id] }"
+    replace: "on_set: [person_id] }"
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "GIVEN TO WHO IT IS ABOUT"
+    needs: [db]
+
+  # A colleague at the site takes it.
+  - id: kmsg-hand-colleague
+    rule: kmsg-hand-1
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "  !(resource has written_by) &&\n  (if resource has submitted_by"
+    replace: "  (if resource has submitted_by"
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "A COLLEAGUE TOOK IT"
+    needs: [db]
+
+  # It goes to who writes it already.
+  - id: kmsg-hand-same
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.written_by != inputs.written_by\""
+    replace: "record.written_by != null\""
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "GIVEN TO THE SAME WRITER"
+    needs: [db]
+
+  # No new writer is named.
+  - id: kmsg-hand-given
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "type: uuid, required: true, label: input.volunteer_assessment.hand_over"
+    replace: "type: uuid, required: false, label: input.volunteer_assessment.hand_over"
+    run: cargo test -p server --all-features --test volunteer_assessments a_manager_hands_an_unfinished_text_over
+    fails_with: "GIVEN TO NO ONE"
+    needs: [db]
+
+  # Who wrote it before runs approve.
+  - id: kmsg-hand-approve
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.former_writers == null || !(actor in record.former_writers)\", refused: volunteer_assessment.own }  # wrote before: approve"
+    replace: "record.former_writers == null || actor != null\", refused: volunteer_assessment.own }  # wrote before: approve"
+    run: cargo test -p server --all-features --test volunteer_assessments who_wrote_before_decides_nothing
+    fails_with: "WHO WROTE BEFORE RAN approve"
+    needs: [db]
+
+  # Who wrote it before runs send_back.
+  - id: kmsg-hand-send-back
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.former_writers == null || !(actor in record.former_writers)\", refused: volunteer_assessment.own }  # wrote before: send_back"
+    replace: "record.former_writers == null || actor != null\", refused: volunteer_assessment.own }  # wrote before: send_back"
+    run: cargo test -p server --all-features --test volunteer_assessments who_wrote_before_decides_nothing
+    fails_with: "WHO WROTE BEFORE RAN send_back"
+    needs: [db]
+
+  # Who wrote it before runs discard.
+  - id: kmsg-hand-discard
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.former_writers == null || !(actor in record.former_writers)\", refused: volunteer_assessment.own }  # wrote before: discard"
+    replace: "record.former_writers == null || actor != null\", refused: volunteer_assessment.own }  # wrote before: discard"
+    run: cargo test -p server --all-features --test volunteer_assessments who_wrote_before_decides_nothing
+    fails_with: "WHO WROTE BEFORE RAN discard"
+    needs: [db]
+
+  # Who wrote it before runs reinstate.
+  - id: kmsg-hand-reinstate
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.former_writers == null || !(actor in record.former_writers)\", refused: volunteer_assessment.own }  # wrote before: reinstate"
+    replace: "record.former_writers == null || actor != null\", refused: volunteer_assessment.own }  # wrote before: reinstate"
+    run: cargo test -p server --all-features --test volunteer_assessments who_wrote_before_decides_nothing
+    fails_with: "WHO WROTE BEFORE RAN reinstate"
+    needs: [db]
+
+  # Only the last former writer is kept.
+  - id: kmsg-hand-kept
+    rule: kmsg-hand-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.former_writers + [record.written_by]"
+    replace: "[record.written_by]"
+    run: cargo test -p server --all-features --test volunteer_assessments who_wrote_before_decides_nothing
+    fails_with: "THE FIRST OF TWO RAN approve"
+    needs: [db]

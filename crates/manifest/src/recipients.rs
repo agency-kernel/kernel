@@ -77,11 +77,21 @@ fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
             {
                 return Err(format!("{} does not reference an org unit", s.at));
             }
-            if s.roles.is_empty() {
+            let from_key = match &s.roles_key {
+                Some(_) if !s.roles.is_empty() => {
+                    return Err("staff takes roles or roles_key, not both".into());
+                }
+                Some(k) => match m.key(k) {
+                    Some(d) if d.ty == KeyType::TextList => d.allowed.clone(),
+                    _ => return Err(format!("staff: roles_key {k} is no text_list setting")),
+                },
+                None => s.roles.clone(),
+            };
+            if from_key.is_empty() {
                 return Err("staff lists no role".into());
             }
             let known = declared_roles(m);
-            match s.roles.iter().find(|r| !known.contains(r)) {
+            match from_key.iter().find(|r| !known.contains(r)) {
                 Some(r) => Err(format!("role {r} is not in {ROLE_ORDER}")),
                 None => Ok(()),
             }
