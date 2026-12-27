@@ -25,6 +25,8 @@ const OWN_METRICS: ConfigKey = ConfigKey("metrics.own");
 pub struct Measure {
     kind: MeasureKind,
     of: Option<Of>,
+    /// A ratio's divisor.
+    over: Option<Of>,
     once_per: Option<&'static str>,
     /// Which records it covers, ANDed with the request's own filters.
     pub(crate) filter: Option<Filter>,
@@ -39,13 +41,24 @@ enum Of {
     Span {
         from: &'static str,
         to: &'static str,
-        /// Seconds in one unit; `None`: whole days between two dates.
-        seconds: Option<i64>,
+        step: Step,
     },
 }
 
-/// One figure. `value` is an integer for a count or a sum of integers, else an exact decimal; null when there is
-/// nothing to average or to take a share of. A share keeps both its counts.
+/// What one of a span is.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    /// This many seconds between two instants.
+    Seconds(i64),
+    /// A day between two dates.
+    Day,
+    /// One, between two whole numbers.
+    One,
+}
+
+/// One figure. `value` is an integer for a count or a sum of whole numbers, else an exact decimal; null when there is
+/// nothing to average or to divide by. A share keeps both its counts, a ratio both its sums (none past an integer's
+/// reach: its value stays exact).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Figure {
     pub value: Value,
@@ -101,6 +114,11 @@ impl Measure {
                 Some(Of::Column(c, SqlType::Text))
             }
             (Sum | Average | Median, Some(f)) => Some(measured(t, f).ok_or_else(|| bad(d, "of"))?),
+            (Ratio, Some(f)) => Some(whole(t, f).ok_or_else(|| bad(d, "of"))?),
+        };
+        let over = match d.over.as_deref() {
+            None => None,
+            Some(f) => Some(whole(t, f).ok_or_else(|| bad(d, "over"))?),
         };
         let once_per = match d.once_per.as_deref() {
             None => None,
@@ -119,6 +137,7 @@ impl Measure {
         Ok(Measure {
             kind: d.measure,
             of,
+            over,
             once_per,
             filter: d.filter.as_ref().map(filter::parse).transpose()?,
             part: d.part.as_ref().map(filter::parse).transpose()?,
@@ -127,26 +146,25 @@ impl Measure {
 
     /// The fields it reads besides its filters: a reader of summaries needs each of them in the summary.
     pub(crate) fn fields(&self) -> impl Iterator<Item = &str> {
-        let (a, b) = match self.of {
-            None => (None, None),
-            Some(Of::Column(c, _)) => (Some(c), None),
-            Some(Of::Span { from, to, .. }) => (Some(from), Some(to)),
-        };
-        [a, b, self.once_per].into_iter().flatten()
+        let read = [self.of, self.over].into_iter().flatten();
+        read.flat_map(|x| match x {
+            Of::Column(c, _) => [Some(c), None],
+            Of::Span { from, to, .. } => [Some(from), Some(to)],
+        })
+        .chain([self.once_per])
+        .flatten()
     }
 
     /// The figure of no record at all.
     pub(crate) fn nothing(&self) -> Figure {
         use MeasureKind::*;
-        let share = (self.kind == Share).then_some(0);
+        let share = matches!(self.kind, Share | Ratio).then_some(0);
         Figure {
             value: match self.kind {
                 Count | Distinct => Value::Int(0),
-                Sum => match self.of {
-                    Some(Of::Column(_, SqlType::Int8)) => Value::Int(0),
-                    _ => Value::Decimal(format!("{:.*}", usize::from(self.places()), 0.0)),
-                },
-                Average | Median | Share => Value::Null,
+                Sum if self.of.is_some_and(Of::is_whole) => Value::Int(0),
+                Sum => Value::Decimal(format!("{:.*}", usize::from(self.places()), 0.0)),
+                Average | Median | Share | Ratio => Value::Null,
             },
             part: share,
             whole: share,
@@ -160,10 +178,10 @@ impl Measure {
         }
     }
 
-    /// A sum of an integer field is an integer; every other computed number is a decimal.
+    /// A sum of whole numbers is an integer (a decimal past its reach); every other computed number is a decimal.
     fn number(&self, s: String) -> Value {
-        match (self.kind, self.of) {
-            (MeasureKind::Sum, Some(Of::Column(_, SqlType::Int8))) => {
+        match self.of {
+            Some(of) if self.kind == MeasureKind::Sum && of.is_whole() => {
                 s.parse().map_or(Value::Decimal(s), Value::Int)
             }
             _ => Value::Decimal(s),
@@ -191,24 +209,13 @@ impl Measure {
         };
         let x = match self.of {
             None => String::new(),
-            Some(Of::Column(c, _)) => cond_col(t, c, masks, b)?,
-            Some(Of::Span { from, to, seconds }) => {
-                let d = format!(
-                    "({} - {})",
-                    cond_col(t, to, masks, b)?,
-                    cond_col(t, from, masks, b)?
-                );
-                match seconds {
-                    Some(s) => format!("(extract(epoch FROM {d}) / {s})"),
-                    None => d,
-                }
-            }
+            Some(of) => of.sql(t, masks, b)?,
         };
         let p = self.places();
         Ok(match self.kind {
             Count => format!("({rows})::text, {NO_SHARE}"),
             Distinct => format!("count(DISTINCT {x})::text, {NO_SHARE}"),
-            Sum if matches!(self.of, Some(Of::Column(_, SqlType::Int8))) => {
+            Sum if self.of.is_some_and(Of::is_whole) => {
                 format!("coalesce(sum({x}), 0)::text, {NO_SHARE}")
             }
             Sum => format!("round(coalesce(sum({x}), 0)::numeric, {p})::text, {NO_SHARE}"),
@@ -223,6 +230,26 @@ impl Measure {
                 let part = format!("({rows} FILTER (WHERE {of}))");
                 format!(
                     "round({part}::numeric / nullif({rows}, 0), {SHARE_PLACES})::text, {part}, ({rows})"
+                )
+            }
+            // A record missing one of the two adds to neither: half of it would bend the ratio.
+            Ratio => {
+                let y = self
+                    .over
+                    .ok_or_else(|| KernelError::Config("ratio without its divisor".into()))?
+                    .sql(t, masks, b)?;
+                let sum = |a: &str| {
+                    format!(
+                        "coalesce(sum({a}) FILTER (WHERE {x} IS NOT NULL AND {y} IS NOT NULL), 0)"
+                    )
+                };
+                let (part, all) = (sum(&x), sum(&y));
+                let int =
+                    |s: &str| format!("CASE WHEN abs({s}) <= {} THEN ({s})::int8 END", i64::MAX);
+                format!(
+                    "round({part}::numeric / nullif({all}, 0), {SHARE_PLACES})::text, {}, {}",
+                    int(&part),
+                    int(&all)
                 )
             }
         })
@@ -246,6 +273,41 @@ impl Measure {
     }
 }
 
+impl Of {
+    /// A whole number in every row: an integer field, or a difference of two.
+    fn is_whole(self) -> bool {
+        matches!(
+            self,
+            Of::Column(_, SqlType::Int8)
+                | Of::Span {
+                    step: Step::One,
+                    ..
+                }
+        )
+    }
+
+    /// The number of one row, each column read as the reader may.
+    fn sql(self, t: &Table, masks: &[LabelMask], b: &mut Binder) -> Result<String, KernelError> {
+        Ok(match self {
+            Of::Column(c, _) => cond_col(t, c, masks, b)?,
+            Of::Span { from, to, step } => {
+                let (to, from) = (cond_col(t, to, masks, b)?, cond_col(t, from, masks, b)?);
+                match step {
+                    Step::Seconds(s) => format!("(extract(epoch FROM ({to} - {from})) / {s})"),
+                    Step::Day => format!("({to} - {from})"),
+                    // Two integers may be further apart than an integer reaches.
+                    Step::One => format!("({to}::numeric - {from})"),
+                }
+            }
+        })
+    }
+}
+
+/// A [`measured`] whole number.
+fn whole(t: &Table, f: &str) -> Option<Of> {
+    measured(t, f).filter(|x| x.is_whole())
+}
+
 /// The number `list.measure` offers under the name `f`.
 fn measured(t: &Table, f: &str) -> Option<Of> {
     match t.list.measure.iter().find(|m| m.name() == f)? {
@@ -255,7 +317,12 @@ fn measured(t: &Table, f: &str) -> Option<Of> {
             Some(Of::Span {
                 from: from.name,
                 to: to.name,
-                seconds: (from.ty == SqlType::Timestamptz).then(|| s.unit.seconds()),
+                step: match (from.ty, s.unit.seconds()) {
+                    (SqlType::Timestamptz, Some(n)) => Step::Seconds(n),
+                    (SqlType::Date, _) => Step::Day,
+                    (SqlType::Int8, None) => Step::One,
+                    _ => return None,
+                },
             })
         }
     }
@@ -397,7 +464,6 @@ mod tests {
     #[test]
     fn a_measure_names_only_fields_its_list_offers() {
         let cat = Catalog::builtin();
-        let t = cat.table("occurrences").unwrap();
         let part = serde_json::json!({ "field": "status", "op": "eq", "value": "done" });
         for (over, at) in [
             // a number field the blueprint does not offer to measure, and one that is not a number
@@ -426,7 +492,29 @@ mod tests {
             (serde_json::json!({ "time": "status" }), "time"),
             (serde_json::json!({ "by": ["title"] }), "by"),
             (serde_json::json!({ "by": ["starts_at"] }), "by"),
+            // a ratio of anything but two whole numbers, or half of one
+            (
+                serde_json::json!({ "measure": "ratio", "of": "duration_hours", "over": "duration_hours" }),
+                "of",
+            ),
+            (
+                serde_json::json!({ "measure": "ratio", "of": "duration_hours" }),
+                "over",
+            ),
+            (
+                serde_json::json!({ "measure": "sum", "of": "duration_hours", "over": "duration_hours" }),
+                "over",
+            ),
+            (
+                serde_json::json!({ "entity": "capacity", "measure": "ratio", "of": "slots", "over": "status" }),
+                "over",
+            ),
         ] {
+            let table = match over["entity"].as_str() {
+                Some(_) => "capacities",
+                None => "occurrences",
+            };
+            let t = cat.table(table).unwrap();
             match Measure::of_decl(t, &decl(over.clone())) {
                 Err(KernelError::Invalid(r)) => assert_eq!(
                     (r.code.as_str(), r.params["at"].as_str()),

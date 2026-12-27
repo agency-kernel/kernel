@@ -5,12 +5,14 @@ import { commandOf, formFieldMeta, interpolate, localDay, type BulkJob, type Ent
 import type { RenderCtx } from '@s4/runtime/host';
 import { selectionKey, versionsKey } from '@s4/schema';
 import { runJob } from './client.ts';
-import { actionItems, bulkTargeted, fixedValues, itemsOf, pageState, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
+import { actionItems, bulkTargeted, fixedValues, itemsOf, pageState, readPicked, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
 
 /** One value an action asks for, as its form draws it: a command's input or a field of the entity (G-PCW-40). */
 /** G-PCW-50: `picker` chooses a reference as a form's ref-picker does (`m`, the field as the form describes it);
  *  `multiline` writes a text over several lines. */
-export type Asked = { field: string; label: string; type: string; required: boolean; options: { value: string; label: string }[]; picker?: { query: string; placeholder?: string }; multiline?: boolean; m?: FieldMeta };
+/** G-PCW-57: `every` (`picker.rows: every`): a list that depends on a field of each row offers what fits every picked
+ *  row, read from the table's query. */
+export type Asked = { field: string; label: string; type: string; required: boolean; options: { value: string; label: string }[]; picker?: { query: string; placeholder?: string }; multiline?: boolean; m?: FieldMeta; every?: boolean };
 export { selectionScope } from './logic.ts';
 
 function targetQuery(root: unknown, id: string): string | undefined {
@@ -50,11 +52,14 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
     (a.ask ?? []).map((x: any) => {
       const m: any = a.update ? meta?.fields.find((f) => f.name === x.field) : commandOf(meta, String(a.command))?.inputs?.find((i) => i.name === x.field);
       const fm = a.update ? (m as FieldMeta | undefined) : formFieldMeta(meta, String(a.command), x.field);
-      return { field: x.field, label: x.label ?? m?.label ?? x.field, type: String(m?.type ?? 'text'), required: x.required ?? m?.required ?? false, options: m?.options ?? [], ...(x.picker ? { picker: x.picker, m: fm } : {}), ...(x.multiline ? { multiline: true } : {}) };
+      return { field: x.field, label: x.label ?? m?.label ?? x.field, type: String(m?.type ?? 'text'), required: x.required ?? m?.required ?? false, options: m?.options ?? [], ...(x.picker ? { picker: x.picker, m: fm } : {}), ...(x.multiline ? { multiline: true } : {}), ...(x.picker?.rows === 'every' ? { every: true } : {}) };
     });
+  const fixed = (a: any) => fixedValues(a.values, localDay(new Date(), meta?.times?.zone));
+  /** The picked rows, read through the table's own query (G-PCW-57). */
+  const readRows = () => readPicked((args) => (q ? api.query(q, args) : Promise.resolve({ rows: [], error: { code: 'internal.error' } })), ids);
   const run = async (a: any, answers: Record<string, unknown> = {}) => {
     if (!entity) return;
-    const values = { ...fixedValues(a.values, localDay(new Date(), meta?.times?.zone)), ...answers };
+    const values = { ...fixed(a), ...answers };
     const items = actionItems(ids, a, values, versionsOf(ctx.state, table));
     if (!items || ('missing' in items)) return items && setResult({ command: keyOf(a), error: ctx.s('bulk.no_version', 'Some picked rows are no longer on the list: pick them again.') });
     if (!items.length) return;
@@ -69,7 +74,27 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
     ctx.setState?.(versionsKey(table), null);
     ctx.refresh?.();
   };
-  return { entity, ids, busy, result, run, labelOf, keyOf, asks, reason, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
+  return { entity, ids, busy, result, run, labelOf, keyOf, asks, fixed, readRows, meta, reason, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
+}
+
+/** G-PCW-57: while action `a` is open and asks a list by row, the picked rows it depends on, read again whenever the
+ *  selection changes; `drop` takes back what was chosen for another selection first. A read for an earlier selection or
+ *  action is never kept. Null while they are read. */
+export function useEveryRows(b: ReturnType<typeof useBulkBar>, a: any, drop: () => void): { rows?: Record<string, unknown>[]; error?: string } | null {
+  const [st, setSt] = useState<{ key: string; rows?: Record<string, unknown>[]; error?: string } | null>(null);
+  const want = !!a && b.asks(a).some((x) => x.every);
+  const key = `${b.keyOf(a ?? {})}|${b.ids.join(',')}`;
+  useEffect(() => {
+    if (!want) return setSt(null);
+    let on = true;
+    drop();
+    setSt({ key });
+    b.readRows().then((r) => on && setSt({ key, ...('error' in r ? { error: b.reason(r.error.code, r.error.params) } : { rows: r.rows }) }));
+    return () => {
+      on = false;
+    };
+  }, [want, key]);
+  return want && st?.key === key ? st : null;
 }
 
 /** A table's selection column (G-PCW-5): drawn only when a bulk bar on the page targets it; the selected ids live in

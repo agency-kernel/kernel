@@ -705,6 +705,16 @@ fn compatibility(
     k: &crate::model::CompatDecl,
 ) -> Result<(), String> {
     let h = m.holds.as_ref().ok_or("needs holds: (its sides)")?;
+    // The rules judge every write of the outcome, an accept's included, through the module's write check (ADR 022).
+    let owner = man
+        .module_of_entity(&m.proposal.entity)
+        .ok_or_else(|| format!("{} is provided by no module", m.proposal.entity))?;
+    if !owner.provides.write_checks.contains(&m.outcome.entity) {
+        return Err(format!(
+            "module {} has no write check on {}: an outcome write, an accept's included, would skip the rules",
+            owner.id, m.outcome.entity
+        ));
+    }
     if man.principal(&k.principal).is_none() {
         return Err(format!("{} is not a declared principal", k.principal));
     }

@@ -22,8 +22,8 @@ mutations:
   - id: metrics-field-mask
     rule: S66
     file: crates/kernel/src/metrics.rs
-    search: "            Some(Of::Column(c, _)) => cond_col(t, c, masks, b)?,\n"
-    replace: "            Some(Of::Column(c, _)) => c.to_string(),\n"
+    search: "            Of::Column(c, _) => cond_col(t, c, masks, b)?,\n"
+    replace: "            Of::Column(c, _) => c.to_string(),\n"
     run: cargo test -p server --all-features --test metrics a_measure_reads_a_field_through_the_readers_mask
     fails_with: "a measure shows a parent the average of ratings hidden from them"
     needs: [db]
@@ -112,8 +112,8 @@ mutations:
   - id: metrics-span-mask
     rule: S66
     file: crates/kernel/src/metrics.rs
-    search: "                let d = format!(\n                    \"({} - {})\",\n                    cond_col(t, to, masks, b)?,\n                    cond_col(t, from, masks, b)?\n                );\n"
-    replace: "                let d = format!(\"({to} - {from})\");\n"
+    search: "                let (to, from) = (cond_col(t, to, masks, b)?, cond_col(t, from, masks, b)?);\n"
+    replace: "                let _ = (&masks, &b);\n"
     run: cargo test -p server --all-features --test metrics once_per_and_spans_read_through_the_readers_masks
     fails_with: "tells a parent when a section was sent back"
     needs: [db]

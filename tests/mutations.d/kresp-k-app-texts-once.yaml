@@ -1,0 +1,61 @@
+# Mutation checks of K-RESP's k-app-texts-once (G-PCW-58: the fixed runtime texts once per tenant and locale, not in every
+# page document), lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md.
+# Rules: docs/lessons.d/kresp-k-app-texts-once.md.
+format: mutations/1
+mutations:
+  # The app does not join the locale's texts file under the document's strings: a runtime text falls back to English.
+  - id: kresp-txt-join
+    rule: kresp-k-app-texts-once-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "{ ...rawdoc, strings: { ...texts.strings, ...rawdoc.strings } }"
+    replace: "{ ...rawdoc, strings: { ...rawdoc.strings } }"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off texts-once -g "web 1440"'
+    fails_with: "TEXTS ONCE web: A RUNTIME TEXT FROM THE LOCALE FILE"
+  # The split keeps every text in the document: nothing is saved, the build stays as large.
+  - id: kresp-txt-split-families
+    rule: kresp-k-app-texts-once-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "for (const [k, v] of Object.entries(doc.strings)) (RUNTIME_FAMILIES.test(k) ? texts : own)[k] = v;"
+    replace: "for (const [k, v] of Object.entries(doc.strings)) own[k] = v;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/texts-once.test.ts
+    fails_with: "TEXTS ONCE: THE DOCUMENT KEEPS NO FIXED FAMILY"
+  # A command's label goes to the shared file, which every role of the locale reads.
+  - id: kresp-txt-no-command-label
+    rule: kresp-k-app-texts-once-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "for (const [k, v] of Object.entries(doc.strings)) (RUNTIME_FAMILIES.test(k) ? texts : own)[k] = v;"
+    replace: "for (const [k, v] of Object.entries(doc.strings)) (RUNTIME_FAMILIES.test(k) || k.startsWith('command.') ? texts : own)[k] = v;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/texts-once.test.ts
+    fails_with: "TEXTS ONCE: NO COMMAND OR ROUTE LABEL IN THE SHARED FILE"
+  # pre-review #2: the texts file is named by its locale alone, so an open app joins a new build's documents to the
+  # texts of an earlier build.
+  - id: kresp-txt-hash-name
+    rule: kresp-k-app-texts-once-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "texts: `${doc.key.locale}-${textsHash(texts)}` }, texts };"
+    replace: "texts: `${doc.key.locale}-${textsHash({})}` }, texts };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/texts-once.test.ts
+    fails_with: "TEXTS ONCE: A CHANGED TEXT NAMES ANOTHER FILE"
+  # pre-review #3: while the next language's texts load, the app shows the loading state instead of the page.
+  - id: kresp-txt-keep-page
+    rule: kresp-k-app-texts-once-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    return lastJoined.current;"
+    replace: "    return now ? lastJoined.current : { doc: null, page: null };"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off texts-once -g "LANGUAGE CHANGE"'
+    fails_with: "TEXTS ONCE native: A LANGUAGE CHANGE KEEPS THE PAGE WHILE ITS TEXTS LOAD"
+  # rev9 #347: the page on screen follows the fetched document, not the joined one: while the next page's texts load,
+  # the page being left reads the next page's args (its drawer reads the next id).
+  - id: kresp-txt-shown-page
+    rule: kresp-k-app-texts-once-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    if (now) lastJoined.current = { doc: now, page: rawPage };"
+    replace: "    if (now) lastJoined.current = { doc: now, page: rawPage };\n    else lastJoined.current = { ...lastJoined.current, page: rawPage };"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-leave -g "split texts"'
+    fails_with: "SPLIT TEXTS: THE PAGE LEFT NEVER READS THE NEXT ID"

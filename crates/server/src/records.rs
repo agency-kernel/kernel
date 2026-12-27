@@ -332,14 +332,17 @@ async fn metrics(
         .iter()
         .map(|d| {
             let unit = b.list.measure.iter().find_map(|m| match m {
-                manifest::MeasureField::Span(x) if Some(&x.name) == d.of.as_ref() => {
+                // A ratio has no unit: it divides one by the other.
+                manifest::MeasureField::Span(x)
+                    if d.over.is_none() && Some(&x.name) == d.of.as_ref() =>
+                {
                     Some(x.unit.as_str())
                 }
                 _ => None,
             });
             let name = d.own_label(lang).map_or_else(|| label(&d.label), str::to_string);
             json!({ "id": d.id, "label": name, "own": !d.labels.is_empty(), "measure": d.measure.as_str(), "of": d.of,
-                "unit": unit, "once_per": d.once_per, "time": d.time, "by": d.by })
+                "over": d.over, "unit": unit, "once_per": d.once_per, "time": d.time, "by": d.by })
         })
         .collect();
     Ok(Json(json!({ "items": items })))

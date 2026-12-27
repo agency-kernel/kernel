@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
-import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
+import { buildBundle, compileScreen, countBlocks, docSize, splitTexts, walkDoc } from './compile.ts';
 import { guestStrings } from './guest.ts';
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFile } from './load.ts';
 import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
@@ -73,15 +73,26 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   // every page, every declared route, and the home route a renderer asks for when the address names none
   const routes = [...new Set([...Object.keys(bundle.pages), ...Object.keys(files.screens.routes ?? {}), HOME_ROUTE])];
   const ts: any = { validate_ms: +validateMs.toFixed(1), docs: 0, compile_ms: 0, gz: [] as number[], bytes: [] as number[], fallbacks: 0 };
+  // G-PCW-58: each locale's fixed runtime texts, written once (texts/<tenant>/<locale>-<hash>.json), not in every document
+  const textsOf = new Map<string, { ref: string; text: string }>();
   for (const roles of files.tenant.role_sets) {
     for (const client of core.clients) {
       for (const locale of files.tenant.locales) {
         for (const route of routes) {
           for (const size of SIZE_CLASSES) {
             const s = performance.now();
-            const { doc } = compileScreen(bundle, { roles, size, client, locale, route });
+            const { doc: whole } = compileScreen(bundle, { roles, size, client, locale, route });
             const ms = performance.now() - s;
             const key = [...roles].sort().join('+');
+            let doc = whole;
+            if (whole.kind === 'screen') {
+              const split = splitTexts(whole);
+              const text = JSON.stringify(split.texts);
+              // one file per locale holds only if every document of it carries the same texts: a build stops otherwise
+              if ((textsOf.get(locale)?.text ?? text) !== text) stop(`${name}: ${client.id}/${locale}/${key}/${route}/${size} carries other runtime texts than the rest of ${locale}`);
+              textsOf.set(locale, { ref: split.doc.texts!, text });
+              doc = split.doc;
+            }
             write(join(OUT, 'docs', name, client.id, locale, key, route, `${size}.json`), doc);
             ts.docs++;
             ts.compile_ms += ms;
@@ -113,6 +124,7 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
       }
     }
   }
+  for (const { ref, text } of textsOf.values()) write(join(OUT, 'texts', name, `${ref}.json`), JSON.parse(text));
   for (const scheme of Object.keys(core.resolver.modifiers.scheme))
     for (const density of Object.keys(core.resolver.modifiers.density))
       write(join(OUT, 'theme', name, `${scheme}-${density}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme));

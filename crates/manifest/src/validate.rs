@@ -981,8 +981,8 @@ fn metrics(
     Ok(())
 }
 
-/// `list.measure`: number fields of the blueprint, and spans between two of its dates or two of its instants (days
-/// only between dates), under a name no field has.
+/// `list.measure`: number fields of the blueprint, and spans between two of its dates, instants (days only between
+/// dates) or whole numbers, under a name no field has.
 fn measures(b: &Blueprint) -> Result<(), String> {
     let mut names = BTreeSet::new();
     for x in &b.list.measure {
@@ -998,8 +998,9 @@ fn measures(b: &Blueprint) -> Result<(), String> {
                         && column_type(b, &s.name).is_none()
                         && ty(&s.from) == ty(&s.to)
                         && match ty(&s.from) {
-                            Some(FieldType::Timestamp) => true,
+                            Some(FieldType::Timestamp) => s.unit != SpanUnit::Number,
                             Some(FieldType::Date) => s.unit == SpanUnit::Days,
+                            Some(FieldType::Int) => s.unit == SpanUnit::Number,
                             _ => false,
                         }
                 }

@@ -797,6 +797,29 @@ function runtimeStrings(all: Record<string, string>, root: DocNode): Record<stri
   );
 }
 
+/** G-PCW-58: a built document without the texts every document of its tenant and locale carries alike. The fixed runtime
+ *  families (RUNTIME_FAMILIES, the same for every role, page, size class and client) move to `texts`, written once as
+ *  `texts/<tenant>/<locale>-<hash>.json`; the document keeps the rest (the labels of the commands and module routes it still
+ *  names, pruned by role) and names the file in `texts`. The renderer joins them back, the document's own over the file. */
+export function splitTexts(doc: ScreenDoc): { doc: ScreenDoc; texts: Record<string, string> } {
+  const texts: Record<string, string> = {};
+  const own: Record<string, string> = {};
+  for (const [k, v] of Object.entries(doc.strings)) (RUNTIME_FAMILIES.test(k) ? texts : own)[k] = v;
+  // the file's name carries its content's hash: a new build's documents name a new file, so an open app never joins
+  // them to the texts of an earlier build (a kept or cached copy)
+  return { doc: { ...doc, strings: own, texts: `${doc.key.locale}-${textsHash(texts)}` }, texts };
+}
+
+/** FNV-1a (32 bits, hex) of the texts as written: names the file, not a security measure. */
+function textsHash(texts: Record<string, string>): string {
+  let h = 0x811c9dc5;
+  for (const c of JSON.stringify(texts)) {
+    h ^= c.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
 /** How to post to each module route the pruned document still names, and its input. */
 function callsOf(b: Bundle, root: DocNode): Record<string, DocCall> {
   return Object.fromEntries([...namedOf(root, 'call')].flatMap((id) => {

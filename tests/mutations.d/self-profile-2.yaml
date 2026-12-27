@@ -102,7 +102,8 @@ mutations:
     search: "matches!(a.attrs.get(&su.by), Some(x) if x.ref_type.as_deref() == Some(\"User\"));"
     replace: "a.attrs.contains_key(&su.by);"
     run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
-    fails_with: "self update case self_update: \\{ by: site, fields: \\[first_name\\] \\} loads"
+    # Loosened, `by: site` is still refused, by a later check: the case fails on its message, not on loading.
+    fails_with: "does not mention self_update: by site is not an access attribute of type User"
 
   - id: self-update-fields-required
     rule: kd6-self-1

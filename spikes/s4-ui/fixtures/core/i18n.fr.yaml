@@ -318,6 +318,7 @@ reason.directory.unavailable: "Cette liste ne peut pas être affichée."
 reason.board.not_allowed: Vous ne pouvez pas faire cela sur le tableau pour le moment
 reason.board.full: 'Le tableau est plein : effacez-le pour dessiner à nouveau ({max} traits au plus)'
 reason.board.stroke_invalid: Ce trait ne peut pas être dessiné ({max_points} points au plus)
+reason.bulk.rows_unread: 'Des lignes choisies ne peuvent plus être lues : choisissez-les à nouveau.'
 reason.presence.not_a_participant: Cette personne ne participe pas à la séance
 directory.title: Annuaire
 directory.search: Rechercher par nom
@@ -327,6 +328,8 @@ directory.kind.staff: Équipe
 directory.kind.learner: Élève
 directory.kind.guardian: Responsable légal
 picker.first: "Choisissez d'abord : {label}"
+picker.rows_lack: "Des lignes choisies n'ont pas de {label}"
+picker.rows_none: Rien ne convient à toutes les lignes choisies
 picker.min_length: "Tapez au moins {count} lettres"
 picker.clear: "Effacer : {label}"
 picker.add: "Ajouter « {label} »"
@@ -412,6 +415,7 @@ shell.help.chat.ai.question_too_long: La question est trop longue. Raccourcissez
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Retour
 bulk.no_version: 'Certaines lignes choisies ne sont plus dans la liste : choisissez-les à nouveau.'
+bulk.reading_rows: Lecture des lignes choisies…
 bulk.selected: '{n} sélectionnés'
 bulk.selected.one: '{n} sélectionné'
 bulk.summary: '{ok} réussi(s), {refused} refusé(s)'

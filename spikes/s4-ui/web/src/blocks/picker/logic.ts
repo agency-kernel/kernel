@@ -75,17 +75,39 @@ export function sourceFilter(s: Source, values: Values, target: EntityMeta | nul
   return all(terms);
 }
 
+/** The terms of a filter that are all asked (its `and`, else itself). */
+const termsOf = (f: FilterNode | undefined): FilterNode[] => (!f ? [] : 'and' in (f as object) ? (f as { and: FilterNode[] }).and : [f]);
+
+/** What fits every one of `rows` (G-PCW-57: a bulk action's picked rows, each under `values`, which win): the terms of
+ *  the source's filter for each row, each term once, in one `and` (the kernel bounds a filter's terms and depth). Null
+ *  when one row can fit nothing, or there is no row: a list by row is never offered unread. */
+export function everyFilter(s: Source, values: Values, rows: readonly Values[], target: EntityMeta | null): FilterNode | undefined | null {
+  if (!rows.length) return null;
+  const each = new Map<string, FilterNode>();
+  for (const r of rows) {
+    const f = sourceFilter(s, { ...r, ...values }, target);
+    if (f === null) return null;
+    for (const t of termsOf(f)) each.set(JSON.stringify(t), t);
+  }
+  return all([...each.values()]);
+}
+
+/** The parents some of `rows` lack (each under `values`), in declared order: no choice fits those rows. */
+export const lackedBy = (s: Source | undefined, values: Values, rows: readonly Values[]): string[] =>
+  [...new Set(rows.flatMap((r) => waitingFor(s, { ...r, ...values })))];
+
 /** The list controls of the picker's read, or null while it must not read: a parent is empty, the text is too short, or
- *  nothing can fit. */
-export function pickerArgs(s: Source | undefined, values: Values, target: EntityMeta | null, q: string): Record<string, string> | null {
+ *  nothing can fit. With `every` (a bulk action's picked rows), what fits each of them. */
+export function pickerArgs(s: Source | undefined, values: Values, target: EntityMeta | null, q: string, every?: readonly Values[]): Record<string, string> | null {
   if (!s) return q ? { q } : {};
   if (!target || tooShort(s, q)) return null;
-  const base = sourceFilter(s, values, target);
+  const base = every ? everyFilter(s, values, every, target) : sourceFilter(s, values, target);
   if (base === null) return null;
   const ask = (field: string): FilterNode => ({ field, op: 'contains', value: q }) as FilterNode;
   const by = q ? (s.search?.fields ?? []) : [];
   const words = by.length > 1 ? ({ or: by.map(ask) } as FilterNode) : by.length ? ask(by[0]) : undefined;
-  const filter = all([base, words].filter((x): x is FilterNode => !!x));
+  // a list by row stays one flat `and` (G-PCW-57)
+  const filter = all(every ? [...termsOf(base), ...(words ? [words] : [])] : [base, words].filter((x): x is FilterNode => !!x));
   return {
     ...(q && !words ? { q } : {}),
     ...(filter ? { filter: JSON.stringify(filter) } : {}),

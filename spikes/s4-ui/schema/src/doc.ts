@@ -48,6 +48,10 @@ export type ScreenDoc = {
   root: DocNode;
   fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];
   strings: Record<string, string>;
+  /** G-PCW-58: the name of the texts file (`texts/<tenant>/<locale>-<content hash>.json`) that holds the fixed runtime families
+   *  (RUNTIME_FAMILIES) this document left out of `strings`, read once per locale and joined under `strings`. Absent:
+   *  `strings` is whole (a document as compileScreen returns it, before a build splits it). */
+  texts?: string;
   /** Each declared module route the document still names (after pruning): how to post to it and its input. */
   calls?: Record<string, DocCall>;
 };

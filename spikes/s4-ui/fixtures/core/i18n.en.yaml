@@ -319,6 +319,7 @@ reason.directory.unavailable: "This list cannot be shown."
 reason.board.not_allowed: You may not do this on the whiteboard now
 reason.board.full: 'The whiteboard is full: clear it to draw again (at most {max} strokes)'
 reason.board.stroke_invalid: This stroke cannot be drawn (at most {max_points} points)
+reason.bulk.rows_unread: 'Some picked rows can no longer be read: pick them again.'
 reason.presence.not_a_participant: This person does not take part in the session
 directory.title: Directory
 directory.search: Search by name
@@ -328,6 +329,8 @@ directory.kind.staff: Staff
 directory.kind.learner: Learner
 directory.kind.guardian: Guardian
 picker.first: "Choose first: {label}"
+picker.rows_lack: "Some picked rows have no {label}"
+picker.rows_none: Nothing fits every picked row
 picker.min_length: "Type at least {count} letters"
 picker.clear: "Clear: {label}"
 picker.add: "Add “{label}”"
@@ -396,6 +399,7 @@ shell.help.chat.ai.question_too_long: The question is too long. Shorten it, or c
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Back
 bulk.no_version: 'Some picked rows are no longer on the list: pick them again.'
+bulk.reading_rows: Reading the picked rows…
 bulk.selected: '{n} selected'
 bulk.summary: '{ok} succeeded, {refused} refused'
 bulk.title: Selected rows

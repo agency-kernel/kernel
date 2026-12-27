@@ -3,5 +3,7 @@
   {"key": "identity.self_signup", "type": "bool", "label": "config.identity.self_signup", "secret": false, "value": false, "default": false, "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": true},
   {"key": "ai.simulator_key", "type": "text", "label": "config.ai.simulator_key", "secret": true, "value": null, "default": null, "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": false},
   {"key": "identity.jwks_cache_seconds", "type": "int", "label": "config.identity.jwks_cache_seconds", "secret": false, "value": 600, "default": 600, "set": false, "min": 60, "max": 86400, "options": [], "ceiling": false, "editable": false},
-  {"key": "messaging.inbox_channels", "type": "text_list", "label": "config.messaging.inbox_channels", "secret": false, "value": ["in_app"], "default": ["in_app"], "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": true}
+  {"key": "messaging.inbox_channels", "type": "text_list", "label": "config.messaging.inbox_channels", "secret": false, "value": ["in_app"], "default": ["in_app"], "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": true},
+  {"key": "tenant.languages", "type": "text_list", "label": "config.tenant.languages", "secret": false, "value": ["en", "fr"], "default": [], "set": true, "min": null, "max": null, "options": ["en", "fr"], "ceiling": false, "editable": true},
+  {"key": "automations.paused", "type": "flow_set", "label": "config.automations.paused", "secret": false, "value": [], "default": [], "set": false, "min": null, "max": null, "options": [], "ceiling": false, "editable": true}
 ] }

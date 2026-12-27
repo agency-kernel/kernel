@@ -120,6 +120,8 @@ jobs:
         run: node --import tsx --test native/src/theme/theme.test.ts
       - name: the web renderer reads only declared tokens (no raw colour, no fallback, no variable of its own)
         run: node --import tsx --test test/unit/theme.test.ts
+      - name: no new colour or size written by hand; a file's count only goes down (docs/design-system.md, kds-fd-3)
+        run: node --import tsx --test test/unit/design-values.test.ts
       - name: every reference prop declared by its kind (the oracle reads documents by key)
         run: node --import tsx --test test/unit/refs.test.ts
       - name: pickers follow a field's declared source (ADR 035)

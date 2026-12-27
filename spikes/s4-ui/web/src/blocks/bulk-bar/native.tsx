@@ -7,7 +7,8 @@ import { countText, interpolate } from '@s4/runtime';
 import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { RefPicker } from '../../../../native/src/blocks/records/inputs.tsx';
-import { useBulkBar } from './hooks.ts';
+import { useBulkBar, useEveryRows } from './hooks.ts';
+import { askedValues, dependentsOf, without } from './logic.ts';
 
 export function NativeBulkBar({ node, ctx }: NodeProps) {
   const th = useT();
@@ -18,8 +19,16 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
   useHoldPopups(Object.keys(answers).length > 0); // ADR 036
   const close = () => (setAsking(null), setAnswers({}), setPicked({}));
   const asked = asking ? b.asks(asking) : [];
-  const ready = asked.every((x) => !x.required || (answers[x.field] !== undefined && answers[x.field] !== ''));
-  const put = (f: string, v: unknown) => setAnswers((cur) => ({ ...cur, [f]: v }));
+  // G-PCW-57: the picked rows a list by row reads; a choice made for another selection is taken back
+  const every = asked.filter((x) => x.every).map((x) => x.field);
+  const rows = useEveryRows(b, asking, () => (setAnswers((cur) => without(cur, every)), setPicked((cur) => without(cur, every))));
+  const ready = asked.every((x) => (!x.required || (answers[x.field] !== undefined && answers[x.field] !== '')) && (!x.every || !!rows?.rows));
+  /** Sets an answer; a new value takes back the choices whose list depends on it. */
+  const put = (f: string, v: unknown, l?: string) => {
+    const gone = answers[f] === v ? [] : dependentsOf(asked, f);
+    setAnswers((cur) => ({ ...without(cur, gone), [f]: v }));
+    setPicked((cur) => ({ ...without(cur, gone), ...(l !== undefined ? { [f]: l } : {}) }));
+  };
   if (!b.entity || (!b.ids.length && !b.result)) return null;
   const t = { color: th.c('text.default'), fontSize: th.font, fontFamily: th.family };
   const btn = (key: string, label: string, onPress: () => void) => (
@@ -38,8 +47,11 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
               ...asked.map((x) => (
                 <View key={x.field} style={{ gap: th.space(1) }}>
                   <Text style={t}>{x.label}</Text>
-                  {x.picker ? (
-                    <RefPicker m={x.m} f={{ field: x.field, picker: x.picker }} id={`ask-${x.field}`} ctx={ctx} value={answers[x.field]} label={x.label} shown={picked[x.field]} set={(v, l) => (put(x.field, v ?? undefined), l !== undefined && setPicked((cur) => ({ ...cur, [x.field]: l })))} />
+                  {x.picker && x.every && !rows?.rows ? (
+                    // G-PCW-57: what fits every picked row, once they are read
+                    <Text role={rows?.error ? 'alert' : 'status'} style={t}>{rows?.error ?? ctx.s('bulk.reading_rows', 'Reading the picked rows…')}</Text>
+                  ) : x.picker ? (
+                    <RefPicker m={x.m} f={{ field: x.field, picker: x.picker }} id={`ask-${x.field}`} ctx={ctx} value={answers[x.field]} label={x.label} shown={picked[x.field]} meta={b.meta} values={askedValues(b.fixed(asking), without(answers, [x.field]))} every={x.every ? rows?.rows : undefined} set={(v, l) => put(x.field, v ?? undefined, l)} />
                   ) : x.options.length ? (
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
                       {x.options.map((o) => btn(`${x.field}:${o.value}`, (answers[x.field] === o.value ? '✓ ' : '') + o.label, () => put(x.field, o.value)))}

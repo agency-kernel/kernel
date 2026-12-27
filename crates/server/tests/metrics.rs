@@ -37,8 +37,9 @@ async fn world() -> Option<W> {
     world_on(manifest::tutoring()).await
 }
 
-/// The tutoring pack with more measures, and two more spans a report section offers: between its deadline and the day it
-/// was sent back, which is an internal field, in each direction.
+/// The tutoring pack with more measures; two more spans a report section offers: between its deadline and the day it was
+/// sent back, which is an internal field, in each direction; one of its two ratings open to everybody who reads it; and
+/// two numbers of a person, one of them in the summary.
 fn pack_with(measures: &str) -> &'static manifest::Manifest {
     let src = manifest::tutoring_sources();
     let edits = [
@@ -48,21 +49,39 @@ fn pack_with(measures: &str) -> &'static manifest::Manifest {
             "  measure: [rating_overall]\n",
             "  measure:
     - rating_overall
+    - rating_attention
     - { name: after_deadline, from: due_at, to: returned_at, unit: hours, label: measure.occurrence.duration_hours }
     - { name: before_deadline, from: returned_at, to: due_at, unit: hours, label: measure.occurrence.duration_hours }
 "
                 .to_string(),
         ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention,",
+            "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall,"
+                .to_string(),
+        ),
+        (
+            "packs/tutoring/blueprints/individual.yaml",
+            "  default_sort: last_name\n",
+            "  default_sort: last_name\n  measure: [hours_target, engagement_months]\n".to_string(),
+        ),
+        (
+            "packs/tutoring/blueprints/individual.yaml",
+            "  summary: [first_name,",
+            "  summary: [hours_target, first_name,".to_string(),
+        ),
     ];
     let files: Vec<(&str, String)> = src
         .files
         .iter()
-        .map(|(p, t)| match edits.iter().find(|(path, _, _)| p == path) {
-            Some((_, from, to)) => {
-                assert!(t.contains(from), "{p} has no {from:?}");
-                (*p, t.replacen(from, to, 1))
+        .map(|(p, t)| {
+            let mut text = t.to_string();
+            for (_, from, to) in edits.iter().filter(|(path, _, _)| p == path) {
+                assert!(text.contains(from), "{p} has no {from:?}");
+                text = text.replacen(from, to, 1);
             }
-            None => (*p, t.to_string()),
+            (*p, text)
         })
         .collect();
     let m = manifest::Manifest::from_sources(&manifest::Sources {
@@ -178,7 +197,11 @@ impl W {
 
     /// The agency's own measures, set through its settings: the answer.
     async fn set_own(&self, tok: &str, version: i64, own: J) -> (StatusCode, J) {
-        let body = json!({ "version": version, "values": { "metrics.own": own } });
+        self.set(tok, version, json!({ "metrics.own": own })).await
+    }
+
+    async fn set(&self, tok: &str, version: i64, values: J) -> (StatusCode, J) {
+        let body = json!({ "version": version, "values": values });
         let req = Request::builder()
             .method("PATCH")
             .uri("/v1/settings")
@@ -636,6 +659,7 @@ async fn a_reader_of_summaries_measures_summary_fields_only() {
   - { id: in_groups, label: metric.sessions, entity: individual, measure: share, part: { field: support_kind, op: eq, value: collective } }
   - { id: supports, label: metric.sessions, entity: individual, measure: distinct, of: support_kind }
   - { id: per_support, label: metric.sessions, entity: individual, measure: count, once_per: support_kind }
+  - { id: per_month, label: metric.sessions, entity: individual, measure: ratio, of: hours_target, over: engagement_months }
 ",
     ))
     .await
@@ -643,8 +667,9 @@ async fn a_reader_of_summaries_measures_summary_fields_only() {
         return;
     };
     w.db.exec(&format!(
-        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, support_kind) \
-         VALUES ('{}', '{}', '{}', 'Lea', 'Home', 'learner', '{}', 'collective');",
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, support_kind, \
+         hours_target, engagement_months) \
+         VALUES ('{}', '{}', '{}', 'Lea', 'Home', 'learner', '{}', 'collective', 12, 6);",
         w.tenant.0,
         Uuid::new_v4(),
         w.site_a,
@@ -660,6 +685,7 @@ async fn a_reader_of_summaries_measures_summary_fields_only() {
         ("in_groups", json!("1.0000")),
         ("supports", json!(1)),
         ("per_support", json!(1)),
+        ("per_month", json!("2.0000")),
     ] {
         let path = format!("individual/{id}");
         assert_eq!(w.figure(&w.coord_a, &path).await["value"], staff, "{id}");
@@ -946,4 +972,110 @@ async fn an_agencys_own_measure_must_fit() {
         w.figure(&w.manager, "occurrence/sessions").await["value"],
         json!(8)
     );
+}
+
+/// A ratio divides one sum by the other, over the records its reader may see: a provider with ten places weighs ten
+/// times one with a single place.
+#[tokio::test]
+async fn a_ratio_divides_the_sums_its_reader_sees() {
+    let Some(w) = world().await else { return };
+    for (site, slots, left, status) in [
+        (w.site_a, 10, 4, "active"),
+        (w.site_a, 1, 1, "active"),
+        (w.site_b, 1, 0, "active"),
+        (w.site_b, 8, 0, "archived"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO capacities (tenant_id, id, site_id, party_id, slots, remaining, status) \
+             VALUES ('{}', '{}', '{site}', '{}', {slots}, {left}, '{status}');",
+            w.tenant.0,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        ))
+        .await;
+    }
+    let path = "capacity/capacity_used?by=site_id";
+    let figure = |j: &J| (j["value"].clone(), j["part"].clone(), j["whole"].clone());
+    let j = w.figure(&w.manager, path).await;
+    assert_eq!(
+        figure(&j),
+        (json!("0.5833"), json!(7), json!(12)),
+        "A RATIO OF SUMS: {j}"
+    );
+    let south = &j["by"]["site_id"][w.site_b.to_string()];
+    assert_eq!(figure(south), (json!("1.0000"), json!(1), json!(1)), "{j}");
+    let j = w.figure(&w.coord_a, path).await;
+    assert_eq!(
+        figure(&j),
+        (json!("0.5455"), json!(6), json!(11)),
+        "a coordinator's ratio counts places of a site they do not see: {j}"
+    );
+    let j = w.figure(&w.other_manager, path).await;
+    assert_eq!(figure(&j), (J::Null, json!(0), json!(0)), "{j}");
+    let j = w.figure(&w.manager, "capacity").await;
+    assert_eq!(j["items"][0]["unit"], J::Null, "a ratio has no unit: {j}");
+    // The places taken are a whole number, like the two they are the difference of.
+    let taken = json!([own(
+        json!({ "id": "taken", "entity": "capacity", "measure": "sum", "of": "places_taken",
+        "filter": { "field": "status", "op": "eq", "value": "active" } })
+    )]);
+    let (st, j) = w.set_own(&w.admin, 0, taken).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let sum = w.figure(&w.manager, "capacity/taken").await;
+    assert_eq!(sum["value"], json!(7), "A SUM OF WHOLE NUMBERS: {sum}");
+    let none = w
+        .figure(
+            &w.manager,
+            "capacity/taken?f.site_id=00000000-0000-0000-0000-000000000001",
+        )
+        .await;
+    assert_eq!(none["value"], json!(0), "{none}");
+    // Sums past an integer's reach: the ratio is still exact, and says no part it cannot write.
+    w.db.exec(
+        "UPDATE capacities SET slots = 9000000000000000000, remaining = 0 WHERE status = 'active';",
+    )
+    .await;
+    let j = w.figure(&w.manager, "capacity/capacity_used").await;
+    assert_eq!(
+        figure(&j),
+        (json!("1.0000"), J::Null, J::Null),
+        "PAST AN INTEGER: {j}"
+    );
+}
+
+/// A record missing one of the two numbers adds to neither sum, and a number hidden from the reader is missing.
+#[tokio::test]
+async fn a_ratio_leaves_out_half_a_record() {
+    let Some(w) = world_on(pack_with(
+        "  - { id: rated, label: metric.sessions, entity: report_section, measure: ratio, of: rating_overall, over: rating_attention }
+  - { id: turned, label: metric.sessions, entity: report_section, measure: ratio, of: rating_attention, over: rating_overall }
+",
+    ))
+    .await
+    else {
+        return;
+    };
+    for r in [Some(4), Some(5), None] {
+        w.section(r).await;
+    }
+    w.db.exec(
+        "UPDATE report_sections SET rating_attention = CASE WHEN rating_overall = 4 THEN 2 WHEN rating_overall IS NULL \
+         THEN 3 END;",
+    )
+    .await;
+    // A parent reads the attention and not the overall rating: neither way round tells the hidden sum.
+    let hidden = json!([null, 0, 0]);
+    for (id, staff) in [
+        ("rated", json!(["2.0000", 4, 2])),
+        ("turned", json!(["0.5000", 2, 4])),
+    ] {
+        for (tok, want, what) in [
+            (&w.coord_a, &staff, "HALF A RECORD"),
+            (&w.parent, &hidden, "A HIDDEN SIDE IS TOLD"),
+        ] {
+            let j = w.figure(tok, &format!("report_section/{id}")).await;
+            let got = json!([j["value"], j["part"], j["whole"]]);
+            assert_eq!(&got, want, "{what} ({id}): {j}");
+        }
+    }
 }

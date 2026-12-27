@@ -409,7 +409,8 @@ impl<R: Records, S: Settings> Matching<R, S> {
 
     /// A person accepts one proposal: in one unit of work its outcome is created, one place is taken from the
     /// proposed party's ledger and the proposal is accepted (refused when it changed since it was read, expired,
-    /// already decided, or when the ledger has no place left). Returns the outcome record.
+    /// already decided, or when the ledger has no place left). The outcome's create is judged by the module's
+    /// write check, so a pair that breaks a compatibility rule is refused there. Returns the outcome record.
     pub async fn accept(
         &self,
         ctx: &RequestCtx,
@@ -421,7 +422,6 @@ impl<R: Records, S: Settings> Matching<R, S> {
         let p = self.records.get(ctx, &pt.table, id).await?;
         let party = read::uuid(&p, &m.proposal.party)?;
         let ledger = self.ledger_of(ctx, m, party).await?;
-        self.check_compatible(ctx, m, &p).await?;
         self.check_not_held(ctx, m, std::slice::from_ref(&p))
             .await?;
         let writes = self.accept_writes(m, &ledger, std::slice::from_ref(&p), &[])?;

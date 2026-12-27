@@ -2481,9 +2481,19 @@ fn measures_are_checked_at_load() {
             "{ name: duration_hours, from: starts_at, to: ends_at, unit: minutes,",
             "duration_hours cannot be measured",
         ),
+        (
+            "{ name: duration_minutes, from: starts_at, to: ends_at, unit: number,",
+            "duration_minutes cannot be measured",
+        ),
     ] {
         refused(OCCURRENCE, span, to, needle);
     }
+    refused(
+        "packs/tutoring/blueprints/capacity.yaml",
+        "to: slots, unit: number,",
+        "to: slots, unit: hours,",
+        "places_taken cannot be measured",
+    );
     refused(
         "packs/tutoring/blueprints/report_section.yaml",
         "measure: [rating_overall]",
@@ -2526,6 +2536,11 @@ fn measures_are_checked_at_load() {
             "    part: { field: status, op: eq, value: done }\n",
             "",
             "sessions_held_share: part does not go with its kind",
+        ),
+        (
+            "    over: slots\n",
+            "",
+            "capacity_used: over does not go with its kind",
         ),
     ] {
         refused(METRICS, from, to, needle);
@@ -3938,6 +3953,24 @@ fn matcher_compatibility_refusals_at_load() {
         shadow.to_string().contains("a side named params"),
         "{shadow}"
     );
+    // No write check, or one on another entity only: the outcome's writes would not be judged.
+    for to in ["write_checks: []", "write_checks: [proposal]"] {
+        let unchecked = tutoring_edited(
+            &[(
+                "packs/tutoring/modules/matching.yaml",
+                "write_checks: [engagement]",
+                to,
+            )],
+            &[],
+        )
+        .expect_err(&format!("{to}: loads with no write check on engagement"));
+        assert!(
+            unchecked
+                .to_string()
+                .contains("module matching has no write check on engagement"),
+            "{to}: {unchecked}"
+        );
+    }
     let none = tutoring_edited(
         &[
             (M, "      rules:\n", "      rules: []\n"),

@@ -129,6 +129,123 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
     expect(errors).toEqual([]);
   });
 
+const EVERY = { update: true, label: 'Move to a site', ask: [{ field: 'site_id', required: true, picker: { query: 'q.org_units.list', rows: 'every' } }] };
+const levels = (v: string) => ({ field: 'levels', op: 'in', values: [v] });
+/** The bar's set-up for a list by row: each learner's level, a site list that depends on it, the target reads kept;
+ *  `read` answers the bar's read of the picked rows. */
+async function setUpEvery(page: Page, action: any, read?: (r: Route) => Promise<void> | void) {
+  const sent = await setUp(page, 'page.learners', action);
+  const rows = LEARNERS.map((l, i) => ({ ...l, level: ['middle', 'high'][i] }));
+  const asked: unknown[] = [];
+  await page.route('**/v1/**', async (r) => {
+    const u = new URL(r.request().url());
+    const [, kind, entity, x] = u.pathname.split('/').filter(Boolean);
+    if (kind === 'meta' && entity === 'learner') {
+      const m: any = meta(entity);
+      m.fields.find((f: any) => f.name === 'site_id').source = { where: {}, live: [], depends: [{ on: 'level', match: 'levels' }] };
+      return json(r, 200, m);
+    }
+    if (kind === 'records' && !x && entity === 'learner') {
+      const f = u.searchParams.get('filter');
+      // the bar's read of the picked rows, by id
+      if (f?.includes('"id"') && read) return read(r);
+      const want: string[] | undefined = f?.includes('"id"') ? JSON.parse(f).values : undefined;
+      const items = want ? rows.filter((l) => want.includes(l.id)) : rows;
+      // the read of one row alone comes late
+      if (want?.length === 1) await new Promise((done) => setTimeout(done, 700));
+      return json(r, 200, { items: items.slice(Number(u.searchParams.get('offset') ?? 0)), total: items.length, can: {} });
+    }
+    if (kind === 'records' && !x && entity === 'org_unit') asked.push(JSON.parse(u.searchParams.get('filter') ?? 'null'));
+    return r.fallback();
+  });
+  return { sent, asked };
+}
+const bar = (page: Page) => page.getByRole('region', { name: 'Selected rows' });
+
+// G-PCW-57: a list that depends on a field of each row (`rows: every`): the bar reads the picked rows, and the picker
+// offers what fits every one of them; the picked id is sent with each row, the server judging each as before.
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`${name}: a list by row offers what fits every picked row`, async ({ page }) => {
+    const { sent, asked } = await setUpEvery(page, EVERY);
+    const errors = await open(page, base, 'page.learners');
+    await page.getByRole('checkbox', { name: 'Select the rows on this page' }).click();
+    await bar(page).getByRole('button', { name: 'Move to a site' }).click();
+    const site = bar(page).getByRole('combobox', { name: /Site/ });
+    await expect(site, `BULK EVERY ${name.toUpperCase()}: THE PICKER WAITS FOREVER FOR A PARENT`).toBeEnabled();
+    await site.click();
+    await page.getByRole('option', { name: 'North campus' }).click();
+    expect(asked.at(-1), 'BULK EVERY: THE PICKER DOES NOT OFFER WHAT FITS EVERY PICKED ROW').toEqual({ and: [levels('middle'), levels('high')] });
+    await bar(page).getByRole('button', { name: 'Move to a site' }).click();
+    await expect
+      .poll(() => sent, { message: 'BULK EVERY: THE PICKED ID IS NOT SENT WITH EACH ROW' })
+      .toEqual([{ command: 'update', items: LEARNERS.map((l) => ({ id: l.id, fields: { site_id: 's7', version: l.version } })) }]);
+    expect(errors).toEqual([]);
+  });
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`${name}: a list by row: a row picked while the form is open is read, and the earlier choice taken back`, async ({ page }) => {
+    const { sent, asked } = await setUpEvery(page, EVERY);
+    const errors = await open(page, base, 'page.learners');
+    await page.getByRole('checkbox', { name: 'Select Adams' }).click();
+    await bar(page).getByRole('button', { name: 'Move to a site' }).click();
+    const site = bar(page).getByRole('combobox', { name: /Site/ });
+    await site.click();
+    await page.getByRole('option', { name: 'North campus' }).click();
+    expect(asked.at(-1)).toEqual(levels('middle'));
+    await page.getByRole('checkbox', { name: 'Select Brown' }).click();
+    await expect(site, `BULK EVERY ${name.toUpperCase()}: A ROW PICKED LATER IS NEVER READ`).toBeEnabled();
+    await expect(site, 'BULK EVERY: A CHOICE MADE FOR ANOTHER SELECTION IS KEPT').toHaveValue('');
+    const send = bar(page).getByRole('button', { name: 'Move to a site' });
+    if (name === 'web') await expect(send).toBeDisabled();
+    else await expect(send).toHaveCount(0);
+    await site.click();
+    await page.getByRole('option', { name: 'North campus' }).click();
+    expect(asked.at(-1), 'BULK EVERY: THE ROW PICKED LATER IS NOT FITTED').toEqual({ and: [levels('middle'), levels('high')] });
+    await send.click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+test('web: a list by row: a read for an earlier selection, come late, is never kept', async ({ page }) => {
+  const { asked } = await setUpEvery(page, EVERY);
+  await open(page, WEB, 'page.learners');
+  await page.getByRole('checkbox', { name: 'Select Adams' }).click();
+  await bar(page).getByRole('button', { name: 'Move to a site' }).click();
+  // Brown is picked before Adams alone is read
+  await page.getByRole('checkbox', { name: 'Select Brown' }).click();
+  await page.waitForTimeout(1000);
+  const site = bar(page).getByRole('combobox', { name: /Site/ });
+  await expect(site, 'BULK EVERY: A LATE READ FOR AN EARLIER SELECTION WAS KEPT').toBeEnabled({ timeout: 1000 });
+  await site.click();
+  await expect.poll(() => asked.at(-1)).toEqual({ and: [levels('middle'), levels('high')] });
+});
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`${name}: a list by row: a refused or failed read of the picked rows is said, nothing offered`, async ({ page }) => {
+    let fail = true;
+    await setUpEvery(page, EVERY, (r) => (fail ? r.abort() : json(r, 403, { code: 'access.query_denied', params: { query: 'q.learners.list' } })));
+    const errors = await open(page, base, 'page.learners');
+    await page.getByRole('checkbox', { name: 'Select the rows on this page' }).click();
+    await bar(page).getByRole('button', { name: 'Move to a site' }).click();
+    await expect(bar(page).getByRole('alert'), `BULK EVERY ${name.toUpperCase()}: A FAILED READ WAITS FOR EVER`).toBeVisible();
+    await expect(bar(page).getByRole('combobox', { name: /Site/ })).toHaveCount(0);
+    fail = false;
+    await bar(page).getByRole('button', { name: 'Back' }).click();
+    await bar(page).getByRole('button', { name: 'Move to a site' }).click();
+    await expect(bar(page).getByRole('alert'), 'BULK EVERY: A REFUSED READ IS NOT SAID').toContainText(/cannot|not/i);
+    await expect(bar(page).getByRole('combobox', { name: /Site/ })).toHaveCount(0);
+    expect(errors.filter((e) => !/Failed to fetch|ERR_FAILED/.test(e))).toEqual([]);
+  });
+
+test('web: a list by row reads the action\'s fixed values before each row\'s', async ({ page }) => {
+  const { asked } = await setUpEvery(page, { ...EVERY, values: { level: 'high' } });
+  await open(page, WEB, 'page.learners');
+  await page.getByRole('checkbox', { name: 'Select the rows on this page' }).click();
+  await bar(page).getByRole('button', { name: 'Move to a site' }).click();
+  await bar(page).getByRole('combobox', { name: /Site/ }).click();
+  await expect.poll(() => asked.at(-1), { message: 'BULK EVERY: THE ACTION\'S FIXED VALUE IS NOT READ' }).toEqual(levels('high'));
+});
+
 // k-bulk-picker-r2: Enter in the picker's search box searches; it never sends the action with the pick before it
 test('web: Enter in a bulk picker search sends nothing', async ({ page }) => {
   const sent = await setUp(page, 'page.learners', SITE);

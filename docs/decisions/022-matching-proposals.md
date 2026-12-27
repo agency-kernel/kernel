@@ -88,8 +88,13 @@ the Cedar filter), measured in slice work.
     is judged as a party with no person record. Asking about a pupil the caller gets 404 on tells nothing of its
     gender or level. A group is checked for every member (the draft and the confirm), whatever the order of the
     list. The persons are read below `kernel.list_limit_max`, so a clamped read cannot pass for a whole one.
-  - An accept checks the proposal's pair again before anything is written, so a proposal made while a rule was off,
-    or before a person's record changed, is refused once the pair breaks a rule that is on. The check runs as the
+  - An accept's pair is judged again when it is written, so a proposal made while a rule was off, or before a
+    person's record changed, is refused once the pair breaks a rule that is on. Since 27 Dec this is the module's
+    write check on the outcome's create (below), not a second check in the accept: the two judged the same pair
+    with the same principal and refusal, so no test could tell them apart. A matcher with compatibility rules loads
+    only when its module declares a write check on the outcome entity. The accept's other refusals before its write
+    (`matching.already_held`, which names only the side) may now answer before an incompatible pair's; capacity,
+    expiry and a decided proposal still come after it. The check runs as the
     accepter: one who cannot see the pupil judges it unknown, so a valid pair of a male or level-bound provider is
     refused. In tutoring every accepter sees the pupil (managers; coordinators, on the proposals of their sites;
     remote coordinators, who view every person); a pack whose accepters may not must keep that in mind.

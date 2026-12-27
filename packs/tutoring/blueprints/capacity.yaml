@@ -82,6 +82,10 @@ read_model:
 list:
   filter: [site_id, party_id, status, remaining]
   sort: [remaining, slots, site_label]
+  measure:
+    - slots
+    - remaining
+    - { name: places_taken, from: remaining, to: slots, unit: number, label: field.capacity.places_taken }
   default_sort: remaining
 access:
   entity_type: Capacity

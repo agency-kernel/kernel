@@ -85,6 +85,11 @@ for (const width of WIDTHS)
     expect(await noSidewaysScroll(page)).toBe(true);
   });
 
+test('the console page holds the shared tokens', async ({ page }) => {
+  await open(page, FIXTURES, THEME, 1280);
+  expect(await page.locator('html').evaluate((h) => h.style.getPropertyValue('--color-text-default')), 'THE CONSOLE HAS THE SHARED TOKENS').not.toBe('');
+});
+
 test('for an agency with the Modern look its colours are shown, not offered', async ({ page }) => {
   await open(page, FIXTURES, THEME, 1280);
   await expect(page.locator('[data-state="look"]')).toHaveCount(0);

@@ -199,10 +199,10 @@ export function useScreenHost(opts: {
   // G-PCM2-DRAWER: the page the document on screen was fetched for. Until the next page's document arrives, the page
   // on screen keeps its own route (`shown`): a route action to another page with the same param name (`id`) must not
   // make the page being left read the next page's args (its drawer re-read the record with the other id: a 404).
-  const [docPage, setDocPage] = useState<string | null>(null);
+  // (rev9 #347) the page of the document really on screen: the joined one, which can still be the page being left while
+  // the next document's texts load
+  const [rawPage, setDocPage] = useState<string | null>(null);
   const held = useRef<Loc>(loc);
-  if (docPage === null || docPage === loc.page) held.current = loc;
-  const shown = held.current;
   const [error, setError] = useState<string | null>(null);
   // p-access-closed-page: once a call is refused for a closed access, the app shows only the closed page. It never
   // resets while the page lives, even if the token changes (rev1 kmob #275 NIT): the only way out is its Sign out, which
@@ -239,6 +239,28 @@ export function useScreenHost(opts: {
     if (!themeRef) return;
     readJson(`${base}/theme/${sel.tenant}/${themeRef}.json`).then(setTheme, (e) => setError(String(e)));
   }, [base, sel.tenant, themeRef, attempt]);
+  // G-PCW-58: a built document leaves its locale's fixed runtime texts to one file (`texts`), read once per locale and
+  // joined under the document's own strings; a document without `texts` carries them all
+  const textsRef = rawdoc && rawdoc.kind === 'screen' ? rawdoc.texts ?? null : null;
+  const [texts, setTexts] = useState<{ ref: string; strings: Record<string, string> } | null>(null);
+  useEffect(() => {
+    if (!textsRef) return;
+    let live = true;
+    readJson(`${base}/texts/${sel.tenant}/${textsRef}.json`).then((t) => live && setTexts({ ref: textsRef, strings: t as Record<string, string> }), (e) => live && setError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [base, sel.tenant, textsRef, attempt]);
+  // while the next document's texts load (a language change), the last joined document stays on screen, as a document
+  // did until the next one arrived
+  const lastJoined = useRef<{ doc: typeof rawdoc; page: string | null }>({ doc: null, page: null });
+  const { doc: joined, page: docPage } = useMemo(() => {
+    const now = rawdoc && rawdoc.kind === 'screen' && rawdoc.texts ? (texts?.ref === rawdoc.texts ? { ...rawdoc, strings: { ...texts.strings, ...rawdoc.strings } } : null) : rawdoc;
+    if (now) lastJoined.current = { doc: now, page: rawPage };
+    return lastJoined.current;
+  }, [rawdoc, rawPage, texts]);
+  if (docPage === null || docPage === loc.page) held.current = loc;
+  const shown = held.current;
 
   const api = useMemo<DataApi | null>(
     () =>
@@ -255,7 +277,7 @@ export function useScreenHost(opts: {
     [tenantData, sel.roles.join('+'), sel.token, sel.locale, registry.platform],
   );
   // k-overlay-in-apps: the agency's published screen changes over the compiled page
-  const doc = useLiveDoc(rawdoc, api);
+  const doc = useLiveDoc(joined, api);
   const [pageData, setPageData] = useState<{ key: string; data: Record<string, QueryResult> } | null>(null);
   // The agency's times (k-timezone-badge) from the meta of the first entity the page reads (cached by the records
   // api): every reader of a page gets them, the settings stay closed. Until they come, times show as before.

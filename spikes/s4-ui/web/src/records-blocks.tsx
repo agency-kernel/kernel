@@ -840,20 +840,21 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
  *  A people picker (`picker.send`, G16) searches a directory query instead: it shows each person by name and sends
  *  their link field (`actor_id`), never the directory's own id; a person without one is never offered.
  *  A field with a declared source (ADR 035) offers only what fits the form's `values`, and waits for its parents. */
-export function RefPicker({ m, f, value, values = {}, filling = false, other = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; filling?: boolean; other?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
+/** `every`: a bulk action's picked rows (G-PCW-57): it offers what fits each of them, and adds nothing to the list. */
+export function RefPicker({ m, f, value, values = {}, every, filling = false, other = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; every?: readonly Record<string, unknown>[]; filling?: boolean; other?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const send: string | undefined = f.picker.send;
   const target = useMeta(ctx, send ? undefined : f.picker.query);
   const dq = useDebounced(q, 300);
-  const args = pickerArgs(sourceOf(m), values, target, dq);
+  const args = pickerArgs(sourceOf(m), values, target, dq, every);
   const read = useBinding({}, ctx, args ?? {}, open && args && !f.picker.multiple ? f.picker.query : undefined);
   // While a source's list loads, the rows held are the old parent's: none is offered.
   const rows = sourceOf(m) && read.loading ? [] : read.res.rows;
   const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
-  const hint = pickerHint(m, meta, values, q, ctx);
+  const hint = pickerHint(m, meta, values, q, ctx, every);
   useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
-  const added = useAdded({ m, query: f.picker.query, target, values, ctx, filling }, dq === q && !read.loading ? f.picker.create : undefined, q, rows.map(show), (r, text) => (set(String(r.id), text, filledBy(sourceOf(m), target, r)), setOpen(false), setQ('')));
+  const added = useAdded({ m, query: f.picker.query, target, values, ctx, filling }, dq === q && !read.loading && !every ? f.picker.create : undefined, q, rows.map(show), (r, text) => (set(String(r.id), text, filledBy(sourceOf(m), target, r)), setOpen(false), setQ('')));
   const list = `${id}-options`;
   // Several references in one field (G79): a list of ids, chosen as chips.
   if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} text={show} set={(v) => set(v)} target={target} values={values} filling={filling} meta={meta} />;

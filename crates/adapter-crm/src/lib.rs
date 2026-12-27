@@ -1,6 +1,7 @@
 //! People sent to an outside CRM (ADR 041): [`Gate`] is the only way to one. A person leaves only while the agency's
 //! `crm` connection is proven and its sync is on, and only with the fields the agency chose, under the names it gave
 //! them. A removal needs the connection alone. A CRM is one [`Service`]. Nothing here logs or keeps a value.
+pub mod conformance;
 mod service;
 pub mod simulator;
 
