@@ -18,6 +18,7 @@ pub mod edge;
 pub mod failed_messages;
 pub mod family_codes;
 pub mod files;
+pub mod filter_catalogue;
 pub mod guests;
 pub mod health;
 pub mod help_chat;
@@ -454,6 +455,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(family_codes::routes())
         .merge(ui::routes())
         .merge(usage::routes())
+        .merge(filter_catalogue::routes())
         .merge(ui::native_routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());

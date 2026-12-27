@@ -1,0 +1,656 @@
+//! Every filter an agency may add to a list (ADR 039 decision 3), computed from the blueprints: the entity's own fields,
+//! those of the records one reference away, its counts and lookups, and the fields the agency added. A new field appears
+//! here with no other change. It holds names, never a value of a record.
+//!
+//! - A column no blueprint declares, and a timestamp the kernel stamps, are absent unless the pack filters by them.
+//! - A field some people read on their own rows only (`self_view`, `guardian_view`) is absent: no list filters by it
+//!   (ADR 004). So is an internal field of a linked record: the hop is judged by `view`, not by `view_internal`.
+//! - A sensitive field (`access.sensitive`) is listed as not allowed until the pack names it in `list.filter`.
+//! - A count, a lookup and a hop carry the marks of every field they answer by, on the entity that holds it: the field
+//!   shown, the fields that match the rows, and the reference followed.
+//! - A field the agency added is listed to an editor who reads it on some record: its definition is not theirs (ADR 038).
+//! - Asked by who may edit the tenant's settings; anyone else is refused before anything is read.
+use kernel_api::{PortResult, RequestCtx};
+use manifest::{Blueprint, CountDecl, Manifest};
+use serde::Serialize;
+
+use crate::catalog::Table;
+use crate::filter::{self, Drawn};
+use crate::{Kernel, KernelError};
+
+/// The block of a page that holds its filters.
+const BLOCK: &str = "filters";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    /// A field of the entity.
+    Own,
+    /// A field of a record it references.
+    Linked,
+    /// A count of related records.
+    Count,
+    /// A value read from a related record.
+    Lookup,
+    /// A field the agency added.
+    Agency,
+}
+
+/// Why an entry cannot be chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refused {
+    /// The pack marks it sensitive and does not filter by it.
+    Sensitive,
+    /// Its type gives a person nothing to choose from.
+    Type,
+}
+
+/// A name shown to a person: a key of the pack's texts, or the agency's own words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Label {
+    Key(String),
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// `field`, `<reference>.<field>` or `x.<code>`.
+    pub field: String,
+    pub label: Label,
+    pub group: Group,
+    /// The label of the reference a linked field is reached by.
+    pub through: Option<Label>,
+    pub looks: &'static [&'static str],
+    pub operators: Vec<&'static str>,
+    /// Served only to who reads internal fields on some row, and matched on those rows alone.
+    pub internal: bool,
+    /// The pack filters by it already, for every agency.
+    pub declared: bool,
+    /// The pages whose filters show it.
+    pub used_on: Vec<String>,
+    pub refused: Option<Refused>,
+}
+
+fn looks(d: Drawn) -> &'static [&'static str] {
+    match d {
+        Drawn::Choice => &["chips", "list"],
+        Drawn::Ref => &["list", "search"],
+        Drawn::Text => &["text", "list", "search"],
+        Drawn::Number => &["range"],
+        Drawn::Date => &["dates", "date_shortcuts"],
+        Drawn::YesNo => &["yes_no"],
+        Drawn::Nothing => &[],
+    }
+}
+
+/// What a tenant's own field is drawn as, from its type in the definition.
+fn own_drawn(ty: &str) -> Drawn {
+    match ty {
+        "choice" | "choices" => Drawn::Choice,
+        "int" | "decimal" => Drawn::Number,
+        "date" => Drawn::Date,
+        "bool" => Drawn::YesNo,
+        _ => Drawn::Text,
+    }
+}
+
+/// What `b` marks one of its fields as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Marks {
+    /// Some people read it on their own rows only.
+    person: bool,
+    sensitive: bool,
+    internal: bool,
+}
+
+fn marks(b: &Blueprint, field: &str) -> Marks {
+    let Some(a) = &b.access else {
+        return Marks::default();
+    };
+    let named = |l: &[String]| l.iter().any(|f| f == field);
+    let mut views = a.self_view.iter().chain(&a.guardian_view);
+    Marks {
+        person: views.any(|v| named(&v.fields)),
+        sensitive: named(&a.sensitive),
+        internal: named(&a.internal),
+    }
+}
+
+/// `e` under the marks of the fields it answers by, each with the entity that holds it: none when one of them is in a
+/// person view, not allowed when one is sensitive and the pack does not filter by `e` (`declared`).
+fn held<'a>(
+    mut e: Entry,
+    declared: bool,
+    by: impl IntoIterator<Item = (&'a Blueprint, &'a str)>,
+) -> Option<Entry> {
+    for (b, field) in by {
+        let m = marks(b, field);
+        if m.person {
+            return None;
+        }
+        if m.sensitive && !declared {
+            e.refused = Some(Refused::Sensitive);
+        }
+        e.internal |= m.internal;
+    }
+    Some(e)
+}
+
+/// Every field the count `c` of `b` answers by, with the entity that holds it: which rows it counts (a count of the rows
+/// with one answer tells that answer) and what it adds up or tells apart. Each member is named here, so that a new one
+/// does not compile until it is judged.
+fn counted_by<'a>(
+    m: &'a Manifest,
+    b: &'a Blueprint,
+    c: &'a CountDecl,
+) -> Option<Vec<(&'a Blueprint, &'a str)>> {
+    let CountDecl {
+        name: _,
+        label: _,
+        entity,
+        by,
+        on,
+        where_in,
+        through,
+        sum,
+        distinct,
+    } = c;
+    let far = m.blueprint(entity)?;
+    let mut out: Vec<(&Blueprint, &str)> = vec![(far, by)];
+    out.extend(where_in.keys().map(|f| (far, f.as_str())));
+    out.extend(on.iter().map(|f| (b, f.as_str())));
+    if let Some(t) = through {
+        let link = m.blueprint(&t.entity)?;
+        out.extend([(link, t.by.as_str()), (link, t.list.as_str())]);
+    }
+    if let Some(s) = sum {
+        out.extend(s.minutes_between.iter().map(|f| (far, f.as_str())));
+    }
+    if let Some(d) = distinct {
+        out.push((far, d.of.as_str()));
+        out.extend(d.with.iter().map(|f| (b, f.as_str())));
+    }
+    Some(out)
+}
+
+/// The entry of `field`, a name of `b` (its blueprint) and `t` (its table), or none when it is never offered.
+fn entry(b: &Blueprint, t: &Table, field: &str, label: &str, group: Group) -> Option<Entry> {
+    let declared = t.list.filter.iter().any(|f| f == field);
+    let stamped = t.column(field).is_some_and(|c| c.kernel_owned) || field == t.id_column;
+    if (stamped && !declared) || filter::operand(t, field).is_none() {
+        return None;
+    }
+    let (mut operators, drawn) = filter::by_type(t, field);
+    // A text the pack searches takes it today, whatever draws it.
+    if drawn == Drawn::Text || filter::operators(t, field).contains(&"contains") {
+        operators.push("contains");
+    }
+    let looks = looks(drawn);
+    let e = Entry {
+        field: field.to_string(),
+        label: Label::Key(label.to_string()),
+        group,
+        through: None,
+        looks,
+        operators,
+        internal: t.internal.contains(&field),
+        declared,
+        used_on: vec![],
+        refused: looks.is_empty().then_some(Refused::Type),
+    };
+    held(e, declared, [(b, field)])
+}
+
+/// The pack's part: everything but the agency's own fields. Nothing of an entity whose module is not `on`.
+fn declared(
+    cat: &crate::Catalog,
+    m: &Manifest,
+    b: &Blueprint,
+    on: impl Fn(&str) -> bool,
+) -> Vec<Entry> {
+    let Some(t) = cat.table(&b.table) else {
+        return vec![];
+    };
+    let own = b
+        .fields
+        .iter()
+        .filter_map(|f| entry(b, t, &f.name, &f.label, Group::Own));
+    let counts = b.read_model.counts.iter().filter(|c| on(&c.entity));
+    let counts = counts.filter_map(|c| {
+        let e = entry(b, t, &c.name, &c.label, Group::Count)?;
+        let by = counted_by(m, b, c)?;
+        let declared = e.declared;
+        held(e, declared, by)
+    });
+    let lookups = b.read_model.lookups.iter().filter(|l| on(&l.entity));
+    let lookups = lookups.filter_map(|l| {
+        let e = entry(b, t, &l.name, &l.label, Group::Lookup)?;
+        let far = m.blueprint(&l.entity)?;
+        // It shows its field, or the display of the record it reads.
+        let shown = match &l.field {
+            Some(f) => vec![f.as_str()],
+            None => far.display_fields(),
+        };
+        let by = l.where_in.keys().chain([&l.by]).map(String::as_str);
+        let by = shown.into_iter().chain(by).map(|f| (far, f));
+        let own = l.on.iter().map(|f| (b, f.as_str()));
+        let declared = e.declared;
+        held(e, declared, by.chain(own))
+    });
+    let mut out: Vec<Entry> = own.chain(counts).chain(lookups).collect();
+    for f in b
+        .fields
+        .iter()
+        .filter(|f| t.refs.contains_key(f.name.as_str()))
+    {
+        let to = f.ref_to.as_deref().filter(|e| on(e));
+        let Some(to) = to.and_then(|e| m.blueprint(e)) else {
+            continue;
+        };
+        let Some(far) = cat.table(&to.table).filter(|x| x.exposed) else {
+            continue;
+        };
+        let followed = t.list.filter.contains(&f.name);
+        out.extend(to.fields.iter().filter_map(|g| {
+            let mut e = entry(to, far, &g.name, &g.label, Group::Linked)?;
+            if e.internal {
+                return None;
+            }
+            e.field = format!("{}.{}", f.name, g.name);
+            e.through = Some(Label::Key(f.label.clone()));
+            // An empty answer would tell a hidden linked record from none (ADR 039 decision 6).
+            e.operators
+                .retain(|o| !matches!(*o, "is_empty" | "is_not_empty"));
+            e.declared = false;
+            // A field of the linked record tells which record it is: the reference's own marks hold here too.
+            held(e, followed, [(b, f.name.as_str())])
+        }));
+    }
+    for p in m.ui.pages.values().filter(|p| p.entity == b.entity) {
+        let mut nodes = vec![];
+        p.root.walk(&mut nodes);
+        let shown = |f: &String| {
+            nodes
+                .iter()
+                .any(|n| n.block == BLOCK && n.fields.contains(f))
+        };
+        for e in out.iter_mut().filter(|e| shown(&e.field)) {
+            e.used_on.push(p.id.clone());
+        }
+    }
+    out
+}
+
+impl Kernel {
+    /// Every filter the caller's agency may add to the list of `b`, and those it may not with the reason.
+    pub async fn filter_catalogue(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        b: &Blueprint,
+        locale: Option<&str>,
+    ) -> PortResult<Vec<Entry>> {
+        let t = self.exposed(&b.table)?;
+        let s = self.open(ctx, false).await?;
+        let read = async {
+            if !self.settings_allowed(&s, ctx, "edit")? {
+                return Err(KernelError::Forbidden);
+            }
+            self.tenant_defs_offered(&s, ctx, t).await
+        }
+        .await;
+        let own = self.finish(s, read).await?;
+        let on = self.enabled_modules(ctx).await?;
+        let mut out = declared(&self.catalog, m, b, |e| {
+            m.module_of_entity(e).is_none_or(|x| on.contains(&x.id))
+        });
+        out.extend(own.into_iter().map(|mut d| Entry {
+            field: crate::tenant_fields::name(&d.code),
+            label: Label::Text(locale.and_then(|l| d.labels.remove(l)).unwrap_or(d.label)),
+            group: Group::Agency,
+            through: None,
+            looks: looks(own_drawn(&d.ty)),
+            operators: filter::own_operators(&d.ty),
+            internal: d.read_by.is_empty(),
+            declared: true,
+            used_on: vec![],
+            refused: None,
+        }));
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Catalog;
+
+    /// The tutoring pack with `from` replaced by `to` in one of its files.
+    fn pack(file: &str, from: &str, to: &str) -> (Catalog, Manifest) {
+        edited(&[(file, from, to)])
+    }
+
+    fn edited(edits: &[(&str, &str, &str)]) -> (Catalog, Manifest) {
+        let mut src = manifest::tutoring_sources();
+        for (file, from, to) in edits {
+            let f = src
+                .files
+                .iter_mut()
+                .find(|(n, _)| n.ends_with(file))
+                .unwrap();
+            assert!(f.1.contains(from), "{from}");
+            f.1 = Box::leak(f.1.replacen(from, to, 1).into_boxed_str());
+        }
+        let m = Manifest::from_sources(&src).unwrap();
+        (Catalog::from_manifest(&m), m)
+    }
+
+    fn of(c: &Catalog, m: &Manifest, table: &str) -> Vec<Entry> {
+        let b = m.blueprints.iter().find(|b| b.table == table).unwrap();
+        declared(c, m, b, |_| true)
+    }
+
+    fn named<'a>(all: &'a [Entry], field: &str) -> Option<&'a Entry> {
+        all.iter().find(|e| e.field == field)
+    }
+
+    #[test]
+    fn no_kernel_field_is_listed_and_a_declared_filter_always_is() {
+        let m = manifest::tutoring();
+        let c = Catalog::from_manifest(m);
+        for b in &m.blueprints {
+            let t = c.table(&b.table).unwrap();
+            let all = declared(&c, m, b, |_| true);
+            let owned =
+                |t: &Table, f: &str| f == t.id_column || t.column(f).is_none_or(|c| c.kernel_owned);
+            for e in &all {
+                let listed = t.list.filter.contains(&e.field);
+                match e.group {
+                    Group::Own => {
+                        assert!(
+                            listed || !owned(t, &e.field),
+                            "a kernel field is offered: {}",
+                            e.field
+                        )
+                    }
+                    Group::Linked => {
+                        let (by, f) = e.field.split_once('.').unwrap();
+                        let far = c.table(&t.refs[by]).or_else(|| {
+                            let to = m.blueprint(b.field(by)?.ref_to.as_deref()?)?;
+                            c.table(&to.table)
+                        });
+                        let far = far.unwrap();
+                        assert!(
+                            far.list.filter.iter().any(|x| x == f) || !owned(far, f),
+                            "{}",
+                            e.field
+                        );
+                    }
+                    _ => {}
+                }
+                assert_eq!(e.refused.is_none(), !e.looks.is_empty(), "{}", e.field);
+                let (b, t, f) = match e.group {
+                    Group::Linked => {
+                        let (by, f) = e.field.split_once('.').unwrap();
+                        let to = b.field(by).unwrap().ref_to.as_deref().unwrap();
+                        let to = m.blueprint(to).unwrap();
+                        (to, c.table(&to.table).unwrap(), f)
+                    }
+                    _ => (b, t, e.field.as_str()),
+                };
+                assert!(
+                    e.group != Group::Linked || !t.internal.contains(&f),
+                    "an internal field through a reference: {}",
+                    e.field
+                );
+                let a = b.access.as_ref().unwrap();
+                let views = a.self_view.iter().chain(&a.guardian_view);
+                assert!(
+                    !views.flat_map(|v| &v.fields).any(|x| x == f),
+                    "a field of a person view: {}",
+                    e.field
+                );
+            }
+            // A lookup shows a field of another entity: no field of a person view there, by any name.
+            for l in &b.read_model.lookups {
+                let far = m.blueprint(&l.entity).unwrap();
+                let a = far.access.as_ref().unwrap();
+                let views = a.self_view.iter().chain(&a.guardian_view);
+                let of_person =
+                    (l.field.iter()).any(|f| views.clone().any(|v| v.fields.contains(f)));
+                assert!(
+                    !of_person || named(&all, &l.name).is_none(),
+                    "a lookup of a person view: {}.{}",
+                    b.entity,
+                    l.name
+                );
+            }
+            for f in &t.list.filter {
+                let e = named(&all, f);
+                let ops = filter::operators(t, f);
+                // A stored label or a computed column is no field a person chooses here.
+                let Some(e) = e else {
+                    assert!(b.field(f).is_none(), "{}.{f}", b.entity);
+                    continue;
+                };
+                assert!(
+                    e.declared && ops.iter().all(|o| e.operators.contains(o)),
+                    "{}.{f}",
+                    b.entity
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_field_appears_and_a_sensitive_one_is_not_allowed_until_the_pack_filters_by_it() {
+        let file = "blueprints/individual.yaml";
+        let field = "  - { name: city, type: text,";
+        let added = format!(
+            "  - {{ name: shoe_size, type: int, nullable: true, label: field.individual.city }}\n{field}"
+        );
+        let (c, m) = pack(file, field, &added);
+        let all = of(&c, &m, "individuals");
+        let e = named(&all, "shoe_size").expect("a new field");
+        assert_eq!(
+            (e.looks, e.refused, e.declared),
+            (&["range"][..], None, false)
+        );
+        assert_eq!(e.operators, ["eq", "range", "is_empty", "is_not_empty"]);
+        let far = named(&all, "managed_by.shoe_size").expect("through a reference");
+        assert_eq!(
+            far.operators,
+            ["eq", "range"],
+            "a hidden record is not told from none"
+        );
+        assert_eq!(
+            far.through,
+            Some(Label::Key("field.individual.managed_by".into()))
+        );
+
+        let (c, m) = pack(
+            file,
+            "  internal: [",
+            "  sensitive: [establishment_other, department]\n  internal: [",
+        );
+        let all = of(&c, &m, "individuals");
+        for f in ["establishment_other", "managed_by.establishment_other"] {
+            assert_eq!(
+                named(&all, f).unwrap().refused,
+                Some(Refused::Sensitive),
+                "{f}"
+            );
+        }
+        let e = named(&all, "department").unwrap();
+        assert_eq!(e.refused, None, "marked, and the pack filters by it");
+    }
+
+    #[test]
+    fn a_lookup_is_judged_by_the_field_it_reads() {
+        let m = manifest::tutoring();
+        let c = Catalog::from_manifest(m);
+        let all = of(&c, m, "engagements");
+        for f in ["provider_phone", "provider_email"] {
+            assert_eq!(named(&all, f), None, "a person's own contact: {f}");
+        }
+        assert!(named(&all, "provider_label").is_some(), "a name");
+
+        let health = "blueprints/special_need.yaml";
+        let mark = (
+            health,
+            "  entity_type: SpecialNeed\n",
+            "  entity_type: SpecialNeed\n  sensitive: [declared, support_note]\n",
+        );
+        let unfiltered = (
+            health,
+            "  filter: [person_id, declared]",
+            "  filter: [person_id]",
+        );
+        let refused = |edits: &[(&str, &str, &str)], table: &str, f: &str| {
+            let (c, m) = edited(edits);
+            named(&of(&c, &m, table), f).expect(f).refused
+        };
+        let sensitive = Some(Refused::Sensitive);
+        let edits = [mark, unfiltered];
+        assert_eq!(refused(&edits, "special_needs", "declared"), sensitive);
+        assert_eq!(
+            refused(&edits, "individuals", "special_needs"),
+            sensitive,
+            "the same answer, read from the person"
+        );
+        assert_eq!(
+            refused(&[mark], "individuals", "special_needs"),
+            sensitive,
+            "what another list filters by opens nothing here"
+        );
+        let people = "blueprints/individual.yaml";
+        let named_here = (
+            people,
+            "  filter: [kind, ",
+            "  filter: [special_needs, kind, ",
+        );
+        let edits = [mark, unfiltered, named_here];
+        assert_eq!(refused(&edits, "individuals", "special_needs"), None);
+    }
+
+    #[test]
+    fn a_count_is_judged_by_every_field_it_answers_by() {
+        // The count, its list and entity, the entity that holds a field it answers by, and that field.
+        let cases = [
+            ("minutes_given", "individual", "Occurrence", "status"),
+            ("minutes_given", "individual", "Occurrence", "ends_at"),
+            ("children_count", "individual", "Membership", "children"),
+            ("children_count", "individual", "Membership", "actor_id"),
+            ("expected_count", "occurrence", "Participation", "party_id"),
+            ("expected_count", "occurrence", "Occurrence", "provider_id"),
+        ];
+        for (count, of_entity, holder, field) in cases {
+            let list = format!("blueprints/{of_entity}.yaml");
+            let held_by = format!("blueprints/{}.yaml", holder.to_lowercase());
+            let ty = format!("  entity_type: {holder}\n");
+            let marked = format!("{ty}  sensitive: [{field}]\n");
+            let refused = |edits: &[(&str, &str, &str)]| {
+                let (c, m) = edited(edits);
+                let b = m.blueprint(of_entity).unwrap();
+                let all = declared(&c, &m, b, |_| true);
+                named(&all, count).expect(count).refused
+            };
+            let mark = (held_by.as_str(), ty.as_str(), marked.as_str());
+            let filtered = manifest::tutoring().blueprint(of_entity).unwrap();
+            let filtered = filtered.list.filter.join(", ");
+            let without = filtered.replace(&format!(", {count}"), "");
+            let (filtered, without) = (format!("[{filtered}]"), format!("[{without}]"));
+            let unfiltered = (list.as_str(), filtered.as_str(), without.as_str());
+            assert_eq!(
+                refused(&[mark, unfiltered]),
+                Some(Refused::Sensitive),
+                "{count} tells {field}"
+            );
+            if filtered != without {
+                assert_eq!(refused(&[mark]), None, "the pack filters by {count}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hop_is_judged_by_its_reference_too() {
+        let people = "blueprints/individual.yaml";
+        let mark = (
+            people,
+            "  internal: [email,",
+            "  sensitive: [situation_id]\n  internal: [email,",
+        );
+        let unfiltered = (
+            people,
+            "legacy_id, situation_id, employer_id",
+            "legacy_id, employer_id",
+        );
+        let hops = ["situation_id.code", "situation_id.label"];
+        let (c, m) = edited(&[mark, unfiltered]);
+        let all = of(&c, &m, "individuals");
+        for f in ["situation_id"].iter().chain(&hops) {
+            assert_eq!(
+                named(&all, f).unwrap().refused,
+                Some(Refused::Sensitive),
+                "the reference is sensitive: {f}"
+            );
+        }
+        let (c, m) = edited(&[mark]);
+        let all = of(&c, &m, "individuals");
+        for f in hops {
+            assert_eq!(named(&all, f).unwrap().refused, None, "filtered by: {f}");
+        }
+        // A reference some people read on their own row only.
+        let view = "  self_view: { by: actor, fields: [email,";
+        let own = "  self_view: { by: actor, fields: [situation_id, email,";
+        // The pack's form rules show fields by the situation, which an internal one may not.
+        let src = manifest::tutoring_sources();
+        let text = src.files.iter().find(|(n, _)| n.ends_with(people)).unwrap();
+        let (_, rules) = text.1.split_once("\nform_rules:\n").unwrap();
+        let (rules, _) = rules.split_once("\nlocks:\n").unwrap();
+        let rules = format!("form_rules:\n{rules}\n");
+        let (c, m) = edited(&[
+            unfiltered,
+            (people, &rules, ""),
+            (
+                people,
+                "  internal: [email,",
+                "  internal: [situation_id, situation_label, situation_code, email,",
+            ),
+            (people, view, own),
+        ]);
+        let all = of(&c, &m, "individuals");
+        assert!(
+            !all.iter().any(|e| e.field.starts_with("situation_id")),
+            "a person's own reference is followed"
+        );
+    }
+
+    #[test]
+    fn a_filter_says_which_pages_show_it() {
+        let m = manifest::tutoring();
+        let c = Catalog::from_manifest(m);
+        let all = of(&c, m, "learners");
+        assert_eq!(named(&all, "level").unwrap().used_on, ["page.learners"]);
+        assert!(
+            named(&all, "level_id").is_none_or(|e| e.used_on.is_empty()),
+            "only shown elsewhere"
+        );
+    }
+
+    #[test]
+    fn nothing_of_a_module_that_is_off_is_listed() {
+        let m = manifest::tutoring();
+        let c = Catalog::from_manifest(m);
+        let b = m.blueprint("individual").unwrap();
+        let off = declared(&c, m, b, |e| e != "org_unit");
+        assert!(named(&off, "site_id").is_some());
+        assert!(
+            !off.iter().any(|e| e.field.starts_with("site_id.")),
+            "of the unit"
+        );
+        let on = declared(&c, m, b, |_| true);
+        assert!(on.iter().any(|e| e.field.starts_with("site_id.")));
+    }
+}

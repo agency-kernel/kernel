@@ -1297,6 +1297,9 @@ fn blueprint(
 
     // `self_view` and `guardian_view`: a person attribute (type User) and internal fields that no list reads.
     if let Some(a) = &b.access {
+        if let Some(x) = a.sensitive.iter().find(|x| b.field(x).is_none()) {
+            return Err(err(f, format!("access.sensitive: unknown field {x}")));
+        }
         person_view(f, b, a, "self_view", a.self_view.as_ref())?;
         person_view(f, b, a, "guardian_view", a.guardian_view.as_ref())?;
     }

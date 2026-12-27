@@ -34,6 +34,7 @@ mod diagnostics;
 mod error;
 mod files;
 pub mod filter;
+pub mod filter_catalogue;
 mod follows;
 pub mod form_rules;
 pub mod guardrails;

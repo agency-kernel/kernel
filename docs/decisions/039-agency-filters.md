@@ -46,18 +46,19 @@ a pack upgrade removes its field; and a second filter language beside the kernel
    agency's own fields once they exist. Each entry has its label, group, type, the looks and operators the kernel's
    own table gives, whether it is in use, and, when it cannot be used, the reason. A new blueprint field appears with
    no code change. The catalogue holds names, never a value of a record, and only the settings' editors read it.
-4. **What is never offered.** Every mark is judged on the entity that holds the field, so on a hop (decision 6) on
-   the linked record's blueprint, never on the list's. A secret or a kernel-owned field is not in the catalogue at
-   all, nor is a field of `self_view` or `guardian_view` (some people read it on their own rows only, and ADR 004
-   lets no list filter by it), nor, on a hop, an internal field: the hop's condition is the linked record's `view`,
-   which says nothing of `view_internal`, and a range would find a hidden date by halving. A sensitive
-   field (health, special needs) is listed as not allowed until the pack names it in `list.filter`; an agency cannot
-   allow it. The mark is new: a blueprint lists such fields in `access.sensitive`, and none does today, so each
-   pack fills that list before its catalogue is opened to an agency. An internal field of the list's own entity
-   (ADR 004) may be chosen. It is served to a reader who has `view_internal` on some row, and matches, offers and
-   counts only the rows where they have it: the row mask that filters, sorting and grouping already follow. A reader
-   who can have it on no row gets the page without that filter and nothing that says so. The catalogue marks such an
-   entry, so the admin knows that not every reader of the page is served it.
+4. **What is never offered.** Every mark is judged on the entity that holds the field, so on a hop (decision 6) on the
+   linked record's blueprint, and a count or a lookup carries the marks of the fields it answers by. A hop carries
+   those of its reference too: a field of the linked record tells which record it is. A secret or a kernel-owned field
+   is not in the catalogue at all, nor is a field of `self_view` or `guardian_view` (some people read it on their own
+   rows only, and ADR 004 lets no list filter by it), nor, on a hop, an internal field: the hop's condition is the
+   linked record's `view`, which says nothing of `view_internal`, and a range would find a hidden date by halving. A
+   sensitive field (health, special needs) is listed as not allowed until the pack names it in `list.filter`; an
+   agency cannot allow it. The mark is new: a blueprint lists such fields in `access.sensitive`, and none does today,
+   so each pack fills that list before its catalogue is opened to an agency. An internal field of the list's own
+   entity (ADR 004) may be chosen. It is served to a reader who has `view_internal` on some row, and matches, offers
+   and counts only the rows where they have it: the row mask that filters, sorting and grouping already follow. A
+   reader who can have it on no row gets the page without that filter and nothing that says so. The catalogue marks
+   such an entry, so the admin knows that not every reader of the page is served it.
 5. **How a field outside `list.filter` becomes filterable.** Publishing a filter on it enables that field for this
    agency and that entity, in the records list, count and export alike. The kernel reads the enabled set from the live
    document inside the request's own tenant, and keeps of it only what the catalogue of the running release still
