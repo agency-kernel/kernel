@@ -146,7 +146,13 @@ impl W {
         (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
     }
     async fn add(&self, tok: &str, membership: Uuid, fields: J) -> (StatusCode, J) {
-        let body = json!({ "membership_id": membership, "entity": "individual", "fields": fields });
+        self.post(
+            tok,
+            json!({ "membership_id": membership, "entity": "individual", "fields": fields }),
+        )
+        .await
+    }
+    async fn post(&self, tok: &str, body: J) -> (StatusCode, J) {
         let req = Request::builder()
             .method("POST")
             .uri("/v1/children")
@@ -343,7 +349,7 @@ async fn only_a_guardian_adds_a_child_for_themself_and_a_refusal_leaves_nothing(
         w.s.kernel
             .add_child(
                 &RequestCtx::on_behalf(w.tenant, ActorId(w.parent), ActorId(w.tutor)),
-                w.pm,
+                Some(w.pm),
                 "individual",
                 Default::default(),
             )
@@ -491,4 +497,106 @@ async fn adds_a_child_only_while_the_agency_lists_parents() {
         "the route under an agency that lists no parent: {j}"
     );
     assert_eq!(w.counts().await, before, "a refused add keeps nothing");
+}
+
+/// A page that offers no choice names no membership (k-page-calls-family): the child is listed on the caller's own
+/// live guardian membership, the one at the site the record names if it names one, and lives at that site.
+#[tokio::test]
+async fn a_child_added_without_a_membership_goes_on_the_parents_own() {
+    let Some(w) = world(manifest::tutoring()).await else {
+        return;
+    };
+    let t = w.tenant.0;
+    let post = async |tok: &str, m: J, fields: J| {
+        let mut body = json!({ "entity": "individual", "fields": fields });
+        if !m.is_null() {
+            body["membership_id"] = m;
+        }
+        w.post(tok, body).await
+    };
+    let bare = json!({ "first_name": "Lea", "last_name": "Martin", "kind": "learner" });
+    let mut north = bare.clone();
+    north["site_id"] = json!(w.site_a);
+    // Before theirs: another parent's, and a staff role of their own at the same site.
+    let (staff, ended) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let add = async |id: Uuid, who: Uuid, role: &str, end: &str| {
+        w.db.exec(&format!(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, ends_at) VALUES \
+             ('{t}', '{id}', '{who}', '{}', '{role}', {end})",
+            w.site_a
+        ))
+        .await
+    };
+    add(Uuid::from_u128(3), Uuid::new_v4(), "parent", "NULL").await;
+    add(staff, w.parent, "tutor", "NULL").await;
+    let listed = async |site: Uuid| {
+        w.one(&format!(
+            "SELECT coalesce(sum(jsonb_array_length(children)), 0)::int8 FROM memberships WHERE tenant_id = '{t}' \
+             AND actor_id = '{}' AND role = 'parent' AND org_unit_id = '{site}'",
+            w.parent
+        ))
+        .await
+    };
+    let (st, j) = post(&w.ptok, J::Null, north.clone()).await;
+    assert_eq!(st, StatusCode::OK, "CHILD HOME ROLE: {j}");
+    assert_eq!(w.counts().await.2, 1, "it is listed on the parent's own");
+    // An ended guardian role of theirs, before the live one.
+    add(ended, w.parent, "parent", "now() - interval '1 hour'").await;
+    let (st, j) = post(&w.ptok, J::Null, north.clone()).await;
+    assert_eq!(st, StatusCode::OK, "CHILD HOME LIVE: {j}");
+    assert_eq!(w.counts().await.2, 2);
+    // A site where they have no guardian role is refused as an unknown one: it is not changed to theirs, and the
+    // refusal is about the site, not about them.
+    let mut south = bare.clone();
+    south["site_id"] = json!(w.site_b);
+    let before = w.counts().await;
+    let (st, j) = post(&w.ptok, J::Null, south).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
+        "CHILD HOME ELSEWHERE: {j}"
+    );
+    assert_eq!(w.counts().await, before);
+    // A record that names no site lives at the membership's.
+    let (st, j) = post(&w.ptok, J::Null, bare.clone()).await;
+    assert_eq!(st, StatusCode::OK, "CHILD HOME FILL: {j}");
+    let here = format!(
+        "SELECT count(*) FROM individuals WHERE tenant_id = '{t}' AND site_id = '{}'",
+        w.site_a
+    );
+    assert_eq!((w.one(&here).await, w.counts().await.2), (3, 3));
+    // A form sends what it holds empty as null, the membership and the site alike.
+    let mut empty = bare.clone();
+    empty["site_id"] = J::Null;
+    let body = json!({ "entity": "individual", "membership_id": null, "fields": empty });
+    let (st, j) = w.post(&w.ptok, body).await;
+    assert_eq!(st, StatusCode::OK, "CHILD HOME NULL: {j}");
+    assert_eq!((w.one(&here).await, w.counts().await.2), (4, 4));
+    // With a guardian role at two sites, the site the record names decides; without one, the first.
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = NULL, org_unit_id = '{}' WHERE tenant_id = '{t}' AND id = '{ended}'",
+        w.site_b
+    ))
+    .await;
+    let (st, j) = post(&w.ptok, J::Null, north).await;
+    assert_eq!(st, StatusCode::OK, "CHILD HOME SITE: {j}");
+    assert_eq!(
+        (listed(w.site_a).await, listed(w.site_b).await),
+        (5, 0),
+        "CHILD HOME SITE listed: at another site than the child's"
+    );
+    let (st, j) = post(&w.ptok, J::Null, bare.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!((listed(w.site_a).await, listed(w.site_b).await), (5, 1));
+    // Nobody's guardian adds none, and a membership that is no id is refused at the input.
+    let ttok = w.s.auth.issue(w.tenant, ActorId(w.tutor), 3600).unwrap();
+    let before = w.counts().await;
+    for (tok, m, code) in [
+        (&ttok, J::Null, "identity.not_guardian"),
+        (&w.ptok, json!("mine"), "field.wrong_type"),
+    ] {
+        let (st, j) = post(tok, m, bare.clone()).await;
+        assert_eq!(j["code"], code, "CHILD HOME refused: {st} {j}");
+    }
+    assert_eq!(w.counts().await, before);
 }

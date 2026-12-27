@@ -4,9 +4,9 @@
 //! [`Kernel::add_child`]: off unless the pack names the child's role (`identity.child_role`), which answers
 //! `identity.not_member` like an agency that takes no sign-ups. The caller acts for themself and names one of their
 //! own memberships whose role carries guardian authority (`identity.not_guardian` otherwise, for someone else's or an
-//! unknown one too). The kernel then mints the child's actor, gives it a membership in that role at the guardian
-//! membership's org unit (no scope, no children), lists it in the guardian membership's `children` (at most
-//! `records.membership_children_max`), and trails both writes with the caller's context. These are the kernel's
+//! unknown one too), or none: a page that offers no choice leaves it to the kernel (`guardian_home`). The kernel then
+//! mints the child's actor, gives it a membership in that role at the guardian membership's org unit (no scope, no
+//! children), lists it in the guardian membership's `children` (at most `records.membership_children_max`), and trails both writes with the caller's context. These are the kernel's
 //! own writes, never a system principal's: no pack policy lets any principal write memberships for this.
 //!
 //! Last, the caller's principal is read again in the same transaction (it now holds the child) and the child's
@@ -77,12 +77,13 @@ impl Kernel {
             .to_string())
     }
 
-    /// Adds a child of the guardian membership `membership` (the caller's own) and creates its `entity` record
-    /// from `fields` as the caller; returns the child's actor and the record as the caller sees it. See the module documentation for the order and the refusals.
+    /// Adds a child of the guardian membership `membership` (the caller's own; none: `guardian_home`) and creates its
+    /// `entity` record from `fields` as the caller; returns the child's actor and the record as the caller sees it.
+    /// See the module documentation for the order and the refusals.
     pub async fn add_child(
         &self,
         ctx: &RequestCtx,
-        membership: Uuid,
+        membership: Option<Uuid>,
         entity: &str,
         fields: Record,
     ) -> Result<(ActorId, Record), KernelError> {
@@ -103,10 +104,14 @@ impl Kernel {
         loop {
             let mut s = self.open(ctx, true).await?;
             let r = async {
+                let mut fields = fields.clone();
+                let membership = match membership {
+                    Some(m) => m,
+                    None => self.guardian_home(&s, ctx, entity, &mut fields).await?,
+                };
                 let child = self.list_new_child(&s, ctx, membership, &role).await?;
                 // The child is now the caller's: read the principal again, then the record is theirs to create.
                 s.principal = self.principal(&s.tx, ctx).await?;
-                let mut fields = fields.clone();
                 fields.insert("actor_id".into(), Value::Uuid(child.0));
                 let record = self.s_create(&s, ctx, entity, fields).await?;
                 // The answer is the record as they read it, not every value they sent.
@@ -127,6 +132,56 @@ impl Kernel {
                 Err(KernelError::Contended(_)) if retries < CONTENDED_RETRIES => retries += 1,
                 r => break r,
             }
+        }
+    }
+
+    /// The caller's guardian membership when they name none: the one at the org unit the child's record names, else
+    /// the first they hold, and only that one is tried. A record that names no unit (left out, or null) gets that
+    /// membership's; the unit it names is never changed. Only chosen here: `list_new_child` locks it and checks it
+    /// like one they name.
+    async fn guardian_home(
+        &self,
+        s: &crate::session::Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        fields: &mut Record,
+    ) -> Result<Uuid, KernelError> {
+        let roles = self.base_setting(CHILDREN_ROLES.0)?;
+        let roles = crate::readers::words(&roles);
+        let mut own = self
+            .live_memberships(
+                &s.tx,
+                ctx.tenant,
+                ctx.actor.0,
+                &Residual::Always,
+                self.limits.memberships,
+            )
+            .await?;
+        own.retain(|m| text_of(m, "role").is_some_and(|r| roles.contains(&r)));
+        // Where the record sits: its one place in the org tree that a create may set. A record with several, or none,
+        // is left as it was sent.
+        let t = self.internal(entity)?;
+        let scopes = t.access.iter().flat_map(|a| &a.closures);
+        let scopes: Vec<&str> = scopes.map(|c| c.column).collect();
+        let unit = match scopes[..] {
+            [c] if t.create_fields.iter().flatten().any(|f| f == c) => Some(c),
+            _ => None,
+        };
+        let asked = unit
+            .and_then(|c| fields.get(c))
+            .filter(|v| **v != Value::Null)
+            .cloned();
+        let at = asked
+            .as_ref()
+            .and_then(|u| own.iter().position(|m| m.get("org_unit_id") == Some(u)));
+        let home = own.into_iter().nth(at.unwrap_or(0));
+        let home = home.ok_or_else(|| refusal("identity.not_guardian"))?;
+        if let (Some(c), Some(u), None) = (unit, home.get("org_unit_id"), asked) {
+            fields.insert(c.into(), u.clone());
+        }
+        match home.get("id") {
+            Some(Value::Uuid(id)) => Ok(*id),
+            _ => Err(refusal("identity.not_guardian")),
         }
     }
 

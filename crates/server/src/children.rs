@@ -1,7 +1,8 @@
 //! A guardian adds their own child (f-guardian-child, kernel `identity::children`).
 //!
 //! `POST /v1/children` with `{ "membership_id", "entity", "fields" }`: a signed-in member names one of their own
-//! guardian memberships, the entity of the child's record and its fields (never `actor_id`, which the kernel sets).
+//! guardian memberships (or none: their own, found by the kernel, which then also fills the site), the entity of the
+//! child's record and its fields (never `actor_id`, which the kernel sets).
 //! The kernel mints the child, lists it in that membership and creates the record as the caller, in one unit of
 //! work; the answer is `{ "child", "record" }`, the record as the caller sees it.
 use axum::Json;
@@ -31,11 +32,14 @@ async fn add_child(
     Json(body): Json<J>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let membership = body
-        .get("membership_id")
-        .and_then(J::as_str)
-        .and_then(|m| m.parse::<uuid::Uuid>().ok())
-        .ok_or_else(|| wrong("membership_id"))?;
+    let membership = match body.get("membership_id") {
+        None | Some(J::Null) => None,
+        Some(m) => Some(
+            m.as_str()
+                .and_then(|m| m.parse::<uuid::Uuid>().ok())
+                .ok_or_else(|| wrong("membership_id"))?,
+        ),
+    };
     // An entity of the generic records edge, as `/v1/records/{entity}` names it.
     let b = crate::records::bp(
         &s,

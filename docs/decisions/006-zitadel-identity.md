@@ -159,6 +159,10 @@ The review of each branch and the deployment configuration remain the controls f
   guardian membership's `children` (`records.membership_children_max` holds), and trails both writes with the
   caller's context. Then the child's record is created as the caller, under the pack's policies and rules, with the
   `actor_id` the kernel sets. Any refusal leaves no actor, membership or link.
+- A caller who names no membership (a page that offers no choice, 26 Dec 2026) gets their own live guardian
+  membership: the one at the org unit the child's record names, else the first they hold. A record that names no unit
+  (left out, or null) gets that membership's; one it names is never changed. It is locked and checked like one they
+  name, and only that one is tried: when it is full or ends at that moment the caller is refused, and may name another.
 - The child gets no account and no login email: they are reached only through the guardian (Decision, child
   accounts), and nobody signs in as them until an account is linked by the usual means.
 - Off unless the pack names `identity.child_role` (empty answers `identity.not_member`, as an agency that takes no
