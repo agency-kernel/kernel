@@ -115,8 +115,8 @@ count or a name the reader may not see.
 
 - Two kernel tenant tables (`popups`, `popup_marks`) under forced RLS, one migration (`0075_popups.sql`), new routes and
   a contract change. `popup_marks` is personal data and follows the person's export and erasure.
-- A tenant's popup may name `people` (account ids): when erasure is designed, the draft, the live document and the
-  trail of its publishes need it too.
+- A tenant's popup may name `people` (account ids): an erase (ADR 048) takes the id out of the draft and the live
+  document. In the trail of its publishes the id stays, and names nobody.
 - A kernel resource `Popup` in Cedar, whose owner is the caller, like `Inbox`; a pack that grants nothing has no popups.
 - Every sign-in and page change adds a request; most end at the dates, audience and marks checks.
 - Not here: the console's editor, targeting by behaviour (clicks, time on page), and A/B variants.

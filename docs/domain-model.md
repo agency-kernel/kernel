@@ -142,7 +142,7 @@ erDiagram
 | Caregiver certification expires | Qualification expiry event; BookingRule blocks new assignments; flow warns coordinator. |
 | Duplicate people | Merge creates a redirect from the old id, moves links, keeps history. |
 | Staff member leaves | Memberships end-dated; Account access removed; records and reports keep the frozen names. |
-| Erasure request | Personal fields anonymised; invoices keep legally required data; documented per entity in the retention rules. |
+| Erasure request | Personal fields anonymised; invoices keep legally required data; each blueprint says what goes ([ADR 048](decisions/048-erase-a-person.md)). |
 
 ## 6. What is configurable per pack or agency
 

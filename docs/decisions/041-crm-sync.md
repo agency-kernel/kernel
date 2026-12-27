@@ -48,7 +48,8 @@ the settings and a simulator; (b) the queue, the nightly run and the removals.
    with the automations' backoff, then the next night.
 
 **There is no command today that erases a person.** The product archives. A real erase (records, sessions, reports,
-files, retention periods) is a row of its own; when it exists, the record is gone and point 7 sends the removal.
+files, retention periods) is ADR 048, not built yet. It closes the record and empties it, so the person has left and
+point 7 sends the removal.
 
 ## Consequences
 
