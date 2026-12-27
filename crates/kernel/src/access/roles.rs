@@ -86,8 +86,8 @@ fn principal_in_roles<'a>(right: &Expr<'a>) -> Option<Vec<&'a str>> {
 }
 
 /// What a role entity carries, read only by that role's own policies.
-const ROLE_ATTRS: [&str; 8] = [
-    "scope", "children", "units", "paired", "groups", "areas", "reads", "hides",
+const ROLE_ATTRS: [&str; 9] = [
+    "scope", "children", "units", "paired", "groups", "areas", "reads", "hides", "rights",
 ];
 
 /// A role test: `principal in X` or `principal is User in X`, with its `X`.

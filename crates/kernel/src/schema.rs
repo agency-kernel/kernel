@@ -206,6 +206,7 @@ pub fn cedar_schema(c: &Catalog) -> String {
          \x20 areas: Set<String>,      // the areas the caller was given with it\n\
          \x20 reads: Set<String>,      // how far this role reads (settings `people.read_scopes`, `access.read_scopes`)\n\
          \x20 hides: Set<Group>,       // the kinds of record kept from this role (setting `access.hidden_types`)\n\
+         \x20 rights: Set<String>,    // rights staff gave the caller on a record of theirs (`access.person_rights`)\n\
          };\n\
          entity Group;               // what a role's `groups` and `hides` name (the pack says what: an attribute with `ref: Group`)\n\
          entity User in [Role] {\n\

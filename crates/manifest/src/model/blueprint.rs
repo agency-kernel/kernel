@@ -760,6 +760,11 @@ pub struct AccessDecl {
     /// omission or by a misspelling.
     #[serde(default)]
     pub person_status: Option<PersonStatus>,
+    /// Rights staff give one person on their own record (k-tutor-creates-pupil): a `bool` field per right, its kinds
+    /// and roles. A caller holds a right in one of its roles when a live record of theirs of one of its kinds sets the
+    /// field; their policies read it as `Role::"<role>".rights.contains("<field>")`. See [`PersonRight`].
+    #[serde(default)]
+    pub person_rights: BTreeMap<String, PersonRight>,
     /// Live pairs (G3): a caller who holds `role` and is a row's `by` attribute (a `User`) while the row's lifecycle
     /// state is one of `states` has the row's `to` attribute (a `User`) among their `Role::"<role>".paired`, read per
     /// request. Only that role's own policies read it (`access::roles`), to tie another entity's person to the

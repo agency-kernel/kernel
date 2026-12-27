@@ -1226,6 +1226,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   programme_ids jsonb,
   share_phone boolean NOT NULL DEFAULT false,
   share_email boolean NOT NULL DEFAULT false,
+  adds_pupils boolean NOT NULL DEFAULT false,
   email_proven_at timestamptz,
   phone_proven_at timestamptz,
   second_contact_name text,

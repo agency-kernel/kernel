@@ -89,6 +89,17 @@ without an account at a site where they tutor, and does not read them (25 Dec 20
 department, the programme and who follows the pupil, which open a person beyond the site, stay with the staff. Tenant-made roles (k-roles-tenant) can be listed the
 same way, without a second mechanism.
 
+**Added 27 Dec 2026 (a right given to one person, k-tutor-creates-pupil):** a list or a site setting says what a role
+may do; staff also give one holder a right on that person's own record (`access.person_rights` of a blueprint: a
+`bool` field per right, the kinds of record that give it and the roles that carry it). A caller holds the right in
+those roles only, when a record of theirs of one of those kinds, with no closed status (`person_status`), sets the
+field. Policies read it as `Role::"<role>".rights.contains("<field>")` under that role's own head, like `reads`. The
+person never gives it to themself: the field is in no `self_update` (checked at load), and on the row as a write leaves
+it, where its person is the caller and the right is on, a write that changes the person, the kind or the right is
+refused as `field.own_right` whatever the caller may edit. So a coordinator who also tutors neither sets it on their
+record nor links to themself a record that has it. The pack's first right is `adds_pupils`: a listed tutor adds a pupil only once
+staff set it on their tutor record.
+
 **Proposed 24 Dec 2026 (k-policy-overlay; not yet accepted, no code until it is):** a tenant's policies are an
 **addition** to the pack's set, not a replacement.
 - *Why.* Today a tenant's latest `access_policies` row replaces the whole pack set (`Kernel::engine`,

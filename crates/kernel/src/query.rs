@@ -854,6 +854,40 @@ pub(crate) fn person_status_counts(
     )))
 }
 
+/// The rights a person's live records of `t` give (`access.person_rights`, k-tutor-creates-pupil): per kind they hold
+/// a record of with no closed status, whether any of those sets each right's field, in the order of
+/// `person_status.rights`. Read as the kernel, inside the tenant.
+pub(crate) fn person_rights_held(
+    t: &Table,
+    tenant: TenantId,
+    actor: Uuid,
+) -> Result<Built, KernelError> {
+    let Some(ps) = t.person_status.as_ref().filter(|ps| !ps.rights.is_empty()) else {
+        return Err(KernelError::Config(format!("{}: no person_rights", t.name)));
+    };
+    let (by, field, kind) = (ps.by, ps.field, ps.kind);
+    let mut b = Binder::new(tenant);
+    let who = b.bind(Param::Uuid(actor));
+    let shut = b.bind(Param::TextArray(ps.closed.clone()));
+    let live = format!("({field} IS NULL OR NOT ({field} = ANY({shut})))");
+    let w = where_clause(
+        t,
+        &mut b,
+        vec![format!("{by} = {who}"), live],
+        &Residual::Always,
+    )?;
+    let held: Vec<String> = ps
+        .rights
+        .iter()
+        .map(|r| format!("coalesce(bool_or({}), false)", r.field))
+        .collect();
+    Ok(b.finish(format!(
+        "SELECT {kind}, {} FROM {} {w} GROUP BY {kind}",
+        held.join(", "),
+        t.name
+    )))
+}
+
 /// The ids of the person's other rows of one kind (`access.person_status`): `by` is `person`, `kind` is `kind`, the id
 /// is not `except`.
 pub(crate) fn person_kind_others(

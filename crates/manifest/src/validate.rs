@@ -1321,6 +1321,9 @@ fn blueprint(
     {
         person_status(f, b, a, ps, &crate::recipients::declared_roles(m))?;
     }
+    if let Some(a) = &b.access {
+        check_person_rights(b, a, &a.person_rights).map_err(|e| err(f, e))?;
+    }
 
     // `summary` (G41): stored fields, labels or computed columns of the blueprint, never internal fields (those stay
     // with `view_internal`; a computed column reading one is refused at load already).

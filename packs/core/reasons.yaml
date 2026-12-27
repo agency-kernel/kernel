@@ -13,6 +13,7 @@ reasons:
   - { code: field.hidden, status: 403, params: [field] }
   - { code: field.role_only, status: 403, params: [field] }
   - { code: field.own_person_only, status: 403, params: [field] }
+  - { code: field.own_right, status: 403, params: [field] }
   - { code: field.wrong_type, status: 422, params: [field] }
   - { code: field.reserved_actor, status: 422, params: [field] }
   - { code: field.null_not_allowed, status: 422, params: [field] }

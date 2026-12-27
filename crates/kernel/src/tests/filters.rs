@@ -542,6 +542,7 @@ fn an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound() {
             // How far the role reads people is the agency's (k-read-scopes): its own sites.
             reads: [(role.to_string(), vec!["site".to_string()])].into(),
             hides: Default::default(),
+            rights: Default::default(),
         };
         let r = |t: &Table| {
             eng.residual(
