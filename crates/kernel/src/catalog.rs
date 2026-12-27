@@ -1882,7 +1882,11 @@ impl Catalog {
                     kernel_owned: f.kernel_owned()
                         || f.ty == FieldType::File
                         || (b.unique_contacts.iter())
-                            .any(|u| u.proven.values().any(|p| *p == f.name)),
+                            .any(|u| u.proven.values().any(|p| *p == f.name))
+                        // And the time of a file's upload.
+                        || b.fields.iter().filter_map(|x| x.file.as_ref()).any(|d| {
+                            d.stamp.as_deref() == Some(f.name.as_str())
+                        }),
                     default: sql_default(f),
                     schema: f.schema.as_deref().map(intern),
                     generated: None,

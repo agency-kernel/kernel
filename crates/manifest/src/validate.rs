@@ -922,6 +922,13 @@ fn automations(
         if let Some(w) = &a.when {
             cel_parses(w).map_err(|e| err(f, format!("{what}: when: {e}")))?;
         }
+        let command = |x: &crate::model::Action| matches!(x, crate::model::Action::Command(_));
+        if a.always_runs && !(a.mode.is_live() && a.actions.iter().all(command)) {
+            return Err(err(
+                f,
+                format!("{what}: always_runs is for a live version that runs commands only"),
+            ));
+        }
         let entity = a.trigger.entity();
         let b = m
             .blueprint(entity)
@@ -1139,7 +1146,7 @@ fn blueprint(
             }
             (_, None) => {}
         }
-        file_decl(m, f, fd)?;
+        file_decl(m, f, b, fd)?;
         if let Some(d) = &fd.default {
             let ok = match (fd.ty, d) {
                 (FieldType::Json, serde_yaml_ng::Value::String(s)) => {
@@ -2104,6 +2111,15 @@ fn blueprint(
         requires_when(m, b, c)
             .map_err(|e| err(f, format!("command {name}: requires_when: {e}")))?;
         given_by(b, c).map_err(|e| err(f, format!("command {name}: given_by: {e}")))?;
+        let internal = |x: &String| b.access.iter().any(|a| a.internal.contains(x));
+        for x in &c.clears_files {
+            if b.field(x).is_none_or(|fd| fd.ty != FieldType::File) || internal(x) {
+                return Err(err(
+                    f,
+                    format!("command {name}: clears_files {x}: a file field that is not internal"),
+                ));
+            }
+        }
     }
     for (name, c) in &b.commands {
         for x in &c.fields {
@@ -4705,7 +4721,7 @@ fn ref_list(m: &Manifest, f: &str, fd: &Field) -> Result<(), ManifestError> {
 
 /// ADR 031: a `file` field declares the types and size it takes, holds no value before its upload (nullable), and
 /// carries no default, reference or value rules; no other field type takes a `file` declaration.
-fn file_decl(m: &Manifest, f: &str, fd: &crate::Field) -> Result<(), ManifestError> {
+fn file_decl(m: &Manifest, f: &str, b: &Blueprint, fd: &crate::Field) -> Result<(), ManifestError> {
     // The declared max of `files.max_bytes`, in MiB (a field only lowers the key).
     let most = m
         .key(FILES_MAX_BYTES.0)
@@ -4731,6 +4747,14 @@ fn file_decl(m: &Manifest, f: &str, fd: &crate::Field) -> Result<(), ManifestErr
                 || fd.rules != crate::FieldRules::default()
             {
                 return bad("a file field takes no default, ref or rules");
+            }
+            if let Some(s) = &d.stamp {
+                let others = |o: &&crate::Field| o.file.iter().any(|x| x.stamp.as_ref() == Some(s));
+                if !b.stamp_only(s) || b.fields.iter().filter(others).count() > 1 {
+                    return bad(&format!(
+                        "file.stamp {s}: a nullable timestamp of this file alone, which no create, update or command sets"
+                    ));
+                }
             }
             Ok(())
         }

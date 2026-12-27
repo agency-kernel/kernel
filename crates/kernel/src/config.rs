@@ -188,22 +188,23 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
-    /// Every id of a `flow_set` value is a declared automation (any version).
+    /// Every id of a `flow_set` value is a declared automation (any version), and none that always runs.
     pub(crate) fn check_flow_set(
         &self,
         key: &str,
         value: &serde_json::Value,
     ) -> Result<(), KernelError> {
-        let ids = self.config.as_ref().map(|c| &c.automations.ids);
+        let decls = self.config.as_ref().map(|c| &c.automations);
         for x in value.as_array().into_iter().flatten() {
             let id = x.as_str().unwrap_or_default();
-            if !ids.is_some_and(|ids| ids.contains(id)) {
-                return Err(KernelError::Invalid(
-                    Reason::new("config.unknown_flow")
-                        .with("key", key)
-                        .with("value", id),
-                ));
-            }
+            let code = match decls {
+                Some(d) if d.always.contains(id) => "config.flow_always_runs",
+                Some(d) if d.ids.contains(id) => continue,
+                _ => "config.unknown_flow",
+            };
+            return Err(KernelError::Invalid(
+                Reason::new(code).with("key", key).with("value", id),
+            ));
         }
         Ok(())
     }

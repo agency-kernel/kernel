@@ -3093,6 +3093,14 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.background_check.documents
+  # The document itself: asked for (deleted at the decision, and after 7 days without one), or never taken.
+  - key: background_check.ask_document_file
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.ask_document_file
   - key: background_check.criminal_record_months
     owner: kernel
     type: int

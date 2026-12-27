@@ -243,7 +243,7 @@ pub(crate) fn actions_setting_internal(t: &Table) -> BTreeSet<&str> {
     out
 }
 
-/// The fields a command writes: the caller's `fields`, its `set` and the lifecycle field.
+/// The fields a command writes: the caller's `fields`, its `set`, the files it empties and the lifecycle field.
 pub(crate) fn command_writes<'a>(
     t: &'a Table,
     c: &'a CommandDecl,
@@ -252,6 +252,7 @@ pub(crate) fn command_writes<'a>(
     fields
         .keys()
         .chain(c.set.keys())
+        .chain(&c.clears_files)
         .map(String::as_str)
         .chain(t.lifecycle.as_ref().map(|l| l.field.as_str()))
         .collect()

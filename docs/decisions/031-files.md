@@ -50,6 +50,10 @@ none is used without the owner's yes.
    record deleted (an erasure), or a tenant removed, deletes its files with it. An archived record keeps its file
    under the same view rules as its other fields: archiving is a state of the record, not a deletion. Each upload, replace and delete writes a trail row
    (who, when, digest; never the bytes).
+7. **Kept no longer than needed** (k-background-check). A command may empty a file field (`clears_files`): the metadata
+   and the bytes go in its unit of work, after its checks. A field may name a timestamp the kernel stamps at each upload
+   and empties with the file (`file.stamp`), so an automation deletes it after a time. The trail keeps the digests of
+   what was uploaded, never its name or its bytes; backups keep the bytes until they expire.
 
 ## Alternatives considered
 

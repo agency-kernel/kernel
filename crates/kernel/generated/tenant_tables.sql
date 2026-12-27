@@ -1284,6 +1284,8 @@ CREATE TABLE IF NOT EXISTS background_checks (
   decided_by uuid,
   decided_at timestamptz,
   refused_reason text CHECK (refused_reason IN ('wrong_document', 'out_of_date', 'not_matching', 'unreadable', 'other')),
+  document_file jsonb,
+  document_file_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT background_checks_status_values CHECK (status IN ('to_check', 'validated', 'turned_down')),

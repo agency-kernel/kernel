@@ -74,8 +74,9 @@ async fn a_platform_value_reaches_every_tenant_on_every_server() {
     assert_eq!(setting(&other, &ctx, TOP).await, json!(before - 1));
 
     // Lowered for everyone: the tenant's higher value no longer holds. A flow is stopped in the same change.
-    let ids = &k.config.as_ref().unwrap().automations.ids;
-    let flow = ids.iter().next().expect("a declared flow").clone();
+    let flows = &k.config.as_ref().unwrap().automations;
+    let mut can_stop = flows.ids.difference(&flows.always);
+    let flow = can_stop.next().expect("a flow that can stop").clone();
     let change = set(0, &[(TOP, Some(json!(2))), (PAUSED, Some(json!([flow])))]);
     let doc = k.set_platform_values(&by, &change).await.expect("set");
     assert_eq!(doc.version, 1);

@@ -97,6 +97,7 @@ reasons:
   - { code: config.bad_value, status: 422, params: [key] }
   - { code: config.unknown_time_zone, status: 422, params: [key] }
   - { code: config.unknown_flow, status: 422, params: [key, value] }
+  - { code: config.flow_always_runs, status: 422, params: [key, value] }
   - { code: config.unknown_org_unit, status: 404, params: [unit] }
   # Agency settings (PATCH /v1/settings): a key a tenant may not set (unknown keys answer the same), and an int
   # value outside the effective bounds (a `ceiling` key's maximum is the platform value at most).
@@ -541,6 +542,9 @@ reasons:
   - { code: background_check.document_not_accepted, status: 422 }
   - { code: background_check.issued_in_future, status: 422 }
   - { code: background_check.document_too_old, status: 422 }
+  - { code: background_check.file_not_asked, status: 422 }
+  - { code: background_check.file_after_decision, status: 409 }
+  - { code: background_check.same_site, status: 409 }
   - { code: volunteer_assessment.own, status: 409 }
   - { code: volunteer_assessment.no_mark, status: 409 }
   - { code: volunteer_assessment.days, status: 422 }

@@ -421,6 +421,12 @@ impl Manifest {
     }
 
     /// The live version of every automation (the highest listed one), in file order of first appearance.
+    /// The ids of the automations no setting may pause or shadow (`always_runs` on the live version).
+    pub fn always_running(&self) -> impl Iterator<Item = &str> {
+        let live = self.live_automations().into_iter();
+        live.filter(|a| a.always_runs).map(|a| a.id.as_str())
+    }
+
     pub fn live_automations(&self) -> Vec<&AutomationDecl> {
         let mut out: Vec<&AutomationDecl> = vec![];
         for a in &self.automations.automations {

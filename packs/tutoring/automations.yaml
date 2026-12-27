@@ -26,6 +26,8 @@ principals:
   - { id: pair_planner, label: principal.pair_planner }
   # Pauses the remote pairs with no session for a while, and resumes them (crates/mod-occurrences/src/idle.rs).
   - { id: pair_quiet, label: principal.pair_quiet }
+  # Deletes a background check's document nobody decided on (blueprints/background_check.yaml).
+  - { id: document_cleaner, label: principal.document_cleaner }
   # Opens the assessments of the people who serve a commitment (crates/mod-reports/src/moments.rs).
   - { id: commitment_moments, label: principal.commitment_moments }
 automations:
@@ -992,3 +994,14 @@ automations:
           template: message.training.reminder
           purpose: session_updates
           payload: {}
+  # k-background-check: a tutor's document is kept 7 days at most, decision or not. A new upload counts from its own time.
+  # No setting stops it (`always_runs`).
+  - id: background_check_file_expires
+    version: 1
+    label: automation.background_check_file_expires
+    always_runs: true
+    run_as: document_cleaner
+    trigger: { relative_time: { entity: background_check, field: document_file_at, offset: { days: 7 } } }
+    when: "record.status == 'to_check'"
+    actions:
+      - command: { name: drop_document_file }

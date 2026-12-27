@@ -254,6 +254,7 @@ impl Kernel {
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // Values only a port writes (a file's metadata, kernel `files`): kernel-set, after the caller's checks.
         derived.extend(port.iter().map(|(k, v)| (k.clone(), v.clone())));
+        derived.extend(crate::files::stamps(t, port, self.clock.now(ctx.tenant)));
         // A changed contact is to be proved again (kernel `contacts`).
         derived.extend(crate::contacts::unproved(t, cur, fields));
         // A change is stamped with the request's time, as its create was: `updated_at` never goes before
@@ -307,8 +308,8 @@ impl Kernel {
         self.check_definition_count(s, ctx, t, Some(cur), &rec)
             .await?;
         // Record rules hold on the row as stored, whichever path wrote it (GD15, steps 3b and 4).
-        // The fields this write sets (the caller's, a command's `set` ones and its lifecycle field).
-        let written: BTreeSet<String> = fields.keys().cloned().collect();
+        // The fields this write sets (the caller's, a command's `set` ones and its lifecycle field, a port's file).
+        let written: BTreeSet<String> = fields.keys().chain(port.keys()).cloned().collect();
         // `on_set` rules judge the moment a value is set: they run when this write changes one of their fields
         // (the stored value before and after differ), not when a form sends back the value already there. What
         // they checked then is not an invariant (a dependent's change never re-checks them either).

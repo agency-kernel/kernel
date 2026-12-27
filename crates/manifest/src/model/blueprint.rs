@@ -26,6 +26,10 @@ pub struct FileDecl {
     #[serde(default)]
     pub max_mb: Option<u32>,
     pub types: Vec<FileKind>,
+    /// The blueprint's timestamp field the kernel sets to the time of each upload and empties with the file, so an
+    /// automation can count from it. Nobody writes it.
+    #[serde(default)]
+    pub stamp: Option<String>,
 }
 
 /// The file types a field may take: a closed kernel list with no active content (no SVG, HTML or script). `csv` and
@@ -360,6 +364,10 @@ pub struct CommandDecl {
     /// Fields the command may set besides the lifecycle field. Empty: none.
     #[serde(default)]
     pub fields: Vec<String>,
+    /// File fields the command empties, their bytes deleted in the same unit of work (ADR 031): a document that is
+    /// kept no longer than the decision it serves.
+    #[serde(default)]
+    pub clears_files: Vec<String>,
     /// Runs only inside a module's unit of work (for example a capacity take, which must be in the same
     /// transaction as the accept it pays for): the generic command edges answer `command.unknown` for it, as for a
     /// command that does not exist. Its row flag still says whether the caller could run it (through the module's
@@ -1021,6 +1029,20 @@ impl UpdateDecl {
 }
 
 impl Blueprint {
+    /// Whether `f` is a nullable timestamp only the kernel sets: no create, update or command of the blueprint does.
+    pub fn stamp_only(&self, f: &str) -> bool {
+        // Without a list a create or an update sets every field.
+        let open = |l: Option<&Vec<String>>| l.is_none_or(|l| l.iter().any(|x| x == f));
+        let stamp = self
+            .field(f)
+            .is_some_and(|x| x.ty == FieldType::Timestamp && x.nullable && x.default.is_none());
+        let command = |c: &CommandDecl| c.fields.iter().any(|x| x == f) || c.set.contains_key(f);
+        stamp
+            && !open(self.create.as_ref().and_then(|c| c.fields.as_ref()))
+            && !open(self.update.as_ref().and_then(|u| u.fields.as_ref()))
+            && !self.commands.values().any(command)
+    }
+
     /// Kind of the durable timer job that recomputes the derived status (one per `derived.at` instant).
     pub fn derive_job(&self) -> String {
         format!("{}.derive", self.entity)

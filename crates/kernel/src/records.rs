@@ -831,7 +831,8 @@ impl Kernel {
         .await?;
         let mut ev = automations::WriteEvent {
             created: false,
-            fields: (fields_all.keys().cloned())
+            fields: crate::files::touched(t, &fields, &port)
+                .into_iter()
                 .chain(crate::coded::recoded(t, &cur, &rec))
                 .collect(),
             from: change.0,

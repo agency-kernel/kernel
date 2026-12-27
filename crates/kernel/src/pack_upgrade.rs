@@ -182,10 +182,15 @@ fn flow_refusal(m: &Manifest, v: &Json) -> Option<Reason> {
         .iter()
         .map(|a| a.id.as_str())
         .collect();
-    strings(v)
-        .into_iter()
-        .find(|id| !ids.contains(id.as_str()))
-        .map(|id| Reason::new("config.unknown_flow").with("value", id))
+    let always: BTreeSet<&str> = m.always_running().collect();
+    strings(v).into_iter().find_map(|id| {
+        let code = match id.as_str() {
+            x if always.contains(x) => "config.flow_always_runs",
+            x if ids.contains(x) => return None,
+            _ => "config.unknown_flow",
+        };
+        Some(Reason::new(code).with("value", id))
+    })
 }
 
 /// The value a tenant that sets nothing gets from pack `m` for `d`: the pack's own `config.yaml` value, which wins

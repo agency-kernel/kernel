@@ -236,6 +236,7 @@ registry.help.people.read_scopes: "A role reads everyone any of its entries reac
 registry.help.access.read_scopes: "With the entry for coordinators, they read every pair of their sites; without it, only the pairs they are the referent of, and handing such a pair to somebody else is then a manager's."
 registry.help.access.hidden_types: "Each entry is coordinator:id, with the id of a service type. Coordinators then read no pair of that type, not even one they are the referent of."
 registry.help.background_check.documents: "What a tutor may give. An empty list accepts nothing. A check already entered is not touched by a change."
+registry.help.background_check.ask_document_file: "On, the tutor uploads the document while the check waits. It is deleted at the decision, and after 7 days without one. Off, no file is taken."
 registry.help.background_check.criminal_record_months: "Counted from its date on the day the tutor enters it."
 registry.help.background_check.honorability_months: "Counted from its date on the day the tutor enters it."
 registry.help.health.readers: "The roles that read these answers, each only for the people it already sees. Someone taught both ways is read by either list; someone whose mode is not set counts as remote. A role not listed for a person cannot change their mode to one it is listed for: keep at least one role in both lists."

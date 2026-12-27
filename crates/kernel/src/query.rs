@@ -1999,7 +1999,7 @@ pub(crate) fn insert(
 }
 
 /// A value the kernel itself sets (a read-model label, a `default: now` timestamp stamped with the request's
-/// clock, a file's metadata the files port writes, or a contact's proof): a stored kernel-owned column, never a generated one.
+/// clock, a file's metadata the files port writes and its upload time, or a contact's proof): a stored kernel-owned column, never a generated one.
 fn derived_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
     match t.column(f) {
         Some(c)
@@ -2008,6 +2008,7 @@ fn derived_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
                 && (c.stamped_now()
                     || t.labels.iter().any(|l| l.column == c.name)
                     || crate::contacts::is_proof(t, c.name)
+                    || crate::files::is_stamp(t, c.name)
                     || t.files.contains_key(c.name)) =>
         {
             Ok(c.name)

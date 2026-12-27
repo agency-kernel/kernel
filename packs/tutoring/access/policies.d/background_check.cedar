@@ -18,6 +18,15 @@ when { resource.tenant == principal.tenant && resource.site in Role::"remote_coo
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit"], resource is BackgroundCheck)
 when { resource.tenant == principal.tenant };
 
+// Deletes the document of a check nobody decided on in time (automation `background_check_file_expires`): it runs that
+// one command, on checks that wait, and reads nothing else.
+@id("document-cleaner-background-checks")
+permit (principal in Role::"system_document_cleaner", action in [Action::"view", Action::"edit"], resource is BackgroundCheck)
+when { resource.tenant == principal.tenant && resource.status == "to_check" };
+
+@id("document-cleaner-no-inbox")
+forbid (principal in Role::"system_document_cleaner", action, resource is Inbox);
+
 // The system timer has no job on them.
 @id("no-system-reads-background-checks")
 forbid (principal in Role::"system_timer", action, resource is BackgroundCheck);

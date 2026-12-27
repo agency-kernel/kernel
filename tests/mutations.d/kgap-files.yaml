@@ -23,7 +23,7 @@ mutations:
   - id: kgap-files-declaration-checked
     rule: kgap-files-1-1
     file: crates/manifest/src/validate.rs
-    search: "        file_decl(m, f, fd)?;\n"
+    search: "        file_decl(m, f, b, fd)?;\n"
     replace: "        let _ = file_decl;\n"
     run: cargo test -q -p manifest a_file_field_declares_its_types
     fails_with: "charter: a file field declares its file types"
@@ -124,8 +124,8 @@ mutations:
   - id: kgap-files-delete-is-an-update
     rule: kgap-files-4-1
     file: crates/kernel/src/files/mod.rs
-    search: "        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;\n        let del = Built {"
-    replace: "        let _ = (fields, port);\n        let del = Built {"
+    search: "        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;\n        self.drop_bytes(s, ctx, at).await"
+    replace: "        let _ = (fields, port);\n        self.drop_bytes(s, ctx, at).await"
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_file_is_read_and_deleted_through_its_records_access
     fails_with: "ADR 031: a file deleted without edit"

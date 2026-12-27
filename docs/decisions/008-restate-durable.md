@@ -60,6 +60,10 @@ Built (branch feat/automations-jobs, `docs/automations.md`, lessons auto-jobs-1 
   every check inside a savepoint that is rolled back, and the trail records what they would have done.
 - Both keys are `flow_set` values: automation ids only, additive across levels (a tenant can add a flow, never
   lift the platform's).
+- **Always runs** (26 Dec 2026, k-background-check). A version may declare `always_runs: true`, for a duty rather than a
+  convenience: the deletion of a sensitive document in time. Neither key may name such a flow
+  (`config.flow_always_runs`, at the platform and in a pack upgrade too), and its runs do not read them, so a value
+  stored earlier stops nothing. Live versions that run commands only: a person may always refuse a message.
 
 Narrower than the configuration audit above: only automations can be paused or shadowed; module timer jobs
 cannot (they are not flows), and reconcilers with dry-run + diff are not built.

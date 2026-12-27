@@ -66,6 +66,7 @@ keys:
   health.readers: { group: organisation, order: 250, risk: high, help: registry.help.health.readers, level: advanced }
   health.list_badge: { group: organisation, order: 260, risk: high, help: registry.help.health.list_badge, level: advanced }
   background_check.documents: { group: organisation, order: 262, risk: high, level: advanced, help: registry.help.background_check.documents }
+  background_check.ask_document_file: { group: organisation, order: 263, risk: high, level: advanced, help: registry.help.background_check.ask_document_file }
   background_check.criminal_record_months: { group: organisation, order: 264, risk: medium, level: advanced, help: registry.help.background_check.criminal_record_months }
   background_check.honorability_months: { group: organisation, order: 266, risk: medium, level: advanced, help: registry.help.background_check.honorability_months }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes, level: simple, sentence: registry.sentence.occurrence.late_alert_minutes, effect: registry.effect.occurrence.late_alert_minutes, words: registry.words.occurrence.late_alert_minutes }

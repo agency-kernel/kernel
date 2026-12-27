@@ -25,8 +25,8 @@ mutations:
   - id: flow-set-ids
     rule: auto-jobs-5
     file: crates/kernel/src/config.rs
-    search: "            if !ids.is_some_and(|ids| ids.contains(id)) {"
-    replace: "            if ids.is_none() && id.is_empty() {"
+    search: "Some(d) if d.ids.contains(id) => continue,"
+    replace: "Some(_) => continue,"
     run: cargo test -p kernel --all-features --lib tests::automations::a_paused_flow_holds_its_runs_and_resume_continues_them
     fails_with: "an undeclared flow is refused"
     needs: [db]

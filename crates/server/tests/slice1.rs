@@ -818,6 +818,10 @@ async fn same_tenant_scope_probes() {
             "background checks are not in this world: covered by background_check.rs staff_in_scope_decide_and_nobody_their_own (404 outside scope, 409 own_check)",
         ),
         (
+            "/v1/commands/background_checks/{id}/drop_document_file",
+            "background checks are not in this world: covered by background_check.rs a_document_nobody_decided_on_goes_after_a_week (the tutor and staff cannot run it)",
+        ),
+        (
             "/v1/commands/volunteer_assessments/{id}/fill_in",
             "assessments of volunteers are not in this world: covered by volunteer_assessments.rs the_person_fills_it_in_and_a_coordinator_where_allowed (404 for everyone else)",
         ),
