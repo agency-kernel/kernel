@@ -2,8 +2,9 @@
 //! that declares `provides.write_checks` has its check judge every create and change of those entities on every
 //! path: the records route (create and update), a command, an import (bulk create, run as a job) and a cascade. The
 //! check reads in the write's own transaction, as the writer or a declared principal and nobody else. With no check
-//! registered the write is refused. The entity here is the period, checked by the matching module (on by default):
-//! the test check refuses a period named `Guarded` while it is armed.
+//! registered the write is refused. The entity here is the period, checked by the scheduling module (on by default;
+//! the host registers no check of its own for it, as it does for matching's pairs): the test check refuses a period
+//! named `Guarded` while it is armed.
 #![cfg(feature = "testkit")]
 
 use std::collections::BTreeMap;
@@ -37,7 +38,7 @@ struct Gate {
 
 impl WriteCheck for Gate {
     fn module(&self) -> &str {
-        "matching"
+        "scheduling"
     }
     fn check<'a>(
         &'a self,
@@ -84,13 +85,10 @@ struct W {
     tok: BTreeMap<&'static str, String>,
 }
 
-/// The tutoring pack with `write_checks: [period]` on the matching module.
+/// The tutoring pack with `write_checks: [period]` on the scheduling module.
 fn pack() -> &'static manifest::Manifest {
     let src = manifest::tutoring_sources();
-    let (path, from) = (
-        "packs/tutoring/modules/matching.yaml",
-        "  entities: [proposal, capacity]\n",
-    );
+    let (path, from) = ("packs/tutoring/modules/scheduling.yaml", "provides:\n");
     let files: Vec<(&str, String)> = src
         .files
         .iter()

@@ -24,8 +24,8 @@ mutations:
   - id: record-rules-on-create
     rule: gc-1
     file: crates/kernel/src/integrity.rs
-    search: "        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n        Ok((rec, id))"
-    replace: "        Ok((rec, id))"
+    search: "        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n        // The modules' write checks"
+    replace: "        // The modules' write checks"
     run: cargo test -p kernel --all-features --lib tests::integrity::record_rules_hold_for_every_writer
     fails_with: 'right: "occurrence\.ends_before_start"'
     needs: [db]
@@ -72,8 +72,8 @@ mutations:
   - id: write-path-rules-scan
     rule: cw-1
     file: crates/kernel/src/integrity.rs
-    search: "        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n        Ok((rec, id))"
-    replace: "        let _ = &rec;\n        Ok((rec, id))"
+    search: "        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n        // The modules' write checks"
+    replace: "        let _ = &rec;\n        // The modules' write checks"
     run: cargo test -p fitness --test write_paths cw1_every_blueprint_write_goes_through_the_record_paths
     fails_with: "cw-1: a write that skips the record rules or the version: 1 finding"
 

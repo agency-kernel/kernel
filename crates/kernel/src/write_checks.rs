@@ -29,6 +29,31 @@ impl Kernel {
         all.push(check);
     }
 
+    /// At start, after the host registered its checks: every module that declares `write_checks` has one, or the
+    /// kernel would refuse each of those writes later (fail closed, 500). A role that forgot to register stops here.
+    pub fn check_write_checks(&self) -> Result<(), KernelError> {
+        let Some(c) = self.config.as_ref() else {
+            return Ok(());
+        };
+        let mut missing: Vec<&str> = c
+            .modules
+            .checked_by
+            .values()
+            .flatten()
+            .map(|m| m.as_str())
+            .filter(|m| self.write_check(m).is_none())
+            .collect();
+        missing.sort();
+        missing.dedup();
+        match missing.as_slice() {
+            [] => Ok(()),
+            ms => Err(KernelError::Config(format!(
+                "module {} declares write checks, but no check is registered",
+                ms.join(", ")
+            ))),
+        }
+    }
+
     /// The check `module` registered, if any.
     fn write_check(&self, module: &str) -> Option<Arc<dyn WriteCheck>> {
         self.write_checks

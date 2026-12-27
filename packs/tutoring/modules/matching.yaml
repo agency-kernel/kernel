@@ -6,6 +6,8 @@ version: 1.0.0
 label: module.matching
 provides:
   entities: [proposal, capacity]
+  # A pair made by hand follows the compatibility rules: every create of an engagement and change of its parties.
+  write_checks: [engagement]
   commands: [proposal.agree, proposal.decline, capacity.reserve_places, capacity.release_places, capacity.set_places, capacity.archive, capacity.reactivate]
   routes:
     - { method: POST, path: "/v1/matching/proposals" }

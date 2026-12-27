@@ -369,9 +369,18 @@ impl IntoResponse for Problem {
 /// (`/livez`, `/readyz`) are merged after the layers: probes carry no token and are not rate-limited. No origin
 /// check: in-process callers and tests; the `api` role serves [`served`].
 pub fn app(state: Shared) -> axum::Router {
+    register_write_checks(&state.kernel, state.clock.clone(), state.manifest);
     routes(state.clone())
         .merge(health::routes())
         .with_state(state)
+}
+
+/// Registers the write checks of the modules this host mounts (`provides.write_checks`): without one, the kernel
+/// refuses the writes the module judges. Every role that writes calls it at start ([`app`] does too, once more).
+pub fn register_write_checks(kernel: &Kernel, clock: Arc<dyn Clock>, man: &'static Manifest) {
+    kernel.register_write_check(Arc::new(mod_matching::write_check::OutcomeCheck::new(
+        clock, man,
+    )));
 }
 
 /// What the `api` role serves: [`app`] behind the origin check (ADR 027), outermost, so a request that did not

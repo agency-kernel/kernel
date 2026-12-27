@@ -99,8 +99,7 @@ the Cedar filter), measured in slice work.
     one; `of` the other one is judged as a fixed party (one the caller does not see reads as unknown). Without `of`
     the search pairs nobody and keeps everyone. A matcher whose searched side has not exactly one other side refuses
     `of` (`matching.of_needs_one_other_side`).
-  - Not yet: the subject-kind table and a pair made by hand on the generic edge (refused by default, warn only if
-    the platform allows): next branches of the same row.
+  - Not yet: the subject-kind table: the next branch of the same row.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation).
 - A pair made by hand (26 Dec, the orchestrator's choice b of two): a matcher's compatibility rules also judge an
@@ -112,7 +111,18 @@ the Cedar filter), measured in slice work.
   `WriteCheck`, and the kernel calls it on its one create and its one update, in the write's own transaction, with
   reads in that transaction as the writer or a declared principal. While the module is on, a write with no check
   registered is refused (fail closed); an error of the check refuses the write. A pair already stored is not judged
-  again until a write changes it. The matching half is its own branch, on this one.
+  again until a write changes it. The matching module's check (`mod_matching::write_check`) judges a matcher's
+  outcome on its create and on a change of a side's party, once every side has one, with `compatible` itself (the
+  same principal, settings and refusal as an accept), reading through the write check's reads; it skips nothing
+  else of the pair. The tutoring pack declares `write_checks: [engagement]`; its parties are not updatable, so only
+  the create is reachable there. The server registers the check at start and in `app`; any other host or test
+  that builds a kernel on the tutoring pack calls `server::register_write_checks`, or every create of an engagement
+  is refused (500). Unlike a proposal's
+  candidates (found from the caller's own ledgers), the provider of a pair made by hand is the writer's pick, read
+  by the rules as the matching principal: on a create the write checks run last, after the kernel's own refusals
+  (record rules, which refuse a party the writer does not see), so the answer tells nothing of a person out of
+  their sight. At start a kernel whose modules declare write
+  checks nobody registered stops (`Kernel::check_write_checks`).
 - Ending a pair gives the provider's place back (22 Dec 2026, planning T7): a cascade of `end_pair` runs the ledger's
   `release_places` as the `pair_end` principal, bounded by the commitment less the pairs still live.
 
