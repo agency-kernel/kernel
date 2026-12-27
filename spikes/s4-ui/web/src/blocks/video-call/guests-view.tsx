@@ -88,14 +88,14 @@ export function GuestLinks({ ctx, api }: { ctx: RenderCtx; api: GuestsApi }) {
     <section className="vc-guests" aria-labelledby="vc-guests-title" data-call-guests>
       <h3 id="vc-guests-title">{ctx.s('video.guests.title', 'Guests')}</h3>
       <p className="vc-note">{ctx.s('video.guests.about', 'A guest joins with camera and microphone only, without an account. Anyone with the address can join until it ends or you revoke it.')}</p>
-      <button type="button" disabled={busy} onClick={invite}>
+      <button className="btn primary" type="button" disabled={busy} onClick={invite}>
         {ctx.s('video.guests.invite', 'Add a guest')}
       </button>
       {made && (
         <div className="vc-guest-made" data-call-guest-made>
           <label htmlFor="vc-guest-address">{ctx.s('video.guests.address', 'The guest’s address, shown only now')}</label>
           <input id="vc-guest-address" readOnly value={made.address} onFocus={(e) => e.currentTarget.select()} />
-          <button type="button" onClick={copy}>
+          <button className="btn" type="button" onClick={copy}>
             {ctx.s('video.guests.copy', 'Copy')}
           </button>
           <p className="vc-note" role="status">
@@ -120,7 +120,7 @@ export function GuestLinks({ ctx, api }: { ctx: RenderCtx; api: GuestsApi }) {
                   · {ctx.s('video.guests.joins', 'Joined: {n}').replace('{n}', String(l.joins))}
                 </span>
                 {open && (
-                  <button type="button" disabled={busy} onClick={() => act(() => api.revoke(l.id), () => setMade((m) => (m?.id === l.id ? null : m)))}>
+                  <button className="btn" type="button" disabled={busy} onClick={() => act(() => api.revoke(l.id), () => setMade((m) => (m?.id === l.id ? null : m)))}>
                     {ctx.s('video.guests.revoke', 'Revoke')}
                   </button>
                 )}

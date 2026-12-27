@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
+import { guestStrings } from './guest.ts';
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFile } from './load.ts';
 import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
 import { installFiles } from './install.ts';
@@ -142,6 +143,8 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   const assets = lookFonts.length ? { ...files.theme?.assets, fonts: [...(files.theme?.assets?.fonts ?? []), ...lookFonts] } : files.theme?.assets;
   const fontsCss = `theme/${name}/${BRAND_FONTS_CSS}`;
   write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(assets, s, `brand/${name}/`, fontsCss)])));
+  // the guest's join page (row k-call-guests part 4): the agency's languages and the call's words, beside its look
+  write(join(OUT, 'theme', name, 'guest.json'), guestStrings(bundle));
   // the fonts' stylesheet: its URLs are relative to the file, two folders under the app
   const fonts = brandFor(assets, 'light', `../../brand/${name}/`).fonts;
   if (fonts.length) writeFileSync(join(OUT, fontsCss), `${fontFaceCss(fonts)}\n`);

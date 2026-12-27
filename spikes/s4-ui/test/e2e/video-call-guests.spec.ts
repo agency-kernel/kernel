@@ -107,9 +107,9 @@ test('an organiser invites a guest: the address once, with Copy; the link listed
   await expect(region.getByRole('button', { name: 'Join the call' })).toBeVisible();
   await guests.getByRole('button', { name: 'Add a guest' }).click();
   const address = guests.getByLabel('The guest’s address, shown only now');
-  await expect(address, 'THE GUEST ADDRESS IS NOT SHOWN').toHaveValue(new RegExp(`\\?guest#${AGENCY}\\.${ID(1)}\\.${SECRET}$`));
+  await expect(address, 'THE GUEST ADDRESS IS NOT SHOWN').toHaveValue(new RegExp(`\\?guest=${TENANT}#${AGENCY}\\.${ID(1)}\\.${SECRET}$`));
   const shown = await address.inputValue();
-  expect(new URL(shown).search, 'THE GUEST ADDRESS CARRIES THE PAGE’S QUERY').toBe('?guest');
+  expect(new URL(shown).search, 'THE GUEST ADDRESS CARRIES THE PAGE’S QUERY').toBe(`?guest=${TENANT}`);
   await guests.getByRole('button', { name: 'Copy' }).click();
   await expect(guests.locator('[data-call-guest-made] [role="status"]')).toHaveText('Copied. It works until 05:15 PM.');
   expect(await page.evaluate(() => navigator.clipboard.readText()), 'THE COPIED ADDRESS IS NOT THE SHOWN ONE').toBe(shown);

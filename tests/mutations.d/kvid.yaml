@@ -913,8 +913,8 @@ mutations:
   - id: kcg-page-secret-after-the-hash
     rule: kcg-3
     file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
-    search: "address: `${u.origin}${u.pathname}?guest#${o.tenant}.${o.link}`"
-    replace: "address: `${u.origin}${u.pathname}?guest=${o.tenant}.${o.link}`"
+    search: "address: `${u.origin}${u.pathname}?${mark}#${o.tenant}.${o.link}`"
+    replace: "address: `${u.origin}${u.pathname}?${mark}&link=${o.tenant}.${o.link}`"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/guest-links.test.ts
     fails_with: "THE SECRET IS IN A PART OF THE ADDRESS A SERVER SEES"
@@ -929,8 +929,8 @@ mutations:
   - id: kcg-page-revokes-that-link
     rule: kcg-3
     file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
-    search: "<button type=\"button\" disabled={busy} onClick={() => act(() => api.revoke(l.id),"
-    replace: "<button type=\"button\" disabled={busy} onClick={() => act(() => api.revoke(links[0].id),"
+    search: "<button className=\"btn\" type=\"button\" disabled={busy} onClick={() => act(() => api.revoke(l.id),"
+    replace: "<button className=\"btn\" type=\"button\" disabled={busy} onClick={() => act(() => api.revoke(links[0].id),"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "an organiser invites a guest"'
     fails_with: "THE WRONG LINK REVOKED"
@@ -974,6 +974,71 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "older list answer arriving late"'
     fails_with: "A LATE OLDER LIST SHOWS A REVOKED LINK OPEN AGAIN"
+  # k-call-guests part 4, the guest's join page (rule kcg-4)
+  - id: kcg-join-page-alone
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "if (!guest)\nloadSettings(window)"
+    replace: "if (guest || !guest)\nloadSettings(window)"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "a guest joins by the link alone"'
+    fails_with: "THE GUEST PAGE LOADS THE SIGNED-IN APP"
+  - id: kcg-join-link-in-the-body-only
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "    const r = await fetch(GUEST_JOIN, {"
+    replace: "    const r = await fetch(`${GUEST_JOIN}?link=${sent.link}`, {"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "a guest joins by the link alone"'
+    fails_with: "THE LINK IS KEPT OR SENT OUTSIDE THE JOIN’S BODY"
+  - id: kcg-join-only-a-link-is-sent
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "  return UUID.test(tenant) && LINK.test(link) ? { tenant, link } : null;"
+    replace: "  return UUID.test(tenant) ? { tenant, link } : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A FRAGMENT THAT IS NOT A LINK IS SENT"
+  - id: kcg-join-one-refusal
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "  if (status !== 200 || !body || typeof body !== 'object') return 'refused';"
+    replace: "  if (status !== 200 || !body || typeof body !== 'object') return status === 429 ? 'failed' : 'refused';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A REFUSAL NOT SAID AS THE ONE LINE"
+  - id: kcg-join-a-guests-room-only
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "  if (!room || room.guest !== true || typeof room.url !== 'string') return 'refused';"
+    replace: "  if (!room || typeof room.url !== 'string') return 'refused';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A ROOM THAT IS NOT A GUEST’S IS TAKEN"
+  - id: kcg-join-camera-and-microphone-only
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "screenShare: false, watcher: false, shown: false, controls: [], backgrounds: []"
+    replace: "screenShare: false, watcher: false, shown: false, backgrounds: []"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A GUEST GETS CONTROLS THE ANSWER NAMES"
+  - id: kcg-join-agency-language
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "    if (agency.includes(l)) return l;"
+    replace: "    if (agency.includes(l)) break;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "French browser"'
+    fails_with: "THE GUEST PAGE IS NOT IN THE AGENCY’S LANGUAGE"
+  - id: kcg-join-agency-words-built
+    rule: kcg-4
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "  write(join(OUT, 'theme', name, 'guest.json'), guestStrings(bundle));"
+    replace: "  void guestStrings;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "French browser"'
+    fails_with: "THE AGENCY’S WORDS ARE NOT READ"
   - id: kcg-page-failed-read-keeps-links
     rule: kcg-3
     file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
@@ -998,6 +1063,118 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "development build too"'
     fails_with: "NO GUEST LINKS IN A DEVELOPMENT BUILD"
+  - id: kcg-join-shown-in-development
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "    live.current = true;\n    return () => void (live.current = false);"
+    replace: "    return () => void (live.current = false);"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "development build"'
+    fails_with: "THE GUEST PAGE NEVER READY IN A DEVELOPMENT BUILD"
+  - id: kcg-join-asked-once
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "    if (opened.current) return;"
+    replace: "    if (opened.current && false) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "development build"'
+    fails_with: "THE GUEST PAGE ASKS THE JOIN TWICE AT OPENING"
+  - id: kcg-join-token-renewed
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "    () => (): Promise<LiveRoom | null> => (sent ? askJoin(sent)"
+    replace: "    () => (): Promise<LiveRoom | null> => (false && sent ? askJoin(sent!)"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "token is renewed"'
+    fails_with: "THE TOKEN IS NOT RENEWED"
+  - id: kcg-join-agency-look
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "data-scheme={scheme} style={vars as any}>"
+    replace: "data-scheme={scheme}>"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "agency’s look"'
+    fails_with: "THE GUEST PAGE HAS NOT THE AGENCY’S LOOK"
+  - id: kcg-join-agency-logo
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "        {logo ? <img className=\"signed-out-logo\" src={logo} alt=\"\" /> : null}"
+    replace: "        {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "agency’s look"'
+    fails_with: "THE GUEST PAGE HAS NOT THE AGENCY’S LOGO"
+  - id: kcg-join-day-when-not-today
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "    const today = d.toDateString() === new Date().toDateString();"
+    replace: "    const today = true;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "the day before"'
+    fails_with: "A TIME OF ANOTHER DAY GIVEN WITHOUT ITS DAY"
+  - id: kcg-join-link-lower-case
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "  const link = f.slice(dot + 1).toLowerCase();"
+    replace: "  const link = f.slice(dot + 1);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "AN UPPER-CASE LINK IS NOT SENT AS THE SERVER KEEPS IT"
+  - id: kcg-join-failure-said-as-one
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "  if (status === 0 || status >= 500) return 'failed';"
+    replace: "  if (status === 0 || status >= 600) return 'failed';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A SERVER FAILURE SAID AS A REFUSAL"
+  - id: kcg-join-agency-name-checked
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "  return AGENCY_NAME.test(name) ? name : '';"
+    replace: "  return name;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A NAME THAT IS NOT AN AGENCY’S IS READ"
+  - id: kcg-join-not-told-watched
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "watcher: false, shown: false, controls: []"
+    replace: "watcher: false, controls: []"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A GUEST TOLD STAFF IS WATCHING ON THE GUEST’S OWN SAY"
+  - id: kcg-join-room-before-start
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest.ts
+    search: "  if (Number.isFinite(opens) && !('room' in o)) return { opensAt: opens };"
+    replace: "  if (Number.isFinite(opens)) return { opensAt: opens };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-join.test.ts
+    fails_with: "A ROOM GIVEN IS TAKEN FOR A LATER START"
+  - id: kcg-join-new-link-read
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  window.addEventListener('hashchange', () => window.location.reload());"
+    replace: "  void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "same tab"'
+    fails_with: "A NEW LINK IN THE SAME TAB IS NOT READ"
+  - id: kcg-join-refused-renewal-keeps-call
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "'room' in a ? a.room.live : null)) : Promise.resolve(null)),"
+    replace: "'room' in a ? a.room.live : (setAsked(a), null))) : Promise.resolve(null)),"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "renewal refused"'
+    fails_with: "A REFUSED RENEWAL TAKES THE CALL OFF"
+  - id: kcg-join-no-cookie
+    rule: kcg-4
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "      credentials: 'omit',"
+    replace: "      credentials: 'same-origin',"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guest-join -g "renewal refused"'
+    fails_with: "THE GUEST’S JOIN CARRIES THE APP’S COOKIE"
   # f-ai-help-chat (rule kai-1): the help chat asks Cedar, holds the person's words and the platform's text only.
   - id: kai-help-asks-cedar
     rule: kai-1
@@ -1128,6 +1305,22 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call-buttons.test.ts
     fails_with: "A CALL BLOCK BUTTON IS NOT THE SHARED BUTTON"
+  - id: kcpb-guest-links-buttons
+    rule: kcpb-1
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "<button className=\"btn\" type=\"button\" onClick={copy}>"
+    replace: "<button type=\"button\" onClick={copy}>"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-buttons.test.ts
+    fails_with: "guests-view.tsx: <button type=\"button\" onClick={copy}>"
+  - id: kcpb-guest-page-buttons
+    rule: kcpb-1
+    file: spikes/s4-ui/web/src/blocks/video-call/guest-page.tsx
+    search: "<button type=\"button\" className=\"btn primary\" data-call-join onClick={join}>"
+    replace: "<button type=\"button\" className=\"primary\" data-call-join onClick={join}>"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-buttons.test.ts
+    fails_with: "guest-page.tsx: <button type=\"button\" className=\"primary\" data-call-join"
   - id: kcpb-disabled-looks-disabled
     rule: kcpb-1
     file: spikes/s4-ui/web/src/styles.css

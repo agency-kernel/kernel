@@ -80,7 +80,7 @@ function CallPage({ node, ctx }: NodeProps) {
   return (
     <section className="block video-call" data-node={node.id} data-phase={s.phase} aria-label={title}>
       <h2>{title}</h2>
-      {(s.phase === 'check' || s.phase === 'ready') && !watchOnly && <DeviceCheck key={s.round} ctx={ctx} state={s} dispatch={dispatch} />}
+      {(s.phase === 'check' || s.phase === 'ready') && !watchOnly && <DeviceCheck key={s.round} s={ctx.s} state={s} dispatch={dispatch} />}
       {watchOnly && s.phase !== 'in_call' && <WatchPart ctx={ctx} ask={watch} hosts={p.hosts ?? []} after={s.phase === 'after'} onRoom={startWatch} />}
       {s.phase === 'ready' && !watchOnly && (
         <div className="vc-actions">
@@ -353,7 +353,8 @@ function useRoom(p: any, ctx: RenderCtx): [JoinRoom | null | undefined, boolean]
 type Dispatch = (e: Parameters<typeof step>[1]) => void;
 
 /** Camera preview and microphone meter; reports both results once, and "heard" when the level passes HEARD_LEVEL. */
-function DeviceCheck({ ctx, state, dispatch }: { ctx: RenderCtx; state: ReturnType<typeof step>; dispatch: Dispatch }) {
+/** The camera and microphone test before joining; the guest's page (row k-call-guests part 4) uses it too. */
+export function DeviceCheck({ s, state, dispatch }: { s: (key: string, fallback?: string) => string; state: ReturnType<typeof step>; dispatch: Dispatch }) {
   const video = useRef<HTMLVideoElement>(null);
   const [level, setLevel] = useState(0);
   const testing = state.phase === 'check';
@@ -409,24 +410,24 @@ function DeviceCheck({ ctx, state, dispatch }: { ctx: RenderCtx; state: ReturnTy
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const result = (r: DeviceResult | null) => (r === null ? ctx.s('video.testing', 'Testing...') : ctx.s(`video.result.${r}`, r));
+  const result = (r: DeviceResult | null) => (r === null ? s('video.testing', 'Testing...') : s(`video.result.${r}`, r));
   return (
     <div className="vc-check" aria-busy={testing || undefined}>
-      <p>{ctx.s('video.check', 'Check your camera and microphone before joining.')}</p>
+      <p>{s('video.check', 'Check your camera and microphone before joining.')}</p>
       <div className="vc-devices">
         <figure className="vc-camera" data-device="camera" data-result={state.camera ?? 'testing'}>
-          <video ref={video} autoPlay muted playsInline aria-label={ctx.s('video.camera', 'Camera')} />
+          <video ref={video} autoPlay muted playsInline aria-label={s('video.camera', 'Camera')} />
           <figcaption>
-            {ctx.s('video.camera', 'Camera')}: {result(state.camera)}
+            {s('video.camera', 'Camera')}: {result(state.camera)}
           </figcaption>
         </figure>
         <div className="vc-mic" data-device="microphone" data-result={state.microphone ?? 'testing'} data-heard={state.heard || undefined}>
           <span>
-            {ctx.s('video.microphone', 'Microphone')}: {result(state.microphone)}
+            {s('video.microphone', 'Microphone')}: {result(state.microphone)}
           </span>
-          <meter min={0} max={1} value={level} aria-label={ctx.s('video.level', 'Microphone level')} />
+          <meter min={0} max={1} value={level} aria-label={s('video.level', 'Microphone level')} />
           {state.microphone === 'ok' && (
-            <span>{state.heard ? ctx.s('video.heard', 'We can hear you.') : ctx.s('video.speak', 'Say a few words to test it.')}</span>
+            <span>{state.heard ? s('video.heard', 'We can hear you.') : s('video.speak', 'Say a few words to test it.')}</span>
           )}
         </div>
       </div>

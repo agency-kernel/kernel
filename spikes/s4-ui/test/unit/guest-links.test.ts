@@ -21,8 +21,11 @@ test('a made link is the guest address: the agency and the link after # only', (
   assert.ok(a);
   const u = new URL(a.address);
   assert.ok(!u.pathname.includes(SECRET) && !u.search.includes(SECRET), 'THE SECRET IS IN A PART OF THE ADDRESS A SERVER SEES');
-  assert.equal(a.address, `https://app.example.test/web/?guest#${TENANT}.${ID}.${SECRET}`);
-  assert.equal(u.search, '?guest', "the page's own query (its tenant, its route) is not carried over");
+  assert.equal(a.address, `https://app.example.test/web/?guest=oakridge#${TENANT}.${ID}.${SECRET}`);
+  assert.equal(u.search, '?guest=oakridge', "the page's own query is not carried over, only the agency's name (its look)");
+  // no agency name, or one that is not a name: the mark alone
+  assert.equal(new URL(guestAddress('https://app.example.test/web/#/call', made())!.address).search, '?guest');
+  assert.equal(new URL(guestAddress('https://app.example.test/web/?tenant=..%2Fx#/call', made())!.address).search, '?guest');
   assert.equal(a.expiresAt, Date.parse('2027-02-01T17:15:00Z'));
   assert.equal(a.id, ID);
 });
