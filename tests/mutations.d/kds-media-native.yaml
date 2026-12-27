@@ -1,0 +1,32 @@
+# Lane K-DS, the phone app's media block has the web's layouts (docs/lessons.d/kds-media-native.md).
+format: mutations/1
+mutations:
+  # The cards stand in one column on every screen.
+  - id: kds-mn-columns
+    rule: kds-mn-1
+    file: spikes/s4-ui/web/src/blocks/media/native.tsx
+    search: "width: column || '100%'"
+    replace: "width: '100%'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off media.spec -g "cards: the phone app"'
+    fails_with: "THE SAME COLUMNS at 1000"
+
+  # The block's icon is not drawn where a card has no picture.
+  - id: kds-mn-icon
+    rule: kds-mn-1
+    file: spikes/s4-ui/web/src/blocks/media/native.tsx
+    search: "<Icon name={p.icon} size="
+    replace: "<Icon name={undefined} size="
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off media.spec -g "cards: the phone app"'
+    fails_with: "THE ICON WHERE NO PICTURE IS"
+
+  # The phone app's narrowest card is not the web's.
+  - id: kds-mn-width
+    rule: kds-mn-1
+    file: spikes/s4-ui/web/src/blocks/media/logic.ts
+    search: "gallery: 160 }"
+    replace: "gallery: 200 }"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/media.test.ts'
+    fails_with: "ONE WIDTH FOR WEB AND PHONE"

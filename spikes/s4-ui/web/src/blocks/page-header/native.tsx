@@ -1,6 +1,5 @@
 // `page-header@1` on native: the title as the page's level-1 heading when the page opens with it (G-PCC-PW9: the shell
-// then leaves out its own title), else level 2 under the shell's; the subtitle muted, the actions below. Native icons
-// draw nothing yet (native/src/registry.tsx `Icon`).
+// then leaves out its own title), else level 2 under the shell's; the subtitle muted, the actions below.
 import { View } from 'react-native';
 import type { DocAction } from '@s4/schema';
 import { headerTitle, openingHeader } from '@s4/runtime';
@@ -18,7 +17,7 @@ export function NativePageHeader({ node, ctx }: NodeProps) {
     <View testID={`node-${node.id}`} style={{ gap: th.space(2) }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2) }}>
         <Icon name={p.icon} />
-        <Txt role="heading" level={level} style={{ fontSize: th.title, fontWeight: '700' }}>
+        <Txt role="heading" level={level} style={{ fontSize: th.title, fontWeight: '700', flexShrink: 1 }}>
           {headerTitle(p, row)}
         </Txt>
       </View>

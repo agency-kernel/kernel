@@ -8,10 +8,10 @@ import { Text } from '../text.tsx';
 import { actionOffered, celBool, evalArgs, formatHref, formatOf, formatValue, iconFor, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
 import { bindingArgs, useWordedMeta, type RenderCtx } from '@s4/runtime/host';
-import { Btn, Icon, Link, Txt, useT } from '../registry.tsx';
+import { Btn, Icon, Link, Txt, useT, WithIcon } from '../registry.tsx';
 import { formatOptions, reasonText, unavailableText } from './records/logic.ts';
 
-export { ActionBtn, Btn, Card, H, Link, RowActions, scopeArgs, Txt, useT } from '../registry.tsx';
+export { ActionBtn, Btn, Card, H, Icon, Link, RowActions, scopeArgs, TileIcon, Txt, useT, WithIcon } from '../registry.tsx';
 
 export type Records = { res: QueryResult & { total?: number; more?: boolean }; loading: boolean; error: ReasonCode | null };
 const EMPTY: QueryResult = { rows: [], can: {} };
@@ -121,11 +121,10 @@ export function ErrorState({ ctx, error, meta }: { ctx: RenderCtx; error: Reason
 }
 
 /**
- * A value drawn in its format: pills in their tone's colour, a mail or phone value as a link (unless it already sits
- * in a link), everything else as its text. `text` replaces the registry's text (an option's label), not the drawing.
- * Anything unknown renders as plain text: the fallback rule.
+ * A value drawn in its format: pills in their tone's colour, a mail or phone value as a link, everything else
+ * as its text. `text` replaces the registry's text (an option's label), not the drawing. Anything unknown renders as plain text: the fallback rule.
  */
-export function Formatted({ v, format, ctx, tones, icons, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; icons?: unknown; zone?: string; text?: string; inLink?: boolean }) {
+export function Formatted({ v, format, ctx, tones, icons, zone, text }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; icons?: unknown; zone?: string; text?: string }) {
   const th = useT();
   const o = formatOptions(ctx.doc, tones, zone);
   const shown = text ?? formatValue(v, format, ctx.locale, o);
@@ -138,13 +137,13 @@ export function Formatted({ v, format, ctx, tones, icons, zone, text, inLink }: 
     if (icon)
       return (
         <View testID={`pill-icon-${icon}`} style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, borderWidth: 1, borderColor: color, borderRadius: th.radius, paddingHorizontal: th.space(2), paddingVertical: 2 }}>
-          <Icon name={icon} size={14} />
+          <Icon name={icon} size={14} color={color} />
           <Txt style={{ fontSize: th.small, fontWeight: '600', color }}>{shown}</Txt>
         </View>
       );
     return <Txt style={{ fontSize: th.small, fontWeight: '600', color }}>{shown}</Txt>;
   }
-  if ((f.render === 'mailto' || f.render === 'tel') && !inLink) {
+  if (f.render === 'mailto' || f.render === 'tel') {
     const href = formatHref(format, v);
     if (href) return <Link ctx={ctx} to={{ href }}>{shown}</Link>;
   }

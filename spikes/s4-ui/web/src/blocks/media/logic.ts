@@ -41,3 +41,11 @@ export function cardsOf(rows: Record<string, unknown>[], f: MediaFields, hosts: 
   });
   return out;
 }
+
+/** The narrowest a card is before a column is dropped, as styles.css has it (tested). */
+export const CARD_MIN = { cards: 280, gallery: 160 };
+/** As many equal columns as fit, at least one: the web's auto-fill grid, for a renderer without one. */
+export function columnsOf(width: number, variant: keyof typeof CARD_MIN, gap: number): { count: number; width: number } {
+  const count = Math.max(1, Math.floor((width + gap) / (CARD_MIN[variant] + gap)));
+  return { count, width: Math.floor((width - gap * (count - 1)) / count) };
+}

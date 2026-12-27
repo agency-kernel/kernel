@@ -1,7 +1,7 @@
 // A registry icon drawn with lucide-react-native, in the theme's text colour unless a colour is given. An unknown name
 // draws nothing, as on the web (runtime iconShape). Each entry's component is the Lucide icon icon-names.ts names for it
 // (the theme test compares them).
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import {
   Archive, ArrowLeft, ArrowRight, Bell, BookOpen, Briefcase, Building, Calendar, ChartColumn, Check, ChevronDown,
   ChevronLeft, ChevronRight, ChevronUp, CircleHelp, Clipboard, Clock, DoorOpen, Download, Ellipsis, Eye, EyeOff,
@@ -11,7 +11,7 @@ import {
   UserMinus, UserPlus, UserSearch, UserX, Users, Venus, Video, X, type LucideIcon,
 } from 'lucide-react-native';
 import { isIconName, type IconName } from './icon-names.ts';
-import { useNativeTheme } from './context.tsx';
+import { ThemeCtx } from '../text.tsx';
 
 const ICONS: Record<IconName, LucideIcon> = {
   'route': Route,
@@ -90,9 +90,9 @@ const ICONS: Record<IconName, LucideIcon> = {
   'venus': Venus,
 };
 
-export function Icon({ name, size = 20, color, label }: { name: string; size?: number; color?: string; label?: string }): ReactNode {
-  const theme = useNativeTheme();
-  if (!isIconName(name)) return null;
+export function Icon({ name, size = 20, color, label }: { name: string | undefined; size?: number; color?: string; label?: string }): ReactNode {
+  const theme = useContext(ThemeCtx);
+  if (!name || !isIconName(name)) return null;
   const C = ICONS[name];
-  return <C size={size} color={color ?? (theme.tokens.values['color.text.default'] as string)} strokeWidth={2} aria-hidden={label ? undefined : true} accessibilityLabel={label} />;
+  return <C size={size} color={color ?? theme['color.text.default']} strokeWidth={2} aria-hidden={label ? undefined : true} accessibilityLabel={label} />;
 }

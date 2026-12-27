@@ -1,0 +1,52 @@
+# Lane K-DS, the phone app draws the icons a page asks for (docs/lessons.d/kds-native-icons.md).
+format: mutations/1
+mutations:
+  # Every block's icon draws nothing, as before.
+  - id: kds-ni-none
+    rule: kds-ni-1
+    file: spikes/s4-ui/native/src/theme/Icon.tsx
+    search: "if (!name || !isIconName(name)) return null;"
+    replace: "if (!name || isIconName(name) || !name) return null;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/native-icons.test.ts'
+    fails_with: "THE PHONE DRAWS THE ICON: a cell"
+
+  # A pill's icon has the page's text colour, not the pill's.
+  - id: kds-ni-pill
+    rule: kds-ni-1
+    file: spikes/s4-ui/native/src/blocks/kit.tsx
+    search: "<Icon name={icon} size={14} color={color} />"
+    replace: "<Icon name={icon} size={14} />"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/native-icons.test.ts'
+    fails_with: "THE ICON HAS THE COLOUR OF ITS PILL"
+
+  # A number tile on the records API leaves its icon out.
+  - id: kds-ni-tile
+    rule: kds-ni-1
+    file: spikes/s4-ui/native/src/blocks/records/tile.tsx
+    search: "      <TileIcon name={p.icon} />\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/native-icons.test.ts'
+    fails_with: "THE PHONE DRAWS THE ICON: a tile"
+
+  # A cell that links to its record loses its icon.
+  - id: kds-ni-linked
+    rule: kds-ni-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "if (!c.icon && second === null) return main;"
+    replace: "if (to || (!c.icon && second === null)) return main;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/native-icons.test.ts'
+    fails_with: "A LINKED CELL KEEPS ITS ICON"
+
+  # A section title's icon has the page's colour, unreadable on a dark bar.
+  - id: kds-ni-title
+    rule: kds-ni-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "<Icon name={node.title.icon} color={k('text')} />"
+    replace: "<Icon name={node.title.icon} />"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/native-icons.test.ts'
+    fails_with: "THE ICON READS ON ITS BAR"

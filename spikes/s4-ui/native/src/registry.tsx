@@ -2,6 +2,7 @@
 // Roles and names are set explicitly so the accessibility tree matches the web renderer's.
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Icon } from './theme/Icon.tsx';
 import { familyFor, Text, TextInput, type Theme, ThemeCtx } from './text.tsx';
 import type { DocAction, DocNode } from '@s4/schema';
 import { blankValue, bothTimes, reportCrash, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
@@ -30,7 +31,7 @@ import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 import { NativeMedia } from '../../web/src/blocks/media/native.tsx';
 
-export { ThemeCtx, type Theme };
+export { Icon, ThemeCtx, type Theme };
 const px = (v: string | undefined, d: number) => (v ? parseFloat(v) : d);
 /** Touch build: targets never below 44 pt whatever the density (ADR 012 point 5). */
 export function useT() {
@@ -316,6 +317,26 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
   );
 }
 
+/** A registry icon before what it belongs to; an unknown name leaves that alone. */
+export function WithIcon({ name, color, children }: { name?: string; color?: string; children: ReactNode }) {
+  const th = useT();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(1) }}>
+      <Icon name={name} color={color} />
+      <View style={{ flexShrink: 1 }}>{children}</View>
+    </View>
+  );
+}
+
+/** A tile's icon in its tokens (`tile.icon.*`), as the web's: its size and colour, on a square when the theme gives it one. */
+export function TileIcon({ name }: { name?: string }) {
+  const th = useT();
+  const k = (part: string) => th.t[`tile.icon.${part}`];
+  const [size, color, backgroundColor] = [px(k('size'), 24), k('icon'), k('background')];
+  const box = { alignSelf: 'flex-start', backgroundColor, padding: px(k('padding'), 0), borderRadius: px(k('radius'), 0) } as const;
+  return name ? <View style={box}><Icon name={name} size={size} color={color} /></View> : null;
+}
+
 /** G-PCL-10: a region's label drawn as its section title (the section-title tokens), its icon and its query's total. */
 export function SectionTitle({ node, ctx }: NodeProps) {
   const th = useT();
@@ -327,7 +348,7 @@ export function SectionTitle({ node, ctx }: NodeProps) {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2), paddingVertical: th.space(1), paddingHorizontal: th.space(2), backgroundColor: k('background'), borderStartWidth: 4, borderStartColor: k('stripe') ?? 'transparent', borderRadius: radius }}>
       {node.title.icon ? (
         <View style={{ padding: th.space(1), borderRadius: radius, backgroundColor: k('icon.background') }}>
-          <Icon name={node.title.icon} />
+          <Icon name={node.title.icon} color={k('text')} />
         </View>
       ) : null}
       <Txt role="heading" level={2} style={{ fontWeight: (th.t['font.weight.strong'] ?? '600') as any, color: k('text') ?? th.c('text.heading'), textTransform: ['uppercase', 'capitalize', 'lowercase'].includes(tr) ? tr : 'none' }}>
@@ -409,7 +430,7 @@ function CellView({ row, col, ctx, main }: { row: Row; col: any; ctx: RenderCtx;
   const fmt = typeof col === 'string' ? undefined : col.format;
   const value = main ?? (formatOf(fmt)?.render === 'pill' ? <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tone_map ?? col.tones} /> : <Txt>{cellText(row, col, ctx)}</Txt>);
   if (typeof col === 'string' || (!col.icon && !col.secondary)) return value;
-  // Cells (Phase 1): an icon before the value (native draws none yet) and a muted second line from another field.
+  // Cells (Phase 1): an icon before the value and a muted second line from another field.
   return (
     <View style={{ gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(1) }}>
@@ -663,7 +684,7 @@ export function Tile({ node, ctx }: NodeProps) {
   const labelEl = <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>;
   const body = (
     <>
-      <Icon name={p.icon} />
+      <TileIcon name={p.icon} />
       {labelFirst ? labelEl : null}
       <Txt style={{ fontSize: 28, fontWeight: '700', fontFamily: th.figure }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
       {labelFirst ? null : labelEl}
@@ -885,9 +906,3 @@ export function nativeRegistry(blocks: string[]): Registry {
 }
 export const NATIVE_BLOCKS = Object.keys(ALL_BLOCKS);
 export const styles = StyleSheet.create({});
-
-/** The native icon: a registry name. Native has no SVG drawing yet (one small dependency, decided with the native
- * icon work), so every name draws nothing for now; an unknown name draws nothing as on the web (the fallback rule). */
-export function Icon(_props: { name: string | undefined; size?: number; label?: string }): null {
-  return null;
-}

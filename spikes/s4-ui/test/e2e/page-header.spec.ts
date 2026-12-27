@@ -1,5 +1,4 @@
-// page-header@1 (Phase 1) on web and native: the title as a heading, the subtitle, the icon (web draws registry
-// icons; an unknown name draws nothing) and the header's actions. The block is added to a compiled page document, first
+// page-header@1 (Phase 1) on web and native: the title as a heading, the subtitle, the icon (an unknown name draws nothing) and the header's actions. The block is added to a compiled page document, first
 // in its root, so it opens the page (G-PCC-PW9): it is the page's one level-1 heading and the shell bar draws no title.
 import { test, expect } from '@playwright/test';
 import { NATIVE, noErrors, open, url, WEB } from './util.ts';
@@ -32,7 +31,7 @@ for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'n
     await expect(page.getByRole('heading', { level: 1 }), `PW9 ${kind}: ONE LEVEL-1 HEADING, THE PAGE HEADER`).toHaveCount(1);
     await expect(page.getByText('Invoices this month')).toBeVisible();
     await expect(page.getByText('Open invoices').first()).toBeVisible();
-    if (kind === 'web') await expect(page.locator('.page-header svg[data-icon="receipt"]')).toHaveCount(1);
+    await expect(page.locator(kind === 'web' ? '.page-header svg[data-icon="receipt"]' : '[data-testid="node-hdr"] svg'), 'THE PHONE DRAWS THE ICON').toHaveCount(1);
   });
 
   test(`${kind}: a page header with an unknown icon draws no icon and no error`, async ({ page }) => {

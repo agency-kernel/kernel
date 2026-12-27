@@ -1,0 +1,32 @@
+# Lane K-DS, a look keeps the agency's colours (docs/lessons.d/kds-look-color.md).
+format: mutations/1
+mutations:
+  # A theme that only names a look falls back to the look's own blue.
+  - id: kds-lc-colours
+    rule: kds-lc-1
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: "return HEX.test(hex) ? hex : undefined;"
+    replace: "return undefined;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/look.test.ts'
+    fails_with: "ITS OWN COLOURS STAY"
+
+  # The old second colour is mixed into a brand that names its own colour.
+  - id: kds-lc-alone
+    rule: kds-lc-1
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: "given.color ? given : {"
+    replace: "given.font ? given : {"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test --test-name-pattern "keeps the brand colours" test/unit/look.test.ts'
+    fails_with: "A COLOUR IT NAMES STANDS ALONE"
+
+  # A theme that sets its colour on the palette, as the tutoring pack does, turns blue.
+  - id: kds-lc-palette
+    rule: kds-lc-1
+    file: spikes/s4-ui/compiler/src/look.ts
+    search: "let v = own[token] ?? `{${palette}}`;"
+    replace: "let v = own[token];"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test --test-name-pattern "keeps the brand colours" test/unit/look.test.ts'
+    fails_with: "A COLOUR SET ON THE PALETTE STAYS"

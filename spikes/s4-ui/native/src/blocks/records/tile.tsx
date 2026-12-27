@@ -1,11 +1,11 @@
 // `tile@1` on the records API, native: one figure read from the server (a count or a total), its label, an optional
 // caption and a tone accent (the tile's tone; the web records tile uses no threshold either), and the route it opens.
-// Same props as the web block (schema/src/blocks/tile.ts). Native draws no icon yet (native/src/registry.tsx `Icon`).
+// Same props as the web block (schema/src/blocks/tile.ts).
 import { View } from 'react-native';
 import { evalArgs, formatValue, previousFilter, tableFilter, toneValue, trend, type EntityMeta, type Row } from '@s4/runtime';
 import { trendText } from '../../../../web/src/blocks/timeframe/logic.ts';
 import { bindingQuery, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { BlockState, ErrorState, Link, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
+import { BlockState, ErrorState, Link, TileIcon, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { formatOptions, tileTone } from './logic.ts';
 
 export function NativeRecordsTile({ node, ctx }: NodeProps) {
@@ -34,6 +34,7 @@ export function TileView({ node, ctx, data, meta, before }: { node: any; ctx: Re
   const labelFirst = th.t['tile.label.placement'] === 'before';
   const body = (
     <View style={{ gap: th.space(1) }}>
+      <TileIcon name={p.icon} />
       {labelFirst ? null : figure}
       {p.route ? (
         <Link ctx={ctx} to={{ route: p.route.route, args: evalArgs(p.route.args, ctx.scope) }}>
