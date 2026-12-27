@@ -84,6 +84,9 @@ pub async fn world() -> Option<(TestDb, Shared)> {
         edge: Default::default(),
         test_clock,
     });
+    // The modules' write checks, as every role registers them at start: a seed's `records` are created before any
+    // request reaches `app` (which registers them again, harmlessly), and the kernel refuses a judged write without one.
+    server::register_write_checks(&s.kernel, s.clock.clone(), s.manifest);
     Some((db, s))
 }
 
