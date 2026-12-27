@@ -55,6 +55,8 @@ indexes:
   # The other meetings of whoever booked: asked when an attendance is taken back.
   - { name: part_booked_by, columns: [tenant_id, booked_by] }
 list:
+  # Searched by who takes part and by the session's title (G-PCL-13), each name as the reader sees it on the row.
+  search: [party_label, occurrence_label]
   filter: [occurrence_id, party_id, role, attendance, site_id, status, occurrence_mode]
   sort: [role, attendance, party_label, occurrence_starts_at]
   default_sort: role
@@ -97,7 +99,8 @@ update:
   edge_fields: [attendance, absence_reason, absence_reason_id, attendance_note]
 # Who takes part and in which session, on a list (G130): the participant's name (their directory record, through their
 # user id) and the session's title and start, each read under the reader's own view of the person and the session,
-# nothing stored. Never searched; the list sorts by the start and filters by the mode (and `occurrence_id`, `party_id`).
+# nothing stored. The name and the title are searched, so `contains` works on both; the list sorts by the name and the
+# start and filters by the mode (and `occurrence_id`, `party_id`).
 read_model:
   labels:
     - { name: absence_reason_label, of: absence_reason_id, label: field.participation.absence_reason_label }

@@ -389,6 +389,12 @@
       "in",
       "not_in"
     ],
+    "party_label": [
+      "contains"
+    ],
+    "occurrence_label": [
+      "contains"
+    ],
     "occurrence_mode": [
       "eq",
       "in",

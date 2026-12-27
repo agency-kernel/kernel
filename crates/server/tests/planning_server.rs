@@ -4474,6 +4474,53 @@ async fn participations_name_their_party_and_session() {
     )
     .await;
     assert_eq!(wide[0]["party_label"], json!("Ann Doe"), "{wide:?}");
+    // G-PCL-13: a list searched by who takes part and by the session's title, each word in either, in any order; the count
+    // follows. A name is searched as its reader sees it.
+    let found = async |tok: &String, words: &str| {
+        let path = format!("/v1/records/participation?limit=100&q={words}");
+        let (st, j) = w.req("GET", &path, tok, None).await;
+        assert_eq!(st, StatusCode::OK, "{words}: {j}");
+        let mut got: Vec<String> = (j["items"].as_array().unwrap().iter())
+            .map(|p| {
+                let of = |k: &str| p[k].as_str().unwrap_or("-").to_string();
+                format!("{} {}", of("party_label"), of("occurrence_label"))
+            })
+            .collect();
+        got.sort();
+        assert_eq!(j["total"], json!(got.len()), "the total of {words}: {j}");
+        got
+    };
+    let anns = vec!["Ann Doe Maths", "Ann Doe Physics"];
+    for (words, want) in [
+        ("ann", anns.clone()),
+        ("phys%20ANN", vec!["Ann Doe Physics"]),
+        ("physics", vec!["Ann Doe Physics", "Bob Doe Physics"]),
+        ("maths%20physics", vec![]),
+        ("zoe", vec![]),
+    ] {
+        assert_eq!(found(&w.admin, words).await, want, "SEARCHED {words}");
+    }
+    assert_eq!(
+        found(&ttok, "bob").await,
+        ["Bob Doe Maths", "Bob Doe Physics"],
+        "the tutor finds the pupil the row names to them"
+    );
+    // The site-A coordinator keeps the rows of a session now at a site they do not see: not its title, nor by it.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET site_id = '{}' WHERE id = '{}'",
+        w.site_b,
+        uuid(&late_first["id"])
+    ))
+    .await;
+    assert_eq!(
+        found(&w.coord_a, "ann").await,
+        ["Ann Doe -", "Ann Doe Maths"]
+    );
+    assert_eq!(
+        found(&w.coord_a, "physics").await,
+        Vec::<String>::new(),
+        "FOUND by a title its reader cannot see"
+    );
 }
 
 /// Demo lane A1, a1-4 and G18: attendance is recorded on the generic records edge by staff and by the session's
