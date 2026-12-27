@@ -1,6 +1,6 @@
 [package]
 name = "adapter-ai-http"
-description = "The AI providers reached over HTTPS (Anthropic, Groq), behind the gate of adapter-ai. Tested on a local fake server only."
+description = "The AI providers reached over HTTPS (Anthropic, Groq, OpenAI, Gemini), behind the gate of adapter-ai. Tested on a local fake server only."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

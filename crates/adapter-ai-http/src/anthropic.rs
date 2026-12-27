@@ -17,7 +17,7 @@ const EFFORT: &str = "low";
 
 pub const DECLARATION: ProviderDecl = crate::declaration(ID, &[KEY.0], &[HOST]);
 
-pub struct Anthropic(Api);
+pub struct Anthropic(pub(crate) Api);
 
 /// What is read of an answer. A field that is not there is a lost answer: what was used must be known.
 #[derive(Deserialize)]

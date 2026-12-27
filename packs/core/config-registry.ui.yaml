@@ -247,6 +247,8 @@ keys:
   email.smtp_password: { group: email, order: 20, risk: high, help: registry.help.email.smtp_password, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
+  ai.openai_key: { group: ai, order: 80, risk: high, help: registry.help.ai.openai_key, level: advanced }
+  ai.gemini_key: { group: ai, order: 90, risk: high, help: registry.help.ai.gemini_key, level: advanced }
   content.roles: { group: content, order: 10, risk: high, help: registry.help.content.roles, level: advanced }
   content.pages: { group: content, order: 20, risk: medium, help: registry.help.content.pages, level: advanced }
   content.link_seconds: { group: content, order: 30, risk: medium, help: registry.help.content.link_seconds, level: advanced }
