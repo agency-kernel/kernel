@@ -159,7 +159,7 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.room_seats_policy
-  # A tutor's sessions are planned within their commitment dates only; a tutor without dates is not bound.
+  # A tutor's sessions are planned within their commitment dates only, and a pair's up to its last day; no dates bind nothing.
   - key: occurrence.within_commitment
     owner: mod-occurrences
     type: bool

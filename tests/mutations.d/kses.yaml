@@ -2237,8 +2237,8 @@ mutations:
   - id: within-pair-extension
     rule: foll-5
     file: crates/mod-occurrences/src/pairs.rs
-    search: "                self.within(ctx, s, &[], on.writes.iter().filter(own))\n                    .await?;"
-    replace: "                let _ = self.within(ctx, s, &[], on.writes.iter().filter(own))\n                    .await;"
+    search: "                self.within(ctx, &s, &[], on.writes.iter().filter(own))\n                    .await?;"
+    replace: "                let _ = self.within(ctx, &s, &[], on.writes.iter().filter(own))\n                    .await;"
     run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
     fails_with: "an extension of the pair is planned outside the commitment"
     needs: [db]
@@ -2259,6 +2259,62 @@ mutations:
     replace: "                    return self.commit(ctx, writes).await;"
     run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
     fails_with: "a moved joint session is planned outside the commitment"
+    needs: [db]
+
+  # A session of a pair stays within the pair's own last day.
+  - id: pair-end-binds
+    rule: pend-1
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "pair_ends.is_none_or(|t| *d <= t) && ("
+    replace: "(pair_ends.is_none() || pair_ends.is_some()) && ("
+    run: cargo test -p server --all-features --test pair_extend a_session_of_a_pair_stays_within_the_pairs_last_day
+    fails_with: "A SESSION IS PLANNED PAST THE PAIR"
+    needs: [db]
+
+  - id: pair-end-last-day
+    rule: pend-1
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "pair_ends.is_none_or(|t| *d <= t)"
+    replace: "pair_ends.is_none_or(|t| *d < t)"
+    run: cargo test -p server --all-features --test pair_extend a_session_of_a_pair_stays_within_the_pairs_last_day
+    fails_with: "THE LAST DAY IS THE PAIR'S"
+    needs: [db]
+
+  - id: pair-end-series
+    rule: pend-1
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "            pair: s.engagement_id,\n"
+    replace: "            pair: None,\n"
+    run: cargo test -p server --all-features --test pair_extend a_session_of_a_pair_stays_within_the_pairs_last_day
+    fails_with: "A SERIES ALONE IS PLANNED PAST THE PAIR"
+    needs: [db]
+
+  - id: pair-end-own-extension
+    rule: pend-1
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "                s.engagement_id = None;\n"
+    replace: " "
+    run: cargo test -p server --all-features --test pair_extend a_session_of_a_pair_stays_within_the_pairs_last_day
+    fails_with: "THE PAIR'S OWN EXTENSION IS REFUSED"
+    needs: [db]
+
+  - id: pair-end-follows-tutor
+    rule: pend-1
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "pair.map_or(end, |d| end.min(*d))"
+    replace: "pair.map_or(end, |_| end)"
+    run: cargo test -p server --all-features --test pair_extend a_series_that_follows_its_tutor_stops_at_its_pairs_own_end
+    fails_with: "RUN ON PAST THE PAIR'S"
+    needs: [db]
+
+  - id: pair-end-tutor-route
+    rule: pend-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "            pair: new.more.engagement_id,\n"
+    replace: "            pair: None,
+"
+    run: cargo test -p server --all-features --test pair_sessions a_planned_session_meets_every_check_and_a_clash_names_only_what_the_tutor_sees
+    fails_with: "A TUTOR PLANS PAST THE PAIR'S LAST DAY"
     needs: [db]
 
   - id: within-second-record
@@ -2300,8 +2356,8 @@ mutations:
   - id: within-switched-off
     rule: foll-5
     file: crates/mod-occurrences/src/commitment.rs
-    search: "if days.is_empty() || !settings::bool_at(set, ctx, WITHIN, site).await? {"
-    replace: "if days.is_empty() || (!settings::bool_at(set, ctx, WITHIN, site).await? && false) {"
+    search: "if days.is_empty() || !settings::bool_at(set, ctx, WITHIN, whose.site).await? {"
+    replace: "if days.is_empty() || (!settings::bool_at(set, ctx, WITHIN, whose.site).await? && false) {"
     run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
     fails_with: "an agency that switched it off"
     needs: [db]

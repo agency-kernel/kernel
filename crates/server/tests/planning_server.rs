@@ -115,7 +115,8 @@ async fn world_counting(
                 shared_url: c.url.clone(),
                 databases: BTreeMap::new(),
                 pool_size: 4,
-                placement_ttl: std::time::Duration::from_secs(60),
+                // Longer than any test: nothing kept in memory is read again in the middle of a count.
+                placement_ttl: std::time::Duration::from_secs(3600),
             },
             kernel::Catalog::from_manifest(m),
             kernel::AccessEngine::from_manifest(m).expect("policies"),
@@ -125,7 +126,10 @@ async fn world_counting(
         .expect("kernel")
         .with_manifest(m)
         .roles_from_tenant_data()
-        .expect("memberships blueprint"),
+        .expect("memberships blueprint")
+        // The edge reads a tenant's limits again every 30 s, a transaction per key: a slow set-up put them in the count.
+        .with_platform_setting("edge.limits_refresh_seconds", json!(600))
+        .expect("declared"),
     };
     let s = Arc::new(AppState {
         kernel: Arc::new(

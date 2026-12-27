@@ -365,6 +365,14 @@ async fn a_planned_session_meets_every_check_and_a_clash_names_only_what_the_tut
         "a tutor plans past their commitment: {j}"
     );
     w.db.exec(&commit("2027-06-30")).await;
+    w.set(&p, "commitment_ends_on = '2027-01-05'").await;
+    let (st, j) = w.plan(&p, &p.tok, json!({}), "").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("occurrence.outside_commitment")),
+        "A TUTOR PLANS PAST THE PAIR'S LAST DAY: {j}"
+    );
+    w.set(&p, "commitment_ends_on = NULL").await;
 
     // The pupil's session with another tutor, then one of this tutor's own.
     for (tutor, child, sees) in [(other.tutor, p.child, false), (p.tutor, other.child, true)] {
