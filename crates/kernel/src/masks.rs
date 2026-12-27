@@ -574,8 +574,8 @@ impl Kernel {
         dependent_reads(&self.catalog, t, written)
     }
 
-    /// A write's answer as its caller may read it: the internal fields null unless they may `view_internal` the
-    /// row as written (create, update, command, their previews and a unit of work's results).
+    /// A write's answer as its caller may read it: each internal field null unless a read of the row as written shows it to
+    /// them (create, update, command, their previews and a unit of work's results).
     pub(crate) async fn mask_answer(
         &self,
         s: &Session,
@@ -590,28 +590,26 @@ impl Kernel {
             Some(Value::Uuid(id)) => Some(*id),
             _ => None,
         };
-        let shown = match id {
-            Some(id) => self.internal_shown(s, ctx, t, id).await?,
-            None => false,
-        };
-        if !shown {
-            // The `self_view` fields show to the row's own person as a read shows them (G6), and the `guardian_view`
-            // fields to a guardian of its person (f-guardian-child); the rest stays null.
-            let mut own: Vec<&str> = vec![];
-            for v in [&t.self_view, &t.guardian_view] {
-                if let (Some((_, fields)), Some(id)) = (v, id)
-                    && self.own_fields_shown(s, ctx, t, id, fields).await?
-                {
-                    own.extend(fields.iter().copied());
+        let views = self.internal_views(s, ctx, t)?;
+        // One question for the fields read alike.
+        let mut known: Vec<(Residual, bool)> = vec![];
+        for f in &t.internal {
+            let Some(v) = rec.get_mut(*f) else {
+                continue;
+            };
+            let view = views.of(t, f);
+            let shown = match (known.iter().find(|(r, _)| *r == view), id) {
+                (Some((_, shown)), _) => *shown,
+                (None, None) => false,
+                (None, Some(id)) => {
+                    let row = query::ids_matching(t, ctx.tenant, &[id], &view)?;
+                    let shown = !s.tx.query(&row).await?.is_empty();
+                    known.push((view, shown));
+                    shown
                 }
-            }
-            for f in &t.internal {
-                if own.contains(f) {
-                    continue;
-                }
-                if let Some(v) = rec.get_mut(*f) {
-                    *v = Value::Null;
-                }
+            };
+            if !shown {
+                *v = Value::Null;
             }
         }
         self.with_tenant_fields(s, ctx, t, std::slice::from_mut(&mut rec))

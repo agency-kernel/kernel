@@ -1,8 +1,9 @@
 // ---- begin: reading people beyond the site (k-read-scopes) ----
 // How far each role reads people is the agency's (`people.read_scopes`, `role:scope` entries): the people they follow
 // (`managed`), those of the programmes or the departments their membership names, those of their sites. A role reads
-// what any of its scopes reaches. View only: the contacts and the notes (`view_internal`) stay with the site
-// (`coordinator-people-internal`), and nothing here lets a role change or add anyone. Managers read the whole agency
+// what any of its scopes reaches. View only: what is internal (`view_internal`) stays with the site
+// (`coordinator-people-internal`), but for the email and phone (read_contacts.cedar), and nothing here lets a role change
+// or add anyone. Managers read the whole agency
 // whatever the list says.
 @id("coordinator-people-further")
 permit (principal in Role::"coordinator", action == Action::"view", resource is Individual)

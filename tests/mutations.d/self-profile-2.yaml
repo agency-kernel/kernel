@@ -37,8 +37,8 @@ mutations:
   - id: self-edit-answer-shows-own
     rule: kd6-self-1
     file: crates/kernel/src/masks.rs
-    search: "                if own.contains(f) {\n"
-    replace: "                if own.contains(f) && false {\n"
+    search: "            let view = views.of(t, f);"
+    replace: "            let view = views.as_staff(t, f);"
     run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
     fails_with: "the answer shows their own name and phone"
     needs: [db]

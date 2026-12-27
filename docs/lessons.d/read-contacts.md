@@ -1,0 +1,4 @@
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| read-contacts-1 | Opening contacts beyond the site by the one action for everything internal would have opened the notes, the birth date and the second contact with them | A field opened to more readers has a view of its own that lists it; the action for all internal fields is not widened | `contacts_follow_who_a_role_reads`; mutations `kppl-scopes-contacts-*` | 004 | enforced |
+| read-contacts-2 | A reader given the contacts alone saw a contact but was not refused when giving the same one to another person: the write asked its own question of who sees it | Where a caller reads an internal field has one answer (`InternalViews`), used by the reads, a write's answer and its checks | `a_person_changing_their_own_phone_is_told_nothing`, `a_contact_is_read_and_not_written`; mutations `kppl-scopes-contacts-seen`, `-own`, `-answer`, `-write` | 004 | enforced |

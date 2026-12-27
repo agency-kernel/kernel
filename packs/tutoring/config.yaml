@@ -42,8 +42,9 @@ values:
   person.import_duplicates: [last_name, first_name, birth_date]
   health.readers: ["in_person:manager", "in_person:coordinator", "remote:manager", "remote:remote_coordinator", "remote:parent"]
   health.list_badge: [in_person]
-  # How far each role reads people: as before the setting existed, until the agency says otherwise.
-  people.read_scopes: ["coordinator:site", "remote_coordinator:agency"]
+  # How far each role reads people: as before the setting existed, until the agency says otherwise; with the contacts of
+  # whoever a role reads (owner, 26 Dec 2026).
+  people.read_scopes: ["coordinator:site", "coordinator:contacts", "remote_coordinator:agency", "remote_coordinator:contacts", "referent:contacts"]
   # A coordinator reads every pair of their sites; an agency that takes this away leaves them those they are referent of.
   access.read_scopes: ["coordinator:site_pairs"]
   # A French site's department is the one its postal code is in.

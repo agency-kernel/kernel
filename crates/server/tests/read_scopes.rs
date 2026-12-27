@@ -1,6 +1,7 @@
 //! How far each role reads people (`people.read_scopes`, k-read-scopes) over HTTP on a real database: the people of its
 //! sites, those it follows, those of the programmes and of the departments its membership names. The same people on the
-//! list, its count, the export, the record and its history; never a change, a contact or a special-needs answer.
+//! list, its count, the export, the record and its history; never a change or a special-needs answer, and a
+//! contact only where the agency gives the role `contacts`.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
@@ -39,6 +40,7 @@ struct W {
     bare: String,
     ids: Vec<String>,
     near: Uuid,
+    net: Uuid,
     programme: String,
     other_programme: String,
 }
@@ -87,6 +89,7 @@ async fn world() -> Option<W> {
         bare: people[5].1.clone(),
         ids: vec![],
         near,
+        net,
         programme: String::new(),
         other_programme: String::new(),
     };
@@ -296,7 +299,7 @@ async fn an_empty_list_reaches_nobody() {
     }
 }
 
-/// Reading beyond the site is reading the record: no contact, no special-needs answer, no change.
+/// Reading beyond the site is reading the record: no contact unless given, no special-needs answer, no change.
 #[tokio::test]
 async fn beyond_the_site_is_the_record_alone() {
     let Some(w) = world().await else { return };
@@ -325,6 +328,117 @@ async fn beyond_the_site_is_the_record_alone() {
     let body = json!({ "first_name": "Elsewhere", "version": j["version"] });
     let (st, _) = w.call("PATCH", &path, tok, Some(body)).await;
     assert_eq!(st, StatusCode::NOT_FOUND, "A CHANGE without the site");
+}
+
+/// `contacts` adds the email and phone of the people a role's other entries reach, on the list, the export and the record,
+/// and nothing else of what is internal. A role without it, or with nothing else, sees none.
+#[tokio::test]
+async fn contacts_follow_who_a_role_reads() {
+    let Some(w) = world().await else { return };
+    let set = "phone = '+33600000001', city = 'Lyon', notes = 'a note', birth_date = '2014-03-02', \
+               second_contact_phone = '+33600000002'";
+    w.db.exec(&format!(
+        "UPDATE individuals SET {set} WHERE kind = 'learner'"
+    ))
+    .await;
+    // The email and phone of each pupil the caller reads, by name, the same on every path.
+    let shown = async |tok: &str, why: &str| {
+        let q = format!("{PEOPLE}?f.kind=learner&limit=100");
+        let (_, j) = w.call("GET", &q, tok, None).await;
+        let export = format!("{PEOPLE}/export.csv?f.kind=learner");
+        let (st, csv) = w.raw("GET", &export, tok, None).await;
+        let mut out = vec![];
+        for (name, id) in PUPILS.iter().zip(&w.ids) {
+            let empty = vec![];
+            let mut rows = j["items"].as_array().unwrap_or(&empty).iter();
+            let Some(row) = rows.find(|x| x["id"] == json!(id)) else {
+                continue;
+            };
+            let (_, one) = w.call("GET", &format!("{PEOPLE}/{id}"), tok, None).await;
+            let mail = format!("{name}@example.test");
+            let on = one["email"] == json!(mail) && one["phone"] == json!("+33600000001");
+            assert_eq!(
+                row["email"], one["email"],
+                "{why}: {name}, THE LIST AND THE RECORD"
+            );
+            if st == StatusCode::OK {
+                assert_eq!(csv.contains(&mail), on, "{why}: {name}, THE EXPORT");
+            }
+            if *name != "near" {
+                for f in ["city", "notes", "birth_date", "second_contact_phone"] {
+                    assert_eq!(one[f], J::Null, "{why}: MORE THAN A CONTACT: {f}");
+                }
+            }
+            if on {
+                out.push(*name);
+            }
+        }
+        out
+    };
+    // As the pack ships: whoever a role reads.
+    assert_eq!(shown(&w.staff[0], "coordinator").await, ["near"]);
+    assert_eq!(
+        shown(&w.staff[1], "remote").await,
+        PUPILS,
+        "A REMOTE COORDINATOR'S CONTACTS"
+    );
+    // Each also holds another role over the whole agency, which has no contacts: whoever they read only in that one
+    // shows none.
+    const OTHERS: [(&str, &str); 3] = [
+        ("remote_coordinator", "agency"),
+        ("referent", "site"),
+        ("remote_coordinator", "agency"),
+    ];
+    for (i, role) in ROLES.into_iter().enumerate() {
+        w.followed_by(i).await;
+        let tok = &w.staff[i];
+        let id = ActorId(w.staff_id(i).await);
+        w.db.bootstrap_member(w.admin.tenant, id, w.net, OTHERS[i].0, &[w.net])
+            .await;
+        let wide = format!("{}:{}", OTHERS[i].0, OTHERS[i].1);
+        for (scope, who) in [
+            ("site", "near"),
+            ("managed", "mine"),
+            ("programmes", "prog"),
+            ("departments", "dept"),
+        ] {
+            let why = format!("{role}:{scope}");
+            w.set(json!([why, format!("{role}:contacts"), wide])).await;
+            w.reads(tok, &PUPILS, &format!("{why} and {wide}")).await;
+            assert_eq!(
+                shown(tok, &why).await,
+                [who],
+                "A CONTACT THROUGH THE OTHER ROLE: {why}"
+            );
+            w.set(json!([why, format!("{role}:contacts")])).await;
+            assert_eq!(shown(tok, &why).await, [who], "NO CONTACT: {why}");
+            // The site shows a coordinator more than the contacts, with or without the entry.
+            if (role, scope) != ("coordinator", "site") {
+                let other = if i == 2 { ROLES[0] } else { ROLES[2] };
+                w.set(json!([why, format!("{other}:contacts")])).await;
+                assert_eq!(
+                    shown(tok, &why).await,
+                    [""; 0],
+                    "A CONTACT NOBODY GAVE: {why}"
+                );
+            }
+        }
+        w.set(json!([format!("{role}:contacts")])).await;
+        w.reads(tok, &[], &format!("{role}, contacts alone")).await;
+    }
+    // And never a special-needs answer (a change of a contact: kernel `a_contact_is_read_and_not_written`).
+    w.set(json!(["coordinator:managed", "coordinator:contacts"]))
+        .await;
+    w.followed_by(0).await;
+    let path = format!("{PEOPLE}/{}", w.ids[1]);
+    let (_, j) = w.call("GET", &path, &w.staff[0], None).await;
+    assert_eq!(j["email"], json!("mine@example.test"));
+    let (_, j) = w.call("GET", NEEDS, &w.staff[0], None).await;
+    assert_eq!(
+        j["items"].as_array().map(Vec::len),
+        Some(0),
+        "AN ANSWER: {j}"
+    );
 }
 
 /// Who grants a role gives only the programmes and departments their own membership names; who manages the whole

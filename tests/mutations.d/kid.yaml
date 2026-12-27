@@ -182,9 +182,9 @@ mutations:
 
   - id: kid-guardian-view-read
     rule: kid-1
-    file: crates/kernel/src/refs.rs
-    search: "                            crate::access::either(o.clone(), g.clone())"
-    replace: "                            o.clone()"
+    file: crates/kernel/src/self_edit.rs
+    search: "(Some(o), Some(g)) => crate::access::either(o, g),"
+    replace: "(Some(o), Some(_)) => o,"
     run: cargo test -p server --all-features --test guardian_view a_guardian_who_reads_records_in_full_reads_only_their_childs_contacts
     fails_with: "a guardian reading in full sees their child's contacts, never the notes"
     needs: [db]

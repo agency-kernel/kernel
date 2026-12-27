@@ -367,6 +367,10 @@ access:
   # access/policies.d/individual.cedar `parent-children-contacts`), next to the child's summary. Never the notes,
   # the exit reason or the profile flags, which stay with staff, nor the second contact.
   guardian_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender, email_proven_at, phone_proven_at] }
+  # How to reach them: staff who read a person beyond their site read these two of what is internal, where the agency's
+  # `people.read_scopes` gives their role `contacts` (access/policies.d/read_contacts.cedar). Never the second contact,
+  # who is someone else, nor the address, the birth date or the notes.
+  contact_view: [email, phone]
   # The person changes their own first and last name, phone and time zone themself (G6 self edit, D49;
   # k-reader-time-zone): where they may view the row, may `self_update` it (the self-edit policies) and are its
   # `actor`, acting as themself. Anything else, and anyone else's record, stays with staff. Their onboarding

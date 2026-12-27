@@ -49,7 +49,9 @@ use crate::catalog::{AccessMap, Catalog};
 /// `view_guardian`: may read the record's `access.guardian_view` fields as a guardian of its person
 /// (f-guardian-child); granted by a pack's guardian policies only, and still bound to `by` = one of the caller's
 /// children by the kernel.
-pub const ACTIONS: [&str; 8] = [
+/// `view_contact`: may read the record's `access.contact_view` fields (how to reach its person) and nothing else of what is
+/// internal (k-read-scopes).
+pub const ACTIONS: [&str; 9] = [
     "view",
     "edit",
     "create",
@@ -58,6 +60,7 @@ pub const ACTIONS: [&str; 8] = [
     "self_update",
     "view_summary",
     "view_guardian",
+    "view_contact",
 ];
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).

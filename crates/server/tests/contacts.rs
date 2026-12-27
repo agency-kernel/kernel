@@ -266,6 +266,29 @@ async fn a_person_changing_their_own_phone_is_told_nothing() {
     let roles = json!(["manager", "coordinator"]);
     w.set("people.create_teaching_roles", roles.clone()).await;
     w.set("people.create_staff_roles", roles).await;
+    // As the pack ships, a remote coordinator reads the contacts: they are refused one they read on somebody else.
+    let phone = "+33600000023";
+    let (st, j) = w
+        .make(&w.manager, 0, "tutor", json!({ "phone": phone }))
+        .await;
+    let holder = kept(st, &j, "the holder");
+    let me = Uuid::new_v4();
+    let (st, j) = w.linked("staff", "remote_coordinator", me, json!({})).await;
+    let id = kept(st, &j, "a remote coordinator");
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let path = format!("/v1/records/individual/{holder}");
+    let (_, seen) = w.call("GET", &path, &tok, None).await;
+    assert_eq!(seen["phone"], json!(phone), "{seen}");
+    let path = format!("/v1/records/individual/{id}");
+    let body = json!({ "phone": phone, "version": j["version"] });
+    let (st, j) = w.call("PATCH", &path, &tok, Some(body)).await;
+    taken(st, &j, "phone", "a contact they read on somebody else");
+    // An agency that keeps contacts to the site.
+    w.set(
+        "people.read_scopes",
+        json!(["coordinator:site", "remote_coordinator:agency"]),
+    )
+    .await;
     for (kind, role, phone, sees) in [
         ("tutor", "tutor", "+33600000021", false),
         ("staff", "remote_coordinator", "+33600000022", true),
@@ -291,6 +314,19 @@ async fn a_person_changing_their_own_phone_is_told_nothing() {
             "OWN PHONE: {role}: {j}"
         );
     }
+    // Someone who reads only their own records: their other one is nobody else's.
+    let (me, own) = (Uuid::new_v4(), "+33600000024");
+    let (st, one) = w.linked("tutor", "tutor", me, json!({})).await;
+    let id = kept(st, &one, "a tutor");
+    let (st, j) = w
+        .linked("tutor", "tutor", me, json!({ "phone": own }))
+        .await;
+    kept(st, &j, "a second record of theirs");
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let path = format!("/v1/records/individual/{id}");
+    let body = json!({ "phone": own, "version": one["version"] });
+    let (st, j) = w.call("PATCH", &path, &tok, Some(body)).await;
+    kept(st, &j, "their own other record");
 }
 
 /// Another agency's people are neither found nor hinted at.

@@ -116,8 +116,8 @@ staff set it on their tutor record.
   `view` and `edit`. The kernel compiles each grant to one Cedar policy (`reach: unit` adds the same unit condition
   the pack's unit permits use) and stores the compiled text beside the grants, shown read-only. Cedar text itself
   stays the pack's, written by its authors and reviewed with it. A grant naming a kernel-granted action
-  (`view_internal`, `view_self`, `self_update`, `view_guardian`) is refused (`access.overlay_kernel_action`): those
-  come from the pack's own policies only, as said above.
+  (`view_internal`, `view_self`, `self_update`, `view_guardian`, `view_contact`) is refused
+  (`access.overlay_kernel_action`): those come from the pack's own policies only, as said above.
 - *What an overlay may hold.* Permits and forbids. A forbid only narrows, so it needs no reach check of its own, but
   it passes the residual check too (a forbid Cedar cannot translate would make the role's lists unanswerable). A
   permit is held to every check a published set has today, on the union: no person named by id, strict schema
@@ -371,8 +371,17 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     Authority over such a person counts as reaching the records of who they follow.
     A role reads what any of its scopes reaches; an empty list, or a person without the field, matches nothing. At
     first `coordinator:site` and `remote_coordinator:agency`, as before the setting. Beyond the site is `view` alone:
-    no `view_internal` (contacts), no change, and no record that only listed roles read (`access.readers`), which
-    follow the pack's own scopes.
+    no `view_internal`, no change, and no record that only listed roles read (`access.readers`), which follow the
+    pack's own scopes.
+  - *Contacts beyond the site (amendment, 26 Dec 2026, owner decision).* `access.contact_view` names internal fields
+    that say how to reach a person (email and phone in the tutoring pack). They show under `view_internal` or
+    `view_contact`, a ninth kernel action. The pack grants it to each role for the people that role reads, staff and
+    archived records included, while the agency's list gives the role `contacts`; someone read in another role shows
+    none by it. The pack's own list has it for every role. An agency that already saved a list keeps it as it is: its
+    roles see contacts beyond the site once it adds the entry. Reading only: a write still needs `view_internal`,
+    its answer shows what a read does, and one that gives a person a contact its writer reads on someone else is refused
+    as it is for the site. A history leaves out the changes that touched them, and the load checks of `self_view` hold
+    (no list filters, sorts or searches them). Special-needs answers stay with the site (same decision).
   - *Which pairs a coordinator reads (amendment, 25 Dec 2026, k-pair-lifecycle).* The same door, with a second list: the
     tenant's setting `access.read_scopes` adds its words to `Role::"<role>".reads`. With `coordinator:site_pairs`, the
     pack's value, a coordinator reads every pair of their sites; without it, those they are the referent of.

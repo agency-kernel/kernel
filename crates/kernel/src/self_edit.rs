@@ -293,6 +293,28 @@ impl Kernel {
         )?))
     }
 
+    /// Where the caller reads each internal field of `t`: the one answer the reads, a write's answer and the check of
+    /// contacts others hold all use.
+    pub(crate) fn internal_views(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<InternalViews, KernelError> {
+        if t.internal.is_empty() {
+            return Ok(InternalViews::default());
+        }
+        Ok(InternalViews {
+            internal: Some(self.residual(s, ctx, t, "view_internal")?),
+            own: self.self_mask(s, ctx, t)?,
+            guardian: self.guardian_mask(s, ctx, t)?,
+            contact: match t.contact_view.is_empty() {
+                true => None,
+                false => Some(self.residual(s, ctx, t, "view_contact")?),
+            },
+        })
+    }
+
     /// Whether the internal fields `touched` of row `id` are all fields of one view the caller reads on it: the
     /// `self_view` ones as the row's own person (`view_self`, its `by` is the caller), or the `guardian_view` ones as
     /// a guardian of that person (`view_guardian`, its `by` is one of the caller's children). They write only what they
@@ -334,5 +356,53 @@ impl Kernel {
                 .await?
                 .is_empty(),
         })
+    }
+}
+
+/// Where the caller reads the internal fields of a table (`Kernel::internal_views`). A row they do not read stays out of
+/// their reach whatever this says.
+#[derive(Default)]
+pub(crate) struct InternalViews {
+    /// `view_internal`: every internal field; none for a table without any.
+    internal: Option<Residual>,
+    /// The `self_view` fields of their own row, or `view_internal`.
+    own: Option<Residual>,
+    /// The `guardian_view` fields of their child's row, or `view_internal`.
+    guardian: Option<Residual>,
+    /// The `contact_view` fields (`view_contact`, k-read-scopes).
+    contact: Option<Residual>,
+}
+
+impl InternalViews {
+    /// Where the caller reads `col` of someone else's row, as staff: every row for a field that is not internal.
+    pub(crate) fn as_staff(&self, t: &Table, col: &str) -> Residual {
+        let Some(view) = self.internal.clone().filter(|_| t.internal.contains(&col)) else {
+            return Residual::Always;
+        };
+        self.with_contact(t, col, view)
+    }
+
+    /// Where the caller reads `col`, their own row and their children's included. A field in several views shows under
+    /// any of them.
+    pub(crate) fn of(&self, t: &Table, col: &str) -> Residual {
+        let Some(view) = self.internal.clone().filter(|_| t.internal.contains(&col)) else {
+            return Residual::Always;
+        };
+        let has = |v: &Option<(&str, Vec<&str>)>| v.as_ref().is_some_and(|(_, f)| f.contains(&col));
+        let own = self.own.clone().filter(|_| has(&t.self_view));
+        let guardian = self.guardian.clone().filter(|_| has(&t.guardian_view));
+        let view = match (own, guardian) {
+            (Some(o), Some(g)) => crate::access::either(o, g),
+            (Some(one), None) | (None, Some(one)) => one,
+            (None, None) => view,
+        };
+        self.with_contact(t, col, view)
+    }
+
+    fn with_contact(&self, t: &Table, col: &str, view: Residual) -> Residual {
+        match &self.contact {
+            Some(c) if t.contact_view.contains(&col) => crate::access::either(view, c.clone()),
+            _ => view,
+        }
     }
 }

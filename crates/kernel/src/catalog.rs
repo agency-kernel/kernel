@@ -434,6 +434,8 @@ pub struct Table {
     /// Internal fields a guardian reads of their child's row too (`access.guardian_view`): the person attribute and
     /// the fields.
     pub guardian_view: Option<(&'static str, Vec<&'static str>)>,
+    /// Internal fields that say how to reach the row's person (`access.contact_view`), read under `view_contact` too.
+    pub contact_view: Vec<&'static str>,
     /// The fields a reader who may only `view_summary` a row reads (`access.summary`, G41): see `masks::read_view`.
     pub summary: Vec<&'static str>,
     /// Fields the row's own person may change themself (`access.self_update`): the person attribute and the fields.
@@ -882,6 +884,7 @@ fn internal(
         tenant_fields: None,
         self_view: None,
         guardian_view: None,
+        contact_view: vec![],
         person_status: None,
         summary: vec![],
         self_update: None,
@@ -2310,6 +2313,11 @@ impl Catalog {
                             sv.fields.iter().map(|f| intern(f)).collect(),
                         )
                     }),
+                contact_view: b
+                    .access
+                    .as_ref()
+                    .map(|a| a.contact_view.iter().map(|f| intern(f)).collect())
+                    .unwrap_or_default(),
                 person_status: b.access.as_ref().and_then(|a| {
                     let ps = a.person_status.as_ref()?;
                     let col = a.attrs.get(&ps.by)?;

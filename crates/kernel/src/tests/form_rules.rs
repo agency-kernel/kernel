@@ -447,6 +447,46 @@ async fn a_create_answers_the_field_mask_before_the_form() {
     );
 }
 
+/// Who may change a person and reads their contacts, but not the rest of what is internal: a write's answer shows the
+/// contacts as a read does, and a contact is not theirs to change.
+#[tokio::test]
+async fn a_contact_is_read_and_not_written() {
+    let Some(w) = world().await else {
+        return;
+    };
+    const POLICIES: &str = "packs/tutoring/access/policies.cedar";
+    const AT: &str = "@id(\"self-profile-tutor\")";
+    let grant = format!(
+        "@id(\"test-tutor-edits\")\npermit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\", Action::\"view_contact\"], resource is Individual)\nwhen {{ resource.tenant == principal.tenant }};\n{AT}"
+    );
+    let m = pack_with(&[(POLICIES, AT, &grant)]);
+    let policies = crate::access::AccessEngine::from_manifest(m).expect("policies");
+    let k = w.db.kernel_under(w.dir.clone(), NOW, m, policies);
+    let id = Uuid::now_v7();
+    w.admin
+        .batch_execute(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, email, phone, notes) \
+             VALUES ('{}', '{id}', '{}', 'Ada', 'Example', 'learner', 'ada@example.test', '+33600000001', 'a note')",
+            w.t.id.0, w.t.org.sites[0][0]
+        ))
+        .await
+        .unwrap();
+    let set = async |f: &str, v: &str| {
+        let version = version_of(&w.admin, T, id).await;
+        let r = at_version(rec(&[(f, text(v))]), version);
+        k.update(&w.tutor, T, RecordId(id), r).await
+    };
+    let r = set("first_name", "Ida").await;
+    assert_eq!(answer(&r), (0, String::new()));
+    let r = r.unwrap();
+    let got = ["email", "phone", "notes"].map(|f| r[f].clone());
+    let want = [text("ada@example.test"), text("+33600000001"), Value::Null];
+    assert_eq!(got, want, "THE WRITE'S ANSWER");
+    let r = set("phone", "+33600000009").await;
+    let hidden = (409, "field.hidden phone".into());
+    assert_eq!(answer(&r), hidden, "A CONTACT THEY ONLY READ");
+}
+
 const STATED: &str = "form_rules:
   - { id: support, fields: [support_kind], visible: \"record.kind == 'learner'\" }
   - { id: state, fields: [status], visible: \"record.kind != 'guardian'\" }
