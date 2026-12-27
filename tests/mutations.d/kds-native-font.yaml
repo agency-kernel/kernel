@@ -1,0 +1,62 @@
+# Lane K-DS, kds/native-font (rules: docs/lessons.d/kds-native-font.md). Browser checks: test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # A text without a font of its own is drawn in the system's.
+  - id: kds-nf-text
+    rule: kds-nf-1
+    file: spikes/s4-ui/native/src/text.tsx
+    search: "<RNText {...p} style={[useFamily(), p.style]} />"
+    replace: "<RNText {...p} />"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off native-font'
+    fails_with: "ANOTHER FONT on"
+
+  # The phone app in a browser never links the brand's font sheet.
+  - id: kds-nf-sheet
+    rule: kds-nf-1
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "  useBrandFonts(sel.tenant,"
+    replace: "  if (!st) useBrandFonts(sel.tenant,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off native-font'
+    fails_with: "THE FONT ARRIVES"
+
+  # A device is given a browser's list of fonts, which names no font of its own.
+  - id: kds-nf-device
+    rule: kds-nf-2
+    file: spikes/s4-ui/native/src/text.tsx
+    search: "if (os === 'web' || !list) return list;"
+    replace: "if (list || !list) return list;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/native-font.test.ts'
+    fails_with: "THE LOOK'S FONT ON A DEVICE"
+
+  # A weight in use has no file in the app.
+  - id: kds-nf-weight
+    rule: kds-nf-2
+    file: spikes/s4-ui/native/app.json
+    search: "\"weight\": 800 }"
+    replace: "\"weight\": 900 }"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/native-font.test.ts'
+    fails_with: "NO FILE FOR THIS WEIGHT"
+
+  # A device is given the theme's whole list of fonts, which names none it has.
+  - id: kds-nf-drawn
+    rule: kds-nf-2
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "family: familyFor(t['font.family.body']),"
+    replace: "family: t['font.family.body'],"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test --test-name-pattern "drawn on a device" test/unit/native-font.test.ts'
+    fails_with: "A LIST OF FONTS GIVEN TO A DEVICE"
+
+  # The router app no longer links the look's font sheet.
+  - id: kds-nf-shell
+    rule: kds-nf-1
+    file: spikes/s4-ui/native/src/shell/Shell.tsx
+    search: "  useBrandFonts(sel.tenant,"
+    replace: "  void ((..._: unknown[]) => 0)(sel.tenant,"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test --test-name-pattern "both ways into the app" test/unit/native-font.test.ts'
+    fails_with: "THE FONT SHEET IS LINKED"

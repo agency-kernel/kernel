@@ -7704,6 +7704,54 @@ fn a_person_status_names_a_person_and_options_of_a_status_field() {
     );
 }
 
+/// `access.person_rights` (k-tutor-creates-pupil): a right is a bool field the person does not set themself, given by
+/// kinds and roles of the blueprint's `person_status`.
+#[test]
+fn a_person_right_is_a_bool_staff_set_on_a_kind_that_carries_its_roles() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    let pack = "  person_rights:\n    adds_pupils: { kinds: [tutor], roles: [tutor] }";
+    tutoring_with(IND, pack, pack).expect("the pack's person rights load");
+    let refused = |to: &str, msg: &str, needle: &str| {
+        let e = tutoring_with(IND, pack, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    };
+    refused(
+        "  person_rights:\n    first_name: { kinds: [tutor], roles: [tutor] }",
+        "a person right on a text field loads",
+        "person_rights: first_name is not a bool field",
+    );
+    refused(
+        "  person_rights:\n    share_phone: { kinds: [tutor], roles: [tutor] }",
+        "a person right the person sets themself loads",
+        "person_rights: share_phone is in self_update",
+    );
+    refused(
+        "  person_rights:\n    adds_pupils: { kinds: [pupil], roles: [tutor] }",
+        "a person right of an unknown kind loads",
+        "person_rights: adds_pupils names pupil, which is no kind of person_status",
+    );
+    refused(
+        "  person_rights:\n    adds_pupils: { kinds: [tutor], roles: [manager] }",
+        "a person right given to a role its kind does not carry loads",
+        "person_rights: adds_pupils gives manager, which the kind tutor does not carry",
+    );
+    refused(
+        "  person_rights:\n    adds_pupils: { kinds: [], roles: [tutor] }",
+        "a person right of no kind loads",
+        "person_rights: adds_pupils names no kind or no role",
+    );
+    let e = tutoring_with(
+        IND,
+        pack,
+        "  person_rights:\n    adds_pupils: { kinds: [tutor], roles: [] }",
+    )
+    .expect_err("a person right given to no role loads");
+    assert!(e.to_string().contains("names no kind or no role"), "{e}");
+}
+
 /// Who creates which kind of record (`create.by_role`): a required closed list, with a list of roles for each option.
 #[test]
 fn create_by_role_is_checked() {

@@ -1,7 +1,9 @@
 // Expo app shell: same host and document as web, native components. Tenant and roles are runtime
 // context (one binary for every agency), never build-time constants.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { familyFor, Text } from './text.tsx';
+import { useBrandFonts } from './shell/brand-fonts';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { useLanguageChoice, useShownLanguage } from './shell/use-language.ts';
 import { languageName, LAYOUT, openingHeader, shellText } from '@s4/runtime';
@@ -72,7 +74,7 @@ function NavLink({ it, current, pattern, theme, Link, iconOnly = false, api, str
         ...shape.box,
         textAlign: vertical ? 'center' : 'left',
         fontSize: vertical ? 12 : 16,
-        fontFamily: theme['font.family.body'],
+        fontFamily: familyFor(theme['font.family.body']),
         textDecorationLine: 'none',
         color: selected ? theme['color.brand.onPrimary'] : theme['color.text.default'],
         backgroundColor: selected ? theme['color.brand.primary'] : 'transparent',
@@ -122,6 +124,7 @@ export function NativeApp({ base, sel: start, asked, manifest, location, onSignO
   // f-app-language: the address's language is asked for; the shown one is settled among the agency's
   const { sel, setLocale } = useShownLanguage(start);
   const st = useScreenHost({ base, sel, width, registry, home: 'page.home', location, openLink: (h) => Linking.openURL(h) });
+  useBrandFonts(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined, base);
   const Link = useMemo(() => (p: NavLinkProps) => <HashNavLink {...p} nav={(l) => location.set(l)} />, [location]);
   const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, asked, start.locale, setLocale);
   // k-client-diagnostics: what breaks is reported to our own server, naming the page shown, never the person
@@ -267,7 +270,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
           <View role="banner" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once */}
             {openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : (
-              <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), ...headingType(theme, 'title', parseFloat(theme['font.size.title'])), color: theme['color.text.default'], fontFamily: theme['font.family.body'] }}>
+              <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), ...headingType(theme, 'title', parseFloat(theme['font.size.title'])), color: theme['color.text.default'], fontFamily: familyFor(theme['font.family.body']) }}>
                 {doc.title}
               </Text>
             )}

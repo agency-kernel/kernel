@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 
 use kernel_api::targets::Targets;
 use kernel_api::{
-    ConfigKey, ListQuery, Op, PortResult, Reason, Record, RequestCtx, Settings, TenantId, Value,
+    ConfigKey, ListQuery, Op, PortResult, Reason, Record, RecordId, RequestCtx, Settings, TenantId,
+    Value,
 };
 use manifest::{KeyDecl, Scope};
 use uuid::Uuid;
@@ -316,6 +317,16 @@ impl Settings for Kernel {
         targets: &Targets,
     ) -> PortResult<serde_json::Value> {
         Ok(self.k_setting_for(ctx, key, targets).await?)
+    }
+
+    async fn setting_for_record(
+        &self,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        entity: &str,
+        id: RecordId,
+    ) -> PortResult<serde_json::Value> {
+        Ok(self.k_setting_for_record(ctx, key, entity, id).await?)
     }
 
     async fn setting_at(

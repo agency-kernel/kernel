@@ -66,6 +66,38 @@ pub(crate) fn own_only(
     ))
 }
 
+/// `access.person_rights` (k-tutor-creates-pupil): staff give a right to someone else. The rule is judged on the row
+/// as the write leaves it: where its person is the caller and a right is on, a write that changes the person, the kind
+/// or that right is refused as `field.own_right`, whatever the caller may edit. So nobody gives themself a right,
+/// neither by setting it on their record nor by linking to themself, or turning into a kind that carries it, a record
+/// that already has it. A write that leaves all three as they were, or turns the right off, passes.
+pub(crate) fn own_right(
+    t: &Table,
+    ctx: &RequestCtx,
+    cur: Option<&Record>,
+    fields: &Record,
+) -> Result<(), KernelError> {
+    let Some(ps) = &t.person_status else {
+        return Ok(());
+    };
+    let before = |f: &str| cur.and_then(|c| c.get(f)).unwrap_or(&Value::Null);
+    let after = |f: &str| fields.get(f).unwrap_or_else(|| before(f));
+    let changes = |f: &str| cur.is_none() || after(f) != before(f);
+    if after(ps.by) != &Value::Uuid(ctx.actor.0) {
+        return Ok(());
+    }
+    let given = (ps.rights.iter()).find(|r| {
+        after(r.field) == &Value::Bool(true)
+            && (changes(r.field) || changes(ps.by) || changes(ps.kind))
+    });
+    match given {
+        Some(r) => Err(KernelError::Refused(
+            Reason::new("field.own_right").with("field", r.field),
+        )),
+        None => Ok(()),
+    }
+}
+
 /// The person attribute of `t`: `self_view`'s `by`, else `self_update`'s.
 pub(crate) fn person_attr(t: &Table) -> Option<&'static str> {
     t.self_view

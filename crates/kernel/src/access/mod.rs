@@ -108,6 +108,9 @@ pub struct PrincipalInfo {
     pub reads: BTreeMap<String, Vec<String>>,
     /// The kinds of record the agency keeps from each role (`access.hidden_types`), read as `Role::"<role>".hides`.
     pub hides: BTreeMap<String, Vec<Uuid>>,
+    /// The rights staff gave the caller on a live record of theirs (`access.person_rights`, k-tutor-creates-pupil), per
+    /// role that carries them: read as `Role::"<role>".rights` under that role's own head.
+    pub rights: BTreeMap<String, Vec<String>>,
 }
 
 impl PrincipalInfo {
@@ -140,6 +143,7 @@ impl PrincipalInfo {
             areas: of(&self.areas, role),
             reads: of(&self.reads, role),
             hides: of(&self.hides, role),
+            rights: of(&self.rights, role),
         }
     }
 
@@ -225,6 +229,7 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
                 "areas": p.areas_of(r),
                 "reads": p.reads_of(r),
                 "hides": p.hides.get(r).into_iter().flatten().map(|g| ent("Group", &g.to_string())).collect::<Vec<_>>(),
+                "rights": p.rights.get(r).cloned().unwrap_or_default(),
             },
             "parents": [],
         }));
@@ -877,6 +882,7 @@ mod tests {
             areas: words(w),
             reads: words(w),
             hides: ids(i),
+            rights: words(w),
         };
         let both = info(&[("a", one), ("b", two)], &[("a", "site"), ("b", "all")]);
         assert_eq!(both.only("a"), info(&[("a", one)], &[("a", "site")]));

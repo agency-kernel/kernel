@@ -272,6 +272,7 @@ fails for a font of a look without its row and hash here).
 | What | Source | Licence | Where | Obligations |
 |---|---|---|---|---|
 | Schibsted Grotesk, `schibsted-grotesk-latin-wght-normal.woff2`, unchanged (sha256 `c3d28e415a65f0111b8450ec71ee2873b772c9f308b434c6238e6c5475399f70`) | npm `@fontsource-variable/schibsted-grotesk` 6.0.0 (Schibsted-Grotesk Project Authors, 2023) | OFL-1.1, no reserved font name | `spikes/s4-ui/fixtures/core/fonts/` | the copyright and licence travel with every copy: the build puts `LICENSE-schibsted-grotesk.txt` beside the font; never sold by itself; a changed font stays under the OFL |
+| Schibsted Grotesk for the phone app, five weights, unchanged (sha256 400Regular `a303a1b3e12ebda6910fdef95b6ac59cf32b23e514444aa82eeafb2ab5e890c7`, 500Medium `1e20e65bbb74c7308a67f5fca23920ab6ab51dba6862b57d6f34fd0e4f8c97e9`, 600SemiBold `f4d582f7a62265e056d368ddb1490f0b88299f5e4740770e20b32b3bd5caf1fc`, 700Bold `fd4015af28460f42effd37ce7a34b9e7d1c84c078e89db5c01f88b7b388d8314`, 800ExtraBold `b6a03a638c2c92179b187d558ebdbc78a8f8cc0732ccb8fa17a10635af0d4997`) | npm `@expo-google-fonts/schibsted-grotesk` 0.4.2 (the same authors) | OFL-1.1, no reserved font name | `spikes/s4-ui/native/assets/fonts/` | as above; the iOS and Android apps carry the fonts and cannot carry the text beside them, so the client's notices (rule 5) must give the text of `LICENSE-schibsted-grotesk.txt` |
 
 ## How the gate works
 

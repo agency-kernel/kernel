@@ -38,6 +38,8 @@ struct W {
     /// Tutor at `site`, coordinator of `site_b`.
     mixed: String,
     mixed_id: Uuid,
+    tutor_id: Uuid,
+    both_id: Uuid,
     /// Coordinator of `site` and manager of the agency.
     both: String,
     admin: RequestCtx,
@@ -85,6 +87,7 @@ async fn world() -> Option<W> {
     });
     let token = |a| s.auth.issue(tenant, ActorId(a), 3600).unwrap();
     let (manager, coordinator, tutor, referent) = (token(m), token(c), token(t), token(r));
+    let both_id = both;
     let (both, runner, mixed) = (token(both), token(runner), token(x));
     Some(W {
         _db: db,
@@ -97,6 +100,8 @@ async fn world() -> Option<W> {
         referent,
         mixed,
         mixed_id: x,
+        tutor_id: t,
+        both_id,
         both,
         admin: RequestCtx::user(tenant, ActorId(admin)),
         runner,
@@ -119,6 +124,22 @@ impl W {
     }
     fn person(&self, kind: &str, site: Uuid) -> J {
         json!({ "site_id": site, "first_name": "Tia", "last_name": "Stone", "kind": kind })
+    }
+    /// The manager gives `actor` a record of `kind` with the right to add pupils set to `on`
+    /// (`access.person_rights`, k-tutor-creates-pupil): the record's id and version.
+    async fn right(&self, actor: Uuid, kind: &str, on: bool) -> J {
+        // A staff record goes where the person is staff: `mixed` coordinates at the second site.
+        let site = if kind == "staff" {
+            self.site_b
+        } else {
+            self.site
+        };
+        let mut body = self.person(kind, site);
+        body["actor_id"] = json!(actor);
+        body["adds_pupils"] = json!(on);
+        let (st, j) = self.call("POST", PEOPLE, &self.manager, Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j
     }
     async fn create(&self, tok: &str, kind: &str, site: Uuid) -> (StatusCode, J) {
         let body = self.person(kind, site);
@@ -194,8 +215,9 @@ async fn a_list_never_goes_past_the_policies() {
     assert_eq!(st, StatusCode::FORBIDDEN, "THE CEILING: {j}");
 }
 
-/// A tutor adds a pupil only once the agency lists tutors, only at a site where they tutor, and only a pupil: no other
-/// kind, no account of someone's, no closed record. They do not read who they added; the site's staff do.
+/// A tutor adds a pupil only once the agency lists tutors and staff gave them the right on their own record, only at a
+/// site where they tutor, and only a pupil: no other kind, no account of someone's, no closed record. They do not read
+/// who they added; the site's staff do.
 #[tokio::test]
 async fn a_tutor_adds_a_pupil_at_their_own_sites_once_listed() {
     let Some(w) = world().await else { return };
@@ -207,6 +229,14 @@ async fn a_tutor_adds_a_pupil_at_their_own_sites_once_listed() {
     for (_, key) in KINDS {
         w.list(key, json!(["manager", "tutor"])).await;
     }
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "A TUTOR WITHOUT THE RIGHT ADDS A PUPIL: {j}"
+    );
+    w.right(w.tutor_id, "tutor", true).await;
+    w.right(w.mixed_id, "tutor", true).await;
     let (st, made) = w.create(&w.tutor, "learner", w.site).await;
     assert_eq!(st, StatusCode::CREATED, "{made}");
     // A site they are no part of is not theirs to see; one they staff in another role is not one where they tutor.
@@ -292,6 +322,99 @@ async fn a_tutor_adds_a_pupil_at_their_own_sites_once_listed() {
     w.list(key, json!(["manager"])).await;
     let (st, j) = w.create(&w.tutor, "learner", w.site).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "TAKEN OFF THE LIST: {j}");
+}
+
+/// The right to add pupils is one tutor's, given by staff on that tutor's own record (`access.person_rights`,
+/// k-tutor-creates-pupil): another tutor's right gives none, a record of another kind gives none, the tutor does not
+/// give it to themself, and taking it back stops them.
+#[tokio::test]
+async fn a_tutor_adds_pupils_only_with_their_own_right() {
+    let Some(w) = world().await else { return };
+    w.list("people.create_pupil_roles", json!(["manager", "tutor"]))
+        .await;
+    // A tutor who is also staff, with the right on their staff record only: no tutor record of theirs gives it.
+    w.right(w.mixed_id, "staff", true).await;
+    let (st, j) = w.create(&w.mixed, "learner", w.site).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "A RIGHT ON A RECORD OF ANOTHER KIND LETS A TUTOR ADD A PUPIL: {j}"
+    );
+    // Given on their tutor record, it is theirs and nobody else's.
+    w.right(w.mixed_id, "tutor", true).await;
+    let (st, j) = w.create(&w.mixed, "learner", w.site).await;
+    assert_eq!(st, StatusCode::CREATED, "their own right: {j}");
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "ANOTHER TUTOR'S RIGHT LETS A TUTOR ADD A PUPIL: {j}"
+    );
+    // Their own tutor record without it, which they cannot set on it themself.
+    let own = w.right(w.tutor_id, "tutor", false).await;
+    let path = format!("{PEOPLE}/{}", own["id"].as_str().unwrap());
+    let body = json!({ "adds_pupils": true, "version": own["version"] });
+    let (st, j) = w.call("PATCH", &path, &w.tutor, Some(body)).await;
+    assert!(
+        st.is_client_error(),
+        "A TUTOR GIVES THEMSELF THE RIGHT: {st} {j}"
+    );
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "A TUTOR WHOSE RECORD DOES NOT SET THE RIGHT ADDS A PUPIL: {j}"
+    );
+    // Staff give it, then take it back.
+    let body = json!({ "adds_pupils": true, "version": own["version"] });
+    let (st, given) = w.call("PATCH", &path, &w.manager, Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{given}");
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(st, StatusCode::CREATED, "the right given: {j}");
+    let body = json!({ "adds_pupils": false, "version": given["version"] });
+    let (st, j) = w.call("PATCH", &path, &w.manager, Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "A RIGHT TAKEN BACK STILL ADDS A PUPIL: {j}"
+    );
+    // A suspended tutor record of theirs that sets it gives nothing while their live one does not.
+    let mut body = w.person("tutor", w.site);
+    body["actor_id"] = json!(w.tutor_id);
+    body["adds_pupils"] = json!(true);
+    body["status"] = json!("suspended");
+    let (st, j) = w.call("POST", PEOPLE, &w.manager, Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.create(&w.tutor, "learner", w.site).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "A CLOSED RECORD'S RIGHT LETS A TUTOR ADD A PUPIL: {j}"
+    );
+    // Staff give the right to someone else: never to a record of their own, created or changed.
+    let mut body = w.person("staff", w.site);
+    body["actor_id"] = json!(w.both_id);
+    body["department"] = json!("North");
+    body["adds_pupils"] = json!(true);
+    let (st, j) = w.call("POST", PEOPLE, &w.both, Some(body.clone())).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("field.own_right")),
+        "STAFF GIVE THEMSELF THE RIGHT AT CREATE: {j}"
+    );
+    body["adds_pupils"] = json!(false);
+    let (st, mine) = w.call("POST", PEOPLE, &w.both, Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{mine}");
+    let path = format!("{PEOPLE}/{}", mine["id"].as_str().unwrap());
+    let body = json!({ "adds_pupils": true, "version": mine["version"] });
+    let (st, j) = w.call("PATCH", &path, &w.both, Some(body)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("field.own_right")),
+        "STAFF GIVE THEIR OWN RECORD THE RIGHT: {j}"
+    );
 }
 
 /// A person changes kind only by someone who could create the new one.
@@ -436,4 +559,56 @@ async fn a_forbid_on_one_kind_holds_for_that_kind() {
     assert_eq!(st, StatusCode::CREATED, "{j}");
     let (st, j) = w.create(&w.both, "staff", w.site).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "A FORBID WITH A CONDITION: {j}");
+}
+
+/// The rule against giving oneself a right holds on the row as a write leaves it (k-tutor-creates-pupil): a coordinator
+/// who also tutors does not link to themself a record that has the right (a change of kind is held in the kernel's
+/// `tests::person_rights`: this pack locks a linked record's kind); an edit that leaves the right, the person and the
+/// kind as they were passes.
+#[tokio::test]
+async fn nobody_links_a_record_with_a_right_to_themself() {
+    let Some(w) = world().await else { return };
+    w.list("people.create_pupil_roles", json!(["manager", "tutor"]))
+        .await;
+    w.list(
+        "people.create_teaching_roles",
+        json!(["manager", "coordinator"]),
+    )
+    .await;
+    let mt = Uuid::new_v4();
+    let tenant = w.admin.tenant;
+    w._db
+        .bootstrap_member(tenant, ActorId(mt), w.site, "tutor", &[])
+        .await;
+    w._db
+        .bootstrap_member(tenant, ActorId(mt), w.site, "coordinator", &[w.site])
+        .await;
+    let tok = w.s.auth.issue(tenant, ActorId(mt), 3600).unwrap();
+    let refused = |j: &J| j["code"] == json!("field.own_right");
+    // An unnamed tutor record with the right, then linked to themself.
+    let mut body = w.person("tutor", w.site);
+    body["adds_pupils"] = json!(true);
+    let (st, rec) = w.call("POST", PEOPLE, &tok, Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{rec}");
+    let path = format!("{PEOPLE}/{}", rec["id"].as_str().unwrap());
+    let body = json!({ "actor_id": mt, "version": rec["version"] });
+    let (st, j) = w.call("PATCH", &path, &tok, Some(body)).await;
+    assert!(
+        st == StatusCode::FORBIDDEN && refused(&j),
+        "A RECORD WITH THE RIGHT, LINKED TO THEMSELF: {st} {j}"
+    );
+    let (st, j) = w.create(&tok, "learner", w.site).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{j}");
+    // Their tutor record, given the right by the manager: an edit of another field keeps it.
+    let mut body = w.person("tutor", w.site);
+    body["actor_id"] = json!(mt);
+    body["adds_pupils"] = json!(true);
+    let (st, own) = w.call("POST", PEOPLE, &w.manager, Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{own}");
+    let path = format!("{PEOPLE}/{}", own["id"].as_str().unwrap());
+    let body = json!({ "first_name": "Mia", "version": own["version"] });
+    let (st, j) = w.call("PATCH", &path, &tok, Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "an edit that leaves the right: {j}");
+    let (st, j) = w.create(&tok, "learner", w.site).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
 }

@@ -209,6 +209,8 @@ impl Kernel {
             }
         }
         self.add_paired(tx, ctx, &mut p).await?;
+        self.person_rights(tx, ctx.tenant, ctx.actor.0, &mut p)
+            .await?;
         Ok(p)
     }
 
@@ -376,6 +378,43 @@ impl Kernel {
             }
         }
         Ok(shut)
+    }
+
+    /// The rights staff gave `actor` on their own live records (`access.person_rights`, k-tutor-creates-pupil), into
+    /// `p.rights` under each role that carries one: a right given on a tutor's record is the tutor role's, never the
+    /// parent role the same person also holds. Only the roles `p` holds become entities (`principal_entities`, and
+    /// `only` keeps the one role's), so a right of a role not held is never read. A closed record gives none.
+    pub(crate) async fn person_rights(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        actor: Uuid,
+        p: &mut PrincipalInfo,
+    ) -> Result<(), KernelError> {
+        for t in self.catalog.tables() {
+            let Some(ps) = t.person_status.as_ref().filter(|ps| !ps.rights.is_empty()) else {
+                continue;
+            };
+            let rows = tx
+                .query(&query::person_rights_held(t, tenant, actor)?)
+                .await?;
+            for row in rows {
+                let kind: Option<String> = row.get(0);
+                for (i, r) in ps.rights.iter().enumerate() {
+                    let set: bool = row.get(i + 1);
+                    if !set || !kind.as_ref().is_some_and(|k| r.kinds.contains(k)) {
+                        continue;
+                    }
+                    for role in &r.roles {
+                        let held = p.rights.entry(role.clone()).or_default();
+                        if !held.iter().any(|x| x == r.field) {
+                            held.push(r.field.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether `actor`'s access is closed: they lost roles, and none of their memberships `rows` holds another.

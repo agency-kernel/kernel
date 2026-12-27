@@ -288,6 +288,17 @@ pub struct PersonStatusDecl {
     pub closed: Vec<String>,
     pub kind: &'static str,
     pub roles: Vec<(String, Vec<String>)>,
+    /// `access.person_rights` (k-tutor-creates-pupil): each right's `bool` column, the kinds whose records give it and
+    /// the roles that carry it.
+    pub rights: Vec<PersonRightDecl>,
+}
+
+/// One right of `access.person_rights`: see [`PersonStatusDecl::rights`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonRightDecl {
+    pub field: &'static str,
+    pub kinds: Vec<String>,
+    pub roles: Vec<String>,
 }
 
 /// `unique_contacts` (see `manifest::UniqueContactsDecl`), with catalog names: a row of `links` says that the person
@@ -1867,6 +1878,16 @@ impl Catalog {
     pub fn tables(&self) -> impl Iterator<Item = &Table> {
         self.order.iter().map(|n| &self.tables[n])
     }
+    /// Every right of `access.person_rights` the blueprints declare, by its field (k-tutor-creates-pupil).
+    pub fn person_rights(&self) -> Vec<String> {
+        let all = self.tables().filter_map(|t| t.person_status.as_ref());
+        let mut out: Vec<String> = all
+            .flat_map(|ps| ps.rights.iter().map(|r| r.field.to_string()))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
     pub fn tenant_table_names(&self) -> BTreeSet<String> {
         self.tables.keys().map(|k| k.to_string()).collect()
     }
@@ -2295,6 +2316,15 @@ impl Catalog {
                         closed: ps.closed.clone(),
                         kind: intern(&ps.kind),
                         roles: ps.roles.clone().into_iter().collect(),
+                        rights: a
+                            .person_rights
+                            .iter()
+                            .map(|(f, r)| PersonRightDecl {
+                                field: intern(f),
+                                kinds: r.kinds.clone(),
+                                roles: r.roles.clone(),
+                            })
+                            .collect(),
                     })
                 }),
                 self_update: b

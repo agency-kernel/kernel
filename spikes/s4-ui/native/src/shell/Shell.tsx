@@ -5,10 +5,12 @@
 // document body through <PageBody/>. Nothing here knows a tenant, a role or a page: the documents say which pages a
 // reader has, which one is their home and how they are reached (rule H1).
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, Platform, View, useWindowDimensions } from 'react-native';
+import { Text } from '../text.tsx';
 import { Link, Slot, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import type { ClientManifest } from '@s4/schema';
 import { useReports, useScreenHost, type Loc } from '@s4/runtime/host';
+import { useBrandFonts } from './brand-fonts';
 import { catchCrashes } from './crashes';
 import { fetchRetrying } from '@s4/runtime';
 import { NativeChrome, type NavLinkProps } from '../NativeApp.tsx';
@@ -77,6 +79,7 @@ function Hosted({ session, manifest }: { session: Session; manifest: ClientManif
   // f-app-language: the language shown, settled among the agency's once they are read, then the person's choice
   const { sel, setLocale } = useShownLanguage(session.sel);
   const st = useScreenHost({ base: session.base, sel, width, registry, home: HOME, location, openLink: (h) => Linking.openURL(h) });
+  useBrandFonts(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined, session.base);
   // test hook, beside the host's own (__s4): the route the host opened, with its args (native/test/**)
   (globalThis as any).__s4route = st.loc;
   const languages = useLanguageChoice(st.status === 'ready' ? st.ctx.api : undefined, session.asked, session.sel.locale, setLocale);

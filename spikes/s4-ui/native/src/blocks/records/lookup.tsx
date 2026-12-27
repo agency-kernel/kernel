@@ -1,6 +1,7 @@
 // The native text field with suggestions from an outside lookup (ADR 035 decision 9; web: blocks/picker/lookup.tsx).
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '../../text.tsx';
 import { interpolate, type FieldMeta } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { useSuggestions } from '../../../../web/src/blocks/picker/hooks.ts';

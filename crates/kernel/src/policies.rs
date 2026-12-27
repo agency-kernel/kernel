@@ -100,6 +100,7 @@ impl Kernel {
                 p.groups.insert(role.into(), vec![Uuid::new_v4()]);
                 p.areas.insert(role.into(), vec!["area".into()]);
                 p.hides.insert(role.into(), vec![Uuid::new_v4()]);
+                p.rights.insert(role.into(), self.catalog.person_rights());
                 p.reads = self.all_read_scopes()?;
                 probes.push(p);
             }

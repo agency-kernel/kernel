@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{
-    ActorId, ConfigKey, PortError, Record, Records, RequestCtx, Settings, TenantId, Value,
+    ActorId, ConfigKey, PortError, Record, RecordId, Records, RequestCtx, Settings, TenantId, Value,
 };
 use manifest::Manifest;
 use serde_json::{Value as J, json};
@@ -57,6 +57,12 @@ fn world_pack_and(more: &[(&str, &str, &str)]) -> &'static Manifest {
             REG,
             "    label: config.occurrence.late_alert_minutes\n",
             &late,
+        ),
+        // A key that varies by mode and site only (no programme): a pair, a session and a site read it (rev7 #228).
+        (
+            REG,
+            "    label: config.occurrence.overrun_grace_minutes\n",
+            "    label: config.occurrence.overrun_grace_minutes\n    targets: [mode, org_unit]\n",
         ),
         // A unit-level safety key that is no ceiling, read at its highest (rev5 #219).
         (
@@ -889,6 +895,221 @@ async fn a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceili
     w.db.drop_db().await;
 }
 
+/// Lesson cg-3: a read for a record takes its targets from the record (its mode, its site) and the principal, never
+/// from the caller, so a caller cannot name the mode or the site of a laxer group. Another tenant's record is not
+/// found.
+#[tokio::test]
+async fn a_read_for_a_record_takes_the_records_mode_and_site() {
+    let Some(w) = world().await else { return };
+    w.publish(
+        &w.admin,
+        &[
+            (KEY, Some(json!(4))),
+            (
+                "group:north",
+                group(
+                    "A, remote",
+                    json!({ "mode": ["remote"], "org_unit": [w.a.to_string()] }),
+                ),
+            ),
+            (&format!("group:north:{KEY}"), Some(json!(6))),
+            (
+                "group:site_b",
+                group("B", json!({ "org_unit": [w.b.to_string()] })),
+            ),
+            (&format!("group:site_b:{KEY}"), Some(json!(7))),
+        ],
+    )
+    .await;
+    let db = &w.db;
+    let learner = |tenant: TenantId, site: Uuid, mode: &str| {
+        let id = Uuid::new_v4();
+        let sql = format!(
+            "INSERT INTO learners (tenant_id, id, site_id, first_name, last_name, level, status, mode) \
+             VALUES ('{}', '{id}', '{site}', 'Ada', 'Brook', 'high', 'active', '{mode}')",
+            tenant.0
+        );
+        async move {
+            db.exec(&sql).await;
+            RecordId(id)
+        }
+    };
+    let remote_c = learner(w.admin.tenant, w.c, "remote").await;
+    let present_c = learner(w.admin.tenant, w.c, "in_person").await;
+    let remote_b = learner(w.admin.tenant, w.b, "remote").await;
+    let elsewhere = learner(w.other.tenant, w.x, "remote").await;
+    let read = |id: RecordId| {
+        w.k.setting_for_record(&w.admin, ConfigKey(KEY), "learners", id)
+    };
+    assert_eq!(
+        read(remote_b).await.unwrap(),
+        json!(7),
+        "A RECORD WAS READ WITHOUT ITS SITE"
+    );
+    assert_eq!(
+        read(remote_c).await.unwrap(),
+        json!(6),
+        "A RECORD WAS READ WITHOUT ITS MODE"
+    );
+    assert_eq!(
+        read(present_c).await.unwrap(),
+        json!(4),
+        "A RECORD WAS READ WITH ANOTHER MODE THAN ITS OWN"
+    );
+    // A key that does not vary by site or mode reads as it would for anyone, not refused for the record's site.
+    let plain =
+        w.k.setting_for_record(
+            &w.admin,
+            ConfigKey("tenant.week_starts_on"),
+            "learners",
+            remote_c,
+        )
+        .await;
+    assert_eq!(
+        plain,
+        w.k.setting(&w.admin, ConfigKey("tenant.week_starts_on"))
+            .await,
+        "A RECORD READ OF A KEY WITHOUT ITS TARGETS WAS REFUSED"
+    );
+    assert!(plain.is_ok(), "{plain:?}");
+    // The caller's word would have read the laxer group for the record at C; the record's own mode decides.
+    assert_eq!(w.read(&w.admin, "remote", w.c).await, Ok(json!(6)));
+    assert!(
+        matches!(read(elsewhere).await, Err(PortError::NotFound)),
+        "ANOTHER TENANT'S RECORD WAS READ"
+    );
+    // A record of the tenant outside the caller's reach reads as not found too (rev7 #252): the tutor of A does
+    // not get the learner at B, nor learn through the value that it exists or where it sits.
+    assert!(
+        matches!(
+            w.k.get(&w.tutor, "learners", remote_b).await,
+            Err(PortError::NotFound)
+        ),
+        "the tutor of A reads the learner at B"
+    );
+    assert!(
+        matches!(
+            w.k.setting_for_record(&w.tutor, ConfigKey(KEY), "learners", remote_b)
+                .await,
+            Err(PortError::NotFound)
+        ),
+        "A RECORD OUTSIDE THE CALLER'S REACH WAS READ"
+    );
+    w.db.drop_db().await;
+}
+
+/// rev7 #223 and #228: a pair and a session hold their mode in their own access attribute (`mode: { field:
+/// delivery_mode }`), and a site sits in itself; each reads its own group. A record holding a value the kernel
+/// cannot map (a session's programme id) fails closed for a key that lists that dimension, never read as absent.
+#[tokio::test]
+async fn a_pair_a_session_and_a_site_read_their_own_mode_and_unit() {
+    let Some(w) = world().await else { return };
+    const GRACE: &str = "occurrence.overrun_grace_minutes";
+    w.publish(
+        &w.admin,
+        &[
+            (GRACE, Some(json!(20))),
+            (KEY, Some(json!(4))),
+            (
+                "group:north",
+                group(
+                    "A, remote",
+                    json!({ "mode": ["remote"], "org_unit": [w.a.to_string()] }),
+                ),
+            ),
+            (&format!("group:north:{GRACE}"), Some(json!(7))),
+            (&format!("group:north:{KEY}"), Some(json!(6))),
+            (
+                "group:site_b",
+                group("B", json!({ "org_unit": [w.b.to_string()] })),
+            ),
+            (&format!("group:site_b:{GRACE}"), Some(json!(9))),
+        ],
+    )
+    .await;
+    let t = w.admin.tenant.0;
+    let pair = |mode: &'static str| {
+        let id = Uuid::new_v4();
+        let sql = format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id, \
+             beneficiary_id, starts_on, status) VALUES ('{t}', '{id}', '{}', 'Pair', '{}', '{mode}', '{}', '{}', \
+             '2026-09-01', 'active')",
+            w.c,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4()
+        );
+        let db = &w.db;
+        async move {
+            db.exec(&sql).await;
+            RecordId(id)
+        }
+    };
+    let session = |programme: Option<Uuid>| {
+        let id = Uuid::new_v4();
+        let programme = programme.map_or("NULL".to_string(), |p| format!("'{p}'"));
+        let sql = format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, \
+             ends_at, delivery_mode, programme_id) VALUES ('{t}', '{id}', '{}', '{}', '{}', 'planned', 'S', \
+             '2026-09-01T10:00:00Z', '2026-09-01T11:00:00Z', 'remote', {programme})",
+            w.c,
+            Uuid::new_v4(),
+            Uuid::new_v4()
+        );
+        let db = &w.db;
+        async move {
+            db.exec(&sql).await;
+            RecordId(id)
+        }
+    };
+    let read = |key: &'static str, entity: &'static str, id: RecordId| {
+        w.k.setting_for_record(&w.admin, ConfigKey(key), entity, id)
+    };
+    let remote_pair = pair("remote").await;
+    let present_pair = pair("in_person").await;
+    assert_eq!(
+        read(GRACE, "engagements", remote_pair).await,
+        Ok(json!(7)),
+        "A PAIR'S MODE WAS NOT READ"
+    );
+    assert_eq!(
+        read(GRACE, "engagements", present_pair).await,
+        Ok(json!(20))
+    );
+    let plain = session(None).await;
+    assert_eq!(
+        read(GRACE, "occurrences", plain).await,
+        Ok(json!(7)),
+        "A SESSION'S MODE WAS NOT READ"
+    );
+    let with_programme = session(Some(Uuid::new_v4())).await;
+    match read(KEY, "occurrences", with_programme).await {
+        Err(PortError::Invalid(r)) => assert_eq!(
+            (r.code.as_str(), &r.params["dimension"]),
+            ("config.target_missing", &json!("programme")),
+            "{r:?}"
+        ),
+        other => panic!("A RECORD'S PROGRAMME ID WAS READ AS ABSENT: {other:?}"),
+    }
+    // A key that does not list the programme is read as before.
+    assert_eq!(
+        read(GRACE, "occurrences", with_programme).await,
+        Ok(json!(7))
+    );
+    // A site sits in itself: unit B reads B's group, and a key without targets its plain value.
+    assert_eq!(
+        read(GRACE, "org_units", RecordId(w.b)).await,
+        Ok(json!(9)),
+        "A SITE WAS NOT READ AT ITSELF"
+    );
+    assert_eq!(
+        read("tenant.week_starts_on", "org_units", RecordId(w.b)).await,
+        w.k.setting(&w.admin, ConfigKey("tenant.week_starts_on"))
+            .await
+    );
+    w.db.drop_db().await;
+}
+
 /// rev5 #219: every kernel reader of a safety key takes the strictest rule. The late alert's timer reads the key
 /// without a record's targets, so every value that could apply counts (fail closed): a group stricter than the
 /// agency wins, one weaker than it never does, and a platform made stricter later holds both.
@@ -1127,5 +1348,60 @@ async fn the_late_alert_timer_counts_the_agency_and_a_targeted_pack_value() {
         1,
         "THE LATE ALERT TIMER SKIPPED A TARGETED PACK VALUE"
     );
+    w.db.drop_db().await;
+}
+
+/// rev7 #243: the targets come from the record as stored, not from the caller's masked row. A parent reads their
+/// child as a summary (programme_id reads null for them); the read for that child still sees the programme and fails
+/// closed like the staff's read, instead of reading the programme as absent.
+#[tokio::test]
+async fn a_parent_reads_a_childs_setting_from_the_stored_record() {
+    let Some(w) = world().await else { return };
+    w.publish(
+        &w.admin,
+        &[
+            (KEY, Some(json!(4))),
+            (
+                "group:studies",
+                group("Studies", json!({ "programme": ["mentoring"] })),
+            ),
+            (&format!("group:studies:{KEY}"), Some(json!(9))),
+        ],
+    )
+    .await;
+    let t = w.admin.tenant.0;
+    let (child, parent, id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id, programme_id) \
+         VALUES ('{t}', '{id}', '{}', 'Ada', 'L', 'learner', 'active', '{child}', '{}')",
+        w.a,
+        Uuid::new_v4()
+    ))
+    .await;
+    w.db.exec(&format!(
+        "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope, children) \
+         VALUES ('{t}', '{}', '{parent}', '{}', 'parent', '[]', '[\"{child}\"]')",
+        Uuid::new_v4(),
+        w.a
+    ))
+    .await;
+    let parent = RequestCtx::user(w.admin.tenant, ActorId(parent));
+    // The parent reads the child, and reads its programme as null.
+    let seen = w.k.get(&parent, "individuals", RecordId(id)).await.unwrap();
+    assert_eq!(seen["programme_id"], Value::Null, "{seen:?}");
+    for who in [&w.admin, &parent] {
+        match w
+            .k
+            .setting_for_record(who, ConfigKey(KEY), "individuals", RecordId(id))
+            .await
+        {
+            Err(PortError::Invalid(r)) => assert_eq!(
+                (r.code.as_str(), &r.params["dimension"]),
+                ("config.target_missing", &json!("programme")),
+                "{r:?}"
+            ),
+            other => panic!("A MASKED FIELD WAS READ AS ABSENT: {other:?}"),
+        }
+    }
     w.db.drop_db().await;
 }

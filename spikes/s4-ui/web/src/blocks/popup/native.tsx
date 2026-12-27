@@ -1,6 +1,7 @@
 // Popups on native (ADR 036): a system modal over the whole app, its navigation included, and banners above the page.
 // A blocking one ignores the back button (Escape in a browser); signing out always stays possible.
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '../../../../native/src/text.tsx';
 import { usePopups, type RenderCtx } from '@s4/runtime/host';
 import type { Popup, PopupAction, PopupState } from '@s4/runtime';
 import { Btn, H, Txt, useT } from '../../../../native/src/registry.tsx';

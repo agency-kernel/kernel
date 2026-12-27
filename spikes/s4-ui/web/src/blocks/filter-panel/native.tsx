@@ -2,7 +2,8 @@
 // presets, yes/no, a reference's options), two day inputs (`YYYY-MM-DD`) for a range and a text input (G-PCA-17).
 // Applied on change; typed text when it is submitted or left.
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text, TextInput } from '../../../../native/src/text.tsx';
 import { countText, interpolate, stateKey, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';

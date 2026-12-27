@@ -40,6 +40,7 @@ mod notify_address;
 mod notify_recipients;
 mod org_scope;
 mod pack_upgrade;
+mod person_rights;
 mod placement_routing;
 mod platform_audit;
 mod platform_connections;

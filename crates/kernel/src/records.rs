@@ -427,7 +427,8 @@ impl Kernel {
                 ));
             }
         }
-        crate::self_edit::own_only(t, ctx, cur, fields)
+        crate::self_edit::own_only(t, ctx, cur, fields)?;
+        crate::self_edit::own_right(t, ctx, cur, fields)
     }
 
     /// Multi-selects that take only the values a setting lists (blueprint `access.values_from`): a write may keep a

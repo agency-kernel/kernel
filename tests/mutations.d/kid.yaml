@@ -1045,3 +1045,92 @@ mutations:
     run: cargo test -p server --all-features --test family_codes each_guardian_has_a_few_tries_an_hour_the_refused_ones_too
     fails_with: "a parent's tries are counted over all their guardian memberships"
     needs: [db]
+
+  # A right staff give one tutor on their own record (access.person_rights, k-tutor-creates-pupil).
+  - id: kid-person-right-required
+    rule: kid-tp-1
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "  Role::\"tutor\".rights.contains(\"adds_pupils\") && !(resource has department)"
+    replace: "  !(resource has department)"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
+    fails_with: "A TUTOR WITHOUT THE RIGHT ADDS A PUPIL"
+
+  - id: kid-person-right-kind
+    rule: kid-tp-1
+    file: crates/kernel/src/principal.rs
+    search: "                    if !set || !kind.as_ref().is_some_and(|k| r.kinds.contains(k)) {"
+    replace: "                    if !set {"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_pupils_only_with_their_own_right
+    fails_with: "A RIGHT ON A RECORD OF ANOTHER KIND LETS A TUTOR ADD A PUPIL"
+
+  - id: kid-person-right-set
+    rule: kid-tp-1
+    file: crates/kernel/src/principal.rs
+    search: "                    if !set || !kind.as_ref().is_some_and(|k| r.kinds.contains(k)) {"
+    replace: "                    if !kind.as_ref().is_some_and(|k| r.kinds.contains(k)) {"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_pupils_only_with_their_own_right
+    fails_with: "A TUTOR WHOSE RECORD DOES NOT SET THE RIGHT ADDS A PUPIL"
+
+  - id: kid-person-right-live
+    rule: kid-tp-1
+    file: crates/kernel/src/query.rs
+    search: "    let live = format!(\"({field} IS NULL OR NOT ({field} = ANY({shut})))\");"
+    replace: "    let live = format!(\"(true OR {field} = ANY({shut}))\");"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_pupils_only_with_their_own_right
+    fails_with: "A CLOSED RECORD'S RIGHT LETS A TUTOR ADD A PUPIL"
+
+  - id: kid-person-right-own
+    rule: kid-tp-1
+    file: crates/manifest/src/model/person_rights.rs
+    search: "        if own.contains(&field) {"
+    replace: "        if own.contains(&field) && false {"
+    run: cargo test -p manifest --lib a_person_right_is_a_bool_staff_set_on_a_kind_that_carries_its_roles
+    fails_with: "a person right the person sets themself loads"
+
+  - id: kid-person-right-roles
+    rule: kid-tp-1
+    file: crates/manifest/src/model/person_rights.rs
+    search: "            if let Some(role) = r.roles.iter().find(|x| !carried.contains(x)) {"
+    replace: "            if let Some(role) = r.roles.iter().find(|x| x.is_empty() && !carried.contains(x)) {"
+    run: cargo test -p manifest --lib a_person_right_is_a_bool_staff_set_on_a_kind_that_carries_its_roles
+    fails_with: "a person right given to a role its kind does not carry loads"
+
+  - id: kid-person-right-not-own-link
+    rule: kid-tp-1
+    file: crates/kernel/src/self_edit.rs
+    search: "            && (changes(r.field) || changes(ps.by) || changes(ps.kind))"
+    replace: "            && (changes(r.field) || changes(ps.kind))"
+    run: cargo test -p server --all-features --test create_roles nobody_links_a_record_with_a_right_to_themself
+    fails_with: "A RECORD WITH THE RIGHT, LINKED TO THEMSELF"
+
+  - id: kid-person-right-not-own-kind
+    rule: kid-tp-1
+    file: crates/kernel/src/self_edit.rs
+    search: "            && (changes(r.field) || changes(ps.by) || changes(ps.kind))"
+    replace: "            && (changes(r.field) || changes(ps.by))"
+    run: cargo test -p kernel --all-features --lib tests::person_rights
+    fails_with: "A RECORD WITH THE RIGHT, TURNED INTO ANOTHER KIND BY ITS PERSON"
+
+  - id: kid-person-right-not-own-update
+    rule: kid-tp-1
+    file: crates/kernel/src/self_edit.rs
+    search: "    let after = |f: &str| fields.get(f).unwrap_or_else(|| before(f));"
+    replace: "    let after = |f: &str| fields.get(f).unwrap_or(&Value::Null);"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_pupils_only_with_their_own_right
+    fails_with: "STAFF GIVE THEIR OWN RECORD THE RIGHT"
+
+  - id: kid-person-right-roles-empty
+    rule: kid-tp-1
+    file: crates/manifest/src/model/person_rights.rs
+    search: "r.kinds.is_empty() || r.roles.is_empty()"
+    replace: "r.kinds.is_empty()"
+    run: cargo test -p manifest --lib a_person_right_is_a_bool_staff_set_on_a_kind_that_carries_its_roles
+    fails_with: "a person right given to no role loads"
+
+  - id: kid-person-right-not-own-wired
+    rule: kid-tp-1
+    file: crates/kernel/src/records.rs
+    search: "        crate::self_edit::own_only(t, ctx, cur, fields)?;\n        crate::self_edit::own_right(t, ctx, cur, fields)"
+    replace: "        crate::self_edit::own_only(t, ctx, cur, fields)"
+    run: cargo test -p server --all-features --test create_roles a_tutor_adds_pupils_only_with_their_own_right
+    fails_with: "STAFF GIVE THEMSELF THE RIGHT AT CREATE"

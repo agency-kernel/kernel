@@ -5,16 +5,18 @@ import { useEffect, useState } from 'react';
 import { fetchRetrying } from '@s4/runtime';
 import type { Brand } from './brand.ts';
 
-export function useBrand(tenant: string | undefined, scheme: string | undefined): Brand | null {
+/** `base`: where the app's files are, when not beside the page (the phone app's paths, native/src/shell). */
+export function useBrand(tenant: string | undefined, scheme: string | undefined, base?: string): Brand | null {
+  const at = (file: string) => (base ? `${base}/${file}` : file);
   const [all, setAll] = useState<Record<string, Brand> | null>(null);
   useEffect(() => {
     if (!tenant) return;
     let on = true;
-    fetchRetrying(`./theme/${encodeURIComponent(tenant)}/brand.json`)
+    fetchRetrying(at(`theme/${encodeURIComponent(tenant)}/brand.json`))
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => on && setAll(j && typeof j === 'object' ? j : null), () => on && setAll(null));
     return () => void (on = false);
-  }, [tenant]);
+  }, [tenant, base]);
   const brand = (all && scheme && all[scheme]) || null;
   useEffect(() => {
     if (!brand?.favicon) return;
@@ -24,8 +26,8 @@ export function useBrand(tenant: string | undefined, scheme: string | undefined)
       link.rel = 'icon';
       document.head.appendChild(link);
     }
-    link.href = brand.favicon;
-  }, [brand?.favicon]);
+    link.href = at(brand.favicon);
+  }, [brand?.favicon, base]);
   const href = brand?.fontsCss;
   useEffect(() => {
     let link = document.getElementById('brand-fonts') as HTMLLinkElement | null;
@@ -36,7 +38,7 @@ export function useBrand(tenant: string | undefined, scheme: string | undefined)
       link.id = 'brand-fonts';
       document.head.appendChild(link);
     }
-    link.href = href;
-  }, [href]);
+    link.href = at(href);
+  }, [href, base]);
   return brand;
 }

@@ -3,7 +3,8 @@
 // Styling reads theme tokens only (`useT`): when the native theme lands (native/src/theme), `useT` is the one place
 // that changes. No DOM here: React Native components only.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Text } from '../text.tsx';
 import { actionOffered, celBool, evalArgs, formatHref, formatOf, formatValue, iconFor, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
 import { bindingArgs, useWordedMeta, type RenderCtx } from '@s4/runtime/host';

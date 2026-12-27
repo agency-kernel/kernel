@@ -1,6 +1,7 @@
 // The row's overflow on native (block B2): a "More actions" toggle that shows the remaining actions below it.
 import { useState, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '../../../../native/src/text.tsx';
 import { useT } from '../../../../native/src/registry.tsx';
 
 export function NativeRowActionsMenu({ label, items }: { label: string; items: ReactNode[] }) {

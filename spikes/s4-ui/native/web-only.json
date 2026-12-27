@@ -6,6 +6,7 @@
     "native/src/files-io.web.ts": "files in a browser (ADR 031, files step 9): the browser's own file picker (an input element) chooses an upload, and a download is saved under its name through a link",
     "native/src/shell/language.web.ts": "the web export's language: the browser's languages and the person's choice kept in localStorage (f-app-language), shared with the web app",
     "native/src/shell/crashes.web.ts": "the web export's crash reports (k-client-diagnostics): the window's uncaught errors and rejections, where a device has React Native's global handler",
-    "native/src/overlay.web.ts": "a drawer's overlay drawn at the document's body (G-PCL-19): inside the page's scroll view, whose transform holds `position: fixed` to the page, a drawer was as tall as the page"
+    "native/src/overlay.web.ts": "a drawer's overlay drawn at the document's body (G-PCL-19): inside the page's scroll view, whose transform holds `position: fixed` to the page, a drawer was as tall as the page",
+    "native/src/shell/brand-fonts.web.ts": "the web export's fonts and favicon (ds-phone-feel): the brand's font sheet linked in the page's head, where a device draws the fonts in its binary"
   }
 }
