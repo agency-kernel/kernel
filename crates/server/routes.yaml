@@ -512,6 +512,8 @@ routes:
       volunteer_assessment.send_back: {}
       volunteer_assessment.discard: {}
       volunteer_assessment.reinstate: {}
+      daily_report.complete: {}
+      daily_report.correct: {}
       vsc_report.hand_in: {}
       vsc_report.approve: {}
       vsc_report.send_back: { inputs: { reason: incomplete } }

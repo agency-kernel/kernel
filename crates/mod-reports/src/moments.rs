@@ -15,13 +15,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use kernel_api::{
-    Clock, ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Record, Records, RequestCtx,
-    Settings, Uuid, Value, read, settings,
+    Clock, ConfigKey, ListQuery, Op, PortError, PortResult, Record, Records, RequestCtx, Settings,
+    Uuid, Value, read, settings,
 };
 use manifest::Manifest;
 
-use crate::periodic::BATCH_MAX;
-use crate::{Slot, TIME_ZONE, bound, limit, roles, time, wiring};
+use crate::{MODULE_OFF, Slot, TIME_ZONE, bound, every, roles, time, wiring};
 
 /// The declared principal that does it (`automations.yaml`; its rights: `policies.d/volunteer_assessment.cedar`).
 pub const PRINCIPAL: &str = "commitment_moments";
@@ -55,8 +54,6 @@ mod f {
     pub const LEFT: &str = "exited_on";
     pub const OPENED: &str = "opened_at";
 }
-/// What a record of a module the agency turned off answers.
-const MODULE_OFF: &str = "route.not_found";
 /// A person who is with the agency now.
 const PRESENT: &str = "active";
 const YEARS: &str = "school_year";
@@ -210,7 +207,7 @@ impl<R: Records, S: Settings> Moments<R, S> {
             serving = serving.filter(f::CHANGED, Op::Ge, Value::Time(since));
         }
         let mut year = None;
-        for p in self.all(ctx, &people.table, serving).await? {
+        for p in every(&self.records, &self.settings, ctx, &people.table, serving).await? {
             let held = match p.get(f::ROLES) {
                 Some(Value::Json(serde_json::Value::Array(a))) => a.as_slice(),
                 _ => &[],
@@ -290,7 +287,7 @@ impl<R: Records, S: Settings> Moments<R, S> {
         let q = ListQuery::default().filter(f::KIND, Op::Eq, Value::Text(YEARS.into()));
         let mut kept = false;
         let mut first: Option<NaiveDate> = None;
-        for y in self.all(ctx, PERIODS, q).await? {
+        for y in every(&self.records, &self.settings, ctx, PERIODS, q).await? {
             if read::text(&y, f::STATUS)? == PUT_AWAY {
                 continue;
             }
@@ -342,21 +339,6 @@ impl<R: Records, S: Settings> Moments<R, S> {
             // Another run opened it meanwhile.
             Err(PortError::Refused(r)) if r.code == "record.duplicate" => Ok(false),
             Err(e) => Err(e),
-        }
-    }
-
-    /// Every record of `q`, page after page until one is empty (the platform may cut a page shorter than asked).
-    async fn all(&self, ctx: &RequestCtx, table: &str, q: ListQuery) -> PortResult<Vec<Record>> {
-        let page = limit(&self.settings, ctx, BATCH_MAX).await?;
-        let mut q = q.order("id", Dir::Asc).limit(page);
-        let mut out = vec![];
-        loop {
-            let rows = self.records.list(ctx, table, q.clone()).await?;
-            if rows.is_empty() {
-                return Ok(out);
-            }
-            out.extend(rows);
-            q.offset = Some(u32::try_from(out.len()).unwrap_or(u32::MAX));
         }
     }
 }

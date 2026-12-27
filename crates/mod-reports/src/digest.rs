@@ -137,6 +137,21 @@ impl<R: kernel_api::Records, S: kernel_api::Settings, C: kernel_api::Clock> Repo
     }
 }
 
+/// The table of the sessions, its lifecycle field and the state of one called off.
+pub(crate) fn called_off(m: &manifest::Manifest) -> PortResult<(&str, &str, &str)> {
+    let found = m.modules.iter().find_map(|md| md.binding(VOID_ONE));
+    let found = found.and_then(|b| {
+        let bp = m.blueprint(&b.entity)?;
+        let off = bp.commands.get(&b.command)?.to.as_deref()?;
+        Some((
+            bp.table.as_str(),
+            bp.lifecycle.as_ref()?.field.as_str(),
+            off,
+        ))
+    });
+    found.ok_or_else(|| crate::wiring(format!("no command is bound to {VOID_ONE}")))
+}
+
 /// The state the command another module binds to `void_one` leads to (called off), and the final ones it goes on to
 /// (put away).
 fn frozen(m: &manifest::Manifest) -> PortResult<Vec<String>> {

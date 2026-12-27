@@ -130,7 +130,12 @@ pub struct PersonIs {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StaffSet {
+    /// The roles, or `roles_key`: one of the two.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roles: Vec<String>,
+    /// The agency's setting (a `text_list` of roles) that lists them, read when the step reaches people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roles_key: Option<String>,
     /// The record's field that references an org unit. Empty on a record: nobody.
     pub at: String,
 }

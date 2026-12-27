@@ -53,7 +53,7 @@ automations:
   `automation.condition_error`; it is never a silent false.
 - **Actions**: `command: { name, inputs }` (a blueprint command whose `by` includes `flow`, with the inputs it
   declares: required ones given, each value of its type and options) and `notify: {...}` (a message
-  step, same shape and checks as a blueprint timer's `notify`, and `recipients` for several people
+  step, same shape and checks as a blueprint timer's `notify`, and `recipients` for several people (`staff` takes its roles from the step, `roles`, or from an agency setting, `roles_key`)
   ([messaging.md](messaging.md)); outbox flow `automation.<id>`, step
   `v<version>.<notify id>`).
 - **Principal** (`run_as`): a declared system principal. It acts through the kernel's one door with the cause

@@ -244,16 +244,16 @@ mutations:
   - id: kmsg-load-no-role
     rule: kmsg-load-1
     file: crates/manifest/src/recipients.rs
-    search: "if s.roles.is_empty() {"
-    replace: "if s.roles.is_empty() && false {"
+    search: "if from_key.is_empty() {"
+    replace: "if from_key.is_empty() && false {"
     run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
     fails_with: "no refusal: staff lists no role"
 
   - id: kmsg-load-unknown-role
     rule: kmsg-load-1
     file: crates/manifest/src/recipients.rs
-    search: "match s.roles.iter().find(|r| !known.contains(r)) {"
-    replace: "match s.roles.iter().find(|r| !known.contains(r) && false) {"
+    search: "match from_key.iter().find(|r| !known.contains(r)) {"
+    replace: "match from_key.iter().find(|r| !known.contains(r) && false) {"
     run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
     fails_with: "no refusal: role headteacher is not in access.role_order"
 

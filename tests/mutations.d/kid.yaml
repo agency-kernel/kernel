@@ -399,8 +399,8 @@ mutations:
   - id: kid-live-staff-set
     rule: kid-1
     file: crates/kernel/src/messaging/recipient_sets.rs
-    search: "                        Param::Time(self.clock.now(tenant)),\n                    ],"
-    replace: "                        Param::Time(chrono::DateTime::UNIX_EPOCH),\n                    ],"
+    search: "                            Param::Time(self.clock.now(tenant)),\n                        ],"
+    replace: "                            Param::Time(chrono::DateTime::UNIX_EPOCH),\n                        ],"
     run: cargo test -p kernel --all-features --lib tests::notify_recipients::an_ended_staff_member_is_not_in_the_staff_set
     fails_with: "a staff member whose role has ended is not in the staff set"
 

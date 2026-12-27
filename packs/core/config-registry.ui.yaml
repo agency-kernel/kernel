@@ -169,6 +169,10 @@ keys:
   volunteer_assessment.named_by: { group: reports, order: 80, risk: medium, help: registry.help.volunteer_assessment.named_by, level: advanced }
   volunteer_assessment.school_board_by: { group: reports, order: 81, risk: medium, help: registry.help.volunteer_assessment.school_board_by, level: advanced }
   volunteer_assessment.other_by: { group: reports, order: 82, risk: medium, help: registry.help.volunteer_assessment.other_by, level: advanced }
+  daily_report.on: { group: reports, order: 83, risk: medium, help: registry.help.daily_report.on, level: advanced }
+  daily_report.at: { group: reports, order: 84, risk: medium, help: registry.help.daily_report.at, level: advanced }
+  daily_report.days: { group: reports, order: 85, risk: medium, help: registry.help.daily_report.days, level: advanced }
+  daily_report.told: { group: reports, order: 86, risk: medium, help: registry.help.daily_report.told, level: advanced }
   metrics.own: { group: reports, order: 70, risk: low, help: registry.help.metrics.own, level: advanced }
   matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max, level: advanced }
   matching.proposals_max: { group: matching, order: 20, risk: low, help: registry.help.matching.proposals_max, level: advanced }

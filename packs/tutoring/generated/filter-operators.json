@@ -1628,6 +1628,38 @@
       "is_not_empty"
     ]
   },
+  "daily_report": {
+    "id": [
+      "in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "day": [
+      "range",
+      "relative"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "remarks": [
+      "contains"
+    ],
+    "completed_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "opened_at": [
+      "range",
+      "relative"
+    ]
+  },
   "media_item": {
     "id": [
       "in"
