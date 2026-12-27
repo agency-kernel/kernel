@@ -73,6 +73,7 @@ reasons:
   - { code: record.title_length, status: 422, params: [max] }
   - { code: tenant.read_only, status: 409 }
   - { code: tenant.moving, status: 503 }
+  - { code: filters.busy, status: 503 }
   - { code: entity.unknown, status: 422, params: [entity] }
   - { code: lifecycle.initial_state, status: 422, params: [entity, state] }
   - { code: lifecycle.transition_not_allowed, status: 409, params: [entity, from, to, cause] }

@@ -412,3 +412,5 @@ registry.help.prefs.kept: "The choices a person keeps on every device they sign 
 registry.help.prefs.max_bytes: "The most bytes one person's kept choices may take together."
 registry.help.tenant_fields.per_entity_max: "The most active fields an agency adds to one kind of record. Archive one to add another."
 registry.help.tenant_fields.values_max_bytes: "The most bytes the values of the added fields take on one record."
+registry.help.filters.slow_ms: "A filter an agency adds that takes longer than this on its own data is published with a warning."
+registry.help.filters.refused_ms: "A filter an agency adds that takes longer than this on its own data cannot be published."

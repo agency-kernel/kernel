@@ -1122,6 +1122,66 @@ pub(crate) fn measured(
     Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w}{group}", t.name)))
 }
 
+/// How long the next statements of this transaction of `tenant` may run.
+pub(crate) fn time_limit(tenant: TenantId, ms: u32) -> Built {
+    let mut b = Binder::new(tenant);
+    let ms = b.bind(Param::Text(ms.to_string()));
+    b.finish(format!(
+        "SELECT set_config('statement_timeout', {ms}, true) WHERE {}::uuid IS NOT NULL",
+        Binder::TENANT
+    ))
+}
+
+/// What a filter would read on every row of its list.
+pub(crate) enum Probed<'a> {
+    Column(&'a str),
+    /// `field` of the record that `by` names, where the reader's `view` of it shows it.
+    Linked {
+        by: &'a str,
+        far: &'a Table,
+        field: &'a str,
+        view: &'a Residual,
+    },
+    Count(&'a Count<'a>),
+    Lookup(&'a Lookup<'a>),
+}
+
+/// Reads `what` on every row of `t` the reader sees, as a filter on it would. It counts the values it read: compared
+/// with one nobody holds, a join would find its other side empty and read no row at all.
+pub(crate) fn filter_probe(
+    t: &Table,
+    tenant: TenantId,
+    what: &Probed,
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut join = String::new();
+    let value = match what {
+        Probed::Column(f) => format!("{}.{}", t.name, readable_field(t, f)?),
+        Probed::Linked {
+            by,
+            far,
+            field,
+            view,
+        } => {
+            let w = where_clause(far, &mut b, vec![], view)?;
+            join = format!(
+                " LEFT JOIN (SELECT {} AS _id, {} AS _value FROM {} {w}) _far ON _far._id = {}.{}",
+                far.id_column,
+                readable_field(far, field)?,
+                far.name,
+                t.name,
+                readable_field(t, by)?,
+            );
+            "_far._value".into()
+        }
+        Probed::Count(c) => count_expr(c, t, &mut b)?,
+        Probed::Lookup(k) => lookup_expr(k, t, &[], &mut b)?,
+    };
+    let w = where_clause(t, &mut b, vec![], access)?;
+    Ok(b.finish(format!("SELECT count({value}) FROM {}{join} {w}", t.name)))
+}
+
 /// Ids among `ids` that satisfy an access condition (per-row action flags).
 pub(crate) fn ids_matching(
     t: &Table,

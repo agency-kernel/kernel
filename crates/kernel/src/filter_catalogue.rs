@@ -10,13 +10,16 @@
 //!   shown, the fields that match the rows, and the reference followed.
 //! - A field the agency added is listed to an editor who reads it on some record: its definition is not theirs (ADR 038).
 //! - Asked by who may edit the tenant's settings; anyone else is refused before anything is read.
-use kernel_api::{PortResult, RequestCtx};
+use std::time::{Duration, Instant};
+
+use kernel_api::{PortResult, Reason, RequestCtx};
 use manifest::{Blueprint, CountDecl, Manifest};
 use serde::Serialize;
 
 use crate::catalog::Table;
 use crate::filter::{self, Drawn};
-use crate::{Kernel, KernelError};
+use crate::limits::FilterCost;
+use crate::{Kernel, KernelError, Session, query};
 
 /// The block of a page that holds its filters.
 const BLOCK: &str = "filters";
@@ -282,7 +285,137 @@ fn declared(
     out
 }
 
+/// What a filter on a field the pack does not filter by costs on the agency's own data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cost {
+    Fine,
+    /// It may be published, with a warning.
+    Slow,
+    Refused,
+}
+
+/// An index that finds the rows of a tenant by `field`.
+fn indexed(t: &Table, field: &str) -> bool {
+    t.indexes.iter().any(|i| {
+        let next = i.columns.get(1).map(|c| c.trim_end_matches(" DESC"));
+        i.partial.is_none() && next == Some(field)
+    })
+}
+
+/// A probe the database stopped took longer than allowed.
+fn cost(took: Option<Duration>, lim: FilterCost) -> Cost {
+    let over = |ms: u32| took.is_none_or(|d| d >= Duration::from_millis(ms.into()));
+    match (over(lim.refused_ms), over(lim.slow_ms)) {
+        (true, _) => Cost::Refused,
+        (_, true) => Cost::Slow,
+        _ => Cost::Fine,
+    }
+}
+
 impl Kernel {
+    /// What a filter on `field`, an entry of the catalogue of `b`, would cost; none for one the list takes already.
+    /// One field at a time for an agency: a probe holds a connection for as long as it may last.
+    pub async fn filter_cost(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        b: &Blueprint,
+        field: &str,
+    ) -> PortResult<Option<Cost>> {
+        let all = self.filter_catalogue(ctx, m, b, None).await?;
+        let e = match all.into_iter().find(|e| e.field == field) {
+            Some(e) if e.declared => return Ok(None),
+            Some(e) if e.refused.is_none() => e,
+            _ => {
+                let r = Reason::new("list.not_filterable");
+                return Err(KernelError::Invalid(r.with("field", field)).into());
+            }
+        };
+        let t = self.exposed(&b.table)?;
+        if e.group == Group::Own && indexed(t, field) {
+            return Ok(Some(Cost::Fine));
+        }
+        let lim = self.limits.filter_cost;
+        let turn = (self.probes).take(ctx.tenant, Duration::from_millis(lim.refused_ms.into()))?;
+        let timed = self.timed(ctx, m, b, &e, lim).await;
+        turn.over();
+        Ok(Some(cost(timed?, lim)))
+    }
+
+    /// How long the read of `e` takes; none when the database stopped it.
+    async fn timed(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        b: &Blueprint,
+        e: &Entry,
+        lim: FilterCost,
+    ) -> Result<Option<Duration>, KernelError> {
+        let s = self.open(ctx, false).await?;
+        let mut stopped = false;
+        let read = async {
+            let probe = self.probe(&s, ctx, m, b, e).await?;
+            s.tx.query(&query::time_limit(ctx.tenant, lim.refused_ms))
+                .await?;
+            let from = Instant::now();
+            let r = s.tx.query(&probe).await;
+            let took = from.elapsed();
+            stopped = matches!(r, Err(KernelError::Db(_)))
+                && took >= Duration::from_millis(lim.refused_ms.into());
+            r.map(|_| took)
+        }
+        .await;
+        match self.finish(s, read).await {
+            Err(_) if stopped => Ok(None),
+            r => r.map(Some),
+        }
+    }
+
+    /// The read that shows what a filter on `e` costs: what the list would read for it, under the same views. An internal
+    /// field is read on every row the caller sees, also where the list would mask it: the answer tells no value.
+    pub(crate) async fn probe(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        b: &Blueprint,
+        e: &Entry,
+    ) -> Result<query::Built, KernelError> {
+        let t = self.exposed(&b.table)?;
+        let gone = || KernelError::Config(format!("{}: nothing to time", e.field));
+        let far_view;
+        let counts;
+        let lookups;
+        let what = match e.group {
+            Group::Own | Group::Agency => query::Probed::Column(&e.field),
+            Group::Linked => {
+                let (by, field) = e.field.split_once('.').ok_or_else(gone)?;
+                let to = b.field(by).and_then(|f| f.ref_to.as_deref());
+                let to = to.and_then(|x| m.blueprint(x)).ok_or_else(gone)?;
+                let far = self.exposed(&to.table)?;
+                far_view = self.residual(s, ctx, far, "view")?;
+                query::Probed::Linked {
+                    by,
+                    far,
+                    field,
+                    view: &far_view,
+                }
+            }
+            Group::Count => {
+                counts = self.read_counts(s, ctx, t).await?;
+                let c = counts.iter().find(|c| c.name == e.field);
+                query::Probed::Count(c.ok_or_else(gone)?)
+            }
+            Group::Lookup => {
+                lookups = self.read_lookups(s, ctx, t).await?;
+                let k = lookups.iter().find(|k| k.name == e.field);
+                query::Probed::Lookup(k.ok_or_else(gone)?)
+            }
+        };
+        query::filter_probe(t, ctx.tenant, &what, &self.residual(s, ctx, t, "view")?)
+    }
+
     /// Every filter the caller's agency may add to the list of `b`, and those it may not with the reason.
     pub async fn filter_catalogue(
         &self,
@@ -628,6 +761,20 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_is_fine_slow_or_refused_by_the_declared_times() {
+        let lim = FilterCost {
+            slow_ms: 300,
+            refused_ms: 2000,
+        };
+        let took = |ms| cost(Some(Duration::from_millis(ms)), lim);
+        assert_eq!(
+            [took(299), took(300), took(1999)],
+            [Cost::Fine, Cost::Slow, Cost::Slow]
+        );
+        assert_eq!([took(2000), cost(None, lim)], [Cost::Refused; 2]);
+    }
+
+    #[test]
     fn a_filter_says_which_pages_show_it() {
         let m = manifest::tutoring();
         let c = Catalog::from_manifest(m);
@@ -652,5 +799,36 @@ mod tests {
         );
         let on = declared(&c, m, b, |_| true);
         assert!(on.iter().any(|e| e.field.starts_with("site_id.")));
+    }
+
+    /// ADR 039 decision 9: the probe reads the field on every row, and that of a linked record inside the caller's
+    /// view of it, each in the caller's tenant.
+    #[test]
+    fn a_probe_reads_what_the_filter_would() {
+        use crate::access::Residual::{Always, Never};
+        let cat = Catalog::builtin();
+        let (t, far) = (cat.table("learners"), cat.table("org_units"));
+        let (t, far) = (t.unwrap(), far.unwrap());
+        let sql = |what: &query::Probed, access| {
+            let id = kernel_api::TenantId(uuid::Uuid::nil());
+            query::filter_probe(t, id, what, access).unwrap().sql
+        };
+        assert_eq!(
+            sql(&query::Probed::Column("notes"), &Never),
+            "SELECT count(learners.notes) FROM learners WHERE tenant_id = $1 AND false",
+            "THE ROWS THE CALLER SEES"
+        );
+        let linked = query::Probed::Linked {
+            by: "site_id",
+            far,
+            field: "name",
+            view: &Never,
+        };
+        assert_eq!(
+            sql(&linked, &Always),
+            "SELECT count(_far._value) FROM learners LEFT JOIN (SELECT id AS _id, name AS _value FROM org_units \
+             WHERE tenant_id = $1 AND false) _far ON _far._id = learners.site_id WHERE tenant_id = $1",
+            "A LINKED FIELD IS READ"
+        );
     }
 }

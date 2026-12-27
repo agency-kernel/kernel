@@ -84,6 +84,7 @@ pub mod tenant_fields_meta;
 pub mod testkit;
 pub mod training;
 mod tree;
+mod turns;
 pub mod ui_overlays;
 mod user_prefs;
 pub mod value_usage;
@@ -149,6 +150,8 @@ pub struct Kernel {
     wall: Arc<dyn Clock>,
     config: Option<ConfigSource>,
     limits: Limits,
+    /// The filters being timed now (ADR 039 decision 9).
+    probes: turns::Turns,
     tenant_policies: RwLock<HashMap<TenantId, (i64, Arc<AccessEngine>)>>,
     /// The deployment's secret keys (ADR 034); `None`: no tenant secret is stored or opened.
     secrets: Option<Arc<secrets::Keyring>>,

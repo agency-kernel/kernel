@@ -145,3 +145,11 @@ sensitive answer is `sensitive` until this list's own `list.filter` names the lo
 sensitive reference until it names the reference. It holds names, never a value,
 and answers only who may edit the tenant's settings. Listing a field here enables nothing: the list still filters
 by `list.filter` alone until a filter on it is published (k-filter-config).
+
+`GET /v1/filter-catalogue/<entity>/cost?field=<field>` says what a filter on an entry would cost on the agency's own
+data: `fine`, `slow` (from `filters.slow_ms`) or `refused` (at `filters.refused_ms`, where the database stops it). A field
+of the entity's own with an index is `fine` without a test; one the list takes already answers null. A linked record's
+field, a count and a looked-up value are read as the list would read them, under the caller's own views. An agency has one
+probe at a time, and a process a few: another answers `filters.busy` (503) at once. A request
+given up keeps its turn until the database stops the read. Nobody creates an index from here.
+The answer is one word: no count, no value, no time.

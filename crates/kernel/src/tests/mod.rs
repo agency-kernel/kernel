@@ -14,6 +14,7 @@ mod config_groups;
 mod connection_gate;
 mod diagnostics;
 mod files;
+mod filter_cost;
 mod filters;
 pub(crate) mod fixtures;
 mod flags_followups;

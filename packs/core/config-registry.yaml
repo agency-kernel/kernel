@@ -1649,6 +1649,25 @@ keys:
     min: 1
     max: 60
     label: config.records.filter_max_back
+  # A filter an agency chooses (ADR 039), timed on its own data: from here it is slow, and here it is refused.
+  - key: filters.slow_ms
+    owner: kernel
+    type: int
+    default: 300
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 10000
+    label: config.filters.slow_ms
+  - key: filters.refused_ms
+    owner: kernel
+    type: int
+    default: 2000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 100
+    max: 10000
+    label: config.filters.refused_ms
   - key: views.name_max_length
     owner: kernel
     type: int

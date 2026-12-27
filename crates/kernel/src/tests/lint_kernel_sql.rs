@@ -104,7 +104,18 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         .0
         .sql,
     );
+    // What times a filter an agency chooses (ADR 039): a field of the list, and one of a linked record.
+    let units = cat.table("org_units").unwrap();
     for r in residuals.iter().filter(|r| **r != Residual::Never) {
+        let linked = query::Probed::Linked {
+            by: "site_id",
+            far: units,
+            field: "name",
+            view: r,
+        };
+        for what in [query::Probed::Column("title"), linked] {
+            sqls.push(query::filter_probe(t, tenant, &what, r).unwrap().sql);
+        }
         sqls.push(
             query::select_list(t, tenant, &q, r, crate::Limits::declared().list)
                 .unwrap()
@@ -708,6 +719,13 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
             "{sql}"
         );
     }
+    // It reads no table, and holds for this transaction only.
+    let limit = query::time_limit(tenant, 100).sql;
+    assert!(lint::lint(&limit, &tenant_tables).is_empty(), "{limit}");
+    assert!(
+        limit.contains("$2, true)"),
+        "THIS TRANSACTION ONLY: {limit}"
+    );
     for sql in kernel_static_sql() {
         let v = lint::lint(sql, &tenant_tables);
         assert!(v.is_empty(), "{sql}\n=> {v:?}");

@@ -571,6 +571,7 @@ kernel:
   - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
   # Every filter an agency may add to a list (ADR 039, crates/server/src/filter_catalogue.rs): for the settings' editors only.
   - { method: GET, path: "/v1/filter-catalogue/{entity}", action: edit, resource: Settings, kind: detail }
+  - { method: GET, path: "/v1/filter-catalogue/{entity}/cost", action: edit, resource: Settings, kind: detail }
   # bo-settings (lane BO-K, ADR 029): the settings document explained (crates/server/src/settings_explain.rs), each
   # key's value per level, ceiling, bounds, org-unit overrides and its console presentation; same access as the GET
   # (before the PATCH: the probes in tests/settings.rs read every GET before the write).

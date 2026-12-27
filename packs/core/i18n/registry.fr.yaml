@@ -412,3 +412,5 @@ registry.help.prefs.kept: "Les choix qu'une personne retrouve sur chaque apparei
 registry.help.prefs.max_bytes: "Le nombre maximal d'octets que les choix gardés d'une personne occupent ensemble."
 registry.help.tenant_fields.per_entity_max: "Le nombre maximal de champs actifs qu'une agence ajoute à un type de fiche. Archiver un champ libère une place."
 registry.help.tenant_fields.values_max_bytes: "Le nombre maximal d'octets que prennent les valeurs des champs ajoutés sur une fiche."
+registry.help.filters.slow_ms: "Un filtre ajouté par une agence qui dépasse cette durée sur ses propres données est publié avec un avertissement."
+registry.help.filters.refused_ms: "Un filtre ajouté par une agence qui dépasse cette durée sur ses propres données ne peut pas être publié."
