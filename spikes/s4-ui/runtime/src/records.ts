@@ -20,7 +20,7 @@ import type { Shorten } from './shorten.ts';
 import { popupAnswerOf, type MarkAnswer, type PopupAnswer, type PopupMark } from './popups.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 
-export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox' | 'onboarding'; fields: string[]; args?: Record<string, string> };
+export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox' | 'onboarding' | 'bookings'; fields: string[]; args?: Record<string, string> };
 /** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
  *  ships none, shows what the server compiled for the reader's roles, and lets the API refuse the rest. */
 /** `kernel_tenant`: the agency's kernel id, sent as `X-Tenant` (the identity provider's sign-in needs it). */
@@ -485,6 +485,16 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         const keep = (x: Record<string, unknown>) => Object.fromEntries(q.fields.filter((f) => f in x).map((f) => [f, x[f]]));
         const rows = (Array.isArray(j?.steps) ? j.steps : []).map((x: Record<string, unknown>) => ({ ...keep(x), can: {} }) as Row);
         return { rows, can: {}, dossier: { journey: String(j?.journey ?? ''), label: j?.label ?? null, status: String(j?.status ?? ''), status_label: j?.status_label ?? null } };
+      }
+      // The meetings the reader may book (k-meeting-booking): the server decides which, and how many places are left.
+      if (kind === 'bookings') {
+        const r = await fetch(`${base}/v1/bookings/open`, { headers: headers() });
+        if (!r.ok) return { rows: [], can: {}, error: await problem(r) };
+        const items: Record<string, unknown>[] = (await r.json())?.items ?? [];
+        // the route answers them all: the page asked for is cut here
+        const from = Number(all.offset ?? 0);
+        const page = items.slice(from, all.limit ? from + Number(all.limit) : undefined);
+        return { rows: page.map((x) => ({ ...Object.fromEntries(q.fields.filter((f) => f in x).map((f) => [f, x[f]])), can: {} }) as Row), can: {}, total: items.length };
       }
       const url =
         kind === 'history'

@@ -8,6 +8,7 @@
 # input a refusal is about, for the reasons that name none (the rest show above the form). `affects`: the key of the
 # answer's list of what the write makes or changes; `conflicts`: the reason code listing the clashes it would make
 # (visible ones, and a count of the others). Whether a route previews (`?dry_run=true`) is the manifest's `preview`.
+# `under`: the object of the body the route reads the input in;
 # `expected`: an input the write should have while the inputs named have one of these values ('' for none chosen); the
 # form warns while it is empty and saves all the same. `checks`: the states a preview's `checks` answers, with its tone.
 occurrences.edit:
@@ -138,6 +139,22 @@ pairs.extend_many:
   affects: results
   at:
     bulk.item_count: ids
+# k-page-calls-family: the tutor of a remote pair plans one session of it (`occurrence.provider_plans`). The people, the
+# school and the mode are the pair's.
+pairs.plan_session:
+  method: POST
+  path: /v1/pairs/{id}/sessions
+  input:
+    - { name: title, type: text }
+    - { name: starts_at, type: datetime, required: true }
+    - { name: ends_at, type: datetime, required: true }
+  conflicts: occurrence.conflict
+  at:
+    occurrence.planned_in_past: starts_at
+    occurrence.closed_day: starts_at
+    occurrence.outside_commitment: starts_at
+    occurrence.ends_before_start: ends_at
+    record.title_length: title
 # G50: a proposed pair, for the matcher to find a provider or for the one named, and its acceptance.
 matching.propose:
   method: POST
@@ -231,3 +248,30 @@ occurrences.chat_send:
   path: /v1/occurrences/{id}/chat
   input:
     - { name: body, type: text, required: true }
+# k-page-calls-family: a guardian adds their own child. The page names no membership: the kernel finds the parent's own,
+# and the site with it. `entity` and `kind` are the pack's, fixed by the page (`values`); the rest is the child's record.
+children.add:
+  method: POST
+  path: /v1/children
+  input:
+    - { name: entity, type: text, required: true }
+    - { name: kind, type: text, required: true, under: fields }
+    - { name: first_name, type: text, required: true, under: fields }
+    - { name: last_name, type: text, required: true, under: fields }
+    - { name: birth_date, type: date, under: fields }
+    - { name: gender, type: choice, options: [female, male, other, undisclosed], under: fields }
+    - { name: site_id, type: ref, under: fields }
+    - { name: level_id, type: ref, under: fields }
+    - { name: establishment_id, type: ref, under: fields }
+    - { name: email, type: text, under: fields }
+    - { name: phone, type: text, under: fields }
+    - { name: address_line, type: text, under: fields }
+    - { name: postal_code, type: text, under: fields }
+    - { name: city, type: text, under: fields }
+# k-meeting-booking: one's own place at a meeting (listed by a query of kind `bookings`), and giving it back.
+bookings.book:
+  method: POST
+  path: /v1/bookings/{id}
+bookings.cancel:
+  method: POST
+  path: /v1/bookings/{id}/cancel

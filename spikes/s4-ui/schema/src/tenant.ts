@@ -4,6 +4,10 @@ import { Args, BlockRef, CommandId, QueryId } from './common.ts';
 import { CallId, PluginId } from './refs.ts';
 import { PluginBlockDecl } from './blocks/index.ts';
 
+/** What a query of kind `bookings` reads of each meeting the reader may book (`GET /v1/bookings/open`): how many places
+ * are left and whether they hold one, never who holds the others. */
+export const BOOKING_FIELDS = ['id', 'site_id', 'title', 'meeting_type', 'delivery_mode', 'starts_at', 'ends_at', 'time_zone', 'places_left', 'booked'] as const;
+
 export const Tenant = z
   .object({
     format: z.literal('ui/1'),
@@ -29,7 +33,7 @@ export const Tenant = z
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
       QueryId,
-      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history', 'settings', 'directory', 'inbox', 'onboarding']).optional(), args: Args.optional() }).strict(),
+      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history', 'settings', 'directory', 'inbox', 'onboarding', 'bookings']).optional(), args: Args.optional() }).strict(),
     ),
     /** Where data comes from: the spike's mock API or the kernel's generic records API. */
     api: z.enum(['mock', 'records']).optional(),

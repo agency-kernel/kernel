@@ -2,7 +2,7 @@
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
 import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
-import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
+import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
@@ -114,6 +114,12 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       // A person's onboarding dossier (GET /v1/onboarding/{id}): the steps as the route serves them, nothing else.
       if (q.kind === 'onboarding') {
         for (const fl of q.fields ?? []) if (!(ONBOARDING_FIELDS as readonly string[]).includes(fl)) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
+        continue;
+      }
+      // The meetings a person may book (GET /v1/bookings/open): the route takes no filter and answers its own fields.
+      if (q.kind === 'bookings') {
+        for (const fl of q.fields ?? []) if (!(BOOKING_FIELDS as readonly string[]).includes(fl)) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
+        for (const k of Object.keys(q.args ?? {})) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: k } });
         continue;
       }
       for (const fl of q.fields ?? []) {
@@ -622,6 +628,13 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));
         if (props.event) fieldRefs.push(props.event.title, props.event.start, props.event.end);
         if (fields) for (const fr of fieldRefs) if (!fields.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });
+        // The open meetings answer no control but the page: a search, a filter, a sort or an export would do nothing, or
+        // read the entity's records instead.
+        if (props.query && queries[props.query]?.kind === 'bookings') {
+          const sorts = (props.columns ?? []).some((c: any) => typeof c === 'object' && c.sort);
+          const asked = [...['search', 'filters', 'export'].filter((k) => props[k] !== undefined), ...(sorts ? ['sort'] : [])];
+          for (const control of asked) out.push({ code: 'ui.query.no_control', params: { node: where, query: props.query, control } });
+        }
         // A sortable column on a records list must be sortable in the blueprint (the server refuses the rest).
         const qc = records && props.query ? core.records?.[queries[props.query]?.entity] : undefined;
         if (qc) for (const col of props.columns ?? []) if (typeof col === 'object' && col.sort && !qc.list.sort.includes(fieldOf(col))) out.push({ code: 'ui.query.not_sortable', params: { query: props.query, field: fieldOf(col) } });

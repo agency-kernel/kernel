@@ -2967,7 +2967,8 @@
          "settings",
          "directory",
          "inbox",
-         "onboarding"
+         "onboarding",
+         "bookings"
         ]
        },
        "args": {

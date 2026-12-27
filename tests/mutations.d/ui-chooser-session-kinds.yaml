@@ -6,8 +6,8 @@ mutations:
   - id: ui-call-fixed-values-sent
     rule: kgses-kinds-1
     file: spikes/s4-ui/runtime/src/calls.ts
-    search: "body: { ...bodyOf(shown, all), ...bodyOf(sent, fixed) }"
-    replace: "body: { ...bodyOf(shown, values) }"
+    search: "body: bodyOf([...shown, ...sent], all)"
+    replace: "body: bodyOf(shown, values)"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/session-kinds.test.ts
     fails_with: "G56: the fixed kind is sent, not the form value"

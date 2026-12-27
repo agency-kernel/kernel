@@ -112,6 +112,7 @@
       "file": "runtime/src/shell-text.ts",
       "what": "closed",
       "reason": "the shell's own line for a person whose access is closed (p-access-closed-page, the kernel's identity.access_closed): a generic UI phrase, not a pack status"
-    }
+    },
+    { "rule": "H1", "file": "runtime/src/records.ts", "what": "open", "reason": "part of the kernel's route /v1/bookings/open, not a pack's command" }
   ]
 }

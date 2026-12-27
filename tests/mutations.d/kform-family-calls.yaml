@@ -1,0 +1,68 @@
+# k-page-calls-family: the page calls of a family (their child, their meetings).
+format: mutations/1
+mutations:
+  - id: kform-family-body
+    rule: G-PCM2
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "const at = i.under ? "
+    replace: "const at = false && i.under ? "
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/family-calls.test.ts'
+    fails_with: "CHILD BODY"
+  - id: kform-family-fields
+    rule: G-PCM2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "!(BOOKING_FIELDS as readonly string[]).includes(fl)"
+    replace: "fl === ''"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/family-calls.test.ts'
+    fails_with: "MEETINGS QUERY: a field the route never answers"
+  - id: kform-family-filter
+    rule: G-PCM2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        for (const k of Object.keys(q.args ?? {})) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: k } });\n        continue;\n"
+    replace: "        continue;\n"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/family-calls.test.ts'
+    fails_with: "MEETINGS QUERY: a filter the route ignores"
+  - id: kform-family-open
+    rule: G-PCM2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      if (kind === 'bookings') {"
+    replace: "      if ((kind as string) === 'no such kind') {"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off family-calls -g "family web: they book"'
+    fails_with: "FAMILY web: the open meetings"
+  - id: kform-family-page
+    rule: G-PCM2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "const page = items.slice(from, all.limit ? from + Number(all.limit) : undefined);"
+    replace: "const page = from >= 0 ? items : [];"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/family-calls.test.ts'
+    fails_with: "MEETINGS READ: the second page"
+  - id: kform-family-refused
+    rule: G-PCM2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        const r = await fetch(`${base}/v1/bookings/open`, { headers: headers() });\n        if (!r.ok) return"
+    replace: "        const r = await fetch(`${base}/v1/bookings/open`, { headers: headers() });\n        if (r.status === 0) return"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/family-calls.test.ts'
+    fails_with: "MEETINGS READ: a refusal is not an empty list"
+  - id: kform-family-control
+    rule: G-PCM2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (props.query && queries[props.query]?.kind === 'bookings') {"
+    replace: "if (props.query && String(queries[props.query]?.kind) === 'none') {"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/family-calls.test.ts'
+    fails_with: "MEETINGS TABLE search"
+  # A tutor plans a session of their own pair: the page cannot name other people for it.
+  - id: kform-family-plan
+    rule: G-PCM2
+    file: spikes/s4-ui/fixtures/core/calls.yaml
+    search: "  path: /v1/pairs/{id}/sessions\n  input:\n"
+    replace: "  path: /v1/pairs/{id}/sessions\n  input:\n    - { name: beneficiary_id, type: ref }\n"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/family-calls.test.ts'
+    fails_with: "PLAN BODY"

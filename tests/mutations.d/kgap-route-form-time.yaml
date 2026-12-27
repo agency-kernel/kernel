@@ -6,8 +6,8 @@ mutations:
   - id: kgap-route-form-time-sent
     rule: kgap-route-form-time-1
     file: spikes/s4-ui/runtime/src/calls.ts
-    search: "    out[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int'"
-    replace: "    out[i.name] = i.type === 'int'"
+    search: "    at[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int'"
+    replace: "    at[i.name] = i.type === 'int'"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/route-form.test.ts
     fails_with: "ROUTE TIME: 17:30 IS NOT SENT AS 1050"
