@@ -1,0 +1,83 @@
+# k-route-form-yes-no (G-PCW-42): the yes/no input of a form that posts to a module route.
+format: mutations/1
+mutations:
+  - id: kform-route-yes-no-web
+    rule: G-PCW-42
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "  if (i.type === 'bool')\n"
+    replace: "  if ((i.type as string) === 'no such type')\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-yes-no -g "form-yes-no web"'
+    fails_with: "FORM YES NO web: no checkbox"
+  - id: kform-route-yes-no-native
+    rule: G-PCW-42
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: "  if (i.type === 'bool')\n"
+    replace: "  if ((i.type as string) === 'no such type')\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-yes-no -g "form-yes-no native"'
+    fails_with: "FORM YES NO native: no checkbox"
+  - id: kform-route-yes-no-sent
+    rule: G-PCW-42
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: " : i.type === 'bool' ? yesNo(v)"
+    replace: " "
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/route-form-start.test.ts'
+    fails_with: "YES NO: sent as text"
+  - id: kform-route-yes-no-starts
+    rule: G-PCW-42
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "i.type === 'bool' ? 'false' : "
+    replace: " "
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/route-form-start.test.ts'
+    fails_with: "YES NO: the empty box shows no and sends nothing"
+  - id: kform-route-yes-no-unset
+    rule: G-PCW-42
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "(!i.required ? undefined : i.type === 'bool' ? 'false' :"
+    replace: "(i.type === 'bool' ? 'false' : !i.required ? undefined :"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/route-form-start.test.ts'
+    fails_with: "YES NO: an answer nobody gave"
+  - id: kform-route-yes-no-start-held
+    rule: G-PCW-42
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "  if (i.type === 'bool') return typeof yesNo(v) === 'boolean' ? v : null;\n"
+    replace: "  if (i.type === 'bool') return v;\n"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/route-form-start.test.ts'
+    fails_with: "YES NO: a start that is no yes/no"
+  - id: kform-route-yes-no-optional-web
+    rule: G-PCW-42
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "nullable={!i.required}"
+    replace: "nullable={false}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-yes-no -g "form-yes-no web"'
+    fails_with: "FORM YES NO web: an optional answer can be cleared"
+  - id: kform-route-yes-no-cleared-web
+    rule: G-PCW-42
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "set={(v) => set(v === null ? '' : String(v))}"
+    replace: "set={(v) => set(String(v))}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-yes-no -g "form-yes-no web"'
+    fails_with: "FORM YES NO web: the yes was not sent"
+  - id: kform-route-yes-no-optional-native
+    rule: G-PCW-42
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: "nullable={!i.required}"
+    replace: "nullable={false}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-yes-no -g "form-yes-no native"'
+    fails_with: "FORM YES NO native: an optional answer can be cleared"
+  - id: kform-route-yes-no-cleared-native
+    rule: G-PCW-42
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: "set={(v) => set(v === null ? '' : String(v))}"
+    replace: "set={(v) => set(String(v))}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off route-form-yes-no -g "form-yes-no native"'
+    fails_with: "FORM YES NO native: the yes was not sent"

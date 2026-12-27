@@ -23,6 +23,18 @@ test('an input starts with the value given, as it shows it, and the form sends w
   assert.equal(fixedForm(decl, undefined, at, {}).body.begins, '2027-03-04T09:15:00.000Z');
 });
 
+test('YES NO: a yes/no input is sent as a boolean; one always sent starts at no, an optional one is left out', () => {
+  const box = (required?: boolean): DocCall => ({ method: 'POST', path: '/v1/x', input: [{ name: 'even_closed', type: 'bool', required }] });
+  const sent = (d: DocCall, v: Record<string, string>, fixed = {}) => fixedForm(d, undefined, v, fixed);
+  assert.deepEqual(startValues(box(true), undefined), { even_closed: 'false' }, 'YES NO: the empty box shows no and sends nothing');
+  assert.deepEqual(sent(box(true), { even_closed: 'false' }).body, { even_closed: false }, 'YES NO: sent as text');
+  assert.deepEqual(sent(box(true), { even_closed: 'true' }).body, { even_closed: true });
+  assert.deepEqual([startValues(box(), undefined), sent(box(), { even_closed: '' }).body], [{}, {}], 'YES NO: an answer nobody gave');
+  assert.deepEqual(startValues(box(), undefined, { even_closed: 'true' }), { even_closed: 'true' });
+  assert.deepEqual(startValues(box(), undefined, { even_closed: '1' }), {}, 'YES NO: a start that is no yes/no');
+  assert.deepEqual(sent(box(true), {}, { even_closed: 'true' }), { shown: [], body: { even_closed: true }, ready: true }, 'a yes the page fixes');
+});
+
 test('START REFUSED: a value the input cannot hold leaves it as it was', () => {
   const bad = { kind: 'three', day: '2027-02-30', at: '25:00', start: '1050', begins: '2027-03-04', places: '1e3', title: '  ', who: '018f0000-0000-7000-8000-000000000001', levels: 'a,b', nosuch: 'x' };
   assert.deepEqual(startValues(decl, undefined, bad), { kind: 'one' }, 'START REFUSED');

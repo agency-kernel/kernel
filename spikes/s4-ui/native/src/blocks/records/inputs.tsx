@@ -129,7 +129,7 @@ function NativeZone({ th, err, a11y, value, set }: { th: any; err?: string; a11y
 
 /** A yes/no box (G-PCW-20), the web form's: `mixed` and said in words while nothing is chosen; an optional one is
  *  emptied again with its own button. */
-function YesNo({ a11y, err, label, value, nullable, set, s }: { a11y: any; err?: string; label: string; value: unknown; nullable: boolean; set: (v: boolean | null) => void; s: (key: string, text: string) => string }) {
+export function YesNo({ a11y, err, label, value, nullable, set, s }: { a11y: any; err?: string; label: string; value: unknown; nullable: boolean; set: (v: boolean | null) => void; s: (key: string, text: string) => string }) {
   const th = useT();
   const on = yesNoOf(value);
   const toggle = () => set(on !== true);
