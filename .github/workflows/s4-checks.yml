@@ -124,6 +124,8 @@ jobs:
         run: node --import tsx --test test/unit/refs.test.ts
       - name: pickers follow a field's declared source (ADR 035)
         run: node --import tsx --test test/unit/field-source.test.ts
+      - name: a duration setting's label names no unit; one an agency sets names it in its help (G-PCL-31)
+        run: node --import tsx --test test/unit/duration-labels.test.ts
       - name: names scan and asset-name comparator (H1, H6, GO5a)
         run: node --import tsx --test test/unit/fitness.test.ts test/unit/asset-names.test.ts
       - name: a list kept for the session is kept per tenant, person, page and list, and forgotten at sign-out (f-bo-list-tools)
