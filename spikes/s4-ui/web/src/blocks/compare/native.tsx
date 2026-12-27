@@ -29,10 +29,10 @@ export function CompareView({ node, ctx, meta, data }: { node: any; ctx: RenderC
               <View key={i} style={{ gap: th.space(2) }}>
                 {s.label ? <H level={3}>{s.label}</H> : null}
                 {s.fields.map((f: any) => (
-                  <View key={fieldOf(f)} style={{ gap: 2 }}>
+                  <View key={fieldOf(f)} style={{ gap: th.space(1) }}>
                     <Txt style={{ fontWeight: '600' }}>{labelOf(ctx.doc.strings, meta, f)}</Txt>
                     {rows.map((r) => (
-                      <View key={String(r.id)} style={{ gap: 2 }}>
+                      <View key={String(r.id)} style={{ gap: th.space(1) }}>
                         <Txt style={small}>{[p.heading, p.subheading].filter(Boolean).map((h) => text(r, h)).join(' · ')}</Txt>
                         <Formatted v={r[fieldOf(f)]} format={typeof f === 'string' ? undefined : f.format} ctx={ctx} tones={f?.tone_map} text={text(r, f)} />
                       </View>

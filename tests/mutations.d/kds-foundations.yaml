@@ -71,3 +71,33 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/look.test.ts
     fails_with: "A FONT NAME WITH NO FILE FALLS BACK TO THE LOOK'S FONT"
+
+  # A file with no line may write any number by hand.
+  - id: kds-ceiling-new-file
+    rule: kds-fd-3
+    file: spikes/s4-ui/scripts/design-values.ts
+    search: "ceilings[f]?.[k] ?? 0];"
+    replace: "ceilings[f]?.[k] ?? 999];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/design-values.test.ts
+    fails_with: "A NEW FILE WRITES NONE"
+
+  # A ceiling stays where it was after a file is tidied, so the same number can come back.
+  - id: kds-ceiling-stays
+    rule: kds-fd-3
+    file: spikes/s4-ui/scripts/design-values.ts
+    search: "      if (n < max - SLACK) out.push("
+    replace: "      if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/design-values.test.ts
+    fails_with: "A CEILING FOLLOWS DOWN"
+
+  # A colour by its name passes the console's ceiling.
+  - id: kds-ceiling-named
+    rule: kds-fd-3
+    file: spikes/s4-ui/scripts/design-values.ts
+    search: "[...body.matchAll(COLOUR)].length + named.length"
+    replace: "[...body.matchAll(COLOUR)].length + 0 * named.length"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/design-values.test.ts
+    fails_with: "A COLOUR BY ITS NAME COUNTS"

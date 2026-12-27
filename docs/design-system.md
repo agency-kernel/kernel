@@ -5,6 +5,11 @@ One source of design values for the web app, the phone app and the console: `spi
 **Never write a colour or a size in a page or a block**: use a token. Missing one? Add it to the core file, with today's
 value as its default. Pages never change for a new look.
 
+`spikes/s4-ui/test/design-values.json` counts what each file of web, native and console still writes by hand. A count
+only goes down: a file above its line, or a new file with any, fails the unit tests in CI. After replacing some:
+`npx tsx scripts/design-values.ts --write` in `spikes/s4-ui`. It never raises a line: when a file is moved or split, move
+its numbers to the new names by hand, with the same total.
+
 ## Token groups
 
 | Group | What | Read by |

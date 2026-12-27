@@ -28,6 +28,7 @@ import { AgencySupportPage, type AgencyGrants } from './pages/agency-support';
 import { ConnectionsPage, type Connections, type Secrets } from './pages/connections';
 import type { Grants } from './pages/access';
 import { useDraft } from './draft';
+import { applyTokens } from './tokens';
 import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
 import { ScreensPage } from './screens/page';
@@ -367,6 +368,7 @@ function App() {
   return <LangContext.Provider value={lang}>{!token ? <SignedOut /> : invitation ? <JoinPage id={invitation} token={token} t={lang.t} /> : <Console token={token} />}</LangContext.Provider>;
 }
 
+applyTokens(document.documentElement);
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
