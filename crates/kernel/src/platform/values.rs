@@ -160,6 +160,7 @@ pub struct PlatformValue {
     pub set: bool,
     pub min: Option<i64>,
     pub max: Option<i64>,
+    /// What it may be made of; empty: anything its type takes.
     pub options: Vec<String>,
     /// No pack or tenant value can exceed it.
     pub ceiling: bool,
@@ -284,6 +285,22 @@ impl Kernel {
         Ok(self.platform_doc()?)
     }
 
+    /// What a value may be made of: the declared choices, or the ids the pack declares for a key that names automations
+    /// or modules; an automation that always runs is none of them. The roles of `role:id` entries are no choices of the list itself.
+    fn choices_of(&self, d: &KeyDecl) -> Vec<String> {
+        match (d.ty, &self.config) {
+            (KeyType::FlowSet, Some(c)) => {
+                let a = &c.automations;
+                a.ids.difference(&a.always).cloned().collect()
+            }
+            (KeyType::ModuleSet, Some(c)) => {
+                c.modules.declared.iter().map(|m| m.id.clone()).collect()
+            }
+            _ if d.format.is_some() => vec![],
+            _ => d.allowed.clone(),
+        }
+    }
+
     fn platform_doc(&self) -> Result<PlatformValuesDoc, KernelError> {
         let keys = self.platform_keys()?;
         let (version, set) = self
@@ -308,7 +325,7 @@ impl Kernel {
                 set: set.contains_key(&d.key),
                 min: d.min,
                 max: d.max,
-                options: d.allowed.clone(),
+                options: self.choices_of(d),
                 ceiling: d.ceiling,
                 editable: editable(d),
             })
