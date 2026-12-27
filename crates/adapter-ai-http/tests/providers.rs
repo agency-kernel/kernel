@@ -565,9 +565,10 @@ async fn a_question_that_never_left_costs_nothing() {
     while let Ok(c) = timeout(short, tokio::net::TcpStream::connect(at)).await {
         queue.push(c.unwrap());
     }
-    let gone = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let nobody = gone.local_addr().unwrap().port();
-    drop(gone);
+    // Held, never listening: a freed port can be given to the next fake server, which then answers.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let nobody = closed.local_addr().unwrap().port();
     for port in [nobody, at.port()] {
         let mut w = world(groq::ID, "").await;
         let there = Box::new(Groq::on_loopback(port).unwrap());
