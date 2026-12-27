@@ -5,8 +5,8 @@ mutations:
   - id: kgap-period-back-max
     rule: kgap-period-spans
     file: crates/kernel/src/filter.rs
-    search: "        && u32::from(back) > lim.back\n"
-    replace: "        && u32::from(back) > u32::MAX\n"
+    search: "if u32::from(*back) > lim.back => {"
+    replace: "if u32::from(*back) > u32::MAX => {"
     run: cargo test -p kernel --lib tests::filters::the_contract_refuses_what_it_does_not_declare
     fails_with: "\"back\":13"
   # `back` on a day count is taken (and dropped): the counted span is not the one asked for.

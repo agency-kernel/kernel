@@ -17,12 +17,12 @@ use manifest::{Blueprint, CountDecl, Manifest};
 use serde::Serialize;
 
 use crate::catalog::Table;
-use crate::filter::{self, Drawn};
+use crate::filter::{self, Drawn, FilterLimits};
 use crate::limits::FilterCost;
 use crate::{Kernel, KernelError, Session, query};
 
 /// The block of a page that holds its filters.
-const BLOCK: &str = "filters";
+pub(crate) const BLOCK: &str = "filters";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -73,6 +73,30 @@ pub struct Entry {
     /// The pages whose filters show it.
     pub used_on: Vec<String>,
     pub refused: Option<Refused>,
+}
+
+/// What a filter on an entry compares.
+pub(crate) enum Reads<'a> {
+    /// A name of the entity's table, or of the one a reference leads to.
+    Column { table: &'a Table, name: String },
+    /// A field the agency added: its declared type.
+    Own { ty: String },
+}
+
+impl Reads<'_> {
+    /// Checks the operator and values of `x`, whether or not the list takes the field yet.
+    pub(crate) fn check(&self, x: &filter::Term, lim: &FilterLimits) -> Result<(), KernelError> {
+        match self {
+            Reads::Column { table, name } => filter::check_values(table, name, x, lim),
+            Reads::Own { ty } => filter::check_own_values(ty, x, lim),
+        }
+    }
+}
+
+/// An entry with what it compares.
+pub(crate) struct Offer<'a> {
+    pub entry: Entry,
+    pub reads: Reads<'a>,
 }
 
 fn looks(d: Drawn) -> &'static [&'static str] {
@@ -175,6 +199,22 @@ fn counted_by<'a>(
         out.extend(d.with.iter().map(|f| (b, f.as_str())));
     }
     Some(out)
+}
+
+/// The entry of a field the agency added, for who reads it on some record.
+fn agency(mut d: crate::tenant_fields::Def, locale: Option<&str>) -> Entry {
+    Entry {
+        field: crate::tenant_fields::name(&d.code),
+        label: Label::Text(locale.and_then(|l| d.labels.remove(l)).unwrap_or(d.label)),
+        group: Group::Agency,
+        through: None,
+        looks: looks(own_drawn(&d.ty)),
+        operators: filter::own_operators(&d.ty),
+        internal: d.read_by.is_empty(),
+        declared: true,
+        used_on: vec![],
+        refused: None,
+    }
 }
 
 /// The entry of `field`, a name of `b` (its blueprint) and `t` (its table), or none when it is never offered.
@@ -391,9 +431,7 @@ impl Kernel {
             Group::Own | Group::Agency => query::Probed::Column(&e.field),
             Group::Linked => {
                 let (by, field) = e.field.split_once('.').ok_or_else(gone)?;
-                let to = b.field(by).and_then(|f| f.ref_to.as_deref());
-                let to = to.and_then(|x| m.blueprint(x)).ok_or_else(gone)?;
-                let far = self.exposed(&to.table)?;
+                let far = self.linked_table(m, b, by)?;
                 far_view = self.residual(s, ctx, far, "view")?;
                 query::Probed::Linked {
                     by,
@@ -416,6 +454,49 @@ impl Kernel {
         query::filter_probe(t, ctx.tenant, &what, &self.residual(s, ctx, t, "view")?)
     }
 
+    /// The table the reference `by` of `b` leads to.
+    fn linked_table(&self, m: &Manifest, b: &Blueprint, by: &str) -> Result<&Table, KernelError> {
+        let to = b.field(by).and_then(|f| f.ref_to.as_deref());
+        let to = to.and_then(|x| m.blueprint(x));
+        let to = to.ok_or_else(|| KernelError::Config(format!("{by}: no record")))?;
+        self.exposed(&to.table)
+    }
+
+    /// The catalogue of `b` in the caller's own unit of work, each entry with what it compares.
+    pub(crate) async fn filters_offered(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        b: &Blueprint,
+        locale: Option<&str>,
+    ) -> Result<Vec<Offer<'_>>, KernelError> {
+        let t = self.exposed(&b.table)?;
+        let on = self.enabled_in(&s.tx, ctx.tenant).await?;
+        let mut out = vec![];
+        for entry in declared(&self.catalog, m, b, |e| {
+            m.module_of_entity(e).is_none_or(|x| on.contains(&x.id))
+        }) {
+            let (table, name) = match entry.field.split_once('.') {
+                Some((by, f)) if entry.group == Group::Linked => (self.linked_table(m, b, by)?, f),
+                _ => (t, entry.field.as_str()),
+            };
+            let name = name.to_string();
+            out.push(Offer {
+                entry,
+                reads: Reads::Column { table, name },
+            });
+        }
+        for d in self.tenant_defs_offered(s, ctx, t).await? {
+            let reads = Reads::Own { ty: d.ty.clone() };
+            out.push(Offer {
+                entry: agency(d, locale),
+                reads,
+            });
+        }
+        Ok(out)
+    }
+
     /// Every filter the caller's agency may add to the list of `b`, and those it may not with the reason.
     pub async fn filter_catalogue(
         &self,
@@ -424,33 +505,16 @@ impl Kernel {
         b: &Blueprint,
         locale: Option<&str>,
     ) -> PortResult<Vec<Entry>> {
-        let t = self.exposed(&b.table)?;
         let s = self.open(ctx, false).await?;
         let read = async {
             if !self.settings_allowed(&s, ctx, "edit")? {
                 return Err(KernelError::Forbidden);
             }
-            self.tenant_defs_offered(&s, ctx, t).await
+            self.filters_offered(&s, ctx, m, b, locale).await
         }
         .await;
-        let own = self.finish(s, read).await?;
-        let on = self.enabled_modules(ctx).await?;
-        let mut out = declared(&self.catalog, m, b, |e| {
-            m.module_of_entity(e).is_none_or(|x| on.contains(&x.id))
-        });
-        out.extend(own.into_iter().map(|mut d| Entry {
-            field: crate::tenant_fields::name(&d.code),
-            label: Label::Text(locale.and_then(|l| d.labels.remove(l)).unwrap_or(d.label)),
-            group: Group::Agency,
-            through: None,
-            looks: looks(own_drawn(&d.ty)),
-            operators: filter::own_operators(&d.ty),
-            internal: d.read_by.is_empty(),
-            declared: true,
-            used_on: vec![],
-            refused: None,
-        }));
-        Ok(out)
+        let all = self.finish(s, read).await?;
+        Ok(all.into_iter().map(|o| o.entry).collect())
     }
 }
 

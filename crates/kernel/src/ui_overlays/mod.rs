@@ -8,12 +8,14 @@
 //! against the pack, refuses the whole publish with every refusal gathered, then copies the draft to live in the
 //! same transaction and writes one trail entry with the reason.
 mod doc;
+mod filters;
 mod help;
 mod narrow;
 mod public;
 mod terms;
 
 pub use doc::{FORMAT, Labels, OverlayDoc, OverlayLimits, label_in, override_in};
+pub use filters::{Choices, FilterItem, FilterOverlay, Place};
 pub use help::{
     Help, LINK as HELP_LINK, PHONE as HELP_PHONE, TEXT_PREFIX as HELP_TEXT_PREFIX, audiences_of,
 };
@@ -233,7 +235,9 @@ impl Kernel {
                         Reason::new("field.missing").with("field", "reason"),
                     ));
                 }
-                if let Some(r) = Reason::gather(cur.draft.check(m, self.limits.overlay)) {
+                let mut bad = cur.draft.check(m, self.limits.overlay);
+                bad.extend(self.check_filters(s, ctx, m, &cur.draft).await?);
+                if let Some(r) = Reason::gather(bad) {
                     return Err(KernelError::Invalid(r));
                 }
                 cur.live = cur.draft.clone();

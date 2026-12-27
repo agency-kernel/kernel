@@ -1778,6 +1778,16 @@ keys:
     min: 100
     max: 10000
     label: config.filters.values_ms
+  # The most filters an agency puts in one block of a page (ADR 039).
+  - key: filters.per_block_max
+    owner: kernel
+    type: int
+    default: 20
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 50
+    label: config.filters.per_block_max
   - key: views.name_max_length
     owner: kernel
     type: int

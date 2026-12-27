@@ -157,6 +157,22 @@ impl W {
         j["id"].as_str().expect("id").to_string()
     }
 
+    /// Saves `doc` as the draft of the other agency's screens: the body that publishes it.
+    async fn draft(&self, doc: J) -> J {
+        let v = self.call("GET", "/v1/screen-overlays", "other", None).await;
+        let body = json!({ "version": v.1["version"], "draft": doc });
+        let path = "/v1/screen-overlays/draft";
+        let (st, j) = self.call("PUT", path, "other", Some(body)).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        json!({ "version": j["version"], "reason": "filters" })
+    }
+
+    async fn publish(&self, doc: J) -> (StatusCode, J) {
+        let body = self.draft(doc).await;
+        let path = "/v1/screen-overlays/publish";
+        self.call("POST", path, "other", Some(body)).await
+    }
+
     /// A PATCH with the version the manager reads first.
     async fn patch(&self, who: &str, entity: &str, id: &str, mut body: J) -> (StatusCode, J) {
         let path = format!("/v1/records/{entity}/{id}");
@@ -1501,4 +1517,200 @@ async fn a_filter_offers_the_values_of_the_rows_the_reader_sees() {
     }
     let r = ask("manager", "field=subject_ids&f.kind=staff").await.0;
     assert_eq!(r, [], "rows whose list is no list");
+}
+
+/// ADR 039 decisions 2, 9: the filters an agency chooses are kept in its screen document; a publish checks each against
+/// the catalogue and its field's type, and names every refusal at once.
+#[tokio::test]
+async fn a_publish_checks_every_filter_an_agency_chose() {
+    let Some(w) = world().await else { return };
+    let own = json!({ "entity": "learner", "code": "size", "type": "int", "label": "Size" });
+    w.create("other", "tenant_field", own).await;
+    let doc = |items: J| {
+        let f = json!({ "page": "page.learners", "node": "filters", "items": items });
+        json!({ "format": "screen-overlays/1", "filters": [f] })
+    };
+    let publish = async |doc: J| w.publish(doc).await;
+    let good = doc(json!([
+        { "id": "f_level", "field": "level", "look": "chips", "op": "in", "values": { "pick": ["high", "middle"] },
+          "default": ["high"], "locked": true, "labels": { "en": "School year" }, "roles": ["coordinator"] },
+        { "id": "f_site", "field": "site_id", "look": "search", "op": "in", "values": { "pick": [w.other_site] },
+          "devices": ["web"], "place": "more" },
+        { "id": "f_group", "field": "group_id", "look": "list", "op": "eq", "values": "in_use", "parent": "f_site" },
+        { "id": "f_name", "field": "first_name", "look": "text", "op": "contains", "default": "a" },
+        { "id": "f_born", "field": "birth_date", "look": "dates", "op": "range", "default": { "from": "2015-01-01" } },
+        { "id": "f_new", "field": "created_at", "look": "date_shortcuts", "op": "relative", "default": { "span": "last_days", "n": 7 } },
+        { "id": "f_unit", "field": "site_id.name", "look": "text", "op": "contains" },
+        { "id": "f_size", "field": "x.size", "look": "range", "op": "range", "default": { "from": 3 } },
+    ]));
+    let (st, j) = publish(good.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["live"]["filters"], good["filters"], "kept as it was sent");
+
+    let item = |field: &str, look: &str, op: &str, more: J| {
+        let mut x = json!({ "id": "f", "field": field, "look": look, "op": op });
+        let more = more.as_object().unwrap().clone();
+        x.as_object_mut().unwrap().extend(more);
+        x
+    };
+    let level = |more: J| item("level", "chips", "in", more);
+    let (field, form) = ("ui.overlay.filter_field", "ui.overlay.format");
+    let (value, id) = ("filter.bad_value", "ui.overlay.unknown_id");
+    for (x, code) in [
+        (item("nothing", "text", "contains", json!({})), field),
+        (item("tenant_id", "list", "in", json!({})), field),
+        (item("x.nothing", "text", "contains", json!({})), field),
+        (
+            item("level", "range", "range", json!({})),
+            "ui.overlay.filter_look",
+        ),
+        (
+            item("level", "chips", "contains", json!({})),
+            "ui.overlay.filter_operator",
+        ),
+        (
+            item("first_name", "text", "in", json!({})),
+            "ui.overlay.filter_operator",
+        ),
+        (
+            level(json!({ "values": { "pick": ["nope"] } })),
+            "filter.not_an_option",
+        ),
+        (
+            level(json!({ "values": { "pick": ["high", "high"] } })),
+            form,
+        ),
+        (
+            level(json!({ "values": { "pick": ["high"] }, "default": ["middle"] })),
+            form,
+        ),
+        (level(json!({ "locked": true })), form),
+        (level(json!({ "default": "high" })), value),
+        (level(json!({ "devices": ["fridge"] })), id),
+        (level(json!({ "roles": ["nobody"] })), id),
+        (level(json!({ "labels": { "xx": "A" } })), id),
+        (
+            level(json!({ "labels": { "en": " " } })),
+            "ui.overlay.label_length",
+        ),
+        (
+            level(json!({ "parent": "gone" })),
+            "ui.overlay.filter_parent",
+        ),
+        (level(json!({ "parent": "f" })), "ui.overlay.filter_parent"),
+        (level(json!({ "id": "F 1" })), form),
+        (
+            level(json!({ "labels": { "en": "a".repeat(500) } })),
+            "ui.overlay.label_length",
+        ),
+        // Every text of another record's field: nothing to list.
+        (item("site_id.name", "list", "in", json!({})), form),
+        // Further back than a list takes.
+        (
+            item(
+                "created_at",
+                "date_shortcuts",
+                "relative",
+                json!({ "default": { "span": "this_month", "back": 200 } }),
+            ),
+            value,
+        ),
+        (
+            item(
+                "birth_date",
+                "dates",
+                "range",
+                json!({ "default": { "from": "soon" } }),
+            ),
+            value,
+        ),
+        (
+            item("site_id.name", "list", "in", json!({ "values": "in_use" })),
+            form,
+        ),
+        (
+            item(
+                "x.size",
+                "range",
+                "range",
+                json!({ "default": { "from": "big" } }),
+            ),
+            value,
+        ),
+    ] {
+        let (st, j) = publish(doc(json!([x]))).await;
+        let got = (st.as_u16(), j["code"].as_str().unwrap_or_default());
+        assert_eq!(got, (422, code), "{x}: {j}");
+    }
+    let many: Vec<J> = (0..21)
+        .map(|i| level(json!({ "id": format!("f{i}") })))
+        .collect();
+    let (_, j) = publish(doc(json!(many))).await;
+    assert_eq!(j["code"], "ui.overlay.too_many_filters", "{j}");
+    let away = json!({ "page": "page.learners", "node": "list", "items": [] });
+    let away = json!({ "format": "screen-overlays/1", "filters": [away] });
+    assert_eq!(
+        publish(away).await.1["code"],
+        id,
+        "a table holds no filters"
+    );
+
+    let mut twice = doc(json!([]));
+    twice["filters"] = json!([twice["filters"][0], twice["filters"][0]]);
+    let (_, j) = publish(twice).await;
+    assert_eq!(
+        (&j["code"], &j["params"]["path"]),
+        (&json!(form), &json!("filters.1")),
+        "one block twice"
+    );
+    let (_, j) = publish(doc(json!([level(json!({})), level(json!({}))]))).await;
+    let got = (&j["code"], &j["params"]["path"]);
+    let want = (&json!(form), &json!("filters.0.items.1.id"));
+    assert_eq!(got, want, "one id twice");
+
+    // Every refusal at once, each with its place, also two of one kind on one field.
+    let nope = |id: &str, look: &str| {
+        let more = json!({ "id": id, "values": { "pick": ["nope"] } });
+        item("level", look, "in", more)
+    };
+    let (_, j) = publish(doc(json!([nope("a", "chips"), nope("b", "list")]))).await;
+    let all = j["errors"].as_array().unwrap().iter();
+    let all: Vec<_> = all.map(|r| r["params"]["path"].as_str()).collect();
+    let want = [Some("filters.0.items.0"), Some("filters.0.items.1")];
+    assert_eq!(all, want, "EACH WITH ITS PLACE: {j}");
+    let a = item("level", "chips", "in", json!({ "id": "a", "parent": "b" }));
+    let b = item("mode", "chips", "in", json!({ "id": "b", "parent": "a" }));
+    let c = item("nothing", "text", "contains", json!({ "id": "c" }));
+    let (_, j) = publish(doc(json!([a, b, c]))).await;
+    let all = j["errors"].as_array().unwrap().iter();
+    let all: Vec<_> = all.map(|r| r["params"]["path"].as_str().unwrap()).collect();
+    assert_eq!(
+        all,
+        [0, 1, 2].map(|i| format!("filters.0.items.{i}")),
+        "{j}"
+    );
+    let live = w.call("GET", "/v1/screen-overlays", "other", None).await.1;
+    assert_eq!(
+        live["live"]["filters"], good["filters"],
+        "a refused publish changes nothing"
+    );
+}
+
+/// A field the pack marks sensitive is refused by a publish, with the reason.
+#[tokio::test]
+async fn a_publish_refuses_a_sensitive_field() {
+    let mut man = manifest::tutoring().clone();
+    let b = man.blueprints.iter_mut().find(|b| b.entity == "learner");
+    let access = b.unwrap().access.as_mut().unwrap();
+    access.sensitive.push("email".into());
+    let Some(w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    let email = json!({ "id": "f", "field": "email", "look": "text", "op": "contains" });
+    let f = json!({ "page": "page.learners", "node": "filters", "items": [email] });
+    let doc = json!({ "format": "screen-overlays/1", "filters": [f] });
+    let (_, j) = w.publish(doc).await;
+    let got = (&j["code"], &j["params"]["why"]);
+    let want = (&json!("ui.overlay.filter_field"), &json!("sensitive"));
+    assert_eq!(got, want, "A SENSITIVE FIELD: {j}");
 }

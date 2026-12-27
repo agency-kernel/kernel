@@ -9,6 +9,7 @@ use manifest::i18n::{ENGLISH, canonical_tag};
 use manifest::targets::{AppliesWhen, Audiences, Entry, check_slot};
 use serde::{Deserialize, Serialize};
 
+use super::filters::FilterOverlay;
 use super::narrow::{CALLER_TARGETS, FORM_BLOCK, MenuOverlay, NodeOverlay, kept_fields};
 use super::terms::{self, Terms, Texts};
 
@@ -25,6 +26,8 @@ pub struct OverlayLimits {
     pub label_chars: usize,
     /// The most node entries of a document.
     pub nodes: usize,
+    /// The most filters of one block.
+    pub filters: usize,
 }
 /// Keys a tenant never overrides: refusal texts (ADR 030 decision 3).
 pub(super) const NOT_LABELS: &str = "reason.";
@@ -48,6 +51,9 @@ pub struct OverlayDoc {
     /// The glossary (decision 10): the tenant's words for the pack's declared terms.
     #[serde(default, skip_serializing_if = "Terms::is_empty")]
     pub terms: Terms,
+    /// The filters of each filter block (ADR 039), at most one entry each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<FilterOverlay>,
 }
 
 impl Default for OverlayDoc {
@@ -58,11 +64,12 @@ impl Default for OverlayDoc {
             nodes: vec![],
             menu: MenuOverlay::default(),
             terms: Terms::new(),
+            filters: vec![],
         }
     }
 }
 
-fn format_refusal(path: impl Into<serde_json::Value>) -> Reason {
+pub(super) fn format_refusal(path: impl Into<serde_json::Value>) -> Reason {
     Reason::new("ui.overlay.format").with("path", path)
 }
 

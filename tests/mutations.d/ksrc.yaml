@@ -860,3 +860,31 @@ mutations:
     run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
     fails_with: "ONE AFTER ANOTHER"
     needs: [db]
+
+  - id: filter-config-catalogue-only
+    rule: S66
+    file: crates/kernel/src/ui_overlays/filters.rs
+    search: '                    out.push(at("ui.overlay.filter_field", &path, x).with("why", why));'
+    replace: '                    let _ = why;'
+    run: cargo test -p server --all-features --test tenant_fields a_publish_checks_every
+    fails_with: '\(422, "ui.overlay.filter_field"\)'
+    needs: [db]
+
+  - id: filter-config-sensitive
+    rule: S66
+    file: crates/kernel/src/ui_overlays/filters.rs
+    search: 'Some(o) if o.entry.refused.is_none() => out.extend(one(x, &path, o, values)),'
+    replace: 'Some(o) => out.extend(one(x, &path, o, values)),'
+    run: cargo test -p server --all-features --test tenant_fields a_publish_refuses_a_sensitive
+    fails_with: "A SENSITIVE FIELD"
+    needs: [db]
+
+  - id: filter-config-place
+    rule: H11
+    file: crates/kernel/src/ui_overlays/filters.rs
+    search: 'Err(KernelError::Invalid(r)) => Some(r.with("path", path)),'
+    replace: 'Err(KernelError::Invalid(r)) => Some(r),'
+    run: cargo test -p server --all-features --test tenant_fields a_publish_checks_every
+    fails_with: "EACH WITH ITS PLACE"
+    needs: [db]
+

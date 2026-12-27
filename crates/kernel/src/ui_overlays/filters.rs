@@ -1,0 +1,391 @@
+//! The filters an agency chooses for a page (ADR 039): the `filters` member of its screen document and every check of a
+//! publish. It stores field ids and codes, never a label of the pack nor SQL. A filter, even locked, is presentation:
+//! it never decides what a reader may see.
+use std::collections::{BTreeMap, BTreeSet};
+
+use kernel_api::targets::Dimension;
+use kernel_api::{Reason, RequestCtx};
+use manifest::Manifest;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as J, json};
+
+use super::doc::{OverlayDoc, OverlayLimits, format_refusal};
+use crate::filter::{self, Filter};
+use crate::filter_catalogue::{BLOCK, Group, Offer};
+use crate::{Kernel, KernelError, Session};
+
+/// The filters of one filter block, in the order shown. They replace the pack's for this agency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterOverlay {
+    pub page: String,
+    pub node: String,
+    pub items: Vec<FilterItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterItem {
+    /// Made when the filter is added, never reused: letters, digits and `_`.
+    pub id: String,
+    /// An entry of the catalogue: `field`, `<reference>.<field>` or `x.<code>`.
+    pub field: String,
+    pub look: String,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Choices::is_all")]
+    pub values: Choices,
+    #[serde(default, skip_serializing_if = "Place::is_shown")]
+    pub place: Place,
+    /// Its name by language; none: the field's own.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
+    /// The platforms it shows on; none: all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<String>,
+    /// The roles it is offered to; none: every reader of the page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+    /// What it starts with: the values of a list of choices, one value, or the bounds of a range or a period.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<J>,
+    /// The control cannot be cleared. Not a wall: the same list asked without it answers every row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+    /// The filter of the same block whose value narrows this one's choices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+}
+
+/// The choices a filter shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Choices {
+    #[default]
+    All,
+    InUse,
+    /// These, in this order.
+    Pick(Vec<String>),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    #[default]
+    Shown,
+    More,
+}
+
+impl Choices {
+    fn is_all(&self) -> bool {
+        *self == Choices::All
+    }
+}
+
+impl Place {
+    fn is_shown(&self) -> bool {
+        *self == Place::Shown
+    }
+}
+
+/// The operators a look can send.
+fn sends(look: &str) -> &'static [&'static str] {
+    match look {
+        "chips" | "list" | "search" => &["eq", "in", "not_in", "contains_any"],
+        "text" => &["contains", "eq"],
+        "range" | "dates" => &["range"],
+        "date_shortcuts" => &["relative"],
+        "yes_no" => &["eq"],
+        _ => &[],
+    }
+}
+
+fn chooses(look: &str) -> bool {
+    sends(look).contains(&"contains_any")
+}
+
+impl FilterItem {
+    /// The term the filter sends for `value`, in the shape its default is written in.
+    fn term(&self, value: &J) -> Option<Filter> {
+        let mut o = match (self.op.as_str(), value) {
+            ("in" | "not_in" | "contains_any", v) => json!({ "values": v }),
+            ("eq" | "contains", v) => json!({ "value": v }),
+            (_, J::Object(o)) => J::Object(o.clone()),
+            _ => return None,
+        };
+        o["field"] = self.field.as_str().into();
+        o["op"] = self.op.as_str().into();
+        filter::parse(&o).ok()
+    }
+
+    /// The same filter holding `picked`, to check each as a value.
+    fn holding(&self, picked: &[String]) -> Option<Filter> {
+        let op = match self.op.as_str() {
+            "contains_any" => "contains_any",
+            _ => "in",
+        };
+        let any = FilterItem {
+            op: op.into(),
+            ..self.clone()
+        };
+        any.term(&json!(picked))
+    }
+
+    /// The ids and codes it starts with.
+    fn starts(&self) -> Vec<&str> {
+        match &self.default {
+            Some(J::Array(v)) => v.iter().filter_map(J::as_str).collect(),
+            Some(J::String(v)) => vec![v.as_str()],
+            _ => vec![],
+        }
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+    !id.is_empty() && id.len() <= 40 && id.chars().all(plain)
+}
+
+fn at(code: &str, path: &str, x: &FilterItem) -> Reason {
+    Reason::new(code)
+        .with("path", path)
+        .with("field", x.field.as_str())
+}
+
+/// Does following the parents of `x` come back to it?
+fn loops(items: &[FilterItem], x: &FilterItem) -> bool {
+    let mut next = x.parent.as_deref();
+    for _ in 0..items.len() {
+        match next.and_then(|p| items.iter().find(|y| y.id == p)) {
+            Some(y) if y.id == x.id => return true,
+            Some(y) => next = y.parent.as_deref(),
+            None => return false,
+        }
+    }
+    false
+}
+
+/// The entity of the page of `f`, when both name a filter block the pack has.
+pub(super) fn entity<'a>(m: &'a Manifest, f: &FilterOverlay) -> Result<&'a str, &'static str> {
+    let page = m.ui.pages.get(&f.page).ok_or("page")?;
+    let mut all = vec![];
+    page.root.walk(&mut all);
+    let found = all.iter().any(|n| n.id == f.node && n.block == BLOCK);
+    found.then_some(page.entity.as_str()).ok_or("node")
+}
+
+/// Everything a publish refuses in the filters of `doc` that needs no record: `offers` holds the catalogue of each
+/// entity they name.
+pub(super) fn check(
+    doc: &OverlayDoc,
+    m: &Manifest,
+    offers: &BTreeMap<String, Vec<Offer<'_>>>,
+    lim: OverlayLimits,
+    values: &filter::FilterLimits,
+) -> Vec<Reason> {
+    let mut out = vec![];
+    let unknown = |path: String| Reason::new("ui.overlay.unknown_id").with("path", path);
+    let mut blocks = BTreeSet::new();
+    for (i, f) in doc.filters.iter().enumerate() {
+        let path = format!("filters.{i}");
+        if !blocks.insert((&f.page, &f.node)) {
+            out.push(format_refusal(path.as_str()));
+        }
+        let entity = match entity(m, f) {
+            Ok(e) => e,
+            Err(what) => {
+                out.push(unknown(format!("{path}.{what}")));
+                continue;
+            }
+        };
+        if f.items.len() > lim.filters {
+            out.push(
+                Reason::new("ui.overlay.too_many_filters")
+                    .with("path", path.as_str())
+                    .with("max", lim.filters),
+            );
+        }
+        let offered = offers.get(entity).map(Vec::as_slice).unwrap_or_default();
+        for (j, x) in f.items.iter().enumerate() {
+            let path = format!("{path}.items.{j}");
+            if !valid_id(&x.id) || f.items[..j].iter().any(|y| y.id == x.id) {
+                out.push(format_refusal(format!("{path}.id")));
+            }
+            for (name, list, of) in [
+                ("devices", &x.devices, Dimension::Platform),
+                ("roles", &x.roles, Dimension::Audience),
+            ] {
+                let known = m.targets.values.get(&of);
+                for (k, v) in list.iter().enumerate() {
+                    if !known.is_some_and(|all| all.contains(v)) || list[..k].contains(v) {
+                        out.push(unknown(format!("{path}.{name}.{k}")));
+                    }
+                }
+            }
+            for (lang, text) in &x.labels {
+                let n = text.chars().count();
+                if !m.languages().contains(&lang.as_str()) {
+                    out.push(unknown(format!("{path}.labels.{lang}")));
+                } else if text.trim().is_empty()
+                    || n > lim.label_chars
+                    || text.chars().any(char::is_control)
+                {
+                    out.push(
+                        Reason::new("ui.overlay.label_length")
+                            .with("lang", lang.as_str())
+                            .with("key", path.as_str())
+                            .with("max", lim.label_chars),
+                    );
+                }
+            }
+            if let Some(p) = &x.parent {
+                let known = f.items.iter().any(|y| y.id == *p);
+                if !known || loops(&f.items, x) {
+                    out.push(at("ui.overlay.filter_parent", &path, x));
+                }
+            }
+            match offered.iter().find(|o| o.entry.field == x.field) {
+                Some(o) if o.entry.refused.is_none() => out.extend(one(x, &path, o, values)),
+                o => {
+                    let why = o
+                        .and_then(|o| o.entry.refused)
+                        .map_or(json!("unknown"), |r| json!(r));
+                    out.push(at("ui.overlay.filter_field", &path, x).with("why", why));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What is wrong with `x`, a filter on the entry `o`: its look, its operator, its choices, what it starts with.
+fn one(x: &FilterItem, path: &str, o: &Offer<'_>, lim: &filter::FilterLimits) -> Vec<Reason> {
+    let e = &o.entry;
+    if !e.looks.contains(&x.look.as_str()) {
+        return vec![at("ui.overlay.filter_look", path, x).with("look", x.look.as_str())];
+    }
+    let op = x.op.as_str();
+    if !e.operators.contains(&op) || !sends(&x.look).contains(&op) {
+        return vec![at("ui.overlay.filter_operator", path, x).with("op", op)];
+    }
+    let mut out = vec![];
+    let typed = |f: Option<Filter>| match f {
+        Some(Filter::Term(t)) => match o.reads.check(&t, lim) {
+            Ok(()) => None,
+            Err(KernelError::Invalid(r)) => Some(r.with("path", path)),
+            Err(_) => Some(at("filter.bad_value", path, x)),
+        },
+        _ => Some(at("filter.bad_value", path, x)),
+    };
+    // Values in use are read of the list's own columns alone; a text has no other list of choices.
+    let read = matches!(e.group, Group::Own);
+    let words = e.looks.contains(&"text");
+    match &x.values {
+        Choices::Pick(v) if chooses(&x.look) => {
+            out.extend(typed(x.holding(v)));
+            if v.iter().collect::<BTreeSet<_>>().len() < v.len() {
+                out.push(format_refusal(format!("{path}.values")));
+            }
+        }
+        Choices::All if !chooses(&x.look) || read || !words => {}
+        Choices::InUse if chooses(&x.look) && read => {}
+        _ => out.push(format_refusal(format!("{path}.values"))),
+    }
+    match &x.default {
+        Some(d) => {
+            out.extend(typed(x.term(d)));
+            if let Choices::Pick(v) = &x.values
+                && x.starts().iter().any(|s| !v.iter().any(|p| p == s))
+            {
+                out.push(format_refusal(format!("{path}.default")));
+            }
+        }
+        // A locked filter with nothing in it could never be set.
+        None if x.locked => out.push(format_refusal(format!("{path}.locked"))),
+        None => {}
+    }
+    out
+}
+
+impl Kernel {
+    /// Every refusal of a publish of `doc`'s filters.
+    pub(super) async fn check_filters(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        doc: &OverlayDoc,
+    ) -> Result<Vec<Reason>, KernelError> {
+        let mut offers = BTreeMap::new();
+        for e in doc.filters.iter().filter_map(|f| entity(m, f).ok()) {
+            if let (false, Some(b)) = (offers.contains_key(e), m.blueprint(e)) {
+                offers.insert(
+                    e.to_string(),
+                    self.filters_offered(s, ctx, m, b, None).await?,
+                );
+            }
+        }
+        Ok(check(
+            doc,
+            m,
+            &offers,
+            self.limits.overlay,
+            &self.limits.filter,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::filter_catalogue::Reads;
+
+    #[test]
+    fn a_filter_on_a_field_the_agency_added_is_checked_by_its_type() {
+        let lim = crate::Limits::declared().filter;
+        let own = |ty: &str| Reads::Own { ty: ty.into() };
+        let try_it = |ty: &str, op: &str, value: J| {
+            let x = json!({ "id": "f", "field": "x.a", "look": "list", "op": op });
+            let x: FilterItem = serde_json::from_value(x).unwrap();
+            let Some(Filter::Term(t)) = x.term(&value) else {
+                return false;
+            };
+            own(ty).check(&t, &lim).is_ok()
+        };
+        let id = Uuid::new_v4().to_string();
+        for (ty, op, good, bad) in [
+            ("int", "range", json!({ "from": 3 }), json!({ "from": "x" })),
+            ("choice", "in", json!([id]), json!(["red"])),
+            ("choices", "contains_any", json!([id]), json!(["red"])),
+            ("bool", "eq", json!(true), json!("perhaps")),
+            ("text", "contains", json!("a"), json!(3)),
+            (
+                "date",
+                "relative",
+                json!({ "span": "today" }),
+                json!({ "span": "soon" }),
+            ),
+        ] {
+            assert!(try_it(ty, op, good), "{ty} {op}");
+            assert!(!try_it(ty, op, bad.clone()), "{ty} {op} takes {bad}");
+        }
+    }
+
+    #[test]
+    fn a_loop_of_parents_is_found_from_each_filter_in_it() {
+        let item = |id: &str, parent: Option<&str>| {
+            let x = json!({ "id": id, "field": "a", "look": "list", "op": "in", "parent": parent });
+            serde_json::from_value::<FilterItem>(x).unwrap()
+        };
+        let all = [
+            item("a", Some("b")),
+            item("b", Some("c")),
+            item("c", Some("a")),
+            item("d", Some("a")),
+            item("e", None),
+        ];
+        let found = all.iter().filter(|x| loops(&all, x)).map(|x| x.id.as_str());
+        assert_eq!(found.collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
+}

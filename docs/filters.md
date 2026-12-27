@@ -171,3 +171,26 @@ field, a count and a looked-up value are read as the list would read them, under
 probe at a time, and a process a few: another answers `filters.busy` (503) at once. A request
 given up keeps its turn until the database stops the read. Nobody creates an index from here.
 The answer is one word: no count, no value, no time.
+
+## The filters an agency chose (ADR 039)
+
+They are the `filters` member of the agency's screen document (`/v1/screen-overlays`), saved and published with the rest
+of it. One entry per filter block of a page; its `items`, in order, replace the pack's filters there:
+
+`{ id, field, look, op, values, place, labels, devices, roles, default, locked, parent }`
+
+- `field` is an entry of the catalogue; `look` and `op` are among those it gives, and the look must be able to send the
+  operator (`range` for a range or dates, `relative` for date shortcuts, `contains` or `eq` for a text).
+- `values`: `all`, `in_use` (a field of the list itself) or `{ "pick": [...] }`, for `chips`, `list` and `search`. A text
+  of a linked record, or one the agency added, has only the picked ones.
+- `default` is a list for `in`, `not_in` and `contains_any`, one value for `eq` and `contains`, and the term's own
+  members for `range` (`from`, `to`) and `relative` (`span`, `n`).
+- `devices` and `roles` are values of the pack's `targets.yaml` (`platform`, `audience`).
+- `locked` keeps the control from being cleared. It is not a wall: the same list asked without it answers every row.
+
+A publish names every refusal with its place (`filters.0.items.2`): `ui.overlay.filter_field` (`why`: `sensitive`,
+`type` or `unknown`), `filter_look`, `filter_operator`, `filter_parent` (missing, or a loop), `too_many_filters`
+(`filters.per_block_max`), and the filter's own `filter.*` codes, which here carry `path` too.
+
+Not yet: a publish neither looks for the records a filter names nor times it; a published filter is stored, and neither served to a reader nor enabled in the list, and `stale` and
+`draft_stale` say nothing of the filters.
