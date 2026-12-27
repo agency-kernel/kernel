@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Key, T } from '../i18n';
 import { FIXTURES } from '../source';
 import { refused } from './state';
+import { PopupPreview } from './popup-preview';
 
 /** Names by their plain labels; null where the server gives none. */
 type Named = Record<string, string | null>;
@@ -291,6 +292,7 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
               {t('popups.close')}
             </label>
           </fieldset>
+          <PopupPreview key={p.id} p={p} texts={w.texts} langs={LANGS} first={locale} t={t} />
           <button type="button" className="btn quiet" onClick={() => remove(p)}>
             {t('popups.remove')}
           </button>
