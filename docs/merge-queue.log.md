@@ -1038,3 +1038,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 08:57 | `approved/bo-config-modules-2/27c3f43be105` | 1 | landed | in a batch of 2; main is now 2962ac2df7b1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52079249554 |
 | 2026-12-27 08:57 | `approved/ksrc/search-sources/f44cad74baa1` | 1 | landed | in a batch of 2; main is now 2962ac2df7b1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52079249554 |
 | 2026-12-27 08:58 | `approved/kppl/background-check-file/0a88efbc4070` | 1 | conflict | kppl/background-check-file does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52079249554 |
+| 2026-12-27 09:29 | `approved/kses/attendance-remark/4cda58a68803` | 1 | landed | in a batch of 2; main is now 8907b6991c5c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52084748536 |
