@@ -339,6 +339,7 @@ test('every block a person types in holds popups back, or says why it need not',
     'web/src/blocks/import/web.tsx': 'a dialog of its own: popups wait for it',
     'web/src/shell/help-body.tsx': 'in the help panel, a dialog of its own: popups wait for it',
     'web/src/blocks/video-call/controls.tsx': 'each choice is applied at once',
+    'web/src/blocks/video-call/guests-view.tsx': 'a read-only address to copy: nothing is typed',
   };
   const typed: string[] = [];
   for (const dir of ['web/src/', 'native/src/'])

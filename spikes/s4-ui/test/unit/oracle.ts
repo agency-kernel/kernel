@@ -13,7 +13,7 @@ type Table = Record<string, string[]>;
 export type Oracle = { queries: Table; commands: Table; plugins: Table; pages: Table; calls: Table };
 
 /** The entity each declared module route acts on (crates/server/routes.yaml, read by hand): its module decides it. */
-export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'occurrences.watch': 'occurrence', 'occurrences.rating': 'occurrence', 'occurrences.chat': 'occurrence', 'occurrences.chat_send': 'occurrence', 'content.link': 'individual', 'content.offered': 'individual', 'series.create': 'series' };
+export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'occurrences.watch': 'occurrence', 'occurrences.guest_links': 'occurrence', 'occurrences.guest_link_make': 'occurrence', 'occurrences.guest_link_revoke': 'occurrence', 'occurrences.rating': 'occurrence', 'occurrences.chat': 'occurrence', 'occurrences.chat_send': 'occurrence', 'content.link': 'individual', 'content.offered': 'individual', 'series.create': 'series' };
 
 export const ORACLE: Record<string, Oracle> = {
   'northwind-care': {
@@ -114,6 +114,10 @@ export const ORACLE: Record<string, Oracle> = {
       // row k-call-controls: a hand raised or lowered in the call, a `view` on the occurrence under the join rules
       'occurrences.hand': ['coordinator', 'tutor'],
       'occurrences.watch': ['coordinator', 'tutor'],
+      // row k-call-guests part 3: an organiser's guest links, a `view` on the occurrence (who organises: the server)
+      'occurrences.guest_links': ['coordinator', 'tutor'],
+      'occurrences.guest_link_make': ['coordinator', 'tutor'],
+      'occurrences.guest_link_revoke': ['coordinator', 'tutor'],
       // row k-call-rating: how the call went, a `view` on the occurrence under the join rules (who is asked: the server)
       'occurrences.rating': ['coordinator', 'tutor'],
       // row k-call-chat-files: the call's chat, a `view` on the occurrence under the join rules (who reads and writes: the server)

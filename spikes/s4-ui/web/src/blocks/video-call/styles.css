@@ -77,3 +77,10 @@
 .video-call .vc-rating { flex-basis: 100%; }
 .video-call .vc-stars { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
 .video-call .vc-stars button { font-size: 1.5rem; line-height: 1; min-width: 2.75rem; min-height: 2.75rem; }
+
+/* Row k-call-guests part 3: the organiser's guest links */
+.video-call .vc-guests { display: grid; gap: var(--space-2, 0.5rem); margin-top: var(--space-4, 1rem); }
+.video-call .vc-guest-made { display: grid; gap: var(--space-1, 0.25rem); }
+.video-call .vc-guest-made input { width: 100%; font-family: monospace; }
+.video-call .vc-guest-links { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-1, 0.25rem); }
+.video-call .vc-guest-links li { display: flex; gap: var(--space-2, 0.5rem); align-items: center; justify-content: space-between; }

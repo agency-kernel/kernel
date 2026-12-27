@@ -270,6 +270,12 @@ async fn a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_
         json!("2027-02-01T17:15:00Z"),
         "A GUEST LINK OUTLIVES THE SESSION'S WINDOW: {made}"
     );
+    // the agency's id comes with the link: the guest's join names both, and a page knows its agency by its name only
+    assert_eq!(
+        made["tenant"],
+        json!(w.tenant.0),
+        "THE MADE LINK DOES NOT SAY ITS AGENCY: {made}"
+    );
     let link = made["link"].as_str().unwrap().to_string();
     let id = uuid(&made["id"]);
     let secret = link.split_once('.').unwrap().1.to_string();

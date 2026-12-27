@@ -22,6 +22,7 @@ export const CALL_NODE = {
     },
     hand: { call: 'occurrences.hand', args: { id: 'params.id' } },
     watch: { call: 'occurrences.watch', args: { id: 'params.id' } },
+    guests: { list: { call: 'occurrences.guest_links' }, make: { call: 'occurrences.guest_link_make' }, revoke: { call: 'occurrences.guest_link_revoke' }, args: { id: 'params.id' } },
     rating: { call: 'occurrences.rating', args: { id: 'params.id' } },
     chat: { read: { call: 'occurrences.chat' }, send: { call: 'occurrences.chat_send' }, args: { id: 'params.id' } },
     after_call: {

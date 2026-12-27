@@ -56,7 +56,7 @@ fn hash_hex(secret: &str) -> String {
 }
 
 /// Makes a guest link to one session's call, for an organiser of it, while guests are on: the link (given once:
-/// only its hash is kept) and until when it works.
+/// only its hash is kept), until when it works, and the agency's id, which the guest's join names beside the link.
 async fn make(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -75,6 +75,7 @@ async fn make(
         .await?;
     Ok(credential(json!({
         "id": made.id,
+        "tenant": c.tenant.0,
         "link": format!("{}.{secret}", made.id),
         "expires_at": rfc(made.expires_at),
     })))
