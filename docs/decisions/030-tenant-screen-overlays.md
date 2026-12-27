@@ -3,7 +3,8 @@
 - **Status:** accepted (decisions 1-9 landed with bo-screen-texts and bo-screen-overlays, decision 10 with bo-screen-terminology, decision 11 with kresp/overlay-ids and k-overlay-in-apps;
   amended 2026-12-22: decision 2 lets a node entry say who it is for)
 - **Date:** 2026-12-21
-- **Amended by:** [ADR 039](039-agency-filters.md) (proposed): an agency may add filters, and a filter may name roles and devices
+- **Amended by:** [ADR 039](039-agency-filters.md) (proposed): an agency may add filters, and a filter may name roles and devices;
+  [ADR 033](033-form-rules.md) decision 18 (proposed): an agency's rule may hide a place or a screen for a role
 
 ## Context
 
@@ -63,7 +64,9 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    and Cedar show that reader, never more (decision 4). The audience is the reader's own roles, set by the kernel;
    the other dimensions are what the app says about its screen, as for the pack's overlays, so a target presents and
    never protects. An org unit or a period cannot be named: they are records, not kinds of readers. Labels, the
-   glossary and the menu stay for everyone.
+   glossary and the menu's entries here stay for everyone. An agency's own form rule may also drop a node or a whole
+   screen for a role (ADR 033 decision 18): the screen's menu entry goes with it, and opening it says that it is not
+   shown to that role. It is a drop of its own that no entry of this document lifts.
 3. **Which texts.** A label override names a key the pack declares in its English file (`i18n/en.yaml`), in a
    language the pack has a file for; other keys are refused (`ui.overlay.unknown_label`). The server answers the
    override wherever it resolves that key for the tenant: `/v1/meta` (field, option, state and command labels) and the
@@ -91,6 +94,17 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    (`ui.overlay.required_hidden`), and `narrow` keeps such a field in a form even if a stored overlay hides it (a pack
    upgrade can make a field required after the overlay was published). Hiding a whole form node is allowed: it hides
    the action, it does not make its records invalid.
+
+   **A field a form rule can require stays too**, the pack's rule or the agency's (ADR 033), whatever its condition
+   says (the literal `false` aside): else a form is refused for a question nobody sees. The rule wins, whichever of
+   the two was published first. `narrow` keeps the field in a form for every reader whose own rule (the one that
+   answers for their roles) can require it, under a targeted entry too; the rule's `visible` still hides it when it
+   says so, and it is then not required. Publishing an overlay is refused (`ui.overlay.required_hidden`) where that
+   holds for every reader the entry is for, by the roles that both name; where it holds for some of them, publish
+   warns: they keep the field, the others lose it. It is checked against the rules live after that publish, those
+   published with it included. A rule published after the overlay is not refused: its check names the entries that no
+   longer hide the field (ADR 033 decision 19). These fields are kept in a form and no more: the "kept fields" of ADR
+   033 decisions 15 and 17 are the two kinds above, so a field with a `required` rule may have a `visible` one.
 6. **Checks at save and publish.** Save checks the format (unknown members refused, `ui.overlay.format`) and the size;
    publish runs every check on the draft and refuses the whole publish with every refusal gathered (ADR 024 reasons):
    - size: the document's JSON is at most 64 KiB, at most 500 node entries and 2,000 label overrides
