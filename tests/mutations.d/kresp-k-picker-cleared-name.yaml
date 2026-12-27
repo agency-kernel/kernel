@@ -1,0 +1,32 @@
+# Mutation checks of K-RESP's k-picker-cleared-name (a cleared reference shows no old name), lane K-RESP;
+# spikes/s4-ui; format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/kresp-k-picker-cleared-name.md.
+format: mutations/1
+mutations:
+  # A cleared choice falls back to the record's label: the record arriving after the clear brings the old name back.
+  - id: kresp-pn-cleared-no-old-name
+    rule: kresp-k-picker-cleared-name-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "  if (!readOnly && n in labels) return undefined;"
+    replace: "  if (!readOnly && n in labels && !labels) return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/picked-name.test.ts
+    fails_with: "A CLEARED CHOICE SHOWS NO OLD NAME"
+  # A read-only field reads its name from the edited values, which an earlier clear emptied: the raw id shows.
+  - id: kresp-pn-read-only-stored
+    rule: kresp-k-picker-cleared-name-1
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "pickedName(n, labels, values, m?.label_column, !!rule?.read_only, stored)"
+    replace: "pickedName(n, labels, values, m?.label_column, !!rule?.read_only)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/picked-name.test.ts
+    fails_with: "NATIVE FORM: A READ-ONLY FIELD SHOWS THE STORED NAME"
+  # rev7 #332: the web form names a picked reference with its old expression: a field cleared by another field's change
+  # shows the stored record's name over its empty value.
+  - id: kresp-pn-web-picked-name
+    rule: kresp-k-picker-cleared-name-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "label={pickedName(n, labels, values, m?.label_column, !!rule?.read_only, src) ||"
+    replace: "label={(!rule?.read_only && labels[n]) || (m?.label_column ? values[m.label_column] : undefined) ||"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-clear -g "web: A FIELD CLEARED BY ANOTHER"'
+    fails_with: "G-PCC-PICKER-CLEAR web: A FIELD CLEARED BY ANOTHER SHOWS NO STORED NAME"
