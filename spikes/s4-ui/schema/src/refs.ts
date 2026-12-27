@@ -43,6 +43,11 @@ export const REPEAT_ITEM = 'item';
  * they add by this list (`ScopeRoot`), so a new key cannot be added without reserving it here. */
 export const SCOPE_ROOTS = ['params', 'row', 'principal', 'client', REPEAT_ITEM] as const;
 export type ScopeRoot = (typeof SCOPE_ROOTS)[number];
+/** k-query-context-args: the shell's context, a root of the page scope only (not a key a renderer adds): `context.mode`,
+ *  the mode the shell's mode switch marks current. A page data entry may not take this name either. */
+export const CONTEXT_ROOT = 'context';
+/** The keys of `context` a binding may read. */
+export const CONTEXT_KEYS = ['mode'] as const;
 /** Kinds the walk decides that are not access ids the document readers look up by key (brand files, bindings). */
 export const NON_ACCESS_REF_KINDS = ['asset', 'binding'] as const;
 /** Free-key maps by key name, for the readers of compiled documents that go by key (reachability, the runtime strings

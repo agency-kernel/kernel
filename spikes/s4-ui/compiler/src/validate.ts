@@ -2,6 +2,7 @@
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
 import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
+import { CONTEXT_KEYS, CONTEXT_ROOT } from '@s4/schema';
 import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
@@ -68,6 +69,11 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       out.push({ code: 'ui.plugin.bad_props', params: { block, message: (e as Error).message } });
     }
   }
+  // k-query-context-args: a query's own args are sent as written, never read from the page scope: the context goes in
+  // the args of the page or block that runs the query
+  for (const [id, q] of Object.entries<any>(queries))
+    for (const [k, v] of Object.entries<any>(q?.args ?? {}))
+      if (typeof v === 'string' && v.startsWith(`${CONTEXT_ROOT}.`)) out.push({ code: 'ui.query.fixed_context', params: { query: id, field: k } });
   // Records API: every query must stay inside its entity's blueprint list contract (fields, filters, sort, grouped
   // counts), the same contract the server enforces, read from the pack blueprints.
   const records = f.tenant.api === 'records';
@@ -172,6 +178,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   };
   const cel = (where: string, expr: unknown) => {
     if (typeof expr !== 'string') return;
+    // k-query-context-args: the shell's context is read in args only, never by a rule (CEL has no such root: a rule
+    // reading it would be decided at compile time, and always false)
+    if (contextReads(expr).length) out.push({ code: 'ui.binding.context_outside_args', params: { where } });
     const err = celCheck(expr);
     if (err) out.push({ code: 'ui.cel.parse_error', params: { where, expr, message: err } });
   };
@@ -227,6 +236,17 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     if ((b.count ?? 'total') === 'unread' ? !inbox : inbox)
       out.push({ code: 'ui.query.wrong_kind', params: { node: `nav.${it.id}.badge`, query: b.query, kind: (b.count ?? 'total') === 'unread' ? 'inbox' : 'list' } });
   }
+  // k-query-context-args: the navigation reads no context (its args are not a page's query args; a mode switch
+  // option reading the mode would read itself)
+  const navContext = (x: any): void => {
+    if (Array.isArray(x)) return x.forEach(navContext);
+    if (!x || typeof x !== 'object') return;
+    for (const [k, y] of Object.entries(x))
+      if (k === 'args' && y && typeof y === 'object') {
+        if (Object.values(y).some((v) => typeof v === 'string' && contextReads(v).length)) out.push({ code: 'ui.binding.context_outside_args', params: { where: 'navigation' } });
+      } else navContext(y);
+  };
+  navContext(nav);
   // G-PCC-PW11: an item's contexts name the shell's modes (the mode switch's option ids), each id once
   const modeIds: string[] = (nav.mode_switch?.options ?? []).map((o: any) => o?.id).filter((id: unknown): id is string => typeof id === 'string');
   for (const id of new Set(modeIds.filter((id, i) => modeIds.indexOf(id) !== i)))
@@ -283,6 +303,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     schemaChecks(pid, Page, page, page.data);
     // a data entry named like a scope root would stand in for it (`params.id` reading a record instead of the route)
     for (const name of Object.keys(page.data ?? {})) if ((SCOPE_ROOTS as readonly string[]).includes(name)) out.push({ code: 'ui.page.data_reserved_name', params: { page: pid, source: name } });
+    if (page.data && Object.hasOwn(page.data, CONTEXT_ROOT)) out.push({ code: 'ui.page.data_reserved_name', params: { page: pid, source: CONTEXT_ROOT } });
+    // k-query-context-args: an argument reading the shell's context names a key it has (`context.mode`), and the mode
+    // is one only with a shell mode switch whose every option has an id (else it is always empty)
+    out.push(...contextArgs(pid, page, nav, queries));
     /** Problems of a binding reading the page's record (`<data>.<field>`, G81): `data` a page data entry reading one
      *  record (a query of kind `one`) that returns `field`. */
     const recordField = (where: string, data: string, field: string): ReasonCode[] => {
@@ -924,4 +948,55 @@ export function pageQueries(page: any): { page: number; lazy: number } {
   lazyRefs += [...lazyReads].filter((k) => !chartReads.has(k)).length;
   queryRefs += pageSources.size;
   return { page: queryRefs, lazy: lazyRefs };
+}
+
+/**
+ * k-query-context-args: the shell's context a binding or an expression reads, string literals aside: for each read,
+ * the path after `context` as written (`.mode`, `.modeType`, `['mode']`, '' for `context` alone). Only `.mode`, the
+ * key exactly, is a read the host serves.
+ */
+export function contextReads(v: string): string[] {
+  const code = v.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+  return [...code.matchAll(new RegExp(`(?<![\\w.$])${CONTEXT_ROOT}(?![\\w$])((?:\\s*(?:\\.\\s*[A-Za-z_$][\\w$]*|\\[[^\\]]*\\]))*)`, 'g'))].map((m) => m[1].replace(/\s+/g, ''));
+}
+
+/**
+ * k-query-context-args: the problems of a page's arguments that read the shell's context (`context.<key>`), wherever
+ * an `args` map sits (page data, blocks, sources, actions), as a bare path or inside an expression:
+ * - only `context.<a key the context has>`, exactly (`ui.binding.unknown_context`: `context.modeType`, `context.Mode`,
+ *   `context.mode.id`, `context` alone and `context['mode']` would read nothing, or bypass this check);
+ * - `context.mode` only with a shell mode switch whose every option has an id (`ui.binding.no_mode_context`): without
+ *   one the mode is always empty;
+ * - `audience_mode`, read or fixed, only with `audience` beside it, in the args or the query's own: the server refuses
+ *   one without the other (`ui.query.mode_needs_audience`).
+ * Until a mode is current (a new tab, a link to a page of no mode, a role whose switch is pruned), `context.mode` is
+ * empty, an empty value is not sent, and the list holds every mode the reader may read.
+ */
+export function contextArgs(pid: string, page: any, nav: any, queries: Record<string, any> = {}): ReasonCode[] {
+  const out: ReasonCode[] = [];
+  const options: any[] = Array.isArray(nav?.mode_switch?.options) ? nav.mode_switch.options : [];
+  const modes = options.length >= 2 && options.every((o) => typeof o?.id === 'string');
+  const keys = new Set((CONTEXT_KEYS as readonly string[]).map((k) => `.${k}`));
+  const read = (v: unknown) => {
+    if (typeof v !== 'string') return;
+    for (const path of contextReads(v)) {
+      if (!keys.has(path)) out.push({ code: 'ui.binding.unknown_context', params: { page: pid, key: path || CONTEXT_ROOT } });
+      else if (path === '.mode' && !modes) out.push({ code: 'ui.binding.no_mode_context', params: { page: pid } });
+    }
+  };
+  const visit = (x: any): void => {
+    if (Array.isArray(x)) return x.forEach(visit);
+    if (!x || typeof x !== 'object') return;
+    const args = x.args && typeof x.args === 'object' && !Array.isArray(x.args) ? x.args : null;
+    if (args && typeof x.query === 'string') {
+      const all = { ...(queries[x.query]?.args ?? {}), ...args };
+      if (all.audience_mode !== undefined && all.audience === undefined) out.push({ code: 'ui.query.mode_needs_audience', params: { page: pid, query: x.query } });
+    }
+    for (const [k, y] of Object.entries(x)) {
+      if (k === 'args' && args) Object.values(args).forEach(read);
+      else visit(y);
+    }
+  };
+  visit(page);
+  return out;
 }
