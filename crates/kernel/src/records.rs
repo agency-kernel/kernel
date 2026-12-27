@@ -806,12 +806,16 @@ impl Kernel {
                     .filter(|(k, v)| !given.contains_key(*k) && **v == Value::Null)
                     .map(|(k, _)| k.as_str())
                     .collect();
+                let outgrown = self.outgrown(s, ctx, t, &cur, &after, &given).await?;
                 self.update_residual(
                     s,
                     ctx,
                     t,
                     &sent,
-                    crate::self_edit::SelfWrite::Plain(&cleared),
+                    crate::self_edit::SelfWrite::Plain {
+                        cleared: &cleared,
+                        outgrown: &outgrown,
+                    },
                     edit,
                 )
                 .await?

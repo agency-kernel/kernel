@@ -38,7 +38,7 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | bool | `eq` |
 | multi-select (a json list of declared `options`, `multiple: true`) | `contains_any` (`values`: the row's list holds at least one, each a declared option) |
 | list of references (a json field with `ref: <entity>` and `rules: { multiple: true }`, optionally `ref_where: { <text field>: <value> }`) | `contains_any` (`values`: ids; only items the reader can see match) |
-| any nullable field | `is_empty`, `is_not_empty` |
+| any nullable field | `is_empty`, `is_not_empty` (a list with nothing in it is empty, like one never filled) |
 | related set (`list.related`, G-PCW-18) | `exists` (`where`: a filter on the child rows, naming only the set's `fields`; at least one child row the reader may view, holding the set's fixed `where`, matches it) |
 | read-model count | `eq`, `range` (the list's own count under the reader's view) |
 | read-model lookup (`read_model.lookups`) | as its `field`'s type above, plus `is_empty`, `is_not_empty` (it reads null where the reader sees no target); the display, and a timestamp field (RFC 3339 text), as text: `eq`, `in`, `not_in` (G-PCC-PW1: a unit by its site profile's city, its rooms by `range`) |

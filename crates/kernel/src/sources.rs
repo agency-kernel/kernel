@@ -264,6 +264,32 @@ impl Kernel {
         Ok(())
     }
 
+    /// The choices of `t` that `given` empties because `after` changes a field they depend on and they no longer fit
+    /// it: kept, this write is refused (`field.choice_outdated`), so whoever may make the change may empty them too.
+    pub(crate) async fn outgrown(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        before: &Record,
+        after: &Record,
+        given: &Record,
+    ) -> Result<Vec<&'static str>, KernelError> {
+        let mut out = vec![];
+        for (f, src) in &t.sources {
+            let moved = |on: &str| held_by(before, on) != held_by(after, on);
+            if given.get(*f) == Some(&Value::Null) && src.parents().any(moved) {
+                let mut conds = src.fixed.clone();
+                conds.extend(src.by_fields(after));
+                let held = ids_of(before.get(*f));
+                if !self.all_fit(s, ctx, src.target, &held, &conds).await? {
+                    out.push(*f);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Does the writer see every one of `ids`, each fitting `conds`? One query, none for no id.
     pub(crate) async fn all_fit(
         &self,

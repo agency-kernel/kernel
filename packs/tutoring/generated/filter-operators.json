@@ -1338,6 +1338,11 @@
       "is_empty",
       "is_not_empty"
     ],
+    "situation_ids": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
     "main": [
       "eq"
     ],

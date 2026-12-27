@@ -1199,7 +1199,10 @@ impl Kernel {
                             ctx,
                             t,
                             &own,
-                            crate::self_edit::SelfWrite::Plain(&[]),
+                            crate::self_edit::SelfWrite::Plain {
+                                cleared: &[],
+                                outgrown: &[],
+                            },
                             Residual::Never,
                         )
                         .await?;

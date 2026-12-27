@@ -422,6 +422,17 @@ impl Operand {
             Operand::Related { .. } => SqlType::Bool,
         }
     }
+    /// A list: a json column is filterable only as one.
+    fn is_json(&self) -> bool {
+        matches!(
+            self,
+            Operand::Column {
+                ty: SqlType::Jsonb,
+                ..
+            }
+        )
+    }
+
     fn nullable(&self) -> bool {
         match self {
             Operand::Column { nullable, .. } => *nullable,
@@ -1597,6 +1608,13 @@ impl Compiled<'_> {
                     parts.push(format!("{col} < {}", b.bind(param(v)?)));
                 }
                 format!("({})", parts.join(" AND "))
+            }
+            // A list is empty with no value or with none in it, as a source's `or_empty` reads it (ADR 035).
+            Test::Empty(true) if l.operand.is_json() => {
+                format!("({col} IS NULL OR {col} = '[]'::jsonb)")
+            }
+            Test::Empty(false) if l.operand.is_json() => {
+                format!("({col} IS NOT NULL AND {col} <> '[]'::jsonb)")
             }
             Test::Empty(true) => format!("({col} IS NULL)"),
             Test::Empty(false) => format!("({col} IS NOT NULL)"),

@@ -1589,6 +1589,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
   kinds jsonb CHECK (jsonb_typeof(kinds) = 'array' AND kinds <@ '["scientific", "literary"]'::jsonb),
   person_kinds jsonb CHECK (jsonb_typeof(person_kinds) = 'array' AND person_kinds <@ '["tutor", "learner", "guardian", "staff"]'::jsonb),
+  situation_ids jsonb,
   main boolean NOT NULL DEFAULT false,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
