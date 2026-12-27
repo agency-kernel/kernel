@@ -9,9 +9,7 @@ import { apiLog, as } from './seeded.ts';
 
 // the agency pages, or cards of the home page, whose endpoint is not on main yet, and the one each names
 const WAITING: Record<string, string[]> = {
-  home: ['GET /v1/config/modules'],
   theme: ['GET /v1/config/theme'],
-  modules: ['GET /v1/config/modules'],
 };
 
 test('the admin walks every agency page: a heading and content or a worded state, no server error, no missing route', async ({ page }) => {

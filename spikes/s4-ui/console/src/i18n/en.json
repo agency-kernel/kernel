@@ -325,6 +325,7 @@
   "messages.unknown_variable": "Unknown variable: {names}. Only the template's variables can be used.",
   "messages.variants": "Texts with a condition (such as to a guardian): {n}, not edited here yet.",
   "modules.automations": "Automations",
+  "modules.locked.pack_shadow": "In test mode, as the app ships it",
   "modules.locked.paused": "Emergency stop by the platform",
   "modules.locked.shadow": "In test mode, set by the platform",
   "modules.needs": "Needs {modules}: it stays hidden until that is on.",

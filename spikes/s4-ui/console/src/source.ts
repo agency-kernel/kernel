@@ -28,7 +28,7 @@ export const RESOURCES = {
   grants: { path: '/v1/support-grants', live: true, fixture: 'support-grants' },
   settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },
   theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },
-  modules: { path: '/v1/config/modules', live: false, fixture: 'config-modules' },
+  modules: { path: '/v1/config/modules', live: true, fixture: 'config-modules' },
   messages: { path: '/v1/config/messages', live: true, fixture: 'config-messages' },
   versions: { path: '/v1/settings/versions', live: true, fixture: 'config-versions', adapt: versionsFrom },
   connections: { path: '/v1/settings/connections', live: true, fixture: 'settings-connections' },

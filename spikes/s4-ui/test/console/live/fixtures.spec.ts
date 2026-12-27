@@ -176,3 +176,8 @@ for (const [name, path] of [
     // each known gap is still there; once fixed, this fails and the entry goes
     for (const g of gaps) expect(diff, `${g} is fixed: drop it from KNOWN_GAPS`).toContain(g);
   });
+
+test('fixture config-modules has the shape of GET /v1/config/modules', async ({ request }) => {
+  const diff = differ(shape(fixture('config-modules')), shape(await answer(request, '/v1/config/modules')));
+  expect(diff, 'THE MODULES FIXTURE DIFFERS FROM THE ANSWER').toEqual([]);
+});

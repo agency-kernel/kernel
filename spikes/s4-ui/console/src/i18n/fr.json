@@ -325,6 +325,7 @@
   "messages.unknown_variable": "Variable inconnue : {names}. Seules les variables du modèle sont permises.",
   "messages.variants": "Textes avec une condition (par exemple pour un responsable) : {n}, pas encore modifiables ici.",
   "modules.automations": "Automatisations",
+  "modules.locked.pack_shadow": "En mode test, tel que l’application le fournit",
   "modules.locked.paused": "Arrêt d'urgence par la plateforme",
   "modules.locked.shadow": "En mode test, réglé par la plateforme",
   "modules.needs": "Requiert {modules} : il reste masqué tant que ce module est éteint.",
