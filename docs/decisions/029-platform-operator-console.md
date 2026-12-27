@@ -115,6 +115,8 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      kind, not even the first one: their value is the host's, whatever the version. A key that becomes one of them later
      leaves the next version; older versions keep what they held. For the other keys, a host value changed after the
      first version has no effect.
+     The list says what a value may be made of (`options`): the declared choices, or the ids of the pack's
+     modules, or of its automations a setting may name (none that always runs); empty when any entry of its type may be tried.
    - **Provider connections (24 Dec 2026, ADR 037 decision 3).** `GET /v1/platform/connections` lists every tenant with
      each connection's kind, provider, state, last coded failure and time of change, for the three operator roles. No
      setting, secret, author, message or recipient. A tenant whose database does not answer is listed as not reachable,

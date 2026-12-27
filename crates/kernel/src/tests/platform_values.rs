@@ -171,6 +171,7 @@ async fn a_platform_value_out_of_bounds_or_by_another_role_is_refused() {
         (TOP, json!(max + 1), "config.out_of_range"),
         (TOP, json!("many"), "config.bad_value"),
         (PAUSED, json!(["nothing.here"]), "config.unknown_flow"),
+        ("modules.enabled", json!(["nope"]), "module.unknown"),
         ("no.such_key", json!(1), "config.undeclared_key"),
         (
             "kernel.list_limit_max",
@@ -219,6 +220,64 @@ async fn a_platform_value_out_of_bounds_or_by_another_role_is_refused() {
     let rows =
         "SELECT (SELECT count(*) FROM platform_values) * 10 + (SELECT count(*) FROM audit_log)";
     assert_eq!(db.scalar(rows).await, 22, "a refused change left a row");
+    db.drop_db().await;
+}
+
+/// The list offers what a value may be made of, also for a key that names automations or modules: all of what is
+/// offered is taken, and nothing else is.
+#[tokio::test]
+async fn the_list_offers_the_automations_and_modules_a_value_may_name() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let k = db.kernel(Arc::new(FixedClock(0)));
+    let by = operator(&db, &k, "platform_admin").await;
+    let doc = k.platform_values(&by).await.expect("the list");
+    let offered = |key: &str| {
+        let v = doc.items.iter().find(|v| v.key == key);
+        v.unwrap_or_else(|| panic!("no {key}")).options.clone()
+    };
+    let m = manifest::tutoring();
+    let always: Vec<&str> = m.always_running().collect();
+    let flows = m.automations.automations.iter().map(|a| a.id.as_str());
+    let flows: std::collections::BTreeSet<_> = flows.filter(|id| !always.contains(id)).collect();
+    assert!(!always.is_empty(), "nothing always runs: not tested");
+    let modules: Vec<_> = m.modules.iter().map(|x| &x.id).collect();
+    for key in [PAUSED, "automations.shadow"] {
+        let one = offered(key)
+            .into_iter()
+            .find(|id| always.contains(&id.as_str()));
+        assert_eq!(one, None, "A SWITCH for what always runs: {key}");
+        assert!(
+            offered(key).iter().eq(flows.iter().copied()),
+            "NOT THE PACK'S AUTOMATIONS: {key}"
+        );
+    }
+    assert!(
+        !modules.is_empty() && offered("modules.enabled").iter().eq(modules),
+        "NOT THE PACK'S MODULES"
+    );
+    let every = [PAUSED, "automations.shadow", "modules.enabled"];
+    let every = every.map(|key| (key, Some(json!(offered(key)))));
+    k.set_platform_values(&by, &set(0, &every))
+        .await
+        .expect("what the list offers is taken");
+    // Another key keeps its declared choices, but for one whose entries are `role:id`: a bare role is refused.
+    let mut declared = 0;
+    for v in doc
+        .items
+        .iter()
+        .filter(|v| !every.iter().any(|e| e.0 == v.key))
+    {
+        let d = k.decl(&v.key).unwrap().1;
+        if d.format.is_some() {
+            assert!(v.options.is_empty(), "A CHOICE NEVER TAKEN: {}", v.key);
+        } else {
+            assert_eq!(v.options, d.allowed, "NOT THE DECLARED CHOICES: {}", v.key);
+            declared += v.options.len();
+        }
+    }
+    assert!(declared > 0 && !k.decl("access.hidden_types").unwrap().1.allowed.is_empty());
     db.drop_db().await;
 }
 

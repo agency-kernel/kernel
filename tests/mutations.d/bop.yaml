@@ -358,6 +358,42 @@ mutations:
     fails_with: "the values answered a role without the view action"
     needs: [db]
 
+  - id: bop-values-offer-automations
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "a.ids.difference(&a.always).cloned().collect()"
+    replace: "{ let _ = a; d.allowed.clone() }"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::the_list_offers_the_automations_and_modules_a_value_may_name
+    fails_with: "NOT THE PACK'S AUTOMATIONS"
+    needs: [db]
+
+  - id: bop-values-offer-no-always-running
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "a.ids.difference(&a.always).cloned().collect()"
+    replace: "a.ids.iter().cloned().collect()"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::the_list_offers_the_automations_and_modules_a_value_may_name
+    fails_with: "A SWITCH for what always runs"
+    needs: [db]
+
+  - id: bop-values-offer-modules
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "c.modules.declared.iter().map(|m| m.id.clone()).collect()"
+    replace: "c.modules.declared.iter().map(|_| String::new()).collect()"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::the_list_offers_the_automations_and_modules_a_value_may_name
+    fails_with: "NOT THE PACK'S MODULES"
+    needs: [db]
+
+  - id: bop-values-offer-only-what-is-taken
+    rule: ADR-029-5
+    file: crates/kernel/src/platform/values.rs
+    search: "_ if d.format.is_some() => vec![],"
+    replace: "_ if d.format.is_some() => d.allowed.clone(),"
+    run: cargo test -p kernel --all-features --lib tests::platform_values::the_list_offers_the_automations_and_modules_a_value_may_name
+    fails_with: "A CHOICE NEVER TAKEN"
+    needs: [db]
+
   - id: bop-platform-value-inside-its-bounds
     rule: ADR-029-5
     file: crates/kernel/src/platform/values.rs
