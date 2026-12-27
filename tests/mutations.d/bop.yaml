@@ -1505,3 +1505,37 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::assisted::a_look_never_shows_a_field_the_agency_added
     fails_with: "A FIELD THE AGENCY ADDED was shown"
     needs: [db]
+
+  - id: bop-config-modules-platforms-holds-apart
+    rule: ADR-029
+    file: crates/server/src/config_modules.rs
+    search: "\"platform\": list(i.and_then(|i| i.platform.as_ref())),"
+    replace: "\"platform\": list(i.map(|i| &i.value)),"
+    run: cargo test -p server --all-features --test config_modules
+    fails_with: "THE PLATFORM'S OWN LIST mixes"
+    needs: [db]
+
+  - id: bop-config-modules-newest-version-only
+    rule: ADR-029
+    file: crates/server/src/config_modules.rs
+    search: "all.iter().filter(|a| !newer(a)).collect()"
+    replace: "all.iter().filter(|a| !newer(a) || true).collect()"
+    run: cargo test -p server --all-features --test config_modules
+    fails_with: "AN OLD VERSION is listed"
+    needs: [db]
+
+  - id: bop-config-modules-newest-not-oldest
+    rule: ADR-029
+    file: crates/server/src/config_modules.rs
+    search: "b.version > a.version"
+    replace: "b.version < a.version"
+    run: cargo test -p server --all-features --lib config_modules
+    fails_with: "NOT THE NEWEST VERSION"
+
+  - id: bop-config-modules-packs-mode
+    rule: ADR-029
+    file: crates/server/src/config_modules.rs
+    search: "\"mode\": a.mode,"
+    replace: "\"mode\": \"live\","
+    run: cargo test -p server --all-features --lib config_modules
+    fails_with: "THE PACK'S MODE"

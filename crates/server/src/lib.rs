@@ -10,6 +10,7 @@ pub mod bulk;
 pub mod chat;
 pub mod children;
 pub mod config_messages;
+pub mod config_modules;
 pub mod contact_codes;
 mod content;
 pub mod devices;
@@ -434,6 +435,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(prefs::routes())
         .merge(devices::routes())
         .merge(config_messages::routes())
+        .merge(config_modules::routes())
         .merge(matching::routes())
         .merge(platform::routes(state.clone()))
         .merge(onboarding::routes())
